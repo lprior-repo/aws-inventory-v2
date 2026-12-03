@@ -49,9 +49,7 @@ pub(super) fn convert_create_schema_mapping(output: &aws_sdk_entityresolution::o
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_schema_mapping();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[35469, 40409, 45103, 46936];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[35469, 40409, 45103, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35469).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_description(Some(convert_description_4465736372697074696f6e_11(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40409).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_mapped_input_fields(Some(convert_schemainputattributes_536368656d61496e70757441747472696275746573_21(field_value)?)), None => return Err(input_value_error("missing required field mappedInputFields")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(45103).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_schema_name(Some(convert_entityname_456e746974794e616d65_10(field_value)?)), None => return Err(input_value_error("missing required field schemaName")), };

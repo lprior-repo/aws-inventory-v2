@@ -47,9 +47,7 @@ pub(super) fn convert_put_signing_profile(output: &aws_sdk_signer::operation::pu
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.put_signing_profile();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[42049, 42553, 42972, 45709, 45720, 45721, 46936];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[42049, 42553, 42972, 45709, 45720, 45721, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(42049).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_overrides(Some(convert_signingplatformoverrides_5369676e696e67506c6174666f726d4f7665727269646573_24(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(42553).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_platform_id(Some(convert_platformid_506c6174666f726d4964_10(field_value)?)), None => return Err(input_value_error("missing required field platformId")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(42972).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_profile_name(Some(convert_profilename_50726f66696c654e616d65_11(field_value)?)), None => return Err(input_value_error("missing required field profileName")), };

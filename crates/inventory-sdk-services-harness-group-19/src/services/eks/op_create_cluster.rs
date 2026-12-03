@@ -99,9 +99,7 @@ pub(super) fn convert_create_cluster(output: &aws_sdk_eks::operation::create_clu
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_cluster();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[30729, 32837, 33483, 33946, 34419, 35347, 36244, 39506, 39507, 39508, 39514, 40203, 41185, 41962, 43917, 44367, 44603, 46460, 46936, 48219, 48580, 49065];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[30729, 32837, 33483, 33946, 34419, 35347, 36244, 39506, 39507, 39508, 39514, 40203, 41185, 41962, 43917, 44367, 44603, 46460, 46936, 48219, 48580, 49065])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(30729).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_access_config(Some(convert_createaccessconfigrequest_437265617465416363657373436f6e66696752657175657374_25(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32837).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_bootstrap_self_managed_addons(Some(convert_boxedboolean_426f786564426f6f6c65616e_12(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33483).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_request_token(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };

@@ -42,9 +42,7 @@ pub(super) fn convert_create_job_queue(output: &aws_sdk_batch::operation::create
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_job_queue();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[33952, 39351, 39352, 39362, 42867, 45093, 45440, 46304, 46936];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[33952, 39351, 39352, 39362, 42867, 45093, 45440, 46304, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33952).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_compute_environment_order(Some(convert_computeenvironmentorders_436f6d70757465456e7669726f6e6d656e744f7264657273_24(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(39351).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_job_queue_name(Some(convert_string_537472696e67_6(field_value)?)), None => return Err(input_value_error("missing required field jobQueueName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(39352).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_job_queue_type(Some(convert_jobqueuetype_4a6f62517565756554797065_12(field_value)?)), None => builder, };

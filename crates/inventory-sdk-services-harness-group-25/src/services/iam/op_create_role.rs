@@ -30,9 +30,7 @@ pub(super) fn convert_create_role(output: &aws_sdk_iam::operation::create_role::
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_role();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[1870, 7534, 16069, 19004, 19230, 22856, 27120, 49523];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[1870, 7534, 16069, 19004, 19230, 22856, 27120, 49523])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1870).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_assume_role_policy_document(Some(convert_policydocumenttype_706f6c696379446f63756d656e7454797065_18(field_value)?)), None => return Err(input_value_error("missing required field AssumeRolePolicyDocument")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7534).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_description(Some(convert_roledescriptiontype_726f6c654465736372697074696f6e54797065_19(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(16069).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_max_session_duration(Some(convert_rolemaxsessiondurationtype_726f6c654d617853657373696f6e4475726174696f6e54797065_26(field_value)?)), None => builder, };

@@ -54,9 +54,7 @@ pub(super) fn convert_get_domain_verification(output: &aws_sdk_vpclattice::opera
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.get_domain_verification();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[35892];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[35892])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35892).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_domain_verification_identifier(Some(convert_domainverificationidentifier_446f6d61696e566572696669636174696f6e4964656e746966696572_28(field_value)?)), None => return Err(input_value_error("missing required field domainVerificationIdentifier")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
     let (presence, presence_interceptor) = inventory_sdk_runtime::wire_presence(inventory_sdk_runtime::WireProtocol::Json, &["tags"]);

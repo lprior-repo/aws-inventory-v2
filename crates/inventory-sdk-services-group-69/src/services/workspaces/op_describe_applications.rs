@@ -32,9 +32,7 @@ pub(super) fn convert_describe_applications(output: &aws_sdk_workspaces::operati
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.describe_applications();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[1449, 4893, 15001, 16053, 17477, 18166, 18665];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[1449, 4893, 15001, 16053, 17477, 18166, 18665])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1449).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_application_ids(Some(convert_workspaceapplicationidlist_576f726b53706163654170706c69636174696f6e49644c697374_26(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4893).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_compute_type_names(Some(convert_computelist_436f6d707574654c697374_11(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(15001).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_license_type(Some(convert_workspaceapplicationlicensetype_576f726b53706163654170706c69636174696f6e4c6963656e736554797065_31(field_value)?)), None => builder, };

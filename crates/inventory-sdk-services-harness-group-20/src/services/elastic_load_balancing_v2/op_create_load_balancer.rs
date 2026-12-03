@@ -45,9 +45,7 @@ pub(super) fn convert_create_load_balancer(output: &aws_sdk_elasticloadbalancing
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_load_balancer();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[6364, 8934, 13561, 13644, 17136, 23875, 24142, 26621, 26628, 27120, 28770];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[6364, 8934, 13561, 13644, 17136, 23875, 24142, 26621, 26628, 27120, 28770])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6364).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_customer_owned_ipv4_pool(Some(convert_customerownedipv4pool_437573746f6d65724f776e656449707634506f6f6c_21(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(8934).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_enable_prefix_for_ipv6_source_nat(Some(convert_enableprefixforipv6sourcenatenum_456e61626c65507265666978466f7249707636536f757263654e6174456e756d_32(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(13561).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_ip_address_type(Some(convert_ipaddresstype_49704164647265737354797065_13(field_value)?)), None => builder, };

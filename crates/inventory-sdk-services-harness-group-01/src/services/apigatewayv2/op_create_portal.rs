@@ -101,9 +101,7 @@ pub(super) fn convert_create_portal(output: &aws_sdk_apigatewayv2::operation::cr
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_portal();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[2182, 9133, 12794, 15424, 19655, 23210, 27120];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[2182, 9133, 12794, 15424, 19655, 23210, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2182).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_authorization(Some(convert_authorization_417574686f72697a6174696f6e_13(field_value)?)), None => return Err(input_value_error("missing required field Authorization")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(9133).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_endpoint_configuration(Some(convert_endpointconfigurationrequest_456e64706f696e74436f6e66696775726174696f6e52657175657374_28(field_value)?)), None => return Err(input_value_error("missing required field EndpointConfiguration")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(12794).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_included_portal_product_arns(Some(convert_listof_stringmin20max2048_5f5f6c6973744f665f5f737472696e674d696e32304d617832303438_28(field_value)?)), None => builder, };

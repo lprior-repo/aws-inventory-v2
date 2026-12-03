@@ -40,9 +40,7 @@ pub(super) fn convert_create_privacy_budget_template(output: &aws_sdk_cleanrooms
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_privacy_budget_template();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[32335, 40706, 42142, 42877, 46936];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[32335, 40706, 42142, 42877, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32335).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_auto_refresh(Some(convert_privacybudgettemplateautorefresh_5072697661637942756467657454656d706c6174654175746f52656672657368_32(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40706).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_membership_identifier(Some(convert_membershipidentifier_4d656d626572736869704964656e746966696572_20(field_value)?)), None => return Err(input_value_error("missing required field membershipIdentifier")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(42142).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_parameters(Some(convert_privacybudgettemplateparametersinput_5072697661637942756467657454656d706c617465506172616d6574657273496e707574_36(field_value)?)), None => return Err(input_value_error("missing required field parameters")), };

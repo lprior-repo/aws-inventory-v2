@@ -41,9 +41,7 @@ pub(super) fn convert_create_index(output: &aws_sdk_s3vectors::operation::create
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_index();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[35015, 35641, 35752, 36245, 38539, 40815, 46936, 48543, 48544];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[35015, 35641, 35752, 36245, 38539, 40815, 46936, 48543, 48544])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35015).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_data_type(Some(convert_datatype_4461746154797065_8(field_value)?)), None => return Err(input_value_error("missing required field dataType")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35641).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_dimension(Some(convert_dimension_44696d656e73696f6e_9(field_value)?)), None => return Err(input_value_error("missing required field dimension")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35752).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_distance_metric(Some(convert_distancemetric_44697374616e63654d6574726963_14(field_value)?)), None => return Err(input_value_error("missing required field distanceMetric")), };

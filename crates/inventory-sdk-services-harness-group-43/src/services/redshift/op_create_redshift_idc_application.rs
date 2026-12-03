@@ -45,9 +45,7 @@ pub(super) fn convert_create_redshift_idc_application(output: &aws_sdk_redshift:
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_redshift_idc_application();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[1509, 2215, 12273, 12317, 12318, 12360, 21312, 24502, 25907, 27120];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[1509, 2215, 12273, 12317, 12318, 12360, 21312, 24502, 25907, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1509).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_application_type(Some(convert_applicationtype_4170706c69636174696f6e54797065_15(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2215).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_authorized_token_issuer_list(Some(convert_authorizedtokenissuerlist_417574686f72697a6564546f6b656e4973737565724c697374_25(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(12273).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_iam_role_arn(Some(convert_string_537472696e67_6(field_value)?)), None => return Err(input_value_error("missing required field IamRoleArn")), };

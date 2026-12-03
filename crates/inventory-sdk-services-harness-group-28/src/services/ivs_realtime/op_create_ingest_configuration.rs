@@ -57,9 +57,7 @@ pub(super) fn convert_create_ingest_configuration(output: &aws_sdk_ivsrealtime::
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_ingest_configuration();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[32176, 38604, 38742, 41185, 43717, 46191, 46936, 48349];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[32176, 38604, 38742, 41185, 43717, 46191, 46936, 48349])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32176).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_attributes(Some(convert_participantattributes_5061727469636970616e7441747472696275746573_21(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(38604).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_ingest_protocol(Some(convert_ingestprotocol_496e6765737450726f746f636f6c_14(field_value)?)), None => return Err(input_value_error("missing required field ingestProtocol")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(38742).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_insecure_ingest(Some(convert_insecureingest_496e736563757265496e67657374_14(field_value)?)), None => builder, };

@@ -163,9 +163,7 @@ pub(super) fn convert_create_db_instance(output: &aws_sdk_timestreaminfluxdb::op
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_db_instance();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[31397, 32931, 35125, 35135, 35144, 35154, 35451, 39482, 40144, 40307, 41185, 41270, 41870, 42256, 42655, 43224, 46936, 48405, 48773, 48776];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[31397, 32931, 35125, 35135, 35144, 35154, 35451, 39482, 40144, 40307, 41185, 41270, 41870, 42256, 42655, 43224, 46936, 48405, 48773, 48776])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31397).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_allocated_storage(Some(convert_allocatedstorage_416c6c6f636174656453746f72616765_16(field_value)?)), None => return Err(input_value_error("missing required field allocatedStorage")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32931).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_bucket(Some(convert_bucket_4275636b6574_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35125).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_db_backup_configurations(Some(convert_dbbackupconfigurationinputlist_44624261636b7570436f6e66696775726174696f6e496e7075744c697374_30(field_value)?)), None => builder, };

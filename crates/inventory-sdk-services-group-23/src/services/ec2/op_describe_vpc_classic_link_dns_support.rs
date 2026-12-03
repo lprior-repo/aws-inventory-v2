@@ -26,9 +26,7 @@ pub(super) fn convert_describe_vpc_classic_link_dns_support(output: &aws_sdk_ec2
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.describe_vpc_classic_link_dns_support();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[16053, 17477, 30113];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[16053, 17477, 30113])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(16053).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_max_results(Some(convert_describevpcclassiclinkdnssupportmaxresults_4465736372696265567063436c61737369634c696e6b446e73537570706f72744d6178526573756c7473_42(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(17477).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_next_token(Some(convert_describevpcclassiclinkdnssupportnexttoken_4465736372696265567063436c61737369634c696e6b446e73537570706f72744e657874546f6b656e_41(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(30113).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_vpc_ids(Some(convert_vpcclassiclinkidlist_567063436c61737369634c696e6b49644c697374_20(field_value)?)), None => builder, };

@@ -45,9 +45,7 @@ pub(super) fn convert_create_location_azure_blob(output: &aws_sdk_datasync::oper
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_location_azure_blob();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[229, 797, 2173, 3009, 4492, 5409, 6308, 10406, 23629, 26563, 27120];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[229, 797, 2173, 3009, 4492, 5409, 6308, 10406, 23629, 26563, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(229).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_access_tier(Some(convert_azureaccesstier_417a75726541636365737354696572_15(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(797).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_agent_arns(Some(convert_agentarnlist_4167656e7441726e4c697374_12(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2173).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_authentication_type(Some(convert_azureblobauthenticationtype_417a757265426c6f6241757468656e7469636174696f6e54797065_27(field_value)?)), None => return Err(input_value_error("missing required field AuthenticationType")), };

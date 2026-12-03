@@ -25,9 +25,7 @@ pub(super) fn convert_start_app_assessment(output: &aws_sdk_resiliencehub::opera
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.start_app_assessment();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[31658, 31702, 31892, 33496, 46936];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[31658, 31702, 31892, 33496, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31658).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_app_arn(Some(convert_arn_41726e_3(field_value)?)), None => return Err(input_value_error("missing required field appArn")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31702).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_app_version(Some(convert_entityversion_456e7469747956657273696f6e_13(field_value)?)), None => return Err(input_value_error("missing required field appVersion")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31892).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_assessment_name(Some(convert_entityname_456e746974794e616d65_10(field_value)?)), None => return Err(input_value_error("missing required field assessmentName")), };

@@ -37,9 +37,7 @@ pub(super) fn convert_create_domain_name_access_association(output: &aws_sdk_api
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_domain_name_access_association();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[30724, 30725, 35869, 46936];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[30724, 30725, 35869, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(30724).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_access_association_source(Some(convert_string_537472696e67_6(field_value)?)), None => return Err(input_value_error("missing required field accessAssociationSource")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(30725).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_access_association_source_type(Some(convert_accessassociationsourcetype_4163636573734173736f63696174696f6e536f7572636554797065_27(field_value)?)), None => return Err(input_value_error("missing required field accessAssociationSourceType")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35869).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_domain_name_arn(Some(convert_string_537472696e67_6(field_value)?)), None => return Err(input_value_error("missing required field domainNameArn")), };

@@ -90,9 +90,7 @@ pub(super) fn convert_create_scaling_plan(output: &aws_sdk_autoscalingplans::ope
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_scaling_plan();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[1487, 23691, 23694];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[1487, 23691, 23694])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1487).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_application_source(Some(convert_applicationsource_4170706c69636174696f6e536f75726365_17(field_value)?)), None => return Err(input_value_error("missing required field ApplicationSource")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(23691).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_scaling_instructions(Some(convert_scalinginstructions_5363616c696e67496e737472756374696f6e73_19(field_value)?)), None => return Err(input_value_error("missing required field ScalingInstructions")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(23694).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_scaling_plan_name(Some(convert_scalingplanname_5363616c696e67506c616e4e616d65_15(field_value)?)), None => return Err(input_value_error("missing required field ScalingPlanName")), };

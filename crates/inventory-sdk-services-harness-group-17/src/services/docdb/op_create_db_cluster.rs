@@ -31,9 +31,7 @@ pub(super) fn convert_create_db_cluster(output: &aws_sdk_docdb::operation::creat
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_db_cluster();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[2423, 2722, 5635, 6408, 6416, 6485, 7374, 8874, 9225, 9246, 11421, 14305, 15611, 15808, 15810, 15811, 17356, 19641, 19748, 19812, 19821, 24447, 26347, 26376, 27120, 30151];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[2423, 2722, 5635, 6408, 6416, 6485, 7374, 8874, 9225, 9246, 11421, 14305, 15611, 15808, 15810, 15811, 17356, 19641, 19748, 19812, 19821, 24447, 26347, 26376, 27120, 30151])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2423).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_availability_zones(Some(convert_availabilityzones_417661696c6162696c6974795a6f6e6573_17(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2722).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_backup_retention_period(Some(convert_integeroptional_496e74656765724f7074696f6e616c_15(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(5635).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_copy_tags_to_snapshot(Some(convert_booleanoptional_426f6f6c65616e4f7074696f6e616c_15(field_value)?)), None => builder, };

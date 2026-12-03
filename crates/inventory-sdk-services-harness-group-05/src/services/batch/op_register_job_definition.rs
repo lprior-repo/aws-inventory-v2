@@ -267,9 +267,7 @@ pub(super) fn convert_register_job_definition(output: &aws_sdk_batch::operation:
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.register_job_definition();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[34230, 34286, 36021, 36091, 39312, 41391, 42142, 42547, 43084, 44521, 45094, 46936, 47528, 48037];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[34230, 34286, 36021, 36091, 39312, 41391, 42142, 42547, 43084, 44521, 45094, 46936, 47528, 48037])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34230).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_consumable_resource_properties(Some(convert_consumableresourceproperties_436f6e73756d61626c655265736f7572636550726f70657274696573_28(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34286).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_container_properties(Some(convert_containerproperties_436f6e7461696e657250726f70657274696573_19(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(36021).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_ecs_properties(Some(convert_ecsproperties_45637350726f70657274696573_13(field_value)?)), None => builder, };

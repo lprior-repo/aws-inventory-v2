@@ -87,9 +87,7 @@ pub(super) fn convert_get_table(output: &aws_sdk_keyspaces::operation::get_table
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.get_table();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[39452, 46900];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[39452, 46900])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(39452).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_keyspace_name(Some(convert_keyspacename_4b657973706163654e616d65_12(field_value)?)), None => return Err(input_value_error("missing required field keyspaceName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(46900).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_table_name(Some(convert_tablename_5461626c654e616d65_9(field_value)?)), None => return Err(input_value_error("missing required field tableName")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();

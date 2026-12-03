@@ -50,9 +50,7 @@ pub(super) fn convert_start_backup_job(output: &aws_sdk_backup::operation::start
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.start_backup_job();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[2700, 2743, 4771, 12273, 12322, 12826, 15012, 15404, 21240, 22269, 26094];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[2700, 2743, 4771, 12273, 12322, 12826, 15012, 15404, 21240, 22269, 26094])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2700).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_backup_options(Some(convert_backupoptions_4261636b75704f7074696f6e73_13(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2743).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_backup_vault_name(Some(convert_backupvaultname_4261636b75705661756c744e616d65_15(field_value)?)), None => return Err(input_value_error("missing required field BackupVaultName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4771).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_complete_window_minutes(Some(convert_windowminutes_57696e646f774d696e75746573_13(field_value)?)), None => builder, };

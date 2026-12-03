@@ -218,9 +218,7 @@ pub(super) fn convert_create_flow(output: &aws_sdk_mediaconnect::operation::crea
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_flow();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[2406, 9007, 9280, 10888, 10892, 15568, 16276, 17136, 17197, 18621, 25410, 25521, 25594, 25709, 30124];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[2406, 9007, 9280, 10888, 10892, 15568, 16276, 17136, 17197, 18621, 25410, 25521, 25594, 25709, 30124])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2406).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_availability_zone(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(9007).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_encoding_config(Some(convert_encodingconfig_456e636f64696e67436f6e666967_14(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(9280).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_entitlements(Some(convert_listofgrantentitlementrequest_5f5f6c6973744f664772616e74456e7469746c656d656e7452657175657374_31(field_value)?)), None => builder, };

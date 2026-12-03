@@ -22,9 +22,7 @@ pub(super) fn convert_get_networking_flex_cost_allocation_policy_versions(output
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.get_networking_flex_cost_allocation_policy_versions();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[8393, 10360, 29811];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[8393, 10360, 29811])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(8393).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_dry_run(Some(convert_boolean_426f6f6c65616e_7(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(10360).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_fca_policy_id(Some(convert_flexcostallocationpolicyid_466c6578436f7374416c6c6f636174696f6e506f6c6963794964_26(field_value)?)), None => return Err(input_value_error("missing required field FcaPolicyId")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(29811).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_versions_to_include(Some(convert_flexcostallocationversionstoincludelist_466c6578436f7374416c6c6f636174696f6e56657273696f6e73546f496e636c7564654c697374_39(field_value)?)), None => builder, };

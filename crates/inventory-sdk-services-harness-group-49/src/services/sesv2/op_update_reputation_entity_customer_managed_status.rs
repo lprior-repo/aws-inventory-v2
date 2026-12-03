@@ -16,9 +16,7 @@ pub(super) fn convert_update_reputation_entity_customer_managed_status() -> Resu
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.update_reputation_entity_customer_managed_status();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[21944, 21945, 24337];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[21944, 21945, 24337])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(21944).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_reputation_entity_reference(Some(convert_reputationentityreference_52657075746174696f6e456e746974795265666572656e6365_25(field_value)?)), None => return Err(input_value_error("missing required field ReputationEntityReference")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(21945).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_reputation_entity_type(Some(convert_reputationentitytype_52657075746174696f6e456e7469747954797065_20(field_value)?)), None => return Err(input_value_error("missing required field ReputationEntityType")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(24337).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_sending_status(Some(convert_sendingstatus_53656e64696e67537461747573_13(field_value)?)), None => return Err(input_value_error("missing required field SendingStatus")), };

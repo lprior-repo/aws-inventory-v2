@@ -27,9 +27,7 @@ pub(super) fn convert_create_cluster(output: &aws_sdk_docdbelastic::operation::c
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_cluster();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[31119, 31120, 32254, 32554, 33496, 33613, 39482, 42759, 42761, 45614, 45615, 45618, 46626, 46936, 48773];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[31119, 31120, 32254, 32554, 33496, 33613, 39482, 42759, 42761, 45614, 45615, 45618, 46626, 46936, 48773])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31119).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_admin_user_name(Some(convert_string_537472696e67_6(field_value)?)), None => return Err(input_value_error("missing required field adminUserName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31120).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_admin_user_password(Some(convert_password_50617373776f7264_8(field_value)?)), None => return Err(input_value_error("missing required field adminUserPassword")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32254).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_auth_type(Some(convert_auth_41757468_4(field_value)?)), None => return Err(input_value_error("missing required field authType")), };

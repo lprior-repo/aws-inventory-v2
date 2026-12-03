@@ -28,9 +28,7 @@ pub(super) fn convert_associate_firewall_rule_group(output: &aws_sdk_route53reso
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.associate_firewall_rule_group();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[6011, 10768, 17110, 17136, 20027, 27120, 30111];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[6011, 10768, 17110, 17136, 20027, 27120, 30111])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6011).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_creator_request_id(Some(convert_creatorrequestid_43726561746f72526571756573744964_16(field_value)?)), None => return Err(input_value_error("missing required field CreatorRequestId")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(10768).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_firewall_rule_group_id(Some(convert_resourceid_5265736f757263654964_10(field_value)?)), None => return Err(input_value_error("missing required field FirewallRuleGroupId")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(17110).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_mutation_protection(Some(convert_mutationprotectionstatus_4d75746174696f6e50726f74656374696f6e537461747573_24(field_value)?)), None => builder, };

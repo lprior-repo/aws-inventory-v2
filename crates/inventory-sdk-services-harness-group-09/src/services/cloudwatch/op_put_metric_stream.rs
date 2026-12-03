@@ -41,9 +41,7 @@ pub(super) fn convert_put_metric_stream(output: &aws_sdk_cloudwatch::operation::
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.put_metric_stream();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[9728, 10723, 12706, 12726, 17136, 18561, 22845, 26209, 27120];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[9728, 10723, 12706, 12726, 17136, 18561, 22845, 26209, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(9728).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_exclude_filters(Some(convert_metricstreamfilters_4d657472696353747265616d46696c74657273_19(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(10723).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_firehose_arn(Some(convert_amazonresourcename_416d617a6f6e5265736f757263654e616d65_18(field_value)?)), None => return Err(input_value_error("missing required field FirehoseArn")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(12706).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_include_filters(Some(convert_metricstreamfilters_4d657472696353747265616d46696c74657273_19(field_value)?)), None => builder, };

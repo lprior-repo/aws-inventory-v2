@@ -241,9 +241,7 @@ pub(super) fn convert_create_domain(output: &aws_sdk_sagemaker::operation::creat
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_domain();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[1384, 1388, 2114, 7224, 7246, 8294, 8312, 11952, 11954, 14305, 26617, 27099, 27120, 30111];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[1384, 1388, 2114, 7224, 7246, 8294, 8312, 11952, 11954, 14305, 26617, 27099, 27120, 30111])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1384).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_app_network_access_type(Some(convert_appnetworkaccesstype_4170704e6574776f726b41636365737354797065_20(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1388).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_app_security_group_management(Some(convert_appsecuritygroupmanagement_417070536563757269747947726f75704d616e6167656d656e74_26(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2114).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_auth_mode(Some(convert_authmode_417574684d6f6465_8(field_value)?)), None => return Err(input_value_error("missing required field AuthMode")), };

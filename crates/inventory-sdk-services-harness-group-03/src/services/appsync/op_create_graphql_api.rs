@@ -61,9 +61,7 @@ pub(super) fn convert_create_graphql_api(output: &aws_sdk_appsync::operation::cr
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_graphql_api();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[31048, 31653, 32263, 36358, 38956, 39547, 40139, 40760, 41185, 41775, 42058, 43325, 44242, 46936, 48383, 48675, 49052];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[31048, 31653, 32263, 36358, 38956, 39547, 40139, 40760, 41185, 41775, 42058, 43325, 44242, 46936, 48383, 48675, 49052])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31048).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_additional_authentication_providers(Some(convert_additionalauthenticationproviders_4164646974696f6e616c41757468656e7469636174696f6e50726f766964657273_33(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31653).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_api_type(Some(convert_graphqlapitype_4772617068514c41706954797065_14(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32263).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_authentication_type(Some(convert_authenticationtype_41757468656e7469636174696f6e54797065_18(field_value)?)), None => return Err(input_value_error("missing required field authenticationType")), };

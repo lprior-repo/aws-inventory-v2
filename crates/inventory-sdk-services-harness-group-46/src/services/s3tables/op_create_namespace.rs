@@ -27,9 +27,7 @@ pub(super) fn convert_create_namespace(output: &aws_sdk_s3tables::operation::cre
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_namespace();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[41197, 46890];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[41197, 46890])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(41197).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_namespace(Some(convert_namespacelist_4e616d6573706163654c697374_13(field_value)?)), None => return Err(input_value_error("missing required field namespace")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(46890).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_table_bucket_arn(Some(convert_tablebucketarn_5461626c654275636b657441524e_14(field_value)?)), None => return Err(input_value_error("missing required field tableBucketARN")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();

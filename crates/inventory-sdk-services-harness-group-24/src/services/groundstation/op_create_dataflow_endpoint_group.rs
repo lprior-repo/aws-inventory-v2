@@ -78,9 +78,7 @@ pub(super) fn convert_create_dataflow_endpoint_group(output: &aws_sdk_groundstat
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_dataflow_endpoint_group();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[34250, 34251, 36325, 46936];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[34250, 34251, 36325, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34250).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_contact_post_pass_duration_seconds(Some(convert_dataflowendpointgroupdurationinseconds_44617461666c6f77456e64706f696e7447726f75704475726174696f6e496e5365636f6e6473_38(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34251).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_contact_pre_pass_duration_seconds(Some(convert_dataflowendpointgroupdurationinseconds_44617461666c6f77456e64706f696e7447726f75704475726174696f6e496e5365636f6e6473_38(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(36325).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_endpoint_details(Some(convert_endpointdetailslist_456e64706f696e7444657461696c734c697374_19(field_value)?)), None => return Err(input_value_error("missing required field endpointDetails")), };

@@ -48,9 +48,7 @@ pub(super) fn convert_create_cis_scan_configuration(output: &aws_sdk_inspector2:
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_cis_scan_configuration();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[45015, 45041, 45254, 46936, 47086];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[45015, 45041, 45254, 46936, 47086])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(45015).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_scan_name(Some(convert_cisscanname_4369735363616e4e616d65_11(field_value)?)), None => return Err(input_value_error("missing required field scanName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(45041).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_schedule(Some(convert_schedule_5363686564756c65_8(field_value)?)), None => return Err(input_value_error("missing required field schedule")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(45254).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_security_level(Some(convert_cissecuritylevel_43697353656375726974794c6576656c_16(field_value)?)), None => return Err(input_value_error("missing required field securityLevel")), };

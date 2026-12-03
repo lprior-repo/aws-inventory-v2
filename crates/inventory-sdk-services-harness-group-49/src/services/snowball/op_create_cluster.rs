@@ -88,9 +88,7 @@ pub(super) fn convert_create_cluster(output: &aws_sdk_snowball::operation::creat
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_cluster();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[680, 7534, 10961, 11038, 12967, 14028, 14302, 15442, 17667, 18070, 21610, 22476, 22843, 24940, 25315, 25318, 27453];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[680, 7534, 10961, 11038, 12967, 14028, 14302, 15442, 17667, 18070, 21610, 22476, 22843, 24940, 25315, 25318, 27453])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(680).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_address_id(Some(convert_addressid_416464726573734964_9(field_value)?)), None => return Err(input_value_error("missing required field AddressId")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7534).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_description(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(10961).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_force_create_jobs(Some(convert_boolean_426f6f6c65616e_7(field_value)?)), None => builder, };

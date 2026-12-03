@@ -459,9 +459,7 @@ pub(super) fn convert_create_data_set(output: &aws_sdk_quicksight::operation::cr
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_data_set();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[2485, 4637, 4646, 6683, 6749, 6762, 6907, 10445, 10910, 12579, 15403, 17136, 19173, 19229, 19326, 23086, 23088, 24298, 27120, 29217, 49884];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[2485, 4637, 4646, 6683, 6749, 6762, 6907, 10445, 10910, 12579, 15403, 17136, 19173, 19229, 19326, 23086, 23088, 24298, 27120, 29217, 49884])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2485).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_aws_account_id(Some(convert_awsaccountid_4177734163636f756e744964_12(field_value)?)), None => return Err(input_value_error("missing required field AwsAccountId")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4637).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_column_groups(Some(convert_columngrouplist_436f6c756d6e47726f75704c697374_15(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4646).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_column_level_permission_rules(Some(convert_columnlevelpermissionrulelist_436f6c756d6e4c6576656c5065726d697373696f6e52756c654c697374_29(field_value)?)), None => builder, };

@@ -47,9 +47,7 @@ pub(super) fn convert_create_pipeline(output: &aws_sdk_osis::operation::create_p
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_pipeline();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[3244, 9026, 15357, 16098, 16670, 19370, 19392, 19396, 27120, 30134];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[3244, 9026, 15357, 16098, 16670, 19370, 19392, 19396, 27120, 30134])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3244).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_buffer_options(Some(convert_bufferoptions_4275666665724f7074696f6e73_13(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(9026).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_encryption_at_rest_options(Some(convert_encryptionatrestoptions_456e6372797074696f6e4174526573744f7074696f6e73_23(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(15357).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_log_publishing_options(Some(convert_logpublishingoptions_4c6f675075626c697368696e674f7074696f6e73_20(field_value)?)), None => builder, };

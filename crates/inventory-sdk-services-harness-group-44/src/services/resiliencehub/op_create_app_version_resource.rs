@@ -46,9 +46,7 @@ pub(super) fn convert_create_app_version_resource(output: &aws_sdk_resiliencehub
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_app_version_resource();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[31058, 31658, 31674, 32474, 32518, 33496, 40219, 42475, 44304, 44346];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[31058, 31658, 31674, 32474, 32518, 33496, 40219, 42475, 44304, 44346])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31058).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_additional_info(Some(convert_additionalinfomap_4164646974696f6e616c496e666f4d6170_17(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31658).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_app_arn(Some(convert_arn_41726e_3(field_value)?)), None => return Err(input_value_error("missing required field appArn")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31674).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_app_components(Some(convert_appcomponentnamelist_417070436f6d706f6e656e744e616d654c697374_20(field_value)?)), None => return Err(input_value_error("missing required field appComponents")), };

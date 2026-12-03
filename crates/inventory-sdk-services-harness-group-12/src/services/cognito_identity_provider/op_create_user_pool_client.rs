@@ -58,9 +58,7 @@ pub(super) fn convert_create_user_pool_client(output: &aws_sdk_cognitoidentitypr
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_user_pool_client();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[232, 1075, 1076, 1077, 1202, 2125, 3523, 4275, 4288, 7199, 8937, 8961, 9983, 11321, 12315, 15427, 19896, 20990, 21387, 21388, 26823, 28013, 29461, 30545, 49623];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[232, 1075, 1076, 1077, 1202, 2125, 3523, 4275, 4288, 7199, 8937, 8961, 9983, 11321, 12315, 15427, 19896, 20990, 21387, 21388, 26823, 28013, 29461, 30545, 49623])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(232).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_access_token_validity(Some(convert_accesstokenvaliditytype_416363657373546f6b656e56616c696469747954797065_23(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1075).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_allowed_o_auth_flows(Some(convert_oauthflowstype_4f41757468466c6f777354797065_14(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1076).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_allowed_o_auth_flows_user_pool_client(Some(convert_booleantype_426f6f6c65616e54797065_11(field_value)?)), None => builder, };

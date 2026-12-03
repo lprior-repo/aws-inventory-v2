@@ -55,9 +55,7 @@ pub(super) fn convert_create_state_machine(output: &aws_sdk_sfn::operation::crea
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_state_machine();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[35278, 36245, 40205, 41185, 43228, 44603, 46936, 47844, 48037, 48589];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[35278, 36245, 40205, 41185, 43228, 44603, 46936, 47844, 48037, 48589])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35278).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_definition(Some(convert_definition_446566696e6974696f6e_10(field_value)?)), None => return Err(input_value_error("missing required field definition")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(36245).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_encryption_configuration(Some(convert_encryptionconfiguration_456e6372797074696f6e436f6e66696775726174696f6e_23(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40205).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_logging_configuration(Some(convert_loggingconfiguration_4c6f6767696e67436f6e66696775726174696f6e_20(field_value)?)), None => builder, };

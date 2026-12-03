@@ -60,9 +60,7 @@ pub(super) fn convert_create_configuration_set() -> Result<inventory_core::recor
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_configuration_set();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[1647, 5008, 7412, 16403, 21949, 24333, 26908, 27120, 28291, 29696];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[1647, 5008, 7412, 16403, 21949, 24333, 26908, 27120, 28291, 29696])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1647).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_archiving_options(Some(convert_archivingoptions_417263686976696e674f7074696f6e73_16(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(5008).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_configuration_set_name(Some(convert_configurationsetname_436f6e66696775726174696f6e5365744e616d65_20(field_value)?)), None => return Err(input_value_error("missing required field ConfigurationSetName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7412).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_delivery_options(Some(convert_deliveryoptions_44656c69766572794f7074696f6e73_15(field_value)?)), None => builder, };

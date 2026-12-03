@@ -15,9 +15,7 @@ pub(super) fn convert_create_alias() -> Result<inventory_core::record::Record, i
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_alias();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[944, 27256];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[944, 27256])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(944).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_alias_name(Some(convert_aliasnametype_416c6961734e616d6554797065_13(field_value)?)), None => return Err(input_value_error("missing required field AliasName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(27256).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_target_key_id(Some(convert_keyidtype_4b6579496454797065_9(field_value)?)), None => return Err(input_value_error("missing required field TargetKeyId")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();

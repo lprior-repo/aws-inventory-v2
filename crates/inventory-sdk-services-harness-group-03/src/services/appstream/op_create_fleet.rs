@@ -48,9 +48,7 @@ pub(super) fn convert_create_fleet(output: &aws_sdk_appstream::operation::create
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_fleet();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[4869, 7534, 7957, 8009, 8069, 8288, 8880, 10841, 12273, 12400, 12442, 12482, 13296, 15918, 16071, 16101, 17136, 19455, 22922, 24634, 26450, 27120, 29206, 30062];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[4869, 7534, 7957, 8009, 8069, 8288, 8880, 10841, 12273, 12400, 12442, 12482, 13296, 15918, 16071, 16101, 17136, 19455, 22922, 24634, 26450, 27120, 29206, 30062])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4869).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_compute_capacity(Some(convert_computecapacity_436f6d707574654361706163697479_15(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7534).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_description(Some(convert_description_4465736372697074696f6e_11(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7957).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_disable_imdsv1(Some(convert_booleanobject_426f6f6c65616e4f626a656374_13(field_value)?)), None => builder, };

@@ -36,11 +36,19 @@ pub fn emit_input_setters(
         .map(|field| emit_field_setter(field, "fields"))
         .collect::<Result<Vec<_>, _>>()?
         .join("\n");
-    let (support_source, support_files) = emit_support(&input.method, has_document, converters)?;
+    let (support_source, support_files) = if input.fields.is_empty() {
+        (String::new(), Vec::new())
+    } else {
+        emit_support(&input.method, has_document, converters)?
+    };
     let allowed_ids = field_ids(&input.fields);
-    let setter_source = format!(
-        "let fields = match &input {{ inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error(\"operation input must be a record map\")), }};\nlet allowed_field_ids: &[u32] = &[{allowed_ids}];\nif fields.keys().any(|key| match key {{ inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }}) {{ return Err(input_value_error(\"operation input contains an unknown field\")); }}\n{setters}"
-    );
+    let validation =
+        format!("inventory_sdk_runtime::operation_input_fields(&input, &[{allowed_ids}])?");
+    let setter_source = if input.fields.is_empty() {
+        format!("{validation};")
+    } else {
+        format!("let fields = {validation};\n{setters}")
+    };
     Ok(InputEmission {
         support_source,
         setter_source,

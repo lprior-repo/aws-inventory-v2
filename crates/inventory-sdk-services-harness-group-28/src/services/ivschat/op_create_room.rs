@@ -66,9 +66,7 @@ pub(super) fn convert_create_room(output: &aws_sdk_ivschat::operation::create_ro
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_room();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[40207, 40627, 40628, 40781, 41185, 46936];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[40207, 40627, 40628, 40781, 41185, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40207).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_logging_configuration_identifiers(Some(convert_loggingconfigurationidentifierlist_4c6f6767696e67436f6e66696775726174696f6e4964656e7469666965724c697374_34(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40627).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_maximum_message_length(Some(convert_roommaxmessagelength_526f6f6d4d61784d6573736167654c656e677468_20(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40628).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_maximum_message_rate_per_second(Some(convert_roommaxmessageratepersecond_526f6f6d4d61784d657373616765526174655065725365636f6e64_27(field_value)?)), None => builder, };

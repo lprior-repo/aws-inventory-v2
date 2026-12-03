@@ -72,9 +72,7 @@ pub(super) fn convert_create_fleet(output: &aws_sdk_gamelift::operation::create_
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_fleet();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[1293, 3254, 3896, 4891, 7534, 8517, 8523, 10841, 13274, 13275, 15289, 15352, 16497, 17136, 17388, 19086, 19087, 19492, 19493, 22313, 23249, 23916, 24398, 24399, 27120];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[1293, 3254, 3896, 4891, 7534, 8517, 8523, 10841, 13274, 13275, 15289, 15352, 16497, 17136, 17388, 19086, 19087, 19492, 19493, 22313, 23249, 23916, 24398, 24399, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1293).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_anywhere_configuration(Some(convert_anywhereconfiguration_416e797768657265436f6e66696775726174696f6e_21(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3254).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_build_id(Some(convert_buildidorarn_4275696c6449644f7241726e_12(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3896).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_certificate_configuration(Some(convert_certificateconfiguration_4365727469666963617465436f6e66696775726174696f6e_24(field_value)?)), None => builder, };

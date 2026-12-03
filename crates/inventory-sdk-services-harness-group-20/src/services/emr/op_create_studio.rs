@@ -33,9 +33,7 @@ pub(super) fn convert_create_studio(output: &aws_sdk_emr::operation::create_stud
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_studio();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[2114, 7212, 7534, 9044, 9241, 12318, 12321, 12413, 12417, 17136, 24551, 26617, 27120, 28708, 29477, 30111, 30515];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[2114, 7212, 7534, 9044, 9241, 12318, 12321, 12413, 12417, 17136, 24551, 26617, 27120, 28708, 29477, 30111, 30515])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2114).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_auth_mode(Some(convert_authmode_417574684d6f6465_8(field_value)?)), None => return Err(input_value_error("missing required field AuthMode")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7212).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_default_s3_location(Some(convert_xmlstring_586d6c537472696e67_9(field_value)?)), None => return Err(input_value_error("missing required field DefaultS3Location")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7534).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_description(Some(convert_xmlstringmaxlen256_586d6c537472696e674d61784c656e323536_18(field_value)?)), None => builder, };

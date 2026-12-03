@@ -30,9 +30,7 @@ pub(super) fn convert_activate_gateway(output: &aws_sdk_storagegateway::operatio
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.activate_gateway();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[410, 11291, 11294, 11296, 11297, 16299, 27120, 27138];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[410, 11291, 11294, 11296, 11297, 16299, 27120, 27138])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(410).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_activation_key(Some(convert_activationkey_41637469766174696f6e4b6579_13(field_value)?)), None => return Err(input_value_error("missing required field ActivationKey")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(11291).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_gateway_name(Some(convert_gatewayname_476174657761794e616d65_11(field_value)?)), None => return Err(input_value_error("missing required field GatewayName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(11294).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_gateway_region(Some(convert_regionid_526567696f6e4964_8(field_value)?)), None => return Err(input_value_error("missing required field GatewayRegion")), };

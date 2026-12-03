@@ -89,9 +89,7 @@ pub(super) fn convert_create_job(output: &aws_sdk_iot::operation::create_job::Cr
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_job();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[30689, 35469, 35525, 35800, 35826, 35828, 39323, 39324, 39329, 39371, 41200, 42794, 45089, 46936, 47058, 47086, 47531];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[30689, 35469, 35525, 35800, 35826, 35828, 39323, 39324, 39329, 39371, 41200, 42794, 45089, 46936, 47058, 47086, 47531])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(30689).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_abort_config(Some(convert_abortconfig_41626f7274436f6e666967_11(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35469).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_description(Some(convert_jobdescription_4a6f624465736372697074696f6e_14(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35525).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_destination_package_versions(Some(convert_destinationpackageversions_44657374696e6174696f6e5061636b61676556657273696f6e73_26(field_value)?)), None => builder, };

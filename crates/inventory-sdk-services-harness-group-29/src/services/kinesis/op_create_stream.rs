@@ -23,9 +23,7 @@ pub(super) fn convert_create_stream() -> Result<inventory_core::record::Record, 
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_stream();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[16046, 21176, 24714, 26430, 26431, 27120, 30224];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[16046, 21176, 24714, 26430, 26431, 27120, 30224])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(16046).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_max_record_size_in_kib(Some(convert_maxrecordsizeinkib_4d61785265636f726453697a65496e4b6942_18(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(21176).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_record_distribution_strategy(Some(convert_recorddistributionstrategy_5265636f7264446973747269627574696f6e5374726174656779_26(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(24714).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_shard_count(Some(convert_positiveintegerobject_506f736974697665496e74656765724f626a656374_21(field_value)?)), None => builder, };

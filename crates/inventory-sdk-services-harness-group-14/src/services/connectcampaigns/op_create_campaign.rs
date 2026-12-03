@@ -51,9 +51,7 @@ pub(super) fn convert_create_campaign(output: &aws_sdk_connectcampaigns::operati
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_campaign();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[34120, 35623, 41185, 41946, 46936];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[34120, 35623, 41185, 41946, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34120).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_connect_instance_id(Some(convert_instanceid_496e7374616e63654964_10(field_value)?)), None => return Err(input_value_error("missing required field connectInstanceId")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35623).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_dialer_config(Some(convert_dialerconfig_4469616c6572436f6e666967_12(field_value)?)), None => return Err(input_value_error("missing required field dialerConfig")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(41185).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_name(Some(convert_campaignname_43616d706169676e4e616d65_12(field_value)?)), None => return Err(input_value_error("missing required field name")), };

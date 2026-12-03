@@ -35,9 +35,7 @@ pub(super) fn convert_upload_layer_part(output: &aws_sdk_ecrpublic::operation::u
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.upload_layer_part();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[39870, 42210, 42212, 43805, 44081, 48228];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[39870, 42210, 42212, 43805, 44081, 48228])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(39870).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_layer_part_blob(Some(convert_layerpartblob_4c6179657250617274426c6f62_13(field_value)?)), None => return Err(input_value_error("missing required field layerPartBlob")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(42210).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_part_first_byte(Some(convert_partsize_5061727453697a65_8(field_value)?)), None => return Err(input_value_error("missing required field partFirstByte")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(42212).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_part_last_byte(Some(convert_partsize_5061727453697a65_8(field_value)?)), None => return Err(input_value_error("missing required field partLastByte")), };

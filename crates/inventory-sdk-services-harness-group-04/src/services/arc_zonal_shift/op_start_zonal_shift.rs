@@ -53,9 +53,7 @@ pub(super) fn convert_start_zonal_shift(output: &aws_sdk_arczonalshift::operatio
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.start_zonal_shift();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[32471, 33785, 36917, 44292];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[32471, 33785, 36917, 44292])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32471).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_away_from(Some(convert_availabilityzone_417661696c6162696c6974795a6f6e65_16(field_value)?)), None => return Err(input_value_error("missing required field awayFrom")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33785).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_comment(Some(convert_zonalshiftcomment_5a6f6e616c5368696674436f6d6d656e74_17(field_value)?)), None => return Err(input_value_error("missing required field comment")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(36917).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_expires_in(Some(convert_expiresin_45787069726573496e_9(field_value)?)), None => return Err(input_value_error("missing required field expiresIn")), };

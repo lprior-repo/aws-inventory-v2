@@ -27,9 +27,7 @@ pub(super) fn convert_list_vm_entitlements(output: &aws_sdk_evs::operation::list
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.list_vm_entitlements();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[34173, 36373, 36434, 40582, 41342];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[34173, 36373, 36434, 40582, 41342])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34173).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_connector_id(Some(convert_connectorid_436f6e6e6563746f724964_11(field_value)?)), None => return Err(input_value_error("missing required field connectorId")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(36373).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_entitlement_type(Some(convert_entitlementtype_456e7469746c656d656e7454797065_15(field_value)?)), None => return Err(input_value_error("missing required field entitlementType")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(36434).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_environment_id(Some(convert_environmentid_456e7669726f6e6d656e744964_13(field_value)?)), None => return Err(input_value_error("missing required field environmentId")), };

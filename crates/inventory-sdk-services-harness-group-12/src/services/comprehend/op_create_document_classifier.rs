@@ -72,9 +72,7 @@ pub(super) fn convert_create_document_classifier(output: &aws_sdk_comprehend::op
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_document_classifier();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[4283, 6572, 8184, 13040, 14461, 16764, 16817, 16851, 18552, 27120, 29799, 30015, 30062];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[4283, 6572, 8184, 13040, 14461, 16764, 16817, 16851, 18552, 27120, 29799, 30015, 30062])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4283).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_request_token(Some(convert_clientrequesttokenstring_436c69656e7452657175657374546f6b656e537472696e67_24(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6572).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_data_access_role_arn(Some(convert_iamrolearn_49616d526f6c6541726e_10(field_value)?)), None => return Err(input_value_error("missing required field DataAccessRoleArn")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(8184).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_document_classifier_name(Some(convert_comprehendarnname_436f6d70726568656e6441726e4e616d65_17(field_value)?)), None => return Err(input_value_error("missing required field DocumentClassifierName")), };
