@@ -1,282 +1,131 @@
 use crate::record::{FieldId, RecordError};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum CatalogKey {
-    Format,
-    ModelsCommit,
-    Services,
-
-    Name,
-
-    Protocols,
-
-    Operations,
-
-    Shapes,
-
-    Resources,
-
-    Kind,
-
-    Members,
-
-    Element,
-
-    MapKey,
-
-    MapValue,
-
-    Arn,
-
-    Flags,
-
-    Input,
-
-    Output,
-
-    ServiceShape,
-
-    SdkId,
-
-    EndpointPrefix,
-
-    ArnNamespace,
-
-    Sigv4Name,
-
-    ApiVersion,
-
-    Json10Payload,
-
-    Json11Payload,
-
-    CborPayload,
-
-    XmlNamespace,
-
-    PaginatedDefaults,
-
-    HttpMethod,
-
-    HttpUri,
-
-    HttpSuccess,
-
-    HostPrefix,
-
-    PaginatedInput,
-
-    PaginatedOutput,
-
-    PaginatedResult,
-
-    PaginatedLimit,
-
-    PaginatedPageSize,
-
-    Errors,
-
-    HttpChecksum,
-
-    JsonName,
-
-    MemberXmlName,
-
-    Ec2QueryName,
-
-    HttpLabel,
-
-    HttpQuery,
-
-    HttpQueryParams,
-
-    HttpHeader,
-
-    HttpPrefixHeaders,
-
-    HttpPayload,
-
-    HttpResponseCode,
-
-    MemberHostLabel,
-
-    XmlFlattened,
-
-    XmlAttribute,
-
-    MemberXmlNamespace,
-
-    TimestampFormat,
-
-    IdempotencyToken,
-
-    MediaType,
-
-    Sensitive,
-
-    ShapeXmlName,
-
-    ShapeXmlNamespace,
-
-    ShapeTimestampFormat,
-
-    ListMemberName,
-
-    MapKeyName,
-
-    MapValueName,
-
-    Sparse,
-
-    Streaming,
-
-    HttpError,
-
-    AwsQueryError,
-    ErrorRetryable,
-    MemberId,
-    MemberTarget,
-    MemberRequired,
-    FieldNames,
-    FieldNameOffsets,
-    XmlPrefix,
-    XmlUri,
-    AwsQueryStatus,
-    ErrorThrottling,
-    MemberXmlUri,
-    MemberXmlPrefix,
-    ShapeXmlPrefix,
-    ServiceVersion,
-    NoErrorWrapping,
-    AwsQueryCompatible,
-    CommonErrors,
-    PaginatorMaxPageSize,
-    ElementWire,
-    MapKeyWire,
-    MapValueWire,
-    ErrorKind,
-    RequestCompression,
-    DefaultValue,
-    ClientOptional,
-    S3UnwrappedXmlOutput,
-    ShapeOffsets,
-    EnumValues,
-    ValueConstraints,
-    References,
-    ArnReference,
-    ResourceOperations,
-    ResourceIdentifiers,
+// Keep the public enum order independent from the explicit wire field IDs.
+// This list expands to an ordinary enum and an exhaustive match.
+macro_rules! catalog_keys {
+    ($($key:ident => $field:literal),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[non_exhaustive]
+        pub enum CatalogKey {
+            $($key,)+
+        }
+
+        impl CatalogKey {
+            fn number(self) -> u32 {
+                match self {
+                    $(Self::$key => $field,)+
+                }
+            }
+        }
+    };
+}
+
+catalog_keys! {
+    Format => 1,
+    ModelsCommit => 2,
+    Services => 3,
+    Name => 4,
+    Protocols => 5,
+    Operations => 6,
+    Shapes => 7,
+    Resources => 8,
+    Kind => 9,
+    Members => 10,
+    Element => 11,
+    MapKey => 12,
+    MapValue => 13,
+    Arn => 14,
+    Flags => 15,
+    Input => 16,
+    Output => 17,
+    ServiceShape => 18,
+    SdkId => 19,
+    EndpointPrefix => 20,
+    ArnNamespace => 21,
+    Sigv4Name => 22,
+    ApiVersion => 23,
+    Json10Payload => 24,
+    Json11Payload => 25,
+    CborPayload => 26,
+    XmlNamespace => 27,
+    PaginatedDefaults => 28,
+    HttpMethod => 29,
+    HttpUri => 30,
+    HttpSuccess => 31,
+    HostPrefix => 32,
+    PaginatedInput => 33,
+    PaginatedOutput => 34,
+    PaginatedResult => 35,
+    PaginatedLimit => 36,
+    PaginatedPageSize => 37,
+    Errors => 38,
+    HttpChecksum => 39,
+    JsonName => 40,
+    MemberXmlName => 41,
+    Ec2QueryName => 42,
+    HttpLabel => 43,
+    HttpQuery => 44,
+    HttpQueryParams => 45,
+    HttpHeader => 46,
+    HttpPrefixHeaders => 47,
+    HttpPayload => 48,
+    HttpResponseCode => 49,
+    MemberHostLabel => 50,
+    XmlFlattened => 51,
+    XmlAttribute => 52,
+    MemberXmlNamespace => 53,
+    TimestampFormat => 54,
+    IdempotencyToken => 55,
+    MediaType => 56,
+    Sensitive => 57,
+    ShapeXmlName => 58,
+    ShapeXmlNamespace => 59,
+    ShapeTimestampFormat => 60,
+    ListMemberName => 61,
+    MapKeyName => 62,
+    MapValueName => 63,
+    Sparse => 64,
+    Streaming => 65,
+    HttpError => 66,
+    AwsQueryError => 67,
+    ErrorRetryable => 68,
+    MemberId => 69,
+    MemberTarget => 70,
+    MemberRequired => 71,
+    FieldNames => 72,
+    FieldNameOffsets => 73,
+    XmlPrefix => 74,
+    XmlUri => 75,
+    AwsQueryStatus => 76,
+    ErrorThrottling => 77,
+    MemberXmlUri => 78,
+    MemberXmlPrefix => 79,
+    ShapeXmlPrefix => 80,
+    ServiceVersion => 81,
+    NoErrorWrapping => 82,
+    AwsQueryCompatible => 83,
+    CommonErrors => 84,
+    PaginatorMaxPageSize => 85,
+    ElementWire => 86,
+    MapKeyWire => 87,
+    MapValueWire => 88,
+    ErrorKind => 89,
+    RequestCompression => 90,
+    DefaultValue => 91,
+    ClientOptional => 92,
+    S3UnwrappedXmlOutput => 93,
+    ShapeOffsets => 94,
+    EnumValues => 95,
+    ValueConstraints => 96,
+    References => 97,
+    ArnReference => 98,
+    ResourceOperations => 99,
+    ResourceIdentifiers => 100,
 }
 
 impl CatalogKey {
     pub fn field(self) -> Result<FieldId, RecordError> {
         FieldId::new(self.number())
-    }
-
-    fn number(self) -> u32 {
-        match self {
-            Self::Format => 1,
-            Self::ModelsCommit => 2,
-            Self::Services => 3,
-            Self::Name => 4,
-            Self::Protocols => 5,
-            Self::Operations => 6,
-            Self::Shapes => 7,
-            Self::Resources => 8,
-            Self::Kind => 9,
-            Self::Members => 10,
-            Self::Element => 11,
-            Self::MapKey => 12,
-            Self::MapValue => 13,
-            Self::Arn => 14,
-            Self::Flags => 15,
-            Self::Input => 16,
-            Self::Output => 17,
-            Self::ServiceShape => 18,
-            Self::SdkId => 19,
-            Self::EndpointPrefix => 20,
-            Self::ArnNamespace => 21,
-            Self::Sigv4Name => 22,
-            Self::ApiVersion => 23,
-            Self::Json10Payload => 24,
-            Self::Json11Payload => 25,
-            Self::CborPayload => 26,
-            Self::XmlNamespace => 27,
-            Self::PaginatedDefaults => 28,
-            Self::HttpMethod => 29,
-            Self::HttpUri => 30,
-            Self::HttpSuccess => 31,
-            Self::HostPrefix => 32,
-            Self::PaginatedInput => 33,
-            Self::PaginatedOutput => 34,
-            Self::PaginatedResult => 35,
-            Self::PaginatedLimit => 36,
-            Self::PaginatedPageSize => 37,
-            Self::Errors => 38,
-            Self::HttpChecksum => 39,
-            Self::JsonName => 40,
-            Self::MemberXmlName => 41,
-            Self::Ec2QueryName => 42,
-            Self::HttpLabel => 43,
-            Self::HttpQuery => 44,
-            Self::HttpQueryParams => 45,
-            Self::HttpHeader => 46,
-            Self::HttpPrefixHeaders => 47,
-            Self::HttpPayload => 48,
-            Self::HttpResponseCode => 49,
-            Self::MemberHostLabel => 50,
-            Self::XmlFlattened => 51,
-            Self::XmlAttribute => 52,
-            Self::MemberXmlNamespace => 53,
-            Self::TimestampFormat => 54,
-            Self::IdempotencyToken => 55,
-            Self::MediaType => 56,
-            Self::Sensitive => 57,
-            Self::ShapeXmlName => 58,
-            Self::ShapeXmlNamespace => 59,
-            Self::ShapeTimestampFormat => 60,
-            Self::ListMemberName => 61,
-            Self::MapKeyName => 62,
-            Self::MapValueName => 63,
-            Self::Sparse => 64,
-            Self::Streaming => 65,
-            Self::HttpError => 66,
-            Self::AwsQueryError => 67,
-            Self::ErrorRetryable => 68,
-            Self::MemberId => 69,
-            Self::MemberTarget => 70,
-            Self::MemberRequired => 71,
-            Self::FieldNames => 72,
-            Self::FieldNameOffsets => 73,
-            Self::XmlPrefix => 74,
-            Self::XmlUri => 75,
-            Self::AwsQueryStatus => 76,
-            Self::ErrorThrottling => 77,
-            Self::MemberXmlUri => 78,
-            Self::MemberXmlPrefix => 79,
-            Self::ShapeXmlPrefix => 80,
-            Self::ServiceVersion => 81,
-            Self::NoErrorWrapping => 82,
-            Self::AwsQueryCompatible => 83,
-            Self::CommonErrors => 84,
-            Self::PaginatorMaxPageSize => 85,
-            Self::ElementWire => 86,
-            Self::MapKeyWire => 87,
-            Self::MapValueWire => 88,
-            Self::ErrorKind => 89,
-            Self::RequestCompression => 90,
-            Self::DefaultValue => 91,
-            Self::ClientOptional => 92,
-            Self::S3UnwrappedXmlOutput => 93,
-            Self::ShapeOffsets => 94,
-            Self::EnumValues => 95,
-            Self::ValueConstraints => 96,
-            Self::References => 97,
-            Self::ArnReference => 98,
-            Self::ResourceOperations => 99,
-            Self::ResourceIdentifiers => 100,
-        }
     }
 }
 

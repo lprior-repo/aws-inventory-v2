@@ -111,7 +111,7 @@ impl Snapshot {
     }
 
     pub async fn detail(&mut self, node: &GraphNode) -> Result<Option<StoredResource>, StoreError> {
-        resource_key([&node.account, &node.region, &node.kind, &node.id])?;
+        node.resource_key()?;
         match queries::detail(&mut self.tx, node).await? {
             Some(row) => {
                 let key = row_key(&row)?;

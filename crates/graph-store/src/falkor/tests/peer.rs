@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::thread::JoinHandle;
@@ -8,6 +9,20 @@ type PeerResult<T> = Result<T, String>;
 pub(super) struct Peer {
     pub(super) endpoint: String,
     server: JoinHandle<PeerResult<Vec<String>>>,
+}
+
+pub(super) fn scripted(
+    mut script: VecDeque<(String, String)>,
+) -> Result<(Peer, Vec<String>), Box<dyn std::error::Error>> {
+    let expected = script.iter().map(|(query, _)| query.clone()).collect();
+    let peer = Peer::start(move |query| {
+        let (expected, response) = script.pop_front().ok_or("unexpected extra query")?;
+        if query != expected {
+            return Err(format!("expected {expected}, got {query}"));
+        }
+        Ok(response)
+    })?;
+    Ok((peer, expected))
 }
 
 impl Peer {

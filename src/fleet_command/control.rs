@@ -64,60 +64,39 @@ async fn execute(command: FleetCommand, cancel: &CancellationToken) -> Result<Ex
                 },
                 None => Request::Ping {},
             };
-            super::write_json(
-                &client(&options.connection)?
-                    .request(&request, cancel)
-                    .await?,
-            )?;
+            request_json(&client(&options.connection)?, request, cancel).await?;
         }
-        FleetCommand::Jobs(options) => super::write_json(
-            &client(&options.connection)?
-                .request(
-                    &Request::List {
-                        after: options.after,
-                        limit: options.limit,
-                    },
-                    cancel,
-                )
-                .await?,
-        )?,
-        FleetCommand::Events(options) => super::write_json(
-            &client(&options.connection)?
-                .request(
-                    &Request::Events {
-                        after: options.after,
-                        limit: options.limit,
-                    },
-                    cancel,
-                )
-                .await?,
-        )?,
-        FleetCommand::Cancel(options) => super::write_json(
-            &client(&options.connection)?
-                .request(
-                    &Request::Cancel {
-                        id: Id::parse(&options.job)?,
-                    },
-                    cancel,
-                )
-                .await?,
-        )?,
-        FleetCommand::Drain(options) => super::write_json(
-            &client(&options)?
-                .request(&Request::Drain {}, cancel)
-                .await?,
-        )?,
-        FleetCommand::Prune(options) => super::write_json(
-            &client(&options.connection)?
-                .request(
-                    &Request::Prune {
-                        through: options.through,
-                        limit: options.limit,
-                    },
-                    cancel,
-                )
-                .await?,
-        )?,
+        FleetCommand::Jobs(options) => {
+            let request = Request::List {
+                after: options.after,
+                limit: options.limit,
+            };
+            request_json(&client(&options.connection)?, request, cancel).await?;
+        }
+        FleetCommand::Events(options) => {
+            let request = Request::Events {
+                after: options.after,
+                limit: options.limit,
+            };
+            request_json(&client(&options.connection)?, request, cancel).await?;
+        }
+        FleetCommand::Cancel(options) => {
+            let client = client(&options.connection)?;
+            let request = Request::Cancel {
+                id: Id::parse(&options.job)?,
+            };
+            request_json(&client, request, cancel).await?;
+        }
+        FleetCommand::Drain(options) => {
+            request_json(&client(&options)?, Request::Drain {}, cancel).await?;
+        }
+        FleetCommand::Prune(options) => {
+            let request = Request::Prune {
+                through: options.through,
+                limit: options.limit,
+            };
+            request_json(&client(&options.connection)?, request, cancel).await?;
+        }
         FleetCommand::Report(options) => {
             let id = Id::parse(&options.job.job)?;
             let (bytes, hash) = publish_report(
@@ -134,6 +113,10 @@ async fn execute(command: FleetCommand, cancel: &CancellationToken) -> Result<Ex
         _ => anyhow::bail!("unexpected local-control command"),
     }
     Ok(ExitCode::SUCCESS)
+}
+
+async fn request_json(client: &Client, request: Request, cancel: &CancellationToken) -> Result<()> {
+    super::write_json(&client.request(&request, cancel).await?)
 }
 
 fn client(options: &FleetSocketArgs) -> Result<Client> {

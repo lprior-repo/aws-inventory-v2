@@ -210,3 +210,80 @@ fn graph_key(kind: u32, id: u32) -> Result<ResourceKey, StoreError> {
         &format!("id-{id}"),
     ])
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_filtered_keyset_hydrates_only_matching_rows_from_the_pinned_snapshot()
+-> TestResult {
+    let (database, _) = populated_database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    sqlx::query("UPDATE inventory.resources SET name='pattern %_!' WHERE kind='AWS::Example::Kind0' AND id IN ('id-1','id-10','id-2','id-20')")
+        .execute(&writer).await?;
+    sqlx::query("INSERT INTO inventory.tags SELECT account,region,kind,id,'label','before' FROM inventory.resources WHERE kind='AWS::Example::Kind0' AND id IN ('id-1','id-10','id-2','id-21')")
+        .execute(&writer).await?;
+    sqlx::query("INSERT INTO inventory.tag_observations SELECT account,region,kind,id,'complete',7,7 FROM inventory.resources WHERE kind='AWS::Example::Kind0' AND id='id-2'")
+        .execute(&writer).await?;
+    let filter = ResourceFilter {
+        account: Some("111111111111".into()),
+        region: Some("us-east-1".into()),
+        kind: Some("AWS::Example::Kind0".into()),
+        text: Some("%_!".into()),
+        tag: Some(TagFilter {
+            key: "label".into(),
+            value: Some("before".into()),
+        }),
+    };
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let first = snapshot
+        .page_row_slice(
+            &filter,
+            PageRequest {
+                limit: 2,
+                after: None,
+            },
+        )
+        .await?;
+    assert_eq!(
+        first
+            .rows
+            .iter()
+            .map(|row| row.key.id.as_str())
+            .collect::<Vec<_>>(),
+        ["id-1", "id-10"]
+    );
+    let cursor = first.next.ok_or("expected one more matching row")?;
+    assert_eq!(cursor.id, "id-10");
+
+    sqlx::query("UPDATE inventory.tags SET tag_value='after' WHERE id='id-2' AND kind='AWS::Example::Kind0'")
+        .execute(&writer).await?;
+    let next = PageRequest {
+        limit: 2,
+        after: Some(cursor),
+    };
+    let tail = snapshot.page_row_slice(&filter, next.clone()).await?;
+    assert_eq!(tail.rows.len(), 1);
+    assert_eq!(tail.next, None);
+    let row = tail.rows.first().ok_or("expected pinned matching row")?;
+    assert_eq!(row.key.id.as_str(), "id-2");
+    assert_eq!(
+        row.tags,
+        [ResourceTag {
+            key: "label".into(),
+            value: "before".into()
+        }]
+    );
+    let observation = row.tag_observation.ok_or("expected pinned observation")?;
+    assert_eq!(observation.last_complete_at_ms, Some(7));
+    snapshot.finish().await?;
+
+    let mut fresh = reader.snapshot().await?;
+    let empty = fresh.page_row_slice(&filter, next).await?;
+    assert!(empty.rows.is_empty());
+    assert_eq!(empty.next, None);
+    fresh.finish().await?;
+    reader.pool.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
+}

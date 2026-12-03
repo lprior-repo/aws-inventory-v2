@@ -48,7 +48,10 @@ fn response_headers(protocol: WireProtocol) -> (&'static str, &'static str) {
 
 pub(super) enum Response {
     Bytes(String),
-    Blocked(std::sync::Arc<super::script::Gate>),
+    Blocked {
+        gate: std::sync::Arc<super::script::Gate>,
+        reply: Option<String>,
+    },
 }
 
 pub(super) async fn read(
@@ -149,6 +152,8 @@ fn parse(headers: &str, body: &str, scenario: &Scenario, connection_id: usize) -
         connection_id,
         page,
         root,
+        received: std::time::Instant::now(),
+        reply_ready: None,
     })
 }
 fn signing_identity(headers: &str, scenario: &Scenario) -> Result<(String, String, String)> {

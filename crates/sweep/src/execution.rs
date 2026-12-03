@@ -104,6 +104,7 @@ pub(super) struct BootstrapContext<'a, 'catalog, C: CredentialSource> {
     pub resolved_endpoints: &'a resolved_endpoints::ResolvedEndpoints,
     pub shutdown_grace: Duration,
     pub _credential_source: std::marker::PhantomData<&'a C>,
+    pub cooperative_pages: bool,
 }
 
 pub(super) struct RuntimeContext<'a, 'catalog, C: CredentialSource, S: InventoryStore> {
@@ -113,7 +114,7 @@ pub(super) struct RuntimeContext<'a, 'catalog, C: CredentialSource, S: Inventory
     pub lease_ms: i64,
     pub endpoints: discovery::EndpointCache,
     pub consumers: page::consumer_index::ConsumerIndexRef<'a, 'catalog>,
-    pub page_slots: Option<&'a std::sync::Arc<tokio::sync::Semaphore>>,
+    page_slots: Option<&'a shared::PageSlots>,
     pub progress: &'a crate::control::Progress,
 }
 

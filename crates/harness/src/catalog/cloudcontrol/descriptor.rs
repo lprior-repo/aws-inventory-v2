@@ -4,14 +4,15 @@ use serde_json::Value;
 
 use crate::HarnessError;
 use crate::catalog::archive::{Entry, handlers};
-use crate::catalog::cloudcontrol::{handler_schema, permissions, truthy};
+use crate::catalog::cloudcontrol::{handler_schema, truthy};
+use crate::catalog::descriptor_doc::{
+    identity_fields, redaction_fields, schema_fields, source_fields,
+};
 use crate::catalog::json::Json;
 use crate::catalog::rules::{
     ARN_TEMPLATES, Descriptor, MODEL_REQUIRED, NATIVE, Rule, enrich_rules, reviewed_rules,
-    rules_json,
 };
 use crate::catalog::schema::{empty_model_valid, snake};
-use crate::provenance::sha256_hex;
 
 mod fields;
 
@@ -118,67 +119,30 @@ fn document_row(
     name: &str,
     parts: &Parts,
 ) -> Json {
-    let mut entries = identity_fields(service, resource, name, parts);
-    entries.extend(schema_fields(name, parts));
-    entries.extend(redaction_fields(parts));
-    entries.extend(source_fields(entry, schema, &parts.paths.columns));
+    let paths = &parts.paths;
+    let mut entries: Vec<_> = identity_fields(
+        service,
+        resource,
+        name,
+        &parts.kind,
+        false,
+        parts.list_validation,
+    )
+    .collect();
+    entries.extend(schema_fields(
+        &paths.primary,
+        &parts.arns,
+        arn_template(name),
+        arn_identifier_pointer(name, &paths.primary),
+        &parts.name_pointers,
+    ));
+    entries.extend(redaction_fields(
+        &paths.write_only,
+        &paths.sensitive,
+        &parts.rules,
+    ));
+    entries.extend(source_fields(entry, schema, paths.columns.clone()));
     Json::Object(entries)
-}
-
-fn identity_fields(
-    service: &str,
-    resource: &str,
-    name: &str,
-    parts: &Parts,
-) -> Vec<(String, Json)> {
-    vec![
-        ("type_name".to_owned(), Json::string(name)),
-        ("kind".to_owned(), Json::string(parts.kind.as_str())),
-        (
-            "view_name".to_owned(),
-            Json::string(format!("aws_cc_{}_{}", snake(service), snake(resource))),
-        ),
-        ("service".to_owned(), Json::string(snake(service))),
-        ("scope".to_owned(), Json::string("regional")),
-        ("home_region".to_owned(), Json::Null),
-        ("read_supported".to_owned(), Json::Bool(true)),
-        ("list_supported".to_owned(), Json::Bool(true)),
-        ("list_requires_model".to_owned(), Json::Bool(false)),
-        (
-            "list_model_validation".to_owned(),
-            Json::string(parts.list_validation),
-        ),
-    ]
-}
-
-fn schema_fields(name: &str, parts: &Parts) -> Vec<(String, Json)> {
-    let primary = &parts.paths.primary;
-    let arns = &parts.arns;
-    vec![
-        ("primary_identifier".to_owned(), Json::strings(primary)),
-        (
-            "identifier_is_arn".to_owned(),
-            Json::Bool(identifier_is_arn(primary, arns)),
-        ),
-        ("arn_pointers".to_owned(), Json::strings(&arn_list(arns))),
-        ("arn_template".to_owned(), arn_template(name)),
-        (
-            "arn_identifier_pointer".to_owned(),
-            arn_identifier_pointer(name, primary),
-        ),
-        (
-            "name_pointers".to_owned(),
-            Json::strings(&parts.name_pointers),
-        ),
-    ]
-}
-
-fn arn_list(arns: &BTreeSet<String>) -> Vec<String> {
-    arns.iter().cloned().collect()
-}
-
-fn identifier_is_arn(primary: &[String], arns: &BTreeSet<String>) -> bool {
-    primary.len() == 1 && primary.first().is_some_and(|value| arns.contains(value))
 }
 
 fn arn_template(name: &str) -> Json {
@@ -199,37 +163,4 @@ fn arn_identifier_pointer(name: &str, primary: &[String]) -> Json {
     } else {
         Json::Null
     }
-}
-
-fn redaction_fields(parts: &Parts) -> Vec<(String, Json)> {
-    vec![
-        (
-            "write_only_properties".to_owned(),
-            Json::strings(&parts.paths.write_only),
-        ),
-        (
-            "sensitive_properties".to_owned(),
-            Json::strings(&parts.paths.sensitive),
-        ),
-        ("relationships".to_owned(), rules_json(&parts.rules)),
-    ]
-}
-
-fn source_fields(entry: &Entry, schema: &Value, columns: &Json) -> Vec<(String, Json)> {
-    vec![
-        ("schema_file".to_owned(), Json::string(entry.file.as_str())),
-        (
-            "schema_sha256".to_owned(),
-            Json::string(sha256_hex(&entry.raw)),
-        ),
-        (
-            "read_permissions".to_owned(),
-            Json::strings(&permissions(schema, "read")),
-        ),
-        (
-            "list_permissions".to_owned(),
-            Json::strings(&permissions(schema, "list")),
-        ),
-        ("columns".to_owned(), columns.clone()),
-    ]
 }

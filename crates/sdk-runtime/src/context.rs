@@ -32,7 +32,6 @@ struct ScopedConfigKey {
     region: Arc<str>,
     endpoint_url: Arc<str>,
     max_body_bytes: usize,
-    exclusions: MemberExclusions,
 }
 
 struct ClientFlightGuard {
@@ -105,13 +104,13 @@ struct Shared {
     cancellation: CancellationToken,
     sdk_clients: Mutex<HashMap<ClientCacheKey, Box<dyn Any + Send + Sync>>>,
     sdk_client_flights: ClientFlightCache,
-    scoped_configs: Mutex<Vec<(ScopedConfigKey, SdkConfig)>>,
+    scoped_configs: Mutex<Vec<(ScopedConfigKey, Arc<SdkConfig>)>>,
 }
 
 #[derive(Clone)]
 pub struct Context {
     shared: Arc<Shared>,
-    sdk_config: SdkConfig,
+    sdk_config: Arc<SdkConfig>,
     region: Region,
     base_endpoint_url: Option<Arc<str>>,
     scoped_endpoint_url: Option<Arc<str>>,
@@ -173,7 +172,7 @@ impl Context {
         });
         Ok(Self {
             shared,
-            sdk_config,
+            sdk_config: Arc::new(sdk_config),
             region: options.region,
             base_endpoint_url: configured_endpoint,
             scoped_endpoint_url: None,
@@ -388,7 +387,7 @@ impl Context {
         let sdk_config = self.sdk_config.to_builder().region(region.clone()).build();
         Self {
             shared: self.shared.clone(),
-            sdk_config,
+            sdk_config: Arc::new(sdk_config),
             region,
             base_endpoint_url: self.base_endpoint_url.clone(),
             scoped_endpoint_url: endpoint_url.map(Arc::from),
@@ -411,7 +410,7 @@ impl Context {
             ));
         }
         let (sdk_config, scoped_endpoint_url) =
-            self.scoped_config(&region, endpoint_url, exclusions, max_body_bytes)?;
+            self.scoped_config(&region, endpoint_url, max_body_bytes)?;
         Ok(Self {
             shared: self.shared.clone(),
             sdk_config,
@@ -427,23 +426,31 @@ impl Context {
         &self,
         region: &Region,
         endpoint_url: &str,
-        exclusions: MemberExclusions,
         max_body_bytes: usize,
-    ) -> Result<(SdkConfig, Arc<str>), ApiError> {
+    ) -> Result<(Arc<SdkConfig>, Arc<str>), ApiError> {
         let mut configs = self
             .shared
             .scoped_configs
             .lock()
             .map_err(|_| ApiError::Permanent("SDK context cache poisoned".into()))?;
-        let cached = configs.iter().find(|(key, _)| {
-            key.region.as_ref() == region.as_ref()
-                && key.endpoint_url.as_ref() == endpoint_url
-                && key.max_body_bytes == max_body_bytes
-                && key.exclusions == exclusions
-        });
-        match cached {
-            Some((key, config)) => Ok((config.clone(), Arc::clone(&key.endpoint_url))),
-            None => {
+        // Compare borrowed keys on hits. Exclusions only affect decoding in the
+        // returned Context; they are not part of the shared transport config.
+        let requested = (region.as_ref(), endpoint_url, max_body_bytes);
+        match configs.binary_search_by(|(key, _)| {
+            (
+                key.region.as_ref(),
+                key.endpoint_url.as_ref(),
+                key.max_body_bytes,
+            )
+                .cmp(&requested)
+        }) {
+            Ok(index) => {
+                let (key, config) = configs.get(index).ok_or_else(|| {
+                    ApiError::Permanent("SDK scope cache index out of range".into())
+                })?;
+                Ok((Arc::clone(config), Arc::clone(&key.endpoint_url)))
+            }
+            Err(index) => {
                 configs.try_reserve(1).map_err(|_| {
                     ApiError::Exhausted("SDK context cache allocation failed".into())
                 })?;
@@ -454,22 +461,24 @@ impl Context {
                     .use_fips(false)
                     .use_dual_stack(false)
                     .build();
-                let configured = configure_transport(
+                let configured = Arc::new(configure_transport(
                     &regional,
                     self.shared.base_http_client.clone(),
                     max_body_bytes,
                     self.shared.stats.clone(),
-                );
-                let scoped_endpoint_url: Arc<str> = Arc::from(endpoint_url);
-                configs.push((
-                    ScopedConfigKey {
-                        region: Arc::from(region.as_ref()),
-                        endpoint_url: Arc::clone(&scoped_endpoint_url),
-                        max_body_bytes,
-                        exclusions,
-                    },
-                    configured.clone(),
                 ));
+                let scoped_endpoint_url: Arc<str> = Arc::from(endpoint_url);
+                configs.insert(
+                    index,
+                    (
+                        ScopedConfigKey {
+                            region: Arc::from(region.as_ref()),
+                            endpoint_url: Arc::clone(&scoped_endpoint_url),
+                            max_body_bytes,
+                        },
+                        Arc::clone(&configured),
+                    ),
+                );
                 Ok((configured, scoped_endpoint_url))
             }
         }
@@ -489,7 +498,7 @@ impl Context {
         );
         Ok(Self {
             shared: self.shared.clone(),
-            sdk_config,
+            sdk_config: Arc::new(sdk_config),
             region: self.region.clone(),
             base_endpoint_url: self.base_endpoint_url.clone(),
             scoped_endpoint_url: self.scoped_endpoint_url.clone(),
@@ -727,6 +736,38 @@ mod tests {
             endpoint,
             MemberExclusions::default(),
             16,
+        )?;
+        let other_region =
+            context.with_call_scope(Region::new("us-east-1"), endpoint, exclusions, 32)?;
+        let reordered =
+            context.with_call_scope(Region::new("us-west-2"), endpoint, exclusions, 32)?;
+        ensure(
+            std::ptr::eq(reordered.sdk_config(), first.sdk_config()),
+            "scope with different exclusions did not reuse transport config",
+        )?;
+        ensure(
+            !std::ptr::eq(other_region.sdk_config(), first.sdk_config()),
+            "transport config was incorrectly shared across regions",
+        )?;
+        ensure_eq(
+            reordered.endpoint_url(),
+            first.endpoint_url(),
+            "reused endpoint",
+        )?;
+        ensure_eq(
+            other_region.sdk_config().region().map(Region::as_ref),
+            Some("us-east-1"),
+            "regional transport config",
+        )?;
+        ensure_eq(
+            first.sdk_config().region().map(Region::as_ref),
+            Some("us-west-2"),
+            "original transport config",
+        )?;
+        ensure_eq(
+            first.exclusions(),
+            MemberExclusions::default(),
+            "original scoped exclusions",
         )?;
         ensure_eq(excluded.exclusions(), exclusions, "scoped exclusions")?;
         ensure_eq(

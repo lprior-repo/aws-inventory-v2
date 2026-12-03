@@ -161,6 +161,67 @@ impl Session {
         Ok(counts)
     }
 
+    pub(super) async fn exact_resource_ids(
+        &self,
+        accounts: &[String],
+        workload: &super::catalog::ProbePlan,
+        items_per_root: u32,
+    ) -> Result<u128> {
+        ensure!(
+            (1..=128).contains(&accounts.len())
+                && (1..=32).contains(&workload.regions.len())
+                && (1..=4096).contains(&items_per_root)
+                && usize::from(workload.instance_roots) == workload.regions.len()
+                && (workload.volume_roots == 0
+                    || usize::from(workload.volume_roots) == workload.regions.len())
+                && workload.bucket_roots <= 1,
+            "SQL exact resource fixture bounds"
+        );
+        let started = Instant::now();
+        // The protocol peer independently generates these IDs. The resource
+        // primary key and separate cardinality assertions rule out extra rows.
+        let missing: Option<(String, String, String, String)> = tokio::time::timeout(
+            DEADLINE,
+            sqlx::query_as(
+                "WITH regions AS (
+                     SELECT region, ordinal-1 AS idx
+                     FROM unnest($2::text[]) WITH ORDINALITY AS r(region, ordinal)
+                 ), roots AS (
+                     SELECT region, idx, $4::text AS kind, 0 AS family FROM regions
+                     UNION ALL
+                     SELECT region, idx, $5::text, 1 FROM regions WHERE $7::bool
+                     UNION ALL
+                     SELECT 'global', 0, $6::text, 2 WHERE $8::bool
+                 )
+                 SELECT a.account, r.region, r.kind, e.id
+                 FROM unnest($1::text[]) AS a(account) CROSS JOIN roots r
+                 CROSS JOIN generate_series(0,$3::int-1) AS i(item)
+                 CROSS JOIN LATERAL (SELECT CASE r.family
+                   WHEN 0 THEN 'i-'||lpad(to_hex(i.item),8,'0')
+                   WHEN 1 THEN 'vol-'||lpad(to_hex(r.idx),2,'0')||lpad(to_hex(i.item),8,'0')
+                   ELSE 'arn:aws:s3:::fleet-'||a.account||'-bucket-'||lpad(i.item::text,6,'0')
+                 END AS id) e
+                 WHERE NOT EXISTS (
+                   SELECT 1 FROM inventory.resources t
+                   WHERE (t.account,t.region,t.kind,t.id)=(a.account,r.region,r.kind,e.id)
+                 ) LIMIT 1",
+            )
+            .bind(accounts)
+            .bind(&workload.regions)
+            .bind(i32::try_from(items_per_root)?)
+            .bind(KIND)
+            .bind(super::catalog::VOLUME_KIND)
+            .bind(super::catalog::BUCKET_KIND)
+            .bind(workload.volume_roots != 0)
+            .bind(workload.bucket_roots != 0)
+            .fetch_optional(&self.pool),
+        )
+        .await
+        .context("SQL exact resource query exceeded fixture deadline")??;
+        ensure!(missing.is_none(), "SQL fixture resource missing: {missing:?}");
+        Ok(started.elapsed().as_micros())
+    }
+
     pub(super) async fn first_visible_resource(&self, started: Instant) -> Result<Duration> {
         tokio::time::timeout(DEADLINE, async {
             loop {

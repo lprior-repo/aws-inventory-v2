@@ -117,7 +117,7 @@ async fn run_worker(
                         lease,
                         heartbeat,
                         permit,
-                        page_slots: context.page_slots.cloned(),
+                        page_slots: context.page_slots.map(|slots| slots.semaphore().clone()),
                     },
                     || may_claim(executor, budget, slice_exhausted),
                     |lease, keep| page::stage_page(context, lease, keep),

@@ -111,7 +111,7 @@ pub(super) fn purpose(
             Ok(PlanPurpose::RegionDiscovery {
                 regions_path: metadata::id_path(metadata::list(map_value, 2)?)?,
                 region_name_path: metadata::id_path(metadata::list(map_value, 3)?)?,
-                opt_in_status_path: optional_path(map_value, 4)?,
+                opt_in_status_path: metadata::optional_id_path(map_value, 4)?,
             })
         }
         4 => {
@@ -119,16 +119,6 @@ pub(super) fn purpose(
             Ok(PlanPurpose::EndpointDiscovery)
         }
         _ => Err(RuntimeCatalogError::Capability),
-    }
-}
-
-pub(super) fn optional_path(
-    map_value: crate::record::MapRef<'_>,
-    key: u32,
-) -> Result<Option<Box<[crate::record::FieldId]>>, RuntimeCatalogError> {
-    match map_value.get_field(crate::record::FieldId::new(key)?)? {
-        Some(ValueRef::Null) | None => Ok(None),
-        Some(value) => Ok(Some(metadata::id_path(list_value(value)?)?)),
     }
 }
 

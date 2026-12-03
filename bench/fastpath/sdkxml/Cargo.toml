@@ -1,0 +1,20 @@
+[package]
+name = "sdkxml"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fastpath = { path = "../fastpath" }
+fixtures = { path = "../fixtures" }
+tokio.workspace = true
+libc = "0.2"
+bytes = "1"
+http = "1"
+rustls.workspace = true
+aws-sdk-iam = { version = "1", default-features = false, features = ["rt-tokio", "default-https-client", "behavior-version-latest"] }
+aws-sdk-ec2 = { version = "1", default-features = false, features = ["rt-tokio", "default-https-client", "behavior-version-latest"] }
+aws-smithy-types = "1"
+aws-smithy-runtime-api = "1"
+aws-smithy-http-client = { version = "1", features = ["test-util", "rustls-aws-lc"] }

@@ -80,6 +80,15 @@ fn full_pinned_catalog_matches_the_scanned_validator() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn public_catalog_keys_keep_their_wire_field_ids() -> TestResult {
+    assert_eq!(ALL_KEYS.len(), 100);
+    for (&key, id) in ALL_KEYS.iter().zip(1_u32..=100) {
+        assert_eq!(key.field()?, crate::record::FieldId::new(id)?, "{key:?}");
+    }
+    Ok(())
+}
+
 pub(in crate::catalog) const ALL_KEYS: &[CatalogKey] = &[
     CatalogKey::Format,
     CatalogKey::ModelsCommit,

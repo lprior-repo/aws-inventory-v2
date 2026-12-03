@@ -1,4 +1,4 @@
-use super::support::{NameError, ServiceOverlay, service};
+use super::support::{NameError, ServiceOverlay, reviewed_service};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
@@ -11,45 +11,24 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             ],
             super::cloudformation_0::MODEL_DEFERRALS,
         )?,
-        service(
+        reviewed_service(
             "cloudfront-keyvaluestore",
-            [super::cloudfront_keyvaluestore_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::cloudfront_keyvaluestore_0::part_0()?],
         )?,
         super::support::model_deferred_service(
             "cloudextensions",
             [super::cloudextensions_0::part_0()?],
             super::cloudextensions_0::MODEL_DEFERRALS,
         )?,
-        service(
+        reviewed_service(
             "cloudhsm",
-            [super::cloudhsm_0::part_0()?, super::cloudhsm_0::part_1()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::cloudhsm_0::part_0()?, super::cloudhsm_0::part_1()?],
         )?,
-        service(
-            "cloudhsm-v2",
-            [super::cloudhsm_v2_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
-        service(
-            "cloudsearch",
-            [super::cloudsearch_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
-        service(
+        reviewed_service("cloudhsm-v2", [super::cloudhsm_v2_0::part_0()?])?,
+        reviewed_service("cloudsearch", [super::cloudsearch_0::part_0()?])?,
+        reviewed_service(
             "cloudsearch-domain",
-            [super::cloudsearch_domain_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::cloudsearch_domain_0::part_0()?],
         )?,
         super::support::model_deferred_service(
             "cloudtrail",
@@ -60,13 +39,7 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             ],
             super::cloudtrail_0::MODEL_DEFERRALS,
         )?,
-        service(
-            "cloudtrail-data",
-            [super::cloudtrail_data_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
+        reviewed_service("cloudtrail-data", [super::cloudtrail_data_0::part_0()?])?,
         super::support::model_deferred_service(
             "cloudwatch-events",
             [

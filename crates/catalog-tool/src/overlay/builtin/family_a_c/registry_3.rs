@@ -1,4 +1,4 @@
-use super::support::{NameError, ServiceOverlay, service};
+use super::support::{NameError, ServiceOverlay, reviewed_service};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
@@ -7,20 +7,8 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             [super::arc_region_switch_0::part_0()?],
             super::arc_region_switch_0::MODEL_DEFERRALS,
         )?,
-        service(
-            "arc-zonal-shift",
-            [super::arc_zonal_shift_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
-        service(
-            "artifact",
-            [super::artifact_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
+        reviewed_service("arc-zonal-shift", [super::arc_zonal_shift_0::part_0()?])?,
+        reviewed_service("artifact", [super::artifact_0::part_0()?])?,
         super::support::model_deferred_service(
             "athena",
             [
@@ -47,20 +35,11 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             ],
             super::auto_scaling_0::MODEL_DEFERRALS,
         )?,
-        service(
+        reviewed_service(
             "auto-scaling-plans",
-            [super::auto_scaling_plans_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::auto_scaling_plans_0::part_0()?],
         )?,
-        service(
-            "b2bi",
-            [super::b2bi_0::part_0()?, super::b2bi_0::part_1()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
+        reviewed_service("b2bi", [super::b2bi_0::part_0()?, super::b2bi_0::part_1()?])?,
         super::support::model_deferred_service(
             "backup",
             [

@@ -1,5 +1,5 @@
 use super::super::{ReviewDecision, ReviewDisposition};
-use super::{RuntimeCatalogError, integer_value, lookup, map, text_value};
+use super::{RuntimeCatalogError, integer_value, list_value, lookup, map, text_value};
 use crate::record::{FieldId, KeyRef, ListRef, MapRef, ValueRef};
 use std::collections::BTreeSet;
 mod relations;
@@ -25,10 +25,7 @@ pub(super) fn text(map_value: MapRef<'_>, key: u32) -> Result<String, RuntimeCat
 }
 
 pub(super) fn list(map_value: MapRef<'_>, key: u32) -> Result<ListRef<'_>, RuntimeCatalogError> {
-    match lookup(map_value, key)? {
-        ValueRef::List(value) => Ok(value),
-        _ => Err(RuntimeCatalogError::Capability),
-    }
+    list_value(lookup(map_value, key)?)
 }
 
 pub(super) fn map_field(
@@ -69,6 +66,16 @@ pub(super) fn only_fields(
             _ => Err(RuntimeCatalogError::Capability),
         }
     })
+}
+
+pub(super) fn optional_id_path(
+    fields: MapRef<'_>,
+    key: u32,
+) -> Result<Option<Box<[FieldId]>>, RuntimeCatalogError> {
+    match fields.get_field(FieldId::new(key)?)? {
+        Some(ValueRef::Null) | None => Ok(None),
+        Some(value) => Ok(Some(id_path(list_value(value)?)?)),
+    }
 }
 
 pub(super) fn id_path(list: ListRef<'_>) -> Result<Box<[FieldId]>, RuntimeCatalogError> {

@@ -4,7 +4,7 @@ mod native_pages;
 mod persistence;
 
 use super::*;
-use crate::execution::routing;
+use crate::{execution::routing, input::empty_record};
 use inventory_core::{catalog::runtime::RuntimeCatalog, record::Key};
 use serde_json::{Value as Json, json};
 use std::collections::BTreeMap;

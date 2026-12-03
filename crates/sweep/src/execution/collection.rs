@@ -18,6 +18,7 @@ pub(super) struct Resources {
     lease_ms: i64,
     metrics: Accumulators,
     resolved_endpoints: super::resolved_endpoints::ResolvedEndpoints,
+    pub(super) cooperative_pages: bool,
     shutdown_grace: Duration,
 }
 pub(super) struct ResourcesOptions {
@@ -112,6 +113,7 @@ impl Resources {
             lease_ms,
             metrics: Accumulators::default(),
             resolved_endpoints: Default::default(),
+            cooperative_pages: false,
             shutdown_grace: Duration::from_millis(LEASE_MARGIN_MS),
         })
     }
@@ -193,6 +195,7 @@ impl Resources {
             resolved_endpoints: &self.resolved_endpoints,
             shutdown_grace: self.shutdown_grace,
             _credential_source: std::marker::PhantomData,
+            cooperative_pages: self.cooperative_pages,
         }
     }
 }

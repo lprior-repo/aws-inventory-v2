@@ -25,9 +25,16 @@ pub(super) async fn run(
     let mut owned = Vec::new();
     owned.try_reserve_exact(widths.len())?;
     owned.resize_with(widths.len(), admission::Owned::default);
-    let result = tokio::task::block_in_place(|| {
-        scoped(context, sweep, budget, exhausted, &owned, &widths, &handle)
-    });
+    let result = if context.bootstrap.cooperative_pages {
+        Box::pin(cooperative(
+            context, sweep, budget, exhausted, &owned, &widths,
+        ))
+        .await
+    } else {
+        tokio::task::block_in_place(|| {
+            scoped(context, sweep, budget, exhausted, &owned, &widths, &handle)
+        })
+    };
     // A panic can bypass the worker's async finalizer. All workers have joined,
     // so remaining leases can now be released without racing a live sibling.
     let release = stream::iter(&owned)
@@ -45,6 +52,55 @@ pub(super) async fn run(
             Err(error)
         }
     }
+}
+
+async fn cooperative(
+    context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
+    sweep: &SweepId,
+    budget: SliceBudget,
+    exhausted: &std::sync::atomic::AtomicBool,
+    owned: &[admission::Owned],
+    widths: &[usize],
+) -> Result<SweepSummary, SweepError> {
+    use futures_util::FutureExt as _;
+    let executor = context.bootstrap.executor;
+    let activity = Activity::new(owned.len());
+    let jobs = owned.iter().zip(widths).map(|(ledger, width)| {
+        let activity = &activity;
+        async move {
+            let task = Box::pin(run_active(
+                context,
+                sweep,
+                budget,
+                exhausted,
+                Worker {
+                    ledger,
+                    all: owned,
+                    concurrency: *width,
+                    activity: Some(activity),
+                },
+            ));
+            let result = std::panic::AssertUnwindSafe(task)
+                .catch_unwind()
+                .await
+                .unwrap_or(Err(SweepError::WorkerPanicked));
+            if result.is_err() {
+                executor.cancel();
+            }
+            result
+        }
+    });
+    let mut summary = SweepSummary::default();
+    let mut failure = None;
+    // Drain every partition before retiring any leases; preserve native worker
+    // ordinal precedence rather than using whichever result arrives first.
+    for result in futures_util::future::join_all(jobs).await {
+        if let Err(error) = result.and_then(|next| add_writes(&mut summary, next)) {
+            executor.cancel();
+            record_failure(&mut failure, error);
+        }
+    }
+    failure.map_or(Ok(summary), Err)
 }
 
 fn widths(machine_bound: usize, workers: usize) -> Result<Vec<usize>, SweepError> {

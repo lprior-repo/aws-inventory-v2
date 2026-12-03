@@ -254,35 +254,30 @@ fn require_projection(
 }
 
 fn validate_alternative_sets(child: &CallablePlan<'_>) -> Result<(), RuntimeCatalogError> {
-    child
-        .branches()
-        .iter()
-        .map(Some)
-        .chain(std::iter::once(None).filter(|_| child.branches().is_empty()))
-        .try_for_each(|branch| {
-            let mut sets = child.effective_bindings(branch).filter_map(|binding| {
-                match base(&binding.source) {
+    child.execution_scopes().try_for_each(|branch| {
+        let mut sets =
+            child
+                .effective_bindings(branch)
+                .filter_map(|binding| match base(&binding.source) {
                     BindingSource::Alternatives(alternatives) => Some(alternatives.as_ref()),
                     _ => None,
-                }
-            });
-            let Some(first) = sets.next() else {
-                return Ok(());
-            };
-            if sets.all(|set| {
-                set.len() == first.len()
-                    && first.iter().all(|producer| {
-                        set.iter().any(|other| {
-                            other.service == producer.service
-                                && other.operation == producer.operation
-                        })
+                });
+        let Some(first) = sets.next() else {
+            return Ok(());
+        };
+        if sets.all(|set| {
+            set.len() == first.len()
+                && first.iter().all(|producer| {
+                    set.iter().any(|other| {
+                        other.service == producer.service && other.operation == producer.operation
                     })
-            }) {
-                Ok(())
-            } else {
-                Err(RuntimeCatalogError::Capability)
-            }
-        })
+                })
+        }) {
+            Ok(())
+        } else {
+            Err(RuntimeCatalogError::Capability)
+        }
+    })
 }
 
 fn validate_alternatives(

@@ -1,11 +1,10 @@
-use std::fmt::Write;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
+use crate::hash::sha256_hex;
 use crate::report::{ReportError, ReportMode};
 
 const MODELS_LOCK_PATH: &str = "models.lock";
@@ -141,16 +140,7 @@ fn manifest_content(files: &[(PathBuf, String)]) -> Result<String, Error> {
             source,
         })?;
 
-        let mut hasher = Sha256::new();
-        hasher.update(&bytes);
-        let digest = hasher.finalize();
-
-        let hash_bytes = digest.as_slice();
-        let mut hash = String::with_capacity(64);
-        for byte in hash_bytes {
-            write!(&mut hash, "{byte:02x}").map_err(ReportError::Formatting)?;
-        }
-
+        let hash = sha256_hex(&bytes);
         content.push_str(&format!("{hash}  {relative}\n"));
     }
 

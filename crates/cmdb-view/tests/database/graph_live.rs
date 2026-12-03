@@ -224,7 +224,10 @@ async fn given_seeded_native_graph_when_reading_then_neighbors_paths_blast_and_s
     finish_test(result.and(finished), cleanup)
 }
 
-fn finish_test(result: TestResult, cleanup: Result<redis::Value, redis::RedisError>) -> TestResult {
+pub(super) fn finish_test(
+    result: TestResult,
+    cleanup: Result<redis::Value, redis::RedisError>,
+) -> TestResult {
     match (result, cleanup) {
         (Ok(()), Ok(_)) => Ok(()),
         (Err(error), Ok(_)) => Err(error),

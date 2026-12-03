@@ -1,41 +1,29 @@
-use super::support::{NameError, ServiceOverlay, service};
+use super::support::{NameError, ServiceOverlay, reviewed_service};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
-        service(
+        reviewed_service(
             "controltower",
             [
                 super::controltower_0::part_0()?,
                 super::controltower_0::part_1()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
         )?,
-        service(
+        reviewed_service(
             "cost-and-usage-report-service",
-            [super::cost_and_usage_report_service_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::cost_and_usage_report_service_0::part_0()?],
         )?,
-        service(
+        reviewed_service(
             "cost-explorer",
             [
                 super::cost_explorer_0::part_0()?,
                 super::cost_explorer_0::part_1()?,
                 super::cost_explorer_0::part_2()?,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            ],
         )?,
-        service(
+        reviewed_service(
             "cost-optimization-hub",
-            [super::cost_optimization_hub_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::cost_optimization_hub_0::part_0()?],
         )?,
         super::support::model_deferred_service(
             "customer-profiles",
