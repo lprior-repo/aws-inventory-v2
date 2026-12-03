@@ -1,5 +1,7 @@
 use super::policy;
-use crate::overlay::{Identity, IdentityField, MemberPath, NameError, ServiceOverlay};
+use crate::overlay::{
+    Identity, IdentityField, MemberPath, NameError, OperationOverlay, ServiceOverlay,
+};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
@@ -43,13 +45,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             Some(("NextToken", "NextToken")),
             &["$"],
         )?,
-        policy::regional_query(
-            "ListDevEndpoints",
-            "DevEndpointNames",
-            policy::key("$")?,
-            Some(("NextToken", "NextToken")),
-            &["$"],
-        )?,
+        capped_query("ListDevEndpoints", "DevEndpointNames", "$", &["$"], 200)?,
         policy::regional_query(
             "ListMLTransforms",
             "TransformIds",
@@ -64,19 +60,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             Some(("NextToken", "NextToken")),
             &["Name", "TargetTable"],
         )?,
-        policy::regional_query(
-            "ListUsageProfiles",
-            "Profiles",
-            policy::key("Name")?,
-            Some(("NextToken", "NextToken")),
-            &["Name"],
-        )?,
-        policy::regional_query(
+        capped_query("ListUsageProfiles", "Profiles", "Name", &["Name"], 25)?,
+        capped_query(
             "GetSecurityConfigurations",
             "SecurityConfigurations",
-            policy::key("Name")?,
-            Some(("NextToken", "NextToken")),
+            "Name",
             &["Name", "EncryptionConfiguration"],
+            200,
         )?,
         policy::regional_query(
             "GetDatabases",
@@ -172,6 +162,26 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         ],
     )
 }
+
+// Glue rejects the larger MaxResults values advertised by the pinned model.
+fn capped_query(
+    name: &'static str,
+    items: &str,
+    key: &str,
+    members: &[&str],
+    max: i64,
+) -> Result<(&'static str, OperationOverlay), NameError> {
+    let (name, mut plan) = policy::regional_query(
+        name,
+        items,
+        policy::key(key)?,
+        Some(("NextToken", "NextToken")),
+        members,
+    )?;
+    plan.page_size = Some(max);
+    Ok((name, plan))
+}
+
 fn evaluation_config_identity() -> Result<Identity, NameError> {
     Ok(Identity::CorrelatedKey(vec![
         IdentityField::Selected(MemberPath::new("Level")?),

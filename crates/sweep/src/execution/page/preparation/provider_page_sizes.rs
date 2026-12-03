@@ -246,5 +246,47 @@ async fn given_ec2_page_caps_when_sdk_requests_are_captured_then_caps_and_next_t
     Ok(())
 }
 
+#[tokio::test]
+async fn glue_requests_respect_provider_limits_and_resume_with_the_returned_token() -> TestResult {
+    let cases = [
+        ("ListDevEndpoints", 200),
+        ("GetSecurityConfigurations", 200),
+        ("ListUsageProfiles", 25),
+        ("ListCrawlers", 1000),
+    ];
+    let operations = cases.each_ref().map(|(name, _)| *name);
+    let compiled = consumer_fixture::compile("glue", "2017-03-31", &operations)?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    for (name, max) in cases {
+        let plan = catalog.lookup("glue", name).ok_or(name)?;
+        let start = cursor::Cursor::default();
+        let base = input::root_bindings(plan, None, None)?;
+        let fields = request_fields(&start, plan, Some(1000))?;
+        let (page, first) = crate::sdk_test_support::invoke_replay(
+            plan,
+            "us-east-1",
+            &input::merge_input(&base, &fields)?,
+            br#"{"NextToken":"page-two"}"#.to_vec(),
+        )
+        .await?;
+        assert_eq!(
+            serde_json::from_slice::<Value>(&first.body)?,
+            json!({"MaxResults":max}),
+            "{name}"
+        );
+        let next = start
+            .next(plan.pagination(), &page.record, &page.headers, 10)?
+            .ok_or(name)?;
+        let cursor = cursor::Cursor::decode(Some(next.cursor.as_bytes()))?;
+        let resumed = request_with_cursor(plan, &cursor).await?;
+        assert_eq!(
+            serde_json::from_slice::<Value>(&resumed.body)?,
+            json!({"MaxResults":max,"NextToken":"page-two"}),
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
 mod health_checks;
 mod query_logging;
