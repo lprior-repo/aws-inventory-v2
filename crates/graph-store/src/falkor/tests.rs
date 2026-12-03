@@ -7,18 +7,37 @@ mod peer;
 mod transport;
 
 use super::*;
+use crate::Provenance;
 use inventory_core::inventory::{AccountId, Kind, Region, Relation, ResourceId};
 use redis::Value;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn owner() -> Result<NodeKey, Box<dyn std::error::Error>> {
+    fixture_node("owner")
+}
+
+fn fixture_node(id: &str) -> Result<NodeKey, Box<dyn std::error::Error>> {
     Ok(NodeKey {
         account: AccountId::parse("123456789012")?,
         region: Region::parse("us-east-1")?,
         kind: Kind::parse("AWS::Example::Thing")?,
-        id: ResourceId::parse("owner")?,
+        id: ResourceId::parse(id)?,
     })
+}
+
+fn referred_edges<const N: usize>(
+    endpoints: [(&NodeKey, &NodeKey); N],
+    provenance: &str,
+) -> Result<[EdgeRow; N], Box<dyn std::error::Error>> {
+    let relation = Relation::parse("refers")?;
+    let provenance = Provenance::parse(provenance)?;
+    Ok(endpoints.map(|(from, to)| EdgeRow {
+        from: from.clone(),
+        to: to.clone(),
+        relation: relation.clone(),
+        provenance: provenance.clone(),
+    }))
 }
 
 #[tokio::test]

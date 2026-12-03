@@ -1,26 +1,12 @@
-use super::{TestResult, owner, peer};
+use super::{TestResult, fixture_node, peer, referred_edges};
 use crate::cypher::Direction;
 use crate::falkor::FalkorDb;
-use crate::{EdgeRow, GraphBackend, GraphLimits, NodeKey, Provenance, Truncation, cypher};
-use inventory_core::inventory::{Relation, ResourceId};
+use crate::{EdgeRow, GraphBackend, GraphLimits, NodeKey, Truncation, cypher};
 use std::collections::VecDeque;
 
 fn fixture() -> Result<([NodeKey; 3], [EdgeRow; 3]), Box<dyn std::error::Error>> {
-    let mut root = owner()?;
-    root.id = ResourceId::parse("R")?;
-    let mut a = root.clone();
-    a.id = ResourceId::parse("A")?;
-    let mut s = root.clone();
-    s.id = ResourceId::parse("s")?;
-    let relation = Relation::parse("refers")?;
-    let provenance = Provenance::parse("fixture")?;
-    let edge = |from: &NodeKey, to: &NodeKey| EdgeRow {
-        from: from.clone(),
-        to: to.clone(),
-        relation: relation.clone(),
-        provenance: provenance.clone(),
-    };
-    let edges = [edge(&a, &root), edge(&s, &a), edge(&root, &s)];
+    let (root, a, s) = (fixture_node("R")?, fixture_node("A")?, fixture_node("s")?);
+    let edges = referred_edges([(&a, &root), (&s, &a), (&root, &s)], "fixture")?;
     Ok(([root, a, s], edges))
 }
 
@@ -101,18 +87,8 @@ fn script(
 
 async fn cycle_case(direction: Direction) -> TestResult {
     let (keys, edges) = fixture()?;
-    let mut script = script(&keys, &edges, direction)?;
-    let expected_queries = script
-        .iter()
-        .map(|(query, _)| query.clone())
-        .collect::<Vec<_>>();
-    let peer = peer::Peer::start(move |query| {
-        let (expected, response) = script.pop_front().ok_or("unexpected extra query")?;
-        if query != expected {
-            return Err(format!("expected {expected}, got {query}"));
-        }
-        Ok(response)
-    })?;
+    let script = script(&keys, &edges, direction)?;
+    let (peer, expected_queries) = peer::scripted(script)?;
     let graph = FalkorDb::connect(&peer.endpoint, "cycle")?;
     let [root, _, _] = keys;
     let limits = GraphLimits::new(3, 10, 10)?;
