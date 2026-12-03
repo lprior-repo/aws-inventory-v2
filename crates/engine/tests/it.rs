@@ -57,3 +57,5 @@ mod sql_postgres;
 mod sql_security;
 #[path = "work_scope_routing.rs"]
 mod work_scope_routing;
+#[path = "schema_registry_parity.rs"]
+mod schema_registry_parity;

@@ -1,6 +1,8 @@
 use super::*;
 use crate::cli::{FleetResume, FleetRunArgs};
-use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry};
+use inventory_engine::inventory::{
+    CompleteCatalog, DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry,
+};
 use inventory_fleet::{PgRunner, RunnerOptions};
 use inventory_sweep::ResumeMode;
 use inventory_writer::{Writer, WriterHandle, WriterOptions};
@@ -43,6 +45,18 @@ struct Collected {
     catalog_digest: String,
 }
 
+fn selected_catalog<'a>(
+    bytes: &'a [u8],
+    services: &[String],
+) -> Result<Option<RuntimeCatalog<'a>>> {
+    if services.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(
+        RuntimeCatalog::from_bytes(bytes)?.select_services(services)?,
+    ))
+}
+
 async fn execute(
     options: FleetRunArgs,
     cancel: &CancellationToken,
@@ -52,13 +66,9 @@ async fn execute(
     let plan = read_plan(&options.input.plan, &Host::probe())?;
     let shard = Shard::new(options.input.shard_index, options.input.shard_count)?;
     let bytes = read_catalog(&options.input.catalog)?;
-    let full_catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let selected = if plan.services().is_empty() {
-        None
-    } else {
-        Some(RuntimeCatalog::from_bytes(&bytes)?.select_services(plan.services())?)
-    };
-    let catalog = match &selected {
+    let full_catalog = CompleteCatalog::from_bytes(&bytes)?;
+    let selected = selected_catalog(&bytes, plan.services())?;
+    let catalog: &RuntimeCatalog<'_> = match &selected {
         Some(catalog) => catalog,
         None => &full_catalog,
     };
@@ -182,7 +192,7 @@ async fn drain_writer(
 
 async fn open_store(
     url: &DatabaseUrl,
-    catalog: &RuntimeCatalog<'_>,
+    catalog: &CompleteCatalog<'_>,
     options: &FleetRunArgs,
 ) -> Result<PgStore> {
     tokio::time::timeout(
@@ -195,7 +205,7 @@ async fn open_store(
 
 async fn open_store_inner(
     url: &DatabaseUrl,
-    catalog: &RuntimeCatalog<'_>,
+    catalog: &CompleteCatalog<'_>,
     options: &FleetRunArgs,
 ) -> Result<PgStore> {
     let mut config = PgWriteConfig::new(options.database_connections)?;
@@ -209,19 +219,14 @@ async fn open_store_inner(
             !matches!(options.resume, FleetResume::Required),
             "cannot resume a missing inventory schema"
         );
-        PgStore::create(
-            url,
-            SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?,
-            config,
-        )
-        .await?
+        PgStore::create(url, SchemaRegistry::from_complete(catalog)?, config).await?
     };
     Ok(store)
 }
 
 async fn validate_store_catalog(
     store: &PgStore,
-    full_catalog: &RuntimeCatalog<'_>,
+    full_catalog: &CompleteCatalog<'_>,
     options: &FleetRunArgs,
     cancel: &CancellationToken,
 ) -> Result<()> {

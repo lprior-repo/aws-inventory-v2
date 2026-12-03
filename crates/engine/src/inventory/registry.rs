@@ -3,14 +3,45 @@ use super::{
     schema_sets_match,
 };
 use inventory_core::inventory::{KindSchema, ScopeKey};
-use std::{collections::BTreeSet, sync::Arc};
-impl SchemaRegistry {
-    pub fn new(catalog: &[u8], schemas: Vec<Arc<KindSchema>>) -> Result<Self, StoreError> {
-        if catalog.is_empty() || catalog.len() > MAX_CATALOG_BYTES || schemas.is_empty() {
+use std::{collections::BTreeSet, ops::Deref, sync::Arc};
+
+/// A decoded runtime catalog whose plan set is the complete reviewed catalog.
+///
+/// Only [`CompleteCatalog::from_bytes`] constructs it, so holding one proves the
+/// catalog was not narrowed by `select_services`. Only such a catalog may seed
+/// a [`SchemaRegistry`], which grants operation permissions for the whole store.
+pub struct CompleteCatalog<'a>(RuntimeCatalog<'a>);
+
+impl<'a> CompleteCatalog<'a> {
+    pub fn from_bytes(bytes: &'a [u8]) -> Result<Self, StoreError> {
+        if bytes.is_empty() || bytes.len() > MAX_CATALOG_BYTES {
             return Err(StoreError::Invalid("catalog size or kind schema count"));
         }
-        let runtime = RuntimeCatalog::from_bytes(catalog)?;
-        Self::from_runtime(&runtime, schemas)
+        Ok(Self(RuntimeCatalog::from_bytes(bytes)?))
+    }
+}
+
+impl<'a> Deref for CompleteCatalog<'a> {
+    type Target = RuntimeCatalog<'a>;
+
+    fn deref(&self) -> &RuntimeCatalog<'a> {
+        &self.0
+    }
+}
+
+impl SchemaRegistry {
+    pub fn new(catalog: &[u8], schemas: Vec<Arc<KindSchema>>) -> Result<Self, StoreError> {
+        if schemas.is_empty() {
+            return Err(StoreError::Invalid("catalog size or kind schema count"));
+        }
+        let catalog = CompleteCatalog::from_bytes(catalog)?;
+        Self::from_runtime(&catalog, schemas)
+    }
+
+    /// Builds the registry from the catalog already decoded by the caller,
+    /// without decoding the bytes again.
+    pub fn from_complete(catalog: &CompleteCatalog<'_>) -> Result<Self, StoreError> {
+        Self::from_runtime(catalog, catalog.schemas().to_vec())
     }
 
     pub(crate) fn from_runtime(
