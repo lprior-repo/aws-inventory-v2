@@ -169,8 +169,9 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
     async fn collect(
         &self,
         target: &Target,
+        account: &AccountId,
         store: &impl InventoryStore,
-        cancel: CancellationToken,
+        control: SweepControl,
     ) -> Result<AccountReport, RunFailure> {
         let started = Instant::now();
         let credentials = self
@@ -178,11 +179,9 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
             .target(
                 target,
                 std::sync::Arc::clone(&self.credential_refresh),
-                &cancel,
+                &control.cancel,
             )
             .await?;
-        let account = AccountId::parse(target.account())
-            .map_err(|_| RunFailure::failed("account_identity"))?;
         let regions = target
             .regions()
             .map(|values| {
@@ -194,20 +193,12 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
             .transpose()
             .map_err(|_| RunFailure::failed("region_identity"))?;
         let scope = SweepTarget {
-            account: &account,
+            account,
             regions: regions.as_deref(),
             resume: self.options.resume,
         };
-        let control = SweepControl {
-            cancel,
-            progress: None,
-            attempts: None,
-            shutdown_grace: Some(Duration::from_secs(u64::from(
-                self.plan.budget().spec().shutdown_grace_seconds,
-            ))),
-        };
         let config = self.sweep_config();
-        let quota = self.quotas.target(target, &account, &config).await?;
+        let quota = self.quotas.target(target, account, &config).await?;
         let summary = self
             .shared
             .run_with_quota(store, config, &credentials, scope, control, quota)
@@ -306,16 +297,23 @@ impl AccountRunner for PgRunner<'_, '_> {
                 outcome: Outcome::Busy,
                 code: "account_owned_by_another_worker",
             })?;
-        let work_cancel = cancel.clone();
+        let grace =
+            Duration::from_secs(u64::from(self.plan.budget().spec().shutdown_grace_seconds));
+        let control = SweepControl {
+            cancel: cancel.clone(),
+            shutdown_grace: Some(grace),
+            progress: None,
+            attempts: None,
+        };
         let work = async {
             let result = match &self.options.writer {
                 Some(writer) => {
                     let store = writer.fleet_store(&lease);
-                    Box::pin(self.collect(target, &store, work_cancel.clone())).await
+                    Box::pin(self.collect(target, &account, &store, control)).await
                 }
                 None => {
                     let store = self.store.fleet_store(&lease);
-                    Box::pin(self.collect(target, &store, work_cancel.clone())).await
+                    Box::pin(self.collect(target, &account, &store, control)).await
                 }
             };
             // An accepted page outlives a cancelled ticket. Settle the lane
@@ -331,8 +329,6 @@ impl AccountRunner for PgRunner<'_, '_> {
         };
         // The collector/renewal frame is large. One allocation per admitted
         // account keeps it out of the scheduler's inline future storage.
-        let grace =
-            Duration::from_secs(u64::from(self.plan.budget().spec().shutdown_grace_seconds));
         if self.account_execution_workers > 1 {
             Box::pin(lease::maintain_scoped(
                 self.store, &lease, lease_ms, work, cancel, grace,
