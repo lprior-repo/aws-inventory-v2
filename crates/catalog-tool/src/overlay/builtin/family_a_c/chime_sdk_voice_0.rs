@@ -178,6 +178,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         (
             "ListVoiceConnectorGroups",
             OperationOverlay {
+                page_size: Some(99),
                 queryable: vec![path("VoiceConnectorGroupArn")?],
                 ..super::regional_arn(
                     "VoiceConnectorGroups",

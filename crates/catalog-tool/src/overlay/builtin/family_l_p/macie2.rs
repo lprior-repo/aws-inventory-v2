@@ -1,4 +1,4 @@
-use super::super::exclude_members;
+use super::super::{exclude_members, name};
 use super::policy::{Group, Id, Input, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
@@ -117,9 +117,11 @@ const GROUPS: &[Group] = &[
     ),
 ];
 
+const LIST_ALLOW_LISTS: &str = "ListAllowLists";
+
 const RESOURCES: &[Resource] = &[
     Resource {
-        operation: "ListAllowLists",
+        operation: LIST_ALLOW_LISTS,
         items: "allowLists",
         id: Id::Arn("arn"),
         scope: Scope::Region,
@@ -199,6 +201,13 @@ const RESOURCES: &[Resource] = &[
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let mut service = compile("macie2", GROUPS, RESOURCES)?;
+    service
+        .operations
+        .get_mut(&name(LIST_ALLOW_LISTS)?)
+        .ok_or_else(|| NameError {
+            value: LIST_ALLOW_LISTS.to_owned(),
+        })?
+        .page_size = Some(10);
     exclude_members(&mut service, "ListMembers", &["members.email"])?;
     Ok(service)
 }

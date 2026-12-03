@@ -288,5 +288,54 @@ async fn glue_requests_respect_provider_limits_and_resume_with_the_returned_toke
     Ok(())
 }
 
+#[tokio::test]
+async fn allow_lists_and_voice_connector_groups_resume_with_provider_limits() -> TestResult {
+    for (service, version, op, size_query, token_query, reply) in [
+        (
+            "macie2",
+            "2020-01-01",
+            "ListAllowLists",
+            "maxResults=10",
+            "nextToken=second",
+            r#"{"nextToken":"second"}"#,
+        ),
+        (
+            "chime-sdk-voice",
+            "2022-08-03",
+            "ListVoiceConnectorGroups",
+            "max-results=99",
+            "next-token=second",
+            r#"{"NextToken":"second"}"#,
+        ),
+    ] {
+        let compiled = consumer_fixture::compile(service, version, &[op])?;
+        let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+        let plan = catalog.lookup(service, op).ok_or(op)?;
+        let start = cursor::Cursor::default();
+        let fields = request_fields(&start, plan, Some(1000))?;
+        let base = input::root_bindings(plan, None, None)?;
+        let (page, first) = crate::sdk_test_support::invoke_replay(
+            plan,
+            "us-east-1",
+            &input::merge_input(&base, &fields)?,
+            reply.as_bytes().to_vec(),
+        )
+        .await?;
+        assert_eq!(first.uri.query(), Some(size_query), "{op}");
+        let next = start
+            .next(plan.pagination(), &page.record, &page.headers, 10)?
+            .ok_or(op)?;
+        let resumed =
+            request_with_cursor(plan, &cursor::Cursor::decode(Some(next.cursor.as_bytes()))?)
+                .await?;
+        let mut query: Vec<_> = resumed.uri.query().ok_or(op)?.split('&').collect();
+        let mut expected = [size_query, token_query];
+        query.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(query, expected, "{op}");
+    }
+    Ok(())
+}
+
 mod health_checks;
 mod query_logging;
