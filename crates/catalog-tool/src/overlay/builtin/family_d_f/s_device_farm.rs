@@ -1,4 +1,4 @@
-use super::support::{arn, inventory, queried, reviewed_with_model_deferrals, token};
+use super::support::{arn_paged, queried, reviewed_with_model_deferrals};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -7,38 +7,33 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "device-farm",
         vec![
             queried(
-                inventory(
-                    "ListDeviceInstances",
-                    "deviceInstances",
-                    arn("arn")?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                arn_paged("ListDeviceInstances", "deviceInstances", "arn", "nextToken")?,
                 &["arn", "status", "udid"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "ListInstanceProfiles",
                     "instanceProfiles",
-                    arn("arn")?,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    "nextToken",
                 )?,
                 &["arn", "name"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "ListTestGridProjects",
                     "testGridProjects",
-                    arn("arn")?,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    "nextToken",
                 )?,
                 &["arn", "name"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "ListVPCEConfigurations",
                     "vpceConfigurations",
-                    arn("arn")?,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    "nextToken",
                 )?,
                 &[
                     "arn",

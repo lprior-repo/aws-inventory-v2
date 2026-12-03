@@ -217,33 +217,27 @@ const OPERATIONS: &[OperationMapping<'static>] = &[
 ];
 
 const RELATIONS: &[RelationMapping<'static>] = &[
-    RelationMapping {
-        source_kind: "AWS::SageMaker::ImageVersion",
-        source: RelationSource::SelectedOutput(RelationPath::Fields("ImageArn")),
-        target_kind: "AWS::SageMaker::Image",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("ImageArn")),
-        relation: "VERSION_OF",
-        scope: "account_region",
-        guard: None,
-    },
-    RelationMapping {
-        source_kind: "AWS::SES::EmailIdentityCertificate",
-        source: RelationSource::SelectedOutput(RelationPath::Fields("CertificateArn")),
-        target_kind: "AWS::CertificateManager::Certificate",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("CertificateArn")),
-        relation: "USES_CERTIFICATE",
-        scope: "account_region",
-        guard: None,
-    },
-    RelationMapping {
-        source_kind: "AWS::Wisdom::AIPromptVersion",
-        source: RelationSource::SelectedOutput(RelationPath::Fields("aiPromptSummary.aiPromptArn")),
-        target_kind: "AWS::Wisdom::AIPrompt",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("aiPromptArn")),
-        relation: "VERSION_OF",
-        scope: "account_region",
-        guard: None,
-    },
+    RelationMapping::selected_account_region(
+        "AWS::SageMaker::ImageVersion",
+        "ImageArn",
+        "AWS::SageMaker::Image",
+        "ImageArn",
+        "VERSION_OF",
+    ),
+    RelationMapping::selected_account_region(
+        "AWS::SES::EmailIdentityCertificate",
+        "CertificateArn",
+        "AWS::CertificateManager::Certificate",
+        "CertificateArn",
+        "USES_CERTIFICATE",
+    ),
+    RelationMapping::selected_account_region(
+        "AWS::Wisdom::AIPromptVersion",
+        "aiPromptSummary.aiPromptArn",
+        "AWS::Wisdom::AIPrompt",
+        "aiPromptArn",
+        "VERSION_OF",
+    ),
     RelationMapping {
         source_kind: "AWS::Route53GlobalResolver::AccessSource",
         source: RelationSource::SelectedOutput(RelationPath::Fields("dnsViewId")),

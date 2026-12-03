@@ -1,92 +1,29 @@
-use super::super::empty;
+use super::super::lowering::denied;
 use crate::classes::DenyReason;
-use crate::overlay::{NameError, OperationOverlay, OverlayClass};
+use crate::overlay::{NameError, OperationOverlay};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "PutObjectRetention",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "PutObjectTagging",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "PutPublicAccessBlock",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "RenameObject",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "RestoreObject",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("PutObjectRetention", denied(DenyReason::Mutating)),
+        ("PutObjectTagging", denied(DenyReason::Mutating)),
+        ("PutPublicAccessBlock", denied(DenyReason::Mutating)),
+        ("RenameObject", denied(DenyReason::Mutating)),
+        ("RestoreObject", denied(DenyReason::Mutating)),
         (
             "UpdateBucketMetadataAnnotationTableConfiguration",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
         (
             "UpdateBucketMetadataInventoryTableConfiguration",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
         (
             "UpdateBucketMetadataJournalTableConfiguration",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
-        (
-            "UpdateObjectEncryption",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UploadPart",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UploadPartCopy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "WriteGetObjectResponse",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("UpdateObjectEncryption", denied(DenyReason::Mutating)),
+        ("UploadPart", denied(DenyReason::Mutating)),
+        ("UploadPartCopy", denied(DenyReason::Mutating)),
+        ("WriteGetObjectResponse", denied(DenyReason::Mutating)),
     ])
 }

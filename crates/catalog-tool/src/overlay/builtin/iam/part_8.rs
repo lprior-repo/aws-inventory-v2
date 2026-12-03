@@ -1,148 +1,34 @@
-use super::super::empty;
+use super::super::lowering::denied;
 use crate::classes::DenyReason;
-use crate::overlay::{NameError, OperationOverlay, OverlayClass};
+use crate::overlay::{NameError, OperationOverlay};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "UntagServerCertificate",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UntagUser",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UpdateAccessKey",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UpdateAccountPasswordPolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UpdateAssumeRolePolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UpdateDelegationRequest",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UpdateGroup",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UpdateLoginProfile",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("UntagServerCertificate", denied(DenyReason::Mutating)),
+        ("UntagUser", denied(DenyReason::Mutating)),
+        ("UpdateAccessKey", denied(DenyReason::Mutating)),
+        ("UpdateAccountPasswordPolicy", denied(DenyReason::Mutating)),
+        ("UpdateAssumeRolePolicy", denied(DenyReason::Mutating)),
+        ("UpdateDelegationRequest", denied(DenyReason::Mutating)),
+        ("UpdateGroup", denied(DenyReason::Mutating)),
+        ("UpdateLoginProfile", denied(DenyReason::Mutating)),
         (
             "UpdateOpenIDConnectProviderThumbprint",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
-        (
-            "UpdateRole",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UpdateRoleDescription",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UpdateSAMLProvider",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UpdateSSHPublicKey",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UpdateServerCertificate",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("UpdateRole", denied(DenyReason::Mutating)),
+        ("UpdateRoleDescription", denied(DenyReason::Mutating)),
+        ("UpdateSAMLProvider", denied(DenyReason::Mutating)),
+        ("UpdateSSHPublicKey", denied(DenyReason::Mutating)),
+        ("UpdateServerCertificate", denied(DenyReason::Mutating)),
         (
             "UpdateServiceSpecificCredential",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
-        (
-            "UpdateSigningCertificate",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UpdateUser",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UploadSSHPublicKey",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UploadServerCertificate",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UploadSigningCertificate",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("UpdateSigningCertificate", denied(DenyReason::Mutating)),
+        ("UpdateUser", denied(DenyReason::Mutating)),
+        ("UploadSSHPublicKey", denied(DenyReason::Mutating)),
+        ("UploadServerCertificate", denied(DenyReason::Mutating)),
+        ("UploadSigningCertificate", denied(DenyReason::Mutating)),
     ])
 }

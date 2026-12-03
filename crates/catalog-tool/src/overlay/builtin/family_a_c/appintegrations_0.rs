@@ -17,12 +17,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .collect(),
                 tags: Some(path("Tags")?),
                 queryable: vec![path("Arn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "Arn", None)?
             },
         ),
         (
@@ -40,12 +35,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .collect(),
                 tags: Some(path("Tags")?),
                 queryable: vec![path("EventIntegrationArn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("EventIntegrationArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "EventIntegrationArn", None)?
             },
         ),
         (
@@ -62,11 +52,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("ApplicationAssociationArn")?],
-                ..read(
+                ..super::regional_arn(
                     "ApplicationAssociations",
-                    Identity::Arn(path("ApplicationAssociationArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "ApplicationAssociationArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -74,12 +63,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListApplications",
             OperationOverlay {
                 queryable: vec![path("Arn")?],
-                ..read(
-                    "Applications",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("Applications", "Arn", Some(("NextToken", "NextToken")))?
             },
         ),
     ])
@@ -101,11 +85,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("DataIntegrationAssociationArn")?],
-                ..read(
+                ..super::regional_arn(
                     "DataIntegrationAssociations",
-                    Identity::Arn(path("DataIntegrationAssociationArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "DataIntegrationAssociationArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -113,12 +96,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListDataIntegrations",
             OperationOverlay {
                 queryable: vec![path("Arn")?],
-                ..read(
-                    "DataIntegrations",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("DataIntegrations", "Arn", Some(("NextToken", "NextToken")))?
             },
         ),
         (
@@ -135,11 +113,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("EventIntegrationAssociationArn")?],
-                ..read(
+                ..super::regional_arn(
                     "EventIntegrationAssociations",
-                    Identity::Arn(path("EventIntegrationAssociationArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "EventIntegrationAssociationArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -148,11 +125,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             OperationOverlay {
                 tags: Some(path("Tags")?),
                 queryable: vec![path("EventIntegrationArn")?],
-                ..read(
+                ..super::regional_arn(
                     "EventIntegrations",
-                    Identity::Arn(path("EventIntegrationArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "EventIntegrationArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),

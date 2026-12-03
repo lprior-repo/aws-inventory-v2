@@ -12,12 +12,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             Some(("NextToken", "NextToken")),
             &["AliasArn", "RoutingStrategy.FleetId"],
         )?,
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListBuilds",
             "Builds",
-            policy::arn("BuildArn")?,
+            "BuildArn",
             Some(("NextToken", "NextToken")),
-            &["BuildArn"],
         )?,
         policy::regional_query(
             "ListScripts",
@@ -96,12 +95,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["BuildArn"],
             )?,
         ),
-        policy::regional_query(
+        policy::regional_arn_query(
             "DescribeMatchmakingRuleSets",
             "RuleSets",
-            policy::arn("RuleSetArn")?,
+            "RuleSetArn",
             Some(("NextToken", "NextToken")),
-            &["RuleSetArn"],
         )?,
         (
             "DescribeGameServerInstances",

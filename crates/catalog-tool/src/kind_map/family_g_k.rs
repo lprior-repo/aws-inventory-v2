@@ -55,66 +55,21 @@ pub(super) const SOURCES: &[MappingSource<'static>] = &[
         relations: iam_profiles::RELATIONS,
         ..super::EMPTY
     },
-    MappingSource {
-        cfn: cfn_0::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        cfn: cfn_1::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        cfn: cfn_2::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        cfn: cfn_3::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        cfn: cfn_4::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        api_only: api_only_0::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_0::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_1::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_2::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_3::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_4::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_5::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        operations: operations_6::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        relations: relations_0::ENTRIES,
-        ..super::EMPTY
-    },
-    MappingSource {
-        relations: relations_0::REQUEST_ENTRIES,
-        ..super::EMPTY
-    },
+    MappingSource::only_cfn(cfn_0::ENTRIES),
+    MappingSource::only_cfn(cfn_1::ENTRIES),
+    MappingSource::only_cfn(cfn_2::ENTRIES),
+    MappingSource::only_cfn(cfn_3::ENTRIES),
+    MappingSource::only_cfn(cfn_4::ENTRIES),
+    MappingSource::only_api_only(api_only_0::ENTRIES),
+    MappingSource::only_operations(operations_0::ENTRIES),
+    MappingSource::only_operations(operations_1::ENTRIES),
+    MappingSource::only_operations(operations_2::ENTRIES),
+    MappingSource::only_operations(operations_3::ENTRIES),
+    MappingSource::only_operations(operations_4::ENTRIES),
+    MappingSource::only_operations(operations_5::ENTRIES),
+    MappingSource::only_operations(operations_6::ENTRIES),
+    MappingSource::only_relations(relations_0::ENTRIES),
+    MappingSource::only_relations(relations_0::REQUEST_ENTRIES),
     MappingSource {
         cfn: final_iot::CFN,
         api_only: final_iot::API,
@@ -137,10 +92,7 @@ pub(super) const SOURCES: &[MappingSource<'static>] = &[
         relations: final_integrations::RELATIONS,
         ..super::EMPTY
     },
-    MappingSource {
-        relations: final_integrations::REQUEST_RELATIONS,
-        ..super::EMPTY
-    },
+    MappingSource::only_relations(final_integrations::REQUEST_RELATIONS),
     MappingSource {
         cfn: final_sitewise::CFN,
         api_only: final_sitewise::API,
@@ -148,10 +100,7 @@ pub(super) const SOURCES: &[MappingSource<'static>] = &[
         relations: final_sitewise::RELATIONS,
         ..super::EMPTY
     },
-    MappingSource {
-        relations: final_sitewise::REQUEST_RELATIONS,
-        ..super::EMPTY
-    },
+    MappingSource::only_relations(final_sitewise::REQUEST_RELATIONS),
     MappingSource {
         cfn: final_roots::CFN,
         api_only: final_roots::API_ONLY,

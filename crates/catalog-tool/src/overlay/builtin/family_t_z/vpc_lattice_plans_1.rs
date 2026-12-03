@@ -1,13 +1,8 @@
-use super::{bind, inventory, path, paths};
-use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope};
+use super::{bind, path, paths, regional_arn};
+use crate::overlay::{NameError, OperationOverlay};
 
 pub(super) fn get_domain_verification() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "$",
-        Identity::Arn(path("arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("$", "arn")?;
     operation.queryable = paths(&["id", "arn", "domainName", "status"])?;
     operation.tags = Some(path("tags")?);
     bind(
@@ -20,12 +15,7 @@ pub(super) fn get_domain_verification() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn get_resource_configuration() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "$",
-        Identity::Arn(path("arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("$", "arn")?;
     operation.queryable = paths(&[
         "id",
         "name",
@@ -54,12 +44,7 @@ pub(super) fn get_resource_configuration() -> Result<OperationOverlay, NameError
 }
 
 pub(super) fn get_resource_gateway() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "$",
-        Identity::Arn(path("arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("$", "arn")?;
     operation.queryable = paths(&[
         "name",
         "id",
@@ -82,12 +67,7 @@ pub(super) fn get_resource_gateway() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn get_service() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "$",
-        Identity::Arn(path("arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("$", "arn")?;
     operation.queryable = paths(&[
         "id",
         "name",
@@ -105,12 +85,7 @@ pub(super) fn get_service() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn get_service_network() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "$",
-        Identity::Arn(path("arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("$", "arn")?;
     operation.queryable = paths(&[
         "id",
         "name",
@@ -129,12 +104,7 @@ pub(super) fn get_service_network() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn get_service_network_resource_association() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "$",
-        Identity::Arn(path("arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("$", "arn")?;
     operation.queryable = paths(&[
         "id",
         "arn",
@@ -162,12 +132,7 @@ pub(super) fn get_service_network_resource_association() -> Result<OperationOver
 }
 
 pub(super) fn get_service_network_service_association() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "$",
-        Identity::Arn(path("arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("$", "arn")?;
     operation.queryable = paths(&[
         "id",
         "status",
@@ -193,12 +158,7 @@ pub(super) fn get_service_network_service_association() -> Result<OperationOverl
 }
 
 pub(super) fn get_service_network_vpc_association() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "$",
-        Identity::Arn(path("arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("$", "arn")?;
     operation.queryable = paths(&[
         "id",
         "status",
@@ -222,12 +182,7 @@ pub(super) fn get_service_network_vpc_association() -> Result<OperationOverlay, 
 }
 
 pub(super) fn get_target_group() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "$",
-        Identity::Arn(path("arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("$", "arn")?;
     operation.queryable = paths(&[
         "id",
         "arn",

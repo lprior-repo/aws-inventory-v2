@@ -196,34 +196,28 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "GetApps",
-        items: "ApplicationsResponse.Item",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("Token", "ApplicationsResponse.NextToken")),
-        query: &["Arn", "Id", "Name"],
-        tags: Some("tags"),
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "GetRecommenderConfigurations",
-        items: "ListRecommenderConfigurationsResponse.Item",
-        id: Id::Key(&["Id"]),
-        scope: Scope::Region,
-        tokens: Some(("Token", "ListRecommenderConfigurationsResponse.NextToken")),
-        query: &[
+    Resource::regional_inventory(
+        "GetApps",
+        "ApplicationsResponse.Item",
+        Id::Arn("Arn"),
+        Some(("Token", "ApplicationsResponse.NextToken")),
+        &["Arn", "Id", "Name"],
+        Some("tags"),
+    ),
+    Resource::regional_inventory(
+        "GetRecommenderConfigurations",
+        "ListRecommenderConfigurationsResponse.Item",
+        Id::Key(&["Id"]),
+        Some(("Token", "ListRecommenderConfigurationsResponse.NextToken")),
+        &[
             "Id",
             "Name",
             "RecommendationProviderIdType",
             "RecommendationProviderRoleArn",
             "RecommendationsDisplayName",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+        None,
+    ),
     Resource {
         operation: "GetApp",
         items: "ApplicationResponse",

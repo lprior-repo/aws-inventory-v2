@@ -44,12 +44,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .collect(),
                 queryable: vec![path("publisherArn")?],
                 exclude_response_members: vec![path("domainChallenge.recordValue")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("publisherArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "publisherArn", None)?
             },
         ),
         (
@@ -63,11 +58,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListRegistries",
             OperationOverlay {
                 queryable: vec![path("registryArn")?],
-                ..read(
+                ..super::regional_arn(
                     "registries",
-                    Identity::Arn(path("registryArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "registryArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -75,12 +69,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListPublishers",
             OperationOverlay {
                 queryable: vec![path("publisherArn")?],
-                ..read(
-                    "items",
-                    Identity::Arn(path("publisherArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("items", "publisherArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (

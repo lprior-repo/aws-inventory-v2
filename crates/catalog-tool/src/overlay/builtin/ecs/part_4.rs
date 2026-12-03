@@ -1,64 +1,28 @@
-use super::super::empty;
+use super::super::lowering;
 use crate::classes::DenyReason;
-use crate::overlay::{NameError, OperationOverlay, OverlayClass};
+use crate::overlay::{NameError, OperationOverlay};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         (
             "UpdateContainerInstancesState",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
-        (
-            "UpdateDaemon",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("UpdateDaemon", lowering::denied(DenyReason::Mutating)),
         (
             "UpdateExpressGatewayService",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
-        (
-            "UpdateGateway",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UpdateService",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("UpdateGateway", lowering::denied(DenyReason::Mutating)),
+        ("UpdateService", lowering::denied(DenyReason::Mutating)),
         (
             "UpdateServicePrimaryTaskSet",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
         (
             "UpdateTaskProtection",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
-        (
-            "UpdateTaskSet",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("UpdateTaskSet", lowering::denied(DenyReason::Mutating)),
     ])
 }

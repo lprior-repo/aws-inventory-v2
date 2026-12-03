@@ -1,5 +1,4 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, ServiceOverlay},
@@ -173,13 +172,12 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "DescribeSourceServers",
-        items: "items",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &[
+    Resource::regional_inventory(
+        "DescribeSourceServers",
+        "items",
+        Id::Arn("arn"),
+        Some(("nextToken", "nextToken")),
+        &[
             "arn",
             "sourceServerID",
             "replicationType",
@@ -187,17 +185,14 @@ const RESOURCES: &[Resource] = &[
             "applicationID",
             "userProvidedID",
         ],
-        tags: Some("tags"),
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "DescribeReplicationConfigurationTemplates",
-        items: "items",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &[
+        Some("tags"),
+    ),
+    Resource::regional_inventory(
+        "DescribeReplicationConfigurationTemplates",
+        "items",
+        Id::Arn("arn"),
+        Some(("nextToken", "nextToken")),
+        &[
             "arn",
             "replicationConfigurationTemplateID",
             "stagingAreaSubnetId",
@@ -205,76 +200,59 @@ const RESOURCES: &[Resource] = &[
             "defaultLargeStagingDiskType",
             "ebsEncryptionKeyArn",
         ],
-        tags: Some("tags"),
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "DescribeLaunchConfigurationTemplates",
-        items: "items",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &[
+        Some("tags"),
+    ),
+    Resource::regional_inventory(
+        "DescribeLaunchConfigurationTemplates",
+        "items",
+        Id::Arn("arn"),
+        Some(("nextToken", "nextToken")),
+        &[
             "arn",
             "launchConfigurationTemplateID",
             "mapAutoTaggingMpeID",
             "ec2LaunchTemplateID",
         ],
-        tags: Some("tags"),
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "DescribeVcenterClients",
-        items: "items",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &[
+        Some("tags"),
+    ),
+    Resource::regional_inventory(
+        "DescribeVcenterClients",
+        "items",
+        Id::Arn("arn"),
+        Some(("nextToken", "nextToken")),
+        &[
             "arn",
             "vcenterClientID",
             "hostname",
             "vcenterUUID",
             "datacenterName",
         ],
-        tags: Some("tags"),
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListApplications",
-        items: "items",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["arn", "applicationID", "name", "waveID"],
-        tags: Some("tags"),
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListConnectors",
-        items: "items",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["arn", "connectorID", "name", "ssmInstanceID"],
-        tags: Some("tags"),
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListWaves",
-        items: "items",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["arn", "waveID", "name"],
-        tags: Some("tags"),
-        bindings: &[],
-        fixed: &[],
-    },
+        Some("tags"),
+    ),
+    Resource::regional_inventory(
+        "ListApplications",
+        "items",
+        Id::Arn("arn"),
+        Some(("nextToken", "nextToken")),
+        &["arn", "applicationID", "name", "waveID"],
+        Some("tags"),
+    ),
+    Resource::regional_inventory(
+        "ListConnectors",
+        "items",
+        Id::Arn("arn"),
+        Some(("nextToken", "nextToken")),
+        &["arn", "connectorID", "name", "ssmInstanceID"],
+        Some("tags"),
+    ),
+    Resource::regional_inventory(
+        "ListWaves",
+        "items",
+        Id::Arn("arn"),
+        Some(("nextToken", "nextToken")),
+        &["arn", "waveID", "name"],
+        Some("tags"),
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

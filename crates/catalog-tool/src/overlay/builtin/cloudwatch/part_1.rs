@@ -1,148 +1,37 @@
-use super::super::empty;
+use super::super::lowering::denied;
 use crate::classes::DenyReason;
-use crate::overlay::{NameError, OperationOverlay, OverlayClass};
+use crate::overlay::{NameError, OperationOverlay};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "GetMetricStatistics",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Content)),
-                ..empty()
-            },
-        ),
-        (
-            "GetMetricWidgetImage",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Content)),
-                ..empty()
-            },
-        ),
-        (
-            "GetMetricData",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Paid)),
-                ..empty()
-            },
-        ),
-        (
-            "ListManagedInsightRules",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-                ..empty()
-            },
-        ),
-        (
-            "AssociateDatasetKmsKey",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("GetMetricStatistics", denied(DenyReason::Content)),
+        ("GetMetricWidgetImage", denied(DenyReason::Content)),
+        ("GetMetricData", denied(DenyReason::Paid)),
+        ("ListManagedInsightRules", denied(DenyReason::ReferenceData)),
+        ("AssociateDatasetKmsKey", denied(DenyReason::Mutating)),
         (
             "CreateResourceMetricsConfiguration",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
-        (
-            "DeleteAlarmMuteRule",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteAlarms",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteAnomalyDetector",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteDashboards",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteInsightRules",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("DeleteAlarmMuteRule", denied(DenyReason::Mutating)),
+        ("DeleteAlarms", denied(DenyReason::Mutating)),
+        ("DeleteAnomalyDetector", denied(DenyReason::Mutating)),
+        ("DeleteDashboards", denied(DenyReason::Mutating)),
+        ("DeleteInsightRules", denied(DenyReason::Mutating)),
         (
             "DeleteMetricDataQueryDefinition",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
-        (
-            "DeleteMetricStream",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("DeleteMetricStream", denied(DenyReason::Mutating)),
         (
             "DeleteResourceMetricsConfiguration",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
-        (
-            "DisableAlarmActions",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DisableInsightRules",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DisassociateDatasetKmsKey",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "EnableAlarmActions",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "EnableInsightRules",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "PutAlarmMuteRule",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("DisableAlarmActions", denied(DenyReason::Mutating)),
+        ("DisableInsightRules", denied(DenyReason::Mutating)),
+        ("DisassociateDatasetKmsKey", denied(DenyReason::Mutating)),
+        ("EnableAlarmActions", denied(DenyReason::Mutating)),
+        ("EnableInsightRules", denied(DenyReason::Mutating)),
+        ("PutAlarmMuteRule", denied(DenyReason::Mutating)),
     ])
 }

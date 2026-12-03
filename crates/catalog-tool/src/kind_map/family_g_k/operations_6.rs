@@ -38,10 +38,4 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         "ListSnapshots",
         "AWS::KinesisAnalyticsV2::Snapshot",
     ),
-    operation("kinesis-video", "ListStreams", "AWS::KinesisVideo::Stream"),
-    operation(
-        "kinesis-video",
-        "ListSignalingChannels",
-        "AWS::KinesisVideo::SignalingChannel",
-    ),
 ];

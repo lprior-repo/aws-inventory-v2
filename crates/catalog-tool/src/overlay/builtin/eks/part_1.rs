@@ -1,4 +1,4 @@
-use super::super::{empty, name, path};
+use super::super::{empty, lowering, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, ContextSource, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass,
@@ -7,22 +7,10 @@ use crate::overlay::{
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-("DeleteFargateProfile", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("DeleteNodegroup", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("DeletePodIdentityAssociation", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("DeregisterCluster", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
+("DeleteFargateProfile", lowering::denied(DenyReason::Mutating)),
+("DeleteNodegroup", lowering::denied(DenyReason::Mutating)),
+("DeletePodIdentityAssociation", lowering::denied(DenyReason::Mutating)),
+("DeregisterCluster", lowering::denied(DenyReason::Mutating)),
 ("DescribeAccessEntry", OperationOverlay {
         class: Some(OverlayClass::Expand),
         scope: Some(Scope::Region),
@@ -42,14 +30,8 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         paginator: Some(Paginator::None),
         ..empty()
     }),
-("DescribeAddonConfiguration", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
-("DescribeAddonVersions", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("DescribeAddonConfiguration", lowering::denied(DenyReason::ReferenceData)),
+("DescribeAddonVersions", lowering::denied(DenyReason::ReferenceData)),
 ("DescribeCapability", OperationOverlay {
         class: Some(OverlayClass::Defer),
         defer_reason: Some("GET managed capability configuration; output root $, identity capability.arn, no paginator. Required capabilityName comes from ListCapabilities.capabilities[].capabilityName, but that item lacks required clusterName. Need correlated originating cluster request context rather than independently joining capability names and cluster names. EKS Capability detail kind/relation mappings are absent.".to_owned()),
@@ -70,10 +52,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         paginator: Some(Paginator::None),
         ..empty()
     }),
-("DescribeClusterVersions", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("DescribeClusterVersions", lowering::denied(DenyReason::ReferenceData)),
 ("DescribeEksAnywhereSubscription", OperationOverlay {
         class: Some(OverlayClass::Expand),
         scope: Some(Scope::Region),

@@ -128,12 +128,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )])
                 .collect(),
                 queryable: vec![path("metadata.arn")?],
-                ..read(
-                    "mesh",
-                    Identity::Arn(path("metadata.arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("mesh", "metadata.arn", None)?
             },
         ),
         (
@@ -201,24 +196,14 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "gatewayRoutes",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("gatewayRoutes", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
             "ListMeshes",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
-                    "meshes",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("meshes", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -251,12 +236,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "routes",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("routes", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -284,12 +264,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )])
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "virtualGateways",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("virtualGateways", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
     ])
@@ -318,12 +293,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )])
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "virtualNodes",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("virtualNodes", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -347,12 +317,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )])
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "virtualRouters",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("virtualRouters", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -376,12 +341,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )])
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "virtualServices",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("virtualServices", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (

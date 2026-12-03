@@ -34,12 +34,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "collaboration",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("collaboration", "arn", None)?
             },
         ),
     ])
@@ -61,12 +56,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "configuredTable",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("configuredTable", "arn", None)?
             },
         ),
         (
@@ -83,12 +73,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "membership",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("membership", "arn", None)?
             },
         ),
         (
@@ -105,11 +90,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
+                ..super::regional_arn(
                     "analysisTemplateSummaries",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -122,12 +106,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListCollaborations",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
-                    "collaborationList",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("collaborationList", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -144,11 +123,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?, path("configuredAudienceModelArn")?],
-                ..read(
+                ..super::regional_arn(
                     "configuredAudienceModelAssociationSummaries",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -166,11 +144,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?, path("configuredTableId")?],
-                ..read(
+                ..super::regional_arn(
                     "configuredTableAssociationSummaries",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -178,11 +155,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListConfiguredTables",
             OperationOverlay {
                 queryable: vec![path("arn")?, path("id")?],
-                ..read(
+                ..super::regional_arn(
                     "configuredTableSummaries",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -200,11 +176,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
+                ..super::regional_arn(
                     "idMappingTableSummaries",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -225,11 +200,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     path("arn")?,
                     path("inputReferenceConfig.inputReferenceArn")?,
                 ],
-                ..read(
+                ..super::regional_arn(
                     "idNamespaceAssociationSummaries",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -247,11 +221,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
+                ..super::regional_arn(
                     "intermediateTableSummaries",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -265,11 +238,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListMemberships",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
+                ..super::regional_arn(
                     "membershipSummaries",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -287,11 +259,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
+                ..super::regional_arn(
                     "privacyBudgetTemplateSummaries",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),

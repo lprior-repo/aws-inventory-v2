@@ -37,12 +37,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("BackupVaultArn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("BackupVaultArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "BackupVaultArn", None)?
             },
         ),
     ])
@@ -64,12 +59,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("FrameworkArn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("FrameworkArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "FrameworkArn", None)?
             },
         ),
         (
@@ -105,12 +95,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("ReportPlanArn")?],
-                ..read(
-                    "ReportPlan",
-                    Identity::Arn(path("ReportPlanArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("ReportPlan", "ReportPlanArn", None)?
             },
         ),
         (
@@ -149,11 +134,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListBackupAccessPoints",
             OperationOverlay {
                 queryable: vec![path("AccessPointArn")?],
-                ..read(
+                ..super::regional_arn(
                     "BackupAccessPoints",
-                    Identity::Arn(path("AccessPointArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "AccessPointArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -185,11 +169,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListBackupPlans",
             OperationOverlay {
                 queryable: vec![path("BackupPlanArn")?],
-                ..read(
+                ..super::regional_arn(
                     "BackupPlansList",
-                    Identity::Arn(path("BackupPlanArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "BackupPlanArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -219,11 +202,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListBackupVaults",
             OperationOverlay {
                 queryable: vec![path("BackupVaultArn")?],
-                ..read(
+                ..super::regional_arn(
                     "BackupVaultList",
-                    Identity::Arn(path("BackupVaultArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "BackupVaultArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -249,11 +231,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListFrameworks",
             OperationOverlay {
                 queryable: vec![path("FrameworkArn")?],
-                ..read(
+                ..super::regional_arn(
                     "Frameworks",
-                    Identity::Arn(path("FrameworkArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "FrameworkArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -261,11 +242,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListIndexedRecoveryPoints",
             OperationOverlay {
                 queryable: vec![path("RecoveryPointArn")?],
-                ..read(
+                ..super::regional_arn(
                     "IndexedRecoveryPoints",
-                    Identity::Arn(path("RecoveryPointArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "RecoveryPointArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -278,11 +258,10 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListLegalHolds",
             OperationOverlay {
                 queryable: vec![path("LegalHoldArn")?],
-                ..read(
+                ..super::regional_arn(
                     "LegalHolds",
-                    Identity::Arn(path("LegalHoldArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "LegalHoldArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -290,12 +269,7 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListProtectedResources",
             OperationOverlay {
                 queryable: vec![path("ResourceArn")?],
-                ..read(
-                    "Results",
-                    Identity::Arn(path("ResourceArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("Results", "ResourceArn", Some(("NextToken", "NextToken")))?
             },
         ),
         (
@@ -312,11 +286,10 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("RecoveryPointArn")?],
-                ..read(
+                ..super::regional_arn(
                     "RecoveryPoints",
-                    Identity::Arn(path("RecoveryPointArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "RecoveryPointArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -336,11 +309,10 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListReportPlans",
             OperationOverlay {
                 queryable: vec![path("ReportPlanArn")?],
-                ..read(
+                ..super::regional_arn(
                     "ReportPlans",
-                    Identity::Arn(path("ReportPlanArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "ReportPlanArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -378,11 +350,10 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListRestoreTestingPlans",
             OperationOverlay {
                 queryable: vec![path("RestoreTestingPlanArn")?],
-                ..read(
+                ..super::regional_arn(
                     "RestoreTestingPlans",
-                    Identity::Arn(path("RestoreTestingPlanArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "RestoreTestingPlanArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -443,11 +414,10 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListTieringConfigurations",
             OperationOverlay {
                 queryable: vec![path("TieringConfigurationArn")?],
-                ..read(
+                ..super::regional_arn(
                     "TieringConfigurations",
-                    Identity::Arn(path("TieringConfigurationArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "TieringConfigurationArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),

@@ -73,12 +73,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             OperationOverlay {
                 tags: Some(path("tags")?),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "deliveries",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("deliveries", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
     ])
@@ -91,11 +86,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             OperationOverlay {
                 tags: Some(path("tags")?),
                 queryable: vec![path("arn")?],
-                ..read(
+                ..super::regional_arn(
                     "deliveryDestinations",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -104,24 +98,14 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             OperationOverlay {
                 tags: Some(path("tags")?),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "deliverySources",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("deliverySources", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
             "DescribeDestinations",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
-                    "destinations",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("destinations", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -166,12 +150,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeLogGroups",
             OperationOverlay {
                 queryable: vec![path("logGroupArn")?],
-                ..read(
-                    "logGroups",
-                    Identity::Arn(path("logGroupArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("logGroups", "logGroupArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -188,12 +167,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "logStreams",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("logStreams", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
     ])
@@ -205,11 +179,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeLookupTables",
             OperationOverlay {
                 queryable: vec![path("lookupTableArn")?],
-                ..read(
+                ..super::regional_arn(
                     "lookupTables",
-                    Identity::Arn(path("lookupTableArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "lookupTableArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -368,11 +341,10 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListLogAnomalyDetectors",
             OperationOverlay {
                 queryable: vec![path("anomalyDetectorArn")?],
-                ..read(
+                ..super::regional_arn(
                     "anomalyDetectors",
-                    Identity::Arn(path("anomalyDetectorArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "anomalyDetectorArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -380,23 +352,17 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListLogGroups",
             OperationOverlay {
                 queryable: vec![path("logGroupArn")?],
-                ..read(
-                    "logGroups",
-                    Identity::Arn(path("logGroupArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("logGroups", "logGroupArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
             "ListScheduledQueries",
             OperationOverlay {
                 queryable: vec![path("scheduledQueryArn")?],
-                ..read(
+                ..super::regional_arn(
                     "scheduledQueries",
-                    Identity::Arn(path("scheduledQueryArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "scheduledQueryArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),

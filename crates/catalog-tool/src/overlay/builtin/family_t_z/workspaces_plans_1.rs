@@ -2,111 +2,91 @@ use super::{inventory, path, paths, token};
 use crate::overlay::{Binding, FixedValue, Identity, NameError, OperationOverlay, Scope};
 
 pub(super) fn describe_applications() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    let mut operation = keyed_listing(
         "Applications",
-        Identity::Key(paths(&["ApplicationId"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
         "ApplicationId",
-        "Description",
-        "LicenseType",
-        "Name",
-        "Owner",
-        "State",
-    ])?;
+        &[
+            "ApplicationId",
+            "Description",
+            "LicenseType",
+            "Name",
+            "Owner",
+            "State",
+        ],
+    )?;
     operation.page_size = Some(25);
     operation.bind.insert(path("Owner")?, Binding::Account);
     Ok(operation)
 }
 
 pub(super) fn describe_connection_aliases() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    keyed_listing(
         "ConnectionAliases",
-        Identity::Key(paths(&["AliasId"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["ConnectionString", "AliasId", "State", "OwnerAccountId"])?;
-    Ok(operation)
+        "AliasId",
+        &["ConnectionString", "AliasId", "State", "OwnerAccountId"],
+    )
 }
 
 pub(super) fn describe_ip_groups() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "Result",
-        Identity::Key(paths(&["groupId"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["groupId", "groupName", "groupDesc"])?;
-    Ok(operation)
+    keyed_listing("Result", "groupId", &["groupId", "groupName", "groupDesc"])
 }
 
 pub(super) fn describe_workspace_bundles() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    keyed_listing(
         "Bundles",
-        Identity::Key(paths(&["BundleId"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
         "BundleId",
-        "Name",
-        "Owner",
-        "Description",
-        "ImageId",
-        "State",
-        "BundleType",
-    ])?;
-    Ok(operation)
+        &[
+            "BundleId",
+            "Name",
+            "Owner",
+            "Description",
+            "ImageId",
+            "State",
+            "BundleType",
+        ],
+    )
 }
 
 pub(super) fn describe_workspace_directories() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    keyed_listing(
         "Directories",
-        Identity::Key(paths(&["DirectoryId"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
         "DirectoryId",
-        "Alias",
-        "DirectoryName",
-        "RegistrationCode",
-        "CustomerUserName",
-        "IamRoleId",
-        "DirectoryType",
-        "WorkspaceSecurityGroupId",
-        "State",
-        "Tenancy",
-        "EndpointEncryptionMode",
-        "WorkspaceDirectoryName",
-        "WorkspaceDirectoryDescription",
-        "UserIdentityType",
-        "WorkspaceType",
-        "ErrorMessage",
-    ])?;
-    Ok(operation)
+        &[
+            "DirectoryId",
+            "Alias",
+            "DirectoryName",
+            "RegistrationCode",
+            "CustomerUserName",
+            "IamRoleId",
+            "DirectoryType",
+            "WorkspaceSecurityGroupId",
+            "State",
+            "Tenancy",
+            "EndpointEncryptionMode",
+            "WorkspaceDirectoryName",
+            "WorkspaceDirectoryDescription",
+            "UserIdentityType",
+            "WorkspaceType",
+            "ErrorMessage",
+        ],
+    )
 }
 
 pub(super) fn describe_workspace_images() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    let mut operation = keyed_listing(
         "Images",
-        Identity::Key(paths(&["ImageId"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
         "ImageId",
-        "Name",
-        "Description",
-        "State",
-        "RequiredTenancy",
-        "ErrorCode",
-        "ErrorMessage",
-        "OwnerAccountId",
-    ])?;
+        &[
+            "ImageId",
+            "Name",
+            "Description",
+            "State",
+            "RequiredTenancy",
+            "ErrorCode",
+            "ErrorMessage",
+            "OwnerAccountId",
+        ],
+    )?;
     operation
         .fixed
         .insert(path("ImageType")?, FixedValue::String("OWNED".to_owned()));
@@ -114,29 +94,27 @@ pub(super) fn describe_workspace_images() -> Result<OperationOverlay, NameError>
 }
 
 pub(super) fn describe_workspaces() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    let mut operation = keyed_listing(
         "Workspaces",
-        Identity::Key(paths(&["WorkspaceId"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
         "WorkspaceId",
-        "DirectoryId",
-        "UserName",
-        "IpAddress",
-        "Ipv6Address",
-        "State",
-        "BundleId",
-        "SubnetId",
-        "ErrorMessage",
-        "ErrorCode",
-        "ComputerName",
-        "VolumeEncryptionKey",
-        "UserVolumeEncryptionEnabled",
-        "RootVolumeEncryptionEnabled",
-        "WorkspaceName",
-    ])?;
+        &[
+            "WorkspaceId",
+            "DirectoryId",
+            "UserName",
+            "IpAddress",
+            "Ipv6Address",
+            "State",
+            "BundleId",
+            "SubnetId",
+            "ErrorMessage",
+            "ErrorCode",
+            "ComputerName",
+            "VolumeEncryptionKey",
+            "UserVolumeEncryptionEnabled",
+            "RootVolumeEncryptionEnabled",
+            "WorkspaceName",
+        ],
+    )?;
     operation.page_size = Some(25);
     Ok(operation)
 }
@@ -162,69 +140,66 @@ pub(super) fn describe_workspaces_pools() -> Result<OperationOverlay, NameError>
 }
 
 pub(super) fn list_account_links() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    let mut operation = keyed_listing(
         "AccountLinks",
-        Identity::Key(paths(&["AccountLinkId"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
         "AccountLinkId",
-        "AccountLinkStatus",
-        "SourceAccountId",
-        "TargetAccountId",
-    ])?;
+        &[
+            "AccountLinkId",
+            "AccountLinkStatus",
+            "SourceAccountId",
+            "TargetAccountId",
+        ],
+    )?;
     operation.page_size = Some(25);
     Ok(operation)
 }
 
 pub(super) fn list_account_models() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "Models",
-        Identity::Key(paths(&["ModelId"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["ModelId", "Name", "Status"])?;
-    Ok(operation)
+    keyed_listing("Models", "ModelId", &["ModelId", "Name", "Status"])
 }
 
 pub(super) fn list_agentic_connectors() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    keyed_listing(
         "AgenticConnectorSummaries",
-        Identity::Key(paths(&["Id"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
         "Id",
-        "Name",
-        "Description",
-        "ServerType",
-        "AuthType",
-        "ActivationStatus",
-    ])?;
-    Ok(operation)
+        &[
+            "Id",
+            "Name",
+            "Description",
+            "ServerType",
+            "AuthType",
+            "ActivationStatus",
+        ],
+    )
 }
 
 pub(super) fn list_agentic_contexts() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    keyed_listing(
         "AgenticContextSummaries",
-        Identity::Key(paths(&["Id"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["Id", "Name", "Description", "ContextType"])?;
-    Ok(operation)
+        "Id",
+        &["Id", "Name", "Description", "ContextType"],
+    )
 }
 
 pub(super) fn list_agentic_persona_configurations() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    keyed_listing(
         "AgenticPersonaConfigurationSummaries",
-        Identity::Key(paths(&["Id"])?),
+        "Id",
+        &["Id", "Name", "Description"],
+    )
+}
+
+fn keyed_listing(
+    items: &str,
+    key: &str,
+    queryable: &[&str],
+) -> Result<OperationOverlay, NameError> {
+    let mut operation = inventory(
+        items,
+        Identity::Key(paths(&[key])?),
         token("NextToken", "NextToken")?,
         Scope::Region,
     )?;
-    operation.queryable = paths(&["Id", "Name", "Description"])?;
+    operation.queryable = paths(queryable)?;
     Ok(operation)
 }

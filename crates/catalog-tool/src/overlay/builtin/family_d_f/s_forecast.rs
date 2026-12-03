@@ -1,4 +1,4 @@
-use super::support::{arn, inventory, queried, reviewed, token};
+use super::support::{arn_paged, queried, reviewed};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -6,47 +6,42 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "forecast",
         vec![
             queried(
-                inventory(
+                arn_paged(
                     "ListDatasetGroups",
                     "DatasetGroups",
-                    arn("DatasetGroupArn")?,
-                    token("NextToken", "NextToken")?,
+                    "DatasetGroupArn",
+                    "NextToken",
                 )?,
                 &["DatasetGroupArn", "DatasetGroupName"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "ListDatasetImportJobs",
                     "DatasetImportJobs",
-                    arn("DatasetImportJobArn")?,
-                    token("NextToken", "NextToken")?,
+                    "DatasetImportJobArn",
+                    "NextToken",
                 )?,
                 &["DatasetImportJobArn", "DatasetImportJobName", "Status"],
             )?,
             queried(
-                inventory(
-                    "ListDatasets",
-                    "Datasets",
-                    arn("DatasetArn")?,
-                    token("NextToken", "NextToken")?,
-                )?,
+                arn_paged("ListDatasets", "Datasets", "DatasetArn", "NextToken")?,
                 &["DatasetArn", "DatasetName", "DatasetType"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "ListExplainabilities",
                     "Explainabilities",
-                    arn("ExplainabilityArn")?,
-                    token("NextToken", "NextToken")?,
+                    "ExplainabilityArn",
+                    "NextToken",
                 )?,
                 &["ExplainabilityArn", "ExplainabilityName", "Status"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "ListExplainabilityExports",
                     "ExplainabilityExports",
-                    arn("ExplainabilityExportArn")?,
-                    token("NextToken", "NextToken")?,
+                    "ExplainabilityExportArn",
+                    "NextToken",
                 )?,
                 &[
                     "ExplainabilityExportArn",
@@ -55,21 +50,16 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "ListForecastExportJobs",
                     "ForecastExportJobs",
-                    arn("ForecastExportJobArn")?,
-                    token("NextToken", "NextToken")?,
+                    "ForecastExportJobArn",
+                    "NextToken",
                 )?,
                 &["ForecastExportJobArn", "ForecastExportJobName", "Status"],
             )?,
             queried(
-                inventory(
-                    "ListForecasts",
-                    "Forecasts",
-                    arn("ForecastArn")?,
-                    token("NextToken", "NextToken")?,
-                )?,
+                arn_paged("ListForecasts", "Forecasts", "ForecastArn", "NextToken")?,
                 &[
                     "ForecastArn",
                     "PredictorArn",
@@ -79,20 +69,15 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
-                    "ListMonitors",
-                    "Monitors",
-                    arn("MonitorArn")?,
-                    token("NextToken", "NextToken")?,
-                )?,
+                arn_paged("ListMonitors", "Monitors", "MonitorArn", "NextToken")?,
                 &["MonitorArn", "MonitorName", "Status"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "ListPredictorBacktestExportJobs",
                     "PredictorBacktestExportJobs",
-                    arn("PredictorBacktestExportJobArn")?,
-                    token("NextToken", "NextToken")?,
+                    "PredictorBacktestExportJobArn",
+                    "NextToken",
                 )?,
                 &[
                     "PredictorBacktestExportJobArn",
@@ -101,20 +86,15 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
-                    "ListPredictors",
-                    "Predictors",
-                    arn("PredictorArn")?,
-                    token("NextToken", "NextToken")?,
-                )?,
+                arn_paged("ListPredictors", "Predictors", "PredictorArn", "NextToken")?,
                 &["PredictorArn", "DatasetGroupArn", "PredictorName", "Status"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "ListWhatIfAnalyses",
                     "WhatIfAnalyses",
-                    arn("WhatIfAnalysisArn")?,
-                    token("NextToken", "NextToken")?,
+                    "WhatIfAnalysisArn",
+                    "NextToken",
                 )?,
                 &[
                     "WhatIfAnalysisArn",
@@ -124,11 +104,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "ListWhatIfForecastExports",
                     "WhatIfForecastExports",
-                    arn("WhatIfForecastExportArn")?,
-                    token("NextToken", "NextToken")?,
+                    "WhatIfForecastExportArn",
+                    "NextToken",
                 )?,
                 &[
                     "WhatIfForecastExportArn",
@@ -137,11 +117,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "ListWhatIfForecasts",
                     "WhatIfForecasts",
-                    arn("WhatIfForecastArn")?,
-                    token("NextToken", "NextToken")?,
+                    "WhatIfForecastArn",
+                    "NextToken",
                 )?,
                 &[
                     "WhatIfForecastArn",

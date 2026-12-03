@@ -26,14 +26,6 @@ pub(super) const ENTRIES: &[ApiOnlyMapping<'static>] = &[
         reason: "Pinned API resource has no equivalent CFN resource or is an unspecialized polymorphic summary; do not invent a CFN kind.",
     },
     ApiOnlyMapping {
-        kind: "AWS::ApiOnly::EventsEventSource",
-        reason: "EventBridge partner event-source metadata keyed by Arn is a source registration rather than an EventBus; no exact pinned CFN event-source type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::EventsReplay",
-        reason: "Retained EventBridge archive replay execution metadata keyed by ReplayName is not an archive or event bus definition; no pinned CFN type.",
-    },
-    ApiOnlyMapping {
         kind: "AWS::ApiOnly::FISExperiment",
         reason: "Pinned API resource has no equivalent CFN resource or is an unspecialized polymorphic summary; do not invent a CFN kind.",
     },

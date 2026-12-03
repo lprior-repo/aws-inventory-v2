@@ -1,4 +1,4 @@
-use super::super::{empty, name, path};
+use super::super::{empty, lowering, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, ExecutionBranch, FixedValue, Identity, ItemSelector, MemberPath, NameError,
@@ -96,42 +96,15 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         defer_reason: Some("Scalar taskArns is now representable, but complete discovery needs RUNNING/STOPPED desiredStatus fanout and retained cluster context. Current fixed inputs cannot express a status-product plan; PENDING is modeled but never a desired status. DescribeTasks remains content-denied because overrides returns plaintext environment/command content.".to_owned()),
         ..empty()
     }),
-("DescribeDaemonTaskDefinition", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("DescribeExpressGatewayService", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("DescribeTaskDefinition", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("DescribeTasks", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("AssociateGatewayWithCluster", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("ContinueServiceDeployment", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("CreateCapacityProvider", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("CreateCluster", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("CreateDaemon", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    })
+("DescribeDaemonTaskDefinition", lowering::denied(DenyReason::Content)),
+("DescribeExpressGatewayService", lowering::denied(DenyReason::Content)),
+("DescribeTaskDefinition", lowering::denied(DenyReason::Content)),
+("DescribeTasks", lowering::denied(DenyReason::Content)),
+("AssociateGatewayWithCluster", lowering::denied(DenyReason::Mutating)),
+("ContinueServiceDeployment", lowering::denied(DenyReason::Mutating)),
+("CreateCapacityProvider", lowering::denied(DenyReason::Mutating)),
+("CreateCluster", lowering::denied(DenyReason::Mutating)),
+("CreateDaemon", lowering::denied(DenyReason::Mutating))
     ])
 }
 fn task_definition_status_branches() -> Result<Vec<ExecutionBranch>, NameError> {

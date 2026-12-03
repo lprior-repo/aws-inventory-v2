@@ -2,12 +2,12 @@ use super::policy::{Group, Id, Input, Resource, compile};
 use crate::overlay::{MemberPath, OperationName, Scope};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AddRoleToDBCluster",
             "AddSourceIdentifierToSubscription",
             "AddTagsToResource",
@@ -58,80 +58,52 @@ const GROUPS: &[Group] = &[
             "StopDBCluster",
             "SwitchoverGlobalCluster",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["DescribeDBClusterParameters"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (DBClusterParameterGroupName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeDBClusterSnapshotAttributes"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (DBClusterSnapshotIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &["DescribeDBClusterParameters"],
+        "Expansion requires request context (DBClusterParameterGroupName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeDBClusterSnapshotAttributes"],
+        "Expansion requires request context (DBClusterSnapshotIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "DescribeDBEngineVersions",
             "DescribeEventCategories",
             "DescribeEvents",
             "DescribePendingMaintenanceActions",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["DescribeDBParameters"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (DBParameterGroupName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &["DescribeDBParameters"],
+        "Expansion requires request context (DBParameterGroupName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "DescribeEngineDefaultClusterParameters",
             "DescribeEngineDefaultParameters",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (DBParameterGroupFamily); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeOrderableDBInstanceOptions"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Engine); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeValidDBInstanceModifications"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (DBInstanceIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeServerlessV2PlatformVersions"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Returns engine platform version metadata rather than identified Neptune resources; no reviewed inventory identity or dependency binding is available.",
-        ),
-    },
+        "Expansion requires request context (DBParameterGroupFamily); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeOrderableDBInstanceOptions"],
+        "Expansion requires request context (Engine); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeValidDBInstanceModifications"],
+        "Expansion requires request context (DBInstanceIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListTagsForResource"],
+        "Expansion requires request context (ResourceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["DescribeServerlessV2PlatformVersions"],
+        "Returns engine platform version metadata rather than identified Neptune resources; no reviewed inventory identity or dependency binding is available.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

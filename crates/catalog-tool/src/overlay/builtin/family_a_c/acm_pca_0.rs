@@ -69,12 +69,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 exclude_response_members: vec![path(
                     "CertificateAuthority.CertificateAuthorityConfiguration.CsrExtensions.SubjectInformationAccess.AccessLocation.Rfc822Name",
                 )?],
-                ..read(
-                    "CertificateAuthority",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("CertificateAuthority", "Arn", None)?
             },
         ),
         (
@@ -138,11 +133,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 exclude_response_members: vec![path(
                     "CertificateAuthorities.CertificateAuthorityConfiguration.CsrExtensions.SubjectInformationAccess.AccessLocation.Rfc822Name",
                 )?],
-                ..read(
+                ..super::regional_arn(
                     "CertificateAuthorities",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "Arn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),

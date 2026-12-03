@@ -36,11 +36,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListAutomationRules",
             OperationOverlay {
                 queryable: vec![path("ruleArn")?],
-                ..read(
+                ..super::regional_arn(
                     "automationRules",
-                    Identity::Arn(path("ruleArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "ruleArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),

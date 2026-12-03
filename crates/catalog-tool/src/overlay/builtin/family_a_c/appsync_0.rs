@@ -32,12 +32,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .collect(),
                 tags: Some(path("tags")?),
                 queryable: vec![path("apiArn")?],
-                ..read(
-                    "api",
-                    Identity::Arn(path("apiArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("api", "apiArn", None)?
             },
         ),
         (
@@ -91,12 +86,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .collect(),
                 tags: Some(path("tags")?),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "graphqlApi",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("graphqlApi", "arn", None)?
             },
         ),
         ("ListApiKeys", denied(DenyReason::Secret)),
@@ -105,12 +95,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             OperationOverlay {
                 tags: Some(path("tags")?),
                 queryable: vec![path("apiArn")?],
-                ..read(
-                    "apis",
-                    Identity::Arn(path("apiArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("apis", "apiArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -128,11 +113,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .collect(),
                 tags: Some(path("tags")?),
                 queryable: vec![path("channelNamespaceArn")?],
-                ..read(
+                ..super::regional_arn(
                     "channelNamespaces",
-                    Identity::Arn(path("channelNamespaceArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "channelNamespaceArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -149,11 +133,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )]
                 .into_iter()
                 .collect(),
-                ..read(
+                ..super::regional_arn(
                     "dataSources",
-                    Identity::Arn(path("dataSourceArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "dataSourceArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -193,12 +176,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     path("functions.requestMappingTemplate")?,
                     path("functions.responseMappingTemplate")?,
                 ],
-                ..read(
-                    "functions",
-                    Identity::Arn(path("functionArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("functions", "functionArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -212,12 +190,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )]
                 .into_iter()
                 .collect(),
-                ..read(
-                    "graphqlApis",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("graphqlApis", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -247,12 +220,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     path("resolvers.requestMappingTemplate")?,
                     path("resolvers.responseMappingTemplate")?,
                 ],
-                ..read(
-                    "resolvers",
-                    Identity::Arn(path("resolverArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("resolvers", "resolverArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -271,12 +239,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 fixed: [(path("format")?, FixedValue::String("SDL".to_owned()))]
                     .into_iter()
                     .collect(),
-                ..read(
-                    "types",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("types", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (

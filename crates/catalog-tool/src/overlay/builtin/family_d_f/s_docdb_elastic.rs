@@ -1,4 +1,4 @@
-use super::support::{arn, bound, inventory, key, queried, reviewed_with_model_deferrals, token};
+use super::support::{arn_paged, bound, key_paged, queried, reviewed_with_model_deferrals};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -6,32 +6,27 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "docdb-elastic",
         vec![
             queried(
-                inventory(
-                    "ListClusters",
-                    "clusters",
-                    arn("clusterArn")?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                arn_paged("ListClusters", "clusters", "clusterArn", "nextToken")?,
                 &["clusterArn", "clusterName", "status"],
             )?,
             queried(
                 bound(
-                    inventory(
+                    arn_paged(
                         "ListClusterSnapshots",
                         "snapshots",
-                        arn("snapshotArn")?,
-                        token("nextToken", "nextToken")?,
+                        "snapshotArn",
+                        "nextToken",
                     )?,
                     &[("clusterArn", "ListClusters", "clusterArn")],
                 )?,
                 &["snapshotArn", "snapshotName", "status"],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "ListPendingMaintenanceActions",
                     "resourcePendingMaintenanceActions",
-                    key(&["resourceArn"])?,
-                    token("nextToken", "nextToken")?,
+                    &["resourceArn"],
+                    "nextToken",
                 )?,
                 &["resourceArn"],
             )?,

@@ -1,4 +1,4 @@
-use super::super::{empty, path};
+use super::super::{empty, lowering::denied, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     FixedValue, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator,
@@ -17,10 +17,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
         ..empty()
     }),
-("DescribeHostReservationOfferings", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("DescribeHostReservationOfferings", denied(DenyReason::ReferenceData)),
 ("DescribeHostReservations", OperationOverlay {
         class: Some(OverlayClass::Enumerate),
         scope: Some(Scope::Region),
@@ -97,14 +94,8 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
         ..empty()
     }),
-("DescribeImportImageTasks", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("DescribeImportSnapshotTasks", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
+("DescribeImportImageTasks", denied(DenyReason::Content)),
+("DescribeImportSnapshotTasks", denied(DenyReason::Content)),
 ("DescribeInstanceAttribute", OperationOverlay {
         class: Some(OverlayClass::Defer),
         defer_reason: Some("Requires InstanceId and Attribute; UserData is startup content, so requires non-userData attribute fanout and per-attribute contextual identity after nested instance enumeration is supported.".to_owned()),

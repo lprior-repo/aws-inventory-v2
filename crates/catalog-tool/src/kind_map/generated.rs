@@ -201,10 +201,7 @@ fn finish(map: &mut KindMap) -> Result<(), KindMapError> {
         &map.relations,
         &map.bootstraps,
     )?;
-    map.entries.sort_by(|a, b| a.cfn_type.cmp(&b.cfn_type));
-    map.api_only.sort_by(|a, b| a.kind.cmp(&b.kind));
-    map.operations
-        .sort_by(|a, b| (&a.service, &a.operation).cmp(&(&b.service, &b.operation)));
+    super::construct::sort_core_rows(map);
     map.source_sha256 = fingerprint::digest(map);
     Ok(())
 }

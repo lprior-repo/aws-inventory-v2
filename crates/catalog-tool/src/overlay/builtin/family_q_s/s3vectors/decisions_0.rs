@@ -16,10 +16,6 @@ pub(super) const DECISIONS: Decisions = Decisions {
             "Caller must select vectorBucketName or vectorBucketArn. The policy JSON is authorization content rather than a distinct resource root.",
         ),
         (
-            "GetVectors",
-            "Required selectors keys are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members vectors. Pinned purpose: Returns vector attributes. To specify the vector index, you can either use both the vector bucket name and the vector index name, or use the vector index Amazon Resource Name (ARN). Permissions You must have the s3vectors:GetVectors permission to use",
-        ),
-        (
             "ListTagsForResource",
             "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: resourceArn. Pinned purpose: Lists all of the tags applied to a specified Amazon S3 Vectors resource. Each tag is a label consisting of a key and value pair. Tags can help you organize, track costs for, and control access to resources. For a list of S3 resources that support tagging, see Managing tags for Amazon S3 resources . ",
         ),

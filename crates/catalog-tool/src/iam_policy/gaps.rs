@@ -74,10 +74,9 @@ type SharedRows<'a> = BTreeMap<String, (String, &'a Vec<&'a str>)>;
 
 pub(super) fn shared(
     catalog: &RuntimeCatalog<'_>,
-    mappings: &str,
+    mappings: &Mappings,
     operation_actions: &BTreeMap<String, String>,
 ) -> Result<String, Error> {
-    let mappings: Mappings = toml::from_str(mappings)?;
     let mut owners: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for (operation, action) in operation_actions {
         owners.entry(action).or_default().push(operation);
@@ -125,7 +124,7 @@ pub(super) fn shared(
     ] {
         shared_group(&mut text, label, &rows)?;
     }
-    broad(&mut text, &mappings, &owners)?;
+    broad(&mut text, mappings, &owners)?;
     Ok(text)
 }
 

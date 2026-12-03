@@ -1,4 +1,4 @@
-use super::super::{empty, name, path};
+use super::super::{empty, lowering, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, Identity, IdentityField, ItemSelector, NameError, OperationOverlay, OverlayClass,
@@ -88,37 +88,13 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         defer_reason: Some("Grants, Marker/NextMarker, Truncated and Limit are modeled, but documentation requires exactly one of RetiringPrincipal or RetiringServicePrincipal despite neither being Smithy-required. Shared account-local principal ARN enumeration/binding and exactly-one input validation are required; account ID alone is not a principal ARN, and the service-principal filter is restricted to service callers. Results can include foreign-account keys and must not be assumed local.".to_owned()),
         ..empty()
     }),
-("DescribeKey", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("GetParametersForImport", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Secret)),
-        ..empty()
-    }),
-("CancelKeyDeletion", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("ConnectCustomKeyStore", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("CreateAlias", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("CreateCustomKeyStore", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("CreateGrant", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("CreateKey", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    })
+("DescribeKey", lowering::denied(DenyReason::Mutating)),
+("GetParametersForImport", lowering::denied(DenyReason::Secret)),
+("CancelKeyDeletion", lowering::denied(DenyReason::Mutating)),
+("ConnectCustomKeyStore", lowering::denied(DenyReason::Mutating)),
+("CreateAlias", lowering::denied(DenyReason::Mutating)),
+("CreateCustomKeyStore", lowering::denied(DenyReason::Mutating)),
+("CreateGrant", lowering::denied(DenyReason::Mutating)),
+("CreateKey", lowering::denied(DenyReason::Mutating))
     ])
 }

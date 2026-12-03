@@ -53,12 +53,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListManagedResources",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
-                    "items",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("items", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (

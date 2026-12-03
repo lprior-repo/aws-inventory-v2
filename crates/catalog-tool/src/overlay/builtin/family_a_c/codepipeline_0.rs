@@ -46,12 +46,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             OperationOverlay {
                 tags: Some(path("tags")?),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "webhooks",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("webhooks", "arn", Some(("NextToken", "NextToken")))?
             },
         ),
         (

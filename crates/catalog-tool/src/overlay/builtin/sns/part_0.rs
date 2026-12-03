@@ -1,4 +1,4 @@
-use super::super::{empty, name, path};
+use super::super::{empty, lowering, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     ArnResourceKind, Binding, Identity, IdentityBranch, IdentityChoice, IdentityField,
@@ -87,38 +87,14 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         defer_reason: Some("ListPlatformApplications now safely discovers parent ARNs by omitting Attributes. This detail output contains only the open Attributes map: whole-member omission would leave no metadata, while selective map-key allowlisting and request-bound identity/parent enrichment remain unsupported. Arbitrary attribute values are not proven safe.".to_owned()),
         ..empty()
     }),
-("GetEndpointAttributes", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("ListEndpointsByPlatformApplication", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("ListPhoneNumbersOptedOut", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("ListSMSSandboxPhoneNumbers", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("CheckIfPhoneNumberIsOptedOut", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("AddPermission", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("ConfirmSubscription", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("CreatePlatformApplication", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    })
+("GetEndpointAttributes", lowering::denied(DenyReason::Content)),
+("ListEndpointsByPlatformApplication", lowering::denied(DenyReason::Content)),
+("ListPhoneNumbersOptedOut", lowering::denied(DenyReason::Content)),
+("ListSMSSandboxPhoneNumbers", lowering::denied(DenyReason::Content)),
+("CheckIfPhoneNumberIsOptedOut", lowering::denied(DenyReason::Content)),
+("AddPermission", lowering::denied(DenyReason::Mutating)),
+("ConfirmSubscription", lowering::denied(DenyReason::Mutating)),
+("CreatePlatformApplication", lowering::denied(DenyReason::Mutating))
     ])
 }
 

@@ -22,24 +22,14 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("arn")?, path("name")?],
-                ..read(
-                    "items",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("items", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
             "ListProfiles",
             OperationOverlay {
                 queryable: vec![path("arn")?, path("id")?, path("name")?],
-                ..read(
-                    "items",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("items", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
     ])

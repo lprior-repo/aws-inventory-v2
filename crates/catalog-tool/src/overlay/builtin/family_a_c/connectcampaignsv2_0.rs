@@ -25,23 +25,17 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                         "campaign.channelSubtypeConfig.telephony.defaultOutboundConfig.connectSourcePhoneNumber",
                     )?,
                 ],
-                ..read(
-                    "campaign",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("campaign", "arn", None)?
             },
         ),
         (
             "ListCampaigns",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
+                ..super::regional_arn(
                     "campaignSummaryList",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),

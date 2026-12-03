@@ -65,12 +65,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("HapgArn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("HapgArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "HapgArn", None)?
             },
         ),
         (
@@ -87,12 +82,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("HsmArn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("HsmArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "HsmArn", None)?
             },
         ),
         ("DescribeLunaClient", denied(DenyReason::Content)),
@@ -113,24 +103,14 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListHapgs",
             OperationOverlay {
                 queryable: vec![path("$")?],
-                ..read(
-                    "HapgList",
-                    Identity::Arn(path("$")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("HapgList", "$", Some(("NextToken", "NextToken")))?
             },
         ),
         (
             "ListHsms",
             OperationOverlay {
                 queryable: vec![path("$")?],
-                ..read(
-                    "HsmList",
-                    Identity::Arn(path("$")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("HsmList", "$", Some(("NextToken", "NextToken")))?
             },
         ),
     ])
@@ -142,12 +122,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListLunaClients",
             OperationOverlay {
                 queryable: vec![path("$")?],
-                ..read(
-                    "ClientList",
-                    Identity::Arn(path("$")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("ClientList", "$", Some(("NextToken", "NextToken")))?
             },
         ),
         (

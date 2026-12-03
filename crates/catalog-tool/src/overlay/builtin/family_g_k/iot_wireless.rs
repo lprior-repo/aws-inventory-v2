@@ -3,54 +3,47 @@ use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListWirelessDevices",
             "WirelessDeviceList",
-            policy::arn("Arn")?,
+            "Arn",
             Some(("NextToken", "NextToken")),
-            &["Arn"],
         )?,
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListWirelessGateways",
             "WirelessGatewayList",
-            policy::arn("Arn")?,
+            "Arn",
             Some(("NextToken", "NextToken")),
-            &["Arn"],
         )?,
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListDeviceProfiles",
             "DeviceProfileList",
-            policy::arn("Arn")?,
+            "Arn",
             Some(("NextToken", "NextToken")),
-            &["Arn"],
         )?,
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListServiceProfiles",
             "ServiceProfileList",
-            policy::arn("Arn")?,
+            "Arn",
             Some(("NextToken", "NextToken")),
-            &["Arn"],
         )?,
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListDestinations",
             "DestinationList",
-            policy::arn("Arn")?,
+            "Arn",
             Some(("NextToken", "NextToken")),
-            &["Arn"],
         )?,
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListMulticastGroups",
             "MulticastGroupList",
-            policy::arn("Arn")?,
+            "Arn",
             Some(("NextToken", "NextToken")),
-            &["Arn"],
         )?,
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListFuotaTasks",
             "FuotaTaskList",
-            policy::arn("Arn")?,
+            "Arn",
             Some(("NextToken", "NextToken")),
-            &["Arn"],
         )?,
         policy::regional_query(
             "ListNetworkAnalyzerConfigurations",

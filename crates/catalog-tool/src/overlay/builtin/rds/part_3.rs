@@ -1,4 +1,4 @@
-use super::super::{empty, name, path};
+use super::super::{empty, lowering::denied, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, ContextSource, FixedValue, Identity, IdentityField, ItemSelector, NameError,
@@ -114,10 +114,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         exclude_response_members: vec![path("DBClusters.PendingModifiedValues.MasterUserPassword")?],
         ..empty()
     }),
-("DescribeDBEngineVersions", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("DescribeDBEngineVersions", denied(DenyReason::ReferenceData)),
 ("DescribeDBInstanceAutomatedBackups", OperationOverlay {
         class: Some(OverlayClass::Enumerate),
         scope: Some(Scope::Region),
@@ -145,10 +142,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         defer_reason: Some("The response contains log metadata (LogFileName, LastWritten, Size), not log bytes. Parent-qualified (DBInstanceIdentifier, LogFileName) identity is required; output lacks DBInstanceIdentifier.".to_owned()),
         ..empty()
     }),
-("DescribeDBMajorEngineVersions", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("DescribeDBMajorEngineVersions", denied(DenyReason::ReferenceData)),
 ("DescribeDBParameterGroups", OperationOverlay {
         class: Some(OverlayClass::Enumerate),
         scope: Some(Scope::Region),
@@ -198,10 +192,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         identity: Some(Identity::Arn(path("DBProxyEndpointArn")?)),
         ..empty()
     }),
-("DescribeDBProxyTargetGroups", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
+("DescribeDBProxyTargetGroups", denied(DenyReason::Content)),
 ("DescribeDBProxyTargets", OperationOverlay {
         class: Some(OverlayClass::Defer),
         defer_reason: Some("Targets describe memberships, not unique standalone DB resources. TargetArn is the DB instance/cluster ARN and can occur under multiple proxies. Needs parent-qualified (DBProxyName, TargetGroupName, TargetArn) identity and membership edges; proxy/group context is absent from output.".to_owned()),

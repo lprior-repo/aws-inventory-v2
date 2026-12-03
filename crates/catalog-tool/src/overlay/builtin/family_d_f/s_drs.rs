@@ -1,6 +1,4 @@
-use super::support::{
-    arn, bound, inventory, key, queried, reviewed_with_model_deferrals, tagged, token,
-};
+use super::support::{arn_paged, bound, key_paged, queried, reviewed_with_model_deferrals, tagged};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -9,23 +7,18 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         vec![
             queried(
                 tagged(
-                    inventory(
-                        "DescribeJobs",
-                        "items",
-                        arn("arn")?,
-                        token("nextToken", "nextToken")?,
-                    )?,
+                    arn_paged("DescribeJobs", "items", "arn", "nextToken")?,
                     "tags",
                 )?,
                 &["arn", "jobID", "type", "status"],
             )?,
             queried(
                 tagged(
-                    inventory(
+                    arn_paged(
                         "DescribeLaunchConfigurationTemplates",
                         "items",
-                        arn("arn")?,
-                        token("nextToken", "nextToken")?,
+                        "arn",
+                        "nextToken",
                     )?,
                     "tags",
                 )?,
@@ -37,12 +30,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 tagged(
-                    inventory(
-                        "DescribeRecoveryInstances",
-                        "items",
-                        arn("arn")?,
-                        token("nextToken", "nextToken")?,
-                    )?,
+                    arn_paged("DescribeRecoveryInstances", "items", "arn", "nextToken")?,
                     "tags",
                 )?,
                 &[
@@ -56,11 +44,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 tagged(
-                    inventory(
+                    arn_paged(
                         "DescribeReplicationConfigurationTemplates",
                         "items",
-                        arn("arn")?,
-                        token("nextToken", "nextToken")?,
+                        "arn",
+                        "nextToken",
                     )?,
                     "tags",
                 )?,
@@ -75,12 +63,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 tagged(
-                    inventory(
-                        "DescribeSourceNetworks",
-                        "items",
-                        arn("arn")?,
-                        token("nextToken", "nextToken")?,
-                    )?,
+                    arn_paged("DescribeSourceNetworks", "items", "arn", "nextToken")?,
                     "tags",
                 )?,
                 &[
@@ -96,12 +79,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 tagged(
-                    inventory(
-                        "DescribeSourceServers",
-                        "items",
-                        arn("arn")?,
-                        token("nextToken", "nextToken")?,
-                    )?,
+                    arn_paged("DescribeSourceServers", "items", "arn", "nextToken")?,
                     "tags",
                 )?,
                 &[
@@ -113,11 +91,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 bound(
-                    inventory(
+                    key_paged(
                         "DescribeRecoverySnapshots",
                         "items",
-                        key(&["snapshotID"])?,
-                        token("nextToken", "nextToken")?,
+                        &["snapshotID"],
+                        "nextToken",
                     )?,
                     &[("sourceServerID", "DescribeSourceServers", "sourceServerID")],
                 )?,
@@ -129,30 +107,30 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "ListRecoveryPlans",
                     "recoveryPlans",
-                    arn("recoveryPlanArn")?,
-                    token("nextToken", "nextToken")?,
+                    "recoveryPlanArn",
+                    "nextToken",
                 )?,
                 &["recoveryPlanArn", "name", "status"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "ListRecoveryPlanExecutions",
                     "recoveryPlanExecutions",
-                    arn("recoveryPlanExecutionArn")?,
-                    token("nextToken", "nextToken")?,
+                    "recoveryPlanExecutionArn",
+                    "nextToken",
                 )?,
                 &["recoveryPlanExecutionArn", "status"],
             )?,
             queried(
                 bound(
-                    inventory(
+                    arn_paged(
                         "ListRecoveryPlanSteps",
                         "recoveryPlanSteps",
-                        arn("recoveryPlanStepArn")?,
-                        token("nextToken", "nextToken")?,
+                        "recoveryPlanStepArn",
+                        "nextToken",
                     )?,
                     &[("recoveryPlanArn", "ListRecoveryPlans", "recoveryPlanArn")],
                 )?,
@@ -160,11 +138,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 bound(
-                    inventory(
+                    arn_paged(
                         "ListRecoveryPlanExecutionSteps",
                         "recoveryPlanExecutionSteps",
-                        arn("recoveryPlanExecutionStepArn")?,
-                        token("nextToken", "nextToken")?,
+                        "recoveryPlanExecutionStepArn",
+                        "nextToken",
                     )?,
                     &[(
                         "recoveryPlanExecutionArn",

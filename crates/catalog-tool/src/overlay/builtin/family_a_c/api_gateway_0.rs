@@ -107,12 +107,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .collect(),
                 tags: Some(path("tags")?),
                 queryable: vec![path("domainNameArn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("domainNameArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "domainNameArn", None)?
             },
         ),
     ])
@@ -125,11 +120,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             OperationOverlay {
                 tags: Some(path("tags")?),
                 queryable: vec![path("domainNameAccessAssociationArn")?],
-                ..read(
+                ..super::regional_arn(
                     "items",
-                    Identity::Arn(path("domainNameAccessAssociationArn")?),
-                    Scope::Region,
-                    token("position", "position")?,
+                    "domainNameAccessAssociationArn",
+                    Some(("position", "position")),
                 )?
             },
         ),
@@ -138,12 +132,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             OperationOverlay {
                 tags: Some(path("tags")?),
                 queryable: vec![path("domainNameArn")?],
-                ..read(
-                    "items",
-                    Identity::Arn(path("domainNameArn")?),
-                    Scope::Region,
-                    token("position", "position")?,
-                )?
+                ..super::regional_arn("items", "domainNameArn", Some(("position", "position")))?
             },
         ),
         (

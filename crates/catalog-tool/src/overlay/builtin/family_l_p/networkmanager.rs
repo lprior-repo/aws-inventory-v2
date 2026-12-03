@@ -172,6 +172,12 @@ const GROUPS: &[Group] = &[
     ),
 ];
 
+const GLOBAL_NETWORK_BINDING: &[(&str, &str, &str)] = &[(
+    "GlobalNetworkId",
+    "DescribeGlobalNetworks",
+    "GlobalNetworkId",
+)];
+
 const RESOURCES: &[Resource] = &[
     Resource {
         operation: "DescribeGlobalNetworks",
@@ -249,11 +255,7 @@ const RESOURCES: &[Resource] = &[
         tokens: Some(("NextToken", "NextToken")),
         query: &["SiteArn", "SiteId", "GlobalNetworkId", "State"],
         tags: Some("Tags"),
-        bindings: &[(
-            "GlobalNetworkId",
-            "DescribeGlobalNetworks",
-            "GlobalNetworkId",
-        )],
+        bindings: GLOBAL_NETWORK_BINDING,
         fixed: &[],
     },
     Resource {
@@ -271,11 +273,7 @@ const RESOURCES: &[Resource] = &[
             "State",
         ],
         tags: Some("Tags"),
-        bindings: &[(
-            "GlobalNetworkId",
-            "DescribeGlobalNetworks",
-            "GlobalNetworkId",
-        )],
+        bindings: GLOBAL_NETWORK_BINDING,
         fixed: &[],
     },
     Resource {
@@ -293,11 +291,7 @@ const RESOURCES: &[Resource] = &[
             "State",
         ],
         tags: Some("Tags"),
-        bindings: &[(
-            "GlobalNetworkId",
-            "DescribeGlobalNetworks",
-            "GlobalNetworkId",
-        )],
+        bindings: GLOBAL_NETWORK_BINDING,
         fixed: &[],
     },
     Resource {
@@ -317,11 +311,7 @@ const RESOURCES: &[Resource] = &[
             "State",
         ],
         tags: Some("Tags"),
-        bindings: &[(
-            "GlobalNetworkId",
-            "DescribeGlobalNetworks",
-            "GlobalNetworkId",
-        )],
+        bindings: GLOBAL_NETWORK_BINDING,
         fixed: &[],
     },
     Resource {

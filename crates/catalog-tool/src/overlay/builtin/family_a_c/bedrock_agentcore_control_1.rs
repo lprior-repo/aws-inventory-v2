@@ -5,15 +5,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "ListWorkloadIdentities",
-            OperationOverlay {
-                queryable: vec![path("workloadIdentityArn")?],
-                ..read(
-                    "workloadIdentities",
-                    Identity::Arn(path("workloadIdentityArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            list_arn_items("workloadIdentityArn", "workloadIdentities")?,
         ),
         (
             "RotatePaymentConnectorCredentials",
@@ -158,51 +150,16 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListHarnesses",
-            OperationOverlay {
-                queryable: vec![path("arn")?, path("harnessId")?],
-                ..read(
-                    "harnesses",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            list_arn_and_id_items("arn", "harnessId", "harnesses")?,
         ),
-        (
-            "ListMemories",
-            OperationOverlay {
-                queryable: vec![path("arn")?],
-                ..read(
-                    "memories",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
+        ("ListMemories", list_arn_items("arn", "memories")?),
         (
             "ListOauth2CredentialProviders",
-            OperationOverlay {
-                queryable: vec![path("credentialProviderArn")?],
-                ..read(
-                    "credentialProviders",
-                    Identity::Arn(path("credentialProviderArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            list_arn_items("credentialProviderArn", "credentialProviders")?,
         ),
         (
             "ListOnlineEvaluationConfigs",
-            OperationOverlay {
-                queryable: vec![path("onlineEvaluationConfigArn")?],
-                ..read(
-                    "onlineEvaluationConfigs",
-                    Identity::Arn(path("onlineEvaluationConfigArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            list_arn_items("onlineEvaluationConfigArn", "onlineEvaluationConfigs")?,
         ),
         (
             "ListPaymentConnectors",
@@ -231,27 +188,11 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListPaymentCredentialProviders",
-            OperationOverlay {
-                queryable: vec![path("credentialProviderArn")?],
-                ..read(
-                    "credentialProviders",
-                    Identity::Arn(path("credentialProviderArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            list_arn_items("credentialProviderArn", "credentialProviders")?,
         ),
         (
             "ListPaymentManagers",
-            OperationOverlay {
-                queryable: vec![path("paymentManagerArn")?, path("paymentManagerId")?],
-                ..read(
-                    "paymentManagers",
-                    Identity::Arn(path("paymentManagerArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            list_arn_and_id_items("paymentManagerArn", "paymentManagerId", "paymentManagers")?,
         ),
         (
             "ListPolicies",
@@ -261,15 +202,7 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListPolicyEngineSummaries",
-            OperationOverlay {
-                queryable: vec![path("policyEngineArn")?, path("policyEngineId")?],
-                ..read(
-                    "policyEngines",
-                    Identity::Arn(path("policyEngineArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            list_arn_and_id_items("policyEngineArn", "policyEngineId", "policyEngines")?,
         ),
         (
             "ListPolicyEngines",
@@ -319,15 +252,7 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListRegistries",
-            OperationOverlay {
-                queryable: vec![path("registryArn")?],
-                ..read(
-                    "registries",
-                    Identity::Arn(path("registryArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            list_arn_items("registryArn", "registries")?,
         ),
         (
             "ListRegistryRecords",
@@ -344,4 +269,28 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
     ])
+}
+
+fn list_arn_items(arn: &str, items: &str) -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        queryable: vec![path(arn)?],
+        ..read(
+            items,
+            Identity::Arn(path(arn)?),
+            Scope::Region,
+            token("nextToken", "nextToken")?,
+        )?
+    })
+}
+
+fn list_arn_and_id_items(arn: &str, id: &str, items: &str) -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        queryable: vec![path(arn)?, path(id)?],
+        ..read(
+            items,
+            Identity::Arn(path(arn)?),
+            Scope::Region,
+            token("nextToken", "nextToken")?,
+        )?
+    })
 }
