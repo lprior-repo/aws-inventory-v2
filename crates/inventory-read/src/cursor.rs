@@ -60,14 +60,13 @@ impl Cursor {
         contract: &str,
         snapshot: Option<&str>,
     ) -> Result<ResourceKey, ReadError> {
-        let payload = decode(self.as_str())?;
+        let (key, payload) = decode(self.as_str())?;
         if payload.query != query.fingerprint()
             || payload.contract != contract
             || payload.snapshot.as_deref() != snapshot
         {
             return Err(ReadError::CursorContract);
         }
-        let key = payload.after.typed()?;
         if !query.filter.permits_key(&key) {
             return Err(ReadError::CursorContract);
         }
@@ -81,7 +80,7 @@ impl Serialize for Cursor {
     }
 }
 
-fn decode(token: &str) -> Result<Payload, ReadError> {
+fn decode(token: &str) -> Result<(ResourceKey, Payload), ReadError> {
     if token.len() > MAX_TOKEN_BYTES {
         return Err(ReadError::Cursor);
     }
@@ -106,8 +105,7 @@ fn decode(token: &str) -> Result<Payload, ReadError> {
     {
         return Err(ReadError::Cursor);
     }
-    payload.after.typed()?;
-    Ok(payload)
+    Ok((payload.after.typed()?, payload))
 }
 
 fn digest(value: &str) -> bool {
