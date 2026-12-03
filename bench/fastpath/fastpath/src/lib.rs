@@ -5,8 +5,6 @@ pub mod copy;
 pub mod http;
 pub mod json;
 pub mod sigv4;
-#[cfg(target_os = "linux")]
-pub mod uring;
 pub mod xml;
 
 /// Whether this CPU has the SIMD backend: AVX2 (+BMI1/BMI2/POPCNT) on

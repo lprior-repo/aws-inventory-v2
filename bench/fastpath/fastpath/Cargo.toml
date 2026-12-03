@@ -16,12 +16,6 @@ tokio-rustls.workspace = true
 [build-dependencies]
 fastpath-codegen = { path = "../codegen" }
 
-[target.'cfg(target_os = "linux")'.dependencies]
-# monoio 0.2 builds its ring from io-uring 0.6; the direct dependency only names the builder.
-io-uring = "0.6"
-monoio = { version = "0.2.4", default-features = false, features = ["iouring"] }
-futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
-
 [dev-dependencies]
 fixtures = { path = "../fixtures" }
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }

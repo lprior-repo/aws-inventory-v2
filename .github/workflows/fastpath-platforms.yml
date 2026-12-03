@@ -84,7 +84,6 @@ jobs:
             for c in "views 16" "resources 16"; do set -- $c
               for r in 1 2 3; do
                 ./target/release/bench run fast $1 $2 16 40000 $ep 1 >> e2e.jsonl
-                if [ "$RUNNER_OS" = Linux ]; then ./target/release/bench uring $1 $2 16 40000 $ep >> e2e.jsonl; fi
                 ./target/release/bench run sdk $1 $2 16 5000 $ep 1 >> e2e.jsonl
               done
             done

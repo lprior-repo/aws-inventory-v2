@@ -1,10 +1,8 @@
 //! Head-to-head: generated PGCOPY fast path vs the official Rust SDK.
 //!
 //!   bench verify <addr> <outdir>
-//!   bench run <fast|sdk> <views|resources> <items> <concurrency> <requests> <addr> [runtime-threads]   (0 = current-thread runtime)
+//!   bench run <fast|sdk> <views|resources> <items> <concurrency> <requests> <addr> [runtime-threads]
 //!   bench cpu <fast|sdk> <views|resources> <items> <iterations>
-//!   bench uring <views|resources> <items> <concurrency> <requests> <addr>   (fast path on io_uring)
-//!   bench live <tokio|uring> <views|resources|identity> <items> <connections> <pages-per-connection> [requests-per-second] [region]   (real AWS)
 //!   bench sigv4
 
 mod live;
@@ -28,7 +26,6 @@ const SECRET: &str = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
 const REGION: &str = "us-east-1";
 /// Copy buffers are handed off (here: reset) once they reach this size.
 const FLUSH_BYTES: usize = 128 << 10;
-/// Bound on connecting and on each round trip.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -137,7 +134,6 @@ struct Fast {
     conn: Option<Conn>,
     signer: Signer,
     host: String,
-    /// Sent as `x-amz-security-token` when the credentials are temporary.
     session: Option<String>,
     date: [u8; 16],
     body: Vec<u8>,
@@ -221,7 +217,6 @@ impl Fast {
         Self::try_decode(op, body, copy, token).expect("decode")
     }
 
-    /// `None` when `body` is not a page of `op`.
     #[inline]
     fn try_decode(
         op: Op,
@@ -440,106 +435,6 @@ async fn run(client: &str, op: Op, items: i64, concurrency: usize, requests: u64
         (u1 - u0).as_secs_f64() * 1e6 / n,
         (s1 - s0).as_secs_f64() * 1e6 / n,
         cpu_us * 1000.0 / rows.max(1) as f64,
-        pct(&lat, 0.50),
-        pct(&lat, 0.95),
-        pct(&lat, 0.99),
-    );
-}
-
-/// io_uring driver: one thread, `concurrency` connections, batched submission.
-#[cfg(target_os = "linux")]
-struct UringBench {
-    op: Op,
-    items: i64,
-    workers: Vec<Fast>,
-    warm: u64,
-    issued: u64,
-    total: u64,
-    completed: u64,
-    started: Vec<Instant>,
-    lat: Vec<u64>,
-    rows: u64,
-    t0: Option<(Instant, (Duration, Duration), u64)>,
-}
-
-#[cfg(target_os = "linux")]
-impl fastpath::uring::Handler for UringBench {
-    fn request(&mut self, conn: usize, wbuf: &mut Vec<u8>) -> bool {
-        if self.issued == self.total {
-            return false;
-        }
-        self.issued += 1;
-        self.workers[conn].prepare(self.op, self.items, wbuf);
-        self.started[conn] = Instant::now();
-        true
-    }
-    fn response(&mut self, conn: usize, status: u16, body: &[u8]) {
-        assert_eq!(status, 200);
-        let w = &mut self.workers[conn];
-        let p = Fast::decode(self.op, body, &mut w.copy, &mut w.token);
-        if !p.has_token {
-            w.token.clear();
-        }
-        if w.copy.buf.len() > FLUSH_BYTES {
-            w.copy.reset();
-        }
-        self.completed += 1;
-        if self.completed > self.warm {
-            self.rows += u64::from(p.rows);
-            self.lat
-                .push(self.started[conn].elapsed().as_nanos() as u64);
-        } else if self.completed == self.warm {
-            self.t0 = Some((Instant::now(), cpu_time(), 0));
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn run_uring(op: Op, items: i64, concurrency: usize, requests: u64, ep: Endpoint) {
-    let warm = (requests / 4).max(concurrency as u64 * 8);
-    let mut h = UringBench {
-        op,
-        items,
-        workers: (0..concurrency)
-            .map(|_| Fast::new(None, ep.addr.to_string(), true))
-            .collect(),
-        warm,
-        issued: 0,
-        total: warm + requests,
-        completed: 0,
-        started: vec![Instant::now(); concurrency],
-        lat: Vec::with_capacity(requests as usize),
-        rows: 0,
-        t0: None,
-    };
-    let tls = ep.tls.then(|| {
-        (
-            Endpoint::tls_config(),
-            rustls::pki_types::ServerName::IpAddress(ep.addr.ip().into()),
-        )
-    });
-    if let Err(e) = fastpath::uring::run(ep.addr, concurrency, tls, TIMEOUT, &mut h, || {}) {
-        eprintln!("uring run: {e}");
-        std::process::exit(1);
-    }
-    let (u1, s1) = cpu_time();
-    let (t0, (u0, s0), _) = h.t0.expect("warmup finished");
-    let wall = t0.elapsed();
-    let mut lat = std::mem::take(&mut h.lat);
-    lat.sort_unstable();
-    let n = lat.len() as f64;
-    let cpu_us = ((u1 - u0) + (s1 - s0)).as_secs_f64() * 1e6;
-    println!(
-        "{{\"io\":\"uring\",\"tls\":{},\"client\":\"fast\",\"op\":\"{}\",\"items\":{items},\"concurrency\":{concurrency},\"requests\":{},\"rows\":{},\"wall_s\":{:.4},\"req_per_s\":{:.0},\"cpu_us_per_req\":{:.2},\"user_us_per_req\":{:.2},\"sys_us_per_req\":{:.2},\"p50_us\":{:.1},\"p95_us\":{:.1},\"p99_us\":{:.1}}}",
-        ep.tls,
-        op.name(),
-        lat.len(),
-        h.rows,
-        wall.as_secs_f64(),
-        n / wall.as_secs_f64(),
-        cpu_us / n,
-        (u1 - u0).as_secs_f64() * 1e6 / n,
-        (s1 - s0).as_secs_f64() * 1e6 / n,
         pct(&lat, 0.50),
         pct(&lat, 0.95),
         pct(&lat, 0.99),
@@ -791,8 +686,6 @@ fn main() {
             rt.block_on(verify(Endpoint::parse(a(1)), a(2)));
         }
         "run" => {
-            // `threads` 0 selects the current-thread runtime, the like-for-like
-            // comparison with the single-threaded io_uring driver.
             let threads: usize = args.get(7).and_then(|t| t.parse().ok()).unwrap_or(1);
             let mut builder = if threads == 0 {
                 tokio::runtime::Builder::new_current_thread()
@@ -811,14 +704,6 @@ fn main() {
                 Endpoint::parse(a(6)),
             ));
         }
-        #[cfg(target_os = "linux")]
-        "uring" => run_uring(
-            Op::parse(a(1)),
-            a(2).parse().unwrap(),
-            a(3).parse().unwrap(),
-            a(4).parse().unwrap(),
-            Endpoint::parse(a(5)),
-        ),
         "live" => live::main(args.get(1..).unwrap_or_default()),
         "cpu" => {
             let rt = tokio::runtime::Builder::new_current_thread()
@@ -832,7 +717,7 @@ fn main() {
                 a(4).parse().unwrap(),
             ));
         }
-        _ => eprintln!("usage: bench verify|run|uring|live|cpu|sigv4 ..."),
+        _ => eprintln!("usage: bench verify|run|live|cpu|sigv4 ..."),
     }
 }
 

@@ -1,23 +1,3 @@
-//! `bench live`: the fast path against real AWS, end to end.
-//!
-//!   bench live <tokio|uring> <views|resources|identity> <items> <connections> <pages-per-connection> [requests-per-second] [region]
-//!
-//! Real DNS, the system trust store, SigV4 with the caller's credentials
-//! (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, optional `AWS_SESSION_TOKEN`)
-//! and read-only calls only: Resource Explorer `ListViews` / `ListResources`,
-//! or STS `GetCallerIdentity`, whose request quota is high enough to run many
-//! connections at once.
-//!
-//! Every connection fetches the same number of pages, paging through the
-//! listing and starting over when it ends, and asks again for a page AWS
-//! refuses. With a stable listing every connection therefore decodes the same
-//! rows, on either transport: `digest` is comparable between runs.
-//!
-//! `requests-per-second` (0 = unpaced) spaces requests by sleeping on the one
-//! thread both transports run their handlers on. A response that arrives
-//! during such a sleep is only seen after it, so pacing is refused with more
-//! than one connection.
-
 use super::{FLUSH_BYTES, Fast, Op, TIMEOUT, cpu_time, now_unix, pct};
 use fastpath::http::Conn;
 use fastpath::sigv4;
@@ -27,9 +7,7 @@ use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// How long every connection holds off after AWS refuses a request.
 const BACKOFF: Duration = Duration::from_millis(500);
-/// Attempts allowed per page wanted, so a run that is refused throughout ends.
 const ATTEMPTS_PER_PAGE: u32 = 4;
 
 const GET_CALLER_IDENTITY: fastpath::OpMeta = fastpath::OpMeta {
@@ -42,9 +20,7 @@ const GET_CALLER_IDENTITY: fastpath::OpMeta = fastpath::OpMeta {
 
 #[derive(Clone, Copy)]
 enum Call {
-    /// A page of a Resource Explorer listing.
     Page(Op),
-    /// STS `GetCallerIdentity`; its one "row" is the caller's ARN.
     Identity,
 }
 
@@ -61,7 +37,6 @@ impl Call {
             Call::Identity => GET_CALLER_IDENTITY.operation,
         }
     }
-    /// Endpoint prefix and SigV4 signing name.
     fn service(self) -> (&'static str, &'static str) {
         match self {
             Call::Page(_) => (
@@ -126,14 +101,12 @@ impl Target {
     }
 }
 
-/// Spaces requests across every connection of a run.
 struct Pacer {
     gap: Duration,
     next: Instant,
 }
 
 impl Pacer {
-    /// Sleep until the next request may go out.
     fn wait(&mut self) {
         let now = Instant::now();
         if self.next > now {
@@ -142,7 +115,6 @@ impl Pacer {
         self.next = self.next.max(Instant::now()) + self.gap;
     }
 
-    /// AWS refused a request: nothing goes out for a while.
     fn back_off(&mut self) {
         self.next = self.next.max(Instant::now() + BACKOFF);
     }
@@ -155,7 +127,6 @@ fn fnv(mut hash: u64, bytes: &[u8]) -> u64 {
     hash
 }
 
-/// The text between `open` and `close` in `body`.
 fn between<'a>(body: &'a [u8], open: &[u8], close: &[u8]) -> Option<&'a [u8]> {
     let start = body.windows(open.len()).position(|w| w == open)? + open.len();
     let len = body[start..]
@@ -164,19 +135,16 @@ fn between<'a>(body: &'a [u8], open: &[u8], close: &[u8]) -> Option<&'a [u8]> {
     Some(&body[start..start + len])
 }
 
-/// One connection's requests and what came back.
 struct Worker {
     fast: Fast,
     call: Call,
     items: i64,
     pacer: Arc<Mutex<Pacer>>,
-    /// Pages still wanted.
     left: u32,
     attempts_left: u32,
     started: Instant,
     lat: Vec<u64>,
     rows: u64,
-    /// FNV-1a of every decoded row, in order.
     digest: u64,
     statuses: BTreeMap<u16, u64>,
     undecodable: u64,
@@ -215,8 +183,6 @@ impl Worker {
         }
         self.attempts_left -= 1;
         self.pacer.lock().expect("pacer").wait();
-        // A signature is only good for minutes, so it carries the time of
-        // sending, not the time the run began.
         self.fast.date = sigv4::amz_date(now_unix());
         match self.call {
             Call::Page(op) => self.fast.prepare(op, self.items, wbuf),
@@ -241,7 +207,6 @@ impl Worker {
         }
     }
 
-    /// Decode a 200 response; `false` when it is not what was asked for.
     fn decode(&mut self, body: &[u8]) -> bool {
         let Call::Page(op) = self.call else {
             let arn = between(body, b"<Arn>", b"</Arn>");
@@ -268,8 +233,6 @@ impl Worker {
         self.lat.push(self.started.elapsed().as_nanos() as u64);
         *self.statuses.entry(status).or_default() += 1;
         if status != 200 {
-            // Refused (throttled, say): everyone holds off, then the same
-            // page is asked for again.
             self.pacer.lock().expect("pacer").back_off();
             return self.note(status, body);
         }
@@ -282,7 +245,6 @@ impl Worker {
     }
 }
 
-/// When every connection was established, and the CPU time spent by then.
 type Ready = (Instant, (Duration, Duration));
 
 struct Outcome {
@@ -341,40 +303,7 @@ async fn tokio_run(target: &Target, workers: Vec<Worker>) -> Outcome {
     out
 }
 
-#[cfg(target_os = "linux")]
-fn uring_run(target: &Target, workers: Vec<Worker>) -> Outcome {
-    struct Run(Vec<Worker>);
-    impl fastpath::uring::Handler for Run {
-        fn request(&mut self, conn: usize, wbuf: &mut Vec<u8>) -> bool {
-            self.0[conn].next(wbuf)
-        }
-        fn response(&mut self, conn: usize, status: u16, body: &[u8]) {
-            self.0[conn].done(status, body);
-        }
-    }
-    let ready = std::cell::Cell::new(None);
-    let mut run = Run(workers);
-    let result = fastpath::uring::run(
-        target.addr,
-        run.0.len(),
-        Some(target.tls.clone()),
-        TIMEOUT,
-        &mut run,
-        || ready.set(Some((Instant::now(), cpu_time()))),
-    );
-    Outcome {
-        workers: run.0,
-        ready: ready.get(),
-        errors: result.err().into_iter().collect(),
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn uring_run(_: &Target, _: Vec<Worker>) -> Outcome {
-    fail("uring", "io_uring is Linux-only");
-}
-
-fn report(io: &str, target: &Target, call: Call, started: Instant, out: Outcome) {
+fn report(target: &Target, call: Call, started: Instant, out: Outcome) {
     let ended = (Instant::now(), cpu_time());
     let (ready_at, (u0, s0)) = out.ready.unwrap_or(ended);
     let wall = ended.0 - ready_at;
@@ -405,7 +334,7 @@ fn report(io: &str, target: &Target, call: Call, started: Instant, out: Outcome)
         .map(|e| format!("{:?}", e.to_string()))
         .collect();
     println!(
-        "{{\"io\":\"{io}\",\"host\":\"{}\",\"ip\":\"{}\",\"op\":\"{}\",\"connections\":{},\"responses\":{},\"statuses\":{{{}}},\"pages_missing\":{unfinished},\"undecodable\":{undecodable},\"rows\":{rows},\"digest\":\"{digest:016x}\",\"digests_agree\":{},\"connect_s\":{:.3},\"wall_s\":{:.3},\"req_per_s\":{:.1},\"cpu_us_per_req\":{:.1},\"p50_ms\":{:.1},\"p95_ms\":{:.1},\"p99_ms\":{:.1},\"transport_errors\":[{}],\"first_error\":{:?}}}",
+        "{{\"host\":\"{}\",\"ip\":\"{}\",\"op\":\"{}\",\"connections\":{},\"responses\":{},\"statuses\":{{{}}},\"pages_missing\":{unfinished},\"undecodable\":{undecodable},\"rows\":{rows},\"digest\":\"{digest:016x}\",\"digests_agree\":{},\"connect_s\":{:.3},\"wall_s\":{:.3},\"req_per_s\":{:.1},\"cpu_us_per_req\":{:.1},\"p50_ms\":{:.1},\"p95_ms\":{:.1},\"p99_ms\":{:.1},\"transport_errors\":[{}],\"first_error\":{:?}}}",
         target.host,
         target.addr.ip(),
         call.name(),
@@ -431,17 +360,17 @@ fn report(io: &str, target: &Target, call: Call, started: Instant, out: Outcome)
 pub fn main(args: &[String]) {
     let arg = |i: usize| args.get(i).map(String::as_str).unwrap_or("");
     let num = |i: usize, what: &str| arg(i).parse::<u32>().unwrap_or_else(|e| fail(what, e));
-    let call = Call::parse(arg(1));
-    let items = i64::from(num(2, "items"));
-    let (conns, pages) = (num(3, "connections"), num(4, "pages-per-connection"));
-    let rate = args.get(5).map_or(0, |_| num(5, "requests-per-second"));
+    let call = Call::parse(arg(0));
+    let items = i64::from(num(1, "items"));
+    let (conns, pages) = (num(2, "connections"), num(3, "pages-per-connection"));
+    let rate = args.get(4).map_or(0, |_| num(4, "requests-per-second"));
     if rate > 0 && conns > 1 {
         fail(
             "requests-per-second",
-            "pacing sleeps on the transport's thread, so it takes exactly one connection",
+            "pacing sleeps on the runtime's one thread, so it takes exactly one connection",
         );
     }
-    let target = Target::resolve(call, args.get(6).map_or("us-east-1", String::as_str));
+    let target = Target::resolve(call, args.get(5).map_or("us-east-1", String::as_str));
     let pacer = Arc::new(Mutex::new(Pacer {
         gap: Duration::from_secs(1)
             .checked_div(rate)
@@ -452,14 +381,10 @@ pub fn main(args: &[String]) {
         .map(|_| Worker::new(&target, call, items, pages, &pacer))
         .collect();
     let started = Instant::now();
-    let out = match arg(0) {
-        "tokio" => tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap_or_else(|e| fail("runtime", e))
-            .block_on(tokio_run(&target, workers)),
-        "uring" => uring_run(&target, workers),
-        other => fail("transport must be tokio|uring, got", format!("{other:?}")),
-    };
-    report(arg(0), &target, call, started, out);
+    let out = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap_or_else(|e| fail("runtime", e))
+        .block_on(tokio_run(&target, workers));
+    report(&target, call, started, out);
 }

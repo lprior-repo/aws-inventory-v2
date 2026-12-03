@@ -1,7 +1,3 @@
-//! The Tokio client connection against a local keep-alive server: round trips
-//! work over plain TCP and TLS, and a peer that dies, stalls, lies about sizes
-//! or presents the wrong certificate is an error rather than a hang or a crash.
-
 mod common;
 
 use common::{ClientTls, Reply, SILENT, server};
@@ -11,9 +7,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
-/// Far longer than any healthy step takes, on any host.
 const PATIENT: Duration = Duration::from_secs(30);
-/// Short enough to wait out in a test.
 const BRIEF: Duration = Duration::from_millis(200);
 
 fn block_on<T>(work: impl Future<Output = T>) -> T {
@@ -31,7 +25,6 @@ async fn connect(addr: SocketAddr, tls: Option<ClientTls>, timeout: Duration) ->
     }
 }
 
-/// Connect and send request `seq`, returning the response body.
 async fn get(conn: &mut Conn, seq: u32) -> io::Result<Vec<u8>> {
     conn.wbuf.clear();
     conn.wbuf
@@ -41,8 +34,6 @@ async fn get(conn: &mut Conn, seq: u32) -> io::Result<Vec<u8>> {
     Ok(body.to_vec())
 }
 
-/// The error of the first round trip, which must fail within a few `BRIEF`
-/// timeouts.
 fn brief_failure(reply: Reply, tls: bool) -> io::Error {
     let (addr, tls) = server(reply, tls);
     let started = Instant::now();
@@ -128,7 +119,6 @@ fn silent_peer_times_out() {
 
 #[test]
 fn silent_tls_handshake_times_out() {
-    // A plain server reads the ClientHello and never answers it.
     let (addr, _) = server(SILENT, false);
     let err = block_on(connect(addr, common::stranger_tls(), BRIEF))
         .err()

@@ -1,7 +1,3 @@
-//! A local keep-alive server for the transport tests, plain or TLS, that can
-//! also misbehave on purpose.
-#![allow(dead_code)]
-
 use fastpath::http::{MAX_BODY, MAX_HEAD};
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -12,30 +8,20 @@ pub type ClientTls = (
     rustls::pki_types::ServerName<'static>,
 );
 
-/// What the server does with each request `GET /<conn>/<seq>`.
 #[derive(Clone, Copy)]
 pub enum Reply {
-    /// `<conn>/<seq>:` followed by `pad` filler bytes.
     Echo { pad: usize },
-    /// `Echo`, announcing `Connection: close` and closing after each response.
     EchoOnce { pad: usize },
-    /// Promise a body, send half of it, close.
     Truncate,
-    /// Send these bytes, then nothing more, keeping the connection open.
     Raw(fn() -> Vec<u8>),
-    /// `Echo { pad: 0 }`, except that connection 0 never gets an answer.
-    StallFirst,
 }
 
-/// A peer that accepts and reads but never writes a byte.
 pub const SILENT: Reply = Reply::Raw(Vec::new);
 
-/// A head announcing the largest body a `usize` can express.
 pub fn usize_max_body() -> Vec<u8> {
     format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", usize::MAX).into_bytes()
 }
 
-/// A head announcing one byte more than the client accepts.
 pub fn body_over_the_limit() -> Vec<u8> {
     format!(
         "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\nxxxx",
@@ -44,14 +30,12 @@ pub fn body_over_the_limit() -> Vec<u8> {
     .into_bytes()
 }
 
-/// A head that is still unfinished past the size the client accepts.
 pub fn endless_head() -> Vec<u8> {
     let mut head = b"HTTP/1.1 200 OK\r\nX-Pad: ".to_vec();
     head.resize(MAX_HEAD + 4096, b'a');
     head
 }
 
-/// A complete head, announcing an empty body, longer than the client accepts.
 pub fn oversized_head() -> Vec<u8> {
     let mut head = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX-Pad: ".to_vec();
     head.resize(MAX_HEAD + 4096, b'a');
@@ -59,7 +43,6 @@ pub fn oversized_head() -> Vec<u8> {
     head
 }
 
-/// Keep the connection open, unanswered, until the peer closes it.
 async fn hold<S: AsyncReadExt + Unpin>(mut s: S) {
     let mut sink = Vec::new();
     while matches!(s.read_buf(&mut sink).await, Ok(n) if n > 0) {
@@ -80,8 +63,6 @@ async fn serve<S: AsyncReadExt + AsyncWriteExt + Unpin>(mut s: S, reply: Reply) 
         let (pad, last) = match reply {
             Reply::Echo { pad } => (pad, false),
             Reply::EchoOnce { pad } => (pad, true),
-            Reply::StallFirst if !path.starts_with(b"0/") => (0, false),
-            Reply::StallFirst => return hold(s).await,
             Reply::Truncate => {
                 let _ = s
                     .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\nhalf")
@@ -115,8 +96,6 @@ async fn serve<S: AsyncReadExt + AsyncWriteExt + Unpin>(mut s: S, reply: Reply) 
     }
 }
 
-/// Start the server on its own runtime thread. `tls` also returns a client
-/// configuration that trusts this server and no other.
 pub fn server(reply: Reply, tls: bool) -> (SocketAddr, Option<ClientTls>) {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let (acceptor, client) = if tls {
@@ -167,7 +146,6 @@ pub fn server(reply: Reply, tls: bool) -> (SocketAddr, Option<ClientTls>) {
     (addr, client)
 }
 
-/// Client TLS configuration that trusts a certificate no server here presents.
 pub fn stranger_tls() -> Option<ClientTls> {
     server(SILENT, true).1
 }
