@@ -1,6 +1,5 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
-use std::time::Instant;
 
 fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
@@ -28,11 +27,5 @@ let builder = match fields.get(&inventory_core::record::Key::Field(inventory_cor
         builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
-    let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
-    let conversion_started = Instant::now();
-    let record_result = convert_describe_addon(&output, &context.exclusions());
-    let conversion_ns = inventory_sdk_runtime::duration_ns(conversion_started.elapsed());
-    let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
-    let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
-    Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))
+    capture.finish_page(|| convert_describe_addon(&output, &context.exclusions()))
 }

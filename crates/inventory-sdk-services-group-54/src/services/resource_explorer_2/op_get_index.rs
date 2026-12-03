@@ -1,6 +1,5 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
-use std::time::Instant;
 
 
 pub(super) fn convert_get_index(output: &aws_sdk_resourceexplorer2::operation::get_index::GetIndexOutput, exclusions: &inventory_core::record::MemberExclusions, presence: &inventory_sdk_runtime::WirePresence) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
@@ -54,11 +53,5 @@ inventory_sdk_runtime::operation_input_fields(&input, &[])?;
         builder.customize().interceptor(interceptor).interceptor(presence_interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
-    let response = capture.take().map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
-    let conversion_started = Instant::now();
-    let record_result = convert_get_index(&output, &context.exclusions(), &presence);
-    let conversion_ns = inventory_sdk_runtime::duration_ns(conversion_started.elapsed());
-    let decode_ns = capture.decode_ns().map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
-    let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
-    Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))
+    capture.finish_page(|| convert_get_index(&output, &context.exclusions(), &presence))
 }
