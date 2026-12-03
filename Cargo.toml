@@ -93,6 +93,7 @@ clap = { version = "4.6.7", features = ["derive", "env"] }
 anyhow = "1.0.104"
 uuid = { version = "1.29.2", features = ["v4"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
+mimalloc = { version = "0.1.52", default-features = false }
 
 [dev-dependencies]
 aws-credential-types = "1.3.1"
@@ -117,6 +118,13 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+
+# Optimized local builds without whole-program LTO, allowing up to 16 parallel
+# codegen units per crate. Use `release` for shipped binaries.
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
 
 [profile.dev]
 debug = 0

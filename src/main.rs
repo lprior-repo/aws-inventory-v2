@@ -23,6 +23,9 @@ use clap::Parser;
 use cli::Command;
 use std::process::ExitCode;
 
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() -> ExitCode {
     match dispatch(cli::Cli::parse().command).map(output) {
         Ok(code) => code,

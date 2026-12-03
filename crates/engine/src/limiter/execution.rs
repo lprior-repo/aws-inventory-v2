@@ -41,7 +41,6 @@ impl ApiExecutor {
             .map_or_else(|_| Vec::new(), |registry| registry.observations())
     }
 
-    #[tracing::instrument(skip(self, operation), fields(quota_bucket = bucket))]
     pub async fn execute<T, F, Fut>(&self, bucket: &str, operation: F) -> Result<T, ApiError>
     where
         F: FnMut() -> Fut,
@@ -53,7 +52,6 @@ impl ApiExecutor {
         result
     }
 
-    #[tracing::instrument(skip_all)]
     pub(super) async fn execute_inner<T, F, Fut>(
         &self,
         key: &str,
@@ -76,6 +74,9 @@ impl ApiExecutor {
             match result {
                 Ok(value) => return Ok(value),
                 Err(error) if retry_kind(&error) == Some(RetryKind::Throttled) => {
+                    if throttles >= MAX_THROTTLE_RETRIES {
+                        return Err(exhausted(error));
+                    }
                     throttles = throttles.saturating_add(1);
                     self.backoff(
                         &bucket,

@@ -12,6 +12,9 @@ use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
 
 pub const MAX_ATTEMPTS: u32 = 10;
+/// Throttle retries beyond `max_attempts`; an operation AWS throttles on every
+/// call (for example a discontinued API) fails instead of retrying forever.
+pub const MAX_THROTTLE_RETRIES: u32 = 8;
 pub(crate) const MAX_DURATION_MS: u64 = 300_000;
 pub const MAX_RETRY_AFTER_MS: u64 = 300_000;
 pub const MAX_BUCKETS: usize = 65_536;

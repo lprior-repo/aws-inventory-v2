@@ -6,11 +6,13 @@ pub(super) struct AdaptiveConcurrency {
     learned: AtomicBool,
     active: AtomicUsize,
     successes: AtomicU64,
+    epoch: AtomicU64,
     pub(super) changed: Notify,
 }
 
 pub(super) struct ConcurrencyPermit<'a> {
     controller: &'a AdaptiveConcurrency,
+    pub(super) epoch: u64,
 }
 
 impl AdaptiveConcurrency {
@@ -20,6 +22,7 @@ impl AdaptiveConcurrency {
             learned: AtomicBool::new(target.is_some()),
             active: AtomicUsize::new(0),
             successes: AtomicU64::new(0),
+            epoch: AtomicU64::new(0),
             changed: Notify::new(),
         }
     }
@@ -35,16 +38,36 @@ impl AdaptiveConcurrency {
     }
 
     pub(super) fn try_acquire(&self) -> Option<ConcurrencyPermit<'_>> {
+        // Captured before admission: a request admitted before a cut reports that cut's
+        // congestion and must not cut the target again.
+        let epoch = self.epoch.load(Ordering::Acquire);
         self.active
             .try_update(Ordering::AcqRel, Ordering::Acquire, |active| {
                 (self.target().is_none_or(|target| active < target))
                     .then(|| active.saturating_add(1))
             })
             .ok()
-            .map(|_| ConcurrencyPermit { controller: self })
+            .map(|_| ConcurrencyPermit {
+                controller: self,
+                epoch,
+            })
     }
 
-    pub(super) fn throttle(&self) {
+    /// Cuts the target at most once per epoch. A throttle from a request admitted before the
+    /// last cut reports the same congestion event and is ignored.
+    pub(super) fn throttle(&self, epoch: u64) {
+        if self
+            .epoch
+            .compare_exchange(
+                epoch,
+                epoch.wrapping_add(1),
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_err()
+        {
+            return;
+        }
         let in_flight = self.in_flight();
         let target = self
             .target()
@@ -60,9 +83,7 @@ impl AdaptiveConcurrency {
         let Some(target) = self.target() else {
             return;
         };
-        let threshold = u64::try_from(target)
-            .into_iter()
-            .fold(u64::MAX, |_, value| value);
+        let threshold = u64::try_from(target).unwrap_or(u64::MAX);
         let successes = self
             .successes
             .update(Ordering::Relaxed, Ordering::Relaxed, |successes| {

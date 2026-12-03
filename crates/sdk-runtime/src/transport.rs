@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fmt;
 use std::future::{Future, poll_fn};
 use std::io;
@@ -44,8 +45,13 @@ use crate::response_body::{bounded_response, decode_gzip_response};
 use crate::response_metadata::ResponseBodyEof;
 use crate::stats::{SharedStatistics, SocketTelemetry};
 
-pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 pub const DEFAULT_MAX_CONNECTIONS: usize = 4096;
+const H2_STREAM_WINDOW_BYTES: u32 = 4 * 1024 * 1024;
+const H2_CONNECTION_WINDOW_BYTES: u32 = 16 * 1024 * 1024;
+const H2_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
+const H2_KEEPALIVE_TIMEOUT: Duration = Duration::from_secs(10);
+const TLS_SESSION_CACHE_ENTRIES: usize = 16_384;
 pub const IDLE_TIMEOUT_RANGE: std::ops::RangeInclusive<Duration> =
     Duration::from_millis(1)..=Duration::from_secs(90);
 static NEXT_CONNECTION_ID: AtomicU64 = AtomicU64::new(1);
@@ -89,6 +95,10 @@ impl Default for HttpClientOptions {
 }
 
 pub fn shared_http_client(options: HttpClientOptions) -> Result<SharedHttpClient, ApiError> {
+    Ok(SharedHttpClient::new(build_sdk_client(options)?))
+}
+
+fn build_sdk_client(options: HttpClientOptions) -> Result<SdkHttpClient, ApiError> {
     validate_client_options(&options)?;
     let tls_config = tls_config(&options)?;
     let mut inner = HyperTcpConnector::new();
@@ -111,18 +121,25 @@ pub fn shared_http_client(options: HttpClientOptions) -> Result<SharedHttpClient
     let connector = MetadataConnector {
         inner: connector,
         connect_timeout: options.connect_timeout,
+        origins: Arc::new(OriginCircuits::default()),
         telemetry: Arc::clone(&telemetry),
     };
     let client = Client::builder(TokioExecutor::new())
+        .timer(TokioTimer::new())
         .pool_timer(TokioTimer::new())
         .pool_idle_timeout(options.pool_idle_timeout)
         .pool_max_idle_per_host(options.max_idle_per_host)
+        .http2_initial_stream_window_size(H2_STREAM_WINDOW_BYTES)
+        .http2_initial_connection_window_size(H2_CONNECTION_WINDOW_BYTES)
+        .http2_keep_alive_interval(H2_KEEPALIVE_INTERVAL)
+        .http2_keep_alive_timeout(H2_KEEPALIVE_TIMEOUT)
+        .http2_keep_alive_while_idle(true)
         .build(connector);
-    Ok(SharedHttpClient::new(SdkHttpClient {
+    Ok(SdkHttpClient {
         client,
         telemetry,
         idle,
-    }))
+    })
 }
 
 fn validate_client_options(options: &HttpClientOptions) -> Result<(), ApiError> {
@@ -169,16 +186,29 @@ fn tls_config(options: &HttpClientOptions) -> Result<rustls::ClientConfig, ApiEr
             ));
         }
     }
-    Ok(rustls::ClientConfig::builder()
+    let mut config = rustls::ClientConfig::builder()
         .with_root_certificates(roots)
-        .with_no_client_auth())
+        .with_no_client_auth();
+    config.resumption = rustls::client::Resumption::in_memory_sessions(TLS_SESSION_CACHE_ENTRIES);
+    Ok(config)
 }
 
 #[derive(Clone)]
-struct SdkHttpClient {
+pub(crate) struct SdkHttpClient {
     client: HyperClient,
     telemetry: Arc<SocketTelemetry>,
     idle: Arc<IdleRegistry>,
+}
+
+impl SdkHttpClient {
+    #[cfg(test)]
+    fn connector(&self) -> SdkConnector {
+        SdkConnector {
+            client: self.client.clone(),
+            telemetry: Arc::clone(&self.telemetry),
+            idle: Arc::clone(&self.idle),
+        }
+    }
 }
 
 impl fmt::Debug for SdkHttpClient {
@@ -204,7 +234,7 @@ impl HttpClient for SdkHttpClient {
 }
 
 #[derive(Clone)]
-struct SdkConnector {
+pub(crate) struct SdkConnector {
     client: HyperClient,
     telemetry: Arc<SocketTelemetry>,
     idle: Arc<IdleRegistry>,
@@ -245,6 +275,9 @@ impl HttpConnector for SdkConnector {
                 .or_insert(HeaderValue::from_static("gzip"));
             let mut response = client.request(request).await.map_err(|error| {
                 activity.finish();
+                if is_origin_circuit_open(&error) {
+                    return ConnectorError::user(Box::new(error));
+                }
                 let root: &(dyn std::error::Error + 'static) = &error;
                 let has_timeout =
                     std::iter::successors(Some(root), |source| source.source()).any(|source| {
@@ -307,15 +340,12 @@ impl ConnectionState {
     }
 }
 
-struct IdleConnection {
-    host: Box<str>,
-    state: Weak<ConnectionState>,
-}
-
 #[derive(Default)]
 struct IdleRegistryState {
-    connections: Vec<IdleConnection>,
+    connections: Vec<Weak<ConnectionState>>,
+    by_host: std::collections::HashMap<Box<str>, Vec<Weak<ConnectionState>>>,
     active_requests: std::collections::HashMap<Box<str>, usize>,
+    prune_at: usize,
 }
 
 #[derive(Default)]
@@ -327,15 +357,19 @@ struct IdleRegistry {
 impl IdleRegistry {
     fn begin_request(self: &Arc<Self>, host: Box<str>) -> Arc<RequestActivity> {
         let mut state = lock(&self.state);
-        let active = state.active_requests.entry(host.clone()).or_default();
-        *active = active.saturating_add(1);
-        for connection in &state.connections {
-            if connection.host == host
-                && let Some(connection) = connection.state.upgrade()
-            {
-                connection.idle.store(false, Ordering::Release);
+        if let Some(active) = state.active_requests.get_mut(&host) {
+            *active = active.saturating_add(1);
+        } else {
+            state.active_requests.insert(host.clone(), 1);
+        }
+        if let Some(connections) = state.by_host.get(&host) {
+            for connection in connections {
+                if let Some(connection) = connection.upgrade() {
+                    connection.idle.store(false, Ordering::Release);
+                }
             }
         }
+        drop(state);
         Arc::new(RequestActivity {
             registry: Arc::clone(self),
             host,
@@ -344,14 +378,16 @@ impl IdleRegistry {
     }
 
     fn register_connection(&self, host: Box<str>, connection: &Arc<ConnectionState>) {
-        let mut state = lock(&self.state);
-        state
-            .connections
-            .retain(|entry| entry.state.strong_count() > 0);
-        state.connections.push(IdleConnection {
-            host,
-            state: Arc::downgrade(connection),
-        });
+        let mut guard = lock(&self.state);
+        let state = &mut *guard;
+        if state.connections.len() >= state.prune_at {
+            state.connections.retain(|entry| entry.strong_count() > 0);
+            state.prune_at = state.connections.len().saturating_mul(2).max(1024);
+        }
+        state.connections.push(Arc::downgrade(connection));
+        let host_connections = state.by_host.entry(host).or_default();
+        host_connections.retain(|entry| entry.strong_count() > 0);
+        host_connections.push(Arc::downgrade(connection));
     }
 
     fn finish_request(&self, host: &str) {
@@ -369,10 +405,9 @@ impl IdleRegistry {
             }
             None => false,
         };
-        if last_request {
-            for connection in &state.connections {
-                if connection.host.as_ref() == host
-                    && let Some(connection) = connection.state.upgrade()
+        if last_request && let Some(connections) = state.by_host.get(host) {
+            for connection in connections {
+                if let Some(connection) = connection.upgrade()
                     && !connection.closing.load(Ordering::Acquire)
                 {
                     connection.idle.store(true, Ordering::Release);
@@ -389,7 +424,7 @@ impl IdleRegistry {
         let mut evicted = false;
         let mut registry = lock(&self.state);
         registry.connections.retain(|entry| {
-            let Some(connection) = entry.state.upgrade() else {
+            let Some(connection) = entry.upgrade() else {
                 return false;
             };
             if !evicted && connection.idle.swap(false, Ordering::AcqRel) {
@@ -686,11 +721,107 @@ impl<T: Write + Unpin> Write for PermittedIo<T> {
         Pin::new(&mut self.inner).poll_write_vectored(context, buffers)
     }
 }
+const ORIGIN_FAILURE_COOLDOWN: Duration = Duration::from_secs(30);
+
+#[derive(Debug)]
+struct OriginCircuitOpen;
+
+impl fmt::Display for OriginCircuitOpen {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("origin connect circuit open after unreachable connect")
+    }
+}
+
+impl std::error::Error for OriginCircuitOpen {}
+
+/// Walks the error chain. `io::Error::source` skips the wrapped payload, so an `io::Error`
+/// is inspected through `get_ref` as well.
+fn io_chain_any(
+    error: &(dyn std::error::Error + 'static),
+    predicate: &dyn Fn(&io::Error) -> bool,
+) -> bool {
+    let mut current = Some(error);
+    while let Some(node) = current {
+        if let Some(io_error) = node.downcast_ref::<io::Error>() {
+            if predicate(io_error) {
+                return true;
+            }
+            current = io_error.get_ref().map(|inner| {
+                let inner: &(dyn std::error::Error + 'static) = inner;
+                inner
+            });
+        } else {
+            current = node.source();
+        }
+    }
+    false
+}
+
+fn is_unreachable(error: &io::Error) -> bool {
+    io_chain_any(error, &|io_error| {
+        matches!(
+            io_error.kind(),
+            io::ErrorKind::TimedOut | io::ErrorKind::ConnectionRefused
+        )
+    })
+}
+
+pub(crate) fn is_origin_circuit_open(error: &(dyn std::error::Error + 'static)) -> bool {
+    io_chain_any(error, &|io_error| {
+        io_error
+            .get_ref()
+            .is_some_and(|inner| inner.is::<OriginCircuitOpen>())
+    })
+}
+
+#[derive(Clone, Copy)]
+struct OriginCircuit {
+    open_until: Instant,
+    probe_lease_until: Option<Instant>,
+}
+
+/// Per-origin connect failure circuit. After a connect times out or is refused, the origin
+/// fails fast for `ORIGIN_FAILURE_COOLDOWN`; then a single probe connect is admitted at a
+/// time, its lease lasting one connect timeout.
+#[derive(Default)]
+struct OriginCircuits {
+    origins: Mutex<HashMap<Box<str>, OriginCircuit>>,
+}
+
+impl OriginCircuits {
+    fn admit(&self, origin: &str, now: Instant, probe_lease: Duration) -> io::Result<()> {
+        let mut origins = lock(&self.origins);
+        let Some(circuit) = origins.get_mut(origin) else {
+            return Ok(());
+        };
+        if now < circuit.open_until || circuit.probe_lease_until.is_some_and(|lease| now < lease) {
+            return Err(io::Error::other(OriginCircuitOpen));
+        }
+        circuit.probe_lease_until = Some(now.checked_add(probe_lease).unwrap_or(now));
+        Ok(())
+    }
+
+    fn record_failure(&self, origin: &str, now: Instant) {
+        lock(&self.origins).insert(
+            origin.into(),
+            OriginCircuit {
+                open_until: now.checked_add(ORIGIN_FAILURE_COOLDOWN).unwrap_or(now),
+                probe_lease_until: None,
+            },
+        );
+    }
+
+    fn record_success(&self, origin: &str) {
+        lock(&self.origins).remove(origin);
+    }
+}
+
 #[derive(Clone)]
 struct MetadataConnector<C> {
     inner: C,
     connect_timeout: Duration,
     telemetry: Arc<SocketTelemetry>,
+    origins: Arc<OriginCircuits>,
 }
 
 impl<C: fmt::Debug> fmt::Debug for MetadataConnector<C> {
@@ -725,21 +856,42 @@ where
         let mut inner = self.inner.clone();
         let connect_timeout = self.connect_timeout;
         let telemetry = Arc::clone(&self.telemetry);
+        let origins = Arc::clone(&self.origins);
         Box::pin(async move {
             let host = uri
                 .host()
                 .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "URI host missing"))?
                 .to_owned();
+            let origin = origin_key(&uri)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "URI has no origin"))?;
+            origins.admit(&origin, Instant::now(), connect_timeout)?;
             let tls = uri.scheme_str() == Some("https");
             let started = Instant::now();
-            let connection = timeout(connect_timeout, async {
+            let attempt = timeout(connect_timeout, async {
                 poll_fn(|context| inner.poll_ready(context))
                     .await
                     .map_err(into_io_error)?;
                 inner.call(uri).await.map_err(into_io_error)
             })
-            .await
-            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "connection timed out"))??;
+            .await;
+            let connection = match attempt {
+                Ok(Ok(connection)) => {
+                    origins.record_success(&origin);
+                    connection
+                }
+                Ok(Err(error)) if !is_unreachable(&error) => return Err(error),
+                Ok(Err(error)) => {
+                    origins.record_failure(&origin, Instant::now());
+                    return Err(error);
+                }
+                Err(_) => {
+                    origins.record_failure(&origin, Instant::now());
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "connection timed out",
+                    ));
+                }
+            };
             let connected = connection.connected();
             let version = if connected.is_negotiated_h2() {
                 http::Version::HTTP_2

@@ -267,6 +267,9 @@ fn validate_target(config: &SweepConfig, target: SweepTarget<'_>) -> Result<(), 
     Ok(())
 }
 
+const CLAIM_BATCH: u16 = 16;
+const CLAIM_COALESCE: Duration = Duration::from_millis(10);
+
 /// Reserve before claiming durable work, so a loaded fleet does not consume
 /// most of its work-lease lifetime waiting for a page-memory permit.
 pub(super) async fn reserve(
@@ -299,6 +302,24 @@ pub(super) async fn reserve(
         && let Ok(more) = Arc::clone(slots).try_acquire_many_owned(extra)
     {
         permit.merge(more);
+    }
+    // Each claim takes the store's global lease lock. Claiming one scope per
+    // freed slot made that lock the sweep's bottleneck, so a saturated budget
+    // briefly waits for a batch. The deadline keeps budgets smaller than the
+    // batch from waiting on capacity that does not exist.
+    let missing = usize::from(requested.min(CLAIM_BATCH)).saturating_sub(permit.num_permits());
+    if missing != 0 {
+        let missing = u32::try_from(missing)
+            .map_err(|_| SweepError::Operation("fleet admission count overflow"))?;
+        tokio::select! {
+            biased;
+            () = executor.cancelled() => return Err(inventory_engine::limiter::ApiError::Cancelled.into()),
+            more = tokio::time::timeout(CLAIM_COALESCE, Arc::clone(slots).acquire_many_owned(missing)) => {
+                if let Ok(Ok(more)) = more {
+                    permit.merge(more);
+                }
+            }
+        }
     }
     let count = u16::try_from(permit.num_permits())
         .map_err(|_| SweepError::Operation("fleet permit count overflow"))?;
@@ -391,6 +412,24 @@ mod tests {
         assert_eq!(slots.available_permits(), 2);
         drop(page);
         assert_eq!(slots.available_permits(), 3);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn saturated_reservation_collects_slots_freed_within_the_window()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let slots = Arc::new(Semaphore::new(usize::from(CLAIM_BATCH)));
+        let held = Arc::clone(&slots)
+            .acquire_many_owned(u32::from(CLAIM_BATCH).saturating_sub(1))
+            .await?;
+        let executor = ApiExecutor::new(ExecutorConfig::default())?;
+        let release = tokio::spawn(async move {
+            tokio::task::yield_now().await;
+            drop(held);
+        });
+        let reservation = reserve(Some(&slots), 64, &executor).await?;
+        release.await?;
+        assert_eq!(reservation.count, CLAIM_BATCH);
         Ok(())
     }
 }

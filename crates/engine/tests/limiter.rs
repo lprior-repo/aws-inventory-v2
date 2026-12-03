@@ -11,7 +11,8 @@ use std::{
 
 use futures_util::future::join_all;
 use inventory_engine::limiter::{
-    ApiError, ApiExecutor, BucketLimit, ExecutorConfig, MAX_BUCKETS, RetryAfter, RetryKind,
+    ApiError, ApiExecutor, BucketLimit, ExecutorConfig, MAX_BUCKETS, MAX_THROTTLE_RETRIES,
+    RetryAfter, RetryKind,
 };
 use tokio::sync::Barrier;
 use tokio::time::{Instant, sleep, timeout};
@@ -132,6 +133,75 @@ async fn throttles_retry_beyond_max_attempts_until_success() -> TestResult {
     .map_err(|_| "throttle retry loop did not complete")??;
     assert_eq!(result, 4);
     assert_eq!(calls.load(Ordering::Relaxed), 5);
+    Ok(())
+}
+
+#[tokio::test]
+async fn always_throttled_call_exhausts_after_max_throttle_retries() -> TestResult {
+    let executor = ApiExecutor::new(config(1))?;
+    let calls = AtomicUsize::new(0);
+    let result = timeout(
+        Duration::from_secs(3),
+        executor.execute("bucket", || {
+            calls.fetch_add(1, Ordering::Relaxed);
+            async { Err::<(), _>(ApiError::Throttled("always".into())) }
+        }),
+    )
+    .await
+    .map_err(|_| "always-throttled loop did not complete")?;
+    assert!(matches!(result, Err(ApiError::Exhausted(_))));
+    assert_eq!(
+        calls.load(Ordering::Relaxed),
+        1 + usize::try_from(MAX_THROTTLE_RETRIES)?
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn throttle_burst_in_one_window_cuts_target_once() -> TestResult {
+    let executor = ApiExecutor::new(config(1))?;
+    let count = 10;
+    let throttled = 8;
+    let barrier = Arc::new(Barrier::new(count + 1));
+    let calls = (0..count).map(|index| {
+        let barrier = Arc::clone(&barrier);
+        let first_attempt = Arc::new(AtomicBool::new(true));
+        executor.execute("bucket", move || {
+            let barrier = Arc::clone(&barrier);
+            let first_attempt = Arc::clone(&first_attempt);
+            async move {
+                if first_attempt.swap(false, Ordering::Relaxed) {
+                    barrier.wait().await;
+                    if index < throttled {
+                        return Err(ApiError::Throttled("refusal".into()));
+                    }
+                }
+                pending::<Result<(), ApiError>>().await
+            }
+        })
+    });
+    let run = join_all(calls);
+    let inspect = async {
+        barrier.wait().await;
+        loop {
+            let limits = executor.bucket_limits();
+            if let Some(observed) = is_bucket(&limits, "bucket")
+                && observed.throttles >= 8
+            {
+                assert_eq!(observed.throttles, 8);
+                assert_eq!(observed.concurrency_target, Some(7));
+                executor.cancel();
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    let (results, ()) = timeout(Duration::from_secs(2), async { tokio::join!(run, inspect) })
+        .await
+        .map_err(|_| "throttle burst barrier timed out")?;
+    for result in results {
+        assert!(matches!(result, Err(ApiError::Cancelled)));
+    }
     Ok(())
 }
 

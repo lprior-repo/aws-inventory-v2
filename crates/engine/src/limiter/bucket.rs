@@ -89,6 +89,7 @@ impl Bucket {
         &self,
         result: &Result<T, ApiError>,
         counters: &Counters,
+        epoch: u64,
     ) -> Result<(), ApiError> {
         if result.is_ok() {
             self.concurrency.success();
@@ -102,9 +103,14 @@ impl Bucket {
                 *first = Some(gauge(self.concurrency.in_flight()));
                 increment(&counters.throttled_buckets);
             }
-            self.concurrency.throttle();
+            self.concurrency.throttle(epoch);
         } else {
             self.concurrency.reset_successes();
+        }
+        // Only a server retry directive changes pacing state. Every other result is fully
+        // handled by the concurrency controller, so skip the state mutex and clock read.
+        if !matches!(result, Err(ApiError::RetryAfter { .. })) {
+            return Ok(());
         }
         let outcome = self
             .state

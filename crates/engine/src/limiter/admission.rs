@@ -9,12 +9,16 @@ impl ApiExecutor {
         }
     }
 
-    #[tracing::instrument(skip_all)]
     pub(super) async fn acquire_local<'a>(
         &self,
         bucket: &'a Bucket,
     ) -> Result<ConcurrencyPermit<'a>, ApiError> {
         loop {
+            if let Some(permit) = bucket.concurrency.try_acquire() {
+                return Ok(permit);
+            }
+            // Register for wakeups before the re-check so a release between the failed attempt
+            // and `enable` is not lost. The uncontended path above never takes the waiter lock.
             let notified = bucket.concurrency.changed.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
@@ -30,7 +34,6 @@ impl ApiExecutor {
         }
     }
 
-    #[tracing::instrument(skip_all)]
     pub(super) async fn wait_until(
         &self,
         deadline: Option<Instant>,
@@ -47,7 +50,6 @@ impl ApiExecutor {
         }
     }
 
-    #[tracing::instrument(skip_all)]
     pub(super) async fn admit<'a>(
         &'a self,
         bucket: &'a Bucket,
@@ -80,6 +82,10 @@ impl<'a> AttemptPermit<'a> {
             _local: local,
             counters,
         }
+    }
+
+    pub(super) fn epoch(&self) -> u64 {
+        self._local.epoch
     }
 }
 

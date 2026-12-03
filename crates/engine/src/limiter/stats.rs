@@ -70,9 +70,7 @@ impl Counters {
 }
 
 pub(super) fn gauge(count: usize) -> u64 {
-    u64::try_from(count)
-        .into_iter()
-        .fold(u64::MAX, |_, value| value)
+    u64::try_from(count).unwrap_or(u64::MAX)
 }
 
 pub(super) fn increment(counter: &AtomicU64) -> u64 {

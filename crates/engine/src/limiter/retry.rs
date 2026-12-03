@@ -1,7 +1,6 @@
 use super::*;
 
 impl ApiExecutor {
-    #[tracing::instrument(skip_all)]
     pub(super) async fn attempt<T, F, Fut>(
         &self,
         bucket: &Bucket,
@@ -12,7 +11,8 @@ impl ApiExecutor {
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<T, ApiError>>,
     {
-        let _permit = self.admit(bucket).await?;
+        let permit = self.admit(bucket).await?;
+        let epoch = permit.epoch();
         increment(&self.counters.attempts);
         if attempt > 0 {
             increment(&self.counters.retries);
@@ -29,7 +29,7 @@ impl ApiExecutor {
             },
         };
 
-        self.feedback(bucket, &result)?;
+        self.feedback(bucket, &result, epoch)?;
         result
     }
 
@@ -37,6 +37,7 @@ impl ApiExecutor {
         &self,
         bucket: &Bucket,
         result: &Result<T, ApiError>,
+        epoch: u64,
     ) -> Result<(), ApiError> {
         match result.as_ref().err().and_then(retry_kind) {
             Some(RetryKind::Throttled) => {
@@ -47,7 +48,7 @@ impl ApiExecutor {
             }
             Some(RetryKind::Transient) | None => {}
         }
-        let outcome = bucket.feedback(result, &self.counters);
+        let outcome = bucket.feedback(result, &self.counters, epoch);
         if matches!(outcome, Err(ApiError::RetryAfterRejected(_))) {
             increment(&self.counters.rejected_retry_hints);
         } else if matches!(result, Err(ApiError::RetryAfter { .. })) && outcome.is_ok() {
@@ -56,7 +57,6 @@ impl ApiExecutor {
         outcome
     }
 
-    #[tracing::instrument(skip_all)]
     pub(super) async fn backoff(
         &self,
         bucket: &Bucket,
