@@ -2,37 +2,21 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "connect/op_describe_instance.rs"]
 mod op_describe_instance;
-#[path = "connect/op_list_agent_statuses.rs"]
 mod op_list_agent_statuses;
-#[path = "connect/op_list_contact_flow_modules.rs"]
 mod op_list_contact_flow_modules;
-#[path = "connect/op_list_contact_flows.rs"]
 mod op_list_contact_flows;
-#[path = "connect/op_list_hours_of_operations.rs"]
 mod op_list_hours_of_operations;
-#[path = "connect/op_list_instances.rs"]
 mod op_list_instances;
-#[path = "connect/op_list_phone_numbers_v2.rs"]
 mod op_list_phone_numbers_v2;
-#[path = "connect/op_list_prompts.rs"]
 mod op_list_prompts;
-#[path = "connect/op_list_queues.rs"]
 mod op_list_queues;
-#[path = "connect/op_list_quick_connects.rs"]
 mod op_list_quick_connects;
-#[path = "connect/op_list_routing_profiles.rs"]
 mod op_list_routing_profiles;
-#[path = "connect/op_list_security_profiles.rs"]
 mod op_list_security_profiles;
-#[path = "connect/op_list_traffic_distribution_groups.rs"]
 mod op_list_traffic_distribution_groups;
-#[path = "connect/op_list_user_hierarchy_groups.rs"]
 mod op_list_user_hierarchy_groups;
-#[path = "connect/op_list_users.rs"]
 mod op_list_users;
-#[path = "connect/op_list_views.rs"]
 mod op_list_views;
 
 fn client(context: &Context) -> Result<aws_sdk_connect::Client, SdkServiceError> {

@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "account/op_get_account_information.rs"]
 mod op_get_account_information;
-#[path = "account/op_get_gov_cloud_account_information.rs"]
 mod op_get_gov_cloud_account_information;
-#[path = "account/op_list_regions.rs"]
 mod op_list_regions;
 
 fn client(context: &Context) -> Result<aws_sdk_account::Client, SdkServiceError> {

@@ -2,25 +2,15 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "devops_agent/op_list_agent_spaces.rs"]
 mod op_list_agent_spaces;
-#[path = "devops_agent/op_list_asset_files.rs"]
 mod op_list_asset_files;
-#[path = "devops_agent/op_list_asset_versions.rs"]
 mod op_list_asset_versions;
-#[path = "devops_agent/op_list_assets.rs"]
 mod op_list_assets;
-#[path = "devops_agent/op_list_associations.rs"]
 mod op_list_associations;
-#[path = "devops_agent/op_list_backlog_tasks.rs"]
 mod op_list_backlog_tasks;
-#[path = "devops_agent/op_list_goals.rs"]
 mod op_list_goals;
-#[path = "devops_agent/op_list_private_connections.rs"]
 mod op_list_private_connections;
-#[path = "devops_agent/op_list_services.rs"]
 mod op_list_services;
-#[path = "devops_agent/op_list_triggers.rs"]
 mod op_list_triggers;
 
 fn client(context: &Context) -> Result<aws_sdk_devopsagent::Client, SdkServiceError> {

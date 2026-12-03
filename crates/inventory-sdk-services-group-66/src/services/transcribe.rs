@@ -2,27 +2,16 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "transcribe/op_describe_language_model.rs"]
 mod op_describe_language_model;
-#[path = "transcribe/op_get_call_analytics_category.rs"]
 mod op_get_call_analytics_category;
-#[path = "transcribe/op_list_call_analytics_categories.rs"]
 mod op_list_call_analytics_categories;
-#[path = "transcribe/op_list_call_analytics_jobs.rs"]
 mod op_list_call_analytics_jobs;
-#[path = "transcribe/op_list_language_models.rs"]
 mod op_list_language_models;
-#[path = "transcribe/op_list_medical_scribe_jobs.rs"]
 mod op_list_medical_scribe_jobs;
-#[path = "transcribe/op_list_medical_transcription_jobs.rs"]
 mod op_list_medical_transcription_jobs;
-#[path = "transcribe/op_list_medical_vocabularies.rs"]
 mod op_list_medical_vocabularies;
-#[path = "transcribe/op_list_transcription_jobs.rs"]
 mod op_list_transcription_jobs;
-#[path = "transcribe/op_list_vocabularies.rs"]
 mod op_list_vocabularies;
-#[path = "transcribe/op_list_vocabulary_filters.rs"]
 mod op_list_vocabulary_filters;
 
 fn client(context: &Context) -> Result<aws_sdk_transcribe::Client, SdkServiceError> {

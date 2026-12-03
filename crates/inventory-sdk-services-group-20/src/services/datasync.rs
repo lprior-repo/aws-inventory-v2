@@ -2,21 +2,13 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "datasync/op_describe_location_azure_blob.rs"]
 mod op_describe_location_azure_blob;
-#[path = "datasync/op_describe_location_fsx_lustre.rs"]
 mod op_describe_location_fsx_lustre;
-#[path = "datasync/op_describe_location_fsx_windows.rs"]
 mod op_describe_location_fsx_windows;
-#[path = "datasync/op_describe_location_s3.rs"]
 mod op_describe_location_s3;
-#[path = "datasync/op_list_agents.rs"]
 mod op_list_agents;
-#[path = "datasync/op_list_locations.rs"]
 mod op_list_locations;
-#[path = "datasync/op_list_task_executions.rs"]
 mod op_list_task_executions;
-#[path = "datasync/op_list_tasks.rs"]
 mod op_list_tasks;
 
 fn client(context: &Context) -> Result<aws_sdk_datasync::Client, SdkServiceError> {

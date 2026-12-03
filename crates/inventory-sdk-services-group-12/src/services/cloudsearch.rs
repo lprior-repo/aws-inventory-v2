@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "cloudsearch/op_describe_domains.rs"]
 mod op_describe_domains;
 
 fn client(context: &Context) -> Result<aws_sdk_cloudsearch::Client, SdkServiceError> {

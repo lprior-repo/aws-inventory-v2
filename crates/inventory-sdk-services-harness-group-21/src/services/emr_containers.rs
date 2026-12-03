@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "emr_containers/op_create_security_configuration.rs"]
 mod op_create_security_configuration;
-#[path = "emr_containers/op_create_virtual_cluster.rs"]
 mod op_create_virtual_cluster;
 
 fn client(context: &Context) -> Result<aws_sdk_emrcontainers::Client, SdkServiceError> {

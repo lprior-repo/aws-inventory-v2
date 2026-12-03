@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "pinpoint/op_get_app.rs"]
 mod op_get_app;
-#[path = "pinpoint/op_get_apps.rs"]
 mod op_get_apps;
-#[path = "pinpoint/op_get_recommender_configuration.rs"]
 mod op_get_recommender_configuration;
-#[path = "pinpoint/op_get_recommender_configurations.rs"]
 mod op_get_recommender_configurations;
 
 fn client(context: &Context) -> Result<aws_sdk_pinpoint::Client, SdkServiceError> {

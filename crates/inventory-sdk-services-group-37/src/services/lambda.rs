@@ -2,39 +2,22 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "lambda/op_get_capacity_provider.rs"]
 mod op_get_capacity_provider;
-#[path = "lambda/op_get_code_signing_config.rs"]
 mod op_get_code_signing_config;
-#[path = "lambda/op_get_event_source_mapping.rs"]
 mod op_get_event_source_mapping;
-#[path = "lambda/op_get_function_configuration.rs"]
 mod op_get_function_configuration;
-#[path = "lambda/op_list_aliases.rs"]
 mod op_list_aliases;
-#[path = "lambda/op_list_capacity_providers.rs"]
 mod op_list_capacity_providers;
-#[path = "lambda/op_list_code_signing_configs.rs"]
 mod op_list_code_signing_configs;
-#[path = "lambda/op_list_event_source_mappings.rs"]
 mod op_list_event_source_mappings;
-#[path = "lambda/op_list_function_event_invoke_configs.rs"]
 mod op_list_function_event_invoke_configs;
-#[path = "lambda/op_list_function_url_configs.rs"]
 mod op_list_function_url_configs;
-#[path = "lambda/op_list_function_versions_by_capacity_provider.rs"]
 mod op_list_function_versions_by_capacity_provider;
-#[path = "lambda/op_list_functions.rs"]
 mod op_list_functions;
-#[path = "lambda/op_list_functions_by_code_signing_config.rs"]
 mod op_list_functions_by_code_signing_config;
-#[path = "lambda/op_list_layer_versions.rs"]
 mod op_list_layer_versions;
-#[path = "lambda/op_list_layers.rs"]
 mod op_list_layers;
-#[path = "lambda/op_list_provisioned_concurrency_configs.rs"]
 mod op_list_provisioned_concurrency_configs;
-#[path = "lambda/op_list_versions_by_function.rs"]
 mod op_list_versions_by_function;
 
 fn client(context: &Context) -> Result<aws_sdk_lambda::Client, SdkServiceError> {

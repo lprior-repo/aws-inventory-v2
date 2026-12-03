@@ -2,47 +2,26 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "backup/op_describe_backup_vault.rs"]
 mod op_describe_backup_vault;
-#[path = "backup/op_describe_framework.rs"]
 mod op_describe_framework;
-#[path = "backup/op_describe_report_plan.rs"]
 mod op_describe_report_plan;
-#[path = "backup/op_list_backup_access_points.rs"]
 mod op_list_backup_access_points;
-#[path = "backup/op_list_backup_jobs.rs"]
 mod op_list_backup_jobs;
-#[path = "backup/op_list_backup_plans.rs"]
 mod op_list_backup_plans;
-#[path = "backup/op_list_backup_selections.rs"]
 mod op_list_backup_selections;
-#[path = "backup/op_list_backup_vaults.rs"]
 mod op_list_backup_vaults;
-#[path = "backup/op_list_copy_jobs.rs"]
 mod op_list_copy_jobs;
-#[path = "backup/op_list_frameworks.rs"]
 mod op_list_frameworks;
-#[path = "backup/op_list_indexed_recovery_points.rs"]
 mod op_list_indexed_recovery_points;
-#[path = "backup/op_list_legal_holds.rs"]
 mod op_list_legal_holds;
-#[path = "backup/op_list_protected_resources.rs"]
 mod op_list_protected_resources;
-#[path = "backup/op_list_recovery_points_by_backup_vault.rs"]
 mod op_list_recovery_points_by_backup_vault;
-#[path = "backup/op_list_report_jobs.rs"]
 mod op_list_report_jobs;
-#[path = "backup/op_list_report_plans.rs"]
 mod op_list_report_plans;
-#[path = "backup/op_list_restore_jobs.rs"]
 mod op_list_restore_jobs;
-#[path = "backup/op_list_restore_testing_plans.rs"]
 mod op_list_restore_testing_plans;
-#[path = "backup/op_list_restore_testing_selections.rs"]
 mod op_list_restore_testing_selections;
-#[path = "backup/op_list_scan_jobs.rs"]
 mod op_list_scan_jobs;
-#[path = "backup/op_list_tiering_configurations.rs"]
 mod op_list_tiering_configurations;
 
 fn client(context: &Context) -> Result<aws_sdk_backup::Client, SdkServiceError> {

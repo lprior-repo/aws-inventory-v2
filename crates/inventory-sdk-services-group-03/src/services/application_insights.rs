@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "application_insights/op_describe_application.rs"]
 mod op_describe_application;
-#[path = "application_insights/op_list_applications.rs"]
 mod op_list_applications;
 
 fn client(context: &Context) -> Result<aws_sdk_applicationinsights::Client, SdkServiceError> {

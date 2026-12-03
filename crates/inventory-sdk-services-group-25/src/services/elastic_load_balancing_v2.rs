@@ -2,23 +2,14 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "elastic_load_balancing_v2/op_describe_account_limits.rs"]
 mod op_describe_account_limits;
-#[path = "elastic_load_balancing_v2/op_describe_listener_certificates.rs"]
 mod op_describe_listener_certificates;
-#[path = "elastic_load_balancing_v2/op_describe_listeners.rs"]
 mod op_describe_listeners;
-#[path = "elastic_load_balancing_v2/op_describe_load_balancers.rs"]
 mod op_describe_load_balancers;
-#[path = "elastic_load_balancing_v2/op_describe_rules.rs"]
 mod op_describe_rules;
-#[path = "elastic_load_balancing_v2/op_describe_target_groups.rs"]
 mod op_describe_target_groups;
-#[path = "elastic_load_balancing_v2/op_describe_trust_store_associations.rs"]
 mod op_describe_trust_store_associations;
-#[path = "elastic_load_balancing_v2/op_describe_trust_store_revocations.rs"]
 mod op_describe_trust_store_revocations;
-#[path = "elastic_load_balancing_v2/op_describe_trust_stores.rs"]
 mod op_describe_trust_stores;
 
 fn client(context: &Context) -> Result<aws_sdk_elasticloadbalancingv2::Client, SdkServiceError> {

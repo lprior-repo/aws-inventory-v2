@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "bcm_dashboards/op_list_dashboards.rs"]
 mod op_list_dashboards;
-#[path = "bcm_dashboards/op_list_scheduled_reports.rs"]
 mod op_list_scheduled_reports;
 
 fn client(context: &Context) -> Result<aws_sdk_bcmdashboards::Client, SdkServiceError> {

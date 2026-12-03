@@ -2,33 +2,19 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "redshift/op_create_cluster.rs"]
 mod op_create_cluster;
-#[path = "redshift/op_create_cluster_snapshot.rs"]
 mod op_create_cluster_snapshot;
-#[path = "redshift/op_create_cluster_subnet_group.rs"]
 mod op_create_cluster_subnet_group;
-#[path = "redshift/op_create_endpoint_access.rs"]
 mod op_create_endpoint_access;
-#[path = "redshift/op_create_event_subscription.rs"]
 mod op_create_event_subscription;
-#[path = "redshift/op_create_hsm_client_certificate.rs"]
 mod op_create_hsm_client_certificate;
-#[path = "redshift/op_create_hsm_configuration.rs"]
 mod op_create_hsm_configuration;
-#[path = "redshift/op_create_integration.rs"]
 mod op_create_integration;
-#[path = "redshift/op_create_qev2_idc_application.rs"]
 mod op_create_qev2_idc_application;
-#[path = "redshift/op_create_redshift_idc_application.rs"]
 mod op_create_redshift_idc_application;
-#[path = "redshift/op_create_scheduled_action.rs"]
 mod op_create_scheduled_action;
-#[path = "redshift/op_create_snapshot_copy_grant.rs"]
 mod op_create_snapshot_copy_grant;
-#[path = "redshift/op_create_snapshot_schedule.rs"]
 mod op_create_snapshot_schedule;
-#[path = "redshift/op_create_usage_limit.rs"]
 mod op_create_usage_limit;
 
 fn client(context: &Context) -> Result<aws_sdk_redshift::Client, SdkServiceError> {

@@ -2,55 +2,30 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "quicksight/op_list_action_connectors.rs"]
 mod op_list_action_connectors;
-#[path = "quicksight/op_list_agents.rs"]
 mod op_list_agents;
-#[path = "quicksight/op_list_analyses.rs"]
 mod op_list_analyses;
-#[path = "quicksight/op_list_approval_policies.rs"]
 mod op_list_approval_policies;
-#[path = "quicksight/op_list_apps.rs"]
 mod op_list_apps;
-#[path = "quicksight/op_list_brands.rs"]
 mod op_list_brands;
-#[path = "quicksight/op_list_custom_permissions.rs"]
 mod op_list_custom_permissions;
-#[path = "quicksight/op_list_dashboards.rs"]
 mod op_list_dashboards;
-#[path = "quicksight/op_list_data_sets.rs"]
 mod op_list_data_sets;
-#[path = "quicksight/op_list_data_sources.rs"]
 mod op_list_data_sources;
-#[path = "quicksight/op_list_dlp_settings.rs"]
 mod op_list_dlp_settings;
-#[path = "quicksight/op_list_flows.rs"]
 mod op_list_flows;
-#[path = "quicksight/op_list_folders.rs"]
 mod op_list_folders;
-#[path = "quicksight/op_list_groups.rs"]
 mod op_list_groups;
-#[path = "quicksight/op_list_limits_profiles.rs"]
 mod op_list_limits_profiles;
-#[path = "quicksight/op_list_namespaces.rs"]
 mod op_list_namespaces;
-#[path = "quicksight/op_list_o_auth_client_applications.rs"]
 mod op_list_o_auth_client_applications;
-#[path = "quicksight/op_list_refresh_schedules.rs"]
 mod op_list_refresh_schedules;
-#[path = "quicksight/op_list_spaces.rs"]
 mod op_list_spaces;
-#[path = "quicksight/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
-#[path = "quicksight/op_list_templates.rs"]
 mod op_list_templates;
-#[path = "quicksight/op_list_themes.rs"]
 mod op_list_themes;
-#[path = "quicksight/op_list_topics.rs"]
 mod op_list_topics;
-#[path = "quicksight/op_list_topics_v2.rs"]
 mod op_list_topics_v2;
-#[path = "quicksight/op_list_vpc_connections.rs"]
 mod op_list_vpc_connections;
 
 fn client(context: &Context) -> Result<aws_sdk_quicksight::Client, SdkServiceError> {

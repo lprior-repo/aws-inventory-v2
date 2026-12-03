@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "elasticsearch_service/op_describe_inbound_cross_cluster_search_connections.rs"]
 mod op_describe_inbound_cross_cluster_search_connections;
-#[path = "elasticsearch_service/op_describe_outbound_cross_cluster_search_connections.rs"]
 mod op_describe_outbound_cross_cluster_search_connections;
-#[path = "elasticsearch_service/op_describe_packages.rs"]
 mod op_describe_packages;
-#[path = "elasticsearch_service/op_describe_reserved_elasticsearch_instances.rs"]
 mod op_describe_reserved_elasticsearch_instances;
-#[path = "elasticsearch_service/op_list_domain_names.rs"]
 mod op_list_domain_names;
-#[path = "elasticsearch_service/op_list_vpc_endpoints.rs"]
 mod op_list_vpc_endpoints;
 
 fn client(context: &Context) -> Result<aws_sdk_elasticsearch::Client, SdkServiceError> {

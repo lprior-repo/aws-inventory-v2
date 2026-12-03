@@ -1,11 +1,8 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "codedeploy/op_create_application.rs"]
 mod op_create_application;
-#[path = "codedeploy/op_create_deployment_config.rs"]
 mod op_create_deployment_config;
-#[path = "codedeploy/op_create_deployment_group.rs"]
 mod op_create_deployment_group;
 
 fn client(context: &Context) -> Result<aws_sdk_codedeploy::Client, SdkServiceError> {

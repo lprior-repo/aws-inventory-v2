@@ -2,19 +2,12 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "macie2/op_list_allow_lists.rs"]
 mod op_list_allow_lists;
-#[path = "macie2/op_list_classification_jobs.rs"]
 mod op_list_classification_jobs;
-#[path = "macie2/op_list_classification_scopes.rs"]
 mod op_list_classification_scopes;
-#[path = "macie2/op_list_custom_data_identifiers.rs"]
 mod op_list_custom_data_identifiers;
-#[path = "macie2/op_list_findings_filters.rs"]
 mod op_list_findings_filters;
-#[path = "macie2/op_list_members.rs"]
 mod op_list_members;
-#[path = "macie2/op_list_sensitivity_inspection_templates.rs"]
 mod op_list_sensitivity_inspection_templates;
 
 fn client(context: &Context) -> Result<aws_sdk_macie2::Client, SdkServiceError> {

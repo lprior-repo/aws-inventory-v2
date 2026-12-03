@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "pca_connector_scep/op_list_challenge_metadata.rs"]
 mod op_list_challenge_metadata;
-#[path = "pca_connector_scep/op_list_connectors.rs"]
 mod op_list_connectors;
 
 fn client(context: &Context) -> Result<aws_sdk_pcaconnectorscep::Client, SdkServiceError> {

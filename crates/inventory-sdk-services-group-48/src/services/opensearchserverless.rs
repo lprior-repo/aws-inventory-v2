@@ -2,19 +2,12 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "opensearchserverless/op_list_access_policies.rs"]
 mod op_list_access_policies;
-#[path = "opensearchserverless/op_list_collection_groups.rs"]
 mod op_list_collection_groups;
-#[path = "opensearchserverless/op_list_collections.rs"]
 mod op_list_collections;
-#[path = "opensearchserverless/op_list_lifecycle_policies.rs"]
 mod op_list_lifecycle_policies;
-#[path = "opensearchserverless/op_list_security_configs.rs"]
 mod op_list_security_configs;
-#[path = "opensearchserverless/op_list_security_policies.rs"]
 mod op_list_security_policies;
-#[path = "opensearchserverless/op_list_vpc_endpoints.rs"]
 mod op_list_vpc_endpoints;
 
 fn client(context: &Context) -> Result<aws_sdk_opensearchserverless::Client, SdkServiceError> {

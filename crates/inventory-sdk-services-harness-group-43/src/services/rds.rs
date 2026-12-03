@@ -2,21 +2,13 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "rds/op_create_db_cluster.rs"]
 mod op_create_db_cluster;
-#[path = "rds/op_create_db_cluster_parameter_group.rs"]
 mod op_create_db_cluster_parameter_group;
-#[path = "rds/op_create_db_proxy.rs"]
 mod op_create_db_proxy;
-#[path = "rds/op_create_db_security_group.rs"]
 mod op_create_db_security_group;
-#[path = "rds/op_create_db_shard_group.rs"]
 mod op_create_db_shard_group;
-#[path = "rds/op_create_event_subscription.rs"]
 mod op_create_event_subscription;
-#[path = "rds/op_create_global_cluster.rs"]
 mod op_create_global_cluster;
-#[path = "rds/op_create_integration.rs"]
 mod op_create_integration;
 
 fn client(context: &Context) -> Result<aws_sdk_rds::Client, SdkServiceError> {

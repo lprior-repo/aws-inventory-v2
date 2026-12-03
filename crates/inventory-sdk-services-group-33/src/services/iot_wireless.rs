@@ -2,25 +2,15 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "iot_wireless/op_list_destinations.rs"]
 mod op_list_destinations;
-#[path = "iot_wireless/op_list_device_profiles.rs"]
 mod op_list_device_profiles;
-#[path = "iot_wireless/op_list_fuota_tasks.rs"]
 mod op_list_fuota_tasks;
-#[path = "iot_wireless/op_list_multicast_groups.rs"]
 mod op_list_multicast_groups;
-#[path = "iot_wireless/op_list_network_analyzer_configurations.rs"]
 mod op_list_network_analyzer_configurations;
-#[path = "iot_wireless/op_list_service_profiles.rs"]
 mod op_list_service_profiles;
-#[path = "iot_wireless/op_list_wireless_device_import_tasks.rs"]
 mod op_list_wireless_device_import_tasks;
-#[path = "iot_wireless/op_list_wireless_devices.rs"]
 mod op_list_wireless_devices;
-#[path = "iot_wireless/op_list_wireless_gateway_task_definitions.rs"]
 mod op_list_wireless_gateway_task_definitions;
-#[path = "iot_wireless/op_list_wireless_gateways.rs"]
 mod op_list_wireless_gateways;
 
 fn client(context: &Context) -> Result<aws_sdk_iotwireless::Client, SdkServiceError> {

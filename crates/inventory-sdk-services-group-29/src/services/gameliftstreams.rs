@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "gameliftstreams/op_list_applications.rs"]
 mod op_list_applications;
-#[path = "gameliftstreams/op_list_stream_groups.rs"]
 mod op_list_stream_groups;
 
 fn client(context: &Context) -> Result<aws_sdk_gameliftstreams::Client, SdkServiceError> {

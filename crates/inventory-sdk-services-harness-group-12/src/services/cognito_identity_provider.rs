@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "cognito_identity_provider/op_create_group.rs"]
 mod op_create_group;
-#[path = "cognito_identity_provider/op_create_identity_provider.rs"]
 mod op_create_identity_provider;
-#[path = "cognito_identity_provider/op_create_resource_server.rs"]
 mod op_create_resource_server;
-#[path = "cognito_identity_provider/op_create_terms.rs"]
 mod op_create_terms;
-#[path = "cognito_identity_provider/op_create_user_pool.rs"]
 mod op_create_user_pool;
-#[path = "cognito_identity_provider/op_create_user_pool_client.rs"]
 mod op_create_user_pool_client;
 
 fn client(context: &Context) -> Result<aws_sdk_cognitoidentityprovider::Client, SdkServiceError> {

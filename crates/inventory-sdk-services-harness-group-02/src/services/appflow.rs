@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "appflow/op_create_flow.rs"]
 mod op_create_flow;
 
 fn client(context: &Context) -> Result<aws_sdk_appflow::Client, SdkServiceError> {

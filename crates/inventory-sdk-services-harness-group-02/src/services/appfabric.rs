@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "appfabric/op_create_app_bundle.rs"]
 mod op_create_app_bundle;
 
 fn client(context: &Context) -> Result<aws_sdk_appfabric::Client, SdkServiceError> {

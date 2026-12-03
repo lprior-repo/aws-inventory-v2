@@ -2,49 +2,27 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "bedrock/op_get_custom_model.rs"]
 mod op_get_custom_model;
-#[path = "bedrock/op_get_imported_model.rs"]
 mod op_get_imported_model;
-#[path = "bedrock/op_get_project.rs"]
 mod op_get_project;
-#[path = "bedrock/op_get_provisioned_model_throughput.rs"]
 mod op_get_provisioned_model_throughput;
-#[path = "bedrock/op_get_trusted_access_program.rs"]
 mod op_get_trusted_access_program;
-#[path = "bedrock/op_list_advanced_prompt_optimization_jobs.rs"]
 mod op_list_advanced_prompt_optimization_jobs;
-#[path = "bedrock/op_list_automated_reasoning_policies.rs"]
 mod op_list_automated_reasoning_policies;
-#[path = "bedrock/op_list_custom_model_deployments.rs"]
 mod op_list_custom_model_deployments;
-#[path = "bedrock/op_list_custom_models.rs"]
 mod op_list_custom_models;
-#[path = "bedrock/op_list_evaluation_jobs.rs"]
 mod op_list_evaluation_jobs;
-#[path = "bedrock/op_list_guardrails.rs"]
 mod op_list_guardrails;
-#[path = "bedrock/op_list_imported_models.rs"]
 mod op_list_imported_models;
-#[path = "bedrock/op_list_inference_profiles.rs"]
 mod op_list_inference_profiles;
-#[path = "bedrock/op_list_marketplace_model_endpoints.rs"]
 mod op_list_marketplace_model_endpoints;
-#[path = "bedrock/op_list_model_copy_jobs.rs"]
 mod op_list_model_copy_jobs;
-#[path = "bedrock/op_list_model_customization_jobs.rs"]
 mod op_list_model_customization_jobs;
-#[path = "bedrock/op_list_model_import_jobs.rs"]
 mod op_list_model_import_jobs;
-#[path = "bedrock/op_list_model_invocation_jobs.rs"]
 mod op_list_model_invocation_jobs;
-#[path = "bedrock/op_list_projects.rs"]
 mod op_list_projects;
-#[path = "bedrock/op_list_prompt_routers.rs"]
 mod op_list_prompt_routers;
-#[path = "bedrock/op_list_provisioned_model_throughputs.rs"]
 mod op_list_provisioned_model_throughputs;
-#[path = "bedrock/op_list_trusted_access_programs.rs"]
 mod op_list_trusted_access_programs;
 
 fn client(context: &Context) -> Result<aws_sdk_bedrock::Client, SdkServiceError> {

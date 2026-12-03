@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "application_discovery_service/op_describe_agents.rs"]
 mod op_describe_agents;
-#[path = "application_discovery_service/op_describe_continuous_exports.rs"]
 mod op_describe_continuous_exports;
-#[path = "application_discovery_service/op_describe_export_configurations.rs"]
 mod op_describe_export_configurations;
-#[path = "application_discovery_service/op_describe_export_tasks.rs"]
 mod op_describe_export_tasks;
-#[path = "application_discovery_service/op_describe_import_tasks.rs"]
 mod op_describe_import_tasks;
 
 fn client(context: &Context) -> Result<aws_sdk_applicationdiscovery::Client, SdkServiceError> {

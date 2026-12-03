@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "chime_sdk_voice/op_create_voice_connector.rs"]
 mod op_create_voice_connector;
 
 fn client(context: &Context) -> Result<aws_sdk_chimesdkvoice::Client, SdkServiceError> {

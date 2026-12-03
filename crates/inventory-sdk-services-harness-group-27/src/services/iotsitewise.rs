@@ -2,35 +2,20 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "iotsitewise/op_batch_put_asset_property_value.rs"]
 mod op_batch_put_asset_property_value;
-#[path = "iotsitewise/op_create_access_policy.rs"]
 mod op_create_access_policy;
-#[path = "iotsitewise/op_create_application.rs"]
 mod op_create_application;
-#[path = "iotsitewise/op_create_asset.rs"]
 mod op_create_asset;
-#[path = "iotsitewise/op_create_asset_model.rs"]
 mod op_create_asset_model;
-#[path = "iotsitewise/op_create_computation_model.rs"]
 mod op_create_computation_model;
-#[path = "iotsitewise/op_create_dashboard.rs"]
 mod op_create_dashboard;
-#[path = "iotsitewise/op_create_dataset.rs"]
 mod op_create_dataset;
-#[path = "iotsitewise/op_create_gateway.rs"]
 mod op_create_gateway;
-#[path = "iotsitewise/op_create_pipeline.rs"]
 mod op_create_pipeline;
-#[path = "iotsitewise/op_create_portal.rs"]
 mod op_create_portal;
-#[path = "iotsitewise/op_create_project.rs"]
 mod op_create_project;
-#[path = "iotsitewise/op_create_task.rs"]
 mod op_create_task;
-#[path = "iotsitewise/op_create_workspace.rs"]
 mod op_create_workspace;
-#[path = "iotsitewise/op_describe_time_series.rs"]
 mod op_describe_time_series;
 
 fn client(context: &Context) -> Result<aws_sdk_iotsitewise::Client, SdkServiceError> {

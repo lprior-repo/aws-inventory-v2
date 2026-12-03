@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "codeguru_security/op_create_scan.rs"]
 mod op_create_scan;
-#[path = "codeguru_security/op_create_upload_url.rs"]
 mod op_create_upload_url;
 
 fn client(context: &Context) -> Result<aws_sdk_codegurusecurity::Client, SdkServiceError> {

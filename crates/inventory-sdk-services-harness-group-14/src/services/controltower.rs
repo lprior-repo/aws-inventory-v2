@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "controltower/op_create_landing_zone.rs"]
 mod op_create_landing_zone;
-#[path = "controltower/op_enable_baseline.rs"]
 mod op_enable_baseline;
-#[path = "controltower/op_enable_control.rs"]
 mod op_enable_control;
-#[path = "controltower/op_list_baselines.rs"]
 mod op_list_baselines;
 
 fn client(context: &Context) -> Result<aws_sdk_controltower::Client, SdkServiceError> {

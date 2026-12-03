@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "resiliencehub/op_create_app.rs"]
 mod op_create_app;
-#[path = "resiliencehub/op_create_app_version_resource.rs"]
 mod op_create_app_version_resource;
-#[path = "resiliencehub/op_create_resiliency_policy.rs"]
 mod op_create_resiliency_policy;
-#[path = "resiliencehub/op_publish_app_version.rs"]
 mod op_publish_app_version;
-#[path = "resiliencehub/op_start_app_assessment.rs"]
 mod op_start_app_assessment;
-#[path = "resiliencehub/op_update_app.rs"]
 mod op_update_app;
 
 fn client(context: &Context) -> Result<aws_sdk_resiliencehub::Client, SdkServiceError> {

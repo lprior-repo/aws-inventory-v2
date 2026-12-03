@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "compute_optimizer_automation/op_list_automation_events.rs"]
 mod op_list_automation_events;
-#[path = "compute_optimizer_automation/op_list_automation_rules.rs"]
 mod op_list_automation_rules;
 
 fn client(context: &Context) -> Result<aws_sdk_computeoptimizerautomation::Client, SdkServiceError> {

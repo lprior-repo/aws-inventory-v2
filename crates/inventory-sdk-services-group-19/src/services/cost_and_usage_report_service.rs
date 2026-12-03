@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "cost_and_usage_report_service/op_describe_report_definitions.rs"]
 mod op_describe_report_definitions;
 
 fn client(context: &Context) -> Result<aws_sdk_costandusagereport::Client, SdkServiceError> {

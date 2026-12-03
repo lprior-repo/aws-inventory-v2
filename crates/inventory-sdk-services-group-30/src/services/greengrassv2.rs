@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "greengrassv2/op_describe_component.rs"]
 mod op_describe_component;
-#[path = "greengrassv2/op_list_client_devices_associated_with_core_device.rs"]
 mod op_list_client_devices_associated_with_core_device;
-#[path = "greengrassv2/op_list_component_versions.rs"]
 mod op_list_component_versions;
-#[path = "greengrassv2/op_list_components.rs"]
 mod op_list_components;
-#[path = "greengrassv2/op_list_core_devices.rs"]
 mod op_list_core_devices;
-#[path = "greengrassv2/op_list_deployments.rs"]
 mod op_list_deployments;
 
 fn client(context: &Context) -> Result<aws_sdk_greengrassv2::Client, SdkServiceError> {

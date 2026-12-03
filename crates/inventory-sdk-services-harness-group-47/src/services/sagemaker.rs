@@ -1,41 +1,23 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "sagemaker/op_add_association.rs"]
 mod op_add_association;
-#[path = "sagemaker/op_create_artifact.rs"]
 mod op_create_artifact;
-#[path = "sagemaker/op_create_cluster.rs"]
 mod op_create_cluster;
-#[path = "sagemaker/op_create_cluster_scheduler_config.rs"]
 mod op_create_cluster_scheduler_config;
-#[path = "sagemaker/op_create_code_repository.rs"]
 mod op_create_code_repository;
-#[path = "sagemaker/op_create_compute_quota.rs"]
 mod op_create_compute_quota;
-#[path = "sagemaker/op_create_domain.rs"]
 mod op_create_domain;
-#[path = "sagemaker/op_create_endpoint.rs"]
 mod op_create_endpoint;
-#[path = "sagemaker/op_create_endpoint_config.rs"]
 mod op_create_endpoint_config;
-#[path = "sagemaker/op_create_image.rs"]
 mod op_create_image;
-#[path = "sagemaker/op_create_image_version.rs"]
 mod op_create_image_version;
-#[path = "sagemaker/op_create_inference_recommendations_job.rs"]
 mod op_create_inference_recommendations_job;
-#[path = "sagemaker/op_create_model.rs"]
 mod op_create_model;
-#[path = "sagemaker/op_create_model_package.rs"]
 mod op_create_model_package;
-#[path = "sagemaker/op_create_model_package_group.rs"]
 mod op_create_model_package_group;
-#[path = "sagemaker/op_create_pipeline.rs"]
 mod op_create_pipeline;
-#[path = "sagemaker/op_create_transform_job.rs"]
 mod op_create_transform_job;
-#[path = "sagemaker/op_create_trial_component.rs"]
 mod op_create_trial_component;
 
 fn client(context: &Context) -> Result<aws_sdk_sagemaker::Client, SdkServiceError> {

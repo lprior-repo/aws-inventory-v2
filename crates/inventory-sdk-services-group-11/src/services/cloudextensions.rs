@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "cloudextensions/op_list_profile_entries.rs"]
 mod op_list_profile_entries;
-#[path = "cloudextensions/op_list_profiles.rs"]
 mod op_list_profiles;
 
 fn client(context: &Context) -> Result<aws_sdk_cloudextensions::Client, SdkServiceError> {

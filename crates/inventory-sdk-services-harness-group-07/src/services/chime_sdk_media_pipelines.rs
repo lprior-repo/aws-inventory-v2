@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "chime_sdk_media_pipelines/op_create_media_capture_pipeline.rs"]
 mod op_create_media_capture_pipeline;
 
 fn client(context: &Context) -> Result<aws_sdk_chimesdkmediapipelines::Client, SdkServiceError> {

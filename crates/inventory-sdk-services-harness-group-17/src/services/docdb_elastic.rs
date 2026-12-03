@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "docdb_elastic/op_create_cluster.rs"]
 mod op_create_cluster;
 
 fn client(context: &Context) -> Result<aws_sdk_docdbelastic::Client, SdkServiceError> {

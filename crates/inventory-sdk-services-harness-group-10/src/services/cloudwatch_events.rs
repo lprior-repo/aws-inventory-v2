@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "cloudwatch_events/op_create_api_destination.rs"]
 mod op_create_api_destination;
-#[path = "cloudwatch_events/op_create_archive.rs"]
 mod op_create_archive;
-#[path = "cloudwatch_events/op_create_connection.rs"]
 mod op_create_connection;
-#[path = "cloudwatch_events/op_create_event_bus.rs"]
 mod op_create_event_bus;
-#[path = "cloudwatch_events/op_put_rule.rs"]
 mod op_put_rule;
-#[path = "cloudwatch_events/op_start_replay.rs"]
 mod op_start_replay;
 
 fn client(context: &Context) -> Result<aws_sdk_cloudwatchevents::Client, SdkServiceError> {

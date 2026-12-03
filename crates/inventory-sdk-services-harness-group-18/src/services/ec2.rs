@@ -2,29 +2,17 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "ec2/op_allocate_address.rs"]
 mod op_allocate_address;
-#[path = "ec2/op_create_flow_logs.rs"]
 mod op_create_flow_logs;
-#[path = "ec2/op_create_internet_gateway.rs"]
 mod op_create_internet_gateway;
-#[path = "ec2/op_create_key_pair.rs"]
 mod op_create_key_pair;
-#[path = "ec2/op_create_launch_template.rs"]
 mod op_create_launch_template;
-#[path = "ec2/op_create_security_group.rs"]
 mod op_create_security_group;
-#[path = "ec2/op_create_snapshot.rs"]
 mod op_create_snapshot;
-#[path = "ec2/op_create_subnet.rs"]
 mod op_create_subnet;
-#[path = "ec2/op_create_transit_gateway.rs"]
 mod op_create_transit_gateway;
-#[path = "ec2/op_create_volume.rs"]
 mod op_create_volume;
-#[path = "ec2/op_create_vpc.rs"]
 mod op_create_vpc;
-#[path = "ec2/op_create_vpc_endpoint.rs"]
 mod op_create_vpc_endpoint;
 
 fn client(context: &Context) -> Result<aws_sdk_ec2::Client, SdkServiceError> {

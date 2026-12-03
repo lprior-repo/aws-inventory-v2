@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "service_catalog_appregistry/op_list_applications.rs"]
 mod op_list_applications;
-#[path = "service_catalog_appregistry/op_list_attribute_groups.rs"]
 mod op_list_attribute_groups;
-#[path = "service_catalog_appregistry/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client(context: &Context) -> Result<aws_sdk_servicecatalogappregistry::Client, SdkServiceError> {

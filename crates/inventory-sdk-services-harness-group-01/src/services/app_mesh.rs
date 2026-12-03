@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "app_mesh/op_create_mesh.rs"]
 mod op_create_mesh;
-#[path = "app_mesh/op_create_virtual_node.rs"]
 mod op_create_virtual_node;
 
 fn client(context: &Context) -> Result<aws_sdk_appmesh::Client, SdkServiceError> {

@@ -1,13 +1,9 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "observabilityadmin/op_create_centralization_rule_for_organization.rs"]
 mod op_create_centralization_rule_for_organization;
-#[path = "observabilityadmin/op_create_s3_table_integration.rs"]
 mod op_create_s3_table_integration;
-#[path = "observabilityadmin/op_create_telemetry_pipeline.rs"]
 mod op_create_telemetry_pipeline;
-#[path = "observabilityadmin/op_create_telemetry_rule.rs"]
 mod op_create_telemetry_rule;
 
 fn client(context: &Context) -> Result<aws_sdk_observabilityadmin::Client, SdkServiceError> {

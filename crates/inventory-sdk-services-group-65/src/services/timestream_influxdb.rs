@@ -2,25 +2,15 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "timestream_influxdb/op_get_db_backup.rs"]
 mod op_get_db_backup;
-#[path = "timestream_influxdb/op_get_db_cluster.rs"]
 mod op_get_db_cluster;
-#[path = "timestream_influxdb/op_get_db_instance.rs"]
 mod op_get_db_instance;
-#[path = "timestream_influxdb/op_get_db_parameter_group.rs"]
 mod op_get_db_parameter_group;
-#[path = "timestream_influxdb/op_list_db_backups.rs"]
 mod op_list_db_backups;
-#[path = "timestream_influxdb/op_list_db_clusters.rs"]
 mod op_list_db_clusters;
-#[path = "timestream_influxdb/op_list_db_instances.rs"]
 mod op_list_db_instances;
-#[path = "timestream_influxdb/op_list_db_instances_for_cluster.rs"]
 mod op_list_db_instances_for_cluster;
-#[path = "timestream_influxdb/op_list_db_parameter_groups.rs"]
 mod op_list_db_parameter_groups;
-#[path = "timestream_influxdb/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client(context: &Context) -> Result<aws_sdk_timestreaminfluxdb::Client, SdkServiceError> {

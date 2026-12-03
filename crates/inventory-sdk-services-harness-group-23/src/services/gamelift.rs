@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "gamelift/op_create_alias.rs"]
 mod op_create_alias;
-#[path = "gamelift/op_create_fleet.rs"]
 mod op_create_fleet;
-#[path = "gamelift/op_create_location.rs"]
 mod op_create_location;
-#[path = "gamelift/op_create_matchmaking_rule_set.rs"]
 mod op_create_matchmaking_rule_set;
 
 fn client(context: &Context) -> Result<aws_sdk_gamelift::Client, SdkServiceError> {

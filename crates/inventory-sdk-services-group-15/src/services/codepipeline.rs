@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "codepipeline/op_list_pipelines.rs"]
 mod op_list_pipelines;
-#[path = "codepipeline/op_list_webhooks.rs"]
 mod op_list_webhooks;
 
 fn client(context: &Context) -> Result<aws_sdk_codepipeline::Client, SdkServiceError> {

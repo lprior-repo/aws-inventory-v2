@@ -2,39 +2,22 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "comprehend/op_describe_dataset.rs"]
 mod op_describe_dataset;
-#[path = "comprehend/op_describe_endpoint.rs"]
 mod op_describe_endpoint;
-#[path = "comprehend/op_describe_flywheel.rs"]
 mod op_describe_flywheel;
-#[path = "comprehend/op_list_datasets.rs"]
 mod op_list_datasets;
-#[path = "comprehend/op_list_document_classification_jobs.rs"]
 mod op_list_document_classification_jobs;
-#[path = "comprehend/op_list_document_classifiers.rs"]
 mod op_list_document_classifiers;
-#[path = "comprehend/op_list_dominant_language_detection_jobs.rs"]
 mod op_list_dominant_language_detection_jobs;
-#[path = "comprehend/op_list_endpoints.rs"]
 mod op_list_endpoints;
-#[path = "comprehend/op_list_entities_detection_jobs.rs"]
 mod op_list_entities_detection_jobs;
-#[path = "comprehend/op_list_entity_recognizers.rs"]
 mod op_list_entity_recognizers;
-#[path = "comprehend/op_list_events_detection_jobs.rs"]
 mod op_list_events_detection_jobs;
-#[path = "comprehend/op_list_flywheels.rs"]
 mod op_list_flywheels;
-#[path = "comprehend/op_list_key_phrases_detection_jobs.rs"]
 mod op_list_key_phrases_detection_jobs;
-#[path = "comprehend/op_list_pii_entities_detection_jobs.rs"]
 mod op_list_pii_entities_detection_jobs;
-#[path = "comprehend/op_list_sentiment_detection_jobs.rs"]
 mod op_list_sentiment_detection_jobs;
-#[path = "comprehend/op_list_targeted_sentiment_detection_jobs.rs"]
 mod op_list_targeted_sentiment_detection_jobs;
-#[path = "comprehend/op_list_topics_detection_jobs.rs"]
 mod op_list_topics_detection_jobs;
 
 fn client(context: &Context) -> Result<aws_sdk_comprehend::Client, SdkServiceError> {

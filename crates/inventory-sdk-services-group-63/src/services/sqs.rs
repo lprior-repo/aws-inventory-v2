@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "sqs/op_get_queue_attributes.rs"]
 mod op_get_queue_attributes;
-#[path = "sqs/op_list_queue_tags.rs"]
 mod op_list_queue_tags;
-#[path = "sqs/op_list_queues.rs"]
 mod op_list_queues;
 
 fn client(context: &Context) -> Result<aws_sdk_sqs::Client, SdkServiceError> {

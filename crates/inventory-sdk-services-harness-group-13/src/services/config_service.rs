@@ -2,25 +2,15 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "config_service/op_put_aggregation_authorization.rs"]
 mod op_put_aggregation_authorization;
-#[path = "config_service/op_put_config_rule.rs"]
 mod op_put_config_rule;
-#[path = "config_service/op_put_configuration_aggregator.rs"]
 mod op_put_configuration_aggregator;
-#[path = "config_service/op_put_configuration_recorder.rs"]
 mod op_put_configuration_recorder;
-#[path = "config_service/op_put_conformance_pack.rs"]
 mod op_put_conformance_pack;
-#[path = "config_service/op_put_delivery_channel.rs"]
 mod op_put_delivery_channel;
-#[path = "config_service/op_put_retention_configuration.rs"]
 mod op_put_retention_configuration;
-#[path = "config_service/op_put_stored_query.rs"]
 mod op_put_stored_query;
-#[path = "config_service/op_start_config_rules_evaluation.rs"]
 mod op_start_config_rules_evaluation;
-#[path = "config_service/op_start_resource_evaluation.rs"]
 mod op_start_resource_evaluation;
 
 fn client(context: &Context) -> Result<aws_sdk_config::Client, SdkServiceError> {

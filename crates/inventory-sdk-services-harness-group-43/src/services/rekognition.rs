@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "rekognition/op_create_collection.rs"]
 mod op_create_collection;
-#[path = "rekognition/op_create_project.rs"]
 mod op_create_project;
 
 fn client(context: &Context) -> Result<aws_sdk_rekognition::Client, SdkServiceError> {

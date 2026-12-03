@@ -2,29 +2,17 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "elasticache/op_describe_cache_clusters.rs"]
 mod op_describe_cache_clusters;
-#[path = "elasticache/op_describe_cache_parameter_groups.rs"]
 mod op_describe_cache_parameter_groups;
-#[path = "elasticache/op_describe_cache_security_groups.rs"]
 mod op_describe_cache_security_groups;
-#[path = "elasticache/op_describe_cache_subnet_groups.rs"]
 mod op_describe_cache_subnet_groups;
-#[path = "elasticache/op_describe_global_replication_groups.rs"]
 mod op_describe_global_replication_groups;
-#[path = "elasticache/op_describe_replication_groups.rs"]
 mod op_describe_replication_groups;
-#[path = "elasticache/op_describe_reserved_cache_nodes.rs"]
 mod op_describe_reserved_cache_nodes;
-#[path = "elasticache/op_describe_serverless_cache_snapshots.rs"]
 mod op_describe_serverless_cache_snapshots;
-#[path = "elasticache/op_describe_serverless_caches.rs"]
 mod op_describe_serverless_caches;
-#[path = "elasticache/op_describe_snapshots.rs"]
 mod op_describe_snapshots;
-#[path = "elasticache/op_describe_user_groups.rs"]
 mod op_describe_user_groups;
-#[path = "elasticache/op_describe_users.rs"]
 mod op_describe_users;
 
 fn client(context: &Context) -> Result<aws_sdk_elasticache::Client, SdkServiceError> {

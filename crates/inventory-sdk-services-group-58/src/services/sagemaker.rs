@@ -2,157 +2,81 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "sagemaker/op_describe_training_plan_extension_history.rs"]
 mod op_describe_training_plan_extension_history;
-#[path = "sagemaker/op_list_ai_benchmark_jobs.rs"]
 mod op_list_ai_benchmark_jobs;
-#[path = "sagemaker/op_list_ai_recommendation_jobs.rs"]
 mod op_list_ai_recommendation_jobs;
-#[path = "sagemaker/op_list_ai_workload_configs.rs"]
 mod op_list_ai_workload_configs;
-#[path = "sagemaker/op_list_actions.rs"]
 mod op_list_actions;
-#[path = "sagemaker/op_list_algorithms.rs"]
 mod op_list_algorithms;
-#[path = "sagemaker/op_list_aliases.rs"]
 mod op_list_aliases;
-#[path = "sagemaker/op_list_apps.rs"]
 mod op_list_apps;
-#[path = "sagemaker/op_list_artifacts.rs"]
 mod op_list_artifacts;
-#[path = "sagemaker/op_list_associations.rs"]
 mod op_list_associations;
-#[path = "sagemaker/op_list_auto_ml_jobs.rs"]
 mod op_list_auto_ml_jobs;
-#[path = "sagemaker/op_list_candidates_for_auto_ml_job.rs"]
 mod op_list_candidates_for_auto_ml_job;
-#[path = "sagemaker/op_list_capacity_reservations.rs"]
 mod op_list_capacity_reservations;
-#[path = "sagemaker/op_list_cluster_events.rs"]
 mod op_list_cluster_events;
-#[path = "sagemaker/op_list_cluster_extensions.rs"]
 mod op_list_cluster_extensions;
-#[path = "sagemaker/op_list_cluster_nodes.rs"]
 mod op_list_cluster_nodes;
-#[path = "sagemaker/op_list_cluster_scheduler_configs.rs"]
 mod op_list_cluster_scheduler_configs;
-#[path = "sagemaker/op_list_clusters.rs"]
 mod op_list_clusters;
-#[path = "sagemaker/op_list_code_repositories.rs"]
 mod op_list_code_repositories;
-#[path = "sagemaker/op_list_compilation_jobs.rs"]
 mod op_list_compilation_jobs;
-#[path = "sagemaker/op_list_compute_quotas.rs"]
 mod op_list_compute_quotas;
-#[path = "sagemaker/op_list_contexts.rs"]
 mod op_list_contexts;
-#[path = "sagemaker/op_list_data_quality_job_definitions.rs"]
 mod op_list_data_quality_job_definitions;
-#[path = "sagemaker/op_list_device_fleets.rs"]
 mod op_list_device_fleets;
-#[path = "sagemaker/op_list_devices.rs"]
 mod op_list_devices;
-#[path = "sagemaker/op_list_domains.rs"]
 mod op_list_domains;
-#[path = "sagemaker/op_list_edge_deployment_plans.rs"]
 mod op_list_edge_deployment_plans;
-#[path = "sagemaker/op_list_edge_packaging_jobs.rs"]
 mod op_list_edge_packaging_jobs;
-#[path = "sagemaker/op_list_endpoint_configs.rs"]
 mod op_list_endpoint_configs;
-#[path = "sagemaker/op_list_endpoints.rs"]
 mod op_list_endpoints;
-#[path = "sagemaker/op_list_experiments.rs"]
 mod op_list_experiments;
-#[path = "sagemaker/op_list_feature_groups.rs"]
 mod op_list_feature_groups;
-#[path = "sagemaker/op_list_flow_definitions.rs"]
 mod op_list_flow_definitions;
-#[path = "sagemaker/op_list_global_inference_gateways.rs"]
 mod op_list_global_inference_gateways;
-#[path = "sagemaker/op_list_hubs.rs"]
 mod op_list_hubs;
-#[path = "sagemaker/op_list_human_task_uis.rs"]
 mod op_list_human_task_uis;
-#[path = "sagemaker/op_list_hyper_parameter_tuning_jobs.rs"]
 mod op_list_hyper_parameter_tuning_jobs;
-#[path = "sagemaker/op_list_image_versions.rs"]
 mod op_list_image_versions;
-#[path = "sagemaker/op_list_images.rs"]
 mod op_list_images;
-#[path = "sagemaker/op_list_inference_components.rs"]
 mod op_list_inference_components;
-#[path = "sagemaker/op_list_inference_experiments.rs"]
 mod op_list_inference_experiments;
-#[path = "sagemaker/op_list_inference_gateways.rs"]
 mod op_list_inference_gateways;
-#[path = "sagemaker/op_list_inference_recommendations_jobs.rs"]
 mod op_list_inference_recommendations_jobs;
-#[path = "sagemaker/op_list_inference_routers.rs"]
 mod op_list_inference_routers;
-#[path = "sagemaker/op_list_labeling_jobs.rs"]
 mod op_list_labeling_jobs;
-#[path = "sagemaker/op_list_mlflow_apps.rs"]
 mod op_list_mlflow_apps;
-#[path = "sagemaker/op_list_mlflow_tracking_servers.rs"]
 mod op_list_mlflow_tracking_servers;
-#[path = "sagemaker/op_list_model_bias_job_definitions.rs"]
 mod op_list_model_bias_job_definitions;
-#[path = "sagemaker/op_list_model_card_versions.rs"]
 mod op_list_model_card_versions;
-#[path = "sagemaker/op_list_model_cards.rs"]
 mod op_list_model_cards;
-#[path = "sagemaker/op_list_model_explainability_job_definitions.rs"]
 mod op_list_model_explainability_job_definitions;
-#[path = "sagemaker/op_list_model_package_groups.rs"]
 mod op_list_model_package_groups;
-#[path = "sagemaker/op_list_model_packages.rs"]
 mod op_list_model_packages;
-#[path = "sagemaker/op_list_model_quality_job_definitions.rs"]
 mod op_list_model_quality_job_definitions;
-#[path = "sagemaker/op_list_models.rs"]
 mod op_list_models;
-#[path = "sagemaker/op_list_monitoring_schedules.rs"]
 mod op_list_monitoring_schedules;
-#[path = "sagemaker/op_list_notebook_instance_lifecycle_configs.rs"]
 mod op_list_notebook_instance_lifecycle_configs;
-#[path = "sagemaker/op_list_notebook_instances.rs"]
 mod op_list_notebook_instances;
-#[path = "sagemaker/op_list_optimization_jobs.rs"]
 mod op_list_optimization_jobs;
-#[path = "sagemaker/op_list_partner_apps.rs"]
 mod op_list_partner_apps;
-#[path = "sagemaker/op_list_pipelines.rs"]
 mod op_list_pipelines;
-#[path = "sagemaker/op_list_processing_jobs.rs"]
 mod op_list_processing_jobs;
-#[path = "sagemaker/op_list_projects.rs"]
 mod op_list_projects;
-#[path = "sagemaker/op_list_resource_catalogs.rs"]
 mod op_list_resource_catalogs;
-#[path = "sagemaker/op_list_spaces.rs"]
 mod op_list_spaces;
-#[path = "sagemaker/op_list_studio_lifecycle_configs.rs"]
 mod op_list_studio_lifecycle_configs;
-#[path = "sagemaker/op_list_tags.rs"]
 mod op_list_tags;
-#[path = "sagemaker/op_list_training_jobs.rs"]
 mod op_list_training_jobs;
-#[path = "sagemaker/op_list_training_plans.rs"]
 mod op_list_training_plans;
-#[path = "sagemaker/op_list_training_sessions.rs"]
 mod op_list_training_sessions;
-#[path = "sagemaker/op_list_transform_jobs.rs"]
 mod op_list_transform_jobs;
-#[path = "sagemaker/op_list_trial_components.rs"]
 mod op_list_trial_components;
-#[path = "sagemaker/op_list_trials.rs"]
 mod op_list_trials;
-#[path = "sagemaker/op_list_user_profiles.rs"]
 mod op_list_user_profiles;
-#[path = "sagemaker/op_list_workforces.rs"]
 mod op_list_workforces;
-#[path = "sagemaker/op_list_workteams.rs"]
 mod op_list_workteams;
 
 fn client(context: &Context) -> Result<aws_sdk_sagemaker::Client, SdkServiceError> {

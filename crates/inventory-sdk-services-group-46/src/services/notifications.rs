@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "notifications/op_list_event_rules.rs"]
 mod op_list_event_rules;
-#[path = "notifications/op_list_managed_notification_channel_associations.rs"]
 mod op_list_managed_notification_channel_associations;
-#[path = "notifications/op_list_managed_notification_configurations.rs"]
 mod op_list_managed_notification_configurations;
-#[path = "notifications/op_list_notification_configurations.rs"]
 mod op_list_notification_configurations;
-#[path = "notifications/op_list_notification_hubs.rs"]
 mod op_list_notification_hubs;
 
 fn client(context: &Context) -> Result<aws_sdk_notifications::Client, SdkServiceError> {

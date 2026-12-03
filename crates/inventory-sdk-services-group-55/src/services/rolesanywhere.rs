@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "rolesanywhere/op_list_crls.rs"]
 mod op_list_crls;
-#[path = "rolesanywhere/op_list_profiles.rs"]
 mod op_list_profiles;
-#[path = "rolesanywhere/op_list_subjects.rs"]
 mod op_list_subjects;
-#[path = "rolesanywhere/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
-#[path = "rolesanywhere/op_list_trust_anchors.rs"]
 mod op_list_trust_anchors;
 
 fn client(context: &Context) -> Result<aws_sdk_rolesanywhere::Client, SdkServiceError> {

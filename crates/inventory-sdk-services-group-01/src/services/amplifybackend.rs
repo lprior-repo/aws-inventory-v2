@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "amplifybackend/op_list_s3_buckets.rs"]
 mod op_list_s3_buckets;
 
 fn client(context: &Context) -> Result<aws_sdk_amplifybackend::Client, SdkServiceError> {

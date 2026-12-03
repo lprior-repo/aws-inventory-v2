@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "amplify/op_get_app.rs"]
 mod op_get_app;
-#[path = "amplify/op_get_branch.rs"]
 mod op_get_branch;
-#[path = "amplify/op_list_apps.rs"]
 mod op_list_apps;
-#[path = "amplify/op_list_branches.rs"]
 mod op_list_branches;
-#[path = "amplify/op_list_domain_associations.rs"]
 mod op_list_domain_associations;
 
 fn client(context: &Context) -> Result<aws_sdk_amplify::Client, SdkServiceError> {

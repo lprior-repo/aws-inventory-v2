@@ -2,37 +2,21 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "cloudwatch_logs/op_describe_deliveries.rs"]
 mod op_describe_deliveries;
-#[path = "cloudwatch_logs/op_describe_delivery_destinations.rs"]
 mod op_describe_delivery_destinations;
-#[path = "cloudwatch_logs/op_describe_delivery_sources.rs"]
 mod op_describe_delivery_sources;
-#[path = "cloudwatch_logs/op_describe_destinations.rs"]
 mod op_describe_destinations;
-#[path = "cloudwatch_logs/op_describe_export_tasks.rs"]
 mod op_describe_export_tasks;
-#[path = "cloudwatch_logs/op_describe_import_tasks.rs"]
 mod op_describe_import_tasks;
-#[path = "cloudwatch_logs/op_describe_log_groups.rs"]
 mod op_describe_log_groups;
-#[path = "cloudwatch_logs/op_describe_log_streams.rs"]
 mod op_describe_log_streams;
-#[path = "cloudwatch_logs/op_describe_lookup_tables.rs"]
 mod op_describe_lookup_tables;
-#[path = "cloudwatch_logs/op_describe_metric_filters.rs"]
 mod op_describe_metric_filters;
-#[path = "cloudwatch_logs/op_describe_resource_policies.rs"]
 mod op_describe_resource_policies;
-#[path = "cloudwatch_logs/op_describe_subscription_filters.rs"]
 mod op_describe_subscription_filters;
-#[path = "cloudwatch_logs/op_list_integrations.rs"]
 mod op_list_integrations;
-#[path = "cloudwatch_logs/op_list_log_anomaly_detectors.rs"]
 mod op_list_log_anomaly_detectors;
-#[path = "cloudwatch_logs/op_list_log_groups.rs"]
 mod op_list_log_groups;
-#[path = "cloudwatch_logs/op_list_scheduled_queries.rs"]
 mod op_list_scheduled_queries;
 
 fn client(context: &Context) -> Result<aws_sdk_cloudwatchlogs::Client, SdkServiceError> {

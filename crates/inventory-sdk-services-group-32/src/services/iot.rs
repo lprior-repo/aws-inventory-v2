@@ -2,93 +2,49 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "iot/op_describe_authorizer.rs"]
 mod op_describe_authorizer;
-#[path = "iot/op_describe_billing_group.rs"]
 mod op_describe_billing_group;
-#[path = "iot/op_describe_certificate_provider.rs"]
 mod op_describe_certificate_provider;
-#[path = "iot/op_describe_custom_metric.rs"]
 mod op_describe_custom_metric;
-#[path = "iot/op_describe_default_authorizer.rs"]
 mod op_describe_default_authorizer;
-#[path = "iot/op_describe_dimension.rs"]
 mod op_describe_dimension;
-#[path = "iot/op_describe_domain_configuration.rs"]
 mod op_describe_domain_configuration;
-#[path = "iot/op_describe_fleet_metric.rs"]
 mod op_describe_fleet_metric;
-#[path = "iot/op_describe_mitigation_action.rs"]
 mod op_describe_mitigation_action;
-#[path = "iot/op_describe_role_alias.rs"]
 mod op_describe_role_alias;
-#[path = "iot/op_describe_scheduled_audit.rs"]
 mod op_describe_scheduled_audit;
-#[path = "iot/op_describe_security_profile.rs"]
 mod op_describe_security_profile;
-#[path = "iot/op_describe_thing_group.rs"]
 mod op_describe_thing_group;
-#[path = "iot/op_list_attached_policies.rs"]
 mod op_list_attached_policies;
-#[path = "iot/op_list_audit_suppressions.rs"]
 mod op_list_audit_suppressions;
-#[path = "iot/op_list_authorizers.rs"]
 mod op_list_authorizers;
-#[path = "iot/op_list_billing_groups.rs"]
 mod op_list_billing_groups;
-#[path = "iot/op_list_ca_certificates.rs"]
 mod op_list_ca_certificates;
-#[path = "iot/op_list_certificate_providers.rs"]
 mod op_list_certificate_providers;
-#[path = "iot/op_list_certificates.rs"]
 mod op_list_certificates;
-#[path = "iot/op_list_certificates_by_ca.rs"]
 mod op_list_certificates_by_ca;
-#[path = "iot/op_list_commands.rs"]
 mod op_list_commands;
-#[path = "iot/op_list_custom_metrics.rs"]
 mod op_list_custom_metrics;
-#[path = "iot/op_list_dimensions.rs"]
 mod op_list_dimensions;
-#[path = "iot/op_list_domain_configurations.rs"]
 mod op_list_domain_configurations;
-#[path = "iot/op_list_fleet_metrics.rs"]
 mod op_list_fleet_metrics;
-#[path = "iot/op_list_job_templates.rs"]
 mod op_list_job_templates;
-#[path = "iot/op_list_jobs.rs"]
 mod op_list_jobs;
-#[path = "iot/op_list_mitigation_actions.rs"]
 mod op_list_mitigation_actions;
-#[path = "iot/op_list_ota_updates.rs"]
 mod op_list_ota_updates;
-#[path = "iot/op_list_outgoing_certificates.rs"]
 mod op_list_outgoing_certificates;
-#[path = "iot/op_list_package_versions.rs"]
 mod op_list_package_versions;
-#[path = "iot/op_list_packages.rs"]
 mod op_list_packages;
-#[path = "iot/op_list_policies.rs"]
 mod op_list_policies;
-#[path = "iot/op_list_policy_versions.rs"]
 mod op_list_policy_versions;
-#[path = "iot/op_list_provisioning_template_versions.rs"]
 mod op_list_provisioning_template_versions;
-#[path = "iot/op_list_provisioning_templates.rs"]
 mod op_list_provisioning_templates;
-#[path = "iot/op_list_role_aliases.rs"]
 mod op_list_role_aliases;
-#[path = "iot/op_list_scheduled_audits.rs"]
 mod op_list_scheduled_audits;
-#[path = "iot/op_list_security_profiles.rs"]
 mod op_list_security_profiles;
-#[path = "iot/op_list_streams.rs"]
 mod op_list_streams;
-#[path = "iot/op_list_thing_groups.rs"]
 mod op_list_thing_groups;
-#[path = "iot/op_list_thing_types.rs"]
 mod op_list_thing_types;
-#[path = "iot/op_list_topic_rules.rs"]
 mod op_list_topic_rules;
 
 fn client(context: &Context) -> Result<aws_sdk_iot::Client, SdkServiceError> {

@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "acm_pca/op_create_certificate_authority.rs"]
 mod op_create_certificate_authority;
 
 fn client(context: &Context) -> Result<aws_sdk_acmpca::Client, SdkServiceError> {

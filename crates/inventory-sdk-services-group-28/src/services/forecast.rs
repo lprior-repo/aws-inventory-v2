@@ -2,37 +2,21 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "forecast/op_describe_dataset_group.rs"]
 mod op_describe_dataset_group;
-#[path = "forecast/op_describe_forecast.rs"]
 mod op_describe_forecast;
-#[path = "forecast/op_describe_what_if_forecast_export.rs"]
 mod op_describe_what_if_forecast_export;
-#[path = "forecast/op_list_dataset_groups.rs"]
 mod op_list_dataset_groups;
-#[path = "forecast/op_list_dataset_import_jobs.rs"]
 mod op_list_dataset_import_jobs;
-#[path = "forecast/op_list_datasets.rs"]
 mod op_list_datasets;
-#[path = "forecast/op_list_explainabilities.rs"]
 mod op_list_explainabilities;
-#[path = "forecast/op_list_explainability_exports.rs"]
 mod op_list_explainability_exports;
-#[path = "forecast/op_list_forecast_export_jobs.rs"]
 mod op_list_forecast_export_jobs;
-#[path = "forecast/op_list_forecasts.rs"]
 mod op_list_forecasts;
-#[path = "forecast/op_list_monitors.rs"]
 mod op_list_monitors;
-#[path = "forecast/op_list_predictor_backtest_export_jobs.rs"]
 mod op_list_predictor_backtest_export_jobs;
-#[path = "forecast/op_list_predictors.rs"]
 mod op_list_predictors;
-#[path = "forecast/op_list_what_if_analyses.rs"]
 mod op_list_what_if_analyses;
-#[path = "forecast/op_list_what_if_forecast_exports.rs"]
 mod op_list_what_if_forecast_exports;
-#[path = "forecast/op_list_what_if_forecasts.rs"]
 mod op_list_what_if_forecasts;
 
 fn client(context: &Context) -> Result<aws_sdk_forecast::Client, SdkServiceError> {

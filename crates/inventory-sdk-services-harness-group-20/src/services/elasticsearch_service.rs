@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "elasticsearch_service/op_create_elasticsearch_domain.rs"]
 mod op_create_elasticsearch_domain;
-#[path = "elasticsearch_service/op_create_outbound_cross_cluster_search_connection.rs"]
 mod op_create_outbound_cross_cluster_search_connection;
 
 fn client(context: &Context) -> Result<aws_sdk_elasticsearch::Client, SdkServiceError> {

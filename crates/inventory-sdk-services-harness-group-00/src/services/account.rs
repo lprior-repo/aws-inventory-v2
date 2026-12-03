@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "account/op_put_account_name.rs"]
 mod op_put_account_name;
 
 fn client(context: &Context) -> Result<aws_sdk_account::Client, SdkServiceError> {

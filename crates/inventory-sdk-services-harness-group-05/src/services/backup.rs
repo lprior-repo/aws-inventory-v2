@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "backup/op_create_backup_vault.rs"]
 mod op_create_backup_vault;
-#[path = "backup/op_create_framework.rs"]
 mod op_create_framework;
-#[path = "backup/op_create_legal_hold.rs"]
 mod op_create_legal_hold;
-#[path = "backup/op_create_tiering_configuration.rs"]
 mod op_create_tiering_configuration;
-#[path = "backup/op_start_backup_job.rs"]
 mod op_start_backup_job;
 
 fn client(context: &Context) -> Result<aws_sdk_backup::Client, SdkServiceError> {

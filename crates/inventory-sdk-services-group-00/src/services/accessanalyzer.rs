@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "accessanalyzer/op_get_analyzer.rs"]
 mod op_get_analyzer;
-#[path = "accessanalyzer/op_get_archive_rule.rs"]
 mod op_get_archive_rule;
-#[path = "accessanalyzer/op_list_analyzers.rs"]
 mod op_list_analyzers;
-#[path = "accessanalyzer/op_list_archive_rules.rs"]
 mod op_list_archive_rules;
 
 fn client(context: &Context) -> Result<aws_sdk_accessanalyzer::Client, SdkServiceError> {

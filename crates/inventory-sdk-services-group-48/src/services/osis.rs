@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "osis/op_list_pipeline_endpoints.rs"]
 mod op_list_pipeline_endpoints;
-#[path = "osis/op_list_pipelines.rs"]
 mod op_list_pipelines;
 
 fn client(context: &Context) -> Result<aws_sdk_osis::Client, SdkServiceError> {

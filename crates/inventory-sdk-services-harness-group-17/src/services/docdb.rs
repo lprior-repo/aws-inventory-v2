@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "docdb/op_create_db_cluster.rs"]
 mod op_create_db_cluster;
-#[path = "docdb/op_create_db_cluster_parameter_group.rs"]
 mod op_create_db_cluster_parameter_group;
-#[path = "docdb/op_create_event_subscription.rs"]
 mod op_create_event_subscription;
-#[path = "docdb/op_create_global_cluster.rs"]
 mod op_create_global_cluster;
 
 fn client(context: &Context) -> Result<aws_sdk_docdb::Client, SdkServiceError> {

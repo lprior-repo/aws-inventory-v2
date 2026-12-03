@@ -2,23 +2,14 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "sso_admin/op_list_account_assignments.rs"]
 mod op_list_account_assignments;
-#[path = "sso_admin/op_list_accounts_for_provisioned_permission_set.rs"]
 mod op_list_accounts_for_provisioned_permission_set;
-#[path = "sso_admin/op_list_application_access_scopes.rs"]
 mod op_list_application_access_scopes;
-#[path = "sso_admin/op_list_application_assignments.rs"]
 mod op_list_application_assignments;
-#[path = "sso_admin/op_list_application_authentication_methods.rs"]
 mod op_list_application_authentication_methods;
-#[path = "sso_admin/op_list_applications.rs"]
 mod op_list_applications;
-#[path = "sso_admin/op_list_instances.rs"]
 mod op_list_instances;
-#[path = "sso_admin/op_list_permission_sets.rs"]
 mod op_list_permission_sets;
-#[path = "sso_admin/op_list_trusted_token_issuers.rs"]
 mod op_list_trusted_token_issuers;
 
 fn client(context: &Context) -> Result<aws_sdk_ssoadmin::Client, SdkServiceError> {

@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "waf/op_create_ip_set.rs"]
 mod op_create_ip_set;
-#[path = "waf/op_get_change_token.rs"]
 mod op_get_change_token;
 
 fn client(context: &Context) -> Result<aws_sdk_waf::Client, SdkServiceError> {

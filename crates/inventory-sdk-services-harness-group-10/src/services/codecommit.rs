@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "codecommit/op_create_approval_rule_template.rs"]
 mod op_create_approval_rule_template;
-#[path = "codecommit/op_create_repository.rs"]
 mod op_create_repository;
 
 fn client(context: &Context) -> Result<aws_sdk_codecommit::Client, SdkServiceError> {

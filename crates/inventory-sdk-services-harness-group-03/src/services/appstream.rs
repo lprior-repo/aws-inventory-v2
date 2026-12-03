@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "appstream/op_create_app_block.rs"]
 mod op_create_app_block;
-#[path = "appstream/op_create_app_block_builder.rs"]
 mod op_create_app_block_builder;
-#[path = "appstream/op_create_application.rs"]
 mod op_create_application;
-#[path = "appstream/op_create_fleet.rs"]
 mod op_create_fleet;
-#[path = "appstream/op_create_stack.rs"]
 mod op_create_stack;
-#[path = "appstream/op_create_usage_report_subscription.rs"]
 mod op_create_usage_report_subscription;
 
 fn client(context: &Context) -> Result<aws_sdk_appstream::Client, SdkServiceError> {

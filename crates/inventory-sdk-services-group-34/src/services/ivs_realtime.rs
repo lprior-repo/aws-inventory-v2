@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "ivs_realtime/op_list_compositions.rs"]
 mod op_list_compositions;
-#[path = "ivs_realtime/op_list_encoder_configurations.rs"]
 mod op_list_encoder_configurations;
-#[path = "ivs_realtime/op_list_ingest_configurations.rs"]
 mod op_list_ingest_configurations;
-#[path = "ivs_realtime/op_list_public_keys.rs"]
 mod op_list_public_keys;
-#[path = "ivs_realtime/op_list_stages.rs"]
 mod op_list_stages;
-#[path = "ivs_realtime/op_list_storage_configurations.rs"]
 mod op_list_storage_configurations;
 
 fn client(context: &Context) -> Result<aws_sdk_ivsrealtime::Client, SdkServiceError> {

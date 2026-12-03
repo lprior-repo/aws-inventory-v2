@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "fis/op_create_experiment_template.rs"]
 mod op_create_experiment_template;
-#[path = "fis/op_start_experiment.rs"]
 mod op_start_experiment;
 
 fn client(context: &Context) -> Result<aws_sdk_fis::Client, SdkServiceError> {

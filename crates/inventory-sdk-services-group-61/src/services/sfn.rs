@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "sfn/op_describe_activity.rs"]
 mod op_describe_activity;
-#[path = "sfn/op_describe_state_machine_alias.rs"]
 mod op_describe_state_machine_alias;
-#[path = "sfn/op_list_activities.rs"]
 mod op_list_activities;
-#[path = "sfn/op_list_state_machine_aliases.rs"]
 mod op_list_state_machine_aliases;
-#[path = "sfn/op_list_state_machine_versions.rs"]
 mod op_list_state_machine_versions;
-#[path = "sfn/op_list_state_machines.rs"]
 mod op_list_state_machines;
 
 fn client(context: &Context) -> Result<aws_sdk_sfn::Client, SdkServiceError> {

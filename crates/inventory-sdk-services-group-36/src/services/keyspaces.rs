@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "keyspaces/op_get_table.rs"]
 mod op_get_table;
-#[path = "keyspaces/op_list_keyspaces.rs"]
 mod op_list_keyspaces;
-#[path = "keyspaces/op_list_tables.rs"]
 mod op_list_tables;
-#[path = "keyspaces/op_list_types.rs"]
 mod op_list_types;
 
 fn client(context: &Context) -> Result<aws_sdk_keyspaces::Client, SdkServiceError> {

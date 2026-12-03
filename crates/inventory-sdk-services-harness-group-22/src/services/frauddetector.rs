@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "frauddetector/op_put_detector.rs"]
 mod op_put_detector;
 
 fn client(context: &Context) -> Result<aws_sdk_frauddetector::Client, SdkServiceError> {

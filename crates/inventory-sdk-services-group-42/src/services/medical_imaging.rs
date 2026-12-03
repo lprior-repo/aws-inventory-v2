@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "medical_imaging/op_get_datastore.rs"]
 mod op_get_datastore;
-#[path = "medical_imaging/op_list_datastores.rs"]
 mod op_list_datastores;
-#[path = "medical_imaging/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client(context: &Context) -> Result<aws_sdk_medicalimaging::Client, SdkServiceError> {

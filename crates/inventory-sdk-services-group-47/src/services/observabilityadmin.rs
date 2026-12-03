@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "observabilityadmin/op_list_centralization_rules_for_organization.rs"]
 mod op_list_centralization_rules_for_organization;
-#[path = "observabilityadmin/op_list_dataset_integrations.rs"]
 mod op_list_dataset_integrations;
-#[path = "observabilityadmin/op_list_s3_table_integrations.rs"]
 mod op_list_s3_table_integrations;
-#[path = "observabilityadmin/op_list_telemetry_pipelines.rs"]
 mod op_list_telemetry_pipelines;
-#[path = "observabilityadmin/op_list_telemetry_rules.rs"]
 mod op_list_telemetry_rules;
-#[path = "observabilityadmin/op_list_telemetry_rules_for_organization.rs"]
 mod op_list_telemetry_rules_for_organization;
 
 fn client(context: &Context) -> Result<aws_sdk_observabilityadmin::Client, SdkServiceError> {

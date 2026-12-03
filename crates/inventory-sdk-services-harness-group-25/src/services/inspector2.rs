@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "inspector2/op_create_cis_scan_configuration.rs"]
 mod op_create_cis_scan_configuration;
-#[path = "inspector2/op_create_filter.rs"]
 mod op_create_filter;
 
 fn client(context: &Context) -> Result<aws_sdk_inspector2::Client, SdkServiceError> {

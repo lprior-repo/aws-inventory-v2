@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "bedrock_data_automation/op_create_data_automation_project.rs"]
 mod op_create_data_automation_project;
 
 fn client(context: &Context) -> Result<aws_sdk_bedrockdataautomation::Client, SdkServiceError> {

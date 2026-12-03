@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "s3vectors/op_list_indexes.rs"]
 mod op_list_indexes;
-#[path = "s3vectors/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
-#[path = "s3vectors/op_list_vector_buckets.rs"]
 mod op_list_vector_buckets;
 
 fn client(context: &Context) -> Result<aws_sdk_s3vectors::Client, SdkServiceError> {

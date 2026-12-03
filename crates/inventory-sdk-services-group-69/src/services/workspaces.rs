@@ -2,45 +2,25 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "workspaces/op_describe_application_associations.rs"]
 mod op_describe_application_associations;
-#[path = "workspaces/op_describe_applications.rs"]
 mod op_describe_applications;
-#[path = "workspaces/op_describe_bundle_associations.rs"]
 mod op_describe_bundle_associations;
-#[path = "workspaces/op_describe_connect_client_add_ins.rs"]
 mod op_describe_connect_client_add_ins;
-#[path = "workspaces/op_describe_connection_aliases.rs"]
 mod op_describe_connection_aliases;
-#[path = "workspaces/op_describe_image_associations.rs"]
 mod op_describe_image_associations;
-#[path = "workspaces/op_describe_ip_groups.rs"]
 mod op_describe_ip_groups;
-#[path = "workspaces/op_describe_workspace_associations.rs"]
 mod op_describe_workspace_associations;
-#[path = "workspaces/op_describe_workspace_bundles.rs"]
 mod op_describe_workspace_bundles;
-#[path = "workspaces/op_describe_workspace_directories.rs"]
 mod op_describe_workspace_directories;
-#[path = "workspaces/op_describe_workspace_images.rs"]
 mod op_describe_workspace_images;
-#[path = "workspaces/op_describe_workspaces.rs"]
 mod op_describe_workspaces;
-#[path = "workspaces/op_describe_workspaces_pool_sessions.rs"]
 mod op_describe_workspaces_pool_sessions;
-#[path = "workspaces/op_describe_workspaces_pools.rs"]
 mod op_describe_workspaces_pools;
-#[path = "workspaces/op_get_account_link.rs"]
 mod op_get_account_link;
-#[path = "workspaces/op_list_account_links.rs"]
 mod op_list_account_links;
-#[path = "workspaces/op_list_account_models.rs"]
 mod op_list_account_models;
-#[path = "workspaces/op_list_agentic_connectors.rs"]
 mod op_list_agentic_connectors;
-#[path = "workspaces/op_list_agentic_contexts.rs"]
 mod op_list_agentic_contexts;
-#[path = "workspaces/op_list_agentic_persona_configurations.rs"]
 mod op_list_agentic_persona_configurations;
 
 fn client(context: &Context) -> Result<aws_sdk_workspaces::Client, SdkServiceError> {

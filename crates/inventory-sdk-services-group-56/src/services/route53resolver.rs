@@ -2,31 +2,18 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "route53resolver/op_list_firewall_configs.rs"]
 mod op_list_firewall_configs;
-#[path = "route53resolver/op_list_firewall_domain_lists.rs"]
 mod op_list_firewall_domain_lists;
-#[path = "route53resolver/op_list_firewall_rule_group_associations.rs"]
 mod op_list_firewall_rule_group_associations;
-#[path = "route53resolver/op_list_firewall_rule_groups.rs"]
 mod op_list_firewall_rule_groups;
-#[path = "route53resolver/op_list_outpost_resolvers.rs"]
 mod op_list_outpost_resolvers;
-#[path = "route53resolver/op_list_resolver_configs.rs"]
 mod op_list_resolver_configs;
-#[path = "route53resolver/op_list_resolver_dnssec_configs.rs"]
 mod op_list_resolver_dnssec_configs;
-#[path = "route53resolver/op_list_resolver_endpoints.rs"]
 mod op_list_resolver_endpoints;
-#[path = "route53resolver/op_list_resolver_query_log_config_associations.rs"]
 mod op_list_resolver_query_log_config_associations;
-#[path = "route53resolver/op_list_resolver_query_log_configs.rs"]
 mod op_list_resolver_query_log_configs;
-#[path = "route53resolver/op_list_resolver_rule_associations.rs"]
 mod op_list_resolver_rule_associations;
-#[path = "route53resolver/op_list_resolver_rules.rs"]
 mod op_list_resolver_rules;
-#[path = "route53resolver/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client(context: &Context) -> Result<aws_sdk_route53resolver::Client, SdkServiceError> {

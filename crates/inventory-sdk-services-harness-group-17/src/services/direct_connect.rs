@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "direct_connect/op_create_connection.rs"]
 mod op_create_connection;
-#[path = "direct_connect/op_create_direct_connect_gateway.rs"]
 mod op_create_direct_connect_gateway;
-#[path = "direct_connect/op_create_private_virtual_interface.rs"]
 mod op_create_private_virtual_interface;
-#[path = "direct_connect/op_describe_locations.rs"]
 mod op_describe_locations;
 
 fn client(context: &Context) -> Result<aws_sdk_directconnect::Client, SdkServiceError> {

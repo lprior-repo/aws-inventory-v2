@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "vpc_lattice/op_create_listener.rs"]
 mod op_create_listener;
-#[path = "vpc_lattice/op_create_rule.rs"]
 mod op_create_rule;
-#[path = "vpc_lattice/op_create_service.rs"]
 mod op_create_service;
 
 fn client(context: &Context) -> Result<aws_sdk_vpclattice::Client, SdkServiceError> {

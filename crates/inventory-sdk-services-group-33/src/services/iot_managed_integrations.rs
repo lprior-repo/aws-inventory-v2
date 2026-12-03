@@ -2,27 +2,16 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "iot_managed_integrations/op_list_account_associations.rs"]
 mod op_list_account_associations;
-#[path = "iot_managed_integrations/op_list_cloud_connectors.rs"]
 mod op_list_cloud_connectors;
-#[path = "iot_managed_integrations/op_list_connector_destinations.rs"]
 mod op_list_connector_destinations;
-#[path = "iot_managed_integrations/op_list_credential_lockers.rs"]
 mod op_list_credential_lockers;
-#[path = "iot_managed_integrations/op_list_destinations.rs"]
 mod op_list_destinations;
-#[path = "iot_managed_integrations/op_list_event_log_configurations.rs"]
 mod op_list_event_log_configurations;
-#[path = "iot_managed_integrations/op_list_managed_things.rs"]
 mod op_list_managed_things;
-#[path = "iot_managed_integrations/op_list_notification_configurations.rs"]
 mod op_list_notification_configurations;
-#[path = "iot_managed_integrations/op_list_ota_task_configurations.rs"]
 mod op_list_ota_task_configurations;
-#[path = "iot_managed_integrations/op_list_ota_tasks.rs"]
 mod op_list_ota_tasks;
-#[path = "iot_managed_integrations/op_list_provisioning_profiles.rs"]
 mod op_list_provisioning_profiles;
 
 fn client(context: &Context) -> Result<aws_sdk_iotmanagedintegrations::Client, SdkServiceError> {

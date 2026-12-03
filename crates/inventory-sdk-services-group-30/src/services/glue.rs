@@ -2,41 +2,23 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "glue/op_describe_integrations.rs"]
 mod op_describe_integrations;
-#[path = "glue/op_get_databases.rs"]
 mod op_get_databases;
-#[path = "glue/op_get_security_configurations.rs"]
 mod op_get_security_configurations;
-#[path = "glue/op_get_triggers.rs"]
 mod op_get_triggers;
-#[path = "glue/op_list_blueprints.rs"]
 mod op_list_blueprints;
-#[path = "glue/op_list_crawlers.rs"]
 mod op_list_crawlers;
-#[path = "glue/op_list_data_quality_evaluation_configs.rs"]
 mod op_list_data_quality_evaluation_configs;
-#[path = "glue/op_list_data_quality_rulesets.rs"]
 mod op_list_data_quality_rulesets;
-#[path = "glue/op_list_dev_endpoints.rs"]
 mod op_list_dev_endpoints;
-#[path = "glue/op_list_glossaries.rs"]
 mod op_list_glossaries;
-#[path = "glue/op_list_glossary_terms.rs"]
 mod op_list_glossary_terms;
-#[path = "glue/op_list_jobs.rs"]
 mod op_list_jobs;
-#[path = "glue/op_list_ml_transforms.rs"]
 mod op_list_ml_transforms;
-#[path = "glue/op_list_registries.rs"]
 mod op_list_registries;
-#[path = "glue/op_list_schema_versions.rs"]
 mod op_list_schema_versions;
-#[path = "glue/op_list_schemas.rs"]
 mod op_list_schemas;
-#[path = "glue/op_list_usage_profiles.rs"]
 mod op_list_usage_profiles;
-#[path = "glue/op_list_workflows.rs"]
 mod op_list_workflows;
 
 fn client(context: &Context) -> Result<aws_sdk_glue::Client, SdkServiceError> {

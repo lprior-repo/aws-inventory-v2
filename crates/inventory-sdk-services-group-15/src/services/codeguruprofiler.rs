@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "codeguruprofiler/op_describe_profiling_group.rs"]
 mod op_describe_profiling_group;
-#[path = "codeguruprofiler/op_list_profiling_groups.rs"]
 mod op_list_profiling_groups;
 
 fn client(context: &Context) -> Result<aws_sdk_codeguruprofiler::Client, SdkServiceError> {

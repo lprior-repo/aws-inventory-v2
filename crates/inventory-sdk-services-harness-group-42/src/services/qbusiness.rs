@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "qbusiness/op_create_application.rs"]
 mod op_create_application;
-#[path = "qbusiness/op_create_index.rs"]
 mod op_create_index;
 
 fn client(context: &Context) -> Result<aws_sdk_qbusiness::Client, SdkServiceError> {

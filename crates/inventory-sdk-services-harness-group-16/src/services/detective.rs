@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "detective/op_create_graph.rs"]
 mod op_create_graph;
-#[path = "detective/op_create_members.rs"]
 mod op_create_members;
 
 fn client(context: &Context) -> Result<aws_sdk_detective::Client, SdkServiceError> {

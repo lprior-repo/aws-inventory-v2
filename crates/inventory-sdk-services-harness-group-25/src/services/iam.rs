@@ -2,45 +2,25 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "iam/op_add_role_to_instance_profile.rs"]
 mod op_add_role_to_instance_profile;
-#[path = "iam/op_attach_role_policy.rs"]
 mod op_attach_role_policy;
-#[path = "iam/op_create_access_key.rs"]
 mod op_create_access_key;
-#[path = "iam/op_create_account_alias.rs"]
 mod op_create_account_alias;
-#[path = "iam/op_create_group.rs"]
 mod op_create_group;
-#[path = "iam/op_create_instance_profile.rs"]
 mod op_create_instance_profile;
-#[path = "iam/op_create_login_profile.rs"]
 mod op_create_login_profile;
-#[path = "iam/op_create_open_id_connect_provider.rs"]
 mod op_create_open_id_connect_provider;
-#[path = "iam/op_create_policy.rs"]
 mod op_create_policy;
-#[path = "iam/op_create_policy_version.rs"]
 mod op_create_policy_version;
-#[path = "iam/op_create_role.rs"]
 mod op_create_role;
-#[path = "iam/op_create_saml_provider.rs"]
 mod op_create_saml_provider;
-#[path = "iam/op_create_service_specific_credential.rs"]
 mod op_create_service_specific_credential;
-#[path = "iam/op_create_user.rs"]
 mod op_create_user;
-#[path = "iam/op_put_group_policy.rs"]
 mod op_put_group_policy;
-#[path = "iam/op_put_role_policy.rs"]
 mod op_put_role_policy;
-#[path = "iam/op_put_user_policy.rs"]
 mod op_put_user_policy;
-#[path = "iam/op_tag_role.rs"]
 mod op_tag_role;
-#[path = "iam/op_upload_ssh_public_key.rs"]
 mod op_upload_ssh_public_key;
-#[path = "iam/op_upload_server_certificate.rs"]
 mod op_upload_server_certificate;
 
 fn client(context: &Context) -> Result<aws_sdk_iam::Client, SdkServiceError> {

@@ -2,51 +2,28 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "workspaces_web/op_get_browser_settings.rs"]
 mod op_get_browser_settings;
-#[path = "workspaces_web/op_get_data_protection_settings.rs"]
 mod op_get_data_protection_settings;
-#[path = "workspaces_web/op_get_ip_access_settings.rs"]
 mod op_get_ip_access_settings;
-#[path = "workspaces_web/op_get_network_settings.rs"]
 mod op_get_network_settings;
-#[path = "workspaces_web/op_get_portal.rs"]
 mod op_get_portal;
-#[path = "workspaces_web/op_get_portal_service_provider_metadata.rs"]
 mod op_get_portal_service_provider_metadata;
-#[path = "workspaces_web/op_get_session_logger.rs"]
 mod op_get_session_logger;
-#[path = "workspaces_web/op_get_trust_store.rs"]
 mod op_get_trust_store;
-#[path = "workspaces_web/op_get_trust_store_certificate.rs"]
 mod op_get_trust_store_certificate;
-#[path = "workspaces_web/op_get_user_access_logging_settings.rs"]
 mod op_get_user_access_logging_settings;
-#[path = "workspaces_web/op_get_user_settings.rs"]
 mod op_get_user_settings;
-#[path = "workspaces_web/op_list_browser_settings.rs"]
 mod op_list_browser_settings;
-#[path = "workspaces_web/op_list_data_protection_settings.rs"]
 mod op_list_data_protection_settings;
-#[path = "workspaces_web/op_list_identity_providers.rs"]
 mod op_list_identity_providers;
-#[path = "workspaces_web/op_list_ip_access_settings.rs"]
 mod op_list_ip_access_settings;
-#[path = "workspaces_web/op_list_network_settings.rs"]
 mod op_list_network_settings;
-#[path = "workspaces_web/op_list_portals.rs"]
 mod op_list_portals;
-#[path = "workspaces_web/op_list_session_loggers.rs"]
 mod op_list_session_loggers;
-#[path = "workspaces_web/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
-#[path = "workspaces_web/op_list_trust_store_certificates.rs"]
 mod op_list_trust_store_certificates;
-#[path = "workspaces_web/op_list_trust_stores.rs"]
 mod op_list_trust_stores;
-#[path = "workspaces_web/op_list_user_access_logging_settings.rs"]
 mod op_list_user_access_logging_settings;
-#[path = "workspaces_web/op_list_user_settings.rs"]
 mod op_list_user_settings;
 
 fn client(context: &Context) -> Result<aws_sdk_workspacesweb::Client, SdkServiceError> {

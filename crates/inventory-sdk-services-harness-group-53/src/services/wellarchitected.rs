@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "wellarchitected/op_create_profile.rs"]
 mod op_create_profile;
-#[path = "wellarchitected/op_create_review_template.rs"]
 mod op_create_review_template;
-#[path = "wellarchitected/op_create_workload.rs"]
 mod op_create_workload;
-#[path = "wellarchitected/op_import_lens.rs"]
 mod op_import_lens;
 
 fn client(context: &Context) -> Result<aws_sdk_wellarchitected::Client, SdkServiceError> {

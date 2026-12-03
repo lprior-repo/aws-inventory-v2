@@ -2,29 +2,17 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "organizations/op_describe_account.rs"]
 mod op_describe_account;
-#[path = "organizations/op_describe_create_account_status.rs"]
 mod op_describe_create_account_status;
-#[path = "organizations/op_describe_organization.rs"]
 mod op_describe_organization;
-#[path = "organizations/op_describe_resource_policy.rs"]
 mod op_describe_resource_policy;
-#[path = "organizations/op_list_aws_service_access_for_organization.rs"]
 mod op_list_aws_service_access_for_organization;
-#[path = "organizations/op_list_accounts.rs"]
 mod op_list_accounts;
-#[path = "organizations/op_list_create_account_status.rs"]
 mod op_list_create_account_status;
-#[path = "organizations/op_list_delegated_administrators.rs"]
 mod op_list_delegated_administrators;
-#[path = "organizations/op_list_delegated_services_for_account.rs"]
 mod op_list_delegated_services_for_account;
-#[path = "organizations/op_list_inbound_responsibility_transfers.rs"]
 mod op_list_inbound_responsibility_transfers;
-#[path = "organizations/op_list_outbound_responsibility_transfers.rs"]
 mod op_list_outbound_responsibility_transfers;
-#[path = "organizations/op_list_roots.rs"]
 mod op_list_roots;
 
 fn client(context: &Context) -> Result<aws_sdk_organizations::Client, SdkServiceError> {

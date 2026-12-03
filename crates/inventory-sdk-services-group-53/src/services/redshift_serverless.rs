@@ -2,31 +2,18 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "redshift_serverless/op_list_custom_domain_associations.rs"]
 mod op_list_custom_domain_associations;
-#[path = "redshift_serverless/op_list_endpoint_access.rs"]
 mod op_list_endpoint_access;
-#[path = "redshift_serverless/op_list_managed_workgroups.rs"]
 mod op_list_managed_workgroups;
-#[path = "redshift_serverless/op_list_namespaces.rs"]
 mod op_list_namespaces;
-#[path = "redshift_serverless/op_list_recovery_points.rs"]
 mod op_list_recovery_points;
-#[path = "redshift_serverless/op_list_reservations.rs"]
 mod op_list_reservations;
-#[path = "redshift_serverless/op_list_scheduled_actions.rs"]
 mod op_list_scheduled_actions;
-#[path = "redshift_serverless/op_list_snapshot_copy_configurations.rs"]
 mod op_list_snapshot_copy_configurations;
-#[path = "redshift_serverless/op_list_snapshots.rs"]
 mod op_list_snapshots;
-#[path = "redshift_serverless/op_list_table_restore_status.rs"]
 mod op_list_table_restore_status;
-#[path = "redshift_serverless/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
-#[path = "redshift_serverless/op_list_usage_limits.rs"]
 mod op_list_usage_limits;
-#[path = "redshift_serverless/op_list_workgroups.rs"]
 mod op_list_workgroups;
 
 fn client(context: &Context) -> Result<aws_sdk_redshiftserverless::Client, SdkServiceError> {

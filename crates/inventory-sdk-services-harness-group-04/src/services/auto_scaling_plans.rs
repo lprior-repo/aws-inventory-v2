@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "auto_scaling_plans/op_create_scaling_plan.rs"]
 mod op_create_scaling_plan;
 
 fn client(context: &Context) -> Result<aws_sdk_autoscalingplans::Client, SdkServiceError> {

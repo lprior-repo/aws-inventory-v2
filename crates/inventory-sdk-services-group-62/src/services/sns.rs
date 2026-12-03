@@ -2,23 +2,14 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "sns/op_get_data_protection_policy.rs"]
 mod op_get_data_protection_policy;
-#[path = "sns/op_get_subscription_attributes.rs"]
 mod op_get_subscription_attributes;
-#[path = "sns/op_get_topic_attributes.rs"]
 mod op_get_topic_attributes;
-#[path = "sns/op_list_origination_numbers.rs"]
 mod op_list_origination_numbers;
-#[path = "sns/op_list_platform_applications.rs"]
 mod op_list_platform_applications;
-#[path = "sns/op_list_subscriptions.rs"]
 mod op_list_subscriptions;
-#[path = "sns/op_list_subscriptions_by_topic.rs"]
 mod op_list_subscriptions_by_topic;
-#[path = "sns/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
-#[path = "sns/op_list_topics.rs"]
 mod op_list_topics;
 
 fn client(context: &Context) -> Result<aws_sdk_sns::Client, SdkServiceError> {

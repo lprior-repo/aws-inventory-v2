@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "invoicing/op_create_invoice_unit.rs"]
 mod op_create_invoice_unit;
-#[path = "invoicing/op_create_procurement_portal_preference.rs"]
 mod op_create_procurement_portal_preference;
 
 fn client(context: &Context) -> Result<aws_sdk_invoicing::Client, SdkServiceError> {

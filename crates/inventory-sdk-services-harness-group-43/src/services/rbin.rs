@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "rbin/op_create_rule.rs"]
 mod op_create_rule;
 
 fn client(context: &Context) -> Result<aws_sdk_rbin::Client, SdkServiceError> {

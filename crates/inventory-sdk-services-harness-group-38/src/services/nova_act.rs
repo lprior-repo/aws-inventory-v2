@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "nova_act/op_create_workflow_definition.rs"]
 mod op_create_workflow_definition;
 
 fn client(context: &Context) -> Result<aws_sdk_novaact::Client, SdkServiceError> {

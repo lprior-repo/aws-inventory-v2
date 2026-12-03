@@ -2,19 +2,12 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "cloudwatchomni/op_get_intelligence_configuration.rs"]
 mod op_get_intelligence_configuration;
-#[path = "cloudwatchomni/op_list_access_grants.rs"]
 mod op_list_access_grants;
-#[path = "cloudwatchomni/op_list_domains.rs"]
 mod op_list_domains;
-#[path = "cloudwatchomni/op_list_integrations.rs"]
 mod op_list_integrations;
-#[path = "cloudwatchomni/op_list_lookups.rs"]
 mod op_list_lookups;
-#[path = "cloudwatchomni/op_list_spaces.rs"]
 mod op_list_spaces;
-#[path = "cloudwatchomni/op_list_views.rs"]
 mod op_list_views;
 
 fn client(context: &Context) -> Result<aws_sdk_cloudwatchomni::Client, SdkServiceError> {

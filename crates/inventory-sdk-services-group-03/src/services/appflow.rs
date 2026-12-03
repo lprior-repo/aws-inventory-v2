@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "appflow/op_describe_connector_profiles.rs"]
 mod op_describe_connector_profiles;
-#[path = "appflow/op_describe_flow.rs"]
 mod op_describe_flow;
-#[path = "appflow/op_list_connectors.rs"]
 mod op_list_connectors;
-#[path = "appflow/op_list_flows.rs"]
 mod op_list_flows;
 
 fn client(context: &Context) -> Result<aws_sdk_appflow::Client, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "iotdeviceadvisor/op_create_suite_definition.rs"]
 mod op_create_suite_definition;
 
 fn client(context: &Context) -> Result<aws_sdk_iotdeviceadvisor::Client, SdkServiceError> {

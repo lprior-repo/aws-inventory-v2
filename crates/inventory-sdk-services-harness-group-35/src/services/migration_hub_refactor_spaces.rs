@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "migration_hub_refactor_spaces/op_create_application.rs"]
 mod op_create_application;
-#[path = "migration_hub_refactor_spaces/op_create_environment.rs"]
 mod op_create_environment;
 
 fn client(context: &Context) -> Result<aws_sdk_migrationhubrefactorspaces::Client, SdkServiceError> {

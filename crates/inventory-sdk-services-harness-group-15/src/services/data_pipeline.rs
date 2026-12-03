@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "data_pipeline/op_create_pipeline.rs"]
 mod op_create_pipeline;
 
 fn client(context: &Context) -> Result<aws_sdk_datapipeline::Client, SdkServiceError> {

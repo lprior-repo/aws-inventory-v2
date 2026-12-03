@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "forecast/op_create_dataset.rs"]
 mod op_create_dataset;
-#[path = "forecast/op_create_dataset_group.rs"]
 mod op_create_dataset_group;
 
 fn client(context: &Context) -> Result<aws_sdk_forecast::Client, SdkServiceError> {

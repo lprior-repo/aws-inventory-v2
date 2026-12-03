@@ -2,19 +2,12 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "wellarchitected/op_list_agent_goals.rs"]
 mod op_list_agent_goals;
-#[path = "wellarchitected/op_list_agent_profiles.rs"]
 mod op_list_agent_profiles;
-#[path = "wellarchitected/op_list_lenses.rs"]
 mod op_list_lenses;
-#[path = "wellarchitected/op_list_profiles.rs"]
 mod op_list_profiles;
-#[path = "wellarchitected/op_list_review_templates.rs"]
 mod op_list_review_templates;
-#[path = "wellarchitected/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
-#[path = "wellarchitected/op_list_workloads.rs"]
 mod op_list_workloads;
 
 fn client(context: &Context) -> Result<aws_sdk_wellarchitected::Client, SdkServiceError> {

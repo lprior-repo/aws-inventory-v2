@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "kinesis_video/op_create_signaling_channel.rs"]
 mod op_create_signaling_channel;
-#[path = "kinesis_video/op_create_stream.rs"]
 mod op_create_stream;
 
 fn client(context: &Context) -> Result<aws_sdk_kinesisvideo::Client, SdkServiceError> {

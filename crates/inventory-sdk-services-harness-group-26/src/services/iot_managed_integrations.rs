@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "iot_managed_integrations/op_create_account_association.rs"]
 mod op_create_account_association;
-#[path = "iot_managed_integrations/op_create_cloud_connector.rs"]
 mod op_create_cloud_connector;
-#[path = "iot_managed_integrations/op_create_connector_destination.rs"]
 mod op_create_connector_destination;
-#[path = "iot_managed_integrations/op_create_credential_locker.rs"]
 mod op_create_credential_locker;
-#[path = "iot_managed_integrations/op_create_event_log_configuration.rs"]
 mod op_create_event_log_configuration;
-#[path = "iot_managed_integrations/op_create_managed_thing.rs"]
 mod op_create_managed_thing;
 
 fn client(context: &Context) -> Result<aws_sdk_iotmanagedintegrations::Client, SdkServiceError> {

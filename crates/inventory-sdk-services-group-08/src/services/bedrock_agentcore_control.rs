@@ -2,63 +2,34 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "bedrock_agentcore_control/op_get_agent_insight_store.rs"]
 mod op_get_agent_insight_store;
-#[path = "bedrock_agentcore_control/op_get_browser.rs"]
 mod op_get_browser;
-#[path = "bedrock_agentcore_control/op_get_code_interpreter.rs"]
 mod op_get_code_interpreter;
-#[path = "bedrock_agentcore_control/op_list_agent_insight_stores.rs"]
 mod op_list_agent_insight_stores;
-#[path = "bedrock_agentcore_control/op_list_agent_runtime_endpoints.rs"]
 mod op_list_agent_runtime_endpoints;
-#[path = "bedrock_agentcore_control/op_list_agent_runtimes.rs"]
 mod op_list_agent_runtimes;
-#[path = "bedrock_agentcore_control/op_list_api_key_credential_providers.rs"]
 mod op_list_api_key_credential_providers;
-#[path = "bedrock_agentcore_control/op_list_browser_profiles.rs"]
 mod op_list_browser_profiles;
-#[path = "bedrock_agentcore_control/op_list_browsers.rs"]
 mod op_list_browsers;
-#[path = "bedrock_agentcore_control/op_list_capacity_providers.rs"]
 mod op_list_capacity_providers;
-#[path = "bedrock_agentcore_control/op_list_code_interpreters.rs"]
 mod op_list_code_interpreters;
-#[path = "bedrock_agentcore_control/op_list_configuration_bundles.rs"]
 mod op_list_configuration_bundles;
-#[path = "bedrock_agentcore_control/op_list_consent_portals.rs"]
 mod op_list_consent_portals;
-#[path = "bedrock_agentcore_control/op_list_datasets.rs"]
 mod op_list_datasets;
-#[path = "bedrock_agentcore_control/op_list_gateway_rate_limits.rs"]
 mod op_list_gateway_rate_limits;
-#[path = "bedrock_agentcore_control/op_list_gateway_targets.rs"]
 mod op_list_gateway_targets;
-#[path = "bedrock_agentcore_control/op_list_gateways.rs"]
 mod op_list_gateways;
-#[path = "bedrock_agentcore_control/op_list_harness_endpoints.rs"]
 mod op_list_harness_endpoints;
-#[path = "bedrock_agentcore_control/op_list_harnesses.rs"]
 mod op_list_harnesses;
-#[path = "bedrock_agentcore_control/op_list_memories.rs"]
 mod op_list_memories;
-#[path = "bedrock_agentcore_control/op_list_oauth2_credential_providers.rs"]
 mod op_list_oauth2_credential_providers;
-#[path = "bedrock_agentcore_control/op_list_online_evaluation_configs.rs"]
 mod op_list_online_evaluation_configs;
-#[path = "bedrock_agentcore_control/op_list_payment_connectors.rs"]
 mod op_list_payment_connectors;
-#[path = "bedrock_agentcore_control/op_list_payment_credential_providers.rs"]
 mod op_list_payment_credential_providers;
-#[path = "bedrock_agentcore_control/op_list_payment_managers.rs"]
 mod op_list_payment_managers;
-#[path = "bedrock_agentcore_control/op_list_policy_engine_summaries.rs"]
 mod op_list_policy_engine_summaries;
-#[path = "bedrock_agentcore_control/op_list_policy_summaries.rs"]
 mod op_list_policy_summaries;
-#[path = "bedrock_agentcore_control/op_list_registries.rs"]
 mod op_list_registries;
-#[path = "bedrock_agentcore_control/op_list_workload_identities.rs"]
 mod op_list_workload_identities;
 
 fn client(context: &Context) -> Result<aws_sdk_bedrockagentcorecontrol::Client, SdkServiceError> {

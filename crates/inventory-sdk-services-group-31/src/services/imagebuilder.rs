@@ -2,29 +2,17 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "imagebuilder/op_list_component_build_versions.rs"]
 mod op_list_component_build_versions;
-#[path = "imagebuilder/op_list_components.rs"]
 mod op_list_components;
-#[path = "imagebuilder/op_list_container_recipes.rs"]
 mod op_list_container_recipes;
-#[path = "imagebuilder/op_list_distribution_configurations.rs"]
 mod op_list_distribution_configurations;
-#[path = "imagebuilder/op_list_image_packages.rs"]
 mod op_list_image_packages;
-#[path = "imagebuilder/op_list_image_pipelines.rs"]
 mod op_list_image_pipelines;
-#[path = "imagebuilder/op_list_image_recipes.rs"]
 mod op_list_image_recipes;
-#[path = "imagebuilder/op_list_images.rs"]
 mod op_list_images;
-#[path = "imagebuilder/op_list_infrastructure_configurations.rs"]
 mod op_list_infrastructure_configurations;
-#[path = "imagebuilder/op_list_lifecycle_policies.rs"]
 mod op_list_lifecycle_policies;
-#[path = "imagebuilder/op_list_workflow_build_versions.rs"]
 mod op_list_workflow_build_versions;
-#[path = "imagebuilder/op_list_workflows.rs"]
 mod op_list_workflows;
 
 fn client(context: &Context) -> Result<aws_sdk_imagebuilder::Client, SdkServiceError> {

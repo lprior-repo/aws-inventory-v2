@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "pcs/op_list_clusters.rs"]
 mod op_list_clusters;
-#[path = "pcs/op_list_compute_node_groups.rs"]
 mod op_list_compute_node_groups;
-#[path = "pcs/op_list_queues.rs"]
 mod op_list_queues;
 
 fn client(context: &Context) -> Result<aws_sdk_pcs::Client, SdkServiceError> {

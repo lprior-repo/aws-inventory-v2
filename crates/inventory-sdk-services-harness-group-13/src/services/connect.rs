@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "connect/op_create_contact_flow.rs"]
 mod op_create_contact_flow;
-#[path = "connect/op_create_instance.rs"]
 mod op_create_instance;
 
 fn client(context: &Context) -> Result<aws_sdk_connect::Client, SdkServiceError> {

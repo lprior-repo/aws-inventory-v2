@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "mwaa_serverless/op_list_workflows.rs"]
 mod op_list_workflows;
 
 fn client(context: &Context) -> Result<aws_sdk_mwaaserverless::Client, SdkServiceError> {

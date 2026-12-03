@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "aiops/op_get_investigation_group.rs"]
 mod op_get_investigation_group;
-#[path = "aiops/op_list_investigation_groups.rs"]
 mod op_list_investigation_groups;
 
 fn client(context: &Context) -> Result<aws_sdk_aiops::Client, SdkServiceError> {

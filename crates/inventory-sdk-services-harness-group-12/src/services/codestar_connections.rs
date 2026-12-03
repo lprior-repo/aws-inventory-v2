@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "codestar_connections/op_create_connection.rs"]
 mod op_create_connection;
-#[path = "codestar_connections/op_create_host.rs"]
 mod op_create_host;
-#[path = "codestar_connections/op_create_repository_link.rs"]
 mod op_create_repository_link;
 
 fn client(context: &Context) -> Result<aws_sdk_codestarconnections::Client, SdkServiceError> {

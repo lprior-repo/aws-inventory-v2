@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "athena/op_list_capacity_reservations.rs"]
 mod op_list_capacity_reservations;
-#[path = "athena/op_list_data_catalogs.rs"]
 mod op_list_data_catalogs;
-#[path = "athena/op_list_databases.rs"]
 mod op_list_databases;
-#[path = "athena/op_list_named_queries.rs"]
 mod op_list_named_queries;
-#[path = "athena/op_list_prepared_statements.rs"]
 mod op_list_prepared_statements;
-#[path = "athena/op_list_work_groups.rs"]
 mod op_list_work_groups;
 
 fn client(context: &Context) -> Result<aws_sdk_athena::Client, SdkServiceError> {

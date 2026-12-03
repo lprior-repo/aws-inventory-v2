@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "detective/op_list_graphs.rs"]
 mod op_list_graphs;
-#[path = "detective/op_list_invitations.rs"]
 mod op_list_invitations;
-#[path = "detective/op_list_members.rs"]
 mod op_list_members;
-#[path = "detective/op_list_organization_admin_accounts.rs"]
 mod op_list_organization_admin_accounts;
 
 fn client(context: &Context) -> Result<aws_sdk_detective::Client, SdkServiceError> {

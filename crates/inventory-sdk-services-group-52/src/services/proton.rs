@@ -2,25 +2,15 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "proton/op_list_components.rs"]
 mod op_list_components;
-#[path = "proton/op_list_environment_account_connections.rs"]
 mod op_list_environment_account_connections;
-#[path = "proton/op_list_environment_template_versions.rs"]
 mod op_list_environment_template_versions;
-#[path = "proton/op_list_environment_templates.rs"]
 mod op_list_environment_templates;
-#[path = "proton/op_list_environments.rs"]
 mod op_list_environments;
-#[path = "proton/op_list_repositories.rs"]
 mod op_list_repositories;
-#[path = "proton/op_list_service_instances.rs"]
 mod op_list_service_instances;
-#[path = "proton/op_list_service_template_versions.rs"]
 mod op_list_service_template_versions;
-#[path = "proton/op_list_service_templates.rs"]
 mod op_list_service_templates;
-#[path = "proton/op_list_services.rs"]
 mod op_list_services;
 
 fn client(context: &Context) -> Result<aws_sdk_proton::Client, SdkServiceError> {

@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "lex_models_v2/op_build_bot_locale.rs"]
 mod op_build_bot_locale;
-#[path = "lex_models_v2/op_create_bot.rs"]
 mod op_create_bot;
-#[path = "lex_models_v2/op_create_bot_locale.rs"]
 mod op_create_bot_locale;
-#[path = "lex_models_v2/op_create_bot_version.rs"]
 mod op_create_bot_version;
 
 fn client(context: &Context) -> Result<aws_sdk_lexmodelsv2::Client, SdkServiceError> {

@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "lakeformation/op_describe_resource.rs"]
 mod op_describe_resource;
-#[path = "lakeformation/op_list_lf_tag_expressions.rs"]
 mod op_list_lf_tag_expressions;
-#[path = "lakeformation/op_list_lf_tags.rs"]
 mod op_list_lf_tags;
-#[path = "lakeformation/op_list_resources.rs"]
 mod op_list_resources;
 
 fn client(context: &Context) -> Result<aws_sdk_lakeformation::Client, SdkServiceError> {

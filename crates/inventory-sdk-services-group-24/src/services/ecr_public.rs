@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "ecr_public/op_describe_image_tags.rs"]
 mod op_describe_image_tags;
-#[path = "ecr_public/op_describe_images.rs"]
 mod op_describe_images;
-#[path = "ecr_public/op_describe_registries.rs"]
 mod op_describe_registries;
-#[path = "ecr_public/op_describe_repositories.rs"]
 mod op_describe_repositories;
 
 fn client(context: &Context) -> Result<aws_sdk_ecrpublic::Client, SdkServiceError> {

@@ -2,21 +2,13 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "network_security_manager/op_get_deployment.rs"]
 mod op_get_deployment;
-#[path = "network_security_manager/op_get_policy.rs"]
 mod op_get_policy;
-#[path = "network_security_manager/op_get_rule.rs"]
 mod op_get_rule;
-#[path = "network_security_manager/op_get_scope.rs"]
 mod op_get_scope;
-#[path = "network_security_manager/op_list_deployments.rs"]
 mod op_list_deployments;
-#[path = "network_security_manager/op_list_policies.rs"]
 mod op_list_policies;
-#[path = "network_security_manager/op_list_rules.rs"]
 mod op_list_rules;
-#[path = "network_security_manager/op_list_scopes.rs"]
 mod op_list_scopes;
 
 fn client(context: &Context) -> Result<aws_sdk_networksecuritymanager::Client, SdkServiceError> {

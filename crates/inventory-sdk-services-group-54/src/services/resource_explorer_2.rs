@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "resource_explorer_2/op_get_index.rs"]
 mod op_get_index;
-#[path = "resource_explorer_2/op_list_streaming_access_for_services.rs"]
 mod op_list_streaming_access_for_services;
-#[path = "resource_explorer_2/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
-#[path = "resource_explorer_2/op_list_views.rs"]
 mod op_list_views;
 
 fn client(context: &Context) -> Result<aws_sdk_resourceexplorer2::Client, SdkServiceError> {

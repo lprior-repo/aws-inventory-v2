@@ -2,25 +2,15 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "personalize/op_list_campaigns.rs"]
 mod op_list_campaigns;
-#[path = "personalize/op_list_dataset_groups.rs"]
 mod op_list_dataset_groups;
-#[path = "personalize/op_list_datasets.rs"]
 mod op_list_datasets;
-#[path = "personalize/op_list_event_trackers.rs"]
 mod op_list_event_trackers;
-#[path = "personalize/op_list_filters.rs"]
 mod op_list_filters;
-#[path = "personalize/op_list_metric_attributions.rs"]
 mod op_list_metric_attributions;
-#[path = "personalize/op_list_recommenders.rs"]
 mod op_list_recommenders;
-#[path = "personalize/op_list_schemas.rs"]
 mod op_list_schemas;
-#[path = "personalize/op_list_solution_versions.rs"]
 mod op_list_solution_versions;
-#[path = "personalize/op_list_solutions.rs"]
 mod op_list_solutions;
 
 fn client(context: &Context) -> Result<aws_sdk_personalize::Client, SdkServiceError> {

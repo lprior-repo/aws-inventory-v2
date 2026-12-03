@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "pca_connector_scep/op_create_connector.rs"]
 mod op_create_connector;
 
 fn client(context: &Context) -> Result<aws_sdk_pcaconnectorscep::Client, SdkServiceError> {

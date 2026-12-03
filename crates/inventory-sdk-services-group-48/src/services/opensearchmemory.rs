@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "opensearchmemory/op_list_spaces.rs"]
 mod op_list_spaces;
 
 fn client(context: &Context) -> Result<aws_sdk_opensearchmemory::Client, SdkServiceError> {

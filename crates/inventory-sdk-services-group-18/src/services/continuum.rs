@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "continuum/op_list_collectors.rs"]
 mod op_list_collectors;
-#[path = "continuum/op_list_environments.rs"]
 mod op_list_environments;
-#[path = "continuum/op_list_integrations.rs"]
 mod op_list_integrations;
 
 fn client(context: &Context) -> Result<aws_sdk_continuum::Client, SdkServiceError> {

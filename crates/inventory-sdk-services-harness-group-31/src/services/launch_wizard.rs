@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "launch_wizard/op_create_deployment.rs"]
 mod op_create_deployment;
 
 fn client(context: &Context) -> Result<aws_sdk_launchwizard::Client, SdkServiceError> {

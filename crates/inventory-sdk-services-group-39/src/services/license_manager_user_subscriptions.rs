@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "license_manager_user_subscriptions/op_list_identity_providers.rs"]
 mod op_list_identity_providers;
-#[path = "license_manager_user_subscriptions/op_list_instances.rs"]
 mod op_list_instances;
-#[path = "license_manager_user_subscriptions/op_list_license_server_endpoints.rs"]
 mod op_list_license_server_endpoints;
 
 fn client(context: &Context) -> Result<aws_sdk_licensemanagerusersubscriptions::Client, SdkServiceError> {

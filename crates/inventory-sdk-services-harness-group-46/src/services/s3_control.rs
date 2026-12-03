@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "s3_control/op_create_access_grant.rs"]
 mod op_create_access_grant;
-#[path = "s3_control/op_create_access_grants_instance.rs"]
 mod op_create_access_grants_instance;
-#[path = "s3_control/op_create_access_grants_location.rs"]
 mod op_create_access_grants_location;
-#[path = "s3_control/op_create_job.rs"]
 mod op_create_job;
-#[path = "s3_control/op_put_storage_lens_configuration.rs"]
 mod op_put_storage_lens_configuration;
 
 fn client(context: &Context) -> Result<aws_sdk_s3control::Client, SdkServiceError> {

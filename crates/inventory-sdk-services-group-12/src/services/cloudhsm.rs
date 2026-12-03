@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "cloudhsm/op_describe_hapg.rs"]
 mod op_describe_hapg;
-#[path = "cloudhsm/op_describe_hsm.rs"]
 mod op_describe_hsm;
-#[path = "cloudhsm/op_list_hapgs.rs"]
 mod op_list_hapgs;
-#[path = "cloudhsm/op_list_hsms.rs"]
 mod op_list_hsms;
-#[path = "cloudhsm/op_list_luna_clients.rs"]
 mod op_list_luna_clients;
 
 fn client(context: &Context) -> Result<aws_sdk_cloudhsm::Client, SdkServiceError> {

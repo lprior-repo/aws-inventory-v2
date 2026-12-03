@@ -2,23 +2,14 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "direct_connect/op_describe_connections.rs"]
 mod op_describe_connections;
-#[path = "direct_connect/op_describe_direct_connect_gateway_association_proposals.rs"]
 mod op_describe_direct_connect_gateway_association_proposals;
-#[path = "direct_connect/op_describe_direct_connect_gateway_associations.rs"]
 mod op_describe_direct_connect_gateway_associations;
-#[path = "direct_connect/op_describe_direct_connect_gateway_attachments.rs"]
 mod op_describe_direct_connect_gateway_attachments;
-#[path = "direct_connect/op_describe_direct_connect_gateways.rs"]
 mod op_describe_direct_connect_gateways;
-#[path = "direct_connect/op_describe_interconnects.rs"]
 mod op_describe_interconnects;
-#[path = "direct_connect/op_describe_lags.rs"]
 mod op_describe_lags;
-#[path = "direct_connect/op_describe_virtual_interfaces.rs"]
 mod op_describe_virtual_interfaces;
-#[path = "direct_connect/op_list_resiliency_groups.rs"]
 mod op_list_resiliency_groups;
 
 fn client(context: &Context) -> Result<aws_sdk_directconnect::Client, SdkServiceError> {

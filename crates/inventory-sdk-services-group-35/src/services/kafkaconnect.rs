@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "kafkaconnect/op_describe_custom_plugin.rs"]
 mod op_describe_custom_plugin;
-#[path = "kafkaconnect/op_list_connector_operations.rs"]
 mod op_list_connector_operations;
-#[path = "kafkaconnect/op_list_connectors.rs"]
 mod op_list_connectors;
-#[path = "kafkaconnect/op_list_custom_plugins.rs"]
 mod op_list_custom_plugins;
-#[path = "kafkaconnect/op_list_worker_configurations.rs"]
 mod op_list_worker_configurations;
 
 fn client(context: &Context) -> Result<aws_sdk_kafkaconnect::Client, SdkServiceError> {

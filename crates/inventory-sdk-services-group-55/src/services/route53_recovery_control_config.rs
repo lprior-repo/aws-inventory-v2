@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "route53_recovery_control_config/op_list_clusters.rs"]
 mod op_list_clusters;
-#[path = "route53_recovery_control_config/op_list_control_panels.rs"]
 mod op_list_control_panels;
-#[path = "route53_recovery_control_config/op_list_routing_controls.rs"]
 mod op_list_routing_controls;
-#[path = "route53_recovery_control_config/op_list_safety_rules.rs"]
 mod op_list_safety_rules;
-#[path = "route53_recovery_control_config/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client(context: &Context) -> Result<aws_sdk_route53recoverycontrolconfig::Client, SdkServiceError> {

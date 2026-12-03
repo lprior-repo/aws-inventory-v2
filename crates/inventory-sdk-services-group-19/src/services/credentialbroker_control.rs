@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "credentialbroker_control/op_list_credential_provider_pools.rs"]
 mod op_list_credential_provider_pools;
 
 fn client(context: &Context) -> Result<aws_sdk_credentialbrokercontrol::Client, SdkServiceError> {

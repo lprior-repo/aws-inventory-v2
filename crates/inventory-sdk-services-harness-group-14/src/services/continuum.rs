@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "continuum/op_create_environment.rs"]
 mod op_create_environment;
 
 fn client(context: &Context) -> Result<aws_sdk_continuum::Client, SdkServiceError> {

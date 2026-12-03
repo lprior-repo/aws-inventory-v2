@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "timestream_query/op_describe_endpoints.rs"]
 mod op_describe_endpoints;
-#[path = "timestream_query/op_list_scheduled_queries.rs"]
 mod op_list_scheduled_queries;
-#[path = "timestream_query/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client_without_discovery(context: &Context) -> Result<aws_sdk_timestreamquery::Client, SdkServiceError> {

@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "billingconductor/op_list_billing_groups.rs"]
 mod op_list_billing_groups;
-#[path = "billingconductor/op_list_custom_line_items.rs"]
 mod op_list_custom_line_items;
-#[path = "billingconductor/op_list_pricing_plans.rs"]
 mod op_list_pricing_plans;
-#[path = "billingconductor/op_list_pricing_rules.rs"]
 mod op_list_pricing_rules;
 
 fn client(context: &Context) -> Result<aws_sdk_billingconductor::Client, SdkServiceError> {

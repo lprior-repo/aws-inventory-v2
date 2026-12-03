@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "scheduler/op_create_schedule.rs"]
 mod op_create_schedule;
-#[path = "scheduler/op_create_schedule_group.rs"]
 mod op_create_schedule_group;
 
 fn client(context: &Context) -> Result<aws_sdk_scheduler::Client, SdkServiceError> {

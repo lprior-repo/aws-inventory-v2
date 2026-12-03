@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "mediastore/op_describe_container.rs"]
 mod op_describe_container;
-#[path = "mediastore/op_list_containers.rs"]
 mod op_list_containers;
 
 fn client(context: &Context) -> Result<aws_sdk_mediastore::Client, SdkServiceError> {

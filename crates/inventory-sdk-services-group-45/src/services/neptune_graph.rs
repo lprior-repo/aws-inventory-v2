@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "neptune_graph/op_list_graph_snapshots.rs"]
 mod op_list_graph_snapshots;
-#[path = "neptune_graph/op_list_graphs.rs"]
 mod op_list_graphs;
-#[path = "neptune_graph/op_list_private_graph_endpoints.rs"]
 mod op_list_private_graph_endpoints;
 
 fn client(context: &Context) -> Result<aws_sdk_neptunegraph::Client, SdkServiceError> {

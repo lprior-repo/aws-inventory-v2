@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "fms/op_get_notification_channel.rs"]
 mod op_get_notification_channel;
-#[path = "fms/op_list_apps_lists.rs"]
 mod op_list_apps_lists;
-#[path = "fms/op_list_policies.rs"]
 mod op_list_policies;
-#[path = "fms/op_list_protocols_lists.rs"]
 mod op_list_protocols_lists;
-#[path = "fms/op_list_resource_set_resources.rs"]
 mod op_list_resource_set_resources;
-#[path = "fms/op_list_resource_sets.rs"]
 mod op_list_resource_sets;
 
 fn client(context: &Context) -> Result<aws_sdk_fms::Client, SdkServiceError> {

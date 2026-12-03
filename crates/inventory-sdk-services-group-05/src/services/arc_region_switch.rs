@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "arc_region_switch/op_list_plans.rs"]
 mod op_list_plans;
-#[path = "arc_region_switch/op_list_plans_in_region.rs"]
 mod op_list_plans_in_region;
 
 fn client(context: &Context) -> Result<aws_sdk_arcregionswitch::Client, SdkServiceError> {

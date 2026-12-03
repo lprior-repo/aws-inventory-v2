@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "accessanalyzer/op_create_analyzer.rs"]
 mod op_create_analyzer;
-#[path = "accessanalyzer/op_create_archive_rule.rs"]
 mod op_create_archive_rule;
 
 fn client(context: &Context) -> Result<aws_sdk_accessanalyzer::Client, SdkServiceError> {

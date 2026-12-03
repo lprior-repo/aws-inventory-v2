@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "polly/op_put_lexicon.rs"]
 mod op_put_lexicon;
 
 fn client(context: &Context) -> Result<aws_sdk_polly::Client, SdkServiceError> {

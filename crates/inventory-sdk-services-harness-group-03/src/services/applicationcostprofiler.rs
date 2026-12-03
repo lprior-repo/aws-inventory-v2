@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "applicationcostprofiler/op_put_report_definition.rs"]
 mod op_put_report_definition;
 
 fn client(context: &Context) -> Result<aws_sdk_applicationcostprofiler::Client, SdkServiceError> {

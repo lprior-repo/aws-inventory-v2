@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "lookoutequipment/op_list_datasets.rs"]
 mod op_list_datasets;
-#[path = "lookoutequipment/op_list_inference_schedulers.rs"]
 mod op_list_inference_schedulers;
-#[path = "lookoutequipment/op_list_label_groups.rs"]
 mod op_list_label_groups;
-#[path = "lookoutequipment/op_list_models.rs"]
 mod op_list_models;
-#[path = "lookoutequipment/op_list_retraining_schedulers.rs"]
 mod op_list_retraining_schedulers;
 
 fn client(context: &Context) -> Result<aws_sdk_lookoutequipment::Client, SdkServiceError> {

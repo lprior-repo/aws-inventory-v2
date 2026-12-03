@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "s3tables/op_create_namespace.rs"]
 mod op_create_namespace;
-#[path = "s3tables/op_create_table.rs"]
 mod op_create_table;
-#[path = "s3tables/op_create_table_bucket.rs"]
 mod op_create_table_bucket;
 
 fn client(context: &Context) -> Result<aws_sdk_s3tables::Client, SdkServiceError> {

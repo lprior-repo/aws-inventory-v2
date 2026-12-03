@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "iotthingsgraph/op_search_flow_templates.rs"]
 mod op_search_flow_templates;
-#[path = "iotthingsgraph/op_search_system_instances.rs"]
 mod op_search_system_instances;
-#[path = "iotthingsgraph/op_search_system_templates.rs"]
 mod op_search_system_templates;
 
 fn client(context: &Context) -> Result<aws_sdk_iotthingsgraph::Client, SdkServiceError> {

@@ -2,23 +2,14 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "license_manager/op_get_license.rs"]
 mod op_get_license;
-#[path = "license_manager/op_get_license_asset_group.rs"]
 mod op_get_license_asset_group;
-#[path = "license_manager/op_get_license_configuration.rs"]
 mod op_get_license_configuration;
-#[path = "license_manager/op_get_license_manager_report_generator.rs"]
 mod op_get_license_manager_report_generator;
-#[path = "license_manager/op_list_license_asset_groups.rs"]
 mod op_list_license_asset_groups;
-#[path = "license_manager/op_list_license_configurations.rs"]
 mod op_list_license_configurations;
-#[path = "license_manager/op_list_license_manager_report_generators.rs"]
 mod op_list_license_manager_report_generators;
-#[path = "license_manager/op_list_licenses.rs"]
 mod op_list_licenses;
-#[path = "license_manager/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client(context: &Context) -> Result<aws_sdk_licensemanager::Client, SdkServiceError> {

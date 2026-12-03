@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "elementalinference/op_create_dictionary.rs"]
 mod op_create_dictionary;
-#[path = "elementalinference/op_create_feed.rs"]
 mod op_create_feed;
 
 fn client(context: &Context) -> Result<aws_sdk_elementalinference::Client, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "bcm_data_exports/op_list_exports.rs"]
 mod op_list_exports;
 
 fn client(context: &Context) -> Result<aws_sdk_bcmdataexports::Client, SdkServiceError> {

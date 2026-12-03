@@ -2,37 +2,21 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "s3_control/op_get_access_grant.rs"]
 mod op_get_access_grant;
-#[path = "s3_control/op_get_access_grants_instance.rs"]
 mod op_get_access_grants_instance;
-#[path = "s3_control/op_get_access_grants_location.rs"]
 mod op_get_access_grants_location;
-#[path = "s3_control/op_get_storage_lens_group.rs"]
 mod op_get_storage_lens_group;
-#[path = "s3_control/op_list_access_grants.rs"]
 mod op_list_access_grants;
-#[path = "s3_control/op_list_access_grants_instances.rs"]
 mod op_list_access_grants_instances;
-#[path = "s3_control/op_list_access_grants_locations.rs"]
 mod op_list_access_grants_locations;
-#[path = "s3_control/op_list_access_points.rs"]
 mod op_list_access_points;
-#[path = "s3_control/op_list_access_points_for_directory_buckets.rs"]
 mod op_list_access_points_for_directory_buckets;
-#[path = "s3_control/op_list_access_points_for_object_lambda.rs"]
 mod op_list_access_points_for_object_lambda;
-#[path = "s3_control/op_list_jobs.rs"]
 mod op_list_jobs;
-#[path = "s3_control/op_list_multi_region_access_points.rs"]
 mod op_list_multi_region_access_points;
-#[path = "s3_control/op_list_regional_buckets.rs"]
 mod op_list_regional_buckets;
-#[path = "s3_control/op_list_storage_lens_configurations.rs"]
 mod op_list_storage_lens_configurations;
-#[path = "s3_control/op_list_storage_lens_groups.rs"]
 mod op_list_storage_lens_groups;
-#[path = "s3_control/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client(context: &Context) -> Result<aws_sdk_s3control::Client, SdkServiceError> {

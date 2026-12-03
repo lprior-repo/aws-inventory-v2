@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "elastic_load_balancing_v2/op_create_load_balancer.rs"]
 mod op_create_load_balancer;
-#[path = "elastic_load_balancing_v2/op_create_target_group.rs"]
 mod op_create_target_group;
-#[path = "elastic_load_balancing_v2/op_create_trust_store.rs"]
 mod op_create_trust_store;
 
 fn client(context: &Context) -> Result<aws_sdk_elasticloadbalancingv2::Client, SdkServiceError> {

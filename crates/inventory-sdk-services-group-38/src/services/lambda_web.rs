@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "lambda_web/op_list_web_functions.rs"]
 mod op_list_web_functions;
 
 fn client(context: &Context) -> Result<aws_sdk_lambdaweb::Client, SdkServiceError> {

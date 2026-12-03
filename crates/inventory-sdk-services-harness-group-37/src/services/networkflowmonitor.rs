@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "networkflowmonitor/op_create_monitor.rs"]
 mod op_create_monitor;
-#[path = "networkflowmonitor/op_create_scope.rs"]
 mod op_create_scope;
 
 fn client(context: &Context) -> Result<aws_sdk_networkflowmonitor::Client, SdkServiceError> {

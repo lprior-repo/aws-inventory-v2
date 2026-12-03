@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "compute_optimizer/op_describe_recommendation_export_jobs.rs"]
 mod op_describe_recommendation_export_jobs;
 
 fn client(context: &Context) -> Result<aws_sdk_computeoptimizer::Client, SdkServiceError> {

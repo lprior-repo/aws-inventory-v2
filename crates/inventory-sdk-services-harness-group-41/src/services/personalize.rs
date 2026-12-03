@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "personalize/op_create_dataset_group.rs"]
 mod op_create_dataset_group;
-#[path = "personalize/op_create_filter.rs"]
 mod op_create_filter;
-#[path = "personalize/op_create_schema.rs"]
 mod op_create_schema;
 
 fn client(context: &Context) -> Result<aws_sdk_personalize::Client, SdkServiceError> {

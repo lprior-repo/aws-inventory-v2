@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "migrationhubstrategy/op_start_import_file_task.rs"]
 mod op_start_import_file_task;
 
 fn client(context: &Context) -> Result<aws_sdk_migrationhubstrategy::Client, SdkServiceError> {

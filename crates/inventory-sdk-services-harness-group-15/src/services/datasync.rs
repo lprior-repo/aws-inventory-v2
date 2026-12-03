@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "datasync/op_create_location_azure_blob.rs"]
 mod op_create_location_azure_blob;
-#[path = "datasync/op_create_location_s3.rs"]
 mod op_create_location_s3;
 
 fn client(context: &Context) -> Result<aws_sdk_datasync::Client, SdkServiceError> {

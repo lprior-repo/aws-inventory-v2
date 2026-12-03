@@ -2,23 +2,14 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "neptune/op_describe_db_cluster_endpoints.rs"]
 mod op_describe_db_cluster_endpoints;
-#[path = "neptune/op_describe_db_cluster_parameter_groups.rs"]
 mod op_describe_db_cluster_parameter_groups;
-#[path = "neptune/op_describe_db_cluster_snapshots.rs"]
 mod op_describe_db_cluster_snapshots;
-#[path = "neptune/op_describe_db_clusters.rs"]
 mod op_describe_db_clusters;
-#[path = "neptune/op_describe_db_instances.rs"]
 mod op_describe_db_instances;
-#[path = "neptune/op_describe_db_parameter_groups.rs"]
 mod op_describe_db_parameter_groups;
-#[path = "neptune/op_describe_db_subnet_groups.rs"]
 mod op_describe_db_subnet_groups;
-#[path = "neptune/op_describe_event_subscriptions.rs"]
 mod op_describe_event_subscriptions;
-#[path = "neptune/op_describe_global_clusters.rs"]
 mod op_describe_global_clusters;
 
 fn client(context: &Context) -> Result<aws_sdk_neptune::Client, SdkServiceError> {

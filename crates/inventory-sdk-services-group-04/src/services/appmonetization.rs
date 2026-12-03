@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "appmonetization/op_list_apps.rs"]
 mod op_list_apps;
-#[path = "appmonetization/op_list_one_time_prices.rs"]
 mod op_list_one_time_prices;
-#[path = "appmonetization/op_list_plans.rs"]
 mod op_list_plans;
 
 fn client(context: &Context) -> Result<aws_sdk_appmonetization::Client, SdkServiceError> {

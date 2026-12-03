@@ -2,21 +2,13 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "timestream_write/op_describe_batch_load_task.rs"]
 mod op_describe_batch_load_task;
-#[path = "timestream_write/op_describe_database.rs"]
 mod op_describe_database;
-#[path = "timestream_write/op_describe_endpoints.rs"]
 mod op_describe_endpoints;
-#[path = "timestream_write/op_describe_table.rs"]
 mod op_describe_table;
-#[path = "timestream_write/op_list_batch_load_tasks.rs"]
 mod op_list_batch_load_tasks;
-#[path = "timestream_write/op_list_databases.rs"]
 mod op_list_databases;
-#[path = "timestream_write/op_list_tables.rs"]
 mod op_list_tables;
-#[path = "timestream_write/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client_without_discovery(context: &Context) -> Result<aws_sdk_timestreamwrite::Client, SdkServiceError> {

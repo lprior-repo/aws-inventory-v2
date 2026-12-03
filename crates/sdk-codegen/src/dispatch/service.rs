@@ -186,12 +186,7 @@ fn service_source(service: &ServiceModel, has_helpers: bool) -> Result<String, C
     let operation_modules = service
         .operations
         .iter()
-        .map(|operation| {
-            format!(
-                "#[path = \"{}/op_{}.rs\"]\nmod op_{};\n",
-                service.sdk_module, operation.method, operation.method
-            )
-        })
+        .map(|operation| format!("mod op_{};\n", operation.method))
         .collect::<String>();
     let arms = service
         .operations

@@ -2,25 +2,15 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "route53resolver/op_associate_firewall_rule_group.rs"]
 mod op_associate_firewall_rule_group;
-#[path = "route53resolver/op_associate_resolver_query_log_config.rs"]
 mod op_associate_resolver_query_log_config;
-#[path = "route53resolver/op_associate_resolver_rule.rs"]
 mod op_associate_resolver_rule;
-#[path = "route53resolver/op_create_firewall_domain_list.rs"]
 mod op_create_firewall_domain_list;
-#[path = "route53resolver/op_create_firewall_rule_group.rs"]
 mod op_create_firewall_rule_group;
-#[path = "route53resolver/op_create_outpost_resolver.rs"]
 mod op_create_outpost_resolver;
-#[path = "route53resolver/op_create_resolver_endpoint.rs"]
 mod op_create_resolver_endpoint;
-#[path = "route53resolver/op_create_resolver_query_log_config.rs"]
 mod op_create_resolver_query_log_config;
-#[path = "route53resolver/op_create_resolver_rule.rs"]
 mod op_create_resolver_rule;
-#[path = "route53resolver/op_update_resolver_dnssec_config.rs"]
 mod op_update_resolver_dnssec_config;
 
 fn client(context: &Context) -> Result<aws_sdk_route53resolver::Client, SdkServiceError> {

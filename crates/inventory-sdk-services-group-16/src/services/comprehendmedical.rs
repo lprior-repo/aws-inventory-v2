@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "comprehendmedical/op_list_entities_detection_v2_jobs.rs"]
 mod op_list_entities_detection_v2_jobs;
-#[path = "comprehendmedical/op_list_icd10_cm_inference_jobs.rs"]
 mod op_list_icd10_cm_inference_jobs;
-#[path = "comprehendmedical/op_list_phi_detection_jobs.rs"]
 mod op_list_phi_detection_jobs;
-#[path = "comprehendmedical/op_list_rx_norm_inference_jobs.rs"]
 mod op_list_rx_norm_inference_jobs;
-#[path = "comprehendmedical/op_list_snomedct_inference_jobs.rs"]
 mod op_list_snomedct_inference_jobs;
 
 fn client(context: &Context) -> Result<aws_sdk_comprehendmedical::Client, SdkServiceError> {

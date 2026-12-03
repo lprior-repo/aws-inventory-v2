@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "supplychain/op_list_data_lake_datasets.rs"]
 mod op_list_data_lake_datasets;
-#[path = "supplychain/op_list_data_lake_namespaces.rs"]
 mod op_list_data_lake_namespaces;
-#[path = "supplychain/op_list_instances.rs"]
 mod op_list_instances;
-#[path = "supplychain/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client(context: &Context) -> Result<aws_sdk_supplychain::Client, SdkServiceError> {

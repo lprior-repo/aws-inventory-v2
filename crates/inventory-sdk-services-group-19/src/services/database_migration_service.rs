@@ -2,31 +2,18 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "database_migration_service/op_describe_connections.rs"]
 mod op_describe_connections;
-#[path = "database_migration_service/op_describe_data_migrations.rs"]
 mod op_describe_data_migrations;
-#[path = "database_migration_service/op_describe_data_providers.rs"]
 mod op_describe_data_providers;
-#[path = "database_migration_service/op_describe_event_subscriptions.rs"]
 mod op_describe_event_subscriptions;
-#[path = "database_migration_service/op_describe_fleet_advisor_collectors.rs"]
 mod op_describe_fleet_advisor_collectors;
-#[path = "database_migration_service/op_describe_fleet_advisor_databases.rs"]
 mod op_describe_fleet_advisor_databases;
-#[path = "database_migration_service/op_describe_instance_profiles.rs"]
 mod op_describe_instance_profiles;
-#[path = "database_migration_service/op_describe_migration_projects.rs"]
 mod op_describe_migration_projects;
-#[path = "database_migration_service/op_describe_pending_maintenance_actions.rs"]
 mod op_describe_pending_maintenance_actions;
-#[path = "database_migration_service/op_describe_replication_subnet_groups.rs"]
 mod op_describe_replication_subnet_groups;
-#[path = "database_migration_service/op_describe_replication_task_assessment_runs.rs"]
 mod op_describe_replication_task_assessment_runs;
-#[path = "database_migration_service/op_describe_replication_task_individual_assessments.rs"]
 mod op_describe_replication_task_individual_assessments;
-#[path = "database_migration_service/op_describe_replications.rs"]
 mod op_describe_replications;
 
 fn client(context: &Context) -> Result<aws_sdk_databasemigration::Client, SdkServiceError> {

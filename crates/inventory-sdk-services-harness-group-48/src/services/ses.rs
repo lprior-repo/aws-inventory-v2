@@ -1,13 +1,9 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "ses/op_create_configuration_set.rs"]
 mod op_create_configuration_set;
-#[path = "ses/op_create_receipt_filter.rs"]
 mod op_create_receipt_filter;
-#[path = "ses/op_create_receipt_rule_set.rs"]
 mod op_create_receipt_rule_set;
-#[path = "ses/op_create_template.rs"]
 mod op_create_template;
 
 fn client(context: &Context) -> Result<aws_sdk_ses::Client, SdkServiceError> {

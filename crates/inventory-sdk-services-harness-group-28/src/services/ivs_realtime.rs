@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "ivs_realtime/op_create_encoder_configuration.rs"]
 mod op_create_encoder_configuration;
-#[path = "ivs_realtime/op_create_ingest_configuration.rs"]
 mod op_create_ingest_configuration;
-#[path = "ivs_realtime/op_create_stage.rs"]
 mod op_create_stage;
-#[path = "ivs_realtime/op_create_storage_configuration.rs"]
 mod op_create_storage_configuration;
-#[path = "ivs_realtime/op_import_public_key.rs"]
 mod op_import_public_key;
 
 fn client(context: &Context) -> Result<aws_sdk_ivsrealtime::Client, SdkServiceError> {

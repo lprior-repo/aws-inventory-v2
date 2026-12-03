@@ -2,39 +2,22 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "workmail/op_describe_organization.rs"]
 mod op_describe_organization;
-#[path = "workmail/op_list_access_control_rules.rs"]
 mod op_list_access_control_rules;
-#[path = "workmail/op_list_aliases.rs"]
 mod op_list_aliases;
-#[path = "workmail/op_list_availability_configurations.rs"]
 mod op_list_availability_configurations;
-#[path = "workmail/op_list_group_members.rs"]
 mod op_list_group_members;
-#[path = "workmail/op_list_groups.rs"]
 mod op_list_groups;
-#[path = "workmail/op_list_groups_for_entity.rs"]
 mod op_list_groups_for_entity;
-#[path = "workmail/op_list_impersonation_roles.rs"]
 mod op_list_impersonation_roles;
-#[path = "workmail/op_list_mail_domains.rs"]
 mod op_list_mail_domains;
-#[path = "workmail/op_list_mailbox_permissions.rs"]
 mod op_list_mailbox_permissions;
-#[path = "workmail/op_list_mobile_device_access_overrides.rs"]
 mod op_list_mobile_device_access_overrides;
-#[path = "workmail/op_list_mobile_device_access_rules.rs"]
 mod op_list_mobile_device_access_rules;
-#[path = "workmail/op_list_organizations.rs"]
 mod op_list_organizations;
-#[path = "workmail/op_list_personal_access_tokens.rs"]
 mod op_list_personal_access_tokens;
-#[path = "workmail/op_list_resource_delegates.rs"]
 mod op_list_resource_delegates;
-#[path = "workmail/op_list_resources.rs"]
 mod op_list_resources;
-#[path = "workmail/op_list_users.rs"]
 mod op_list_users;
 
 fn client(context: &Context) -> Result<aws_sdk_workmail::Client, SdkServiceError> {

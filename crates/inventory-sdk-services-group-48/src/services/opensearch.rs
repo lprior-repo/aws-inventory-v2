@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "opensearch/op_list_applications.rs"]
 mod op_list_applications;
-#[path = "opensearch/op_list_direct_query_data_sources.rs"]
 mod op_list_direct_query_data_sources;
-#[path = "opensearch/op_list_domain_names.rs"]
 mod op_list_domain_names;
-#[path = "opensearch/op_list_vpc_endpoints.rs"]
 mod op_list_vpc_endpoints;
 
 fn client(context: &Context) -> Result<aws_sdk_opensearch::Client, SdkServiceError> {

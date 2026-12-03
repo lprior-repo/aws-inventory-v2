@@ -2,29 +2,17 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "eventbridge/op_describe_endpoint.rs"]
 mod op_describe_endpoint;
-#[path = "eventbridge/op_describe_event_bus.rs"]
 mod op_describe_event_bus;
-#[path = "eventbridge/op_describe_event_source.rs"]
 mod op_describe_event_source;
-#[path = "eventbridge/op_describe_rule.rs"]
 mod op_describe_rule;
-#[path = "eventbridge/op_list_api_destinations.rs"]
 mod op_list_api_destinations;
-#[path = "eventbridge/op_list_archives.rs"]
 mod op_list_archives;
-#[path = "eventbridge/op_list_connections.rs"]
 mod op_list_connections;
-#[path = "eventbridge/op_list_endpoints.rs"]
 mod op_list_endpoints;
-#[path = "eventbridge/op_list_event_buses.rs"]
 mod op_list_event_buses;
-#[path = "eventbridge/op_list_event_sources.rs"]
 mod op_list_event_sources;
-#[path = "eventbridge/op_list_replays.rs"]
 mod op_list_replays;
-#[path = "eventbridge/op_list_rules.rs"]
 mod op_list_rules;
 
 fn client(context: &Context) -> Result<aws_sdk_eventbridge::Client, SdkServiceError> {

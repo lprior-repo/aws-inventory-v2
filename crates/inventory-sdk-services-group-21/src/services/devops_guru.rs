@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "devops_guru/op_list_notification_channels.rs"]
 mod op_list_notification_channels;
 
 fn client(context: &Context) -> Result<aws_sdk_devopsguru::Client, SdkServiceError> {

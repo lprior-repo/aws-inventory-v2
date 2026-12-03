@@ -2,21 +2,13 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "cloudformation/op_describe_stacks.rs"]
 mod op_describe_stacks;
-#[path = "cloudformation/op_list_generated_templates.rs"]
 mod op_list_generated_templates;
-#[path = "cloudformation/op_list_resource_scans.rs"]
 mod op_list_resource_scans;
-#[path = "cloudformation/op_list_stack_resources.rs"]
 mod op_list_stack_resources;
-#[path = "cloudformation/op_list_stack_sets.rs"]
 mod op_list_stack_sets;
-#[path = "cloudformation/op_list_stacks.rs"]
 mod op_list_stacks;
-#[path = "cloudformation/op_list_type_versions.rs"]
 mod op_list_type_versions;
-#[path = "cloudformation/op_list_types.rs"]
 mod op_list_types;
 
 fn client(context: &Context) -> Result<aws_sdk_cloudformation::Client, SdkServiceError> {

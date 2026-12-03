@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "s3files/op_create_access_point.rs"]
 mod op_create_access_point;
-#[path = "s3files/op_create_file_system.rs"]
 mod op_create_file_system;
 
 fn client(context: &Context) -> Result<aws_sdk_s3files::Client, SdkServiceError> {

@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "service_catalog/op_list_constraints_for_portfolio.rs"]
 mod op_list_constraints_for_portfolio;
-#[path = "service_catalog/op_list_portfolios.rs"]
 mod op_list_portfolios;
-#[path = "service_catalog/op_list_principals_for_portfolio.rs"]
 mod op_list_principals_for_portfolio;
-#[path = "service_catalog/op_list_provisioned_product_plans.rs"]
 mod op_list_provisioned_product_plans;
-#[path = "service_catalog/op_list_service_actions.rs"]
 mod op_list_service_actions;
-#[path = "service_catalog/op_list_tag_options.rs"]
 mod op_list_tag_options;
 
 fn client(context: &Context) -> Result<aws_sdk_servicecatalog::Client, SdkServiceError> {

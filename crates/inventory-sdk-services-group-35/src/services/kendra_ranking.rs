@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "kendra_ranking/op_list_rescore_execution_plans.rs"]
 mod op_list_rescore_execution_plans;
 
 fn client(context: &Context) -> Result<aws_sdk_kendraranking::Client, SdkServiceError> {

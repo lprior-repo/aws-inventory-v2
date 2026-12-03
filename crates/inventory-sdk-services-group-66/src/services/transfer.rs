@@ -2,47 +2,26 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "transfer/op_describe_access.rs"]
 mod op_describe_access;
-#[path = "transfer/op_describe_agreement.rs"]
 mod op_describe_agreement;
-#[path = "transfer/op_describe_certificate.rs"]
 mod op_describe_certificate;
-#[path = "transfer/op_describe_connector.rs"]
 mod op_describe_connector;
-#[path = "transfer/op_describe_host_key.rs"]
 mod op_describe_host_key;
-#[path = "transfer/op_describe_profile.rs"]
 mod op_describe_profile;
-#[path = "transfer/op_describe_server.rs"]
 mod op_describe_server;
-#[path = "transfer/op_describe_user.rs"]
 mod op_describe_user;
-#[path = "transfer/op_describe_web_app.rs"]
 mod op_describe_web_app;
-#[path = "transfer/op_describe_workflow.rs"]
 mod op_describe_workflow;
-#[path = "transfer/op_list_accesses.rs"]
 mod op_list_accesses;
-#[path = "transfer/op_list_agreements.rs"]
 mod op_list_agreements;
-#[path = "transfer/op_list_certificates.rs"]
 mod op_list_certificates;
-#[path = "transfer/op_list_connectors.rs"]
 mod op_list_connectors;
-#[path = "transfer/op_list_host_keys.rs"]
 mod op_list_host_keys;
-#[path = "transfer/op_list_profiles.rs"]
 mod op_list_profiles;
-#[path = "transfer/op_list_servers.rs"]
 mod op_list_servers;
-#[path = "transfer/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
-#[path = "transfer/op_list_users.rs"]
 mod op_list_users;
-#[path = "transfer/op_list_web_apps.rs"]
 mod op_list_web_apps;
-#[path = "transfer/op_list_workflows.rs"]
 mod op_list_workflows;
 
 fn client(context: &Context) -> Result<aws_sdk_transfer::Client, SdkServiceError> {

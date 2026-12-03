@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "fsx/op_create_backup.rs"]
 mod op_create_backup;
-#[path = "fsx/op_create_data_repository_association.rs"]
 mod op_create_data_repository_association;
-#[path = "fsx/op_create_file_system.rs"]
 mod op_create_file_system;
 
 fn client(context: &Context) -> Result<aws_sdk_fsx::Client, SdkServiceError> {

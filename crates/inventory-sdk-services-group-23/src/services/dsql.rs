@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "dsql/op_list_clusters.rs"]
 mod op_list_clusters;
-#[path = "dsql/op_list_streams.rs"]
 mod op_list_streams;
 
 fn client(context: &Context) -> Result<aws_sdk_dsql::Client, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "mediatailor/op_put_playback_configuration.rs"]
 mod op_put_playback_configuration;
 
 fn client(context: &Context) -> Result<aws_sdk_mediatailor::Client, SdkServiceError> {

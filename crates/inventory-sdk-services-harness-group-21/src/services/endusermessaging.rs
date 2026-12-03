@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "endusermessaging/op_create_brand_profile.rs"]
 mod op_create_brand_profile;
 
 fn client(context: &Context) -> Result<aws_sdk_endusermessaging::Client, SdkServiceError> {

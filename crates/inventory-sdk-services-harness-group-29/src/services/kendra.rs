@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "kendra/op_create_index.rs"]
 mod op_create_index;
 
 fn client(context: &Context) -> Result<aws_sdk_kendra::Client, SdkServiceError> {

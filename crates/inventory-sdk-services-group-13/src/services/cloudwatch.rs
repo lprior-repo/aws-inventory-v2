@@ -2,27 +2,16 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "cloudwatch/op_describe_alarms.rs"]
 mod op_describe_alarms;
-#[path = "cloudwatch/op_describe_anomaly_detectors.rs"]
 mod op_describe_anomaly_detectors;
-#[path = "cloudwatch/op_describe_insight_rules.rs"]
 mod op_describe_insight_rules;
-#[path = "cloudwatch/op_get_dashboard.rs"]
 mod op_get_dashboard;
-#[path = "cloudwatch/op_get_dataset.rs"]
 mod op_get_dataset;
-#[path = "cloudwatch/op_get_metric_stream.rs"]
 mod op_get_metric_stream;
-#[path = "cloudwatch/op_get_o_tel_enrichment.rs"]
 mod op_get_o_tel_enrichment;
-#[path = "cloudwatch/op_list_alarm_mute_rules.rs"]
 mod op_list_alarm_mute_rules;
-#[path = "cloudwatch/op_list_dashboards.rs"]
 mod op_list_dashboards;
-#[path = "cloudwatch/op_list_metric_data_query_definitions.rs"]
 mod op_list_metric_data_query_definitions;
-#[path = "cloudwatch/op_list_metric_streams.rs"]
 mod op_list_metric_streams;
 
 fn client(context: &Context) -> Result<aws_sdk_cloudwatch::Client, SdkServiceError> {

@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "agent_registry_control/op_get_publisher.rs"]
 mod op_get_publisher;
-#[path = "agent_registry_control/op_list_publisher_associations.rs"]
 mod op_list_publisher_associations;
-#[path = "agent_registry_control/op_list_publishers.rs"]
 mod op_list_publishers;
-#[path = "agent_registry_control/op_list_registries.rs"]
 mod op_list_registries;
 
 fn client(context: &Context) -> Result<aws_sdk_agentregistrycontrol::Client, SdkServiceError> {

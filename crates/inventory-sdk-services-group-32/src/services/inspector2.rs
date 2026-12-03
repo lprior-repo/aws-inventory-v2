@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "inspector2/op_list_cis_scan_configurations.rs"]
 mod op_list_cis_scan_configurations;
-#[path = "inspector2/op_list_code_security_integrations.rs"]
 mod op_list_code_security_integrations;
-#[path = "inspector2/op_list_code_security_scan_configurations.rs"]
 mod op_list_code_security_scan_configurations;
-#[path = "inspector2/op_list_connector_scan_configurations.rs"]
 mod op_list_connector_scan_configurations;
-#[path = "inspector2/op_list_connectors.rs"]
 mod op_list_connectors;
-#[path = "inspector2/op_list_filters.rs"]
 mod op_list_filters;
 
 fn client(context: &Context) -> Result<aws_sdk_inspector2::Client, SdkServiceError> {

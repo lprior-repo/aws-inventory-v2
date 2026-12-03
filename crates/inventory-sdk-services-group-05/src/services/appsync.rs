@@ -2,27 +2,16 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "appsync/op_get_api.rs"]
 mod op_get_api;
-#[path = "appsync/op_get_domain_name.rs"]
 mod op_get_domain_name;
-#[path = "appsync/op_get_graphql_api.rs"]
 mod op_get_graphql_api;
-#[path = "appsync/op_list_apis.rs"]
 mod op_list_apis;
-#[path = "appsync/op_list_channel_namespaces.rs"]
 mod op_list_channel_namespaces;
-#[path = "appsync/op_list_data_sources.rs"]
 mod op_list_data_sources;
-#[path = "appsync/op_list_domain_names.rs"]
 mod op_list_domain_names;
-#[path = "appsync/op_list_functions.rs"]
 mod op_list_functions;
-#[path = "appsync/op_list_graphql_apis.rs"]
 mod op_list_graphql_apis;
-#[path = "appsync/op_list_resolvers.rs"]
 mod op_list_resolvers;
-#[path = "appsync/op_list_types.rs"]
 mod op_list_types;
 
 fn client(context: &Context) -> Result<aws_sdk_appsync::Client, SdkServiceError> {

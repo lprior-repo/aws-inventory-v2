@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "connecthealth/op_create_domain.rs"]
 mod op_create_domain;
-#[path = "connecthealth/op_create_subscription.rs"]
 mod op_create_subscription;
 
 fn client(context: &Context) -> Result<aws_sdk_connecthealth::Client, SdkServiceError> {

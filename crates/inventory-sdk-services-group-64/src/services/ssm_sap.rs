@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "ssm_sap/op_list_applications.rs"]
 mod op_list_applications;
-#[path = "ssm_sap/op_list_components.rs"]
 mod op_list_components;
-#[path = "ssm_sap/op_list_databases.rs"]
 mod op_list_databases;
-#[path = "ssm_sap/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client(context: &Context) -> Result<aws_sdk_ssmsap::Client, SdkServiceError> {

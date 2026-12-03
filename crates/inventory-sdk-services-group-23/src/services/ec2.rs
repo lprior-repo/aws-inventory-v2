@@ -2,375 +2,190 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "ec2/op_describe_account_attributes.rs"]
 mod op_describe_account_attributes;
-#[path = "ec2/op_describe_address_transfers.rs"]
 mod op_describe_address_transfers;
-#[path = "ec2/op_describe_addresses.rs"]
 mod op_describe_addresses;
-#[path = "ec2/op_describe_addresses_attribute.rs"]
 mod op_describe_addresses_attribute;
-#[path = "ec2/op_describe_application_status_checks.rs"]
 mod op_describe_application_status_checks;
-#[path = "ec2/op_describe_bundle_tasks.rs"]
 mod op_describe_bundle_tasks;
-#[path = "ec2/op_describe_byoip_cidrs.rs"]
 mod op_describe_byoip_cidrs;
-#[path = "ec2/op_describe_capacity_block_status.rs"]
 mod op_describe_capacity_block_status;
-#[path = "ec2/op_describe_capacity_blocks.rs"]
 mod op_describe_capacity_blocks;
-#[path = "ec2/op_describe_capacity_manager_data_exports.rs"]
 mod op_describe_capacity_manager_data_exports;
-#[path = "ec2/op_describe_capacity_reservation_cancellation_quotes.rs"]
 mod op_describe_capacity_reservation_cancellation_quotes;
-#[path = "ec2/op_describe_capacity_reservation_date_change_quotes.rs"]
 mod op_describe_capacity_reservation_date_change_quotes;
-#[path = "ec2/op_describe_capacity_reservation_fleets.rs"]
 mod op_describe_capacity_reservation_fleets;
-#[path = "ec2/op_describe_capacity_reservation_topology.rs"]
 mod op_describe_capacity_reservation_topology;
-#[path = "ec2/op_describe_capacity_reservations.rs"]
 mod op_describe_capacity_reservations;
-#[path = "ec2/op_describe_carrier_gateways.rs"]
 mod op_describe_carrier_gateways;
-#[path = "ec2/op_describe_classic_link_instances.rs"]
 mod op_describe_classic_link_instances;
-#[path = "ec2/op_describe_client_vpn_connections.rs"]
 mod op_describe_client_vpn_connections;
-#[path = "ec2/op_describe_client_vpn_endpoints.rs"]
 mod op_describe_client_vpn_endpoints;
-#[path = "ec2/op_describe_client_vpn_target_networks.rs"]
 mod op_describe_client_vpn_target_networks;
-#[path = "ec2/op_describe_coip_pools.rs"]
 mod op_describe_coip_pools;
-#[path = "ec2/op_describe_customer_gateways.rs"]
 mod op_describe_customer_gateways;
-#[path = "ec2/op_describe_declarative_policies_reports.rs"]
 mod op_describe_declarative_policies_reports;
-#[path = "ec2/op_describe_dhcp_options.rs"]
 mod op_describe_dhcp_options;
-#[path = "ec2/op_describe_egress_only_internet_gateways.rs"]
 mod op_describe_egress_only_internet_gateways;
-#[path = "ec2/op_describe_elastic_gpus.rs"]
 mod op_describe_elastic_gpus;
-#[path = "ec2/op_describe_export_image_tasks.rs"]
 mod op_describe_export_image_tasks;
-#[path = "ec2/op_describe_export_tasks.rs"]
 mod op_describe_export_tasks;
-#[path = "ec2/op_describe_fast_launch_images.rs"]
 mod op_describe_fast_launch_images;
-#[path = "ec2/op_describe_fast_snapshot_restores.rs"]
 mod op_describe_fast_snapshot_restores;
-#[path = "ec2/op_describe_flow_logs.rs"]
 mod op_describe_flow_logs;
-#[path = "ec2/op_describe_fpga_images.rs"]
 mod op_describe_fpga_images;
-#[path = "ec2/op_describe_host_reservations.rs"]
 mod op_describe_host_reservations;
-#[path = "ec2/op_describe_hosts.rs"]
 mod op_describe_hosts;
-#[path = "ec2/op_describe_iam_instance_profile_associations.rs"]
 mod op_describe_iam_instance_profile_associations;
-#[path = "ec2/op_describe_id_format.rs"]
 mod op_describe_id_format;
-#[path = "ec2/op_describe_image_usage_report_entries.rs"]
 mod op_describe_image_usage_report_entries;
-#[path = "ec2/op_describe_image_usage_reports.rs"]
 mod op_describe_image_usage_reports;
-#[path = "ec2/op_describe_images.rs"]
 mod op_describe_images;
-#[path = "ec2/op_describe_instance_connect_endpoints.rs"]
 mod op_describe_instance_connect_endpoints;
-#[path = "ec2/op_describe_instance_credit_specifications.rs"]
 mod op_describe_instance_credit_specifications;
-#[path = "ec2/op_describe_instance_event_windows.rs"]
 mod op_describe_instance_event_windows;
-#[path = "ec2/op_describe_instance_image_metadata.rs"]
 mod op_describe_instance_image_metadata;
-#[path = "ec2/op_describe_instance_sql_ha_states.rs"]
 mod op_describe_instance_sql_ha_states;
-#[path = "ec2/op_describe_instance_status.rs"]
 mod op_describe_instance_status;
-#[path = "ec2/op_describe_instance_topology.rs"]
 mod op_describe_instance_topology;
-#[path = "ec2/op_describe_instances.rs"]
 mod op_describe_instances;
-#[path = "ec2/op_describe_internet_gateways.rs"]
 mod op_describe_internet_gateways;
-#[path = "ec2/op_describe_ipam_byoasn.rs"]
 mod op_describe_ipam_byoasn;
-#[path = "ec2/op_describe_ipam_internet_registry_associations.rs"]
 mod op_describe_ipam_internet_registry_associations;
-#[path = "ec2/op_describe_ipam_policies.rs"]
 mod op_describe_ipam_policies;
-#[path = "ec2/op_describe_ipam_pool_allocations.rs"]
 mod op_describe_ipam_pool_allocations;
-#[path = "ec2/op_describe_ipam_pools.rs"]
 mod op_describe_ipam_pools;
-#[path = "ec2/op_describe_ipam_prefix_list_resolver_targets.rs"]
 mod op_describe_ipam_prefix_list_resolver_targets;
-#[path = "ec2/op_describe_ipam_prefix_list_resolvers.rs"]
 mod op_describe_ipam_prefix_list_resolvers;
-#[path = "ec2/op_describe_ipam_resource_discoveries.rs"]
 mod op_describe_ipam_resource_discoveries;
-#[path = "ec2/op_describe_ipam_resource_discovery_associations.rs"]
 mod op_describe_ipam_resource_discovery_associations;
-#[path = "ec2/op_describe_ipam_scopes.rs"]
 mod op_describe_ipam_scopes;
-#[path = "ec2/op_describe_ipams.rs"]
 mod op_describe_ipams;
-#[path = "ec2/op_describe_ipv6_pools.rs"]
 mod op_describe_ipv6_pools;
-#[path = "ec2/op_describe_key_pairs.rs"]
 mod op_describe_key_pairs;
-#[path = "ec2/op_describe_launch_templates.rs"]
 mod op_describe_launch_templates;
-#[path = "ec2/op_describe_local_gateway_route_table_virtual_interface_group_associations.rs"]
 mod op_describe_local_gateway_route_table_virtual_interface_group_associations;
-#[path = "ec2/op_describe_local_gateway_route_table_vpc_associations.rs"]
 mod op_describe_local_gateway_route_table_vpc_associations;
-#[path = "ec2/op_describe_local_gateway_route_tables.rs"]
 mod op_describe_local_gateway_route_tables;
-#[path = "ec2/op_describe_local_gateway_virtual_interface_groups.rs"]
 mod op_describe_local_gateway_virtual_interface_groups;
-#[path = "ec2/op_describe_local_gateway_virtual_interfaces.rs"]
 mod op_describe_local_gateway_virtual_interfaces;
-#[path = "ec2/op_describe_local_gateways.rs"]
 mod op_describe_local_gateways;
-#[path = "ec2/op_describe_locked_snapshots.rs"]
 mod op_describe_locked_snapshots;
-#[path = "ec2/op_describe_mac_hosts.rs"]
 mod op_describe_mac_hosts;
-#[path = "ec2/op_describe_mac_modification_tasks.rs"]
 mod op_describe_mac_modification_tasks;
-#[path = "ec2/op_describe_managed_prefix_lists.rs"]
 mod op_describe_managed_prefix_lists;
-#[path = "ec2/op_describe_metric_categories.rs"]
 mod op_describe_metric_categories;
-#[path = "ec2/op_describe_moving_addresses.rs"]
 mod op_describe_moving_addresses;
-#[path = "ec2/op_describe_nat_gateways.rs"]
 mod op_describe_nat_gateways;
-#[path = "ec2/op_describe_network_acls.rs"]
 mod op_describe_network_acls;
-#[path = "ec2/op_describe_network_insights_access_scope_analyses.rs"]
 mod op_describe_network_insights_access_scope_analyses;
-#[path = "ec2/op_describe_network_insights_access_scopes.rs"]
 mod op_describe_network_insights_access_scopes;
-#[path = "ec2/op_describe_network_insights_analyses.rs"]
 mod op_describe_network_insights_analyses;
-#[path = "ec2/op_describe_network_insights_paths.rs"]
 mod op_describe_network_insights_paths;
-#[path = "ec2/op_describe_network_interface_permissions.rs"]
 mod op_describe_network_interface_permissions;
-#[path = "ec2/op_describe_network_interfaces.rs"]
 mod op_describe_network_interfaces;
-#[path = "ec2/op_describe_networking_flex_cost_allocation_policies.rs"]
 mod op_describe_networking_flex_cost_allocation_policies;
-#[path = "ec2/op_describe_networking_flex_cost_allocation_policy_associations.rs"]
 mod op_describe_networking_flex_cost_allocation_policy_associations;
-#[path = "ec2/op_describe_outpost_lags.rs"]
 mod op_describe_outpost_lags;
-#[path = "ec2/op_describe_placement_groups.rs"]
 mod op_describe_placement_groups;
-#[path = "ec2/op_describe_principal_id_format.rs"]
 mod op_describe_principal_id_format;
-#[path = "ec2/op_describe_public_ipv4_pools.rs"]
 mod op_describe_public_ipv4_pools;
-#[path = "ec2/op_describe_regions.rs"]
 mod op_describe_regions;
-#[path = "ec2/op_describe_replace_root_volume_tasks.rs"]
 mod op_describe_replace_root_volume_tasks;
-#[path = "ec2/op_describe_reserved_instances.rs"]
 mod op_describe_reserved_instances;
-#[path = "ec2/op_describe_reserved_instances_listings.rs"]
 mod op_describe_reserved_instances_listings;
-#[path = "ec2/op_describe_reserved_instances_modifications.rs"]
 mod op_describe_reserved_instances_modifications;
-#[path = "ec2/op_describe_route_server_endpoints.rs"]
 mod op_describe_route_server_endpoints;
-#[path = "ec2/op_describe_route_server_peers.rs"]
 mod op_describe_route_server_peers;
-#[path = "ec2/op_describe_route_servers.rs"]
 mod op_describe_route_servers;
-#[path = "ec2/op_describe_route_tables.rs"]
 mod op_describe_route_tables;
-#[path = "ec2/op_describe_scheduled_instances.rs"]
 mod op_describe_scheduled_instances;
-#[path = "ec2/op_describe_secondary_interfaces.rs"]
 mod op_describe_secondary_interfaces;
-#[path = "ec2/op_describe_secondary_network_acl_associations.rs"]
 mod op_describe_secondary_network_acl_associations;
-#[path = "ec2/op_describe_secondary_network_acl_entries.rs"]
 mod op_describe_secondary_network_acl_entries;
-#[path = "ec2/op_describe_secondary_network_acls.rs"]
 mod op_describe_secondary_network_acls;
-#[path = "ec2/op_describe_secondary_networks.rs"]
 mod op_describe_secondary_networks;
-#[path = "ec2/op_describe_secondary_subnets.rs"]
 mod op_describe_secondary_subnets;
-#[path = "ec2/op_describe_security_group_rules.rs"]
 mod op_describe_security_group_rules;
-#[path = "ec2/op_describe_security_group_vpc_associations.rs"]
 mod op_describe_security_group_vpc_associations;
-#[path = "ec2/op_describe_security_groups.rs"]
 mod op_describe_security_groups;
-#[path = "ec2/op_describe_service_link_virtual_interfaces.rs"]
 mod op_describe_service_link_virtual_interfaces;
-#[path = "ec2/op_describe_snapshot_tier_status.rs"]
 mod op_describe_snapshot_tier_status;
-#[path = "ec2/op_describe_snapshots.rs"]
 mod op_describe_snapshots;
-#[path = "ec2/op_describe_spot_datafeed_subscription.rs"]
 mod op_describe_spot_datafeed_subscription;
-#[path = "ec2/op_describe_stale_security_groups.rs"]
 mod op_describe_stale_security_groups;
-#[path = "ec2/op_describe_subnets.rs"]
 mod op_describe_subnets;
-#[path = "ec2/op_describe_tags.rs"]
 mod op_describe_tags;
-#[path = "ec2/op_describe_traffic_mirror_filter_rules.rs"]
 mod op_describe_traffic_mirror_filter_rules;
-#[path = "ec2/op_describe_traffic_mirror_filters.rs"]
 mod op_describe_traffic_mirror_filters;
-#[path = "ec2/op_describe_traffic_mirror_sessions.rs"]
 mod op_describe_traffic_mirror_sessions;
-#[path = "ec2/op_describe_traffic_mirror_targets.rs"]
 mod op_describe_traffic_mirror_targets;
-#[path = "ec2/op_describe_transit_gateway_attachments.rs"]
 mod op_describe_transit_gateway_attachments;
-#[path = "ec2/op_describe_transit_gateway_connect_peers.rs"]
 mod op_describe_transit_gateway_connect_peers;
-#[path = "ec2/op_describe_transit_gateway_connects.rs"]
 mod op_describe_transit_gateway_connects;
-#[path = "ec2/op_describe_transit_gateway_metering_policies.rs"]
 mod op_describe_transit_gateway_metering_policies;
-#[path = "ec2/op_describe_transit_gateway_multicast_domains.rs"]
 mod op_describe_transit_gateway_multicast_domains;
-#[path = "ec2/op_describe_transit_gateway_network_function_attachments.rs"]
 mod op_describe_transit_gateway_network_function_attachments;
-#[path = "ec2/op_describe_transit_gateway_peering_attachments.rs"]
 mod op_describe_transit_gateway_peering_attachments;
-#[path = "ec2/op_describe_transit_gateway_policy_tables.rs"]
 mod op_describe_transit_gateway_policy_tables;
-#[path = "ec2/op_describe_transit_gateway_route_table_announcements.rs"]
 mod op_describe_transit_gateway_route_table_announcements;
-#[path = "ec2/op_describe_transit_gateway_route_tables.rs"]
 mod op_describe_transit_gateway_route_tables;
-#[path = "ec2/op_describe_transit_gateway_vpc_attachments.rs"]
 mod op_describe_transit_gateway_vpc_attachments;
-#[path = "ec2/op_describe_transit_gateways.rs"]
 mod op_describe_transit_gateways;
-#[path = "ec2/op_describe_trunk_interface_associations.rs"]
 mod op_describe_trunk_interface_associations;
-#[path = "ec2/op_describe_verified_access_endpoints.rs"]
 mod op_describe_verified_access_endpoints;
-#[path = "ec2/op_describe_verified_access_groups.rs"]
 mod op_describe_verified_access_groups;
-#[path = "ec2/op_describe_verified_access_instance_logging_configurations.rs"]
 mod op_describe_verified_access_instance_logging_configurations;
-#[path = "ec2/op_describe_verified_access_instances.rs"]
 mod op_describe_verified_access_instances;
-#[path = "ec2/op_describe_verified_access_trust_providers.rs"]
 mod op_describe_verified_access_trust_providers;
-#[path = "ec2/op_describe_virtual_edge_network_gateway_allowed_advertisements.rs"]
 mod op_describe_virtual_edge_network_gateway_allowed_advertisements;
-#[path = "ec2/op_describe_virtual_edge_network_gateway_route_table_associations.rs"]
 mod op_describe_virtual_edge_network_gateway_route_table_associations;
-#[path = "ec2/op_describe_virtual_edge_network_gateway_route_table_fib.rs"]
 mod op_describe_virtual_edge_network_gateway_route_table_fib;
-#[path = "ec2/op_describe_virtual_edge_network_gateway_route_table_rib.rs"]
 mod op_describe_virtual_edge_network_gateway_route_table_rib;
-#[path = "ec2/op_describe_virtual_edge_network_gateway_route_tables.rs"]
 mod op_describe_virtual_edge_network_gateway_route_tables;
-#[path = "ec2/op_describe_virtual_edge_network_gateway_routes.rs"]
 mod op_describe_virtual_edge_network_gateway_routes;
-#[path = "ec2/op_describe_virtual_edge_network_gateways.rs"]
 mod op_describe_virtual_edge_network_gateways;
-#[path = "ec2/op_describe_virtual_edge_network_route_server_peers.rs"]
 mod op_describe_virtual_edge_network_route_server_peers;
-#[path = "ec2/op_describe_volume_status.rs"]
 mod op_describe_volume_status;
-#[path = "ec2/op_describe_volumes.rs"]
 mod op_describe_volumes;
-#[path = "ec2/op_describe_volumes_modifications.rs"]
 mod op_describe_volumes_modifications;
-#[path = "ec2/op_describe_vpc_block_public_access_exclusions.rs"]
 mod op_describe_vpc_block_public_access_exclusions;
-#[path = "ec2/op_describe_vpc_block_public_access_options.rs"]
 mod op_describe_vpc_block_public_access_options;
-#[path = "ec2/op_describe_vpc_classic_link.rs"]
 mod op_describe_vpc_classic_link;
-#[path = "ec2/op_describe_vpc_classic_link_dns_support.rs"]
 mod op_describe_vpc_classic_link_dns_support;
-#[path = "ec2/op_describe_vpc_encryption_controls.rs"]
 mod op_describe_vpc_encryption_controls;
-#[path = "ec2/op_describe_vpc_endpoint_associations.rs"]
 mod op_describe_vpc_endpoint_associations;
-#[path = "ec2/op_describe_vpc_endpoint_connection_notifications.rs"]
 mod op_describe_vpc_endpoint_connection_notifications;
-#[path = "ec2/op_describe_vpc_endpoint_connections.rs"]
 mod op_describe_vpc_endpoint_connections;
-#[path = "ec2/op_describe_vpc_endpoint_service_configurations.rs"]
 mod op_describe_vpc_endpoint_service_configurations;
-#[path = "ec2/op_describe_vpc_endpoint_service_permissions.rs"]
 mod op_describe_vpc_endpoint_service_permissions;
-#[path = "ec2/op_describe_vpc_endpoints.rs"]
 mod op_describe_vpc_endpoints;
-#[path = "ec2/op_describe_vpc_peering_connections.rs"]
 mod op_describe_vpc_peering_connections;
-#[path = "ec2/op_describe_vpcs.rs"]
 mod op_describe_vpcs;
-#[path = "ec2/op_describe_vpn_concentrators.rs"]
 mod op_describe_vpn_concentrators;
-#[path = "ec2/op_describe_vpn_connections.rs"]
 mod op_describe_vpn_connections;
-#[path = "ec2/op_describe_vpn_gateways.rs"]
 mod op_describe_vpn_gateways;
-#[path = "ec2/op_get_associated_ipv6_pool_cidrs.rs"]
 mod op_get_associated_ipv6_pool_cidrs;
-#[path = "ec2/op_get_client_vpn_endpoint_authorization_policy.rs"]
 mod op_get_client_vpn_endpoint_authorization_policy;
-#[path = "ec2/op_get_declarative_policies_report_summary.rs"]
 mod op_get_declarative_policies_report_summary;
-#[path = "ec2/op_get_groups_for_capacity_reservation.rs"]
 mod op_get_groups_for_capacity_reservation;
-#[path = "ec2/op_get_ipam_pool_allocations.rs"]
 mod op_get_ipam_pool_allocations;
-#[path = "ec2/op_get_ipam_pool_cidrs.rs"]
 mod op_get_ipam_pool_cidrs;
-#[path = "ec2/op_get_ipam_resource_cidrs.rs"]
 mod op_get_ipam_resource_cidrs;
-#[path = "ec2/op_get_network_insights_access_scope_analysis_findings.rs"]
 mod op_get_network_insights_access_scope_analysis_findings;
-#[path = "ec2/op_get_network_insights_access_scope_content.rs"]
 mod op_get_network_insights_access_scope_content;
-#[path = "ec2/op_get_networking_flex_cost_allocation_policy_versions.rs"]
 mod op_get_networking_flex_cost_allocation_policy_versions;
-#[path = "ec2/op_get_route_server_associations.rs"]
 mod op_get_route_server_associations;
-#[path = "ec2/op_get_route_server_propagations.rs"]
 mod op_get_route_server_propagations;
-#[path = "ec2/op_get_security_groups_for_vpc.rs"]
 mod op_get_security_groups_for_vpc;
-#[path = "ec2/op_get_transit_gateway_attachment_nat_configuration.rs"]
 mod op_get_transit_gateway_attachment_nat_configuration;
-#[path = "ec2/op_get_transit_gateway_attachment_propagations.rs"]
 mod op_get_transit_gateway_attachment_propagations;
-#[path = "ec2/op_get_transit_gateway_policy_table_associations.rs"]
 mod op_get_transit_gateway_policy_table_associations;
-#[path = "ec2/op_get_transit_gateway_prefix_list_references.rs"]
 mod op_get_transit_gateway_prefix_list_references;
-#[path = "ec2/op_get_transit_gateway_route_table_associations.rs"]
 mod op_get_transit_gateway_route_table_associations;
-#[path = "ec2/op_get_vpc_resources_blocking_encryption_enforcement.rs"]
 mod op_get_vpc_resources_blocking_encryption_enforcement;
-#[path = "ec2/op_list_images_in_recycle_bin.rs"]
 mod op_list_images_in_recycle_bin;
-#[path = "ec2/op_list_snapshots_in_recycle_bin.rs"]
 mod op_list_snapshots_in_recycle_bin;
-#[path = "ec2/op_list_volumes_in_recycle_bin.rs"]
 mod op_list_volumes_in_recycle_bin;
 
 fn client(context: &Context) -> Result<aws_sdk_ec2::Client, SdkServiceError> {

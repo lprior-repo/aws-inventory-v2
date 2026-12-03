@@ -2,27 +2,16 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "drs/op_describe_jobs.rs"]
 mod op_describe_jobs;
-#[path = "drs/op_describe_launch_configuration_templates.rs"]
 mod op_describe_launch_configuration_templates;
-#[path = "drs/op_describe_recovery_instances.rs"]
 mod op_describe_recovery_instances;
-#[path = "drs/op_describe_recovery_snapshots.rs"]
 mod op_describe_recovery_snapshots;
-#[path = "drs/op_describe_replication_configuration_templates.rs"]
 mod op_describe_replication_configuration_templates;
-#[path = "drs/op_describe_source_networks.rs"]
 mod op_describe_source_networks;
-#[path = "drs/op_describe_source_servers.rs"]
 mod op_describe_source_servers;
-#[path = "drs/op_list_recovery_plan_execution_steps.rs"]
 mod op_list_recovery_plan_execution_steps;
-#[path = "drs/op_list_recovery_plan_executions.rs"]
 mod op_list_recovery_plan_executions;
-#[path = "drs/op_list_recovery_plan_steps.rs"]
 mod op_list_recovery_plan_steps;
-#[path = "drs/op_list_recovery_plans.rs"]
 mod op_list_recovery_plans;
 
 fn client(context: &Context) -> Result<aws_sdk_drs::Client, SdkServiceError> {

@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "payment_cryptography/op_get_alias.rs"]
 mod op_get_alias;
-#[path = "payment_cryptography/op_list_aliases.rs"]
 mod op_list_aliases;
-#[path = "payment_cryptography/op_list_keys.rs"]
 mod op_list_keys;
 
 fn client(context: &Context) -> Result<aws_sdk_paymentcryptography::Client, SdkServiceError> {

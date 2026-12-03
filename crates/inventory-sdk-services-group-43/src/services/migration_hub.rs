@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "migration_hub/op_list_application_states.rs"]
 mod op_list_application_states;
-#[path = "migration_hub/op_list_progress_update_streams.rs"]
 mod op_list_progress_update_streams;
 
 fn client(context: &Context) -> Result<aws_sdk_migrationhub::Client, SdkServiceError> {

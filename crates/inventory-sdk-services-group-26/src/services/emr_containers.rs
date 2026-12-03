@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "emr_containers/op_list_security_configurations.rs"]
 mod op_list_security_configurations;
-#[path = "emr_containers/op_list_virtual_clusters.rs"]
 mod op_list_virtual_clusters;
 
 fn client(context: &Context) -> Result<aws_sdk_emrcontainers::Client, SdkServiceError> {

@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "location/op_create_geofence_collection.rs"]
 mod op_create_geofence_collection;
-#[path = "location/op_create_tracker.rs"]
 mod op_create_tracker;
 
 fn client(context: &Context) -> Result<aws_sdk_location::Client, SdkServiceError> {

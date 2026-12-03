@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "route53globalresolver/op_list_access_sources.rs"]
 mod op_list_access_sources;
-#[path = "route53globalresolver/op_list_dns_views.rs"]
 mod op_list_dns_views;
-#[path = "route53globalresolver/op_list_firewall_domain_lists.rs"]
 mod op_list_firewall_domain_lists;
-#[path = "route53globalresolver/op_list_firewall_rules.rs"]
 mod op_list_firewall_rules;
-#[path = "route53globalresolver/op_list_global_resolvers.rs"]
 mod op_list_global_resolvers;
-#[path = "route53globalresolver/op_list_hosted_zone_associations.rs"]
 mod op_list_hosted_zone_associations;
 
 fn client(context: &Context) -> Result<aws_sdk_route53globalresolver::Client, SdkServiceError> {

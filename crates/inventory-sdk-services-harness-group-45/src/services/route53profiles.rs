@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "route53profiles/op_associate_profile.rs"]
 mod op_associate_profile;
-#[path = "route53profiles/op_associate_resource_to_profile.rs"]
 mod op_associate_resource_to_profile;
-#[path = "route53profiles/op_create_profile.rs"]
 mod op_create_profile;
 
 fn client(context: &Context) -> Result<aws_sdk_route53profiles::Client, SdkServiceError> {

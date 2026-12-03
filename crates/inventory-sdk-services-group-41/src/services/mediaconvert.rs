@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "mediaconvert/op_get_queue.rs"]
 mod op_get_queue;
-#[path = "mediaconvert/op_list_queues.rs"]
 mod op_list_queues;
 
 fn client(context: &Context) -> Result<aws_sdk_mediaconvert::Client, SdkServiceError> {

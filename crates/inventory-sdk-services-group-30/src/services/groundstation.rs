@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "groundstation/op_get_mission_profile.rs"]
 mod op_get_mission_profile;
-#[path = "groundstation/op_list_configs.rs"]
 mod op_list_configs;
-#[path = "groundstation/op_list_dataflow_endpoint_groups.rs"]
 mod op_list_dataflow_endpoint_groups;
-#[path = "groundstation/op_list_mission_profiles.rs"]
 mod op_list_mission_profiles;
-#[path = "groundstation/op_list_satellites.rs"]
 mod op_list_satellites;
 
 fn client(context: &Context) -> Result<aws_sdk_groundstation::Client, SdkServiceError> {

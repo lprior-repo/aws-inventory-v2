@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "codeconnections/op_get_connection.rs"]
 mod op_get_connection;
-#[path = "codeconnections/op_get_repository_link.rs"]
 mod op_get_repository_link;
-#[path = "codeconnections/op_list_connections.rs"]
 mod op_list_connections;
-#[path = "codeconnections/op_list_hosts.rs"]
 mod op_list_hosts;
-#[path = "codeconnections/op_list_repository_links.rs"]
 mod op_list_repository_links;
 
 fn client(context: &Context) -> Result<aws_sdk_codeconnections::Client, SdkServiceError> {

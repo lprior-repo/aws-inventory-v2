@@ -2,57 +2,31 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "waf_regional/op_get_byte_match_set.rs"]
 mod op_get_byte_match_set;
-#[path = "waf_regional/op_get_geo_match_set.rs"]
 mod op_get_geo_match_set;
-#[path = "waf_regional/op_get_ip_set.rs"]
 mod op_get_ip_set;
-#[path = "waf_regional/op_get_rate_based_rule.rs"]
 mod op_get_rate_based_rule;
-#[path = "waf_regional/op_get_regex_match_set.rs"]
 mod op_get_regex_match_set;
-#[path = "waf_regional/op_get_regex_pattern_set.rs"]
 mod op_get_regex_pattern_set;
-#[path = "waf_regional/op_get_rule.rs"]
 mod op_get_rule;
-#[path = "waf_regional/op_get_rule_group.rs"]
 mod op_get_rule_group;
-#[path = "waf_regional/op_get_size_constraint_set.rs"]
 mod op_get_size_constraint_set;
-#[path = "waf_regional/op_get_sql_injection_match_set.rs"]
 mod op_get_sql_injection_match_set;
-#[path = "waf_regional/op_get_web_acl.rs"]
 mod op_get_web_acl;
-#[path = "waf_regional/op_get_xss_match_set.rs"]
 mod op_get_xss_match_set;
-#[path = "waf_regional/op_list_byte_match_sets.rs"]
 mod op_list_byte_match_sets;
-#[path = "waf_regional/op_list_geo_match_sets.rs"]
 mod op_list_geo_match_sets;
-#[path = "waf_regional/op_list_ip_sets.rs"]
 mod op_list_ip_sets;
-#[path = "waf_regional/op_list_logging_configurations.rs"]
 mod op_list_logging_configurations;
-#[path = "waf_regional/op_list_rate_based_rules.rs"]
 mod op_list_rate_based_rules;
-#[path = "waf_regional/op_list_regex_match_sets.rs"]
 mod op_list_regex_match_sets;
-#[path = "waf_regional/op_list_regex_pattern_sets.rs"]
 mod op_list_regex_pattern_sets;
-#[path = "waf_regional/op_list_resources_for_web_acl.rs"]
 mod op_list_resources_for_web_acl;
-#[path = "waf_regional/op_list_rule_groups.rs"]
 mod op_list_rule_groups;
-#[path = "waf_regional/op_list_rules.rs"]
 mod op_list_rules;
-#[path = "waf_regional/op_list_size_constraint_sets.rs"]
 mod op_list_size_constraint_sets;
-#[path = "waf_regional/op_list_sql_injection_match_sets.rs"]
 mod op_list_sql_injection_match_sets;
-#[path = "waf_regional/op_list_web_acls.rs"]
 mod op_list_web_acls;
-#[path = "waf_regional/op_list_xss_match_sets.rs"]
 mod op_list_xss_match_sets;
 
 fn client(context: &Context) -> Result<aws_sdk_wafregional::Client, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "translate/op_import_terminology.rs"]
 mod op_import_terminology;
 
 fn client(context: &Context) -> Result<aws_sdk_translate::Client, SdkServiceError> {

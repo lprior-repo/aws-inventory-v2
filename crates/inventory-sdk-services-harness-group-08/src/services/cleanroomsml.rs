@@ -1,11 +1,8 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "cleanroomsml/op_create_audience_model.rs"]
 mod op_create_audience_model;
-#[path = "cleanroomsml/op_create_configured_model_algorithm.rs"]
 mod op_create_configured_model_algorithm;
-#[path = "cleanroomsml/op_create_training_dataset.rs"]
 mod op_create_training_dataset;
 
 fn client(context: &Context) -> Result<aws_sdk_cleanroomsml::Client, SdkServiceError> {

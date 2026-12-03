@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "appconfig/op_create_application.rs"]
 mod op_create_application;
-#[path = "appconfig/op_create_configuration_profile.rs"]
 mod op_create_configuration_profile;
-#[path = "appconfig/op_create_environment.rs"]
 mod op_create_environment;
-#[path = "appconfig/op_create_experiment_definition.rs"]
 mod op_create_experiment_definition;
-#[path = "appconfig/op_create_extension.rs"]
 mod op_create_extension;
-#[path = "appconfig/op_create_extension_association.rs"]
 mod op_create_extension_association;
 
 fn client(context: &Context) -> Result<aws_sdk_appconfig::Client, SdkServiceError> {

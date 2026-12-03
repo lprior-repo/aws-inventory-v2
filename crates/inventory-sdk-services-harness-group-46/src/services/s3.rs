@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "s3/op_create_bucket.rs"]
 mod op_create_bucket;
-#[path = "s3/op_put_bucket_policy.rs"]
 mod op_put_bucket_policy;
-#[path = "s3/op_put_bucket_versioning.rs"]
 mod op_put_bucket_versioning;
-#[path = "s3/op_put_object.rs"]
 mod op_put_object;
-#[path = "s3/op_put_public_access_block.rs"]
 mod op_put_public_access_block;
 
 fn client(context: &Context) -> Result<aws_sdk_s3::Client, SdkServiceError> {

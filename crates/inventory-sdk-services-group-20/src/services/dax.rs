@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "dax/op_describe_clusters.rs"]
 mod op_describe_clusters;
-#[path = "dax/op_describe_parameter_groups.rs"]
 mod op_describe_parameter_groups;
-#[path = "dax/op_describe_subnet_groups.rs"]
 mod op_describe_subnet_groups;
 
 fn client(context: &Context) -> Result<aws_sdk_dax::Client, SdkServiceError> {

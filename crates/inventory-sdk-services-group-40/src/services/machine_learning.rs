@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "machine_learning/op_describe_batch_predictions.rs"]
 mod op_describe_batch_predictions;
-#[path = "machine_learning/op_describe_evaluations.rs"]
 mod op_describe_evaluations;
-#[path = "machine_learning/op_describe_ml_models.rs"]
 mod op_describe_ml_models;
 
 fn client(context: &Context) -> Result<aws_sdk_machinelearning::Client, SdkServiceError> {

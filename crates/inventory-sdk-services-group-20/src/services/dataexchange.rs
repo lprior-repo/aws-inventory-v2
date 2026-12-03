@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "dataexchange/op_list_data_grants.rs"]
 mod op_list_data_grants;
-#[path = "dataexchange/op_list_data_set_revisions.rs"]
 mod op_list_data_set_revisions;
-#[path = "dataexchange/op_list_data_sets.rs"]
 mod op_list_data_sets;
-#[path = "dataexchange/op_list_event_actions.rs"]
 mod op_list_event_actions;
-#[path = "dataexchange/op_list_received_data_grants.rs"]
 mod op_list_received_data_grants;
-#[path = "dataexchange/op_list_revision_assets.rs"]
 mod op_list_revision_assets;
 
 fn client(context: &Context) -> Result<aws_sdk_dataexchange::Client, SdkServiceError> {
