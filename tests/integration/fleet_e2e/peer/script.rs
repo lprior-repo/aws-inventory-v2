@@ -210,10 +210,6 @@ impl Script {
 }
 
 fn reply_status(phase: Phase, request: &Request, attempt: u16) -> u16 {
-    if request.operation == "DescribeRegions" {
-        return 403;
-    }
-
     if request.operation != "DescribeInstances" || request.region != crate::fleet_e2e::REGION {
         return 200;
     }

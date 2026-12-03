@@ -296,9 +296,8 @@ pub(super) fn respond(request: &Request, scenario: &Scenario) -> Result<Response
         return script.respond(request, scenario);
     }
     let protocol = wire_protocol(request.service.as_str())?;
-    let denied = request.operation == "DescribeRegions"
-        || matches!(&scenario.behavior, Behavior::DenyAfterFirstPage(account)
-            if account == &request.account && request.page.is_some_and(|page| page > 0));
+    let denied = matches!(&scenario.behavior, Behavior::DenyAfterFirstPage(account)
+        if account == &request.account && request.page.is_some_and(|page| page > 0));
     let (status, body) = if denied {
         (
             "403 Forbidden",
