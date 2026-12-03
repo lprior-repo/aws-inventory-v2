@@ -2,6 +2,7 @@ use super::graph::GraphServer;
 use crate::{HarnessError, emulator::Emulator};
 use aws_credential_types::Credentials;
 use std::{
+    future::Future,
     io::Write,
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
@@ -16,6 +17,23 @@ pub struct Stack {
 }
 
 impl Stack {
+    pub(crate) fn start_owned(work: PathBuf) -> impl Future<Output = Result<Self, HarnessError>> {
+        let task = tokio::task::spawn_blocking(move || Self::start(&work));
+        async move {
+            task.await.map_err(|error| {
+                HarnessError::invalid(format!("stack startup task failed: {error}"))
+            })?
+        }
+    }
+
+    pub(crate) async fn finish_async(self) -> Result<(), HarnessError> {
+        tokio::task::spawn_blocking(move || self.finish())
+            .await
+            .map_err(|error| {
+                HarnessError::invalid(format!("stack shutdown task failed: {error}"))
+            })?
+    }
+
     pub fn start(root: &Path) -> Result<Self, HarnessError> {
         let binary = binary(
             "INVENTORY_EMULATOR_BINARY",

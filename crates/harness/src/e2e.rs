@@ -46,10 +46,7 @@ pub fn prepare_work(work: &std::path::Path) -> Result<(), HarnessError> {
 
 async fn start(args: RunArgs, admin: &str) -> Result<Run, HarnessError> {
     let collector_services = seed::collector_services(&args)?;
-    let work = args.work.clone();
-    let stack = tokio::task::spawn_blocking(move || Stack::start(&work))
-        .await
-        .map_err(|error| HarnessError::invalid(format!("stack startup task failed: {error}")))??;
+    let stack = Stack::start_owned(args.work.clone()).await?;
     let database = TestDatabase::create(admin).await?;
     Ok(Run {
         args,
@@ -76,7 +73,7 @@ impl Session for Run {
             println!("database {}", self.database.url());
             println!("emulator {}", self.stack.emulator().endpoint());
             let signal = tokio::signal::ctrl_c().await.map_err(HarnessError::from);
-            let children = stop_stack(self.stack).await;
+            let children = self.stack.finish_async().await;
             if signal.is_ok() {
                 self.database.keep();
                 return children;
@@ -84,7 +81,7 @@ impl Session for Run {
             let database = self.database.finish().await;
             return signal.and(children).and(database);
         }
-        let children = stop_stack(self.stack).await;
+        let children = self.stack.finish_async().await;
         let database = self.database.finish().await;
         children.and(database)
     }
@@ -145,12 +142,6 @@ impl Run {
         }
         Ok(())
     }
-}
-
-async fn stop_stack(stack: Stack) -> Result<(), HarnessError> {
-    tokio::task::spawn_blocking(move || stack.finish())
-        .await
-        .map_err(|error| HarnessError::invalid(format!("stack shutdown task failed: {error}")))?
 }
 
 fn first_failure(
