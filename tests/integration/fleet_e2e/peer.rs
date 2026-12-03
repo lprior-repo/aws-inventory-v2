@@ -9,6 +9,7 @@ use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
+    time::Instant,
 };
 
 use anyhow::{Context, Result, ensure};
@@ -58,6 +59,8 @@ pub(super) struct Request {
     pub(super) connection_id: usize,
     pub(super) page: Option<u16>,
     pub(super) root: Option<u16>,
+    pub(super) received: Instant,
+    pub(super) reply_ready: Option<Instant>,
 }
 
 impl Scenario {
@@ -133,10 +136,18 @@ impl Scenario {
     }
 
     pub(super) fn requests(&self) -> Result<Vec<Request>> {
-        self.requests
+        self.requests_from(0)
+    }
+
+    pub(super) fn requests_from(&self, offset: usize) -> Result<Vec<Request>> {
+        let requests = self
+            .requests
             .lock()
-            .map(|requests| requests.clone())
-            .map_err(|_| anyhow::anyhow!("request log poisoned"))
+            .map_err(|_| anyhow::anyhow!("request log poisoned"))?;
+        Ok(requests
+            .get(offset..)
+            .context("fixture request log offset")?
+            .to_vec())
     }
 
     fn record(&self, request: Request) -> Result<()> {
@@ -273,21 +284,23 @@ async fn connection(
         .connections
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     for _ in 0..256 {
-        let Some(request) = protocol::read(&mut tls, &scenario, connection_id).await? else {
+        let Some(mut request) = protocol::read(&mut tls, &scenario, connection_id).await? else {
             return Ok(());
         };
         let flight = request.root.map(|_| InFlight::new(&scenario));
         let reply = protocol::respond(&request, &scenario)?;
-        scenario.record(request)?;
         if flight.is_some() && !scenario.delay.is_zero() {
             tokio::time::sleep(scenario.delay).await;
         }
         match reply {
             protocol::Response::Bytes(bytes) => {
+                request.reply_ready = Some(Instant::now());
+                scenario.record(request)?;
                 tls.write_all(bytes.as_bytes()).await?;
                 tls.flush().await?;
             }
             protocol::Response::Blocked(gate) => {
+                scenario.record(request)?;
                 gate.wait().await;
                 return Ok(());
             }
