@@ -85,7 +85,12 @@ fn scoped(
             .map_err(inventory_fleet_core::Error::from)?;
         let mut first = None;
         for ordinal in 0..workers {
-            let active = account_slots(usize::from(spec.active_accounts), workers, ordinal)?;
+            let active = account_slots(
+                usize::from(spec.active_accounts),
+                selected.len(),
+                workers,
+                ordinal,
+            )?;
             let queue = &queue;
             let token = cancel.clone();
             let spawned = std::thread::Builder::new()
@@ -162,7 +167,7 @@ async fn worker(
     grace: Duration,
 ) -> inventory_fleet_core::Result<Vec<(TargetId, AccountReport)>> {
     let jobs = stream::iter(std::iter::from_fn(|| queue.next()))
-        .map(|target| execute(target, runner, cancel, timeout, grace))
+        .map(|target| execute(target, runner, cancel, timeout, grace, active > 1))
         .buffer_unordered(active);
     tokio::pin!(jobs);
     let mut reports = Vec::new();
@@ -181,9 +186,11 @@ async fn worker(
 
 fn account_slots(
     total: usize,
+    selected: usize,
     workers: usize,
     ordinal: usize,
 ) -> inventory_fleet_core::Result<usize> {
+    let total = total.min(selected);
     let base = total
         .checked_div(workers)
         .ok_or(inventory_fleet_core::Error::Setting("zero workers"))?;
@@ -241,7 +248,7 @@ mod tests {
         for total in 1..=1024 {
             for workers in 1..=64.min(total) {
                 let sum = (0..workers).try_fold(0_usize, |sum, i| {
-                    account_slots(total, workers, i).and_then(|value| {
+                    account_slots(total, total, workers, i).and_then(|value| {
                         sum.checked_add(value)
                             .ok_or(inventory_fleet_core::Error::Overflow("test total"))
                     })
@@ -250,5 +257,11 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn one_selected_account_never_uses_multiplexed_pages() {
+        assert_eq!(account_slots(32, 1, 1, 0).ok(), Some(1));
+        assert_eq!(account_slots(32, 2, 1, 0).ok(), Some(2));
     }
 }

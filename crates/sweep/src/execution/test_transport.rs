@@ -145,6 +145,7 @@ impl Resources {
             resolved_endpoints: &self.resolved,
             shutdown_grace: std::time::Duration::from_secs(30),
             _credential_source: std::marker::PhantomData,
+            cooperative_pages: false,
         }
     }
 
