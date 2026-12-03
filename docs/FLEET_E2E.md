@@ -113,3 +113,46 @@ on the same workload, `fleet e2e --writer-options` can change the batch ceiling
 from the default of 32 items to, for example, 200. Despite their names,
 `max_batch_pages` and `queue_pages_per_lane` count both pages and scope
 completions. Byte and row limits can force smaller batches.
+
+### Local scan-to-SQL benchmark
+
+The ignored `fleet_throughput_probe` test uses synthetic accounts, a loopback
+TLS peer and a fresh database per invocation on dedicated PostgreSQL 18+.
+Use a local test administrator URL in `INVENTORY_POSTGRES_URL`; never use a
+production database. The fixture runs an initial scan and an unchanged rescan
+in separate CLI processes. Neither run issues live AWS requests.
+
+```sh
+INVENTORY_FLEET_PROBE_ACCOUNTS=1 INVENTORY_FLEET_PROBE_ROOTS=8 \
+INVENTORY_FLEET_PROBE_PAGES=4 INVENTORY_FLEET_PROBE_ROWS=64 \
+cargo test --locked --features fleet --test integration \
+  fleet_e2e::fleet_throughput_probe -- --exact --ignored --nocapture --test-threads=1
+```
+
+Retain the final `fleet_cli_local_tls_pg` JSON line. The four wall stages split
+start-to-SQL-cardinality-verification without double-counting overlapping
+work:
+
+1. Start to the first request parsed by the fixture.
+2. First request parsed to last fixture reply ready to write. This is the
+   active scan window, not pure AWS/SDK time: collection and writes overlap.
+3. Last reply ready to CLI completion and report read. This includes the final
+   response transfer and decode, remaining commits and report finalization.
+4. CLI completion through durable cardinality and exact heterogeneous resource-ID verification. This checks account/kind counts and every expected ID, not production read-page latency or export time.
+
+The early commit observation is a separate lower bound for initial visibility,
+not a complete or correct scan. Do not add aggregate writer or transport
+durations to these wall stages. Request identities and pagination are checked
+separately for each run; verify exact record and deletion semantics with
+`fleet_e2e::lifecycle::warm_lifecycle_retries_changes_and_deletes_only_after_two_complete_scans`.
+The throughput probe's cardinality and independently generated exact-ID checks do not replace that lifecycle oracle.
+
+For a candidate comparison, prebuild both binaries with the same release
+profile/toolchain and pass each path through
+`INVENTORY_FLEET_PROBE_BINARY` to the same test harness. Alternate baseline and
+candidate order on the same host with identical fixture, writer and budget
+settings and database durability enabled. Vary one dimension at a time (root
+fan-out, response delay, rows per page, or account count), with the default
+zero artificial delay as a control. Record both revisions, PostgreSQL version,
+host configuration, raw observations and paired distributions rather than
+only the fastest run. This fixture is not a live AWS coverage or latency claim.

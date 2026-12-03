@@ -152,6 +152,8 @@ fn parse(headers: &str, body: &str, scenario: &Scenario, connection_id: usize) -
         connection_id,
         page,
         root,
+        received: std::time::Instant::now(),
+        reply_ready: None,
     })
 }
 fn signing_identity(headers: &str, scenario: &Scenario) -> Result<(String, String, String)> {
