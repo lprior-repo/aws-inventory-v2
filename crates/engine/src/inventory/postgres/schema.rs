@@ -152,17 +152,15 @@ async fn persist_operations(
     tx: &mut Transaction<'_, Postgres>,
     registry: &SchemaRegistry,
 ) -> Result<(), StoreError> {
-    stream::iter(registry.operations().iter().map(Ok))
-        .try_fold(tx, |tx, (service, operation)| async move {
-            sqlx::query(
-                "INSERT INTO inventory.catalog_operations(service,operation) VALUES($1,$2)",
-            )
-            .bind(service)
-            .bind(operation)
-            .execute(&mut **tx)
-            .await?;
-            Ok::<_, StoreError>(tx)
-        })
+    let (services, operations): (Vec<_>, Vec<_>) = registry
+        .operations()
+        .iter()
+        .map(|(service, operation)| (service.as_str(), operation.as_str()))
+        .unzip();
+    sqlx::query("INSERT INTO inventory.catalog_operations(service,operation) SELECT * FROM UNNEST($1::text[],$2::text[])")
+        .bind(services)
+        .bind(operations)
+        .execute(&mut **tx)
         .await?;
     Ok(())
 }
