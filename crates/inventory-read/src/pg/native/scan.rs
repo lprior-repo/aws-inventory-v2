@@ -1,7 +1,7 @@
 use futures_util::TryStreamExt;
 use sqlx::{Postgres, QueryBuilder, Row, Transaction};
 
-use super::super::{Snapshot, row_key};
+use super::super::{Snapshot, queries::pattern, row_key};
 use crate::native::{
     NativeFilter, NativeHeader, NativeHeaderPage, NativePageBudget, NativeReadError,
 };
@@ -153,19 +153,6 @@ pub(super) fn predicates(query: &mut QueryBuilder<Postgres>, filter: &NativeFilt
     if let Some(before) = filter.changed_before_ms {
         query.push(" AND r.last_changed<").push_bind(before);
     }
-}
-
-fn pattern(text: &str) -> String {
-    let mut result = String::with_capacity(text.len().saturating_mul(2).saturating_add(2));
-    result.push('%');
-    for character in text.chars() {
-        if matches!(character, '!' | '%' | '_') {
-            result.push('!');
-        }
-        result.push(character);
-    }
-    result.push('%');
-    result
 }
 
 #[cfg(test)]
