@@ -41,7 +41,7 @@ async fn indexed_claim(eligible_state: i64) -> TestResult {
         assert_ne!(node["Node Type"], "Seq Scan", "{candidate}");
         if matches!(
             node["Index Name"].as_str(),
-            Some("work_queue_ready" | "work_queue_pending_order")
+            Some("work_queue_ready" | "work_queue_pending_order" | "work_queue_pending_dispersed")
         ) {
             indexed = true;
             // PostgreSQL reports averages per loop, including JSON 10.0 for

@@ -19,14 +19,17 @@ pub(super) const ACCOUNT_INDEX: &str = "CREATE INDEX IF NOT EXISTS work_queue_ac
 pub(super) const PENDING_ORDER_INDEX: &str = "CREATE INDEX IF NOT EXISTS work_queue_pending_order \
      ON inventory.work_queue(sweep_id,last_complete,scope_key) WHERE state<>2";
 
+// Within one age cohort, disperse the region-prefixed keys across claims.
+// The original key resolves hash collisions; the digest is never an identity.
+pub(super) const DISPERSED_INDEX: &str = "CREATE INDEX IF NOT EXISTS work_queue_pending_dispersed \
+     ON inventory.work_queue(sweep_id,last_complete,(md5(scope_key)::uuid),scope_key) WHERE state<>2";
+
 // The previous binary's DDL-free open requires this index, so it stays through
 // the rollback window. Removing it belongs in a later migration.
 pub(super) const PENDING_INDEX: &str = "CREATE INDEX IF NOT EXISTS work_queue_pending_scope \
      ON inventory.work_queue(sweep_id,scope_key) WHERE state<>2";
 
-// Returns (legacy_ready, tag_source_ready) in one round trip so a fully migrated
-// open pays no extra query. The tag probe is separate so that a database missing
-// only the tag-source columns never triggers the kind-wide legacy migration.
+// Inspect the three additive migrations in one round trip on normal opens.
 const READY: &str = "SELECT \
     (to_regclass('inventory.work_queue_active_account') IS NOT NULL \
     AND to_regclass('inventory.fleet_accounts') IS NOT NULL \
@@ -41,19 +44,26 @@ const READY: &str = "SELECT \
     AND c.relname IN(SELECT table_name FROM inventory.kinds) \
     AND a.attname='nested' AND NOT a.attisdropped)) AS legacy_ready, \
     EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
-    AND a.attname='dedicated_coverage' AND NOT a.attisdropped) AS tag_source_ready";
+    AND a.attname='dedicated_coverage' AND NOT a.attisdropped) AS tag_source_ready, \
+    to_regclass('inventory.work_queue_pending_dispersed') IS NOT NULL";
 
 /// Schema-14 additive upgrades keep established installations compatible.
 /// Kind tables only receive safe column removal for the unused, NULL-only JSONB.
 /// Existing databases install these once; later opens only inspect the catalog.
 pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
-    let (legacy_ready, tag_source_ready): (bool, bool) =
+    let (legacy_ready, tag_source_ready, dispersed_ready): (bool, bool, bool) =
         sqlx::query_as(READY).fetch_one(pool).await?;
     if !legacy_ready {
         ensure_legacy(pool).await?;
     }
     if !tag_source_ready {
         ensure_tag_source(pool).await?;
+    }
+    if !dispersed_ready {
+        let mut tx = pool.begin().await?;
+        super::kinds::lock(&mut tx).await?;
+        sqlx::query(DISPERSED_INDEX).execute(&mut *tx).await?;
+        tx.commit().await?;
     }
     Ok(())
 }
@@ -62,7 +72,8 @@ async fn ensure_legacy(pool: &PgPool) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
     super::kinds::lock(&mut tx).await?;
     // Another opener may have finished the migration while this one waited.
-    let (legacy_ready, _): (bool, bool) = sqlx::query_as(READY).fetch_one(&mut *tx).await?;
+    let (legacy_ready, _, _): (bool, bool, bool) =
+        sqlx::query_as(READY).fetch_one(&mut *tx).await?;
     if legacy_ready {
         tx.commit().await?;
         return Ok(());

@@ -110,7 +110,7 @@ async fn explain(url: &str, count: i64, mixed: bool) -> TestResult<Value> {
     sqlx::query("ANALYZE work_queue").execute(&mut *tx).await?;
     let mut expected: Vec<Vec<u8>> = sqlx::query_scalar(
         "SELECT scope_key FROM work_queue WHERE sweep_id='dense-claim' \
-         AND (state=0 OR (state=1 AND lease_until<=1000)) ORDER BY last_complete,scope_key LIMIT $1",
+         AND (state=0 OR (state=1 AND lease_until<=1000)) ORDER BY last_complete,md5(scope_key)::uuid,scope_key LIMIT $1",
     ).bind(LIMIT).fetch_all(&mut *tx).await?;
     let row = sqlx::query(AssertSqlSafe(format!(
         "EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) {CLAIM}"

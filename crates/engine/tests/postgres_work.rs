@@ -62,10 +62,15 @@ async fn identity(store: &PgStore, _: &PgPool, _: &str) -> TestResult {
         .await?;
     let first = claim(store, "s", 100).await?;
     let second = claim(store, "s", 100).await?;
-    assert_eq!(first.scope().region().as_str(), "us-east-1");
-    assert_eq!(second.scope().region().as_str(), "us-west-2");
+    let mut regions = [
+        first.scope().region().as_str(),
+        second.scope().region().as_str(),
+    ];
+    regions.sort_unstable();
+    assert_eq!(regions, ["us-east-1", "us-west-2"]);
     assert!(store.claim(first.sweep(), 119, 20).await?.is_none());
     let reclaimed = claim(store, "s", 120).await?;
+    assert_eq!(reclaimed.scope(), first.scope());
     assert!(matches!(
         store
             .finish_scope(first, ScopeOutcome::Partial, 121, None)

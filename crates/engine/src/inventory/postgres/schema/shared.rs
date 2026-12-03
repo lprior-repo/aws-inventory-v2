@@ -30,6 +30,7 @@ const TABLES: &[&str] = &[
     super::extensions::ACCOUNT_INDEX,
     super::extensions::PENDING_INDEX,
     super::extensions::PENDING_ORDER_INDEX,
+    super::extensions::DISPERSED_INDEX,
     "CREATE INDEX scope_outcomes_complete ON inventory.scope_outcomes(scope_key,outcome,observed_at)",
     "CREATE INDEX unresolved_refs_target ON inventory.unresolved_refs(target_scope,target_kind)",
     "CREATE INDEX resource_scopes_key ON inventory.resource_scopes(scope_key)",
