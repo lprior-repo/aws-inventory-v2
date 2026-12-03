@@ -81,26 +81,20 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListTagsForResource",
-            deferred_missing_binding(
-                &["resourceArn"],
-                "Gets information about Amazon Web Servicestags for a specified Amazon Resource Name (ARN) in CodeCommit. For a list of valid resources in CodeCommit, see CodeCommit Resources and Operations in the CodeCommit User Guide .",
-            ),
+            &["resourceArn"],
+            "Gets information about Amazon Web Servicestags for a specified Amazon Resource Name (ARN) in CodeCommit. For a list of valid resources in CodeCommit, see CodeCommit Resources and Operations in the CodeCommit User Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "TagResource",
-            deferred_missing_binding(
-                &["resourceArn", "tags"],
-                "Adds or updates tags for a resource in CodeCommit. For a list of valid resources in CodeCommit, see CodeCommit Resources and Operations in the CodeCommit User Guide .",
-            ),
+            &["resourceArn", "tags"],
+            "Adds or updates tags for a resource in CodeCommit. For a list of valid resources in CodeCommit, see CodeCommit Resources and Operations in the CodeCommit User Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "UntagResource",
-            deferred_missing_binding(
-                &["resourceArn", "tagKeys"],
-                "Removes tags for a resource in CodeCommit. For a list of valid resources in CodeCommit, see CodeCommit Resources and Operations in the CodeCommit User Guide .",
-            ),
+            &["resourceArn", "tagKeys"],
+            "Removes tags for a resource in CodeCommit. For a list of valid resources in CodeCommit, see CodeCommit Resources and Operations in the CodeCommit User Guide .",
         ),
     ])
 }

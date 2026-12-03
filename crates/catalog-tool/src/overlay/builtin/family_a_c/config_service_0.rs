@@ -210,12 +210,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is totalDiscoveredResources, resourceCounts; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the resource types, the number of each resource type, and the total number of resources that Config is recording in this region for your Amazon Web Services account. Example Config is recording three resource types in the…",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "GetResourceConfigHistory",
-            deferred_missing_binding(
-                &["resourceType", "resourceId"],
-                "For accurate reporting on the compliance status, you must record the AWS::Config::ResourceCompliance resource type. For more information, see Recording Amazon Web Services Resources in the Config Resources Developer Guide .…",
-            ),
+            &["resourceType", "resourceId"],
+            "For accurate reporting on the compliance status, you must record the AWS::Config::ResourceCompliance resource type. For more information, see Recording Amazon Web Services Resources in the Config Resources Developer Guide .…",
         ),
         (
             "ListConfigurationRecorders",
@@ -273,19 +271,15 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 
 pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "PutServiceLinkedConfigurationRecorder",
-            deferred_missing_binding(
-                &["ServicePrincipal"],
-                "Creates a service-linked configuration recorder that is linked to a specific Amazon Web Services service based on the ServicePrincipal you specify. The configuration recorder's name , recordingGroup , recordingMode , and…",
-            ),
+            &["ServicePrincipal"],
+            "Creates a service-linked configuration recorder that is linked to a specific Amazon Web Services service based on the ServicePrincipal you specify. The configuration recorder's name , recordingGroup , recordingMode , and…",
         ),
-        (
+        reviewed_missing_binding(
             "PutThirdPartyServiceLinkedConfigurationRecorder",
-            deferred_missing_binding(
-                &["ServicePrincipal", "ConnectorArn", "ScopeConfiguration"],
-                "Creates or updates a service-linked configuration recorder that is linked to a third-party cloud service provider based on the ConnectorArn you specify. The configuration recorder's name , recordingGroup , recordingMode , and…",
-            ),
+            &["ServicePrincipal", "ConnectorArn", "ScopeConfiguration"],
+            "Creates or updates a service-linked configuration recorder that is linked to a third-party cloud service provider based on the ConnectorArn you specify. The configuration recorder's name , recordingGroup , recordingMode , and…",
         ),
         (
             "StartConfigRulesEvaluation",
@@ -293,12 +287,10 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Runs an on-demand evaluation for the specified Config rules against the last known configuration state of the resources. Use StartConfigRulesEvaluation when you want to test that a rule you updated is working as expected.…",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "TagResource",
-            deferred_missing_binding(
-                &["ResourceArn", "Tags"],
-                "Associates the specified tags to a resource with the specified ResourceArn . If existing tags on a resource are not specified in the request parameters, they are not changed. If existing tags are specified, however, then their…",
-            ),
+            &["ResourceArn", "Tags"],
+            "Associates the specified tags to a resource with the specified ResourceArn . If existing tags on a resource are not specified in the request parameters, they are not changed. If existing tags are specified, however, then their…",
         ),
     ])
 }

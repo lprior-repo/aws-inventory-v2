@@ -2,51 +2,39 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "CreateMediaCapturePipeline",
-            deferred_missing_binding(
-                &["SourceType", "SourceArn", "SinkType", "SinkArn"],
-                "Creates a media pipeline.",
-            ),
+            &["SourceType", "SourceArn", "SinkType", "SinkArn"],
+            "Creates a media pipeline.",
         ),
-        (
+        reviewed_missing_binding(
             "CreateMediaConcatenationPipeline",
-            deferred_missing_binding(
-                &["Sources", "Sinks"],
-                "Creates a media concatenation pipeline.",
-            ),
+            &["Sources", "Sinks"],
+            "Creates a media concatenation pipeline.",
         ),
-        (
+        reviewed_missing_binding(
             "CreateMediaInsightsPipeline",
-            deferred_missing_binding(
-                &["MediaInsightsPipelineConfigurationArn"],
-                "Creates a media insights pipeline.",
-            ),
+            &["MediaInsightsPipelineConfigurationArn"],
+            "Creates a media insights pipeline.",
         ),
-        (
+        reviewed_missing_binding(
             "CreateMediaInsightsPipelineConfiguration",
-            deferred_missing_binding(
-                &[
-                    "MediaInsightsPipelineConfigurationName",
-                    "ResourceAccessRoleArn",
-                    "Elements",
-                ],
-                "A structure that contains the static configurations for a media insights pipeline.",
-            ),
+            &[
+                "MediaInsightsPipelineConfigurationName",
+                "ResourceAccessRoleArn",
+                "Elements",
+            ],
+            "A structure that contains the static configurations for a media insights pipeline.",
         ),
-        (
+        reviewed_missing_binding(
             "CreateMediaLiveConnectorPipeline",
-            deferred_missing_binding(
-                &["Sources", "Sinks"],
-                "Creates a media live connector pipeline in an Amazon Chime SDK meeting.",
-            ),
+            &["Sources", "Sinks"],
+            "Creates a media live connector pipeline in an Amazon Chime SDK meeting.",
         ),
-        (
+        reviewed_missing_binding(
             "CreateMediaPipelineKinesisVideoStreamPool",
-            deferred_missing_binding(
-                &["StreamConfiguration", "PoolName"],
-                "Creates an Amazon Kinesis Video Stream pool for use with media stream pipelines. If a meeting uses an opt-in Region as its MediaRegion , the KVS stream must be in that same Region. For example, if a meeting uses the af-south-1…",
-            ),
+            &["StreamConfiguration", "PoolName"],
+            "Creates an Amazon Kinesis Video Stream pool for use with media stream pipelines. If a meeting uses an opt-in Region as its MediaRegion , the KVS stream must be in that same Region. For example, if a meeting uses the af-south-1…",
         ),
         (
             "CreateMediaStreamPipeline",
@@ -56,34 +44,28 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DeleteMediaCapturePipeline",
             deferred_missing_binding(&["MediaPipelineId"], "Deletes the media pipeline."),
         ),
-        (
+        reviewed_missing_binding(
             "DeleteMediaInsightsPipelineConfiguration",
-            deferred_missing_binding(
-                &["Identifier"],
-                "Deletes the specified configuration settings.",
-            ),
+            &["Identifier"],
+            "Deletes the specified configuration settings.",
         ),
         (
             "DeleteMediaPipeline",
             deferred_missing_binding(&["MediaPipelineId"], "Deletes the media pipeline."),
         ),
-        (
+        reviewed_missing_binding(
             "DeleteMediaPipelineKinesisVideoStreamPool",
-            deferred_missing_binding(
-                &["Identifier"],
-                "Deletes an Amazon Kinesis Video Stream pool.",
-            ),
+            &["Identifier"],
+            "Deletes an Amazon Kinesis Video Stream pool.",
         ),
         (
             "GetMediaCapturePipeline",
             deferred_missing_binding(&["MediaPipelineId"], "Gets an existing media pipeline."),
         ),
-        (
+        reviewed_missing_binding(
             "GetMediaInsightsPipelineConfiguration",
-            deferred_missing_binding(
-                &["Identifier"],
-                "Gets the configuration settings for a media insights pipeline.",
-            ),
+            &["Identifier"],
+            "Gets the configuration settings for a media insights pipeline.",
         ),
         (
             "GetMediaPipeline",
@@ -93,19 +75,15 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetMediaPipelineKinesisVideoStreamPool",
             deferred_missing_binding(&["Identifier"], "Gets an Kinesis video stream pool."),
         ),
-        (
+        reviewed_missing_binding(
             "GetSpeakerSearchTask",
-            deferred_missing_binding(
-                &["Identifier", "SpeakerSearchTaskId"],
-                "Retrieves the details of the specified speaker search task.",
-            ),
+            &["Identifier", "SpeakerSearchTaskId"],
+            "Retrieves the details of the specified speaker search task.",
         ),
-        (
+        reviewed_missing_binding(
             "GetVoiceToneAnalysisTask",
-            deferred_missing_binding(
-                &["Identifier", "VoiceToneAnalysisTaskId"],
-                "Retrieves the details of a voice tone analysis task.",
-            ),
+            &["Identifier", "VoiceToneAnalysisTaskId"],
+            "Retrieves the details of a voice tone analysis task.",
         ),
         (
             "ListMediaCapturePipelines",
@@ -151,68 +129,50 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListTagsForResource",
-            deferred_missing_binding(
-                &["ResourceARN"],
-                "Lists the tags available for a media pipeline.",
-            ),
+            &["ResourceARN"],
+            "Lists the tags available for a media pipeline.",
         ),
-        (
+        reviewed_missing_binding(
             "StartSpeakerSearchTask",
-            deferred_missing_binding(
-                &["Identifier", "VoiceProfileDomainArn"],
-                "Starts a speaker search task. Before starting any speaker search tasks, you must provide all notices and obtain all consents from the speaker as required under applicable privacy and biometrics laws, and as required under the AWS…",
-            ),
+            &["Identifier", "VoiceProfileDomainArn"],
+            "Starts a speaker search task. Before starting any speaker search tasks, you must provide all notices and obtain all consents from the speaker as required under applicable privacy and biometrics laws, and as required under the AWS…",
         ),
-        (
+        reviewed_missing_binding(
             "StartVoiceToneAnalysisTask",
-            deferred_missing_binding(
-                &["Identifier", "LanguageCode"],
-                "Starts a voice tone analysis task. For more information about voice tone analysis, see Using Amazon Chime SDK voice analytics in the Amazon Chime SDK Developer Guide . Before starting any voice tone analysis tasks, you must…",
-            ),
+            &["Identifier", "LanguageCode"],
+            "Starts a voice tone analysis task. For more information about voice tone analysis, see Using Amazon Chime SDK voice analytics in the Amazon Chime SDK Developer Guide . Before starting any voice tone analysis tasks, you must…",
         ),
-        (
+        reviewed_missing_binding(
             "StopSpeakerSearchTask",
-            deferred_missing_binding(
-                &["Identifier", "SpeakerSearchTaskId"],
-                "Stops a speaker search task.",
-            ),
+            &["Identifier", "SpeakerSearchTaskId"],
+            "Stops a speaker search task.",
         ),
-        (
+        reviewed_missing_binding(
             "StopVoiceToneAnalysisTask",
-            deferred_missing_binding(
-                &["Identifier", "VoiceToneAnalysisTaskId"],
-                "Stops a voice tone analysis task.",
-            ),
+            &["Identifier", "VoiceToneAnalysisTaskId"],
+            "Stops a voice tone analysis task.",
         ),
-        (
+        reviewed_missing_binding(
             "TagResource",
-            deferred_missing_binding(
-                &["ResourceARN", "Tags"],
-                "The ARN of the media pipeline that you want to tag. Consists of the pipeline's endpoint region, resource ID, and pipeline ID.",
-            ),
+            &["ResourceARN", "Tags"],
+            "The ARN of the media pipeline that you want to tag. Consists of the pipeline's endpoint region, resource ID, and pipeline ID.",
         ),
-        (
+        reviewed_missing_binding(
             "UntagResource",
-            deferred_missing_binding(
-                &["ResourceARN", "TagKeys"],
-                "Removes any tags from a media pipeline.",
-            ),
+            &["ResourceARN", "TagKeys"],
+            "Removes any tags from a media pipeline.",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateMediaInsightsPipelineConfiguration",
-            deferred_missing_binding(
-                &["Identifier", "ResourceAccessRoleArn", "Elements"],
-                "Updates the media insights pipeline's configuration settings.",
-            ),
+            &["Identifier", "ResourceAccessRoleArn", "Elements"],
+            "Updates the media insights pipeline's configuration settings.",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateMediaInsightsPipelineStatus",
-            deferred_missing_binding(
-                &["Identifier", "UpdateStatus"],
-                "Updates the status of a media insights pipeline.",
-            ),
+            &["Identifier", "UpdateStatus"],
+            "Updates the status of a media insights pipeline.",
         ),
     ])
 }

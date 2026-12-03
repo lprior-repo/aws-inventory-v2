@@ -7,54 +7,40 @@ use crate::overlay::{
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "AssociateKmsKey",
-            deferred_missing_binding(
-                &["kmsKeyId"],
-                "Associates the specified KMS key with either one log group in the account, or with all stored CloudWatch Logs query insights results in the account. When you use AssociateKmsKey , you specify either the logGroupName parameter or…",
-            ),
+            &["kmsKeyId"],
+            "Associates the specified KMS key with either one log group in the account, or with all stored CloudWatch Logs query insights results in the account. When you use AssociateKmsKey , you specify either the logGroupName parameter or…",
         ),
-        (
+        reviewed_missing_binding(
             "CreateDelivery",
-            deferred_missing_binding(
-                &["deliverySourceName", "deliveryDestinationArn"],
-                "Creates a delivery . A delivery is a connection between a logical delivery source and a logical delivery destination that you have already created. Only some Amazon Web Services services support being configured as a delivery…",
-            ),
+            &["deliverySourceName", "deliveryDestinationArn"],
+            "Creates a delivery . A delivery is a connection between a logical delivery source and a logical delivery destination that you have already created. Only some Amazon Web Services services support being configured as a delivery…",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteDataProtectionPolicy",
-            deferred_missing_binding(
-                &["logGroupIdentifier"],
-                "Deletes the data protection policy from the specified log group. For more information about data protection policies, see PutDataProtectionPolicy .",
-            ),
+            &["logGroupIdentifier"],
+            "Deletes the data protection policy from the specified log group. For more information about data protection policies, see PutDataProtectionPolicy .",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteDelivery",
-            deferred_missing_binding(
-                &["id"],
-                "Deletes a delivery . A delivery is a connection between a logical delivery source and a logical delivery destination . Deleting a delivery only deletes the connection between the delivery source and delivery destination. It does…",
-            ),
+            &["id"],
+            "Deletes a delivery . A delivery is a connection between a logical delivery source and a logical delivery destination . Deleting a delivery only deletes the connection between the delivery source and delivery destination. It does…",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteDeliveryDestination",
-            deferred_missing_binding(
-                &["name"],
-                "Deletes a delivery destination . A delivery is a connection between a logical delivery source and a logical delivery destination . You can't delete a delivery destination if any current deliveries are associated with it. To find…",
-            ),
+            &["name"],
+            "Deletes a delivery destination . A delivery is a connection between a logical delivery source and a logical delivery destination . You can't delete a delivery destination if any current deliveries are associated with it. To find…",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteDeliveryDestinationPolicy",
-            deferred_missing_binding(
-                &["deliveryDestinationName"],
-                "Deletes a delivery destination policy. For more information about these policies, see PutDeliveryDestinationPolicy .",
-            ),
+            &["deliveryDestinationName"],
+            "Deletes a delivery destination policy. For more information about these policies, see PutDeliveryDestinationPolicy .",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteDeliverySource",
-            deferred_missing_binding(
-                &["name"],
-                "Deletes a delivery source . A delivery is a connection between a logical delivery source and a logical delivery destination . You can't delete a delivery source if any current deliveries are associated with it. To find whether…",
-            ),
+            &["name"],
+            "Deletes a delivery source . A delivery is a connection between a logical delivery source and a logical delivery destination . You can't delete a delivery source if any current deliveries are associated with it. To find whether…",
         ),
         (
             "DeleteResourcePolicy",
@@ -120,12 +106,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "DescribeFieldIndexes",
-            deferred_missing_binding(
-                &["logGroupIdentifiers"],
-                "Returns a list of field indexes discovered in log data. By default, the response includes the DEFAULT , CUSTOM , and INACTIVE index categories. To return indexes from other categories, use the indexCategories parameter. For more…",
-            ),
+            &["logGroupIdentifiers"],
+            "Returns a list of field indexes discovered in log data. By default, the response includes the DEFAULT , CUSTOM , and INACTIVE index categories. To return indexes from other categories, use the indexCategories parameter. For more…",
         ),
         (
             "DescribeImportTasks",
@@ -139,12 +123,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "DescribeIndexPolicies",
-            deferred_missing_binding(
-                &["logGroupIdentifiers"],
-                "Returns the field index policies of the specified log group. For more information about field index policies, see PutIndexPolicy . If a specified log group has a log-group level index policy, that policy is returned by this…",
-            ),
+            &["logGroupIdentifiers"],
+            "Returns the field index policies of the specified log group. For more information about field index policies, see PutIndexPolicy . If a specified log group has a log-group level index policy, that policy is returned by this…",
         ),
         (
             "DescribeLogGroups",
@@ -292,19 +274,15 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is events, searchedLogStreams; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists log events from the specified log group. You can list all the log events or filter the results using one or more of the following: A filter pattern A time range The log stream name, or a log stream name prefix that matches…",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "GetDelivery",
-            deferred_missing_binding(
-                &["id"],
-                "Returns complete information about one logical delivery . A delivery is a connection between a delivery source and a delivery destination . A delivery source represents an Amazon Web Services resource that sends logs to an logs…",
-            ),
+            &["id"],
+            "Returns complete information about one logical delivery . A delivery is a connection between a delivery source and a delivery destination . A delivery source represents an Amazon Web Services resource that sends logs to an logs…",
         ),
-        (
+        reviewed_missing_binding(
             "GetDeliveryDestinationPolicy",
-            deferred_missing_binding(
-                &["deliveryDestinationName"],
-                "Retrieves the delivery destination policy assigned to the delivery destination that you specify. For more information about delivery destinations and their policies, see PutDeliveryDestinationPolicy .",
-            ),
+            &["deliveryDestinationName"],
+            "Retrieves the delivery destination policy assigned to the delivery destination that you specify. For more information about delivery destinations and their policies, see PutDeliveryDestinationPolicy .",
         ),
         ("GetLogEvents", denied(DenyReason::Content)),
         (
@@ -372,45 +350,35 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Selected syslog configuration records have logGroupArn, sourceType, and optional vpcEndpointId but no configuration ARN. Without an optional-key identity encoding, omitting VPC endpoint context can collapse distinct configurations and requiring it can reject valid records.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "PutDeliveryDestination",
-            deferred_missing_binding(
-                &["name"],
-                "Creates or updates a logical delivery destination . A delivery destination is an Amazon Web Services resource that represents an Amazon Web Services service that logs can be sent to. CloudWatch Logs, Amazon S3, and Firehose are…",
-            ),
+            &["name"],
+            "Creates or updates a logical delivery destination . A delivery destination is an Amazon Web Services resource that represents an Amazon Web Services service that logs can be sent to. CloudWatch Logs, Amazon S3, and Firehose are…",
         ),
-        (
+        reviewed_missing_binding(
             "PutDeliverySource",
-            deferred_missing_binding(
-                &["name", "resourceArn", "logType"],
-                "Creates or updates a logical delivery source . A delivery source represents an Amazon Web Services resource that sends logs to an logs delivery destination. The destination can be CloudWatch Logs, Amazon S3, Firehose or X-Ray for…",
-            ),
+            &["name", "resourceArn", "logType"],
+            "Creates or updates a logical delivery source . A delivery source represents an Amazon Web Services resource that sends logs to an logs delivery destination. The destination can be CloudWatch Logs, Amazon S3, Firehose or X-Ray for…",
         ),
-        (
+        reviewed_missing_binding(
             "PutIndexPolicy",
-            deferred_missing_binding(
-                &["logGroupIdentifier", "policyDocument"],
-                "Creates or updates a field index policy for the specified log group. Only log groups in the Standard log class support field index policies. For more information about log classes, see Log classes . You can use field index…",
-            ),
+            &["logGroupIdentifier", "policyDocument"],
+            "Creates or updates a field index policy for the specified log group. Only log groups in the Standard log class support field index policies. For more information about log classes, see Log classes . You can use field index…",
         ),
-        (
+        reviewed_missing_binding(
             "PutMetricFilter",
-            deferred_missing_binding(
-                &[
-                    "logGroupName",
-                    "filterName",
-                    "filterPattern",
-                    "metricTransformations",
-                ],
-                "Creates or updates a metric filter and associates it with the specified log group. With metric filters, you can configure rules to extract metric data from log events ingested through PutLogEvents . The maximum number of metric…",
-            ),
+            &[
+                "logGroupName",
+                "filterName",
+                "filterPattern",
+                "metricTransformations",
+            ],
+            "Creates or updates a metric filter and associates it with the specified log group. With metric filters, you can configure rules to extract metric data from log events ingested through PutLogEvents . The maximum number of metric…",
         ),
-        (
+        reviewed_missing_binding(
             "PutQueryDefinition",
-            deferred_missing_binding(
-                &["name", "queryString"],
-                "Creates or updates a query definition for CloudWatch Logs Insights. For more information, see Analyzing Log Data with CloudWatch Logs Insights . To update a query definition, specify its queryDefinitionId in your request. The…",
-            ),
+            &["name", "queryString"],
+            "Creates or updates a query definition for CloudWatch Logs Insights. For more information, see Analyzing Log Data with CloudWatch Logs Insights . To update a query definition, specify its queryDefinitionId in your request. The…",
         ),
         (
             "PutResourcePolicy",
@@ -418,31 +386,25 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is resourcePolicy, revisionId; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Creates or updates a resource policy allowing other Amazon Web Services services to put log events to this account, such as Amazon Route 53. This API has the following restrictions: Supported actions - Policy only supports…",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "PutStorageTierPolicy",
-            deferred_missing_binding(
-                &["storageTier"],
-                "Sets the storage tier policy for the account. When you set the storage tier to INTELLIGENT_TIERING , the service automatically moves log data to the most cost-effective storage tier based on access frequency.",
-            ),
+            &["storageTier"],
+            "Sets the storage tier policy for the account. When you set the storage tier to INTELLIGENT_TIERING , the service automatically moves log data to the most cost-effective storage tier based on access frequency.",
         ),
     ])
 }
 
 pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "TagLogGroup",
-            deferred_missing_binding(
-                &["logGroupName", "tags"],
-                "The TagLogGroup operation is on the path to deprecation. We recommend that you use TagResource instead. Adds or updates the specified tags for the specified log group. To list the tags for a log group, use ListTagsForResource .…",
-            ),
+            &["logGroupName", "tags"],
+            "The TagLogGroup operation is on the path to deprecation. We recommend that you use TagResource instead. Adds or updates the specified tags for the specified log group. To list the tags for a log group, use ListTagsForResource .…",
         ),
-        (
+        reviewed_missing_binding(
             "UntagLogGroup",
-            deferred_missing_binding(
-                &["logGroupName", "tags"],
-                "The UntagLogGroup operation is on the path to deprecation. We recommend that you use UntagResource instead. Removes the specified tags from the specified log group. To list the tags for a log group, use ListTagsForResource . To…",
-            ),
+            &["logGroupName", "tags"],
+            "The UntagLogGroup operation is on the path to deprecation. We recommend that you use UntagResource instead. Removes the specified tags from the specified log group. To list the tags for a log group, use ListTagsForResource . To…",
         ),
     ])
 }

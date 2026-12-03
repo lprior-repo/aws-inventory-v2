@@ -2,44 +2,34 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "CreateExport",
-            deferred_missing_binding(
-                &["Export"],
-                "Creates a data export and specifies the data query, the delivery preference, and any optional resource tags. A DataQuery consists of both a QueryStatement and TableConfigurations . The QueryStatement is an SQL statement. Data…",
-            ),
+            &["Export"],
+            "Creates a data export and specifies the data query, the delivery preference, and any optional resource tags. A DataQuery consists of both a QueryStatement and TableConfigurations . The QueryStatement is an SQL statement. Data…",
         ),
         (
             "DeleteExport",
             deferred_missing_binding(&["ExportArn"], "Deletes an existing data export."),
         ),
-        (
+        reviewed_missing_binding(
             "GetExecution",
-            deferred_missing_binding(
-                &["ExportArn", "ExecutionId"],
-                "Exports data based on the source data update.",
-            ),
+            &["ExportArn", "ExecutionId"],
+            "Exports data based on the source data update.",
         ),
-        (
+        reviewed_missing_binding(
             "GetExport",
-            deferred_missing_binding(
-                &["ExportArn"],
-                "Views the definition of an existing data export.",
-            ),
+            &["ExportArn"],
+            "Views the definition of an existing data export.",
         ),
-        (
+        reviewed_missing_binding(
             "GetTable",
-            deferred_missing_binding(
-                &["TableName"],
-                "Returns the metadata for the specified table and table properties. This includes the list of columns in the table schema, their data types, and column descriptions.",
-            ),
+            &["TableName"],
+            "Returns the metadata for the specified table and table properties. This includes the list of columns in the table schema, their data types, and column descriptions.",
         ),
-        (
+        reviewed_missing_binding(
             "ListExecutions",
-            deferred_missing_binding(
-                &["ExportArn"],
-                "Lists the historical executions for the export.",
-            ),
+            &["ExportArn"],
+            "Lists the historical executions for the export.",
         ),
         (
             "ListExports",
@@ -59,33 +49,25 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Lists AWS-managed data-export table schemas, not account-owned export resources.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "ListTagsForResource",
-            deferred_missing_binding(
-                &["ResourceArn"],
-                "List tags associated with an existing data export.",
-            ),
+            &["ResourceArn"],
+            "List tags associated with an existing data export.",
         ),
-        (
+        reviewed_missing_binding(
             "TagResource",
-            deferred_missing_binding(
-                &["ResourceArn", "ResourceTags"],
-                "Adds tags for an existing data export definition.",
-            ),
+            &["ResourceArn", "ResourceTags"],
+            "Adds tags for an existing data export definition.",
         ),
-        (
+        reviewed_missing_binding(
             "UntagResource",
-            deferred_missing_binding(
-                &["ResourceArn", "ResourceTagKeys"],
-                "Deletes tags associated with an existing data export definition.",
-            ),
+            &["ResourceArn", "ResourceTagKeys"],
+            "Deletes tags associated with an existing data export definition.",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateExport",
-            deferred_missing_binding(
-                &["ExportArn", "Export"],
-                "Updates an existing data export by overwriting all export parameters. All export parameters must be provided in the UpdateExport request.",
-            ),
+            &["ExportArn", "Export"],
+            "Updates an existing data export by overwriting all export parameters. All export parameters must be provided in the UpdateExport request.",
         ),
     ])
 }

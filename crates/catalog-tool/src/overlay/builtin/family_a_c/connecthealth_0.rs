@@ -2,73 +2,55 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "ActivateSubscription",
-            deferred_missing_binding(
-                &["domainId", "subscriptionId"],
-                "Activates a Subscription to enable billing for a user.",
-            ),
+            &["domainId", "subscriptionId"],
+            "Activates a Subscription to enable billing for a user.",
         ),
-        (
+        reviewed_missing_binding(
             "CreateDomain",
-            deferred_missing_binding(
-                &["name"],
-                "Creates a new Domain for managing HealthAgent resources.",
-            ),
+            &["name"],
+            "Creates a new Domain for managing HealthAgent resources.",
         ),
-        (
+        reviewed_missing_binding(
             "CreateSubscription",
-            deferred_missing_binding(
-                &["domainId"],
-                "Creates a new Subscription within a Domain for billing and user management.",
-            ),
+            &["domainId"],
+            "Creates a new Subscription within a Domain for billing and user management.",
         ),
-        (
+        reviewed_missing_binding(
             "DeactivateSubscription",
-            deferred_missing_binding(
-                &["domainId", "subscriptionId"],
-                "Deactivates a Subscription to stop billing for a user.",
-            ),
+            &["domainId", "subscriptionId"],
+            "Deactivates a Subscription to stop billing for a user.",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteDomain",
-            deferred_missing_binding(
-                &["domainId"],
-                "Deletes a Domain and all associated resources.",
-            ),
+            &["domainId"],
+            "Deletes a Domain and all associated resources.",
         ),
-        (
+        reviewed_missing_binding(
             "GetDataset",
-            deferred_missing_binding(
-                &["domainId", "datasetId"],
-                "Retrieves information about a Dataset, including its status and, after it is built, its results. A dataset whose status is DELETED returns ResourceNotFoundException. Datasets are in preview release and are subject to change.",
-            ),
+            &["domainId", "datasetId"],
+            "Retrieves information about a Dataset, including its status and, after it is built, its results. A dataset whose status is DELETED returns ResourceNotFoundException. Datasets are in preview release and are subject to change.",
         ),
         (
             "GetDomain",
             deferred_missing_binding(&["domainId"], "Retrieves information about a Domain."),
         ),
         ("GetMedicalCodingJob", denied(DenyReason::Content)),
-        (
+        reviewed_missing_binding(
             "GetMedicalScribeListeningSession",
-            deferred_missing_binding(
-                &["sessionId", "domainId", "subscriptionId"],
-                "Retrieves details about an existing Medical Scribe listening session",
-            ),
+            &["sessionId", "domainId", "subscriptionId"],
+            "Retrieves details about an existing Medical Scribe listening session",
         ),
-        (
+        reviewed_missing_binding(
             "GetPatientInsightsJob",
-            deferred_missing_binding(
-                &["domainId", "jobId"],
-                "Get details of a started patient insights job.",
-            ),
+            &["domainId", "jobId"],
+            "Get details of a started patient insights job.",
         ),
-        (
+        reviewed_missing_binding(
             "GetSubscription",
-            deferred_missing_binding(
-                &["domainId", "subscriptionId"],
-                "Retrieves information about a Subscription.",
-            ),
+            &["domainId", "subscriptionId"],
+            "Retrieves information about a Subscription.",
         ),
         (
             "ListDatasets",
@@ -111,55 +93,45 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 ..super::regional_arn("subscriptions", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListTagsForResource",
-            deferred_missing_binding(
-                &["resourceArn"],
-                "Lists the tags associated with the specified resource",
-            ),
+            &["resourceArn"],
+            "Lists the tags associated with the specified resource",
         ),
-        (
+        reviewed_missing_binding(
             "StartMedicalScribeListeningSession",
-            deferred_missing_binding(
-                &[
-                    "sessionId",
-                    "domainId",
-                    "subscriptionId",
-                    "languageCode",
-                    "mediaSampleRateHertz",
-                    "mediaEncoding",
-                ],
-                "Starts a new Medical Scribe listening session for real-time audio transcription",
-            ),
+            &[
+                "sessionId",
+                "domainId",
+                "subscriptionId",
+                "languageCode",
+                "mediaSampleRateHertz",
+                "mediaEncoding",
+            ],
+            "Starts a new Medical Scribe listening session for real-time audio transcription",
         ),
-        (
+        reviewed_missing_binding(
             "StartPatientInsightsJob",
-            deferred_missing_binding(
-                &[
-                    "domainId",
-                    "patientContext",
-                    "insightsContext",
-                    "encounterContext",
-                    "userContext",
-                    "inputDataConfig",
-                    "outputDataConfig",
-                ],
-                "Starts a new patient insights job.",
-            ),
+            &[
+                "domainId",
+                "patientContext",
+                "insightsContext",
+                "encounterContext",
+                "userContext",
+                "inputDataConfig",
+                "outputDataConfig",
+            ],
+            "Starts a new patient insights job.",
         ),
-        (
+        reviewed_missing_binding(
             "TagResource",
-            deferred_missing_binding(
-                &["resourceArn", "tags"],
-                "Associates the specified tags with the specified resource",
-            ),
+            &["resourceArn", "tags"],
+            "Associates the specified tags with the specified resource",
         ),
-        (
+        reviewed_missing_binding(
             "UntagResource",
-            deferred_missing_binding(
-                &["resourceArn", "tagKeys"],
-                "Removes the specified tags from the specified resource",
-            ),
+            &["resourceArn", "tagKeys"],
+            "Removes the specified tags from the specified resource",
         ),
     ])
 }

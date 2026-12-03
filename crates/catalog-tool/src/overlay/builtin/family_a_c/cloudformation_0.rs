@@ -26,12 +26,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Deactivates a public third-party extension, such as a resource or module, or a CloudFormation Hook when you no longer use it. Deactivating an extension deletes the configuration details that are associated with it. To temporarily…",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "DeleteStackSet",
-            deferred_missing_binding(
-                &["StackSetName"],
-                "Deletes a StackSet. Before you can delete a StackSet, all its member stack instances must be deleted. For more information about how to complete this, see DeleteStackInstances .",
-            ),
+            &["StackSetName"],
+            "Deletes a StackSet. Before you can delete a StackSet, all its member stack instances must be deleted. For more information about how to complete this, see DeleteStackInstances .",
         ),
         (
             "DeregisterType",
@@ -45,12 +43,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is AccountLimits; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves your account's CloudFormation limits, such as the maximum number of stacks that you can create in your account. For more information about account limits, see Understand CloudFormation quotas in the CloudFormation User…",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "DescribeChangeSet",
-            deferred_missing_binding(
-                &["ChangeSetName"],
-                "Returns the inputs for the change set and a list of changes that CloudFormation will make if you execute the change set. For more information, see Update CloudFormation stacks using change sets in the CloudFormation User Guide .",
-            ),
+            &["ChangeSetName"],
+            "Returns the inputs for the change set and a list of changes that CloudFormation will make if you execute the change set. For more information, see Update CloudFormation stacks using change sets in the CloudFormation User Guide .",
         ),
         (
             "DescribeEvents",
@@ -70,19 +66,15 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is PublisherId, PublisherStatus, IdentityProvider, PublisherProfile; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns information about a CloudFormation extension publisher. If you don't supply a PublisherId , and you have registered as an extension publisher, DescribePublisher returns information about your own publisher account. For…",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "DescribeStackDriftDetectionStatus",
-            deferred_missing_binding(
-                &["StackDriftDetectionId"],
-                "Returns information about a stack drift detection operation. A stack drift detection operation detects whether a stack's actual configuration differs, or has drifted , from its expected configuration, as defined in the stack…",
-            ),
+            &["StackDriftDetectionId"],
+            "Returns information about a stack drift detection operation. A stack drift detection operation detects whether a stack's actual configuration differs, or has drifted , from its expected configuration, as defined in the stack…",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeStackEvents",
-            deferred_missing_binding(
-                &["StackName"],
-                "Returns all stack related events for a specified stack in reverse chronological order. For more information about a stack's event history, see Understand CloudFormation stack creation events in the CloudFormation User Guide . You…",
-            ),
+            &["StackName"],
+            "Returns all stack related events for a specified stack in reverse chronological order. For more information about a stack's event history, see Understand CloudFormation stack creation events in the CloudFormation User Guide . You…",
         ),
         (
             "DescribeStackResources",
@@ -111,26 +103,20 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is Arn, Type, TypeName, DefaultVersionId, IsDefaultVersion, TypeTestsStatus, TypeTestsStatusDescription, Description, Schema, ProvisioningType, DeprecatedStatus, LoggingConfig, RequiredActivatedTypes, ExecutionRoleArn, Visibility, SourceUrl, DocumentationUrl, LastUpdated, TimeCreated, ConfigurationSchema, PublisherId, OriginalTypeName, OriginalTypeArn, PublicVersionNumber, LatestPublicVersion, IsActivated, AutoUpdate; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns detailed information about an extension from the CloudFormation registry in your current account and Region. If you specify a VersionId , DescribeType returns information about that specific extension version. Otherwise,…",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "DescribeTypeRegistration",
-            deferred_missing_binding(
-                &["RegistrationToken"],
-                "Returns information about an extension's registration, including its current status and type and version identifiers. When you initiate a registration request using RegisterType , you can then use DescribeTypeRegistration to…",
-            ),
+            &["RegistrationToken"],
+            "Returns information about an extension's registration, including its current status and type and version identifiers. When you initiate a registration request using RegisterType , you can then use DescribeTypeRegistration to…",
         ),
-        (
+        reviewed_missing_binding(
             "DetectStackDrift",
-            deferred_missing_binding(
-                &["StackName"],
-                "Detects whether a stack's actual configuration differs, or has drifted , from its expected configuration, as defined in the stack template and any values specified as template parameters. For each resource in the stack that…",
-            ),
+            &["StackName"],
+            "Detects whether a stack's actual configuration differs, or has drifted , from its expected configuration, as defined in the stack template and any values specified as template parameters. For each resource in the stack that…",
         ),
-        (
+        reviewed_missing_binding(
             "DetectStackResourceDrift",
-            deferred_missing_binding(
-                &["StackName", "LogicalResourceId"],
-                "Returns information about whether a resource's actual configuration differs, or has drifted , from its expected configuration, as defined in the stack template and any values specified as template parameters. This information…",
-            ),
+            &["StackName", "LogicalResourceId"],
+            "Returns information about whether a resource's actual configuration differs, or has drifted , from its expected configuration, as defined in the stack template and any values specified as template parameters. This information…",
         ),
     ])
 }

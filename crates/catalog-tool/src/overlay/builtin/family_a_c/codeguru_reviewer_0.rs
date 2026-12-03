@@ -2,33 +2,25 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "AssociateRepository",
-            deferred_missing_binding(
-                &["Repository"],
-                "Use to associate an Amazon Web Services CodeCommit repository or a repository managed by Amazon Web Services CodeStar Connections with Amazon CodeGuru Reviewer. When you associate a repository, CodeGuru Reviewer reviews source…",
-            ),
+            &["Repository"],
+            "Use to associate an Amazon Web Services CodeCommit repository or a repository managed by Amazon Web Services CodeStar Connections with Amazon CodeGuru Reviewer. When you associate a repository, CodeGuru Reviewer reviews source…",
         ),
-        (
+        reviewed_missing_binding(
             "CreateCodeReview",
-            deferred_missing_binding(
-                &["Name", "RepositoryAssociationArn", "Type"],
-                "Use to create a code review with a CodeReviewType of RepositoryAnalysis . This type of code review analyzes all code under a specified branch in an associated repository. PullRequest code reviews are automatically triggered by a…",
-            ),
+            &["Name", "RepositoryAssociationArn", "Type"],
+            "Use to create a code review with a CodeReviewType of RepositoryAnalysis . This type of code review analyzes all code under a specified branch in an associated repository. PullRequest code reviews are automatically triggered by a…",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeCodeReview",
-            deferred_missing_binding(
-                &["CodeReviewArn"],
-                "Returns the metadata associated with the code review along with its status.",
-            ),
+            &["CodeReviewArn"],
+            "Returns the metadata associated with the code review along with its status.",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeRecommendationFeedback",
-            deferred_missing_binding(
-                &["CodeReviewArn", "RecommendationId"],
-                "Describes the customer feedback for a CodeGuru Reviewer recommendation.",
-            ),
+            &["CodeReviewArn", "RecommendationId"],
+            "Describes the customer feedback for a CodeGuru Reviewer recommendation.",
         ),
         (
             "DescribeRepositoryAssociation",
@@ -47,33 +39,25 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 ..super::regional_arn("RepositoryAssociation", "AssociationArn", None)?
             },
         ),
-        (
+        reviewed_missing_binding(
             "DisassociateRepository",
-            deferred_missing_binding(
-                &["AssociationArn"],
-                "Removes the association between Amazon CodeGuru Reviewer and a repository.",
-            ),
+            &["AssociationArn"],
+            "Removes the association between Amazon CodeGuru Reviewer and a repository.",
         ),
-        (
+        reviewed_missing_binding(
             "ListCodeReviews",
-            deferred_missing_binding(
-                &["Type"],
-                "Lists all the code reviews that the customer has created in the past 90 days.",
-            ),
+            &["Type"],
+            "Lists all the code reviews that the customer has created in the past 90 days.",
         ),
-        (
+        reviewed_missing_binding(
             "ListRecommendationFeedback",
-            deferred_missing_binding(
-                &["CodeReviewArn"],
-                "Returns a list of RecommendationFeedbackSummary objects that contain customer recommendation feedback for all CodeGuru Reviewer users.",
-            ),
+            &["CodeReviewArn"],
+            "Returns a list of RecommendationFeedbackSummary objects that contain customer recommendation feedback for all CodeGuru Reviewer users.",
         ),
-        (
+        reviewed_missing_binding(
             "ListRecommendations",
-            deferred_missing_binding(
-                &["CodeReviewArn"],
-                "Returns the list of all recommendations for a completed code review.",
-            ),
+            &["CodeReviewArn"],
+            "Returns the list of all recommendations for a completed code review.",
         ),
         (
             "ListRepositoryAssociations",
@@ -86,33 +70,25 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListTagsForResource",
-            deferred_missing_binding(
-                &["resourceArn"],
-                "Returns the list of tags associated with an associated repository resource.",
-            ),
+            &["resourceArn"],
+            "Returns the list of tags associated with an associated repository resource.",
         ),
-        (
+        reviewed_missing_binding(
             "PutRecommendationFeedback",
-            deferred_missing_binding(
-                &["CodeReviewArn", "RecommendationId", "Reactions"],
-                "Stores customer feedback for a CodeGuru Reviewer recommendation. When this API is called again with different reactions the previous feedback is overwritten.",
-            ),
+            &["CodeReviewArn", "RecommendationId", "Reactions"],
+            "Stores customer feedback for a CodeGuru Reviewer recommendation. When this API is called again with different reactions the previous feedback is overwritten.",
         ),
-        (
+        reviewed_missing_binding(
             "TagResource",
-            deferred_missing_binding(
-                &["resourceArn", "Tags"],
-                "Adds one or more tags to an associated repository.",
-            ),
+            &["resourceArn", "Tags"],
+            "Adds one or more tags to an associated repository.",
         ),
-        (
+        reviewed_missing_binding(
             "UntagResource",
-            deferred_missing_binding(
-                &["resourceArn", "TagKeys"],
-                "Removes a tag from an associated repository.",
-            ),
+            &["resourceArn", "TagKeys"],
+            "Removes a tag from an associated repository.",
         ),
     ])
 }

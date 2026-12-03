@@ -3,33 +3,25 @@ use crate::overlay::IdentityField;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "AttachLoadBalancerTargetGroups",
-            deferred_missing_binding(
-                &["AutoScalingGroupName", "TargetGroupARNs"],
-                "This API operation is superseded by AttachTrafficSources , which can attach multiple traffic sources types. We recommend using AttachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
-            ),
+            &["AutoScalingGroupName", "TargetGroupARNs"],
+            "This API operation is superseded by AttachTrafficSources , which can attach multiple traffic sources types. We recommend using AttachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
         ),
-        (
+        reviewed_missing_binding(
             "AttachLoadBalancers",
-            deferred_missing_binding(
-                &["AutoScalingGroupName", "LoadBalancerNames"],
-                "This API operation is superseded by AttachTrafficSources , which can attach multiple traffic sources types. We recommend using AttachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
-            ),
+            &["AutoScalingGroupName", "LoadBalancerNames"],
+            "This API operation is superseded by AttachTrafficSources , which can attach multiple traffic sources types. We recommend using AttachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteLifecycleHook",
-            deferred_missing_binding(
-                &["LifecycleHookName", "AutoScalingGroupName"],
-                "Deletes the specified lifecycle hook. If there are any outstanding lifecycle actions, they are completed first ( ABANDON for launching instances, CONTINUE for terminating instances).",
-            ),
+            &["LifecycleHookName", "AutoScalingGroupName"],
+            "Deletes the specified lifecycle hook. If there are any outstanding lifecycle actions, they are completed first ( ABANDON for launching instances, CONTINUE for terminating instances).",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteWarmPool",
-            deferred_missing_binding(
-                &["AutoScalingGroupName"],
-                "Deletes the warm pool for the specified Auto Scaling group. For more information, see Warm pools for Amazon EC2 Auto Scaling in the Amazon EC2 Auto Scaling User Guide .",
-            ),
+            &["AutoScalingGroupName"],
+            "Deletes the warm pool for the specified Auto Scaling group. For more information, see Warm pools for Amazon EC2 Auto Scaling in the Amazon EC2 Auto Scaling User Guide .",
         ),
         (
             "DescribeAccountLimits",
@@ -80,19 +72,15 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is LifecycleHookTypes; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Describes the available types of lifecycle hooks. The following hook types are supported: autoscaling:EC2_INSTANCE_LAUNCHING autoscaling:EC2_INSTANCE_TERMINATING",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "DescribeLoadBalancerTargetGroups",
-            deferred_missing_binding(
-                &["AutoScalingGroupName"],
-                "This API operation is superseded by DescribeTrafficSources , which can describe multiple traffic sources types. We recommend using DetachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
-            ),
+            &["AutoScalingGroupName"],
+            "This API operation is superseded by DescribeTrafficSources , which can describe multiple traffic sources types. We recommend using DetachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeLoadBalancers",
-            deferred_missing_binding(
-                &["AutoScalingGroupName"],
-                "This API operation is superseded by DescribeTrafficSources , which can describe multiple traffic sources types. We recommend using DescribeTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
-            ),
+            &["AutoScalingGroupName"],
+            "This API operation is superseded by DescribeTrafficSources , which can describe multiple traffic sources types. We recommend using DescribeTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
         ),
         (
             "DescribeMetricCollectionTypes",
@@ -176,33 +164,25 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "This operation's Instances collection maps to AWS::EC2::Instance by InstanceId and duplicates EC2 runtime instance inventory; no distinct warm-pool configuration kind is available here.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "DetachLoadBalancerTargetGroups",
-            deferred_missing_binding(
-                &["AutoScalingGroupName", "TargetGroupARNs"],
-                "This API operation is superseded by DetachTrafficSources , which can detach multiple traffic sources types. We recommend using DetachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
-            ),
+            &["AutoScalingGroupName", "TargetGroupARNs"],
+            "This API operation is superseded by DetachTrafficSources , which can detach multiple traffic sources types. We recommend using DetachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
         ),
-        (
+        reviewed_missing_binding(
             "DetachLoadBalancers",
-            deferred_missing_binding(
-                &["AutoScalingGroupName", "LoadBalancerNames"],
-                "This API operation is superseded by DetachTrafficSources , which can detach multiple traffic sources types. We recommend using DetachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
-            ),
+            &["AutoScalingGroupName", "LoadBalancerNames"],
+            "This API operation is superseded by DetachTrafficSources , which can detach multiple traffic sources types. We recommend using DetachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
         ),
-        (
+        reviewed_missing_binding(
             "PutScheduledUpdateGroupAction",
-            deferred_missing_binding(
-                &["AutoScalingGroupName", "ScheduledActionName"],
-                "Creates or updates a scheduled scaling action for an Auto Scaling group. For more information, see Scheduled scaling in the Amazon EC2 Auto Scaling User Guide . You can view the scheduled actions for an Auto Scaling group using…",
-            ),
+            &["AutoScalingGroupName", "ScheduledActionName"],
+            "Creates or updates a scheduled scaling action for an Auto Scaling group. For more information, see Scheduled scaling in the Amazon EC2 Auto Scaling User Guide . You can view the scheduled actions for an Auto Scaling group using…",
         ),
-        (
+        reviewed_missing_binding(
             "SetInstanceHealth",
-            deferred_missing_binding(
-                &["InstanceId", "HealthStatus"],
-                "Sets the health status of the specified instance. For more information, see Set up a custom health check for your Auto Scaling group in the Amazon EC2 Auto Scaling User Guide .",
-            ),
+            &["InstanceId", "HealthStatus"],
+            "Sets the health status of the specified instance. For more information, see Set up a custom health check for your Auto Scaling group in the Amazon EC2 Auto Scaling User Guide .",
         ),
     ])
 }

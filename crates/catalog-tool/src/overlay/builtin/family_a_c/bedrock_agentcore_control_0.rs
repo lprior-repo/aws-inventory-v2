@@ -12,12 +12,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "DeleteGatewayTarget",
-            deferred_missing_binding(
-                &["gatewayIdentifier", "targetId"],
-                "Deletes a gateway target. You cannot delete a target that is in a pending authorization state ( CREATE_PENDING_AUTH , UPDATE_PENDING_AUTH , or SYNCHRONIZE_PENDING_AUTH ). Wait for the authorization to complete or fail before…",
-            ),
+            &["gatewayIdentifier", "targetId"],
+            "Deletes a gateway target. You cannot delete a target that is in a pending authorization state ( CREATE_PENDING_AUTH , UPDATE_PENDING_AUTH , or SYNCHRONIZE_PENDING_AUTH ). Wait for the authorization to complete or fail before…",
         ),
         (
             "GetBrowser",
@@ -53,12 +51,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 ..super::regional_arn("$", "codeInterpreterArn", None)?
             },
         ),
-        (
+        reviewed_missing_binding(
             "GetDataset",
-            deferred_missing_binding(
-                &["datasetId"],
-                "Retrieves dataset metadata. Use the datasetVersion query parameter to retrieve a specific version's metadata. If absent, defaults to DRAFT. For paginated example content, use ListDatasetExamples .",
-            ),
+            &["datasetId"],
+            "Retrieves dataset metadata. Use the datasetVersion query parameter to retrieve a specific version's metadata. If absent, defaults to DRAFT. For paginated example content, use ListDatasetExamples .",
         ),
         (
             "GetAgentInsightStore",

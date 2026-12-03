@@ -2,12 +2,10 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "DeleteReportDefinition",
-            deferred_missing_binding(
-                &["reportId"],
-                "Deletes the specified report definition in AWS Application Cost Profiler. This stops the report from being generated.",
-            ),
+            &["reportId"],
+            "Deletes the specified report definition in AWS Application Cost Profiler. This stops the report from being generated.",
         ),
         (
             "GetReportDefinition",
@@ -31,12 +29,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ImportApplicationUsage",
-            deferred_missing_binding(
-                &["sourceS3Location"],
-                "Ingests application usage data from Amazon Simple Storage Service (Amazon S3). The data must already exist in the S3 location. As part of the action, AWS Application Cost Profiler copies the object from your S3 bucket to an S3…",
-            ),
+            &["sourceS3Location"],
+            "Ingests application usage data from Amazon Simple Storage Service (Amazon S3). The data must already exist in the S3 location. As part of the action, AWS Application Cost Profiler copies the object from your S3 bucket to an S3…",
         ),
         (
             "ListReportDefinitions",
@@ -50,31 +46,27 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "PutReportDefinition",
-            deferred_missing_binding(
-                &[
-                    "reportId",
-                    "reportDescription",
-                    "reportFrequency",
-                    "format",
-                    "destinationS3Location",
-                ],
-                "Creates the report definition for a report in Application Cost Profiler.",
-            ),
+            &[
+                "reportId",
+                "reportDescription",
+                "reportFrequency",
+                "format",
+                "destinationS3Location",
+            ],
+            "Creates the report definition for a report in Application Cost Profiler.",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateReportDefinition",
-            deferred_missing_binding(
-                &[
-                    "reportId",
-                    "reportDescription",
-                    "reportFrequency",
-                    "format",
-                    "destinationS3Location",
-                ],
-                "Updates existing report in AWS Application Cost Profiler.",
-            ),
+            &[
+                "reportId",
+                "reportDescription",
+                "reportFrequency",
+                "format",
+                "destinationS3Location",
+            ],
+            "Updates existing report in AWS Application Cost Profiler.",
         ),
     ])
 }

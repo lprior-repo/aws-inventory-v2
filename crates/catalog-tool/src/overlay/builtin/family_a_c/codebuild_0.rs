@@ -90,12 +90,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 ..super::regional_arn("reports", "$", Some(("nextToken", "nextToken")))?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListReportsForReportGroup",
-            deferred_missing_binding(
-                &["reportGroupArn"],
-                "Returns a list of ARNs for the reports that belong to a ReportGroup .",
-            ),
+            &["reportGroupArn"],
+            "Returns a list of ARNs for the reports that belong to a ReportGroup .",
         ),
         (
             "ListSandboxes",

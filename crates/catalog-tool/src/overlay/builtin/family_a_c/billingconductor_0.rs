@@ -2,12 +2,10 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "AssociatePricingRules",
-            deferred_missing_binding(
-                &["Arn", "PricingRuleArns"],
-                "Connects an array of PricingRuleArns to a defined PricingPlan . The maximum number PricingRuleArn that can be associated in one call is 30.",
-            ),
+            &["Arn", "PricingRuleArns"],
+            "Connects an array of PricingRuleArns to a defined PricingPlan . The maximum number PricingRuleArn that can be associated in one call is 30.",
         ),
         (
             "ListAccountAssociations",

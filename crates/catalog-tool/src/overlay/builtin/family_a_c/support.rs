@@ -56,6 +56,14 @@ pub(super) fn deferred_missing_binding(requires: &[&str], model: &str) -> Operat
     deferred(&MissingBinding { requires, model }.render())
 }
 
+pub(super) fn reviewed_missing_binding(
+    name: &'static str,
+    requires: &[&str],
+    model: &str,
+) -> (&'static str, OperationOverlay) {
+    (name, deferred_missing_binding(requires, model))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

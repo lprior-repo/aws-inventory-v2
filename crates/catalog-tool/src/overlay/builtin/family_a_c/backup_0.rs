@@ -2,26 +2,20 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "CreateBackupSelection",
-            deferred_missing_binding(
-                &["BackupPlanId", "BackupSelection"],
-                "Creates a JSON document that specifies a set of resources to assign to a backup plan. For examples, see Assigning resources programmatically .",
-            ),
+            &["BackupPlanId", "BackupSelection"],
+            "Creates a JSON document that specifies a set of resources to assign to a backup plan. For examples, see Assigning resources programmatically .",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteBackupSelection",
-            deferred_missing_binding(
-                &["BackupPlanId", "SelectionId"],
-                "Deletes the resource selection associated with a backup plan that is specified by the SelectionId .",
-            ),
+            &["BackupPlanId", "SelectionId"],
+            "Deletes the resource selection associated with a backup plan that is specified by the SelectionId .",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeBackupJob",
-            deferred_missing_binding(
-                &["BackupJobId"],
-                "Returns backup job details for the specified BackupJobId .",
-            ),
+            &["BackupJobId"],
+            "Returns backup job details for the specified BackupJobId .",
         ),
         (
             "DescribeBackupVault",
@@ -74,12 +68,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is ResourceTypeOptInPreference, ResourceTypeManagementPreference; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the current service opt-in settings for the Region. If service opt-in is enabled for a service, Backup tries to protect that service's resources in this Region, when the resource is included in an on-demand backup or…",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "DescribeReportJob",
-            deferred_missing_binding(
-                &["ReportJobId"],
-                "Returns the details associated with creating a report as specified by its ReportJobId .",
-            ),
+            &["ReportJobId"],
+            "Returns the details associated with creating a report as specified by its ReportJobId .",
         ),
         (
             "DescribeReportPlan",
@@ -98,19 +90,15 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 ..super::regional_arn("ReportPlan", "ReportPlanArn", None)?
             },
         ),
-        (
+        reviewed_missing_binding(
             "GetBackupPlan",
-            deferred_missing_binding(
-                &["BackupPlanId"],
-                "Returns BackupPlan details for the specified BackupPlanId . The details are the body of a backup plan in JSON format, in addition to plan metadata.",
-            ),
+            &["BackupPlanId"],
+            "Returns BackupPlan details for the specified BackupPlanId . The details are the body of a backup plan in JSON format, in addition to plan metadata.",
         ),
-        (
+        reviewed_missing_binding(
             "GetRestoreTestingPlan",
-            deferred_missing_binding(
-                &["RestoreTestingPlanName"],
-                "Returns RestoreTestingPlan details for the specified RestoreTestingPlanName . The details are the body of a restore testing plan in JSON format, in addition to plan metadata.",
-            ),
+            &["RestoreTestingPlanName"],
+            "Returns RestoreTestingPlan details for the specified RestoreTestingPlanName . The details are the body of a restore testing plan in JSON format, in addition to plan metadata.",
         ),
         (
             "GetSupportedResourceTypes",
@@ -118,12 +106,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is ResourceTypes; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the Amazon Web Services resource types supported by Backup.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "GetTieringConfiguration",
-            deferred_missing_binding(
-                &["TieringConfigurationName"],
-                "Returns TieringConfiguration details for the specified TieringConfigurationName . The details are the body of a tiering configuration in JSON format, in addition to configuration metadata.",
-            ),
+            &["TieringConfigurationName"],
+            "Returns TieringConfiguration details for the specified TieringConfigurationName . The details are the body of a tiering configuration in JSON format, in addition to configuration metadata.",
         ),
     ])
 }
@@ -334,12 +320,10 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListRestoreJobsByProtectedResource",
-            deferred_missing_binding(
-                &["ResourceArn"],
-                "This returns restore jobs that contain the specified protected resource. You must include ResourceArn . You can optionally include NextToken , ByStatus , MaxResults , ByRecoveryPointCreationDateAfter , and…",
-            ),
+            &["ResourceArn"],
+            "This returns restore jobs that contain the specified protected resource. You must include ResourceArn . You can optionally include NextToken , ByStatus , MaxResults , ByRecoveryPointCreationDateAfter , and…",
         ),
     ])
 }
@@ -403,12 +387,10 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListTags",
-            deferred_missing_binding(
-                &["ResourceArn"],
-                "Returns the tags assigned to the resource, such as a target recovery point, backup plan, or backup vault. This operation returns results depending on the resource type used in the value for resourceArn . For example, recovery…",
-            ),
+            &["ResourceArn"],
+            "Returns the tags assigned to the resource, such as a target recovery point, backup plan, or backup vault. This operation returns results depending on the resource type used in the value for resourceArn . For example, recovery…",
         ),
         (
             "ListTieringConfigurations",
@@ -421,12 +403,10 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "PutRestoreValidationResult",
-            deferred_missing_binding(
-                &["RestoreJobId", "ValidationStatus"],
-                "This request allows you to send your independent self-run restore test validation results. RestoreJobId and ValidationStatus are required. Optionally, you can input a ValidationStatusMessage .",
-            ),
+            &["RestoreJobId", "ValidationStatus"],
+            "This request allows you to send your independent self-run restore test validation results. RestoreJobId and ValidationStatus are required. Optionally, you can input a ValidationStatusMessage .",
         ),
         (
             "UpdateGlobalSettings",

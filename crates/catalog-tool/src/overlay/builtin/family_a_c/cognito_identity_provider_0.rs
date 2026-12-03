@@ -6,33 +6,25 @@ use crate::overlay::{
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "AddCustomAttributes",
-            deferred_missing_binding(
-                &["UserPoolId", "CustomAttributes"],
-                "Adds additional user attributes to the user pool schema. Custom attributes can be mutable or immutable and have a custom: or dev: prefix. For more information, see Custom attributes . Amazon Cognito evaluates Identity and Access…",
-            ),
+            &["UserPoolId", "CustomAttributes"],
+            "Adds additional user attributes to the user pool schema. Custom attributes can be mutable or immutable and have a custom: or dev: prefix. For more information, see Custom attributes . Amazon Cognito evaluates Identity and Access…",
         ),
-        (
+        reviewed_missing_binding(
             "AdminGetDevice",
-            deferred_missing_binding(
-                &["DeviceKey", "UserPoolId", "Username"],
-                "Given the device key, returns details for a user's device. For more information, see Working with devices . Amazon Cognito evaluates Identity and Access Management (IAM) policies in requests for this API operation. For this…",
-            ),
+            &["DeviceKey", "UserPoolId", "Username"],
+            "Given the device key, returns details for a user's device. For more information, see Working with devices . Amazon Cognito evaluates Identity and Access Management (IAM) policies in requests for this API operation. For this…",
         ),
-        (
+        reviewed_missing_binding(
             "AdminLinkProviderForUser",
-            deferred_missing_binding(
-                &["UserPoolId", "DestinationUser", "SourceUser"],
-                "Links an existing user account in a user pool, or DestinationUser , to an identity from an external IdP, or SourceUser , based on a specified attribute name and value from the external IdP. This operation connects a local user…",
-            ),
+            &["UserPoolId", "DestinationUser", "SourceUser"],
+            "Links an existing user account in a user pool, or DestinationUser , to an identity from an external IdP, or SourceUser , based on a specified attribute name and value from the external IdP. This operation connects a local user…",
         ),
-        (
+        reviewed_missing_binding(
             "AdminListUserAuthEvents",
-            deferred_missing_binding(
-                &["UserPoolId", "Username"],
-                "Requests a history of user activity and any risks detected as part of Amazon Cognito threat protection. For more information, see Viewing user event history . Amazon Cognito evaluates Identity and Access Management (IAM) policies…",
-            ),
+            &["UserPoolId", "Username"],
+            "Requests a history of user activity and any risks detected as part of Amazon Cognito threat protection. For more information, see Viewing user event history . Amazon Cognito evaluates Identity and Access Management (IAM) policies…",
         ),
         (
             "AssociateSoftwareToken",
@@ -40,66 +32,50 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is SecretCode, Session; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Begins setup of time-based one-time password (TOTP) multi-factor authentication (MFA) for a user, with a unique private key that Amazon Cognito generates and returns in the API response. You can authorize an…",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "ChangePassword",
-            deferred_missing_binding(
-                &["ProposedPassword", "AccessToken"],
-                "Changes the password for the currently signed-in user. Authorize this action with a signed-in user's access token. It must include the scope aws.cognito.signin.user.admin . Amazon Cognito doesn't evaluate Identity and Access…",
-            ),
+            &["ProposedPassword", "AccessToken"],
+            "Changes the password for the currently signed-in user. Authorize this action with a signed-in user's access token. It must include the scope aws.cognito.signin.user.admin . Amazon Cognito doesn't evaluate Identity and Access…",
         ),
-        (
+        reviewed_missing_binding(
             "CompleteWebAuthnRegistration",
-            deferred_missing_binding(
-                &["AccessToken", "Credential"],
-                "Completes registration of a passkey authenticator for the currently signed-in user. Authorize this action with a signed-in user's access token. It must include the scope aws.cognito.signin.user.admin .",
-            ),
+            &["AccessToken", "Credential"],
+            "Completes registration of a passkey authenticator for the currently signed-in user. Authorize this action with a signed-in user's access token. It must include the scope aws.cognito.signin.user.admin .",
         ),
-        (
+        reviewed_missing_binding(
             "CreateGroup",
-            deferred_missing_binding(
-                &["GroupName", "UserPoolId"],
-                "Creates a new group in the specified user pool. For more information about user pool groups, see Adding groups to a user pool . Amazon Cognito evaluates Identity and Access Management (IAM) policies in requests for this API…",
-            ),
+            &["GroupName", "UserPoolId"],
+            "Creates a new group in the specified user pool. For more information about user pool groups, see Adding groups to a user pool . Amazon Cognito evaluates Identity and Access Management (IAM) policies in requests for this API…",
         ),
     ])
 }
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "DeleteIdentityProvider",
-            deferred_missing_binding(
-                &["UserPoolId", "ProviderName"],
-                "Deletes a user pool identity provider (IdP). After you delete an IdP, users can no longer sign in to your user pool through that IdP. For more information about user pool IdPs, see Third-party IdP sign-in . Amazon Cognito…",
-            ),
+            &["UserPoolId", "ProviderName"],
+            "Deletes a user pool identity provider (IdP). After you delete an IdP, users can no longer sign in to your user pool through that IdP. For more information about user pool IdPs, see Third-party IdP sign-in . Amazon Cognito…",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteWebAuthnCredential",
-            deferred_missing_binding(
-                &["AccessToken", "CredentialId"],
-                "Deletes a registered passkey, or WebAuthn, authenticator for the currently signed-in user. Authorize this action with a signed-in user's access token. It must include the scope aws.cognito.signin.user.admin . Amazon Cognito…",
-            ),
+            &["AccessToken", "CredentialId"],
+            "Deletes a registered passkey, or WebAuthn, authenticator for the currently signed-in user. Authorize this action with a signed-in user's access token. It must include the scope aws.cognito.signin.user.admin . Amazon Cognito…",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeResourceServer",
-            deferred_missing_binding(
-                &["UserPoolId", "Identifier"],
-                "Describes a resource server. For more information about resource servers, see Access control with resource servers .",
-            ),
+            &["UserPoolId", "Identifier"],
+            "Describes a resource server. For more information about resource servers, see Access control with resource servers .",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeTerms",
-            deferred_missing_binding(
-                &["TermsId", "UserPoolId"],
-                "Returns details for the requested terms documents ID. For more information, see Terms documents . Amazon Cognito evaluates Identity and Access Management (IAM) policies in requests for this API operation. For this operation, you…",
-            ),
+            &["TermsId", "UserPoolId"],
+            "Returns details for the requested terms documents ID. For more information, see Terms documents . Amazon Cognito evaluates Identity and Access Management (IAM) policies in requests for this API operation. For this operation, you…",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeTermsByClient",
-            deferred_missing_binding(
-                &["ClientId", "UserPoolId", "TermsName"],
-                "Returns details for the terms documents that are associated with an app client, identified by the app client ID, user pool ID, and terms name. For more information, see Terms documents . To call DescribeTermsByClient , you must…",
-            ),
+            &["ClientId", "UserPoolId", "TermsName"],
+            "Returns details for the terms documents that are associated with an app client, identified by the app client ID, user pool ID, and terms name. For more information, see Terms documents . To call DescribeTermsByClient , you must…",
         ),
         ("DescribeUserImportJob", denied(DenyReason::Secret)),
         (
@@ -109,52 +85,40 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         ("DescribeUserPoolClient", denied(DenyReason::Secret)),
-        (
+        reviewed_missing_binding(
             "ForgetDevice",
-            deferred_missing_binding(
-                &["DeviceKey"],
-                "Given a device key, deletes a remembered device as the currently signed-in user. For more information about device authentication, see Working with user devices in your user pool . Authorize this action with a signed-in user's…",
-            ),
+            &["DeviceKey"],
+            "Given a device key, deletes a remembered device as the currently signed-in user. For more information about device authentication, see Working with user devices in your user pool . Authorize this action with a signed-in user's…",
         ),
-        (
+        reviewed_missing_binding(
             "GetDevice",
-            deferred_missing_binding(
-                &["DeviceKey"],
-                "Given a device key, returns information about a remembered device for the current user. For more information about device authentication, see Working with user devices in your user pool . Authorize this action with a signed-in…",
-            ),
+            &["DeviceKey"],
+            "Given a device key, returns information about a remembered device for the current user. For more information about device authentication, see Working with user devices in your user pool . Authorize this action with a signed-in…",
         ),
-        (
+        reviewed_missing_binding(
             "GetGroup",
-            deferred_missing_binding(
-                &["GroupName", "UserPoolId"],
-                "Given a user pool ID and a group name, returns information about the user group. For more information about user pool groups, see Adding groups to a user pool . Amazon Cognito evaluates Identity and Access Management (IAM)…",
-            ),
+            &["GroupName", "UserPoolId"],
+            "Given a user pool ID and a group name, returns information about the user group. For more information about user pool groups, see Adding groups to a user pool . Amazon Cognito evaluates Identity and Access Management (IAM)…",
         ),
-        (
+        reviewed_missing_binding(
             "GetIdentityProviderByIdentifier",
-            deferred_missing_binding(
-                &["UserPoolId", "IdpIdentifier"],
-                "Given the identifier of an identity provider (IdP), for example examplecorp , returns information about the user pool configuration for that IdP. For more information about IdPs, see Third-party IdP sign-in .",
-            ),
+            &["UserPoolId", "IdpIdentifier"],
+            "Given the identifier of an identity provider (IdP), for example examplecorp , returns information about the user pool configuration for that IdP. For more information about IdPs, see Third-party IdP sign-in .",
         ),
     ])
 }
 
 pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "GetUser",
-            deferred_missing_binding(
-                &["AccessToken"],
-                "Gets user attributes and and MFA settings for the currently signed-in user. Authorize this action with a signed-in user's access token. It must include the scope aws.cognito.signin.user.admin . Amazon Cognito doesn't evaluate…",
-            ),
+            &["AccessToken"],
+            "Gets user attributes and and MFA settings for the currently signed-in user. Authorize this action with a signed-in user's access token. It must include the scope aws.cognito.signin.user.admin . Amazon Cognito doesn't evaluate…",
         ),
-        (
+        reviewed_missing_binding(
             "ListDevices",
-            deferred_missing_binding(
-                &["AccessToken"],
-                "Lists the devices that Amazon Cognito has registered to the currently signed-in user. For more information about device authentication, see Working with user devices in your user pool . Authorize this action with a signed-in…",
-            ),
+            &["AccessToken"],
+            "Lists the devices that Amazon Cognito has registered to the currently signed-in user. For more information about device authentication, see Working with user devices in your user pool . Authorize this action with a signed-in…",
         ),
         ("ListGroups", list_pool_keyed_items("GroupName", "Groups")?),
         (
@@ -197,12 +161,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListTagsForResource",
-            deferred_missing_binding(
-                &["ResourceArn"],
-                "Lists the tags that are assigned to an Amazon Cognito user pool. For more information, see Tagging resources .",
-            ),
+            &["ResourceArn"],
+            "Lists the tags that are assigned to an Amazon Cognito user pool. For more information, see Tagging resources .",
         ),
         ("ListTerms", list_pool_correlated_items("TermsId", "Terms")?),
         ("ListUserImportJobs", denied(DenyReason::Secret)),
@@ -225,40 +187,30 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListUsersInGroup",
-            deferred_missing_binding(
-                &["UserPoolId", "GroupName"],
-                "Given a user pool ID and a group name, returns a list of users in the group. For more information about user pool groups, see Adding groups to a user pool . Amazon Cognito evaluates Identity and Access Management (IAM) policies…",
-            ),
+            &["UserPoolId", "GroupName"],
+            "Given a user pool ID and a group name, returns a list of users in the group. For more information about user pool groups, see Adding groups to a user pool . Amazon Cognito evaluates Identity and Access Management (IAM) policies…",
         ),
-        (
+        reviewed_missing_binding(
             "ListWebAuthnCredentials",
-            deferred_missing_binding(
-                &["AccessToken"],
-                "Generates a list of the currently signed-in user's registered passkey, or WebAuthn, credentials. Authorize this action with a signed-in user's access token. It must include the scope aws.cognito.signin.user.admin . Amazon Cognito…",
-            ),
+            &["AccessToken"],
+            "Generates a list of the currently signed-in user's registered passkey, or WebAuthn, credentials. Authorize this action with a signed-in user's access token. It must include the scope aws.cognito.signin.user.admin . Amazon Cognito…",
         ),
-        (
+        reviewed_missing_binding(
             "SetLogDeliveryConfiguration",
-            deferred_missing_binding(
-                &["UserPoolId", "LogConfigurations"],
-                "Sets up or modifies the logging configuration of a user pool. User pools can export user notification logs and, when threat protection is active, user-activity logs. For more information, see Exporting user pool logs .",
-            ),
+            &["UserPoolId", "LogConfigurations"],
+            "Sets up or modifies the logging configuration of a user pool. User pools can export user notification logs and, when threat protection is active, user-activity logs. For more information, see Exporting user pool logs .",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeCIMDPolicy",
-            deferred_missing_binding(
-                &["UserPoolId", "CIMDPolicyId"],
-                "Returns the configuration of a Client ID Metadata Document (CIMD) policy.",
-            ),
+            &["UserPoolId", "CIMDPolicyId"],
+            "Returns the configuration of a Client ID Metadata Document (CIMD) policy.",
         ),
-        (
+        reviewed_missing_binding(
             "DescribePointInTimeRecovery",
-            deferred_missing_binding(
-                &["UserPoolId", "RestoreId"],
-                "Returns details about a point-in-time recovery of a user pool, including its status and the point in time that it restores the user pool to.",
-            ),
+            &["UserPoolId", "RestoreId"],
+            "Returns details about a point-in-time recovery of a user pool, including its status and the point in time that it restores the user pool to.",
         ),
         ("GetDerivedToken", denied(DenyReason::Secret)),
         (
@@ -330,40 +282,30 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 
 pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "SetUICustomization",
-            deferred_missing_binding(
-                &["UserPoolId"],
-                "Configures UI branding settings for domains with the hosted UI (classic) branding version. Your user pool must have a domain. Configure a domain with . Set the default configuration for all clients with a ClientId of ALL . When…",
-            ),
+            &["UserPoolId"],
+            "Configures UI branding settings for domains with the hosted UI (classic) branding version. Your user pool must have a domain. Configure a domain with . Set the default configuration for all clients with a ClientId of ALL . When…",
         ),
-        (
+        reviewed_missing_binding(
             "SetUserPoolMfaConfig",
-            deferred_missing_binding(
-                &["UserPoolId"],
-                "Sets user pool multi-factor authentication (MFA) and passkey configuration. For more information about user pool MFA, see Adding MFA . For more information about WebAuthn passkeys see Authentication flows . This action might…",
-            ),
+            &["UserPoolId"],
+            "Sets user pool multi-factor authentication (MFA) and passkey configuration. For more information about user pool MFA, see Adding MFA . For more information about WebAuthn passkeys see Authentication flows . This action might…",
         ),
-        (
+        reviewed_missing_binding(
             "StartUserImportJob",
-            deferred_missing_binding(
-                &["UserPoolId", "JobId"],
-                "Instructs your user pool to start importing users from a CSV file that contains their usernames and attributes. For more information about importing users from a CSV file, see Importing users from a CSV file .",
-            ),
+            &["UserPoolId", "JobId"],
+            "Instructs your user pool to start importing users from a CSV file that contains their usernames and attributes. For more information about importing users from a CSV file, see Importing users from a CSV file .",
         ),
-        (
+        reviewed_missing_binding(
             "StopUserImportJob",
-            deferred_missing_binding(
-                &["UserPoolId", "JobId"],
-                "Instructs your user pool to stop a running job that's importing users from a CSV file that contains their usernames and attributes. For more information about importing users from a CSV file, see Importing users from a CSV file .",
-            ),
+            &["UserPoolId", "JobId"],
+            "Instructs your user pool to stop a running job that's importing users from a CSV file that contains their usernames and attributes. For more information about importing users from a CSV file, see Importing users from a CSV file .",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateGroup",
-            deferred_missing_binding(
-                &["GroupName", "UserPoolId"],
-                "Given the name of a user pool group, updates any of the properties for precedence, IAM role, or description. For more information about user pool groups, see Adding groups to a user pool . Amazon Cognito evaluates Identity and…",
-            ),
+            &["GroupName", "UserPoolId"],
+            "Given the name of a user pool group, updates any of the properties for precedence, IAM role, or description. For more information about user pool groups, see Adding groups to a user pool . Amazon Cognito evaluates Identity and…",
         ),
         (
             "UpdateManagedLoginBranding",
@@ -371,12 +313,10 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is ManagedLoginBranding; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Configures the branding settings for a user pool style. This operation is the programmatic option for the configuration of a style in the branding editor. Provides values for UI customization in a Settings JSON object and image…",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "UpdateResourceServer",
-            deferred_missing_binding(
-                &["UserPoolId", "Identifier", "Name"],
-                "Updates the name and scopes of a resource server. All other fields are read-only. For more information about resource servers, see Access control with resource servers . If you don't provide a value for an attribute, it is set to…",
-            ),
+            &["UserPoolId", "Identifier", "Name"],
+            "Updates the name and scopes of a resource server. All other fields are read-only. For more information about resource servers, see Access control with resource servers . If you don't provide a value for an attribute, it is set to…",
         ),
     ])
 }

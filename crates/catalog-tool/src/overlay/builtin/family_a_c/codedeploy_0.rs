@@ -3,12 +3,10 @@ use crate::overlay::IdentityField;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "BatchGetDeploymentTargets",
-            deferred_missing_binding(
-                &["deploymentId", "targetIds"],
-                "Returns an array of one or more targets associated with a deployment. This method works with all compute types and should be used instead of the deprecated BatchGetDeploymentInstances . The maximum number of targets that can be…",
-            ),
+            &["deploymentId", "targetIds"],
+            "Returns an array of one or more targets associated with a deployment. This method works with all compute types and should be used instead of the deprecated BatchGetDeploymentInstances . The maximum number of targets that can be…",
         ),
         (
             "ContinueDeployment",

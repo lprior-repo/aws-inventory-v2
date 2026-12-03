@@ -2,51 +2,39 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "GetDataAutomationStatus",
-            deferred_missing_binding(
-                &["invocationArn"],
-                "API used to get data automation status.",
-            ),
+            &["invocationArn"],
+            "API used to get data automation status.",
         ),
-        (
+        reviewed_missing_binding(
             "InvokeDataAutomation",
-            deferred_missing_binding(
-                &["inputConfiguration", "dataAutomationProfileArn"],
-                "Sync API: Invoke data automation.",
-            ),
+            &["inputConfiguration", "dataAutomationProfileArn"],
+            "Sync API: Invoke data automation.",
         ),
-        (
+        reviewed_missing_binding(
             "InvokeDataAutomationAsync",
-            deferred_missing_binding(
-                &[
-                    "inputConfiguration",
-                    "outputConfiguration",
-                    "dataAutomationProfileArn",
-                ],
-                "Async API: Invoke data automation.",
-            ),
+            &[
+                "inputConfiguration",
+                "outputConfiguration",
+                "dataAutomationProfileArn",
+            ],
+            "Async API: Invoke data automation.",
         ),
-        (
+        reviewed_missing_binding(
             "ListTagsForResource",
-            deferred_missing_binding(
-                &["resourceARN"],
-                "List tags for an Amazon Bedrock Data Automation resource",
-            ),
+            &["resourceARN"],
+            "List tags for an Amazon Bedrock Data Automation resource",
         ),
-        (
+        reviewed_missing_binding(
             "TagResource",
-            deferred_missing_binding(
-                &["resourceARN", "tags"],
-                "Tag an Amazon Bedrock Data Automation resource",
-            ),
+            &["resourceARN", "tags"],
+            "Tag an Amazon Bedrock Data Automation resource",
         ),
-        (
+        reviewed_missing_binding(
             "UntagResource",
-            deferred_missing_binding(
-                &["resourceARN", "tagKeys"],
-                "Untag an Amazon Bedrock Data Automation resource",
-            ),
+            &["resourceARN", "tagKeys"],
+            "Untag an Amazon Bedrock Data Automation resource",
         ),
     ])
 }

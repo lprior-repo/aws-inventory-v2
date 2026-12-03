@@ -2,23 +2,19 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "CreateIntermediateTable",
-            deferred_missing_binding(
-                &[
-                    "membershipIdentifier",
-                    "name",
-                    "populationAnalysisConfiguration",
-                ],
-                "Creates an intermediate table in a membership. The intermediate table is owned by the member with the CAN_QUERY ability. To populate the table with results, use PopulateIntermediateTable .",
-            ),
+            &[
+                "membershipIdentifier",
+                "name",
+                "populationAnalysisConfiguration",
+            ],
+            "Creates an intermediate table in a membership. The intermediate table is owned by the member with the CAN_QUERY ability. To populate the table with results, use PopulateIntermediateTable .",
         ),
-        (
+        reviewed_missing_binding(
             "GetAnalysisLogExport",
-            deferred_missing_binding(
-                &["membershipIdentifier", "analysisLogExportIdentifier"],
-                "Returns information about an analysis log export, including its current status and, if the export failed, the reason for the failure. Poll this operation until the status is SUCCESS or FAILED . An export can't be canceled after…",
-            ),
+            &["membershipIdentifier", "analysisLogExportIdentifier"],
+            "Returns information about an analysis log export, including its current status and, if the export failed, the reason for the failure. Poll this operation until the status is SUCCESS or FAILED . An export can't be canceled after…",
         ),
         (
             "GetCollaboration",
