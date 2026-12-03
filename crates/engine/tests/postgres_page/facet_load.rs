@@ -173,3 +173,42 @@ async fn finish(store: &PgStore, left: WorkLease, right: WorkLease) -> TestResul
         .await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_existing_and_new_resources_when_loaded_together_then_both_refresh_parent_membership()
+-> TestResult {
+    pages::run(mixed_refresh).await
+}
+
+async fn mixed_refresh(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
+    let (lease, other) = seed(store).await?;
+    let previous = versions(pool).await?;
+    let observations = vec![
+        pages::observation("new-resource", [(2, Value::Int(9))], Exclusions::none())?,
+        observation(Some(true))?,
+    ];
+    let (result, lease) = store
+        .commit_page_keeping(pages::page(lease, observations, 2, 20), 10_000)
+        .await?;
+    assert_eq!(result.stats.resources_inserted, 1);
+    assert_eq!(result.stats.resources_changed, 0);
+    assert_eq!(versions(pool).await?, previous);
+    assert_fields(pool, Some(true), 7).await?;
+    let rows: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT s.id,s.last_seen,k.f_2 FROM inventory.resource_scopes s
+         JOIN inventory.resource_parents p ON (p.child_account,p.child_region,p.child_kind,p.child_id,p.scope_key)=(s.account,s.region,s.kind,s.id,s.scope_key)
+         JOIN inventory.kind_0 k USING(account,region,id)
+         WHERE p.parent_id='parent_a' AND s.id IN ('new-resource','shared') ORDER BY s.id",
+    )
+    .fetch_all(pool)
+    .await?;
+    assert_eq!(
+        rows,
+        vec![
+            ("new-resource".to_owned(), 20, 9),
+            ("shared".to_owned(), 20, 7)
+        ]
+    );
+    finish(store, lease.ok_or("missing kept lease")?, other).await
+}
