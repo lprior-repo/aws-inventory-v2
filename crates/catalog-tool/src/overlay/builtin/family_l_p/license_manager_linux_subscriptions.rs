@@ -1,5 +1,4 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, OverlayClass, ServiceOverlay},
@@ -41,13 +40,12 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListLinuxSubscriptionInstances",
-        items: "Instances",
-        id: Id::Key(&["AccountID", "Region", "InstanceID"]),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+    Resource::regional_inventory(
+        "ListLinuxSubscriptionInstances",
+        "Instances",
+        Id::Key(&["AccountID", "Region", "InstanceID"]),
+        Some(("NextToken", "NextToken")),
+        &[
             "AccountID",
             "Region",
             "InstanceID",
@@ -56,36 +54,28 @@ const RESOURCES: &[Resource] = &[
             "Status",
             "SubscriptionName",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListLinuxSubscriptions",
-        items: "Subscriptions",
-        id: Id::Key(&["Name", "Type"]),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Name", "Type"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListRegisteredSubscriptionProviders",
-        items: "RegisteredSubscriptionProviders",
-        id: Id::Arn("SubscriptionProviderArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListLinuxSubscriptions",
+        "Subscriptions",
+        Id::Key(&["Name", "Type"]),
+        Some(("NextToken", "NextToken")),
+        &["Name", "Type"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListRegisteredSubscriptionProviders",
+        "RegisteredSubscriptionProviders",
+        Id::Arn("SubscriptionProviderArn"),
+        Some(("NextToken", "NextToken")),
+        &[
             "SubscriptionProviderArn",
             "SecretArn",
             "SubscriptionProviderStatus",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+        None,
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

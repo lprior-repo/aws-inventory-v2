@@ -1,148 +1,70 @@
-use super::super::empty;
+use super::super::lowering;
 use crate::classes::DenyReason;
-use crate::overlay::{NameError, OperationOverlay, OverlayClass};
+use crate::overlay::{NameError, OperationOverlay};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         (
             "CheckpointDurableExecution",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
-        (
-            "CreateAlias",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("CreateAlias", lowering::denied(DenyReason::Mutating)),
         (
             "CreateCapacityProvider",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
         (
             "CreateCodeSigningConfig",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
         (
             "CreateEventSourceMapping",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
-        (
-            "CreateFunction",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("CreateFunction", lowering::denied(DenyReason::Mutating)),
         (
             "CreateFunctionUrlConfig",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
-        (
-            "DeleteAlias",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("DeleteAlias", lowering::denied(DenyReason::Mutating)),
         (
             "DeleteCapacityProvider",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
         (
             "DeleteCodeSigningConfig",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
         (
             "DeleteEventSourceMapping",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
-        (
-            "DeleteFunction",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("DeleteFunction", lowering::denied(DenyReason::Mutating)),
         (
             "DeleteFunctionCodeSigningConfig",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
         (
             "DeleteFunctionConcurrency",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
         (
             "DeleteFunctionEventInvokeConfig",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
         (
             "DeleteFunctionUrlConfig",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
-        (
-            "DeleteLayerVersion",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("DeleteLayerVersion", lowering::denied(DenyReason::Mutating)),
         (
             "DeleteProvisionedConcurrencyConfig",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
         (
             "DeleteResourcePolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
-        (
-            "Invoke",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("Invoke", lowering::denied(DenyReason::Mutating)),
     ])
 }

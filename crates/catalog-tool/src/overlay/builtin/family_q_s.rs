@@ -1,6 +1,8 @@
 use super::{NameError, ServiceOverlay};
 mod construction;
 mod coverage_plans;
+mod model_diagnostics;
+pub(super) use model_diagnostics::groups as model_deferrals;
 mod qapps;
 mod qbusiness;
 mod qconnect;

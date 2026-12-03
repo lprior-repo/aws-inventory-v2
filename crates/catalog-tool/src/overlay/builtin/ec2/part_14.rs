@@ -1,4 +1,4 @@
-use super::super::{empty, path};
+use super::super::{empty, lowering::denied, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator, Scope, TokenPair,
@@ -6,20 +6,8 @@ use crate::overlay::{
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "DescribeConversionTasks",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Content)),
-                ..empty()
-            },
-        ),
-        (
-            "DescribeInstanceTypes",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-                ..empty()
-            },
-        ),
+        ("DescribeConversionTasks", denied(DenyReason::Content)),
+        ("DescribeInstanceTypes", denied(DenyReason::ReferenceData)),
         (
             "DescribeVerifiedAccessTrustProviders",
             OperationOverlay {
@@ -39,12 +27,6 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 ..empty()
             },
         ),
-        (
-            "GetPasswordData",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Secret)),
-                ..empty()
-            },
-        ),
+        ("GetPasswordData", denied(DenyReason::Secret)),
     ])
 }

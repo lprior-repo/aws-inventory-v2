@@ -119,11 +119,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             OperationOverlay {
                 tags: Some(path("tags")?),
                 queryable: vec![path("computeEnvironmentArn")?],
-                ..read(
+                ..super::regional_arn(
                     "computeEnvironments",
-                    Identity::Arn(path("computeEnvironmentArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "computeEnvironmentArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -140,12 +139,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             OperationOverlay {
                 tags: Some(path("tags")?),
                 queryable: vec![path("jobQueueArn")?],
-                ..read(
-                    "jobQueues",
-                    Identity::Arn(path("jobQueueArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("jobQueues", "jobQueueArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -171,11 +165,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             OperationOverlay {
                 tags: Some(path("tags")?),
                 queryable: vec![path("serviceEnvironmentArn")?],
-                ..read(
+                ..super::regional_arn(
                     "serviceEnvironments",
-                    Identity::Arn(path("serviceEnvironmentArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "serviceEnvironmentArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),

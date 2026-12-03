@@ -1,8 +1,4 @@
-use super::{
-    AdditionalEmissionMapping, ApiOnlyMapping, CfnMapping, CompoundRelationMapping, KindMap,
-    KindMapError, MappingSource, OperationMapping, ParentRelationMapping, RelationMapping,
-    RelationTargetsMapping,
-};
+use super::{CfnMapping, KindMap, KindMapError, MappingSource};
 use crate::names::Exceptions;
 use std::collections::BTreeMap;
 
@@ -19,19 +15,48 @@ pub(super) fn compile<'a>(
 pub(super) fn reviewed<'a>(
     sources: impl Iterator<Item = MappingSource<'a>> + Clone,
 ) -> Result<KindMap, KindMapError> {
-    let cfn = unique(
-        sources
-            .clone()
-            .flat_map(|source| source.cfn.iter().copied()),
-        cfn_key,
+    let cfn = collect(sources.clone(), |source| source.cfn, cfn_key)?;
+    let api_only = collect(sources.clone(), |source| source.api_only, |row| row.kind)?;
+    let operations = collect(
+        sources.clone(),
+        |source| source.operations,
+        |row| (row.service, row.operation),
     )?;
-    let api_only = collect_api_only(sources.clone())?;
-    let operations = collect_operations(sources.clone())?;
-    let relation_targets = collect_relation_targets(sources.clone())?;
-    let relations = collect_relations(sources.clone())?;
-    let parent_relations = collect_parent_relations(sources.clone())?;
-    let compound_relations = collect_compound_relations(sources.clone())?;
-    let additional_emissions = collect_additional_emissions(sources)?;
+    let relation_targets = collect(
+        sources.clone(),
+        |source| source.relation_targets,
+        |row| (row.source_kind, row.source, row.relation),
+    )?;
+    let relations = collect(
+        sources.clone(),
+        |source| source.relations,
+        |row| {
+            (
+                row.source_kind,
+                row.source,
+                row.target_kind,
+                row.target,
+                row.relation,
+                row.scope,
+                row.guard.map(|guard| (guard.source, guard.equals)),
+            )
+        },
+    )?;
+    let parent_relations = collect(
+        sources.clone(),
+        |source| source.parent_relations,
+        |row| (row.source_kind, row.target_kinds, row.relation, row.scope),
+    )?;
+    let compound_relations = collect(
+        sources.clone(),
+        |source| source.compound_relations,
+        |row| (row.source_kind, row.target_kind, row.relation, row.scope),
+    )?;
+    let additional_emissions = collect(
+        sources,
+        |source| source.additional_emissions,
+        |row| (row.service, row.operation, row.emitter_key),
+    )?;
     let source = MappingSource {
         cfn: &cfn,
         api_only: &api_only,
@@ -48,81 +73,12 @@ pub(super) fn reviewed<'a>(
     source.compile(&Exceptions::builtin())
 }
 
-fn collect_api_only<'a>(
+fn collect<'a, T: Copy + PartialEq + 'a, K: Ord + std::fmt::Debug>(
     sources: impl Iterator<Item = MappingSource<'a>>,
-) -> Result<Vec<ApiOnlyMapping<'a>>, KindMapError> {
-    unique(
-        sources.flat_map(|source| source.api_only.iter().copied()),
-        |row: &ApiOnlyMapping<'_>| row.kind,
-    )
-}
-
-fn collect_operations<'a>(
-    sources: impl Iterator<Item = MappingSource<'a>>,
-) -> Result<Vec<OperationMapping<'a>>, KindMapError> {
-    unique(
-        sources.flat_map(|source| source.operations.iter().copied()),
-        |row: &OperationMapping<'_>| (row.service, row.operation),
-    )
-}
-
-fn collect_relation_targets<'a>(
-    sources: impl Iterator<Item = MappingSource<'a>>,
-) -> Result<Vec<RelationTargetsMapping<'a>>, KindMapError> {
-    unique(
-        sources.flat_map(|source| source.relation_targets.iter().copied()),
-        |row: &RelationTargetsMapping<'_>| (row.source_kind, row.source, row.relation),
-    )
-}
-
-fn collect_relations<'a>(
-    sources: impl Iterator<Item = MappingSource<'a>>,
-) -> Result<Vec<RelationMapping<'a>>, KindMapError> {
-    unique(
-        sources.flat_map(|source| source.relations.iter().copied()),
-        |row: &RelationMapping<'_>| {
-            (
-                row.source_kind,
-                row.source,
-                row.target_kind,
-                row.target,
-                row.relation,
-                row.scope,
-                row.guard.map(|guard| (guard.source, guard.equals)),
-            )
-        },
-    )
-}
-
-fn collect_parent_relations<'a>(
-    sources: impl Iterator<Item = MappingSource<'a>>,
-) -> Result<Vec<ParentRelationMapping<'a>>, KindMapError> {
-    unique(
-        sources.flat_map(|source| source.parent_relations.iter().copied()),
-        |row: &ParentRelationMapping<'_>| {
-            (row.source_kind, row.target_kinds, row.relation, row.scope)
-        },
-    )
-}
-
-fn collect_compound_relations<'a>(
-    sources: impl Iterator<Item = MappingSource<'a>>,
-) -> Result<Vec<CompoundRelationMapping<'a>>, KindMapError> {
-    unique(
-        sources.flat_map(|source| source.compound_relations.iter().copied()),
-        |row: &CompoundRelationMapping<'_>| {
-            (row.source_kind, row.target_kind, row.relation, row.scope)
-        },
-    )
-}
-
-fn collect_additional_emissions<'a>(
-    sources: impl Iterator<Item = MappingSource<'a>>,
-) -> Result<Vec<AdditionalEmissionMapping<'a>>, KindMapError> {
-    unique(
-        sources.flat_map(|source| source.additional_emissions.iter().copied()),
-        |row: &AdditionalEmissionMapping<'_>| (row.service, row.operation, row.emitter_key),
-    )
+    rows: impl Fn(MappingSource<'a>) -> &'a [T],
+    key: impl Fn(&T) -> K,
+) -> Result<Vec<T>, KindMapError> {
+    unique(sources.flat_map(|source| rows(source).iter().copied()), key)
 }
 
 fn cfn_key<'a>(row: &CfnMapping<'a>) -> &'a str {

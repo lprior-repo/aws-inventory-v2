@@ -110,7 +110,10 @@ fn build_kind_map(source: &MappingSource<'_>, parsed: ParsedRows) -> Result<Kind
         bootstraps: parsed.bootstraps,
         operations: parsed.operations,
     };
-    sort(&mut map);
+    sort_core_rows(&mut map);
+    map.bootstraps
+        .sort_by(|a, b| (&a.service, &a.operation).cmp(&(&b.service, &b.operation)));
+    sort_relations(&mut map.relations);
     map.source_sha256 = super::fingerprint::digest(&map);
     Ok(map)
 }
@@ -228,14 +231,15 @@ fn validate_bootstrap_fields(entries: &[BootstrapEntry]) -> Result<(), KindMapEr
     })
 }
 
-fn sort(map: &mut KindMap) {
+pub(super) fn sort_core_rows(map: &mut KindMap) {
     map.entries.sort_by(|a, b| a.cfn_type.cmp(&b.cfn_type));
     map.api_only.sort_by(|a, b| a.kind.cmp(&b.kind));
     map.operations
         .sort_by(|a, b| (&a.service, &a.operation).cmp(&(&b.service, &b.operation)));
-    map.bootstraps
-        .sort_by(|a, b| (&a.service, &a.operation).cmp(&(&b.service, &b.operation)));
-    map.relations.sort_by(|a, b| {
+}
+
+pub(super) fn sort_relations(relations: &mut [super::ReviewedRelation]) {
+    relations.sort_by(|a, b| {
         (
             &a.source_kind,
             &a.source,

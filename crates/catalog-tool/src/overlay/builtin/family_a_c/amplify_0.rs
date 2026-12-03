@@ -24,12 +24,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     path("app.environmentVariables")?,
                     path("app.autoBranchCreationConfig.environmentVariables")?,
                 ],
-                ..read(
-                    "app",
-                    Identity::Arn(path("appArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("app", "appArn", None)?
             },
         ),
         (
@@ -59,12 +54,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     path("branch.buildSpec")?,
                     path("branch.environmentVariables")?,
                 ],
-                ..read(
-                    "branch",
-                    Identity::Arn(path("branchArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("branch", "branchArn", None)?
             },
         ),
         (
@@ -78,12 +68,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     path("apps.environmentVariables")?,
                     path("apps.autoBranchCreationConfig.environmentVariables")?,
                 ],
-                ..read(
-                    "apps",
-                    Identity::Arn(path("appArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("apps", "appArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -106,12 +91,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     path("branches.environmentVariables")?,
                 ],
                 queryable: vec![path("branchArn")?, path("branchName")?],
-                ..read(
-                    "branches",
-                    Identity::Arn(path("branchArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("branches", "branchArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -128,11 +108,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("domainAssociationArn")?, path("domainName")?],
-                ..read(
+                ..super::regional_arn(
                     "domainAssociations",
-                    Identity::Arn(path("domainAssociationArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "domainAssociationArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),

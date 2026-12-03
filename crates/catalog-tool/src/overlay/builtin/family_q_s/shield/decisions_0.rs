@@ -4,10 +4,6 @@ use crate::classes::DenyReason;
 pub(super) const DECISIONS: Decisions = Decisions {
     deferred: &[
         (
-            "DescribeAttack",
-            "Required selectors AttackId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Attack. Pinned purpose: Describes the details of a DDoS attack.",
-        ),
-        (
             "DescribeAttackStatistics",
             "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members TimeRange, DataItems. Pinned request/ownership contract: Provides information about the number and type of attacks Shield has detected in the last year for all resources that belong to your account, regardless of whether you've defined Shield protections for them. This operation is available to Shield customers as well as to Shield Advanced customers. The operation returns data for the time range of midnight UTC, one year ago, to midnight UTC, today. For example, if the current time is 2020-10-26 15:39",
         ),
@@ -24,20 +20,12 @@ pub(super) const DECISIONS: Decisions = Decisions {
             "Requires either ProtectionId or ResourceArn although both are optional in the pinned structure. ListProtections supplies the complete protection root.",
         ),
         (
-            "DescribeProtectionGroup",
-            "Required selectors ProtectionGroupId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ProtectionGroup. Pinned purpose: Returns the specification for the specified protection group.",
-        ),
-        (
             "DescribeSubscription",
             "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members Subscription. Pinned request/ownership contract: Provides details about the Shield Advanced subscription for an account.",
         ),
         (
             "GetSubscriptionState",
             "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members SubscriptionState. Pinned request/ownership contract: Returns the SubscriptionState , either Active or Inactive .",
-        ),
-        (
-            "ListResourcesInProtectionGroup",
-            "Required selectors ProtectionGroupId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ResourceArns, NextToken. Pinned purpose: Retrieves the resources that are included in the protection group.",
         ),
         (
             "ListTagsForResource",

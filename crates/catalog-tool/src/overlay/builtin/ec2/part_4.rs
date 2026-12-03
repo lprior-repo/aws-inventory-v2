@@ -1,4 +1,4 @@
-use super::super::{empty, path};
+use super::super::{empty, lowering::denied, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     FixedValue, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator,
@@ -37,10 +37,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
         ..empty()
     }),
-("DescribeInstanceTypeOfferings", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("DescribeInstanceTypeOfferings", denied(DenyReason::ReferenceData)),
 ("DescribeIpamByoasn", OperationOverlay {
         class: Some(OverlayClass::Enumerate),
         scope: Some(Scope::Region),
@@ -49,10 +46,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
         ..empty()
     }),
-("DescribeIpamExternalResourceVerificationTokens", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Secret)),
-        ..empty()
-    }),
+("DescribeIpamExternalResourceVerificationTokens", denied(DenyReason::Secret)),
 ("DescribeIpamInternetRegistryAssociations", OperationOverlay {
         class: Some(OverlayClass::Enumerate),
         scope: Some(Scope::Region),
@@ -170,9 +164,6 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         paginator: Some(Paginator::None),
         ..empty()
     }),
-("DescribeLaunchTemplateVersions", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    })
+("DescribeLaunchTemplateVersions", denied(DenyReason::Content)),
     ])
 }

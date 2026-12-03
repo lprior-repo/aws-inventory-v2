@@ -1,5 +1,6 @@
 use super::support::{
-    bound, correlated, inherited, inventory, key, queried, reviewed_with_model_deferrals, token,
+    bound, correlated, inherited, inventory, key_paged, queried, reviewed_with_model_deferrals,
+    token,
 };
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -8,30 +9,20 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "deadline",
         vec![
             queried(
-                inventory(
-                    "ListFarms",
-                    "farms",
-                    key(&["farmId"])?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                key_paged("ListFarms", "farms", &["farmId"], "nextToken")?,
                 &["farmId", "kmsKeyArn", "displayName"],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "ListLicenseEndpoints",
                     "licenseEndpoints",
-                    key(&["licenseEndpointId"])?,
-                    token("nextToken", "nextToken")?,
+                    &["licenseEndpointId"],
+                    "nextToken",
                 )?,
                 &["licenseEndpointId", "status", "statusMessage", "vpcId"],
             )?,
             queried(
-                inventory(
-                    "ListMonitors",
-                    "monitors",
-                    key(&["monitorId"])?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                key_paged("ListMonitors", "monitors", &["monitorId"], "nextToken")?,
                 &["monitorId", "roleArn", "displayName"],
             )?,
             queried(

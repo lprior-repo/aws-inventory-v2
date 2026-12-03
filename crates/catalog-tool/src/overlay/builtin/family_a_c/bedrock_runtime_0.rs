@@ -74,11 +74,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListAsyncInvokes",
             OperationOverlay {
                 queryable: vec![path("invocationArn")?],
-                ..read(
+                ..super::regional_arn(
                     "asyncInvokeSummaries",
-                    Identity::Arn(path("invocationArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "invocationArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),

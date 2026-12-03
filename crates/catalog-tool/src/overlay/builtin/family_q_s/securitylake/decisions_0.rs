@@ -16,10 +16,6 @@ pub(super) const DECISIONS: Decisions = Decisions {
             "Returns per-source accounts and Regions; this is not a locally scoped source resource root. Requires per-item account/Region association scope.",
         ),
         (
-            "GetSubscriber",
-            "Required selectors subscriberId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members subscriber. Pinned purpose: Retrieves the subscription information for the specified subscription ID. You can get information about a specific subscriber.",
-        ),
-        (
             "ListDataLakeExceptions",
             "Operational exception records have no stable resource ARN and can cover multiple Regions; resource identity and per-item routing cannot be inferred from the message.",
         ),

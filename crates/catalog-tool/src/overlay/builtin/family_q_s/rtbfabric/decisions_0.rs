@@ -32,22 +32,6 @@ pub(super) const DECISIONS: Decisions = Decisions {
             "Required selectors gatewayId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members vpcId, subnetIds, securityGroupIds, status, description, createdAt, updatedAt, domainName, port, protocol, listenerConfig, trustStoreConfiguration, managedEndpointConfiguration, gatewayId, tags, activeLinksCount, totalLinksCount, linksRequestedCount, gatewayType, externalInboundEndpoint, clientRoutingPolicy. Pinned purpose: Retrieves information about a responder gateway.",
         ),
         (
-            "ListCertificateAssociations",
-            "Required selectors gatewayId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members certificateAssociations, nextToken. Pinned purpose: Lists the certificate associations for a responder gateway.",
-        ),
-        (
-            "ListLinkRoutingRules",
-            "Required selectors gatewayId, linkId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members rules, nextToken. Pinned purpose: Lists the routing rules for a link.",
-        ),
-        (
-            "ListLinks",
-            "Required selectors gatewayId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members links, nextToken. Pinned purpose: Lists links associated with gateways. Returns a list of all links for the specified gateways, including their status and configuration details.",
-        ),
-        (
-            "ListTagsForResource",
-            "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: resourceArn. Pinned purpose: Lists tags for a resource.",
-        ),
-        (
             "GetAvailableModule",
             "Requires a module identifier; no reviewed account-wide module identity or inventory binding is available.",
         ),

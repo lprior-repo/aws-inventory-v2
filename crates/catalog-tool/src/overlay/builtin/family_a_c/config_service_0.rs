@@ -12,11 +12,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeAggregationAuthorizations",
             OperationOverlay {
                 queryable: vec![path("AggregationAuthorizationArn")?],
-                ..read(
+                ..super::regional_arn(
                     "AggregationAuthorizations",
-                    Identity::Arn(path("AggregationAuthorizationArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "AggregationAuthorizationArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -36,11 +35,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeConfigRuleEvaluationStatus",
             OperationOverlay {
                 queryable: vec![path("ConfigRuleArn")?],
-                ..read(
+                ..super::regional_arn(
                     "ConfigRulesEvaluationStatus",
-                    Identity::Arn(path("ConfigRuleArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "ConfigRuleArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -48,11 +46,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeConfigRules",
             OperationOverlay {
                 queryable: vec![path("ConfigRuleArn")?],
-                ..read(
+                ..super::regional_arn(
                     "ConfigRules",
-                    Identity::Arn(path("ConfigRuleArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "ConfigRuleArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -60,11 +57,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeConfigurationAggregators",
             OperationOverlay {
                 queryable: vec![path("ConfigurationAggregatorArn")?],
-                ..read(
+                ..super::regional_arn(
                     "ConfigurationAggregators",
-                    Identity::Arn(path("ConfigurationAggregatorArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "ConfigurationAggregatorArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -77,35 +73,24 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeConfigurationRecorderStatus",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
-                    "ConfigurationRecordersStatus",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("ConfigurationRecordersStatus", "arn", None)?
             },
         ),
         (
             "DescribeConfigurationRecorders",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
-                    "ConfigurationRecorders",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("ConfigurationRecorders", "arn", None)?
             },
         ),
         (
             "DescribeConformancePackStatus",
             OperationOverlay {
                 queryable: vec![path("ConformancePackArn")?],
-                ..read(
+                ..super::regional_arn(
                     "ConformancePackStatusDetails",
-                    Identity::Arn(path("ConformancePackArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "ConformancePackArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -113,11 +98,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeConformancePacks",
             OperationOverlay {
                 queryable: vec![path("ConformancePackArn")?],
-                ..read(
+                ..super::regional_arn(
                     "ConformancePackDetails",
-                    Identity::Arn(path("ConformancePackArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "ConformancePackArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -149,11 +133,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeOrganizationConfigRules",
             OperationOverlay {
                 queryable: vec![path("OrganizationConfigRuleArn")?],
-                ..read(
+                ..super::regional_arn(
                     "OrganizationConfigRules",
-                    Identity::Arn(path("OrganizationConfigRuleArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "OrganizationConfigRuleArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -167,11 +150,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeOrganizationConformancePacks",
             OperationOverlay {
                 queryable: vec![path("OrganizationConformancePackArn")?],
-                ..read(
+                ..super::regional_arn(
                     "OrganizationConformancePacks",
-                    Identity::Arn(path("OrganizationConformancePackArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "OrganizationConformancePackArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -239,11 +221,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListConfigurationRecorders",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
+                ..super::regional_arn(
                     "ConfigurationRecorderSummaries",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "arn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -257,11 +238,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListConnectors",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
+                ..super::regional_arn(
                     "ConnectorSummaries",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "arn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -281,11 +261,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListStoredQueries",
             OperationOverlay {
                 queryable: vec![path("QueryArn")?],
-                ..read(
+                ..super::regional_arn(
                     "StoredQueryMetadata",
-                    Identity::Arn(path("QueryArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "QueryArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),

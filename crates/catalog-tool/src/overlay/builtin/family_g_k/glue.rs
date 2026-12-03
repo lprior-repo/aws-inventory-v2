@@ -17,19 +17,17 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             Some(("NextToken", "NextToken")),
             &["$"],
         )?,
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListRegistries",
             "Registries",
-            policy::arn("RegistryArn")?,
+            "RegistryArn",
             Some(("NextToken", "NextToken")),
-            &["RegistryArn"],
         )?,
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListSchemas",
             "Schemas",
-            policy::arn("SchemaArn")?,
+            "SchemaArn",
             Some(("NextToken", "NextToken")),
-            &["SchemaArn"],
         )?,
         policy::regional_query(
             "ListWorkflows",
@@ -87,12 +85,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             Some(("NextToken", "NextToken")),
             &["Name"],
         )?,
-        policy::regional_query(
+        policy::regional_arn_query(
             "DescribeIntegrations",
             "Integrations",
-            policy::arn("IntegrationArn")?,
+            "IntegrationArn",
             Some(("Marker", "Marker")),
-            &["IntegrationArn"],
         )?,
         policy::regional_query(
             "ListDataQualityEvaluationConfigs",

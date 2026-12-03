@@ -1,5 +1,4 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, OverlayClass, ServiceOverlay},
@@ -80,57 +79,48 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "DescribeMLModels",
-        items: "Results",
-        id: Id::Key(&["MLModelId"]),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+    Resource::regional_inventory(
+        "DescribeMLModels",
+        "Results",
+        Id::Key(&["MLModelId"]),
+        Some(("NextToken", "NextToken")),
+        &[
             "MLModelId",
             "TrainingDataSourceId",
             "Name",
             "Status",
             "MLModelType",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "DescribeEvaluations",
-        items: "Results",
-        id: Id::Key(&["EvaluationId"]),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+        None,
+    ),
+    Resource::regional_inventory(
+        "DescribeEvaluations",
+        "Results",
+        Id::Key(&["EvaluationId"]),
+        Some(("NextToken", "NextToken")),
+        &[
             "EvaluationId",
             "MLModelId",
             "EvaluationDataSourceId",
             "Name",
             "Status",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "DescribeBatchPredictions",
-        items: "Results",
-        id: Id::Key(&["BatchPredictionId"]),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+        None,
+    ),
+    Resource::regional_inventory(
+        "DescribeBatchPredictions",
+        "Results",
+        Id::Key(&["BatchPredictionId"]),
+        Some(("NextToken", "NextToken")),
+        &[
             "BatchPredictionId",
             "MLModelId",
             "BatchPredictionDataSourceId",
             "Name",
             "Status",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+        None,
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

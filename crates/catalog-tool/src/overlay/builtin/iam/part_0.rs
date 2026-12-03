@@ -1,148 +1,31 @@
-use super::super::empty;
+use super::super::lowering::denied;
 use crate::classes::DenyReason;
-use crate::overlay::{NameError, OperationOverlay, OverlayClass};
+use crate::overlay::{NameError, OperationOverlay};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "AcceptDelegationRequest",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "AcquireRole",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("AcceptDelegationRequest", denied(DenyReason::Mutating)),
+        ("AcquireRole", denied(DenyReason::Mutating)),
         (
             "AddClientIDToOpenIDConnectProvider",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
-        (
-            "AddRoleToInstanceProfile",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "AddUserToGroup",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "AssociateDelegationRequest",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "AttachGroupPolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "AttachRolePolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "AttachUserPolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "ChangePassword",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CreateAccessKey",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CreateAccountAlias",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CreateDelegationRequest",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CreateGroup",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CreateInstanceProfile",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CreateLoginProfile",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CreateOpenIDConnectProvider",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CreatePolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CreatePolicyVersion",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CreateRole",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("AddRoleToInstanceProfile", denied(DenyReason::Mutating)),
+        ("AddUserToGroup", denied(DenyReason::Mutating)),
+        ("AssociateDelegationRequest", denied(DenyReason::Mutating)),
+        ("AttachGroupPolicy", denied(DenyReason::Mutating)),
+        ("AttachRolePolicy", denied(DenyReason::Mutating)),
+        ("AttachUserPolicy", denied(DenyReason::Mutating)),
+        ("ChangePassword", denied(DenyReason::Mutating)),
+        ("CreateAccessKey", denied(DenyReason::Mutating)),
+        ("CreateAccountAlias", denied(DenyReason::Mutating)),
+        ("CreateDelegationRequest", denied(DenyReason::Mutating)),
+        ("CreateGroup", denied(DenyReason::Mutating)),
+        ("CreateInstanceProfile", denied(DenyReason::Mutating)),
+        ("CreateLoginProfile", denied(DenyReason::Mutating)),
+        ("CreateOpenIDConnectProvider", denied(DenyReason::Mutating)),
+        ("CreatePolicy", denied(DenyReason::Mutating)),
+        ("CreatePolicyVersion", denied(DenyReason::Mutating)),
+        ("CreateRole", denied(DenyReason::Mutating)),
     ])
 }

@@ -1,5 +1,6 @@
 use super::support::{
-    bound, correlated, excluded, inventory, key, queried, reviewed_with_model_deferrals, token,
+    bound, correlated, excluded, inventory, key, key_paged, queried, reviewed_with_model_deferrals,
+    token,
 };
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, Paginator, ServiceOverlay};
@@ -9,11 +10,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "devops-agent",
         vec![
             queried(
-                inventory(
+                key_paged(
                     "ListAgentSpaces",
                     "agentSpaces",
-                    key(&["agentSpaceId"])?,
-                    token("nextToken", "nextToken")?,
+                    &["agentSpaceId"],
+                    "nextToken",
                 )?,
                 &["agentSpaceId", "name"],
             )?,
@@ -35,12 +36,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 excluded(
-                    inventory(
-                        "ListServices",
-                        "services",
-                        key(&["serviceId"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
+                    key_paged("ListServices", "services", &["serviceId"], "nextToken")?,
                     &[
                         "services.additionalServiceDetails.mcpserverdatadog.description",
                         "services.additionalServiceDetails.mcpserver.description",
@@ -127,11 +123,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 bound(
-                    inventory(
+                    key_paged(
                         "ListBacklogTasks",
                         "tasks",
-                        key(&["agentSpaceId", "taskId"])?,
-                        token("nextToken", "nextToken")?,
+                        &["agentSpaceId", "taskId"],
+                        "nextToken",
                     )?,
                     &[("agentSpaceId", "ListAgentSpaces", "agentSpaceId")],
                 )?,

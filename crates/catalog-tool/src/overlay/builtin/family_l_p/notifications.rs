@@ -90,28 +90,22 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListNotificationConfigurations",
-        items: "notificationConfigurations",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["arn", "name", "status", "subtype"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListManagedNotificationConfigurations",
-        items: "managedNotificationConfigurations",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["arn", "name"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+    Resource::regional_inventory(
+        "ListNotificationConfigurations",
+        "notificationConfigurations",
+        Id::Arn("arn"),
+        Some(("nextToken", "nextToken")),
+        &["arn", "name", "status", "subtype"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListManagedNotificationConfigurations",
+        "managedNotificationConfigurations",
+        Id::Arn("arn"),
+        Some(("nextToken", "nextToken")),
+        &["arn", "name"],
+        None,
+    ),
     Resource {
         operation: "ListNotificationHubs",
         items: "notificationHubs",

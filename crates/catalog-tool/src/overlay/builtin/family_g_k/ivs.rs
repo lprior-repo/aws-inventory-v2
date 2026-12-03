@@ -1,6 +1,7 @@
 use super::policy;
 use crate::overlay::{
-    MemberPath, MissingSelected, NameError, RowPredicate, RowValueType, ServiceOverlay,
+    MemberPath, MissingSelected, NameError, OperationOverlay, RowPredicate, RowValueType,
+    ServiceOverlay,
 };
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -30,73 +31,23 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             missing: MissingSelected::AllowAbsent,
         });
     let approved = vec![
-        (
-            "ListChannels",
-            policy::query(
-                policy::tags(
-                    policy::enumerate(
-                        "channels",
-                        policy::arn("arn")?,
-                        Some(("nextToken", "nextToken")),
-                    )?,
-                    "tags",
-                )?,
-                &["arn"],
-            )?,
-        ),
+        ("ListChannels", tagged_listing("channels", &["arn"])?),
         (
             "ListRecordingConfigurations",
-            policy::query(
-                policy::tags(
-                    policy::enumerate(
-                        "recordingConfigurations",
-                        policy::arn("arn")?,
-                        Some(("nextToken", "nextToken")),
-                    )?,
-                    "tags",
-                )?,
-                &["arn"],
-            )?,
+            tagged_listing("recordingConfigurations", &["arn"])?,
         ),
         (
             "ListPlaybackKeyPairs",
-            policy::query(
-                policy::tags(
-                    policy::enumerate(
-                        "keyPairs",
-                        policy::arn("arn")?,
-                        Some(("nextToken", "nextToken")),
-                    )?,
-                    "tags",
-                )?,
-                &["arn"],
-            )?,
+            tagged_listing("keyPairs", &["arn"])?,
         ),
         (
             "ListPlaybackRestrictionPolicies",
-            policy::query(
-                policy::tags(
-                    policy::enumerate(
-                        "playbackRestrictionPolicies",
-                        policy::arn("arn")?,
-                        Some(("nextToken", "nextToken")),
-                    )?,
-                    "tags",
-                )?,
-                &["arn"],
-            )?,
+            tagged_listing("playbackRestrictionPolicies", &["arn"])?,
         ),
         (
             "ListAdConfigurations",
-            policy::query(
-                policy::tags(
-                    policy::enumerate(
-                        "adConfigurations",
-                        policy::arn("arn")?,
-                        Some(("nextToken", "nextToken")),
-                    )?,
-                    "tags",
-                )?,
+            tagged_listing(
+                "adConfigurations",
                 &[
                     "arn",
                     "name",
@@ -107,15 +58,8 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         ),
         (
             "ListFailoverSlateConfigurations",
-            policy::query(
-                policy::tags(
-                    policy::enumerate(
-                        "failoverSlateConfigurations",
-                        policy::arn("arn")?,
-                        Some(("nextToken", "nextToken")),
-                    )?,
-                    "tags",
-                )?,
+            tagged_listing(
+                "failoverSlateConfigurations",
                 &[
                     "arn",
                     "name",
@@ -187,3 +131,12 @@ const SECRET: &[&str] = &[
     "GetStreamKey",
     "GetStreamSession",
 ];
+
+// The two IVS service variants share this exact reviewed listing shape.
+pub(super) fn tagged_listing(
+    items: &str,
+    queryable: &[&str],
+) -> Result<OperationOverlay, NameError> {
+    let plan = policy::enumerate(items, policy::arn("arn")?, Some(("nextToken", "nextToken")))?;
+    policy::query(policy::tags(plan, "tags")?, queryable)
+}

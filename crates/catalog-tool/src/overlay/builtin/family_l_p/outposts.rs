@@ -91,13 +91,12 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListOutposts",
-        items: "Outposts",
-        id: Id::Arn("OutpostArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+    Resource::regional_inventory(
+        "ListOutposts",
+        "Outposts",
+        Id::Arn("OutpostArn"),
+        Some(("NextToken", "NextToken")),
+        &[
             "OutpostArn",
             "OutpostId",
             "OwnerId",
@@ -109,27 +108,22 @@ const RESOURCES: &[Resource] = &[
             "SupportedHardwareType",
             "RackScalingType",
         ],
-        tags: Some("Tags"),
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListSites",
-        items: "Sites",
-        id: Id::Arn("SiteArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+        Some("Tags"),
+    ),
+    Resource::regional_inventory(
+        "ListSites",
+        "Sites",
+        Id::Arn("SiteArn"),
+        Some(("NextToken", "NextToken")),
+        &[
             "SiteArn",
             "SiteId",
             "AccountId",
             "Name",
             "OperatingAddressStateOrRegion",
         ],
-        tags: Some("Tags"),
-        bindings: &[],
-        fixed: &[],
-    },
+        Some("Tags"),
+    ),
     Resource {
         operation: "GetOutpost",
         items: "Outpost",

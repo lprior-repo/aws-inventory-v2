@@ -1,148 +1,43 @@
-use super::super::empty;
+use super::super::lowering;
 use crate::classes::DenyReason;
-use crate::overlay::{NameError, OperationOverlay, OverlayClass};
+use crate::overlay::{NameError, OperationOverlay};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "DescribeExport",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Content)),
-                ..empty()
-            },
-        ),
+        ("DescribeExport", lowering::denied(DenyReason::Content)),
         (
             "DescribeEndpoints",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::ReferenceData),
         ),
         (
             "DescribeLimits",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::ReferenceData),
         ),
         (
             "BatchExecuteStatement",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Content)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Content),
         ),
-        (
-            "BatchGetItem",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Content)),
-                ..empty()
-            },
-        ),
-        (
-            "ExecuteStatement",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Content)),
-                ..empty()
-            },
-        ),
-        (
-            "ExecuteTransaction",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Content)),
-                ..empty()
-            },
-        ),
-        (
-            "GetItem",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Content)),
-                ..empty()
-            },
-        ),
-        (
-            "Query",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Content)),
-                ..empty()
-            },
-        ),
-        (
-            "Scan",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Content)),
-                ..empty()
-            },
-        ),
-        (
-            "SearchVectors",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Content)),
-                ..empty()
-            },
-        ),
-        (
-            "TransactGetItems",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Content)),
-                ..empty()
-            },
-        ),
-        (
-            "BatchWriteItem",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("BatchGetItem", lowering::denied(DenyReason::Content)),
+        ("ExecuteStatement", lowering::denied(DenyReason::Content)),
+        ("ExecuteTransaction", lowering::denied(DenyReason::Content)),
+        ("GetItem", lowering::denied(DenyReason::Content)),
+        ("Query", lowering::denied(DenyReason::Content)),
+        ("Scan", lowering::denied(DenyReason::Content)),
+        ("SearchVectors", lowering::denied(DenyReason::Content)),
+        ("TransactGetItems", lowering::denied(DenyReason::Content)),
+        ("BatchWriteItem", lowering::denied(DenyReason::Mutating)),
         (
             "CancelBulkOperation",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
-        (
-            "CreateBackup",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CreateGlobalTable",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CreateTable",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteBackup",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteItem",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("CreateBackup", lowering::denied(DenyReason::Mutating)),
+        ("CreateGlobalTable", lowering::denied(DenyReason::Mutating)),
+        ("CreateTable", lowering::denied(DenyReason::Mutating)),
+        ("DeleteBackup", lowering::denied(DenyReason::Mutating)),
+        ("DeleteItem", lowering::denied(DenyReason::Mutating)),
         (
             "DeleteResourcePolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
     ])
 }

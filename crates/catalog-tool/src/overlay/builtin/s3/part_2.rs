@@ -1,3 +1,4 @@
+use super::super::lowering::denied;
 use super::super::{empty, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
@@ -20,81 +21,24 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         paginator: Some(Paginator::Token(TokenPair { input: path("ContinuationToken")?, output: path("ContinuationToken")?, optional: false })),
         ..empty()
     }),
-("ListMultipartUploads", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("ListObjectAnnotations", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("ListObjectVersions", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("ListObjects", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("ListObjectsV2", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("ListParts", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("SelectObjectContent", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("AbortMultipartUpload", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("CompleteMultipartUpload", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("CopyObject", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("CreateBucket", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("CreateBucketMetadataConfiguration", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("CreateBucketMetadataTableConfiguration", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("CreateMultipartUpload", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("CreateSession", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Secret)),
-        ..empty()
-    }),
-("DeleteBucket", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("DeleteBucketAnalyticsConfiguration", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("DeleteBucketCors", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("DeleteBucketEncryption", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    })
+        ("ListMultipartUploads", denied(DenyReason::Content)),
+        ("ListObjectAnnotations", denied(DenyReason::Content)),
+        ("ListObjectVersions", denied(DenyReason::Content)),
+        ("ListObjects", denied(DenyReason::Content)),
+        ("ListObjectsV2", denied(DenyReason::Content)),
+        ("ListParts", denied(DenyReason::Content)),
+        ("SelectObjectContent", denied(DenyReason::Content)),
+        ("AbortMultipartUpload", denied(DenyReason::Mutating)),
+        ("CompleteMultipartUpload", denied(DenyReason::Mutating)),
+        ("CopyObject", denied(DenyReason::Mutating)),
+        ("CreateBucket", denied(DenyReason::Mutating)),
+        ("CreateBucketMetadataConfiguration", denied(DenyReason::Mutating)),
+        ("CreateBucketMetadataTableConfiguration", denied(DenyReason::Mutating)),
+        ("CreateMultipartUpload", denied(DenyReason::Mutating)),
+        ("CreateSession", denied(DenyReason::Secret)),
+        ("DeleteBucket", denied(DenyReason::Mutating)),
+        ("DeleteBucketAnalyticsConfiguration", denied(DenyReason::Mutating)),
+        ("DeleteBucketCors", denied(DenyReason::Mutating)),
+        ("DeleteBucketEncryption", denied(DenyReason::Mutating))
     ])
 }

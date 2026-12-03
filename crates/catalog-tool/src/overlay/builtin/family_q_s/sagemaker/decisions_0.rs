@@ -2,16 +2,7 @@ use super::super::construction::Decisions;
 use crate::classes::DenyReason;
 
 pub(super) const DECISIONS: Decisions = Decisions {
-    deferred: &[
-        (
-            "BatchDescribeModelPackage",
-            "Required selectors ModelPackageArnList are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ModelPackageSummaries, BatchDescribeModelPackageErrorMap. Pinned purpose: This action batch describes a list of versioned model packages",
-        ),
-        (
-            "BatchReplaceClusterNodes",
-            "Required selectors ClusterName are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Successful, Failed, FailedNodeLogicalIds, SuccessfulNodeLogicalIds. Pinned purpose: Replaces specific nodes within a SageMaker HyperPod cluster with new hardware. BatchReplaceClusterNodes terminates the specified instances and provisions new replacement instances with the same configuration but fresh hardware. The Amazon Machine Ima",
-        ),
-    ],
+    deferred: &[],
     denied: &[(
         DenyReason::Mutating,
         &[

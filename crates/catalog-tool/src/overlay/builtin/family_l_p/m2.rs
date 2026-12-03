@@ -90,13 +90,12 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListApplications",
-        items: "applications",
-        id: Id::Arn("applicationArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &[
+    Resource::regional_inventory(
+        "ListApplications",
+        "applications",
+        Id::Arn("applicationArn"),
+        Some(("nextToken", "nextToken")),
+        &[
             "applicationArn",
             "name",
             "applicationId",
@@ -107,17 +106,14 @@ const RESOURCES: &[Resource] = &[
             "deploymentStatus",
             "roleArn",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListEnvironments",
-        items: "environments",
-        id: Id::Arn("environmentArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &[
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListEnvironments",
+        "environments",
+        Id::Arn("environmentArn"),
+        Some(("nextToken", "nextToken")),
+        &[
             "environmentArn",
             "name",
             "environmentId",
@@ -126,10 +122,8 @@ const RESOURCES: &[Resource] = &[
             "engineType",
             "networkType",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+        None,
+    ),
     Resource {
         operation: "GetEnvironment",
         items: "$",

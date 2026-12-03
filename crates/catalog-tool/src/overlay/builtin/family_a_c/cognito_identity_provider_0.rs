@@ -156,52 +156,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Lists the devices that Amazon Cognito has registered to the currently signed-in user. For more information about device authentication, see Working with user devices in your user pool . Authorize this action with a signed-in…",
             ),
         ),
-        (
-            "ListGroups",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("UserPoolId")?,
-                    Binding::From {
-                        operation: name("ListUserPools")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("UserPoolId")?, path("GroupName")?],
-                ..read(
-                    "Groups",
-                    Identity::Key(vec![path("UserPoolId")?, path("GroupName")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
+        ("ListGroups", list_pool_keyed_items("GroupName", "Groups")?),
         (
             "ListIdentityProviders",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("UserPoolId")?,
-                    Binding::From {
-                        operation: name("ListUserPools")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("ProviderName")?],
-                ..read(
-                    "Providers",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Request(path("UserPoolId")?),
-                        IdentityField::Selected(path("ProviderName")?),
-                    ]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
+            list_pool_correlated_items("ProviderName", "Providers")?,
         ),
         (
             "ListResourceServers",
@@ -246,53 +204,11 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Lists the tags that are assigned to an Amazon Cognito user pool. For more information, see Tagging resources .",
             ),
         ),
-        (
-            "ListTerms",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("UserPoolId")?,
-                    Binding::From {
-                        operation: name("ListUserPools")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("TermsId")?],
-                ..read(
-                    "Terms",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Request(path("UserPoolId")?),
-                        IdentityField::Selected(path("TermsId")?),
-                    ]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
+        ("ListTerms", list_pool_correlated_items("TermsId", "Terms")?),
         ("ListUserImportJobs", denied(DenyReason::Secret)),
         (
             "ListUserPoolClients",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("UserPoolId")?,
-                    Binding::From {
-                        operation: name("ListUserPools")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("UserPoolId")?, path("ClientId")?],
-                ..read(
-                    "UserPoolClients",
-                    Identity::Key(vec![path("UserPoolId")?, path("ClientId")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
+            list_pool_keyed_items("ClientId", "UserPoolClients")?,
         ),
         (
             "ListUserPools",
@@ -407,28 +323,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListPointInTimeRecoveries",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("UserPoolId")?,
-                    Binding::From {
-                        operation: name("ListUserPools")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("RestoreId")?],
-                ..read(
-                    "Restorations",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Request(path("UserPoolId")?),
-                        IdentityField::Selected(path("RestoreId")?),
-                    ]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
+            list_pool_correlated_items("RestoreId", "Restorations")?,
         ),
     ])
 }
@@ -484,6 +379,53 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
     ])
+}
+
+fn list_pool_keyed_items(key: &str, items: &str) -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        class: Some(OverlayClass::Expand),
+        bind: [(
+            path("UserPoolId")?,
+            Binding::From {
+                operation: name("ListUserPools")?,
+                path: path("Id")?,
+            },
+        )]
+        .into_iter()
+        .collect(),
+        queryable: vec![path("UserPoolId")?, path(key)?],
+        ..read(
+            items,
+            Identity::Key(vec![path("UserPoolId")?, path(key)?]),
+            Scope::Region,
+            token("NextToken", "NextToken")?,
+        )?
+    })
+}
+
+fn list_pool_correlated_items(key: &str, items: &str) -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        class: Some(OverlayClass::Expand),
+        bind: [(
+            path("UserPoolId")?,
+            Binding::From {
+                operation: name("ListUserPools")?,
+                path: path("Id")?,
+            },
+        )]
+        .into_iter()
+        .collect(),
+        queryable: vec![path(key)?],
+        ..read(
+            items,
+            Identity::CorrelatedKey(vec![
+                IdentityField::Request(path("UserPoolId")?),
+                IdentityField::Selected(path(key)?),
+            ]),
+            Scope::Region,
+            token("NextToken", "NextToken")?,
+        )?
+    })
 }
 
 // Explicit review decisions; Smithy supplies diagnostic text only.

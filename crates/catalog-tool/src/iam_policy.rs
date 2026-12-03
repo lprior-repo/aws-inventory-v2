@@ -187,19 +187,20 @@ pub fn render_scoped(
     partition: Partition,
     account: &AccountId,
 ) -> Result<Rendered, Error> {
-    render_with_sensitive(
+    let (output, _) = render_with_mappings(
         operations, mappings, reference, exceptions, partition, account,
-    )
+    )?;
+    Ok(output)
 }
 
-fn render_with_sensitive(
+fn render_with_mappings(
     operations: &[Operation<'_>],
     mappings: &str,
     reference: &str,
     exceptions: &str,
     partition: Partition,
     account: &AccountId,
-) -> Result<Rendered, Error> {
+) -> Result<(Rendered, Mappings), Error> {
     let mappings: Mappings = toml::from_str(mappings)?;
     let known = reference::parse(reference)?;
     let unconfirmed = gaps::parse(exceptions, reference, &known, operations, &mappings)?;
@@ -207,17 +208,11 @@ fn render_with_sensitive(
         .iter()
         .map(|op| resolve_action(op, &mappings, &known, &unconfirmed))
         .collect::<Result<_, _>>()?;
-    let sensitive_actions: BTreeSet<String> = operation_actions
+    let (sensitive_actions, actions) = operation_actions
         .values()
-        .filter(|action| SENSITIVE_ACTIONS.contains(&action.as_str()))
         .cloned()
-        .collect();
+        .partition(|action| SENSITIVE_ACTIONS.contains(&action.as_str()));
     validate_sensitive_actions(&sensitive_actions, &known)?;
-    let actions: BTreeSet<String> = operation_actions
-        .values()
-        .filter(|action| !sensitive_actions.contains(*action))
-        .cloned()
-        .collect();
     if actions.is_empty() && sensitive_actions.is_empty() {
         return Err(Error::NoCallableActions);
     }
@@ -235,7 +230,7 @@ fn render_with_sensitive(
         format!("[\n{}\n]\n", policies.join(",\n"))
     };
     let template = documents::template(&policies, sensitive_template.as_deref());
-    Ok(Rendered {
+    let output = Rendered {
         text: policy_text,
         sensitive_text,
         template,
@@ -244,7 +239,8 @@ fn render_with_sensitive(
         gap_report: gaps::report(&unconfirmed),
         unconfirmed,
         operation_actions,
-    })
+    };
+    Ok((output, mappings))
 }
 
 fn validate_sensitive_actions(
@@ -318,7 +314,7 @@ pub fn run_scoped(
     let bytes = std::fs::read(root.join("catalog/aws-api.catalog"))?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let mappings = crate::report::read_text(&root.join(MAPPINGS_PATH))?;
-    let mut output = render_scoped(
+    let (mut output, mappings) = render_with_mappings(
         &operations(&catalog)?,
         &mappings,
         &crate::report::read_text(&root.join(REFERENCE_PATH))?,
@@ -668,7 +664,7 @@ mod catalog_tests {
         let catalog = RuntimeCatalog::from_bytes(&bytes)?;
         let mappings = std::fs::read_to_string(root().join(MAPPINGS_PATH))?;
         let account: AccountId = "123456789012".parse()?;
-        let output = render_scoped(
+        let (output, mappings) = render_with_mappings(
             &operations(&catalog)?,
             &mappings,
             &std::fs::read_to_string(root().join(REFERENCE_PATH))?,
@@ -676,7 +672,7 @@ mod catalog_tests {
             Partition::Aws,
             &account,
         )?;
-        assert_review_decisions(&catalog, &output, &toml::from_str::<Mappings>(&mappings)?)?;
+        assert_review_decisions(&catalog, &output, &mappings)?;
         println!(
             "{}",
             gaps::shared(&catalog, &mappings, &output.operation_actions)?

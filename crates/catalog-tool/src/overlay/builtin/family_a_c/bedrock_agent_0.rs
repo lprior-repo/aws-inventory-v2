@@ -236,11 +236,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("id")?],
-                ..read(
+                ..super::regional_arn(
                     "flowAliasSummaries",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -248,12 +247,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListFlows",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
-                    "flowSummaries",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("flowSummaries", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -277,23 +271,17 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListPrompts",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
-                    "promptSummaries",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("promptSummaries", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
             "ListRetrievalInstructions",
             OperationOverlay {
                 queryable: vec![path("retrievalInstructionArn")?],
-                ..read(
+                ..super::regional_arn(
                     "retrievalInstructionSummaries",
-                    Identity::Arn(path("retrievalInstructionArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "retrievalInstructionArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),

@@ -16,12 +16,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("GatewayArn")?],
-                ..read(
-                    "Gateway",
-                    Identity::Arn(path("GatewayArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("Gateway", "GatewayArn", None)?
             },
         ),
         (
@@ -38,12 +33,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("HypervisorArn")?],
-                ..read(
-                    "Hypervisor",
-                    Identity::Arn(path("HypervisorArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("Hypervisor", "HypervisorArn", None)?
             },
         ),
         (
@@ -60,35 +50,24 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("ResourceArn")?],
-                ..read(
-                    "VirtualMachine",
-                    Identity::Arn(path("ResourceArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("VirtualMachine", "ResourceArn", None)?
             },
         ),
         (
             "ListGateways",
             OperationOverlay {
                 queryable: vec![path("GatewayArn")?],
-                ..read(
-                    "Gateways",
-                    Identity::Arn(path("GatewayArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("Gateways", "GatewayArn", Some(("NextToken", "NextToken")))?
             },
         ),
         (
             "ListHypervisors",
             OperationOverlay {
                 queryable: vec![path("HypervisorArn")?],
-                ..read(
+                ..super::regional_arn(
                     "Hypervisors",
-                    Identity::Arn(path("HypervisorArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "HypervisorArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -100,11 +79,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         "ListVirtualMachines",
         OperationOverlay {
             queryable: vec![path("ResourceArn")?],
-            ..read(
+            ..super::regional_arn(
                 "VirtualMachines",
-                Identity::Arn(path("ResourceArn")?),
-                Scope::Region,
-                token("NextToken", "NextToken")?,
+                "ResourceArn",
+                Some(("NextToken", "NextToken")),
             )?
         },
     )])

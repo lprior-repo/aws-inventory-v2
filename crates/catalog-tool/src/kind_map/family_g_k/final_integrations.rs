@@ -120,33 +120,27 @@ pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
 ];
 
 pub(super) const RELATIONS: &[RelationMapping<'static>] = &[
-    RelationMapping {
-        source_kind: "AWS::ApiOnly::IoTManagedIntegrationsNotificationConfiguration",
-        source: RelationSource::SelectedOutput(RelationPath::Fields("DestinationName")),
-        target_kind: "AWS::ApiOnly::IoTManagedIntegrationsDestination",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("Name")),
-        relation: "DELIVERS_TO",
-        scope: "account_region",
-        guard: None,
-    },
-    RelationMapping {
-        source_kind: "AWS::ApiOnly::IoTManagedIntegrationsOtaTask",
-        source: RelationSource::SelectedOutput(RelationPath::Fields("TaskConfigurationId")),
-        target_kind: "AWS::ApiOnly::IoTManagedIntegrationsOtaTaskConfiguration",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("TaskConfigurationId")),
-        relation: "USES_CONFIGURATION",
-        scope: "account_region",
-        guard: None,
-    },
-    RelationMapping {
-        source_kind: "AWS::ApiOnly::IVSComposition",
-        source: RelationSource::SelectedOutput(RelationPath::Fields("stageArn")),
-        target_kind: "AWS::IVS::Stage",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("arn")),
-        relation: "IN_STAGE",
-        scope: "account_region",
-        guard: None,
-    },
+    RelationMapping::selected_account_region(
+        "AWS::ApiOnly::IoTManagedIntegrationsNotificationConfiguration",
+        "DestinationName",
+        "AWS::ApiOnly::IoTManagedIntegrationsDestination",
+        "Name",
+        "DELIVERS_TO",
+    ),
+    RelationMapping::selected_account_region(
+        "AWS::ApiOnly::IoTManagedIntegrationsOtaTask",
+        "TaskConfigurationId",
+        "AWS::ApiOnly::IoTManagedIntegrationsOtaTaskConfiguration",
+        "TaskConfigurationId",
+        "USES_CONFIGURATION",
+    ),
+    RelationMapping::selected_account_region(
+        "AWS::ApiOnly::IVSComposition",
+        "stageArn",
+        "AWS::IVS::Stage",
+        "arn",
+        "IN_STAGE",
+    ),
 ];
 
 pub(super) const REQUEST_RELATIONS: &[RelationMapping<'static>] = &[

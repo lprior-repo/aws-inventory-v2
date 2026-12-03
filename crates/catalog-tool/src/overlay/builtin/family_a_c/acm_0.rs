@@ -28,12 +28,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     path("Certificate.DomainValidationOptions.ValidationEmails")?,
                     path("Certificate.RenewalSummary.DomainValidationOptions.ValidationEmails")?,
                 ],
-                ..read(
-                    "Certificate",
-                    Identity::Arn(path("CertificateArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("Certificate", "CertificateArn", None)?
             },
         ),
         (
@@ -70,11 +65,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("AcmeDomainValidationArn")?],
-                ..read(
+                ..super::regional_arn(
                     "AcmeDomainValidations",
-                    Identity::Arn(path("AcmeDomainValidationArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "AcmeDomainValidationArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -82,11 +76,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListAcmeEndpoints",
             OperationOverlay {
                 queryable: vec![path("AcmeEndpointArn")?],
-                ..read(
+                ..super::regional_arn(
                     "AcmeEndpoints",
-                    Identity::Arn(path("AcmeEndpointArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "AcmeEndpointArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -109,11 +102,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("AcmeExternalAccountBindingArn")?],
-                ..read(
+                ..super::regional_arn(
                     "ExternalAccountBindings",
-                    Identity::Arn(path("AcmeExternalAccountBindingArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "AcmeExternalAccountBindingArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -163,11 +155,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("CertificateArn")?],
-                ..read(
+                ..super::regional_arn(
                     "CertificateSummaryList",
-                    Identity::Arn(path("CertificateArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "CertificateArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),

@@ -329,11 +329,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     },
                 )]),
                 queryable: vec![path("DatasetArn")?],
-                ..read(
+                ..super::regional_arn(
                     "DatasetPropertiesList",
-                    Identity::Arn(path("DatasetArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "DatasetArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -341,11 +340,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListDocumentClassificationJobs",
             OperationOverlay {
                 queryable: vec![path("JobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "DocumentClassificationJobPropertiesList",
-                    Identity::Arn(path("JobArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "JobArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -359,11 +357,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListDocumentClassifiers",
             OperationOverlay {
                 queryable: vec![path("DocumentClassifierArn")?],
-                ..read(
+                ..super::regional_arn(
                     "DocumentClassifierPropertiesList",
-                    Identity::Arn(path("DocumentClassifierArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "DocumentClassifierArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -371,11 +368,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListDominantLanguageDetectionJobs",
             OperationOverlay {
                 queryable: vec![path("JobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "DominantLanguageDetectionJobPropertiesList",
-                    Identity::Arn(path("JobArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "JobArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -383,11 +379,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListEndpoints",
             OperationOverlay {
                 queryable: vec![path("EndpointArn")?],
-                ..read(
+                ..super::regional_arn(
                     "EndpointPropertiesList",
-                    Identity::Arn(path("EndpointArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "EndpointArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -395,11 +390,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListEntitiesDetectionJobs",
             OperationOverlay {
                 queryable: vec![path("JobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "EntitiesDetectionJobPropertiesList",
-                    Identity::Arn(path("JobArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "JobArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -413,11 +407,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListEntityRecognizers",
             OperationOverlay {
                 queryable: vec![path("EntityRecognizerArn")?],
-                ..read(
+                ..super::regional_arn(
                     "EntityRecognizerPropertiesList",
-                    Identity::Arn(path("EntityRecognizerArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "EntityRecognizerArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -430,11 +423,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListEventsDetectionJobs",
             OperationOverlay {
                 queryable: vec![path("JobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "EventsDetectionJobPropertiesList",
-                    Identity::Arn(path("JobArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "JobArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -449,11 +441,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListFlywheels",
             OperationOverlay {
                 queryable: vec![path("FlywheelArn")?],
-                ..read(
+                ..super::regional_arn(
                     "FlywheelSummaryList",
-                    Identity::Arn(path("FlywheelArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "FlywheelArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -461,11 +452,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListKeyPhrasesDetectionJobs",
             OperationOverlay {
                 queryable: vec![path("JobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "KeyPhrasesDetectionJobPropertiesList",
-                    Identity::Arn(path("JobArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "JobArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -473,11 +463,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListPiiEntitiesDetectionJobs",
             OperationOverlay {
                 queryable: vec![path("JobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "PiiEntitiesDetectionJobPropertiesList",
-                    Identity::Arn(path("JobArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "JobArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -485,11 +474,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListSentimentDetectionJobs",
             OperationOverlay {
                 queryable: vec![path("JobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "SentimentDetectionJobPropertiesList",
-                    Identity::Arn(path("JobArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "JobArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -504,11 +492,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListTargetedSentimentDetectionJobs",
             OperationOverlay {
                 queryable: vec![path("JobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "TargetedSentimentDetectionJobPropertiesList",
-                    Identity::Arn(path("JobArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "JobArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -516,11 +503,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListTopicsDetectionJobs",
             OperationOverlay {
                 queryable: vec![path("JobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "TopicsDetectionJobPropertiesList",
-                    Identity::Arn(path("JobArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "JobArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),

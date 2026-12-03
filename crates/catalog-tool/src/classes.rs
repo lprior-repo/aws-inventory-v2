@@ -60,12 +60,15 @@ pub struct OperationFacts<'a> {
     pub readonly: bool,
 }
 
+fn has_read_verb(name: &str) -> bool {
+    crate::smithy::READ_PREFIXES
+        .iter()
+        .any(|prefix| name.starts_with(prefix))
+}
+
 #[must_use]
 pub fn classify(facts: &OperationFacts<'_>, deny: &DenyList<'_>) -> Class {
-    if !crate::smithy::READ_PREFIXES
-        .iter()
-        .any(|p| facts.name.starts_with(p))
-    {
+    if !has_read_verb(facts.name) {
         return Class::Denied(DenyReason::Mutating);
     }
     if let Some(reason) = deny.reason(facts) {
@@ -129,8 +132,8 @@ pub enum Error {
     Formatting(#[from] std::fmt::Error),
 }
 
-pub fn build_report(root: &Path, source: &Path) -> Result<String, Error> {
-    report::build(root, source)
+pub fn build_report(_root: &Path, source: &Path) -> Result<String, Error> {
+    build_report_with_policy(source, &DenyList::builtin())
 }
 
 pub fn build_report_with_policy(source: &Path, deny: &DenyList<'_>) -> Result<String, Error> {
@@ -138,7 +141,7 @@ pub fn build_report_with_policy(source: &Path, deny: &DenyList<'_>) -> Result<St
 }
 
 pub fn run(root: &Path, source: &Path, mode: crate::ReportMode) -> Result<(), Error> {
-    report::run(root, source, mode)
+    run_with_policy(root, source, mode, &DenyList::builtin())
 }
 
 pub fn run_with_policy(
@@ -148,6 +151,6 @@ pub fn run_with_policy(
     deny: &DenyList<'_>,
 ) -> Result<(), Error> {
     let text = build_report_with_policy(source, deny)?;
-    crate::report::publish(&root.join("catalog/aws-classes.report"), &text, mode)?;
+    crate::report::publish(&root.join(report::REPORT), &text, mode)?;
     Ok(())
 }

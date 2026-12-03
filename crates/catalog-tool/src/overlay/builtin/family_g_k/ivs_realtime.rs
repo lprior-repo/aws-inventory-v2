@@ -1,63 +1,21 @@
+use super::ivs::tagged_listing;
 use super::policy;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        (
-            "ListStages",
-            policy::query(
-                policy::tags(
-                    policy::enumerate(
-                        "stages",
-                        policy::arn("arn")?,
-                        Some(("nextToken", "nextToken")),
-                    )?,
-                    "tags",
-                )?,
-                &["arn"],
-            )?,
-        ),
+        ("ListStages", tagged_listing("stages", &["arn"])?),
         (
             "ListEncoderConfigurations",
-            policy::query(
-                policy::tags(
-                    policy::enumerate(
-                        "encoderConfigurations",
-                        policy::arn("arn")?,
-                        Some(("nextToken", "nextToken")),
-                    )?,
-                    "tags",
-                )?,
-                &["arn"],
-            )?,
+            tagged_listing("encoderConfigurations", &["arn"])?,
         ),
         (
             "ListStorageConfigurations",
-            policy::query(
-                policy::tags(
-                    policy::enumerate(
-                        "storageConfigurations",
-                        policy::arn("arn")?,
-                        Some(("nextToken", "nextToken")),
-                    )?,
-                    "tags",
-                )?,
-                &["arn"],
-            )?,
+            tagged_listing("storageConfigurations", &["arn"])?,
         ),
         (
             "ListPublicKeys",
-            policy::query(
-                policy::tags(
-                    policy::enumerate(
-                        "publicKeys",
-                        policy::arn("arn")?,
-                        Some(("nextToken", "nextToken")),
-                    )?,
-                    "tags",
-                )?,
-                &["arn", "name"],
-            )?,
+            tagged_listing("publicKeys", &["arn", "name"])?,
         ),
         policy::regional_query(
             "ListIngestConfigurations",
@@ -68,17 +26,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         )?,
         (
             "ListCompositions",
-            policy::query(
-                policy::tags(
-                    policy::enumerate(
-                        "compositions",
-                        policy::arn("arn")?,
-                        Some(("nextToken", "nextToken")),
-                    )?,
-                    "tags",
-                )?,
-                &["arn", "stageArn"],
-            )?,
+            tagged_listing("compositions", &["arn", "stageArn"])?,
         ),
     ];
     policy::finish(

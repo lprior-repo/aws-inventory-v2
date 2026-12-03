@@ -1,4 +1,4 @@
-use super::support::{arn, inventory, queried, reviewed_with_model_deferrals, scoped, token};
+use super::support::{arn_paged, queried, reviewed_with_model_deferrals, scoped};
 use crate::overlay::{NameError, Scope, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -6,12 +6,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "elasticache",
         vec![
             queried(
-                inventory(
-                    "DescribeCacheClusters",
-                    "CacheClusters",
-                    arn("ARN")?,
-                    token("Marker", "Marker")?,
-                )?,
+                arn_paged("DescribeCacheClusters", "CacheClusters", "ARN", "Marker")?,
                 &[
                     "ARN",
                     "CacheClusterId",
@@ -23,50 +18,50 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "DescribeCacheParameterGroups",
                     "CacheParameterGroups",
-                    arn("ARN")?,
-                    token("Marker", "Marker")?,
+                    "ARN",
+                    "Marker",
                 )?,
                 &["ARN", "CacheParameterGroupName"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "DescribeCacheSecurityGroups",
                     "CacheSecurityGroups",
-                    arn("ARN")?,
-                    token("Marker", "Marker")?,
+                    "ARN",
+                    "Marker",
                 )?,
                 &["ARN", "OwnerId", "CacheSecurityGroupName"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "DescribeCacheSubnetGroups",
                     "CacheSubnetGroups",
-                    arn("ARN")?,
-                    token("Marker", "Marker")?,
+                    "ARN",
+                    "Marker",
                 )?,
                 &["ARN", "CacheSubnetGroupName", "VpcId"],
             )?,
             queried(
                 scoped(
-                    inventory(
+                    arn_paged(
                         "DescribeGlobalReplicationGroups",
                         "GlobalReplicationGroups",
-                        arn("ARN")?,
-                        token("Marker", "Marker")?,
+                        "ARN",
+                        "Marker",
                     )?,
                     Scope::Account,
                 ),
                 &["ARN", "GlobalReplicationGroupId", "Status", "CacheNodeType"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "DescribeReplicationGroups",
                     "ReplicationGroups",
-                    arn("ARN")?,
-                    token("Marker", "Marker")?,
+                    "ARN",
+                    "Marker",
                 )?,
                 &[
                     "ARN",
@@ -80,11 +75,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "DescribeServerlessCaches",
                     "ServerlessCaches",
-                    arn("ARN")?,
-                    token("NextToken", "NextToken")?,
+                    "ARN",
+                    "NextToken",
                 )?,
                 &[
                     "ARN",
@@ -98,11 +93,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "DescribeServerlessCacheSnapshots",
                     "ServerlessCacheSnapshots",
-                    arn("ARN")?,
-                    token("NextToken", "NextToken")?,
+                    "ARN",
+                    "NextToken",
                 )?,
                 &[
                     "ARN",
@@ -113,12 +108,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
-                    "DescribeSnapshots",
-                    "Snapshots",
-                    arn("ARN")?,
-                    token("Marker", "Marker")?,
-                )?,
+                arn_paged("DescribeSnapshots", "Snapshots", "ARN", "Marker")?,
                 &[
                     "ARN",
                     "SnapshotName",
@@ -133,29 +123,19 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
-                    "DescribeUserGroups",
-                    "UserGroups",
-                    arn("ARN")?,
-                    token("Marker", "Marker")?,
-                )?,
+                arn_paged("DescribeUserGroups", "UserGroups", "ARN", "Marker")?,
                 &["ARN", "UserGroupId", "Status"],
             )?,
             queried(
-                inventory(
-                    "DescribeUsers",
-                    "Users",
-                    arn("ARN")?,
-                    token("Marker", "Marker")?,
-                )?,
+                arn_paged("DescribeUsers", "Users", "ARN", "Marker")?,
                 &["ARN", "UserId", "UserName", "Status"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "DescribeReservedCacheNodes",
                     "ReservedCacheNodes",
-                    arn("ReservationARN")?,
-                    token("Marker", "Marker")?,
+                    "ReservationARN",
+                    "Marker",
                 )?,
                 &[
                     "ReservationARN",

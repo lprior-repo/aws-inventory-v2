@@ -80,12 +80,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .collect(),
                 tags: Some(path("tags")?),
                 queryable: vec![path("domainArn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("domainArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "domainArn", None)?
             },
         ),
         (
@@ -106,12 +101,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListDomains",
             OperationOverlay {
                 queryable: vec![path("domainArn")?],
-                ..read(
-                    "domains",
-                    Identity::Arn(path("domainArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("domains", "domainArn", Some(("nextToken", "nextToken")))?
             },
         ),
     ])
@@ -133,12 +123,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("layoutArn")?],
-                ..read(
-                    "layouts",
-                    Identity::Arn(path("layoutArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("layouts", "layoutArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -155,12 +140,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("templateArn")?],
-                ..read(
-                    "templates",
-                    Identity::Arn(path("templateArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("templates", "templateArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (

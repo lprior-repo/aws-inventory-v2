@@ -1,5 +1,6 @@
 use super::support::{
-    arn, bound, correlated, describe, inventory, queried, reviewed_with_model_deferrals, token,
+    arn, arn_paged, bound, correlated, describe, inventory, queried, reviewed_with_model_deferrals,
+    token,
 };
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -8,12 +9,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "eventbridgev2",
         vec![
             queried(
-                inventory(
-                    "ListEventBuses",
-                    "EventBuses",
-                    arn("EventBusArn")?,
-                    token("NextToken", "NextToken")?,
-                )?,
+                arn_paged("ListEventBuses", "EventBuses", "EventBusArn", "NextToken")?,
                 &[
                     "EventBusArn",
                     "Name",
@@ -23,11 +19,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "ListEventSources",
                     "EventSources",
-                    arn("EventSourceArn")?,
-                    token("NextToken", "NextToken")?,
+                    "EventSourceArn",
+                    "NextToken",
                 )?,
                 &[
                     "EventSourceArn",
@@ -39,11 +35,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "ListSubscribers",
                     "Subscribers",
-                    arn("SubscriberArn")?,
-                    token("NextToken", "NextToken")?,
+                    "SubscriberArn",
+                    "NextToken",
                 )?,
                 &[
                     "SubscriberArn",

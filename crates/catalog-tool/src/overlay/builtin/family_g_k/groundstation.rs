@@ -3,33 +3,29 @@ use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListConfigs",
             "configList",
-            policy::arn("configArn")?,
+            "configArn",
             Some(("nextToken", "nextToken")),
-            &["configArn"],
         )?,
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListDataflowEndpointGroups",
             "dataflowEndpointGroupList",
-            policy::arn("dataflowEndpointGroupArn")?,
+            "dataflowEndpointGroupArn",
             Some(("nextToken", "nextToken")),
-            &["dataflowEndpointGroupArn"],
         )?,
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListMissionProfiles",
             "missionProfileList",
-            policy::arn("missionProfileArn")?,
+            "missionProfileArn",
             Some(("nextToken", "nextToken")),
-            &["missionProfileArn"],
         )?,
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListSatellites",
             "satellites",
-            policy::arn("satelliteArn")?,
+            "satelliteArn",
             Some(("nextToken", "nextToken")),
-            &["satelliteArn"],
         )?,
         (
             "GetMissionProfile",

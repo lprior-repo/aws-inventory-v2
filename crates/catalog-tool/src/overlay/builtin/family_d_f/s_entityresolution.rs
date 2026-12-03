@@ -1,5 +1,5 @@
 use super::support::{
-    arn, bound, correlated, inventory, queried, reviewed_with_model_deferrals, token,
+    arn_paged, bound, correlated, inventory, queried, reviewed_with_model_deferrals, token,
 };
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -8,39 +8,34 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "entityresolution",
         vec![
             queried(
-                inventory(
+                arn_paged(
                     "ListIdMappingWorkflows",
                     "workflowSummaries",
-                    arn("workflowArn")?,
-                    token("nextToken", "nextToken")?,
+                    "workflowArn",
+                    "nextToken",
                 )?,
                 &["workflowArn", "workflowName"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "ListIdNamespaces",
                     "idNamespaceSummaries",
-                    arn("idNamespaceArn")?,
-                    token("nextToken", "nextToken")?,
+                    "idNamespaceArn",
+                    "nextToken",
                 )?,
                 &["idNamespaceArn", "idNamespaceName", "type"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "ListMatchingWorkflows",
                     "workflowSummaries",
-                    arn("workflowArn")?,
-                    token("nextToken", "nextToken")?,
+                    "workflowArn",
+                    "nextToken",
                 )?,
                 &["workflowArn", "workflowName", "resolutionType"],
             )?,
             queried(
-                inventory(
-                    "ListSchemaMappings",
-                    "schemaList",
-                    arn("schemaArn")?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                arn_paged("ListSchemaMappings", "schemaList", "schemaArn", "nextToken")?,
                 &["schemaArn", "schemaName"],
             )?,
             queried(

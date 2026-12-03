@@ -69,6 +69,15 @@ pub(super) fn regional_query(
     ))
 }
 
+pub(super) fn regional_arn_query(
+    operation: &'static str,
+    items: &str,
+    arn_member: &str,
+    token: Option<(&str, &str)>,
+) -> Result<NamedOperation, NameError> {
+    regional_query(operation, items, arn(arn_member)?, token, &[arn_member])
+}
+
 pub(super) fn bind(
     mut value: OperationOverlay,
     input: &str,

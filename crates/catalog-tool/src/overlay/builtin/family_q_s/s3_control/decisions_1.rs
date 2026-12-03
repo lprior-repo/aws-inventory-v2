@@ -4,30 +4,6 @@ use crate::classes::DenyReason;
 pub(super) const DECISIONS: Decisions = Decisions {
     deferred: &[
         (
-            "GetMultiRegionAccessPointPolicy",
-            "Required selectors AccountId, Name are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Policy. Pinned purpose: This operation is not supported by directory buckets. Returns the access control policy of the specified Multi-Region Access Point. This action will always be routed to the US West (Oregon) Region. For more information about the restrictions around w",
-        ),
-        (
-            "GetMultiRegionAccessPointPolicyStatus",
-            "Required selectors AccountId, Name are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Established. Pinned purpose: This operation is not supported by directory buckets. Indicates whether the specified Multi-Region Access Point has an access control policy that allows public access. This action will always be routed to the US West (Oregon) Region. For more informa",
-        ),
-        (
-            "GetMultiRegionAccessPointRoutes",
-            "Required selectors AccountId, Mrap are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Mrap, Routes. Pinned purpose: This operation is not supported by directory buckets. Returns the routing configuration for a Multi-Region Access Point, indicating which Regions are active or passive. To obtain routing control changes and failover requests, use the Amazon S3 failov",
-        ),
-        (
-            "GetPublicAccessBlock",
-            "Required selectors AccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members PublicAccessBlockConfiguration. Pinned purpose: This operation is not supported by directory buckets. Retrieves the PublicAccessBlock configuration for an Amazon Web Services account. This operation returns the effective account-level configuration, which may inherit from organization-level polici",
-        ),
-        (
-            "GetStorageLensConfiguration",
-            "Required selectors ConfigId, AccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members StorageLensConfiguration. Pinned purpose: This operation is not supported by directory buckets. Gets the Amazon S3 Storage Lens configuration. For more information, see Assessing your storage activity and usage with Amazon S3 Storage Lens in the Amazon S3 User Guide . For a complete list of ",
-        ),
-        (
-            "GetStorageLensConfigurationTagging",
-            "Required selectors ConfigId, AccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Tags. Pinned purpose: This operation is not supported by directory buckets. Gets the tags of Amazon S3 Storage Lens configuration. For more information about S3 Storage Lens, see Assessing your storage activity and usage with Amazon S3 Storage Lens in the Amazon S3 User G",
-        ),
-        (
             "ListAccessPointsForDirectoryBuckets",
             "Required selectors AccountId are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members AccessPointList, NextToken. Pinned purpose: Returns a list of the access points that are owned by the Amazon Web Services account and that are associated with the specified directory bucket. To list access points for general purpose buckets, see ListAccesspoints . To use this operation, you mu",
         ),

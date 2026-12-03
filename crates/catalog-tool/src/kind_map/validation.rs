@@ -1,4 +1,22 @@
 use super::KindMapError;
+use std::collections::BTreeSet;
+
+pub(super) fn require_known_relation_kinds<'a>(
+    known: &BTreeSet<&str>,
+    relation: &str,
+    kinds: impl IntoIterator<Item = &'a str>,
+) -> Result<(), KindMapError> {
+    for kind in kinds {
+        if !known.contains(kind) {
+            return Err(KindMapError::UnknownRelationKind {
+                relation: relation.to_owned(),
+                kind: kind.to_owned(),
+            });
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn row_error(line: usize, reason: &'static str) -> KindMapError {
     KindMapError::InvalidRow { line, reason }
 }

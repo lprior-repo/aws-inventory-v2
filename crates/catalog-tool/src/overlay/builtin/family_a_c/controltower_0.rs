@@ -117,12 +117,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     .into_iter()
                     .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "enabledBaselines",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("enabledBaselines", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -132,12 +127,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     .into_iter()
                     .collect(),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "enabledControls",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("enabledControls", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (

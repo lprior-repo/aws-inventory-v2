@@ -21,12 +21,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("ProductPageId")?],
-                ..read(
-                    "Items",
-                    Identity::Arn(path("ProductPageArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("Items", "ProductPageArn", Some(("NextToken", "NextToken")))?
             },
         ),
     ])
@@ -109,12 +104,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .collect(),
                 tags: Some(path("Tags")?),
                 queryable: vec![path("DomainNameArn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("DomainNameArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "DomainNameArn", None)?
             },
         ),
         (
@@ -122,12 +112,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             OperationOverlay {
                 tags: Some(path("Tags")?),
                 queryable: vec![path("DomainName")?, path("DomainNameArn")?],
-                ..read(
-                    "Items",
-                    Identity::Arn(path("DomainNameArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("Items", "DomainNameArn", Some(("NextToken", "NextToken")))?
             },
         ),
     ])
@@ -200,11 +185,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             OperationOverlay {
                 tags: Some(path("Tags")?),
                 queryable: vec![path("PortalProductArn")?, path("PortalProductId")?],
-                ..read(
+                ..super::regional_arn(
                     "Items",
-                    Identity::Arn(path("PortalProductArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "PortalProductArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -213,12 +197,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             OperationOverlay {
                 tags: Some(path("Tags")?),
                 queryable: vec![path("PortalArn")?, path("PortalId")?],
-                ..read(
-                    "Items",
-                    Identity::Arn(path("PortalArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("Items", "PortalArn", Some(("NextToken", "NextToken")))?
             },
         ),
     ])
@@ -240,11 +219,10 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             .collect(),
             exclude_response_members: vec![path("Items.Endpoint")?, path("Items.StatusException")?],
             queryable: vec![path("ProductRestEndpointPageId")?],
-            ..read(
+            ..super::regional_arn(
                 "Items",
-                Identity::Arn(path("ProductRestEndpointPageArn")?),
-                Scope::Region,
-                token("NextToken", "NextToken")?,
+                "ProductRestEndpointPageArn",
+                Some(("NextToken", "NextToken")),
             )?
         },
     )])
@@ -265,11 +243,10 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             .into_iter()
             .collect(),
             queryable: vec![path("RoutingRuleArn")?, path("RoutingRuleId")?],
-            ..read(
+            ..super::regional_arn(
                 "RoutingRules",
-                Identity::Arn(path("RoutingRuleArn")?),
-                Scope::Region,
-                token("NextToken", "NextToken")?,
+                "RoutingRuleArn",
+                Some(("NextToken", "NextToken")),
             )?
         },
     )])

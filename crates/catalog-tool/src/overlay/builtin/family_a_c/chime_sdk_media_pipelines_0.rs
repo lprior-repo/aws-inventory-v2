@@ -111,11 +111,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListMediaCapturePipelines",
             OperationOverlay {
                 queryable: vec![path("MediaPipelineArn")?],
-                ..read(
+                ..super::regional_arn(
                     "MediaCapturePipelines",
-                    Identity::Arn(path("MediaPipelineArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "MediaPipelineArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -123,11 +122,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListMediaInsightsPipelineConfigurations",
             OperationOverlay {
                 queryable: vec![path("MediaInsightsPipelineConfigurationArn")?],
-                ..read(
+                ..super::regional_arn(
                     "MediaInsightsPipelineConfigurations",
-                    Identity::Arn(path("MediaInsightsPipelineConfigurationArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "MediaInsightsPipelineConfigurationArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -135,11 +133,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListMediaPipelineKinesisVideoStreamPools",
             OperationOverlay {
                 queryable: vec![path("PoolArn")?],
-                ..read(
+                ..super::regional_arn(
                     "KinesisVideoStreamPools",
-                    Identity::Arn(path("PoolArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "PoolArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -147,11 +144,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListMediaPipelines",
             OperationOverlay {
                 queryable: vec![path("MediaPipelineArn")?],
-                ..read(
+                ..super::regional_arn(
                     "MediaPipelines",
-                    Identity::Arn(path("MediaPipelineArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "MediaPipelineArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),

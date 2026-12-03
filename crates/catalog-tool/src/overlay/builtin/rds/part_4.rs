@@ -1,4 +1,4 @@
-use super::super::{empty, path};
+use super::super::{empty, lowering::denied, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     ExecutionBranch, FixedValue, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass,
@@ -66,18 +66,9 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         identity: Some(Identity::Arn(path("DBSubnetGroupArn")?)),
         ..empty()
     }),
-("DescribeEngineDefaultClusterParameters", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
-("DescribeEngineDefaultParameters", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
-("DescribeEventCategories", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("DescribeEngineDefaultClusterParameters", denied(DenyReason::ReferenceData)),
+("DescribeEngineDefaultParameters", denied(DenyReason::ReferenceData)),
+("DescribeEventCategories", denied(DenyReason::ReferenceData)),
 ("DescribeEventSubscriptions", OperationOverlay {
         class: Some(OverlayClass::Enumerate),
         scope: Some(Scope::Region),
@@ -87,10 +78,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         identity: Some(Identity::Arn(path("EventSubscriptionArn")?)),
         ..empty()
     }),
-("DescribeEvents", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
+("DescribeEvents", denied(DenyReason::Content)),
 ("DescribeExportTasks", OperationOverlay {
         class: Some(OverlayClass::Enumerate),
         scope: Some(Scope::Region),
@@ -120,10 +108,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         identity: Some(Identity::Arn(path("IntegrationArn")?)),
         ..empty()
     }),
-("DescribeOptionGroupOptions", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("DescribeOptionGroupOptions", denied(DenyReason::ReferenceData)),
 ("DescribeOptionGroups", OperationOverlay {
     class: Some(OverlayClass::Enumerate),
     scope: Some(Scope::Region),
@@ -134,10 +119,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
     paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("Marker")?, optional: false })),
     ..empty()
 }),
-("DescribeOrderableDBInstanceOptions", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("DescribeOrderableDBInstanceOptions", denied(DenyReason::ReferenceData)),
 ("DescribePendingMaintenanceActions", OperationOverlay {
         class: Some(OverlayClass::Enumerate),
         scope: Some(Scope::Region),

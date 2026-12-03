@@ -1,5 +1,5 @@
 use super::support::{
-    arn, inventory, key, queried, reviewed_with_model_deferrals, token, without_settings,
+    arn_paged, key_paged, queried, reviewed_with_model_deferrals, without_settings,
 };
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
@@ -9,20 +9,20 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "database-migration-service",
         vec![
             queried(
-                inventory(
+                arn_paged(
                     "DescribeDataProviders",
                     "DataProviders",
-                    arn("DataProviderArn")?,
-                    token("Marker", "Marker")?,
+                    "DataProviderArn",
+                    "Marker",
                 )?,
                 &["DataProviderArn", "DataProviderName", "Engine"],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "DescribeEventSubscriptions",
                     "EventSubscriptionsList",
-                    key(&["CustSubscriptionId"])?,
-                    token("Marker", "Marker")?,
+                    &["CustSubscriptionId"],
+                    "Marker",
                 )?,
                 &[
                     "CustSubscriptionId",
@@ -32,20 +32,20 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "DescribeInstanceProfiles",
                     "InstanceProfiles",
-                    arn("InstanceProfileArn")?,
-                    token("Marker", "Marker")?,
+                    "InstanceProfileArn",
+                    "Marker",
                 )?,
                 &["InstanceProfileArn", "NetworkType", "InstanceProfileName"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "DescribeMigrationProjects",
                     "MigrationProjects",
-                    arn("MigrationProjectArn")?,
-                    token("Marker", "Marker")?,
+                    "MigrationProjectArn",
+                    "Marker",
                 )?,
                 &[
                     "MigrationProjectArn",
@@ -55,11 +55,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "DescribeReplicationSubnetGroups",
                     "ReplicationSubnetGroups",
-                    key(&["ReplicationSubnetGroupIdentifier"])?,
-                    token("Marker", "Marker")?,
+                    &["ReplicationSubnetGroupIdentifier"],
+                    "Marker",
                 )?,
                 &[
                     "ReplicationSubnetGroupIdentifier",
@@ -68,11 +68,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "DescribeReplications",
                     "Replications",
-                    arn("ReplicationConfigArn")?,
-                    token("Marker", "Marker")?,
+                    "ReplicationConfigArn",
+                    "Marker",
                 )?,
                 &[
                     "ReplicationConfigArn",
@@ -82,20 +82,20 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "DescribeConnections",
                     "Connections",
-                    key(&["ReplicationInstanceArn", "EndpointArn"])?,
-                    token("Marker", "Marker")?,
+                    &["ReplicationInstanceArn", "EndpointArn"],
+                    "Marker",
                 )?,
                 &["ReplicationInstanceArn", "EndpointArn", "Status"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "DescribeReplicationTaskAssessmentRuns",
                     "ReplicationTaskAssessmentRuns",
-                    arn("ReplicationTaskAssessmentRunArn")?,
-                    token("Marker", "Marker")?,
+                    "ReplicationTaskAssessmentRunArn",
+                    "Marker",
                 )?,
                 &[
                     "ReplicationTaskAssessmentRunArn",
@@ -104,11 +104,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "DescribeReplicationTaskIndividualAssessments",
                     "ReplicationTaskIndividualAssessments",
-                    arn("ReplicationTaskIndividualAssessmentArn")?,
-                    token("Marker", "Marker")?,
+                    "ReplicationTaskIndividualAssessmentArn",
+                    "Marker",
                 )?,
                 &[
                     "ReplicationTaskIndividualAssessmentArn",
@@ -117,11 +117,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                without_settings(inventory(
+                without_settings(arn_paged(
                     "DescribeDataMigrations",
                     "DataMigrations",
-                    arn("DataMigrationArn")?,
-                    token("Marker", "Marker")?,
+                    "DataMigrationArn",
+                    "Marker",
                 )?)?,
                 &[
                     "DataMigrationArn",
@@ -131,29 +131,29 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "DescribePendingMaintenanceActions",
                     "PendingMaintenanceActions",
-                    key(&["ResourceIdentifier"])?,
-                    token("Marker", "Marker")?,
+                    &["ResourceIdentifier"],
+                    "Marker",
                 )?,
                 &["ResourceIdentifier"],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "DescribeFleetAdvisorCollectors",
                     "Collectors",
-                    key(&["CollectorReferencedId"])?,
-                    token("NextToken", "NextToken")?,
+                    &["CollectorReferencedId"],
+                    "NextToken",
                 )?,
                 &["CollectorReferencedId", "CollectorName"],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "DescribeFleetAdvisorDatabases",
                     "Databases",
-                    key(&["DatabaseId"])?,
-                    token("NextToken", "NextToken")?,
+                    &["DatabaseId"],
+                    "NextToken",
                 )?,
                 &["DatabaseId", "DatabaseName"],
             )?,

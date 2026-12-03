@@ -70,12 +70,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("SipMediaApplicationArn")?],
-                ..read(
-                    "SipMediaApplication",
-                    Identity::Arn(path("SipMediaApplicationArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("SipMediaApplication", "SipMediaApplicationArn", None)?
             },
         ),
     ])
@@ -119,12 +114,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("VoiceConnectorArn")?],
-                ..read(
-                    "VoiceConnector",
-                    Identity::Arn(path("VoiceConnectorArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("VoiceConnector", "VoiceConnectorArn", None)?
             },
         ),
         (
@@ -141,12 +131,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("VoiceConnectorGroupArn")?],
-                ..read(
-                    "VoiceConnectorGroup",
-                    Identity::Arn(path("VoiceConnectorGroupArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("VoiceConnectorGroup", "VoiceConnectorGroupArn", None)?
             },
         ),
         (
@@ -167,11 +152,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 page_size: Some(99),
                 queryable: vec![path("PhoneNumberArn")?],
                 exclude_response_members: vec![path("PhoneNumbers.E164PhoneNumber")?],
-                ..read(
+                ..super::regional_arn(
                     "PhoneNumbers",
-                    Identity::Arn(path("PhoneNumberArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "PhoneNumberArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -184,11 +168,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListSipMediaApplications",
             OperationOverlay {
                 queryable: vec![path("SipMediaApplicationArn")?],
-                ..read(
+                ..super::regional_arn(
                     "SipMediaApplications",
-                    Identity::Arn(path("SipMediaApplicationArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "SipMediaApplicationArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -208,11 +191,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListVoiceConnectorGroups",
             OperationOverlay {
                 queryable: vec![path("VoiceConnectorGroupArn")?],
-                ..read(
+                ..super::regional_arn(
                     "VoiceConnectorGroups",
-                    Identity::Arn(path("VoiceConnectorGroupArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "VoiceConnectorGroupArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -220,11 +202,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListVoiceConnectors",
             OperationOverlay {
                 queryable: vec![path("VoiceConnectorArn")?],
-                ..read(
+                ..super::regional_arn(
                     "VoiceConnectors",
-                    Identity::Arn(path("VoiceConnectorArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "VoiceConnectorArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -232,11 +213,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListVoiceProfileDomains",
             OperationOverlay {
                 queryable: vec![path("VoiceProfileDomainArn")?],
-                ..read(
+                ..super::regional_arn(
                     "VoiceProfileDomains",
-                    Identity::Arn(path("VoiceProfileDomainArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "VoiceProfileDomainArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
