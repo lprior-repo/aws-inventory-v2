@@ -8,6 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 PSQL=${PSQL:-psql -h /tmp/pgsock -p 55432 -U postgres -qAt -v ON_ERROR_STOP=1}
 bad=0
+expected_cases=(roles_1 roles_16 roles_100 instances_1 instances_16 instances_100)
 for EP in 127.0.0.1:18080 https://127.0.0.1:18443; do
   OUT=$(mktemp -d)
   ./target/release/bench verify "$EP" "$OUT" >/dev/null
@@ -21,9 +22,29 @@ for EP in 127.0.0.1:18080 https://127.0.0.1:18443; do
   XOUT=$(mktemp -d)
   ./target/sdk/sdkxml verify "$EP" "$XOUT" >/dev/null
   chmod -R a+rx "$XOUT"
-  while IFS='|' read -r case rows a b; do
-    echo "  $EP $case checked=$rows fast_not_in_sdk=$a sdk_not_in_fast=$b"
+  if $PSQL -f "$XOUT/check.sql" >"$XOUT/check.stdout" 2>"$XOUT/check.stderr"; then
+    cat "$XOUT/check.stderr" >&2
+  else
+    cat "$XOUT/check.stderr" >&2
+    exit 1
+  fi
+  declare -A seen_cases=()
+  case_count=0
+  while IFS='|' read -r c rows a b extra; do
+    [ -n "$c" ] || continue
+    case_count=$((case_count + 1))
+    echo "  $EP $c checked=$rows fast_not_in_sdk=$a sdk_not_in_fast=$b"
+    if [[ ! " ${expected_cases[*]} " == *" $c "* ]] || [[ -n "${seen_cases[$c]+present}" ]] || [ -n "$extra" ]; then
+      bad=1
+    else
+      seen_cases[$c]=1
+    fi
+    [[ "$rows" =~ ^[0-9]+$ && "$a" =~ ^[0-9]+$ && "$b" =~ ^[0-9]+$ ]] || bad=1
     [ "$a" = 0 ] && [ "$b" = 0 ] || bad=1
-  done < <($PSQL -f "$XOUT/check.sql" 2>/dev/null | grep '|')
+  done < "$XOUT/check.stdout"
+  [ "$case_count" = "${#expected_cases[@]}" ] || bad=1
+  for c in "${expected_cases[@]}"; do
+    [ -n "${seen_cases[$c]+present}" ] || bad=1
+  done
 done
-[ $bad = 0 ] && echo "VERIFY OK" || { echo "VERIFY FAILED"; exit 1; }
+[ "$bad" = 0 ] && echo "VERIFY OK" || { echo "VERIFY FAILED"; exit 1; }
