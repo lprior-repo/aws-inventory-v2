@@ -1,15 +1,10 @@
-use std::{io, sync::Arc};
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::{TcpListener, TcpStream},
-};
-use tokio_rustls::{
-    TlsAcceptor,
-    rustls::{
-        self,
-        pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer},
-    },
-};
+use std::io;
+use tokio::{io::AsyncWriteExt, net::TcpListener};
+use tokio_rustls::TlsAcceptor;
+
+#[path = "../support/loopback_tls.rs"]
+mod loopback_tls;
+use loopback_tls::Socket;
 
 pub type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -26,18 +21,10 @@ impl Server {
         let ca = work.path().join("ca.pem");
         let certificate = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()])?;
         std::fs::write(&ca, certificate.cert.pem())?;
-        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
-            certificate.signing_key.serialize_der(),
-        ));
-        let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-            rustls::crypto::aws_lc_rs::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()?
-        .with_no_client_auth()
-        .with_single_cert(vec![certificate.cert.der().clone()], key)?;
+        let acceptor = loopback_tls::acceptor(&certificate)?;
         Ok(Self {
             listener: TcpListener::bind("127.0.0.1:0").await?,
-            acceptor: TlsAcceptor::from(Arc::new(config)),
+            acceptor,
             ca,
             _work: work,
         })
@@ -81,18 +68,11 @@ impl Server {
     }
 }
 
-async fn request(socket: &mut tokio_rustls::server::TlsStream<TcpStream>) -> io::Result<String> {
-    let mut head = Vec::new();
-    for _ in 0..32_768 {
-        head.push(socket.read_u8().await?);
-        if head.ends_with(b"\r\n\r\n") {
-            break;
-        }
-    }
-    if !head.ends_with(b"\r\n\r\n") {
-        return Err(io::Error::other("request head exceeds bound"));
-    }
-    let header = std::str::from_utf8(&head).map_err(io::Error::other)?;
+async fn request(socket: &mut Socket) -> io::Result<String> {
+    loopback_tls::read_request(socket, "request head exceeds bound", content_length).await
+}
+
+fn content_length(header: &str) -> io::Result<usize> {
     let length = header
         .lines()
         .filter_map(|line| line.split_once(':'))
@@ -105,9 +85,5 @@ async fn request(socket: &mut tokio_rustls::server::TlsStream<TcpStream>) -> io:
     if length > 65_536 {
         return Err(io::Error::other("oversized request body"));
     }
-    let mut body = vec![0; length];
-    socket.read_exact(&mut body).await?;
-    let mut request = head;
-    request.extend(body);
-    String::from_utf8(request).map_err(io::Error::other)
+    Ok(length)
 }
