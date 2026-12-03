@@ -14,6 +14,8 @@ mod lifecycle;
 mod peer;
 #[path = "fleet_e2e/probe.rs"]
 mod probe;
+#[path = "fleet_e2e/probe_timing.rs"]
+mod probe_timing;
 #[path = "fleet_e2e/read.rs"]
 mod read;
 #[path = "fleet_e2e/state.rs"]
@@ -453,21 +455,54 @@ impl ProbeRows {
 }
 
 struct ProbeResult {
-    first: fixture::Collected,
-    unchanged: fixture::Collected,
-    first_sql: state::SqlResourceCounts,
-    unchanged_sql: state::SqlResourceCounts,
+    first: ProbeRun,
+    unchanged: ProbeRun,
     visible: Duration,
-    first_sql_verified: Duration,
-    unchanged_sql_verified: Duration,
     rows: u64,
+}
+
+struct ProbeRun {
+    collected: fixture::Collected,
+    sql: state::SqlResourceCounts,
+    timing: probe_timing::Timeline,
+    requests: usize,
 }
 
 async fn run_probe(session: &Session, input: &ProbeInput<'_>) -> Result<ProbeResult> {
     let rows = ProbeRows::calculate(input)?;
-    let (first, visible, first_request_count, started) = collect_initial(session, input).await?;
-    verify_report_rows(&first, rows.total, rows.total)?;
-    let first_sql = session
+    let started = Instant::now();
+    let (first, visible) = tokio::try_join!(
+        collect_probe(session, input, &rows, 0, started),
+        session.first_visible_resource(started),
+    )?;
+    let unchanged = collect_probe(session, input, &rows, first.requests, Instant::now()).await?;
+    verify_transport(&first.collected, &unchanged.collected, input)?;
+    session.no_live_leases().await?;
+    Ok(ProbeResult {
+        first,
+        unchanged,
+        visible,
+        rows: rows.total,
+    })
+}
+
+async fn collect_probe(
+    session: &Session,
+    input: &ProbeInput<'_>,
+    rows: &ProbeRows,
+    request_offset: usize,
+    started: Instant,
+) -> Result<ProbeRun> {
+    let collected = session
+        .fixture
+        .collect_started(&session.peer, session.database.url(), started)
+        .await?;
+    ensure!(
+        collected.code == Some(0),
+        "probe incomplete: {}",
+        collected.report
+    );
+    let sql = session
         .resource_counts(
             input.accounts,
             rows.per_account,
@@ -476,98 +511,61 @@ async fn run_probe(session: &Session, input: &ProbeInput<'_>) -> Result<ProbeRes
             rows.buckets,
         )
         .await?;
-    let first_sql_verified = started.elapsed();
-    let (unchanged, unchanged_sql, unchanged_sql_verified) =
-        collect_unchanged(session, input, first_request_count, &rows).await?;
-    verify_transport(&first, &unchanged, input)?;
-    session.no_live_leases().await?;
-    Ok(ProbeResult {
-        first,
-        unchanged,
-        first_sql,
-        unchanged_sql,
-        visible,
-        first_sql_verified,
-        unchanged_sql_verified,
-        rows: rows.total,
-    })
-}
-
-async fn collect_initial(
-    session: &Session,
-    input: &ProbeInput<'_>,
-) -> Result<(fixture::Collected, Duration, usize, Instant)> {
-    let started = Instant::now();
-    let (first, visible) = tokio::try_join!(
-        session
-            .fixture
-            .collect_started(&session.peer, session.database.url(), started),
-        session.first_visible_resource(started),
-    )?;
-    let requests = session.peer.scenario.requests()?;
-    let request_count = requests.len();
+    let sql_verified = started.elapsed();
+    let (phase, writes) = if request_offset == 0 {
+        ("initial", rows.total)
+    } else {
+        ("unchanged", 0)
+    };
+    let requests = session.peer.scenario.requests_from(request_offset)?;
+    let timing = probe_timeline(started, &collected, &requests, sql_verified)?;
     println!(
         "{}",
         probe_observation(
-            "initial",
-            &first,
+            phase,
+            &collected,
             &requests,
             input.options.roots,
             input.pages
         )?
     );
-    drop(requests);
-    ensure!(
-        first.code == Some(0),
-        "initial probe incomplete: {}",
-        first.report
-    );
-    Ok((first, visible, request_count, started))
+    verify_report_rows(&collected, rows.total, writes)?;
+    assert_probe_requests(&requests, input.accounts, input.workload, input.pages)?;
+    Ok(ProbeRun {
+        collected,
+        sql,
+        timing,
+        requests: requests.len(),
+    })
 }
 
-async fn collect_unchanged(
-    session: &Session,
-    input: &ProbeInput<'_>,
-    first_request_count: usize,
-    rows: &ProbeRows,
-) -> Result<(fixture::Collected, state::SqlResourceCounts, Duration)> {
-    let started = Instant::now();
-    let unchanged = session
-        .fixture
-        .collect(&session.peer, session.database.url())
-        .await?;
-    let requests = session.peer.scenario.requests()?;
-    let unchanged_requests = requests
-        .get(first_request_count..)
-        .context("unchanged request-log range")?;
-    println!(
-        "{}",
-        probe_observation(
-            "unchanged",
-            &unchanged,
-            unchanged_requests,
-            input.options.roots,
-            input.pages
-        )?
-    );
-    ensure!(
-        unchanged.code == Some(0),
-        "unchanged probe incomplete: {}",
-        unchanged.report
-    );
-    verify_report_rows(&unchanged, rows.total, 0)?;
-    let unchanged_sql = session
-        .resource_counts(
-            input.accounts,
-            rows.per_account,
-            rows.instances,
-            rows.volumes,
-            rows.buckets,
-        )
-        .await?;
-    let verified = started.elapsed();
-    assert_probe_requests(&requests, input.accounts, input.workload, input.pages, 2)?;
-    Ok((unchanged, unchanged_sql, verified))
+fn probe_timeline(
+    started: Instant,
+    collected: &fixture::Collected,
+    requests: &[peer::Request],
+    sql_verified: Duration,
+) -> Result<probe_timing::Timeline> {
+    let first_received = requests
+        .iter()
+        .map(|request| request.received)
+        .min()
+        .context("no fixture requests")?;
+    let last_reply_ready = requests
+        .iter()
+        .filter_map(|request| request.reply_ready)
+        .max()
+        .context("no fixture responses")?;
+    probe_timing::Timeline::new(
+        first_received
+            .checked_duration_since(started)
+            .context("request predates CLI")?,
+        last_reply_ready
+            .checked_duration_since(started)
+            .context("reply predates CLI")?,
+        collected.elapsed,
+        sql_verified,
+    )
+    .context("probe wall clock checkpoints out of order")
 }
 
 fn verify_report_rows(collected: &fixture::Collected, rows: u64, writes: u64) -> Result<()> {
@@ -630,28 +628,39 @@ fn print_probe_summary(
             "fixture_response_delay_ms":input.options.delay_ms,
             "extra_payload_bytes_per_resource":input.options.payload_bytes,
             "requested_plan":requested_plan,"writer_options":input.options.writer,
-            "first_admission":result.first.report.get("admission"),
-            "unchanged_admission":result.unchanged.report.get("admission"),
+            "first_admission":result.first.collected.report.get("admission"),
+            "unchanged_admission":result.unchanged.collected.report.get("admission"),
             "peer_peak_in_flight":session.peer.scenario.peak_active(),
             "spawn_to_first_visible_resource_commit_us":result.visible.as_micros(),
             "commit_observation_poll_ms":2,
-            "first_run_us":result.first.elapsed.as_micros(),
-            "unchanged_run_us":result.unchanged.elapsed.as_micros(),
-            "first_start_to_sql_cardinality_verified_us":result.first_sql_verified.as_micros(),
-            "unchanged_start_to_sql_cardinality_verified_us":result.unchanged_sql_verified.as_micros(),
-            "first_sql_cardinality":result.first_sql,
-            "unchanged_sql_cardinality":result.unchanged_sql,
+            "first_run_us":result.first.collected.elapsed.as_micros(),
+            "unchanged_run_us":result.unchanged.collected.elapsed.as_micros(),
+            "first_start_to_sql_cardinality_verified_us":result.first.timing.total().as_micros(),
+            "unchanged_start_to_sql_cardinality_verified_us":result.unchanged.timing.total().as_micros(),
+            "first_wall_stages_us":probe_stages(&result.first.timing),
+            "unchanged_wall_stages_us":probe_stages(&result.unchanged.timing),
+            "first_sql_cardinality":result.first.sql,
+            "unchanged_sql_cardinality":result.unchanged.sql,
             "sql_verification_boundary":"after each fleet run child exits; aggregate verification excluded from collection-only timers; no volume export",
-            "first_resource_writes":number(&result.first.report,"/totals/resource_writes")?,
-            "unchanged_resource_writes":number(&result.unchanged.report,"/totals/resource_writes")?,
-            "first_transport":result.first.report.get("transport"),
-            "unchanged_transport":result.unchanged.report.get("transport"),
-            "first_writer":result.first.report.get("writer"),
-            "unchanged_writer":result.unchanged.report.get("writer"),
+            "first_resource_writes":number(&result.first.collected.report,"/totals/resource_writes")?,
+            "unchanged_resource_writes":number(&result.unchanged.collected.report,"/totals/resource_writes")?,
+            "first_transport":result.first.collected.report.get("transport"),
+            "unchanged_transport":result.unchanged.collected.report.get("transport"),
+            "first_writer":result.first.collected.report.get("writer"),
+            "unchanged_writer":result.unchanged.collected.report.get("writer"),
             "environment":"local fixture; not AWS or production target hardware"
         })
     );
     Ok(())
+}
+
+fn probe_stages(timing: &probe_timing::Timeline) -> Value {
+    json!({
+        "start_to_first_request_received":timing.startup.as_micros(),
+        "first_request_received_to_last_reply_ready":timing.active.as_micros(),
+        "last_reply_ready_to_cli_report":timing.tail.as_micros(),
+        "cli_report_to_sql_verified":timing.verification.as_micros()
+    })
 }
 
 fn setting(name: &str, default: u16, range: std::ops::RangeInclusive<u16>) -> Result<u16> {
@@ -717,7 +726,6 @@ fn assert_probe_requests(
     accounts: &[String],
     plan: &catalog::ProbePlan,
     pages: u16,
-    runs: u16,
 ) -> Result<()> {
     let requests_per_account = usize::from(plan.root_count)
         .checked_mul(usize::from(pages))
@@ -726,7 +734,6 @@ fn assert_probe_requests(
     let expected = accounts
         .len()
         .checked_mul(requests_per_account)
-        .and_then(|value| value.checked_mul(usize::from(runs)))
         .context("probe request count overflow")?;
     ensure!(requests.len() == expected, "peer request count mismatch");
     let mut root_pages = BTreeMap::new();
@@ -764,15 +771,14 @@ fn assert_probe_requests(
     for account in accounts {
         for operation in ["DescribeRegions", "GetCallerIdentity"] {
             ensure!(
-                bootstraps.get(&(account.clone(), operation.to_owned()))
-                    == Some(&usize::from(runs)),
+                bootstraps.get(&(account.clone(), operation.to_owned())) == Some(&1),
                 "bootstrap request count differs"
             );
         }
         for root in 0..plan.root_count {
             for page in 0..pages {
                 ensure!(
-                    root_pages.get(&(account.clone(), root, page)) == Some(&usize::from(runs)),
+                    root_pages.get(&(account.clone(), root, page)) == Some(&1),
                     "root/page request count differs"
                 );
             }
