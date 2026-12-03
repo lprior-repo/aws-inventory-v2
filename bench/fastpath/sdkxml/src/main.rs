@@ -5,7 +5,6 @@
 //!   sdkxml verify <ep> <outdir>
 //!   sdkxml run <fast|sdk> <roles|instances> <items> <concurrency> <requests> <ep> [threads]
 //!   sdkxml cpu <fast|sdk> <roles|instances> <items> <iterations>
-//!   sdkxml uring <roles|instances> <items> <concurrency> <requests> <ep>   (fast path on io_uring)
 //!
 //! `ep` is `ip:port` (HTTP) or `https://ip:port` (TLS, trusting $MOCK_CERT).
 //!
@@ -28,6 +27,7 @@ const AKID: &str = "AKIDEXAMPLE";
 const SECRET: &str = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
 const REGION: &str = "us-east-1";
 const FLUSH_BYTES: usize = 128 << 10;
+const TIMEOUT: Duration = Duration::from_secs(30);
 const PG_EPOCH_UNIX: i64 = 946_684_800;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -93,7 +93,7 @@ impl Endpoint {
         for cert in rustls::pki_types::pem::PemObject::pem_slice_iter(&Self::cert_pem()) {
             roots.add(cert.expect("pem")).expect("root");
         }
-        fastpath::http::tls_config(roots)
+        fastpath::http::tls_config(roots).expect("tls config")
     }
     async fn connect(&self, cfg: Option<&Arc<rustls::ClientConfig>>) -> Conn {
         match cfg {
@@ -101,10 +101,11 @@ impl Endpoint {
                 self.addr,
                 rustls::pki_types::ServerName::IpAddress(self.addr.ip().into()),
                 cfg.clone(),
+                TIMEOUT,
             )
             .await
             .expect("tls"),
-            None => Conn::connect(self.addr).await.expect("connect"),
+            None => Conn::connect(self.addr, TIMEOUT).await.expect("connect"),
         }
     }
     fn http(&self) -> Option<aws_smithy_runtime_api::client::http::SharedHttpClient> {
@@ -625,103 +626,6 @@ async fn run(client: &str, op: Op, items: i64, concurrency: usize, requests: u64
     );
 }
 
-#[cfg(target_os = "linux")]
-struct UringBench {
-    op: Op,
-    items: i64,
-    workers: Vec<Fast>,
-    warm: u64,
-    issued: u64,
-    total: u64,
-    completed: u64,
-    started: Vec<Instant>,
-    lat: Vec<u64>,
-    rows: u64,
-    t0: Option<(Instant, (Duration, Duration))>,
-}
-
-#[cfg(target_os = "linux")]
-impl fastpath::uring::Handler for UringBench {
-    fn request(&mut self, conn: usize, wbuf: &mut Vec<u8>) -> bool {
-        if self.issued == self.total {
-            return false;
-        }
-        self.issued += 1;
-        self.workers[conn].prepare(self.op, self.items, wbuf);
-        self.started[conn] = Instant::now();
-        true
-    }
-    fn response(&mut self, conn: usize, status: u16, body: &[u8]) {
-        assert_eq!(status, 200);
-        let w = &mut self.workers[conn];
-        let p = Fast::decode(self.op, body, &mut w.copy, &mut w.token);
-        if !p.has_token {
-            w.token.clear();
-        }
-        if w.copy.buf.len() > FLUSH_BYTES {
-            w.copy.reset();
-        }
-        self.completed += 1;
-        if self.completed > self.warm {
-            self.rows += u64::from(p.rows);
-            self.lat
-                .push(self.started[conn].elapsed().as_nanos() as u64);
-        } else if self.completed == self.warm {
-            self.t0 = Some((Instant::now(), cpu_time()));
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn run_uring(op: Op, items: i64, concurrency: usize, requests: u64, ep: Endpoint) {
-    let warm = (requests / 4).max(concurrency as u64 * 8);
-    let mut h = UringBench {
-        op,
-        items,
-        workers: (0..concurrency)
-            .map(|_| Fast::new(op, None, ep.addr.to_string(), true))
-            .collect(),
-        warm,
-        issued: 0,
-        total: warm + requests,
-        completed: 0,
-        started: vec![Instant::now(); concurrency],
-        lat: Vec::with_capacity(requests as usize),
-        rows: 0,
-        t0: None,
-    };
-    let tls = ep.tls.then(|| {
-        (
-            Endpoint::tls_config(),
-            rustls::pki_types::ServerName::IpAddress(ep.addr.ip().into()),
-        )
-    });
-    let stats = fastpath::uring::run(ep.addr, concurrency, tls, &mut h, || {}).expect("uring run");
-    let (u1, s1) = cpu_time();
-    let (t0, (u0, s0)) = h.t0.expect("warmup finished");
-    let wall = t0.elapsed();
-    let mut lat = std::mem::take(&mut h.lat);
-    lat.sort_unstable();
-    let n = lat.len() as f64;
-    let cpu_us = ((u1 - u0) + (s1 - s0)).as_secs_f64() * 1e6;
-    println!(
-        "{{\"io\":\"uring\",\"tls\":{},\"client\":\"fast\",\"op\":\"{}\",\"items\":{items},\"concurrency\":{concurrency},\"requests\":{},\"rows\":{},\"wall_s\":{:.4},\"req_per_s\":{:.0},\"cpu_us_per_req\":{:.2},\"user_us_per_req\":{:.2},\"sys_us_per_req\":{:.2},\"enters_per_req\":{:.3},\"p50_us\":{:.1},\"p95_us\":{:.1},\"p99_us\":{:.1}}}",
-        ep.tls,
-        op.name(),
-        lat.len(),
-        h.rows,
-        wall.as_secs_f64(),
-        n / wall.as_secs_f64(),
-        cpu_us / n,
-        (u1 - u0).as_secs_f64() * 1e6 / n,
-        (s1 - s0).as_secs_f64() * 1e6 / n,
-        stats.enters as f64 / stats.requests as f64,
-        pct(&lat, 0.50),
-        pct(&lat, 0.95),
-        pct(&lat, 0.99),
-    );
-}
-
 mod body {
     pub struct Body(bytes::Bytes);
     impl Body {
@@ -924,14 +828,6 @@ fn main() {
                 Endpoint::parse(a(6)),
             ));
         }
-        #[cfg(target_os = "linux")]
-        "uring" => run_uring(
-            Op::parse(a(1)),
-            a(2).parse().unwrap(),
-            a(3).parse().unwrap(),
-            a(4).parse().unwrap(),
-            Endpoint::parse(a(5)),
-        ),
         "cpu" => {
             let rt = tokio::runtime::Builder::new_current_thread()
                 .enable_all()

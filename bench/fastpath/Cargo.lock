@@ -488,6 +488,7 @@ dependencies = [
  "libc",
  "ring",
  "rustls",
+ "rustls-native-certs",
  "tokio",
 ]
 
@@ -760,8 +761,8 @@ dependencies = [
  "fastpath-codegen",
  "fixtures",
  "httparse",
- "io-uring",
  "memchr",
+ "rcgen",
  "ring",
  "rustls",
  "tokio",
@@ -1164,17 +1165,6 @@ dependencies = [
  "hashbrown",
  "serde",
  "serde_core",
-]
-
-[[package]]
-name = "io-uring"
-version = "0.7.17"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "42a8b27af47f173c8ccb750868620435d2afc8190ca314356f9dc29470274123"
-dependencies = [
- "bitflags",
- "cfg-if",
- "libc",
 ]
 
 [[package]]
