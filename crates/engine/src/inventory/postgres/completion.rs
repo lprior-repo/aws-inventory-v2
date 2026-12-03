@@ -66,9 +66,13 @@ async fn scope_member_deletion(
     account: &AccountId,
     at: i64,
 ) -> Result<(), StoreError> {
+    // The DELETE and the live-member read share a snapshot. Their miss counts
+    // are disjoint, so a child with another live member keeps its resources.
     sqlx::query(
-        "WITH vanished AS (\
-         SELECT child_scope FROM inventory.scope_members WHERE account=$3 AND missing_complete>=2 AND completed_sweep=$1 \
+        "WITH removed AS (\
+         DELETE FROM inventory.scope_members WHERE account=$3 AND missing_complete>=2 AND completed_sweep=$1 \
+         RETURNING child_scope), vanished AS (\
+         SELECT child_scope FROM removed \
          EXCEPT SELECT child_scope FROM inventory.scope_members WHERE account=$3 AND missing_complete<2\
          ) UPDATE inventory.resource_scopes rs \
          SET missing_complete=2,completed_sweep=$1,last_seen=$2 FROM vanished \
@@ -76,13 +80,6 @@ async fn scope_member_deletion(
     )
     .bind(sweep.as_str())
     .bind(at)
-    .bind(account.as_str())
-    .execute(&mut **tx)
-    .await?;
-    sqlx::query(
-        "DELETE FROM inventory.scope_members WHERE missing_complete>=2 AND completed_sweep=$1 AND account=$2",
-    )
-    .bind(sweep.as_str())
     .bind(account.as_str())
     .execute(&mut **tx)
     .await?;
