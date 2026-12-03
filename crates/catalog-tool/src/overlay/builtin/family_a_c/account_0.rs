@@ -2,33 +2,25 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "AcceptPrimaryEmailUpdate",
-            deferred_missing_binding(
-                &["AccountId", "PrimaryEmail", "Otp"],
-                "Accepts the request that originated from StartPrimaryEmailUpdate to update the primary email address (also known as the root user email address) for the specified account.",
-            ),
+            &["AccountId", "PrimaryEmail", "Otp"],
+            "Accepts the request that originated from StartPrimaryEmailUpdate to update the primary email address (also known as the root user email address) for the specified account.",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteAlternateContact",
-            deferred_missing_binding(
-                &["AlternateContactType"],
-                "Deletes the specified alternate contact from an Amazon Web Services account. For complete details about how to use the alternate contact operations, see Update the alternate contacts for your Amazon Web Services account . Before…",
-            ),
+            &["AlternateContactType"],
+            "Deletes the specified alternate contact from an Amazon Web Services account. For complete details about how to use the alternate contact operations, see Update the alternate contacts for your Amazon Web Services account . Before…",
         ),
-        (
+        reviewed_missing_binding(
             "DisableRegion",
-            deferred_missing_binding(
-                &["RegionName"],
-                "Disables (opts-out) a particular Region for an account. The act of disabling a Region will remove all IAM access to any resources that reside in that Region.",
-            ),
+            &["RegionName"],
+            "Disables (opts-out) a particular Region for an account. The act of disabling a Region will remove all IAM access to any resources that reside in that Region.",
         ),
-        (
+        reviewed_missing_binding(
             "EnableRegion",
-            deferred_missing_binding(
-                &["RegionName"],
-                "Enables (opts-in) a particular Region for an account.",
-            ),
+            &["RegionName"],
+            "Enables (opts-in) a particular Region for an account.",
         ),
         (
             "GetAccountInformation",
@@ -42,12 +34,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "GetAlternateContact",
-            deferred_missing_binding(
-                &["AlternateContactType"],
-                "Retrieves the specified alternate contact attached to an Amazon Web Services account. For complete details about how to use the alternate contact operations, see Update the alternate contacts for your Amazon Web Services account…",
-            ),
+            &["AlternateContactType"],
+            "Retrieves the specified alternate contact attached to an Amazon Web Services account. For complete details about how to use the alternate contact operations, see Update the alternate contacts for your Amazon Web Services account…",
         ),
         (
             "GetContactInformation",
@@ -67,12 +57,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "GetPrimaryEmail",
-            deferred_missing_binding(
-                &["AccountId"],
-                "Retrieves the primary email address for the specified account.",
-            ),
+            &["AccountId"],
+            "Retrieves the primary email address for the specified account.",
         ),
         (
             "GetPrimaryEmailUpdateStatus",
@@ -80,12 +68,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is Status, UpdatedAt; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves the status of the most recent primary email update for the specified account. For complete details about how to update the primary email address, see Update the primary email address for your AWS account .",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "GetRegionOptStatus",
-            deferred_missing_binding(
-                &["RegionName"],
-                "Retrieves the opt-in status of a particular Region.",
-            ),
+            &["RegionName"],
+            "Retrieves the opt-in status of a particular Region.",
         ),
         (
             "ListRegions",
@@ -99,32 +85,26 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "PutAccountName",
-            deferred_missing_binding(
-                &["AccountName"],
-                "Updates the account name of the specified account. To use this API, IAM principals must have the account:PutAccountName IAM permission.",
-            ),
+            &["AccountName"],
+            "Updates the account name of the specified account. To use this API, IAM principals must have the account:PutAccountName IAM permission.",
         ),
-        (
+        reviewed_missing_binding(
             "PutAlternateContact",
-            deferred_missing_binding(
-                &[
-                    "Name",
-                    "Title",
-                    "EmailAddress",
-                    "PhoneNumber",
-                    "AlternateContactType",
-                ],
-                "Modifies the specified alternate contact attached to an Amazon Web Services account. For complete details about how to use the alternate contact operations, see Update the alternate contacts for your Amazon Web Services account .…",
-            ),
+            &[
+                "Name",
+                "Title",
+                "EmailAddress",
+                "PhoneNumber",
+                "AlternateContactType",
+            ],
+            "Modifies the specified alternate contact attached to an Amazon Web Services account. For complete details about how to use the alternate contact operations, see Update the alternate contacts for your Amazon Web Services account .…",
         ),
-        (
+        reviewed_missing_binding(
             "PutContactInformation",
-            deferred_missing_binding(
-                &["ContactInformation"],
-                "Updates the primary contact information of an Amazon Web Services account. For complete details about how to use the primary contact operations, see Update the primary contact for your Amazon Web Services account .",
-            ),
+            &["ContactInformation"],
+            "Updates the primary contact information of an Amazon Web Services account. For complete details about how to use the primary contact operations, see Update the primary contact for your Amazon Web Services account .",
         ),
         (
             "SendPhoneNumberVerification",
@@ -132,19 +112,15 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is Status; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Sends a one-time passcode to the phone number in the primary contact information of an Amazon Web Services account. Use VerifyPhoneNumber to submit the passcode and complete the verification. For complete details about how to use…",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "StartPrimaryEmailUpdate",
-            deferred_missing_binding(
-                &["AccountId", "PrimaryEmail"],
-                "Starts the process to update the primary email address for the specified account.",
-            ),
+            &["AccountId", "PrimaryEmail"],
+            "Starts the process to update the primary email address for the specified account.",
         ),
-        (
+        reviewed_missing_binding(
             "VerifyPhoneNumber",
-            deferred_missing_binding(
-                &["Otp"],
-                "Verifies the phone number in the primary contact information of an Amazon Web Services account by submitting the one-time passcode that SendPhoneNumberVerification sent to that phone number. For complete details about how to use…",
-            ),
+            &["Otp"],
+            "Verifies the phone number in the primary contact information of an Amazon Web Services account by submitting the one-time passcode that SendPhoneNumberVerification sent to that phone number. For complete details about how to use…",
         ),
     ])
 }

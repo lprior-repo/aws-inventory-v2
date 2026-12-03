@@ -2,12 +2,10 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "CreatePipeline",
-            deferred_missing_binding(
-                &["pipeline"],
-                "Creates a pipeline. In the pipeline structure, you must include either artifactStore or artifactStores in your pipeline, but you cannot use both. If you create a cross-region action in your pipeline, you must use artifactStores .",
-            ),
+            &["pipeline"],
+            "Creates a pipeline. In the pipeline structure, you must include either artifactStore or artifactStores in your pipeline, but you cannot use both. If you create a cross-region action in your pipeline, you must use artifactStores .",
         ),
         (
             "DeregisterWebhookWithThirdParty",
@@ -49,17 +47,15 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 ..super::regional_arn("webhooks", "arn", Some(("NextToken", "NextToken")))?
             },
         ),
-        (
+        reviewed_missing_binding(
             "OverrideStageCondition",
-            deferred_missing_binding(
-                &[
-                    "pipelineName",
-                    "stageName",
-                    "pipelineExecutionId",
-                    "conditionType",
-                ],
-                "Used to override a stage condition. For more information about conditions, see Stage conditions and How do stage conditions work? .",
-            ),
+            &[
+                "pipelineName",
+                "stageName",
+                "pipelineExecutionId",
+                "conditionType",
+            ],
+            "Used to override a stage condition. For more information about conditions, see Stage conditions and How do stage conditions work? .",
         ),
     ])
 }

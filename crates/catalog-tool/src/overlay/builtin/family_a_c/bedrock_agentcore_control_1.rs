@@ -7,44 +7,34 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListWorkloadIdentities",
             list_arn_items("workloadIdentityArn", "workloadIdentities")?,
         ),
-        (
+        reviewed_missing_binding(
             "RotatePaymentConnectorCredentials",
-            deferred_missing_binding(
-                &[
-                    "paymentManagerId",
-                    "paymentConnectorId",
-                    "credentialsToRotate",
-                ],
-                "Replaces the service-managed credentials of a payment connector with newly issued credentials. Use this operation only for payment connectors with a provisionMode of QUICK_CREATE . For payment connectors with a provisionMode of…",
-            ),
+            &[
+                "paymentManagerId",
+                "paymentConnectorId",
+                "credentialsToRotate",
+            ],
+            "Replaces the service-managed credentials of a payment connector with newly issued credentials. Use this operation only for payment connectors with a provisionMode of QUICK_CREATE . For payment connectors with a provisionMode of…",
         ),
-        (
+        reviewed_missing_binding(
             "SynchronizeGatewayTargets",
-            deferred_missing_binding(
-                &["gatewayIdentifier", "targetIdList"],
-                "Synchronizes the gateway targets by fetching the latest tool definitions from the target endpoints. You cannot synchronize a target that is in a pending authorization state ( CREATE_PENDING_AUTH , UPDATE_PENDING_AUTH , or…",
-            ),
+            &["gatewayIdentifier", "targetIdList"],
+            "Synchronizes the gateway targets by fetching the latest tool definitions from the target endpoints. You cannot synchronize a target that is in a pending authorization state ( CREATE_PENDING_AUTH , UPDATE_PENDING_AUTH , or…",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateDataset",
-            deferred_missing_binding(
-                &["datasetId"],
-                "Updates a dataset's metadata. Synchronous operation. Only provided fields are updated; omitted fields remain unchanged. To modify dataset content, use AddDatasetExamples , UpdateDatasetExamples , or DeleteDatasetExamples .",
-            ),
+            &["datasetId"],
+            "Updates a dataset's metadata. Synchronous operation. Only provided fields are updated; omitted fields remain unchanged. To modify dataset content, use AddDatasetExamples , UpdateDatasetExamples , or DeleteDatasetExamples .",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateGateway",
-            deferred_missing_binding(
-                &["gatewayIdentifier", "name", "roleArn", "authorizerType"],
-                "Updates an existing gateway. Replaces the entire gateway configuration. Any optional field that you omit, including fields in protocolConfiguration , is reset. For information about retrieving the current configuration, see…",
-            ),
+            &["gatewayIdentifier", "name", "roleArn", "authorizerType"],
+            "Updates an existing gateway. Replaces the entire gateway configuration. Any optional field that you omit, including fields in protocolConfiguration , is reset. For information about retrieving the current configuration, see…",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateGatewayTarget",
-            deferred_missing_binding(
-                &["gatewayIdentifier", "targetId", "targetConfiguration"],
-                "Updates an existing gateway target. You cannot update a target that is in a pending authorization state ( CREATE_PENDING_AUTH , UPDATE_PENDING_AUTH , or SYNCHRONIZE_PENDING_AUTH ). Wait for the authorization to complete or fail…",
-            ),
+            &["gatewayIdentifier", "targetId", "targetConfiguration"],
+            "Updates an existing gateway target. You cannot update a target that is in a pending authorization state ( CREATE_PENDING_AUTH , UPDATE_PENDING_AUTH , or SYNCHRONIZE_PENDING_AUTH ). Wait for the authorization to complete or fail…",
         ),
     ])
 }
@@ -254,19 +244,15 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListRegistries",
             list_arn_items("registryArn", "registries")?,
         ),
-        (
+        reviewed_missing_binding(
             "ListRegistryRecords",
-            deferred_missing_binding(
-                &["registryId"],
-                "Lists registry records within a registry. You can optionally filter results using the name , status , and descriptorType parameters. When multiple filters are specified, they are combined using AND logic.",
-            ),
+            &["registryId"],
+            "Lists registry records within a registry. You can optionally filter results using the name , status , and descriptorType parameters. When multiple filters are specified, they are combined using AND logic.",
         ),
-        (
+        reviewed_missing_binding(
             "ListTagsForResource",
-            deferred_missing_binding(
-                &["resourceArn"],
-                "Lists the tags associated with the specified resource. This feature is currently available only for AgentCore Runtime, Browser, Browser Profile, Code Interpreter tool, and Gateway.",
-            ),
+            &["resourceArn"],
+            "Lists the tags associated with the specified resource. This feature is currently available only for AgentCore Runtime, Browser, Browser Profile, Code Interpreter tool, and Gateway.",
         ),
     ])
 }

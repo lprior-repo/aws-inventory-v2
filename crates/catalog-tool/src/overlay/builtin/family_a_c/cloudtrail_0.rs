@@ -130,12 +130,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListInsightsMetricData",
-            deferred_missing_binding(
-                &["EventSource", "EventName", "InsightType"],
-                "Returns Insights metrics data for trails that have enabled Insights. The request must include the EventSource , EventName , and InsightType parameters. If the InsightType is set to ApiErrorRateInsight , the request must also…",
-            ),
+            &["EventSource", "EventName", "InsightType"],
+            "Returns Insights metrics data for trails that have enabled Insights. The request must include the EventSource , EventName , and InsightType parameters. If the InsightType is set to ApiErrorRateInsight , the request must also…",
         ),
         (
             "ListPublicKeys",
@@ -161,26 +159,20 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is TrailARN, EventDataStoreArn, MaxEventSize, ContextKeySelectors, AggregationConfigurations; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Updates the event configuration settings for the specified event data store or trail. This operation supports updating the maximum event size, adding or modifying context key selectors for event data store, and configuring…",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "PutEventSelectors",
-            deferred_missing_binding(
-                &["TrailName"],
-                "Configures event selectors (also referred to as basic event selectors ) or advanced event selectors for your trail. You can use either AdvancedEventSelectors or EventSelectors , but not both. If you apply AdvancedEventSelectors…",
-            ),
+            &["TrailName"],
+            "Configures event selectors (also referred to as basic event selectors ) or advanced event selectors for your trail. You can use either AdvancedEventSelectors or EventSelectors , but not both. If you apply AdvancedEventSelectors…",
         ),
-        (
+        reviewed_missing_binding(
             "PutResourcePolicy",
-            deferred_missing_binding(
-                &["ResourceArn", "ResourcePolicy"],
-                "Attaches a resource-based permission policy to a CloudTrail event data store, dashboard, or channel. For more information about resource-based policies, see CloudTrail resource-based policy examples in the CloudTrail User Guide .",
-            ),
+            &["ResourceArn", "ResourcePolicy"],
+            "Attaches a resource-based permission policy to a CloudTrail event data store, dashboard, or channel. For more information about resource-based policies, see CloudTrail resource-based policy examples in the CloudTrail User Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "RegisterOrganizationDelegatedAdmin",
-            deferred_missing_binding(
-                &["MemberAccountId"],
-                "Registers an organization’s member account as the CloudTrail delegated administrator .",
-            ),
+            &["MemberAccountId"],
+            "Registers an organization’s member account as the CloudTrail delegated administrator .",
         ),
     ])
 }

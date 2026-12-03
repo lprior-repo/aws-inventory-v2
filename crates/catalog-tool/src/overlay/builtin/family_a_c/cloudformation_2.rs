@@ -94,12 +94,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is PublicTypeArn; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Publishes the specified extension to the CloudFormation registry as a public extension in this Region. Public extensions are available for use by all CloudFormation users. For more information about publishing extensions, see…",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "RecordHandlerProgress",
-            deferred_missing_binding(
-                &["BearerToken", "OperationStatus"],
-                "Reports progress of a resource handler to CloudFormation. Reserved for use by the CloudFormation CLI . Don't use this API in your code.",
-            ),
+            &["BearerToken", "OperationStatus"],
+            "Reports progress of a resource handler to CloudFormation. Reserved for use by the CloudFormation CLI . Don't use this API in your code.",
         ),
         (
             "RegisterPublisher",
@@ -107,12 +105,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is PublisherId; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Registers your account as a publisher of public extensions in the CloudFormation registry. Public extensions are available for use by all CloudFormation users. This publisher ID applies to your account in all Amazon Web Services…",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "RollbackStack",
-            deferred_missing_binding(
-                &["StackName"],
-                "When specifying RollbackStack , you preserve the state of previously provisioned resources when an operation fails. You can check the status of the stack through the DescribeStacks operation. Rolls back the specified stack to the…",
-            ),
+            &["StackName"],
+            "When specifying RollbackStack , you preserve the state of previously provisioned resources when an operation fails. You can check the status of the stack through the DescribeStacks operation. Rolls back the specified stack to the…",
         ),
         (
             "SetTypeDefaultVersion",

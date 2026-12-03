@@ -3,41 +3,33 @@ use crate::overlay::IdentityField;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "AssociateAgentKnowledgeBase",
-            deferred_missing_binding(
-                &["agentId", "agentVersion", "knowledgeBaseId", "description"],
-                "Associates a knowledge base with an agent. If a knowledge base is associated and its indexState is set to Enabled , the agent queries the knowledge base for information to augment its response to the user.",
-            ),
+            &["agentId", "agentVersion", "knowledgeBaseId", "description"],
+            "Associates a knowledge base with an agent. If a knowledge base is associated and its indexState is set to Enabled , the agent queries the knowledge base for information to augment its response to the user.",
         ),
-        (
+        reviewed_missing_binding(
             "CreatePrompt",
-            deferred_missing_binding(
-                &["name"],
-                "Creates a prompt in your prompt library that you can add to a flow. For more information, see Prompt management in Amazon Bedrock , Create a prompt using Prompt management and Prompt flows in Amazon Bedrock in the Amazon Bedrock…",
-            ),
+            &["name"],
+            "Creates a prompt in your prompt library that you can add to a flow. For more information, see Prompt management in Amazon Bedrock , Create a prompt using Prompt management and Prompt flows in Amazon Bedrock in the Amazon Bedrock…",
         ),
-        (
+        reviewed_missing_binding(
             "CreateVpcConfiguration",
-            deferred_missing_binding(
-                &[
-                    "knowledgeBaseId",
-                    "vpcId",
-                    "subnetIds",
-                    "resourceTarget",
-                    "port",
-                    "protocol",
-                    "resolutionMode",
-                ],
-                "Creates a VPC configuration that lets a knowledge base connect to a resource in your private VPC. This operation is asynchronous: it returns a vpcConfigurationId with status CREATING . Poll GetVpcConfiguration until the status…",
-            ),
+            &[
+                "knowledgeBaseId",
+                "vpcId",
+                "subnetIds",
+                "resourceTarget",
+                "port",
+                "protocol",
+                "resolutionMode",
+            ],
+            "Creates a VPC configuration that lets a knowledge base connect to a resource in your private VPC. This operation is asynchronous: it returns a vpcConfigurationId with status CREATING . Poll GetVpcConfiguration until the status…",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteVpcConfiguration",
-            deferred_missing_binding(
-                &["knowledgeBaseId", "vpcConfigurationId"],
-                "Deletes a VPC configuration. This operation is asynchronous: it returns status DELETING . Poll GetVpcConfiguration until it returns a ResourceNotFoundException , indicating the configuration is deleted. Delete requests are…",
-            ),
+            &["knowledgeBaseId", "vpcConfigurationId"],
+            "Deletes a VPC configuration. This operation is asynchronous: it returns status DELETING . Poll GetVpcConfiguration until it returns a ResourceNotFoundException , indicating the configuration is deleted. Delete requests are…",
         ),
         ("GetAgent", denied(DenyReason::Content)),
         ("GetFlow", denied(DenyReason::Content)),
@@ -69,12 +61,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             },
         ),
         ("GetPrompt", denied(DenyReason::Content)),
-        (
+        reviewed_missing_binding(
             "GetResourcePolicy",
-            deferred_missing_binding(
-                &["resourceArn"],
-                "Retrieves the resource policy associated with a knowledge base.",
-            ),
+            &["resourceArn"],
+            "Retrieves the resource policy associated with a knowledge base.",
         ),
         (
             "ListAgentActionGroups",
@@ -285,12 +275,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListTagsForResource",
-            deferred_missing_binding(
-                &["resourceArn"],
-                "List all the tags for the resource you specify.",
-            ),
+            &["resourceArn"],
+            "List all the tags for the resource you specify.",
         ),
         (
             "ListVpcConfigurations",
@@ -317,24 +305,20 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "PutResourcePolicy",
-            deferred_missing_binding(
-                &["resourceArn", "policy"],
-                "Associates a resource policy with a knowledge base. A resource policy allows other AWS accounts to access the knowledge base. For more information, see Cross-account access for knowledge bases .",
-            ),
+            &["resourceArn", "policy"],
+            "Associates a resource policy with a knowledge base. A resource policy allows other AWS accounts to access the knowledge base. For more information, see Cross-account access for knowledge bases .",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateDataSource",
-            deferred_missing_binding(
-                &[
-                    "knowledgeBaseId",
-                    "dataSourceId",
-                    "name",
-                    "dataSourceConfiguration",
-                ],
-                "Updates the configurations for a data source connector. You can't change the chunkingConfiguration after you create the data source connector. Specify the existing chunkingConfiguration .",
-            ),
+            &[
+                "knowledgeBaseId",
+                "dataSourceId",
+                "name",
+                "dataSourceConfiguration",
+            ],
+            "Updates the configurations for a data source connector. You can't change the chunkingConfiguration after you create the data source connector. Specify the existing chunkingConfiguration .",
         ),
     ])
 }

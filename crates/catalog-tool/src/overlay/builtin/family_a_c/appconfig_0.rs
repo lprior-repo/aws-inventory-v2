@@ -2,19 +2,15 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "DeleteConfigurationProfile",
-            deferred_missing_binding(
-                &["ApplicationId", "ConfigurationProfileId"],
-                "Deletes a configuration profile. To prevent users from unintentionally deleting actively-used configuration profiles, enable deletion protection .",
-            ),
+            &["ApplicationId", "ConfigurationProfileId"],
+            "Deletes a configuration profile. To prevent users from unintentionally deleting actively-used configuration profiles, enable deletion protection .",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteEnvironment",
-            deferred_missing_binding(
-                &["EnvironmentId", "ApplicationId"],
-                "Deletes an environment. To prevent users from unintentionally deleting actively-used environments, enable deletion protection .",
-            ),
+            &["EnvironmentId", "ApplicationId"],
+            "Deletes an environment. To prevent users from unintentionally deleting actively-used environments, enable deletion protection .",
         ),
         (
             "GetAccountSettings",
@@ -116,12 +112,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Includes AWS-authored reference extensions without an account-owner request filter; the mixed collection is not customer-owned inventory.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "StopDeployment",
-            deferred_missing_binding(
-                &["ApplicationId", "EnvironmentId", "DeploymentNumber"],
-                "Stops a deployment. This API action works only on deployments that have a status of DEPLOYING , unless an AllowRevert parameter is supplied. If the AllowRevert parameter is supplied, the status of an in-progress deployment will…",
-            ),
+            &["ApplicationId", "EnvironmentId", "DeploymentNumber"],
+            "Stops a deployment. This API action works only on deployments that have a status of DEPLOYING , unless an AllowRevert parameter is supplied. If the AllowRevert parameter is supplied, the status of an in-progress deployment will…",
         ),
         (
             "UpdateAccountSettings",
@@ -129,19 +123,15 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is DeletionProtection, VendedMetrics; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Updates the value of the DeletionProtection parameter.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "UpdateExtension",
-            deferred_missing_binding(
-                &["ExtensionIdentifier"],
-                "Updates an AppConfig extension. For more information about extensions, see Extending workflows in the AppConfig User Guide .",
-            ),
+            &["ExtensionIdentifier"],
+            "Updates an AppConfig extension. For more information about extensions, see Extending workflows in the AppConfig User Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateExtensionAssociation",
-            deferred_missing_binding(
-                &["ExtensionAssociationId"],
-                "Updates an association. For more information about extensions and associations, see Extending workflows in the AppConfig User Guide .",
-            ),
+            &["ExtensionAssociationId"],
+            "Updates an association. For more information about extensions and associations, see Extending workflows in the AppConfig User Guide .",
         ),
     ])
 }

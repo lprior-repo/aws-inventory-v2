@@ -2,12 +2,10 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "CreateChannelNamespace",
-            deferred_missing_binding(
-                &["apiId", "name"],
-                "Creates a ChannelNamespace for an Api .",
-            ),
+            &["apiId", "name"],
+            "Creates a ChannelNamespace for an Api .",
         ),
         (
             "DeleteChannelNamespace",
@@ -35,12 +33,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 ..super::regional_arn("api", "apiArn", None)?
             },
         ),
-        (
+        reviewed_missing_binding(
             "GetChannelNamespace",
-            deferred_missing_binding(
-                &["apiId", "name"],
-                "Retrieves the channel namespace for a specified Api .",
-            ),
+            &["apiId", "name"],
+            "Retrieves the channel namespace for a specified Api .",
         ),
     ])
 }
@@ -252,12 +248,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "UpdateApi",
             deferred_missing_binding(&["apiId", "name", "eventConfig"], "Updates an Api ."),
         ),
-        (
+        reviewed_missing_binding(
             "UpdateChannelNamespace",
-            deferred_missing_binding(
-                &["apiId", "name"],
-                "Updates a ChannelNamespace associated with an Api .",
-            ),
+            &["apiId", "name"],
+            "Updates a ChannelNamespace associated with an Api .",
         ),
     ])
 }

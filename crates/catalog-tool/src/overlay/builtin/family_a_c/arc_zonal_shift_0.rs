@@ -2,33 +2,25 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "CancelPracticeRun",
-            deferred_missing_binding(
-                &["zonalShiftId"],
-                "Cancel an in-progress practice run zonal shift in Amazon Application Recovery Controller.",
-            ),
+            &["zonalShiftId"],
+            "Cancel an in-progress practice run zonal shift in Amazon Application Recovery Controller.",
         ),
-        (
+        reviewed_missing_binding(
             "CancelZonalShift",
-            deferred_missing_binding(
-                &["zonalShiftId"],
-                "Cancel a zonal shift in Amazon Application Recovery Controller. To cancel the zonal shift, specify the zonal shift ID. A zonal shift can be one that you've started for a resource in your Amazon Web Services account in an Amazon…",
-            ),
+            &["zonalShiftId"],
+            "Cancel a zonal shift in Amazon Application Recovery Controller. To cancel the zonal shift, specify the zonal shift ID. A zonal shift can be one that you've started for a resource in your Amazon Web Services account in an Amazon…",
         ),
-        (
+        reviewed_missing_binding(
             "CreatePracticeRunConfiguration",
-            deferred_missing_binding(
-                &["resourceIdentifier", "outcomeAlarms"],
-                "A practice run configuration for zonal autoshift is required when you enable zonal autoshift. A practice run configuration includes specifications for blocked dates and blocked time windows, and for Amazon CloudWatch alarms that…",
-            ),
+            &["resourceIdentifier", "outcomeAlarms"],
+            "A practice run configuration for zonal autoshift is required when you enable zonal autoshift. A practice run configuration includes specifications for blocked dates and blocked time windows, and for Amazon CloudWatch alarms that…",
         ),
-        (
+        reviewed_missing_binding(
             "DeletePracticeRunConfiguration",
-            deferred_missing_binding(
-                &["resourceIdentifier"],
-                "Deletes the practice run configuration for a resource. Before you can delete a practice run configuration for a resource., you must disable zonal autoshift for the resource. Practice runs must be configured for zonal autoshift to…",
-            ),
+            &["resourceIdentifier"],
+            "Deletes the practice run configuration for a resource. Before you can delete a practice run configuration for a resource., you must disable zonal autoshift for the resource. Practice runs must be configured for zonal autoshift to…",
         ),
         (
             "GetAutoshiftObserverNotificationStatus",
@@ -36,12 +28,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is status; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the status of the autoshift observer notification. Autoshift observer notifications notify you through Amazon EventBridge when there is an autoshift event for zonal autoshift. The status can be ENABLED or DISABLED . When…",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "GetManagedResource",
-            deferred_missing_binding(
-                &["resourceIdentifier"],
-                "Get information about a resource that's been registered for zonal shifts with Amazon Application Recovery Controller in this Amazon Web Services Region. Resources that are registered for zonal shifts are managed resources in ARC.…",
-            ),
+            &["resourceIdentifier"],
+            "Get information about a resource that's been registered for zonal shifts with Amazon Application Recovery Controller in this Amazon Web Services Region. Resources that are registered for zonal shifts are managed resources in ARC.…",
         ),
         (
             "ListAutoshifts",
@@ -68,47 +58,35 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "StartPracticeRun",
-            deferred_missing_binding(
-                &["resourceIdentifier", "awayFrom", "comment"],
-                "Start an on-demand practice run zonal shift in Amazon Application Recovery Controller. With zonal autoshift enabled, you can start an on-demand practice run to verify preparedness at any time. Amazon Web Services also runs…",
-            ),
+            &["resourceIdentifier", "awayFrom", "comment"],
+            "Start an on-demand practice run zonal shift in Amazon Application Recovery Controller. With zonal autoshift enabled, you can start an on-demand practice run to verify preparedness at any time. Amazon Web Services also runs…",
         ),
-        (
+        reviewed_missing_binding(
             "StartZonalShift",
-            deferred_missing_binding(
-                &["resourceIdentifier", "awayFrom", "expiresIn", "comment"],
-                "You start a zonal shift to temporarily move load balancer traffic away from an Availability Zone in an Amazon Web Services Region, to help your application recover immediately, for example, from a developer's bad code deployment…",
-            ),
+            &["resourceIdentifier", "awayFrom", "expiresIn", "comment"],
+            "You start a zonal shift to temporarily move load balancer traffic away from an Availability Zone in an Amazon Web Services Region, to help your application recover immediately, for example, from a developer's bad code deployment…",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateAutoshiftObserverNotificationStatus",
-            deferred_missing_binding(
-                &["status"],
-                "Update the status of autoshift observer notification. Autoshift observer notification enables you to be notified, through Amazon EventBridge, when there is an autoshift event for zonal autoshift. If the status is ENABLED , ARC…",
-            ),
+            &["status"],
+            "Update the status of autoshift observer notification. Autoshift observer notification enables you to be notified, through Amazon EventBridge, when there is an autoshift event for zonal autoshift. If the status is ENABLED , ARC…",
         ),
-        (
+        reviewed_missing_binding(
             "UpdatePracticeRunConfiguration",
-            deferred_missing_binding(
-                &["resourceIdentifier"],
-                "Update a practice run configuration to change one or more of the following: add, change, or remove the blocking alarm; change the outcome alarm; or add, change, or remove blocking dates or time windows.",
-            ),
+            &["resourceIdentifier"],
+            "Update a practice run configuration to change one or more of the following: add, change, or remove the blocking alarm; change the outcome alarm; or add, change, or remove blocking dates or time windows.",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateZonalAutoshiftConfiguration",
-            deferred_missing_binding(
-                &["resourceIdentifier", "zonalAutoshiftStatus"],
-                "The zonal autoshift configuration for a resource includes the practice run configuration and the status for running autoshifts, zonal autoshift status. When a resource has a practice run configuration, ARC starts weekly zonal…",
-            ),
+            &["resourceIdentifier", "zonalAutoshiftStatus"],
+            "The zonal autoshift configuration for a resource includes the practice run configuration and the status for running autoshifts, zonal autoshift status. When a resource has a practice run configuration, ARC starts weekly zonal…",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateZonalShift",
-            deferred_missing_binding(
-                &["zonalShiftId"],
-                "Update an active zonal shift in Amazon Application Recovery Controller in your Amazon Web Services account. You can update a zonal shift to set a new expiration, or edit or replace the comment for the zonal shift.",
-            ),
+            &["zonalShiftId"],
+            "Update an active zonal shift in Amazon Application Recovery Controller in your Amazon Web Services account. You can update a zonal shift to set a new expiration, or edit or replace the comment for the zonal shift.",
         ),
     ])
 }

@@ -2,47 +2,35 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "BatchDeleteEvaluationJob",
-            deferred_missing_binding(
-                &["jobIdentifiers"],
-                "Deletes a batch of evaluation jobs. An evaluation job can only be deleted if it has following status FAILED , COMPLETED , and STOPPED . You can request up to 25 model evaluation jobs be deleted in a single request.",
-            ),
+            &["jobIdentifiers"],
+            "Deletes a batch of evaluation jobs. An evaluation job can only be deleted if it has following status FAILED , COMPLETED , and STOPPED . You can request up to 25 model evaluation jobs be deleted in a single request.",
         ),
-        (
+        reviewed_missing_binding(
             "CreateModelCopyJob",
-            deferred_missing_binding(
-                &["sourceModelArn", "targetModelName"],
-                "Copies a model to another region so that it can be used there. For more information, see Copy models to be used in other regions in the Amazon Bedrock User Guide .",
-            ),
+            &["sourceModelArn", "targetModelName"],
+            "Copies a model to another region so that it can be used there. For more information, see Copy models to be used in other regions in the Amazon Bedrock User Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "CreateProvisionedModelThroughput",
-            deferred_missing_binding(
-                &["modelUnits", "provisionedModelName", "modelId"],
-                "Creates dedicated throughput for a base or custom model with the model units and for the duration that you specify. For pricing details, see Amazon Bedrock Pricing . For more information, see Provisioned Throughput in the Amazon…",
-            ),
+            &["modelUnits", "provisionedModelName", "modelId"],
+            "Creates dedicated throughput for a base or custom model with the model units and for the duration that you specify. For pricing details, see Amazon Bedrock Pricing . For more information, see Provisioned Throughput in the Amazon…",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteCustomModel",
-            deferred_missing_binding(
-                &["modelIdentifier"],
-                "Deletes a custom model that you created earlier. For more information, see Custom models in the Amazon Bedrock User Guide .",
-            ),
+            &["modelIdentifier"],
+            "Deletes a custom model that you created earlier. For more information, see Custom models in the Amazon Bedrock User Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteImportedModel",
-            deferred_missing_binding(
-                &["modelIdentifier"],
-                "Deletes a custom model that you imported earlier. For more information, see Import a customized model in the Amazon Bedrock User Guide .",
-            ),
+            &["modelIdentifier"],
+            "Deletes a custom model that you imported earlier. For more information, see Import a customized model in the Amazon Bedrock User Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteInferenceProfile",
-            deferred_missing_binding(
-                &["inferenceProfileIdentifier"],
-                "Deletes an application inference profile. For more information, see Increase throughput and resilience with cross-region inference in Amazon Bedrock . in the Amazon Bedrock User Guide.",
-            ),
+            &["inferenceProfileIdentifier"],
+            "Deletes an application inference profile. For more information, see Increase throughput and resilience with cross-region inference in Amazon Bedrock . in the Amazon Bedrock User Guide.",
         ),
         (
             "DeleteModelInvocationLoggingConfiguration",
@@ -50,12 +38,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Delete the invocation logging.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "DeleteProvisionedModelThroughput",
-            deferred_missing_binding(
-                &["provisionedModelId"],
-                "Deletes a Provisioned Throughput. You can't delete a Provisioned Throughput before the commitment term is over. For more information, see Provisioned Throughput in the Amazon Bedrock User Guide .",
-            ),
+            &["provisionedModelId"],
+            "Deletes a Provisioned Throughput. You can't delete a Provisioned Throughput before the commitment term is over. For more information, see Provisioned Throughput in the Amazon Bedrock User Guide .",
         ),
         (
             "GetAccountDataRetention",
@@ -102,33 +88,25 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 ..super::regional_arn("$", "modelArn", None)?
             },
         ),
-        (
+        reviewed_missing_binding(
             "GetInferenceProfile",
-            deferred_missing_binding(
-                &["inferenceProfileIdentifier"],
-                "Gets information about an inference profile. For more information, see Increase throughput and resilience with cross-region inference in Amazon Bedrock . in the Amazon Bedrock User Guide.",
-            ),
+            &["inferenceProfileIdentifier"],
+            "Gets information about an inference profile. For more information, see Increase throughput and resilience with cross-region inference in Amazon Bedrock . in the Amazon Bedrock User Guide.",
         ),
-        (
+        reviewed_missing_binding(
             "GetModelCopyJob",
-            deferred_missing_binding(
-                &["jobArn"],
-                "Retrieves information about a model copy job. For more information, see Copy models to be used in other regions in the Amazon Bedrock User Guide .",
-            ),
+            &["jobArn"],
+            "Retrieves information about a model copy job. For more information, see Copy models to be used in other regions in the Amazon Bedrock User Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "GetModelCustomizationJob",
-            deferred_missing_binding(
-                &["jobIdentifier"],
-                "Retrieves the properties associated with a model-customization job, including the status of the job. For more information, see Custom models in the Amazon Bedrock User Guide .",
-            ),
+            &["jobIdentifier"],
+            "Retrieves the properties associated with a model-customization job, including the status of the job. For more information, see Custom models in the Amazon Bedrock User Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "GetModelImportJob",
-            deferred_missing_binding(
-                &["jobIdentifier"],
-                "Retrieves the properties associated with import model job, including the status of the job. For more information, see Import a customized model in the Amazon Bedrock User Guide .",
-            ),
+            &["jobIdentifier"],
+            "Retrieves the properties associated with import model job, including the status of the job. For more information, see Import a customized model in the Amazon Bedrock User Guide .",
         ),
         (
             "GetModelInvocationLoggingConfiguration",
@@ -345,64 +323,50 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListTagsForResource",
-            deferred_missing_binding(
-                &["resourceARN"],
-                "List the tags associated with the specified resource. For more information, see Tagging resources in the Amazon Bedrock User Guide .",
-            ),
+            &["resourceARN"],
+            "List the tags associated with the specified resource. For more information, see Tagging resources in the Amazon Bedrock User Guide .",
         ),
     ])
 }
 
 pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "StopModelCustomizationJob",
-            deferred_missing_binding(
-                &["jobIdentifier"],
-                "Stops an active model customization job. For more information, see Custom models in the Amazon Bedrock User Guide .",
-            ),
+            &["jobIdentifier"],
+            "Stops an active model customization job. For more information, see Custom models in the Amazon Bedrock User Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "StopModelInvocationJob",
-            deferred_missing_binding(
-                &["jobIdentifier"],
-                "Stops a batch inference job. You're only charged for tokens that were already processed. For more information, see Stop a batch inference job .",
-            ),
+            &["jobIdentifier"],
+            "Stops a batch inference job. You're only charged for tokens that were already processed. For more information, see Stop a batch inference job .",
         ),
-        (
+        reviewed_missing_binding(
             "TagResource",
-            deferred_missing_binding(
-                &["resourceARN", "tags"],
-                "Associate tags with a resource. For more information, see Tagging resources in the Amazon Bedrock User Guide .",
-            ),
+            &["resourceARN", "tags"],
+            "Associate tags with a resource. For more information, see Tagging resources in the Amazon Bedrock User Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "UntagResource",
-            deferred_missing_binding(
-                &["resourceARN", "tagKeys"],
-                "Remove one or more tags from a resource. For more information, see Tagging resources in the Amazon Bedrock User Guide .",
-            ),
+            &["resourceARN", "tagKeys"],
+            "Remove one or more tags from a resource. For more information, see Tagging resources in the Amazon Bedrock User Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateGuardrail",
-            deferred_missing_binding(
-                &[
-                    "guardrailIdentifier",
-                    "name",
-                    "blockedInputMessaging",
-                    "blockedOutputsMessaging",
-                ],
-                "Updates a guardrail with the values you specify. Specify a name and optional description . Specify messages for when the guardrail successfully blocks a prompt or a model response in the blockedInputMessaging and…",
-            ),
+            &[
+                "guardrailIdentifier",
+                "name",
+                "blockedInputMessaging",
+                "blockedOutputsMessaging",
+            ],
+            "Updates a guardrail with the values you specify. Specify a name and optional description . Specify messages for when the guardrail successfully blocks a prompt or a model response in the blockedInputMessaging and…",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateProvisionedModelThroughput",
-            deferred_missing_binding(
-                &["provisionedModelId"],
-                "Updates the name or associated model for a Provisioned Throughput. For more information, see Provisioned Throughput in the Amazon Bedrock User Guide .",
-            ),
+            &["provisionedModelId"],
+            "Updates the name or associated model for a Provisioned Throughput. For more information, see Provisioned Throughput in the Amazon Bedrock User Guide .",
         ),
     ])
 }

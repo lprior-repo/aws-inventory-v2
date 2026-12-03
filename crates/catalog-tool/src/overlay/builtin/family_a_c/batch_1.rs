@@ -36,12 +36,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListJobsByConsumableResource",
-            deferred_missing_binding(
-                &["consumableResource"],
-                "Returns a list of Batch jobs that require a specific consumable resource.",
-            ),
+            &["consumableResource"],
+            "Returns a list of Batch jobs that require a specific consumable resource.",
         ),
         (
             "ListQuotaShares",
@@ -77,87 +75,65 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             },
         ),
         ("ListServiceJobs", service_jobs()?),
-        (
+        reviewed_missing_binding(
             "ListTagsForResource",
-            deferred_missing_binding(
-                &["resourceArn"],
-                "Lists the tags for an Batch resource. Batch resources that support tags are compute environments, jobs, job definitions, job queues, and scheduling policies. ARNs for child jobs of array and multi-node parallel (MNP) jobs aren't…",
-            ),
+            &["resourceArn"],
+            "Lists the tags for an Batch resource. Batch resources that support tags are compute environments, jobs, job definitions, job queues, and scheduling policies. ARNs for child jobs of array and multi-node parallel (MNP) jobs aren't…",
         ),
-        (
+        reviewed_missing_binding(
             "RegisterJobDefinition",
-            deferred_missing_binding(
-                &["jobDefinitionName", "type"],
-                "Registers an Batch job definition.",
-            ),
+            &["jobDefinitionName", "type"],
+            "Registers an Batch job definition.",
         ),
-        (
+        reviewed_missing_binding(
             "SubmitJob",
-            deferred_missing_binding(
-                &["jobName", "jobQueue", "jobDefinition"],
-                "Submits an Batch job from a job definition. Parameters that are specified during SubmitJob override parameters defined in the job definition. vCPU and memory requirements that are specified in the resourceRequirements objects in…",
-            ),
+            &["jobName", "jobQueue", "jobDefinition"],
+            "Submits an Batch job from a job definition. Parameters that are specified during SubmitJob override parameters defined in the job definition. vCPU and memory requirements that are specified in the resourceRequirements objects in…",
         ),
-        (
+        reviewed_missing_binding(
             "SubmitServiceJob",
-            deferred_missing_binding(
-                &[
-                    "jobName",
-                    "jobQueue",
-                    "serviceRequestPayload",
-                    "serviceJobType",
-                ],
-                "Submits a service job to a specified job queue to run on SageMaker AI. A service job is a unit of work that you submit to Batch for execution on SageMaker AI.",
-            ),
+            &[
+                "jobName",
+                "jobQueue",
+                "serviceRequestPayload",
+                "serviceJobType",
+            ],
+            "Submits a service job to a specified job queue to run on SageMaker AI. A service job is a unit of work that you submit to Batch for execution on SageMaker AI.",
         ),
-        (
+        reviewed_missing_binding(
             "TagResource",
-            deferred_missing_binding(
-                &["resourceArn", "tags"],
-                "Associates the specified tags to a resource with the specified resourceArn . If existing tags on a resource aren't specified in the request parameters, they aren't changed. When a resource is deleted, the tags that are associated…",
-            ),
+            &["resourceArn", "tags"],
+            "Associates the specified tags to a resource with the specified resourceArn . If existing tags on a resource aren't specified in the request parameters, they aren't changed. When a resource is deleted, the tags that are associated…",
         ),
-        (
+        reviewed_missing_binding(
             "TerminateJob",
-            deferred_missing_binding(
-                &["jobId", "reason"],
-                "Terminates a job in a job queue. Jobs that are in the STARTING or RUNNING state are terminated, which causes them to transition to FAILED . Jobs that have not progressed to the STARTING state are cancelled.",
-            ),
+            &["jobId", "reason"],
+            "Terminates a job in a job queue. Jobs that are in the STARTING or RUNNING state are terminated, which causes them to transition to FAILED . Jobs that have not progressed to the STARTING state are cancelled.",
         ),
-        (
+        reviewed_missing_binding(
             "TerminateJobs",
-            deferred_missing_binding(
-                &["jobs", "reason"],
-                "Terminates up to 50 jobs in a job queue. This is a bulk version of TerminateJob . Jobs that are in the STARTING or RUNNING state are terminated, which causes them to transition to FAILED . Jobs that have not progressed to the…",
-            ),
+            &["jobs", "reason"],
+            "Terminates up to 50 jobs in a job queue. This is a bulk version of TerminateJob . Jobs that are in the STARTING or RUNNING state are terminated, which causes them to transition to FAILED . Jobs that have not progressed to the…",
         ),
-        (
+        reviewed_missing_binding(
             "TerminateServiceJob",
-            deferred_missing_binding(
-                &["jobId", "reason"],
-                "Terminates a service job in a job queue.",
-            ),
+            &["jobId", "reason"],
+            "Terminates a service job in a job queue.",
         ),
-        (
+        reviewed_missing_binding(
             "TerminateServiceJobs",
-            deferred_missing_binding(
-                &["jobs", "reason"],
-                "Terminates up to 50 service jobs in a job queue. This is a bulk version of TerminateServiceJob . Batch reports the result for each service job individually in the response. Service jobs that were processed successfully are…",
-            ),
+            &["jobs", "reason"],
+            "Terminates up to 50 service jobs in a job queue. This is a bulk version of TerminateServiceJob . Batch reports the result for each service job individually in the response. Service jobs that were processed successfully are…",
         ),
-        (
+        reviewed_missing_binding(
             "UntagResource",
-            deferred_missing_binding(
-                &["resourceArn", "tagKeys"],
-                "Deletes specified tags from an Batch resource.",
-            ),
+            &["resourceArn", "tagKeys"],
+            "Deletes specified tags from an Batch resource.",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateComputeEnvironment",
-            deferred_missing_binding(
-                &["computeEnvironment"],
-                "Updates an Batch compute environment.",
-            ),
+            &["computeEnvironment"],
+            "Updates an Batch compute environment.",
         ),
         (
             "UpdateConsumableResource",
@@ -175,19 +151,15 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "UpdateSchedulingPolicy",
             deferred_missing_binding(&["arn"], "Updates a scheduling policy."),
         ),
-        (
+        reviewed_missing_binding(
             "UpdateServiceEnvironment",
-            deferred_missing_binding(
-                &["serviceEnvironment"],
-                "Updates a service environment. You can update the state of a service environment from ENABLED to DISABLED to prevent new service jobs from being placed in the service environment.",
-            ),
+            &["serviceEnvironment"],
+            "Updates a service environment. You can update the state of a service environment from ENABLED to DISABLED to prevent new service jobs from being placed in the service environment.",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateServiceJob",
-            deferred_missing_binding(
-                &["jobId", "schedulingPriority"],
-                "Updates the priority of a specified service job in an Batch job queue.",
-            ),
+            &["jobId", "schedulingPriority"],
+            "Updates the priority of a specified service job in an Batch job queue.",
         ),
     ])
 }

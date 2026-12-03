@@ -3,12 +3,10 @@ use crate::overlay::{ContextSource, IdentityField};
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "CreateServiceLinkedAnalyzer",
-            deferred_missing_binding(
-                &["type"],
-                "Creates a service-linked analyzer managed by an Amazon Web Services service. This operation can only be invoked by authorized Amazon Web Services services. Direct customer invocation returns AccessDeniedException . Service-linked…",
-            ),
+            &["type"],
+            "Creates a service-linked analyzer managed by an Amazon Web Services service. This operation can only be invoked by authorized Amazon Web Services services. Direct customer invocation returns AccessDeniedException . Service-linked…",
         ),
         (
             "GetAnalyzer",
@@ -63,12 +61,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "GetGeneratedPolicy",
-            deferred_missing_binding(
-                &["jobId"],
-                "Retrieves the policy that was generated using StartPolicyGeneration .",
-            ),
+            &["jobId"],
+            "Retrieves the policy that was generated using StartPolicyGeneration .",
         ),
         (
             "ListAnalyzers",

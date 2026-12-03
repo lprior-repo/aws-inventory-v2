@@ -3,12 +3,10 @@ use crate::overlay::{TagEndpoint, TagEndpointParent, TagEndpointRequest, TagEndp
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "AddTagsToCertificate",
-            deferred_missing_binding(
-                &["CertificateArn", "Tags"],
-                "Adds one or more tags to an ACM certificate. Tags are labels that you can use to identify and organize your Amazon Web Services resources. Each tag consists of a key and an optional value . You specify the certificate on input by…",
-            ),
+            &["CertificateArn", "Tags"],
+            "Adds one or more tags to an ACM certificate. Tags are labels that you can use to identify and organize your Amazon Web Services resources. Each tag consists of a key and an optional value . You specify the certificate on input by…",
         ),
         (
             "DescribeCertificate",
@@ -180,19 +178,15 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             }
             .operation(Scope::Region, Paginator::None)?,
         ),
-        (
+        reviewed_missing_binding(
             "PutAccountConfiguration",
-            deferred_missing_binding(
-                &["IdempotencyToken"],
-                "Adds or modifies account-level configurations in ACM. The supported configuration option is DaysBeforeExpiry . This option specifies the number of days prior to certificate expiration when ACM starts generating EventBridge…",
-            ),
+            &["IdempotencyToken"],
+            "Adds or modifies account-level configurations in ACM. The supported configuration option is DaysBeforeExpiry . This option specifies the number of days prior to certificate expiration when ACM starts generating EventBridge…",
         ),
-        (
+        reviewed_missing_binding(
             "RenewCertificate",
-            deferred_missing_binding(
-                &["CertificateArn"],
-                "Renews an eligible ACM certificate . In order to renew your Amazon Web Services Private CA certificates with ACM, you must first grant the ACM service principal permission to do so . For more information, see Testing Managed…",
-            ),
+            &["CertificateArn"],
+            "Renews an eligible ACM certificate . In order to renew your Amazon Web Services Private CA certificates with ACM, you must first grant the ACM service principal permission to do so . For more information, see Testing Managed…",
         ),
         (
             "SearchCertificates",
@@ -204,12 +198,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "SearchInventory",
             deferred("No reviewed inventory root or stable search-result identity is available."),
         ),
-        (
+        reviewed_missing_binding(
             "TagResource",
-            deferred_missing_binding(
-                &["ResourceArn", "Tags"],
-                "Adds one or more tags to an ACM resource. Tags are labels that you can use to identify and organize your Amazon Web Services resources. Each tag consists of a key and an optional value . Use this action for all ACM resource types…",
-            ),
+            &["ResourceArn", "Tags"],
+            "Adds one or more tags to an ACM resource. Tags are labels that you can use to identify and organize your Amazon Web Services resources. Each tag consists of a key and an optional value . Use this action for all ACM resource types…",
         ),
     ])
 }

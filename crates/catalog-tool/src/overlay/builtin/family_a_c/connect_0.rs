@@ -2,116 +2,90 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "CreateContact",
-            deferred_missing_binding(
-                &["InstanceId", "Channel", "InitiationMethod"],
-                "Only the VOICE, EMAIL, and TASK channels are supported. For VOICE: The supported initiation method is TRANSFER . The contacts created with this initiation method have a subtype connect:ExternalAudio . For EMAIL: The supported…",
-            ),
+            &["InstanceId", "Channel", "InitiationMethod"],
+            "Only the VOICE, EMAIL, and TASK channels are supported. For VOICE: The supported initiation method is TRANSFER . The contacts created with this initiation method have a subtype connect:ExternalAudio . For EMAIL: The supported…",
         ),
-        (
+        reviewed_missing_binding(
             "CreateContactFlow",
-            deferred_missing_binding(
-                &["InstanceId", "Name", "Type", "Content"],
-                "Creates a flow for the specified Connect Customer instance. You can also create and update flows using the Connect Customer Flow language .",
-            ),
+            &["InstanceId", "Name", "Type", "Content"],
+            "Creates a flow for the specified Connect Customer instance. You can also create and update flows using the Connect Customer Flow language .",
         ),
     ])
 }
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "CreateParticipant",
-            deferred_missing_binding(
-                &["InstanceId", "ContactId", "ParticipantDetails"],
-                "Adds a new participant into an on-going chat contact or webRTC call. For more information, see Customize chat flow experiences by integrating custom participants or Enable multi-user web, in-app, and video calling .",
-            ),
+            &["InstanceId", "ContactId", "ParticipantDetails"],
+            "Adds a new participant into an on-going chat contact or webRTC call. For more information, see Customize chat flow experiences by integrating custom participants or Enable multi-user web, in-app, and video calling .",
         ),
-        (
+        reviewed_missing_binding(
             "CreatePersistentContactAssociation",
-            deferred_missing_binding(
-                &[
-                    "InstanceId",
-                    "InitialContactId",
-                    "RehydrationType",
-                    "SourceContactId",
-                ],
-                "Enables rehydration of chats for the lifespan of a contact. For more information about chat rehydration, see Enable persistent chat in the Connect Customer Administrator Guide .",
-            ),
+            &[
+                "InstanceId",
+                "InitialContactId",
+                "RehydrationType",
+                "SourceContactId",
+            ],
+            "Enables rehydration of chats for the lifespan of a contact. For more information about chat rehydration, see Enable persistent chat in the Connect Customer Administrator Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "CreatePredefinedAttribute",
-            deferred_missing_binding(
-                &["InstanceId", "Name"],
-                "Creates a new predefined attribute for the specified Connect Customer instance. A predefined attribute is made up of a name and a value. For the predefined attributes per instance quota, see Connect Customer quotas . Use cases…",
-            ),
+            &["InstanceId", "Name"],
+            "Creates a new predefined attribute for the specified Connect Customer instance. A predefined attribute is made up of a name and a value. For the predefined attributes per instance quota, see Connect Customer quotas . Use cases…",
         ),
-        (
+        reviewed_missing_binding(
             "CreatePrompt",
-            deferred_missing_binding(
-                &["InstanceId", "Name", "S3Uri"],
-                "Creates a prompt. For more information about prompts, such as supported file types and maximum length, see Create prompts in the Connect Customer Administrator Guide .",
-            ),
+            &["InstanceId", "Name", "S3Uri"],
+            "Creates a prompt. For more information about prompts, such as supported file types and maximum length, see Create prompts in the Connect Customer Administrator Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "CreateSecurityProfile",
-            deferred_missing_binding(
-                &["SecurityProfileName", "InstanceId"],
-                "Creates a security profile. For information about security profiles, see Security Profiles in the Connect Customer Administrator Guide . For a mapping of the API name and user interface name of the security profile permissions,…",
-            ),
+            &["SecurityProfileName", "InstanceId"],
+            "Creates a security profile. For information about security profiles, see Security Profiles in the Connect Customer Administrator Guide . For a mapping of the API name and user interface name of the security profile permissions,…",
         ),
-        (
+        reviewed_missing_binding(
             "CreateUser",
-            deferred_missing_binding(
-                &[
-                    "Username",
-                    "SecurityProfileIds",
-                    "RoutingProfileId",
-                    "InstanceId",
-                ],
-                "Creates a user account for the specified Connect Customer instance. Certain UserIdentityInfo parameters are required in some situations. For example, Email , FirstName and LastName are required if you are using Connect Customer…",
-            ),
+            &[
+                "Username",
+                "SecurityProfileIds",
+                "RoutingProfileId",
+                "InstanceId",
+            ],
+            "Creates a user account for the specified Connect Customer instance. Certain UserIdentityInfo parameters are required in some situations. For example, Email , FirstName and LastName are required if you are using Connect Customer…",
         ),
-        (
+        reviewed_missing_binding(
             "CreateView",
-            deferred_missing_binding(
-                &["InstanceId", "Status", "Content", "Name"],
-                "Creates a new view with the possible status of SAVED or PUBLISHED . The views will have a unique name for each connect instance. It performs basic content validation if the status is SAVED or full content validation if the status…",
-            ),
+            &["InstanceId", "Status", "Content", "Name"],
+            "Creates a new view with the possible status of SAVED or PUBLISHED . The views will have a unique name for each connect instance. It performs basic content validation if the status is SAVED or full content validation if the status…",
         ),
     ])
 }
 
 pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "DeleteInstance",
-            deferred_missing_binding(
-                &["InstanceId"],
-                "This API is in preview release for Connect Customer and is subject to change. Deletes the Connect Customer instance. For more information, see Delete your Connect Customer instance in the Connect Customer Administrator Guide .…",
-            ),
+            &["InstanceId"],
+            "This API is in preview release for Connect Customer and is subject to change. Deletes the Connect Customer instance. For more information, see Delete your Connect Customer instance in the Connect Customer Administrator Guide .…",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteQuickConnect",
-            deferred_missing_binding(
-                &["InstanceId", "QuickConnectId"],
-                "Deletes a quick connect. After calling DeleteUser , it's important to call DeleteQuickConnect to delete any records related to the deleted users. This will help you: Avoid dangling resources that impact your service quotas.…",
-            ),
+            &["InstanceId", "QuickConnectId"],
+            "Deletes a quick connect. After calling DeleteUser , it's important to call DeleteQuickConnect to delete any records related to the deleted users. This will help you: Avoid dangling resources that impact your service quotas.…",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeContactFlow",
-            deferred_missing_binding(
-                &["InstanceId", "ContactFlowId"],
-                "Describes the specified flow. You can also create and update flows using the Connect Customer Flow language . Use the $SAVED alias in the request to describe the SAVED content of a Flow. For example,…",
-            ),
+            &["InstanceId", "ContactFlowId"],
+            "Describes the specified flow. You can also create and update flows using the Connect Customer Flow language . Use the $SAVED alias in the request to describe the SAVED content of a Flow. For example,…",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeContactFlowModule",
-            deferred_missing_binding(
-                &["InstanceId", "ContactFlowModuleId"],
-                "Describes the specified flow module. Use the $SAVED alias in the request to describe the SAVED content of a Flow. For example, arn:aws:.../contact-flow/{id}:$SAVED . After a flow is published, $SAVED needs to be supplied to view…",
-            ),
+            &["InstanceId", "ContactFlowModuleId"],
+            "Describes the specified flow module. Use the $SAVED alias in the request to describe the SAVED content of a Flow. For example, arn:aws:.../contact-flow/{id}:$SAVED . After a flow is published, $SAVED needs to be supplied to view…",
         ),
     ])
 }

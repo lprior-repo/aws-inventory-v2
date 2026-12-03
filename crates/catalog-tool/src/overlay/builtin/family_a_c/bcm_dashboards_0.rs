@@ -2,61 +2,45 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "CreateDashboard",
-            deferred_missing_binding(
-                &["name", "widgets"],
-                "Creates a new dashboard that can contain multiple widgets displaying cost and usage data. You can add custom widgets or use predefined widgets, arranging them in your preferred layout.",
-            ),
+            &["name", "widgets"],
+            "Creates a new dashboard that can contain multiple widgets displaying cost and usage data. You can add custom widgets or use predefined widgets, arranging them in your preferred layout.",
         ),
-        (
+        reviewed_missing_binding(
             "CreateScheduledReport",
-            deferred_missing_binding(
-                &["scheduledReport"],
-                "Creates a new scheduled report for a dashboard. A scheduled report automatically generates and delivers dashboard snapshots on a recurring schedule. Reports are delivered within 15 minutes of the scheduled delivery time.",
-            ),
+            &["scheduledReport"],
+            "Creates a new scheduled report for a dashboard. A scheduled report automatically generates and delivers dashboard snapshots on a recurring schedule. Reports are delivered within 15 minutes of the scheduled delivery time.",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteDashboard",
-            deferred_missing_binding(
-                &["arn"],
-                "Deletes a specified dashboard. This action cannot be undone.",
-            ),
+            &["arn"],
+            "Deletes a specified dashboard. This action cannot be undone.",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteScheduledReport",
-            deferred_missing_binding(
-                &["arn"],
-                "Deletes a specified scheduled report. This is an irreversible operation.",
-            ),
+            &["arn"],
+            "Deletes a specified scheduled report. This is an irreversible operation.",
         ),
-        (
+        reviewed_missing_binding(
             "ExecuteScheduledReport",
-            deferred_missing_binding(
-                &["arn"],
-                "Triggers an immediate execution of a scheduled report, outside of its regular schedule. The scheduled report must be in ENABLED state. Calling this operation on a DISABLED scheduled report returns a ValidationException . If a…",
-            ),
+            &["arn"],
+            "Triggers an immediate execution of a scheduled report, outside of its regular schedule. The scheduled report must be in ENABLED state. Calling this operation on a DISABLED scheduled report returns a ValidationException . If a…",
         ),
-        (
+        reviewed_missing_binding(
             "GetDashboard",
-            deferred_missing_binding(
-                &["arn"],
-                "Retrieves the configuration and metadata of a specified dashboard, including its widgets and layout settings.",
-            ),
+            &["arn"],
+            "Retrieves the configuration and metadata of a specified dashboard, including its widgets and layout settings.",
         ),
-        (
+        reviewed_missing_binding(
             "GetResourcePolicy",
-            deferred_missing_binding(
-                &["resourceArn"],
-                "Retrieves the resource-based policy attached to a dashboard, showing sharing configurations and permissions.",
-            ),
+            &["resourceArn"],
+            "Retrieves the resource-based policy attached to a dashboard, showing sharing configurations and permissions.",
         ),
-        (
+        reviewed_missing_binding(
             "GetScheduledReport",
-            deferred_missing_binding(
-                &["arn"],
-                "Retrieves the configuration and metadata of a specified scheduled report.",
-            ),
+            &["arn"],
+            "Retrieves the configuration and metadata of a specified scheduled report.",
         ),
         (
             "ListDashboards",
@@ -82,40 +66,30 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListTagsForResource",
-            deferred_missing_binding(
-                &["resourceArn"],
-                "Returns a list of all tags associated with a specified dashboard resource.",
-            ),
+            &["resourceArn"],
+            "Returns a list of all tags associated with a specified dashboard resource.",
         ),
-        (
+        reviewed_missing_binding(
             "TagResource",
-            deferred_missing_binding(
-                &["resourceArn", "resourceTags"],
-                "Adds or updates tags for a specified dashboard resource.",
-            ),
+            &["resourceArn", "resourceTags"],
+            "Adds or updates tags for a specified dashboard resource.",
         ),
-        (
+        reviewed_missing_binding(
             "UntagResource",
-            deferred_missing_binding(
-                &["resourceArn", "resourceTagKeys"],
-                "Removes specified tags from a dashboard resource.",
-            ),
+            &["resourceArn", "resourceTagKeys"],
+            "Removes specified tags from a dashboard resource.",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateDashboard",
-            deferred_missing_binding(
-                &["arn", "name"],
-                "Updates an existing dashboard's properties, including its name, description, and widget configurations.",
-            ),
+            &["arn", "name"],
+            "Updates an existing dashboard's properties, including its name, description, and widget configurations.",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateScheduledReport",
-            deferred_missing_binding(
-                &["arn"],
-                "Updates an existing scheduled report's properties, including its name, description, schedule configuration, and widget settings. Only the parameters included in the request are updated; all other properties remain unchanged.",
-            ),
+            &["arn"],
+            "Updates an existing scheduled report's properties, including its name, description, schedule configuration, and widget settings. Only the parameters included in the request are updated; all other properties remain unchanged.",
         ),
     ])
 }
