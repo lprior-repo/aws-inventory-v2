@@ -138,13 +138,14 @@ async fn stage_lease(
             };
         }
     };
+    let base = request_base(
+        &prepared.endpoint,
+        context.bootstrap.config.endpoint.as_deref(),
+    );
     if let Some((outcome, detail)) = endpoint_absent_skip(
         &context.bootstrap.metrics.known_absent_endpoints,
         lease.scope(),
-        endpoint_identity(
-            &prepared.endpoint,
-            context.bootstrap.config.endpoint.as_deref(),
-        ),
+        known_absence_identity(plan, base),
     )
     .await
     {
@@ -165,7 +166,7 @@ async fn stage_lease(
     stage_response(context, lease, keep, setup, response, request).await
 }
 
-fn endpoint_identity<'a>(
+fn request_base<'a>(
     endpoint: &'a discovery::RequestEndpoint,
     override_url: Option<&'a str>,
 ) -> &'a str {
@@ -178,11 +179,23 @@ fn endpoint_identity<'a>(
     }
 }
 
+/// The SDK prepends a modeled `hostPrefix` to the authority, so only an unprefixed operation
+/// reaches `base` exactly. A prefixed operation reaches a host this crate does not compute, so
+/// it has no identity: it is never settled by, nor recorded as, known absence. A catalog error
+/// fails open to dispatch.
+fn known_absence_identity<'a>(plan: &CallablePlan<'_>, base: &'a str) -> Option<&'a str> {
+    match plan.operation().host_prefix() {
+        Ok(None | Some("")) => Some(base),
+        Ok(Some(_)) | Err(_) => None,
+    }
+}
+
 async fn endpoint_absent_skip(
     known: &super::availability::KnownAbsentEndpoints,
     scope: &ScopeKey,
-    endpoint: &str,
+    endpoint: Option<&str>,
 ) -> Option<(StoredOutcome, &'static str)> {
+    let endpoint = endpoint?;
     if known.contains(scope, endpoint).await {
         known.skipped_scope();
         Some((
@@ -236,22 +249,24 @@ async fn execute_page(
     prepared: preparation::Prepared,
 ) -> Result<(call::DecodedResponse, PageRequest), SweepError> {
     let request = input::merge_input(&prepared.base, &prepared.fields)?;
-    let endpoint = endpoint_identity(
+    let base = request_base(
         &prepared.endpoint,
         context.bootstrap.config.endpoint.as_deref(),
     );
+    let identity = known_absence_identity(plan, base);
     let response = match prepared.send(context, plan).await {
         Ok(response) => response,
         Err(error) => {
             if matches!(
                 &error,
                 SweepError::Api(inventory_engine::limiter::ApiError::EndpointAbsent)
-            ) {
+            ) && let Some(identity) = identity
+            {
                 context
                     .bootstrap
                     .metrics
                     .known_absent_endpoints
-                    .insert(lease.scope(), endpoint)
+                    .insert(lease.scope(), identity)
                     .await;
             }
             return Err(error);
@@ -550,43 +565,105 @@ mod ecs_status_product_tests;
 #[cfg(test)]
 mod endpoint_absence_tests {
     use super::*;
+    use crate::execution::test_catalog;
+    use inventory_core::catalog::runtime::RuntimeCatalog;
     use inventory_core::inventory::{
         AccountId, OperationId, Region, RegionId, ScopeKey, ServiceId,
     };
 
-    fn scope(operation: &str) -> Result<ScopeKey, Box<dyn std::error::Error>> {
+    const EC2_BASE: &str = "https://ec2.us-east-1.amazonaws.com";
+    const OMICS_BASE: &str = "https://omics.us-east-1.amazonaws.com";
+
+    fn scope(service: &str, operation: &str) -> Result<ScopeKey, Box<dyn std::error::Error>> {
         Ok(ScopeKey::new(
             AccountId::parse("123456789012")?,
             Region::Regional(RegionId::parse("us-east-1")?),
-            ServiceId::parse("ec2")?,
+            ServiceId::parse(service)?,
             OperationId::parse(operation)?,
             None,
         )?)
     }
 
-    #[tokio::test]
-    async fn known_absent_endpoint_settles_sibling_without_dispatch()
+    #[test]
+    fn prefixed_omics_plans_have_no_known_absence_identity()
     -> Result<(), Box<dyn std::error::Error>> {
-        let known = super::super::availability::KnownAbsentEndpoints::default();
-        let absent = scope("DescribeInstances")?;
-        let sibling = scope("DescribeVpcs")?;
-        known
-            .insert(&absent, "https://ec2.us-east-1.amazonaws.com")
-            .await;
-        let mut dispatched = false;
-        let skip =
-            endpoint_absent_skip(&known, &sibling, "https://ec2.us-east-1.amazonaws.com").await;
-        if skip.is_none() {
-            dispatched = true;
+        let bytes = test_catalog::compile(
+            "omics",
+            "2022-11-28",
+            &["ListAnnotationStores", "ListRunGroups"],
+            None,
+            |_, _| Ok(()),
+        )?;
+        let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+        for operation in ["ListAnnotationStores", "ListRunGroups"] {
+            let plan = catalog.lookup("omics", operation).ok_or("plan absent")?;
+            assert!(plan.operation().host_prefix()?.is_some());
+            assert_eq!(known_absence_identity(plan, OMICS_BASE), None);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn unprefixed_ec2_plan_keeps_base_identity() -> Result<(), Box<dyn std::error::Error>> {
+        let bytes =
+            test_catalog::compile("ec2", "2016-11-15", &["DescribeInstances"], None, |_, _| {
+                Ok(())
+            })?;
+        let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+        let plan = catalog
+            .lookup("ec2", "DescribeInstances")
+            .ok_or("plan absent")?;
+        assert!(plan.operation().host_prefix()?.is_none());
+        assert_eq!(known_absence_identity(plan, EC2_BASE), Some(EC2_BASE));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn unprefixed_absence_settles_sibling_and_prefixed_identity_settles_nothing()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let ec2_bytes = test_catalog::compile(
+            "ec2",
+            "2016-11-15",
+            &["DescribeInstances", "DescribeVpcs"],
+            None,
+            |_, _| Ok(()),
+        )?;
+        let ec2 = RuntimeCatalog::from_bytes(&ec2_bytes)?;
+        let omics_bytes = test_catalog::compile(
+            "omics",
+            "2022-11-28",
+            &["ListAnnotationStores", "ListRunGroups"],
+            None,
+            |_, _| Ok(()),
+        )?;
+        let omics = RuntimeCatalog::from_bytes(&omics_bytes)?;
+        let known = super::super::availability::KnownAbsentEndpoints::default();
+
+        let describe = ec2
+            .lookup("ec2", "DescribeInstances")
+            .ok_or("plan absent")?;
+        let identity = known_absence_identity(describe, EC2_BASE).ok_or("ec2 identity")?;
+        known
+            .insert(&scope("ec2", "DescribeInstances")?, identity)
+            .await;
         assert_eq!(
-            skip,
+            endpoint_absent_skip(&known, &scope("ec2", "DescribeVpcs")?, Some(identity)).await,
             Some((
                 StoredOutcome::Unobserved,
                 super::super::availability::ENDPOINT_ABSENT_DETAIL,
             ))
         );
-        assert!(!dispatched);
+        assert_eq!(known.skipped_scopes(), 1);
+
+        let list = omics
+            .lookup("omics", "ListAnnotationStores")
+            .ok_or("plan absent")?;
+        let omics_identity = known_absence_identity(list, OMICS_BASE);
+        assert_eq!(omics_identity, None);
+        assert_eq!(
+            endpoint_absent_skip(&known, &scope("omics", "ListRunGroups")?, omics_identity).await,
+            None
+        );
         assert_eq!(known.skipped_scopes(), 1);
         Ok(())
     }
