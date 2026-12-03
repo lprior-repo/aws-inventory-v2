@@ -2,6 +2,7 @@ mod archive;
 mod bootstrap;
 mod capabilities;
 mod cloudcontrol;
+mod descriptor_doc;
 mod json;
 mod parent;
 mod rules;
