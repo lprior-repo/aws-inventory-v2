@@ -90,9 +90,7 @@ async fn remove_kind(
 ) -> Result<(), StoreError> {
     let schema = store
         .registry
-        .schemas()
-        .iter()
-        .find(|schema| schema.kind().as_str() == kind)
+        .schema(&kind)
         .ok_or(StoreError::Invalid("retired resource kind has no schema"))?;
     let mut query = QueryBuilder::new("DELETE FROM \"");
     query

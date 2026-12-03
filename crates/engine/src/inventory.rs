@@ -118,21 +118,3 @@ pub struct PageCommit {
     pub done: bool,
     pub observed_at_ms: i64,
 }
-
-fn schema_sets_match(given: &[Arc<KindSchema>], checked: &[Arc<KindSchema>]) -> bool {
-    given.len() == checked.len()
-        && given
-            .iter()
-            .all(|left| checked.iter().any(|right| schemas_equal(left, right)))
-}
-
-fn schemas_equal(left: &KindSchema, right: &KindSchema) -> bool {
-    left.kind() == right.kind()
-        && left.table() == right.table()
-        && left.columns().len() == right.columns().len()
-        && left
-            .columns()
-            .iter()
-            .zip(right.columns())
-            .all(|(a, b)| a.name() == b.name() && a.path() == b.path() && a.scalar() == b.scalar())
-}

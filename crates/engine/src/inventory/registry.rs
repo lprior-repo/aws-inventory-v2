@@ -1,7 +1,4 @@
-use super::{
-    MAX_CATALOG_BYTES, RuntimeCatalog, SchemaRegistry, StoreError, relation_permissions,
-    schema_sets_match,
-};
+use super::{MAX_CATALOG_BYTES, RuntimeCatalog, SchemaRegistry, StoreError, relation_permissions};
 use inventory_core::inventory::{KindSchema, ScopeKey};
 use std::{collections::BTreeSet, sync::Arc};
 impl SchemaRegistry {
@@ -23,7 +20,7 @@ impl SchemaRegistry {
         let operations = operations(runtime);
         let permissions = relation_permissions::Permissions::new(runtime.raw_bytes(), runtime)?;
         let registry = Self::stored(*runtime.source_digest(), schemas, operations, permissions)?;
-        if !schema_sets_match(&registry.schemas, runtime.schemas()) {
+        if !registry.matches_catalog(runtime) {
             return Err(StoreError::Invalid(
                 "kind schemas differ from checked runtime catalog",
             ));
@@ -57,6 +54,24 @@ impl SchemaRegistry {
     pub fn schemas(&self) -> &[Arc<KindSchema>] {
         &self.schemas
     }
+
+    pub(super) fn schema(&self, kind: &str) -> Option<&KindSchema> {
+        let index = self
+            .schemas
+            .binary_search_by(|schema| schema.kind().as_str().cmp(kind))
+            .ok()?;
+        self.schemas.get(index).map(AsRef::as_ref)
+    }
+
+    fn matches_catalog(&self, catalog: &RuntimeCatalog<'_>) -> bool {
+        // The registry and decoded catalog each enforce unique kinds. Catalog order may differ.
+        self.schemas.len() == catalog.schemas().len()
+            && catalog
+                .schemas()
+                .iter()
+                .all(|schema| self.schema(schema.kind().as_str()) == Some(schema.as_ref()))
+    }
+
     pub(super) fn reference_target(
         &self,
         account: inventory_core::inventory::AccountId,
@@ -66,13 +81,9 @@ impl SchemaRegistry {
         value: inventory_core::inventory::ResourceId,
     ) -> Result<inventory_core::inventory::ReferenceTarget, StoreError> {
         if path.is_empty() {
-            let schema = self
-                .schemas
-                .iter()
-                .find(|schema| schema.kind() == &kind)
-                .ok_or(StoreError::Invalid(
-                    "reference target kind is absent from schema registry",
-                ))?;
+            let schema = self.schema(kind.as_str()).ok_or(StoreError::Invalid(
+                "reference target kind is absent from schema registry",
+            ))?;
             Ok(inventory_core::inventory::ReferenceTarget::root_text(
                 account, region, schema, value,
             )?)
