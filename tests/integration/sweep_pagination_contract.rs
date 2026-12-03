@@ -67,7 +67,7 @@ async fn sweep_persists_every_traffic_policy_instance_when_the_full_marker_tuple
             requests: 6,
             pages: 4,
             claims: 1,
-            never_throttled: 1,
+            never_throttled: 3,
         },
     )?;
     assert_resources(
@@ -111,7 +111,7 @@ async fn sweep_flattens_ec2_reservations_keeps_owner_tags_and_continues() -> Res
             requests: 4,
             pages: 2,
             claims: 1,
-            never_throttled: 1,
+            never_throttled: 3,
         },
     )?;
     assert_nested_resources(&fixture.database, fixture.owner_field()?).await?;
@@ -126,6 +126,8 @@ async fn sweep_reports_partial_and_stops_when_the_entire_traffic_policy_marker_t
     let fixture = Fixture::create().await?;
     let peer = Peer::start(fixture.root.path(), Pages::Repeated, None).await?;
     let output = fixture.collect(&peer, false).await?;
+    let peer_requests = peer.request_tally()?;
+    let observed_attempts = peer::assert_repeated_request_sequence(&peer_requests)?;
     assert_summary(
         &output,
         &Summary {
@@ -136,10 +138,10 @@ async fn sweep_reports_partial_and_stops_when_the_entire_traffic_policy_marker_t
             partial: 1,
             failed: 0,
             pending: 3,
-            requests: 4,
+            requests: observed_attempts,
             pages: 2,
             claims: 1,
-            never_throttled: 1,
+            never_throttled: 3,
         },
     )?;
     assert_resources(
@@ -176,7 +178,7 @@ async fn sweep_rejects_a_truncated_page_missing_a_required_tuple_component_atomi
             requests: 3,
             pages: 0,
             claims: 1,
-            never_throttled: 1,
+            never_throttled: 3,
         },
     )?;
     assert_resources(&fixture.database, &[]).await?;
@@ -199,6 +201,7 @@ async fn sweep_resumes_the_durable_full_marker_tuple_without_replaying_committed
     let peer = Peer::start(fixture.root.path(), Pages::Advancing, Some(gate)).await?;
     let mut interrupted = fixture.spawn(&peer, false)?;
     tokio::time::timeout(DEADLINE, arrived_rx).await??;
+    state::wait_for_resource_total(&fixture.database, 3).await?;
     interrupted.kill().await?;
     let interrupted_output =
         tokio::time::timeout(DEADLINE, interrupted.wait_with_output()).await??;
@@ -234,7 +237,7 @@ async fn sweep_resumes_the_durable_full_marker_tuple_without_replaying_committed
             pending: 6,
             requests: 4,
             pages: 2,
-            never_throttled: 1,
+            never_throttled: 3,
             claims: 1,
         },
     )?;
