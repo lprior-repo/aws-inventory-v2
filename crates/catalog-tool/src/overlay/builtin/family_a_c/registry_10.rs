@@ -1,4 +1,4 @@
-use super::support::{NameError, ServiceOverlay, service};
+use super::support::{NameError, ServiceOverlay, reviewed_service};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
@@ -30,12 +30,9 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             ],
             super::connect_0::MODEL_DEFERRALS,
         )?,
-        service(
+        reviewed_service(
             "connect-contact-lens",
-            [super::connect_contact_lens_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::connect_contact_lens_0::part_0()?],
         )?,
         super::support::model_deferred_service(
             "connectcampaigns",
@@ -58,31 +55,16 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             ],
             super::connectcases_0::MODEL_DEFERRALS,
         )?,
-        service(
-            "connecthealth",
-            [super::connecthealth_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
-        service(
+        reviewed_service("connecthealth", [super::connecthealth_0::part_0()?])?,
+        reviewed_service(
             "connectparticipant",
-            [super::connectparticipant_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::connectparticipant_0::part_0()?],
         )?,
         super::support::model_deferred_service(
             "continuum",
             [super::continuum_0::part_0()?, super::continuum_0::part_1()?],
             super::continuum_0::MODEL_DEFERRALS,
         )?,
-        service(
-            "controlcatalog",
-            [super::controlcatalog_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
+        reviewed_service("controlcatalog", [super::controlcatalog_0::part_0()?])?,
     ])
 }

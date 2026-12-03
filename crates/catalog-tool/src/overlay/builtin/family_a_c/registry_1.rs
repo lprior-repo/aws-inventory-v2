@@ -1,6 +1,6 @@
 use super::{
     api_gateway_0 as api_gateway,
-    support::{NameError, ServiceOverlay, service},
+    support::{NameError, ServiceOverlay, reviewed_service},
 };
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
@@ -21,12 +21,9 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             super::amplifyuibuilder_0::MODEL_DEFERRALS,
         )?,
         api_gateway()?,
-        service(
+        reviewed_service(
             "apigatewaymanagementapi",
-            [super::apigatewaymanagementapi_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::apigatewaymanagementapi_0::part_0()?],
         )?,
         super::support::model_deferred_service(
             "apigatewayv2",
@@ -39,12 +36,9 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             ],
             super::apigatewayv2_0::MODEL_DEFERRALS,
         )?,
-        service(
+        reviewed_service(
             "app-mesh",
-            [super::app_mesh_0::part_0()?, super::app_mesh_0::part_1()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::app_mesh_0::part_0()?, super::app_mesh_0::part_1()?],
         )?,
         super::support::model_deferred_service(
             "appconfig",
@@ -55,13 +49,7 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             ],
             super::appconfig_0::MODEL_DEFERRALS,
         )?,
-        service(
-            "appconfigdata",
-            [super::appconfigdata_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
+        reviewed_service("appconfigdata", [super::appconfigdata_0::part_0()?])?,
         super::support::model_deferred_service(
             "appfabric",
             [super::appfabric_0::part_0()?, super::appfabric_0::part_1()?],

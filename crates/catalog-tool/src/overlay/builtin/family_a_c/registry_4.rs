@@ -1,35 +1,14 @@
-use super::support::{NameError, ServiceOverlay, service};
+use super::support::{NameError, ServiceOverlay, reviewed_service};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
-        service(
-            "backupsearch",
-            [super::backupsearch_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
-        service(
+        reviewed_service("backupsearch", [super::backupsearch_0::part_0()?])?,
+        reviewed_service(
             "batch",
-            [super::batch_0::part_0()?, super::batch_1::part_1()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::batch_0::part_0()?, super::batch_1::part_1()?],
         )?,
-        service(
-            "bcm-dashboards",
-            [super::bcm_dashboards_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
-        service(
-            "bcm-data-exports",
-            [super::bcm_data_exports_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
+        reviewed_service("bcm-dashboards", [super::bcm_dashboards_0::part_0()?])?,
+        reviewed_service("bcm-data-exports", [super::bcm_data_exports_0::part_0()?])?,
         super::support::model_deferred_service(
             "bcm-pricing-calculator",
             [
@@ -38,12 +17,9 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             ],
             super::bcm_pricing_calculator_0::MODEL_DEFERRALS,
         )?,
-        service(
+        reviewed_service(
             "bcm-recommended-actions",
-            [super::bcm_recommended_actions_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::bcm_recommended_actions_0::part_0()?],
         )?,
         super::support::model_deferred_service(
             "bedrock",
@@ -66,12 +42,9 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             ],
             super::bedrock_agent_0::MODEL_DEFERRALS,
         )?,
-        service(
+        reviewed_service(
             "bedrock-agent-runtime",
-            [super::bedrock_agent_runtime_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::bedrock_agent_runtime_0::part_0()?],
         )?,
         super::support::model_deferred_service(
             "bedrock-agentcore",

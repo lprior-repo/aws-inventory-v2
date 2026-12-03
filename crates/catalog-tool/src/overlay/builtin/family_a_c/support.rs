@@ -20,6 +20,13 @@ pub(super) fn token(input: &str, output: &str) -> Result<Paginator, NameError> {
     lowering::token(path, input, output)
 }
 
+pub(super) fn reviewed_service<const N: usize>(
+    name: &str,
+    reviewed: [Vec<(&str, OperationOverlay)>; N],
+) -> Result<ServiceOverlay, NameError> {
+    service(name, reviewed.into_iter().flatten().collect())
+}
+
 pub(super) fn model_deferred_service<const N: usize>(
     name: &str,
     reviewed: [Vec<(&str, OperationOverlay)>; N],
