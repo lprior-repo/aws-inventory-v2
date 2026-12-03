@@ -47,7 +47,11 @@ pub(super) async fn drain(
     authorities::misses(tx, sweep, at).await?;
     authorities::member_misses(tx, sweep).await?;
     scope_member_deletion(tx, sweep, account, at).await?;
-    deletion::stage(tx, sweep, account).await?;
+    if !deletion::stage(tx, sweep, account).await? {
+        sqlx::query("DROP TABLE inventory_complete_authorities,inventory_retire_keys,inventory_retire_sources")
+            .execute(&mut **tx).await?;
+        return Ok(ChangeStats::default());
+    }
     let mut stats = facets::retire(store, tx, at).await?;
     stats.resources_deleted = deletion::remove(store, tx).await?;
     stats.edges_changed = deletion::project(store, tx, pending).await?;

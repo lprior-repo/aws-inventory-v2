@@ -23,19 +23,28 @@ pub(super) async fn stage(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
     account: &AccountId,
-) -> Result<(), StoreError> {
-    sqlx::query(TREE)
+) -> Result<bool, StoreError> {
+    let keys = sqlx::query(TREE)
         .bind(account.as_str())
         .execute(&mut **tx)
-        .await?;
-    sqlx::query("ALTER TABLE inventory_retire_keys ADD PRIMARY KEY(account,region,kind,id)")
-        .execute(&mut **tx)
-        .await?;
-    sqlx::query(SOURCES)
+        .await?
+        .rows_affected();
+    if keys != 0 {
+        sqlx::query("ALTER TABLE inventory_retire_keys ADD PRIMARY KEY(account,region,kind,id)")
+            .execute(&mut **tx)
+            .await?;
+    }
+    let sources = sqlx::query(SOURCES)
         .bind(sweep.as_str())
         .bind(account.as_str())
         .execute(&mut **tx)
-        .await?;
+        .await?
+        .rows_affected();
+    // Both apply phases consume only the staged rows. An empty retirement
+    // still records authoritative misses, success, and unobserved work.
+    if keys == 0 && sources == 0 {
+        return Ok(false);
+    }
     sqlx::query(
         "ALTER TABLE inventory_retire_sources ADD PRIMARY KEY(account,region,kind,id,scope_key)",
     )
@@ -43,7 +52,8 @@ pub(super) async fn stage(
     .await?;
     sqlx::query("UPDATE resource_scopes s SET missing_complete=greatest(s.missing_complete,2) FROM inventory_retire_sources r WHERE (s.account,s.region,s.kind,s.id,s.scope_key)=(r.account,r.region,r.kind,r.id,r.scope_key) AND s.missing_complete<2")
         .execute(&mut **tx).await?;
-    projection::stage(tx).await
+    projection::stage(tx).await?;
+    Ok(true)
 }
 
 pub(super) async fn remove(
