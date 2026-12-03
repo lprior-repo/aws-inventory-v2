@@ -10,6 +10,7 @@ use inventory_core::{
     record::{Exclusions, FieldId, Key, Record, Value, ValueRef},
 };
 
+use crate::input::empty_record;
 use crate::{SweepError, input, record};
 
 const PAGES: u32 = 65_530;
@@ -77,8 +78,4 @@ impl Cursor {
             continuation_digest,
         })
     }
-}
-
-fn empty_record() -> Result<Record, SweepError> {
-    Record::encode(&Value::Map(std::collections::BTreeMap::new())).map_err(SweepError::from)
 }
