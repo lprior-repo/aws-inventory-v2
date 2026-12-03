@@ -29,13 +29,11 @@ for r in $(seq "$ROUNDS"); do
     for c in "views 16" "resources 16" "resources 100"; do
       set -- $c
       $P0 $B run fast $1 $2 16 40000 $ep 1 >> $OUT/e2e.jsonl
-      $P0 $B uring $1 $2 16 40000 $ep >> $OUT/e2e.jsonl
       $P0 $B run sdk  $1 $2 16 5000  $ep 1 >> $OUT/e2e.jsonl
     done
     for c in "roles 16 20000 2000" "instances 16 4000 500"; do
       set -- $c
       $P0 $X run fast $1 $2 16 $3 $ep 1 >> $OUT/e2e.jsonl
-      $P0 $X uring $1 $2 16 $3 $ep >> $OUT/e2e.jsonl
       $P0 $X run sdk  $1 $2 16 $4 $ep 1 >> $OUT/e2e.jsonl
     done
   done
@@ -55,12 +53,12 @@ for op, n in [('ListViews',1),('ListViews',16),('ListResources',1),('ListResourc
     print(f"| {op} ×{n} | {proto[op]} | {f['ns_per_req']/1000:.2f} µs | {s['ns_per_req']/1000:.1f} µs | **{s['ns_per_req']/f['ns_per_req']:.0f}×** | {1e9/f['ns_per_req']:,.0f} req/s/core{gb} |")
 e2e = collections.defaultdict(list)
 for l in open(f"{out}/e2e.jsonl"):
-    r = json.loads(l); e2e[(r['tls'], r['op'], r['items'], r['client'] + ('/uring' if r.get('io') == 'uring' else ''))].append(r)
+    r = json.loads(l); e2e[(r['tls'], r['op'], r['items'], r['client'])].append(r)
 for tls in (False, True):
     print(f"\n### End-to-end loopback {'HTTPS (rustls/aws-lc-rs)' if tls else 'HTTP'}, concurrency 16, one client core (best of rounds)\n")
     print("| case | client | req/s | CPU µs/req (user+sys) | p50 | p99 | timed requests |\n|---|---|---|---|---|---|---|")
     for op, n in [('ListViews',16),('ListResources',16),('ListResources',100),('ListRoles',16),('DescribeInstances',16)]:
-        for c, name in (('fast','generated, tokio'),('fast/uring','generated, io_uring'),('sdk','SDK')):
+        for c, name in (('fast','generated, tokio'),('sdk','SDK')):
             rs = e2e.get((tls, op, n, c))
             if not rs: continue
             b = max(rs, key=lambda r: r['req_per_s'])

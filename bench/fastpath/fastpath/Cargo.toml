@@ -16,8 +16,6 @@ tokio-rustls.workspace = true
 [build-dependencies]
 fastpath-codegen = { path = "../codegen" }
 
-[target.'cfg(target_os = "linux")'.dependencies]
-io-uring = "0.7"
-
 [dev-dependencies]
 fixtures = { path = "../fixtures" }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }

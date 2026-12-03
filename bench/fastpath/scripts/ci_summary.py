@@ -29,13 +29,12 @@ if cpu:
 
 e2e = collections.defaultdict(list)
 for r in rows("e2e.jsonl"):
-    io = "io_uring" if r.get("io") == "uring" else "tokio"
-    e2e[(r["tls"], r["op"], r["items"], r["client"], io)].append(r)
+    e2e[(r["tls"], r["op"], r["items"], r["client"])].append(r)
 if e2e:
     out += ["", "**End-to-end loopback, 16 connections, client + mock server on this machine** (best of 3)", "",
             "| transport | case | client | req/s | client CPU µs/req (user+sys) | p50 | p99 |", "|---|---|---|---|---|---|---|"]
-    for k in sorted(e2e, key=lambda k: (k[0], k[1], k[2], k[3] != "fast", k[4])):
+    for k in sorted(e2e, key=lambda k: (k[0], k[1], k[2], k[3] != "fast")):
         b = max(e2e[k], key=lambda r: r["req_per_s"])
         name = "generated" if k[3] == "fast" else "SDK"
-        out.append(f"| {'HTTPS' if k[0] else 'HTTP'} | {k[1]} ×{k[2]} | {name} ({k[4]}) | {b['req_per_s']:,.0f} | {b['cpu_us_per_req']:.1f} ({b['user_us_per_req']:.1f}+{b['sys_us_per_req']:.1f}) | {b['p50_us']:.0f} µs | {b['p99_us']:.0f} µs |")
+        out.append(f"| {'HTTPS' if k[0] else 'HTTP'} | {k[1]} ×{k[2]} | {name} | {b['req_per_s']:,.0f} | {b['cpu_us_per_req']:.1f} ({b['user_us_per_req']:.1f}+{b['sys_us_per_req']:.1f}) | {b['p50_us']:.0f} µs | {b['p99_us']:.0f} µs |")
 print("\n".join(out))
