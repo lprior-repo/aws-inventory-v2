@@ -28,6 +28,8 @@ const AKID: &str = "AKIDEXAMPLE";
 const SECRET: &str = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
 const REGION: &str = "us-east-1";
 const FLUSH_BYTES: usize = 128 << 10;
+/// Bound on connecting and on each round trip.
+const TIMEOUT: Duration = Duration::from_secs(30);
 const PG_EPOCH_UNIX: i64 = 946_684_800;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -101,10 +103,11 @@ impl Endpoint {
                 self.addr,
                 rustls::pki_types::ServerName::IpAddress(self.addr.ip().into()),
                 cfg.clone(),
+                TIMEOUT,
             )
             .await
             .expect("tls"),
-            None => Conn::connect(self.addr).await.expect("connect"),
+            None => Conn::connect(self.addr, TIMEOUT).await.expect("connect"),
         }
     }
     fn http(&self) -> Option<aws_smithy_runtime_api::client::http::SharedHttpClient> {
@@ -696,7 +699,7 @@ fn run_uring(op: Op, items: i64, concurrency: usize, requests: u64, ep: Endpoint
             rustls::pki_types::ServerName::IpAddress(ep.addr.ip().into()),
         )
     });
-    if let Err(e) = fastpath::uring::run(ep.addr, concurrency, tls, &mut h, || {}) {
+    if let Err(e) = fastpath::uring::run(ep.addr, concurrency, tls, TIMEOUT, &mut h, || {}) {
         eprintln!("uring run: {e}");
         std::process::exit(1);
     }

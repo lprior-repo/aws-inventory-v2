@@ -20,3 +20,4 @@ http = "1"
 bytes = "1"
 ring = "0.17"
 rustls.workspace = true
+rustls-native-certs = "0.8"

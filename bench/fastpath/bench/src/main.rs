@@ -1,11 +1,13 @@
 //! Head-to-head: generated PGCOPY fast path vs the official Rust SDK.
 //!
 //!   bench verify <addr> <outdir>
-//!   bench run <fast|sdk> <views|resources> <items> <concurrency> <requests> <addr> [runtime-threads]
+//!   bench run <fast|sdk> <views|resources> <items> <concurrency> <requests> <addr> [runtime-threads]   (0 = current-thread runtime)
 //!   bench cpu <fast|sdk> <views|resources> <items> <iterations>
 //!   bench uring <views|resources> <items> <concurrency> <requests> <addr>   (fast path on io_uring)
+//!   bench live <tokio|uring> <views|resources> <items> <connections> <requests-per-connection> [region]   (real AWS)
 //!   bench sigv4
 
+mod live;
 mod rows;
 
 use aws_sdk_resourceexplorer2::Client;
@@ -26,6 +28,8 @@ const SECRET: &str = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
 const REGION: &str = "us-east-1";
 /// Copy buffers are handed off (here: reset) once they reach this size.
 const FLUSH_BYTES: usize = 128 << 10;
+/// Bound on connecting and on each round trip.
+const TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Op {
@@ -92,11 +96,11 @@ impl Endpoint {
         match cfg {
             Some(cfg) => {
                 let name = rustls::pki_types::ServerName::IpAddress(self.addr.ip().into());
-                Conn::connect_tls(self.addr, name, cfg.clone())
+                Conn::connect_tls(self.addr, name, cfg.clone(), TIMEOUT)
                     .await
                     .expect("tls connect")
             }
-            None => Conn::connect(self.addr).await.expect("connect"),
+            None => Conn::connect(self.addr, TIMEOUT).await.expect("connect"),
         }
     }
     fn sdk(&self) -> Client {
@@ -133,6 +137,8 @@ struct Fast {
     conn: Option<Conn>,
     signer: Signer,
     host: String,
+    /// Sent as `x-amz-security-token` when the credentials are temporary.
+    session: Option<String>,
     date: [u8; 16],
     body: Vec<u8>,
     token: Vec<u8>,
@@ -147,9 +153,22 @@ impl Fast {
             secret_access_key: SECRET.into(),
             session_token: None,
         };
+        let service = fastpath::resource_explorer_2::SIGNING_NAME;
+        Self::signed(conn, host, REGION, service, creds, flush)
+    }
+
+    fn signed(
+        conn: Option<Conn>,
+        host: String,
+        region: &str,
+        service: &str,
+        creds: sigv4::Credentials,
+        flush: bool,
+    ) -> Self {
         Self {
             conn,
-            signer: Signer::new(creds, REGION, fastpath::resource_explorer_2::SIGNING_NAME),
+            session: creds.session_token.clone(),
+            signer: Signer::new(creds, region, service),
             host,
             date: sigv4::amz_date(now_unix()),
             body: Vec::with_capacity(1024),
@@ -192,18 +211,28 @@ impl Fast {
             &self.host,
             &self.date,
             &self.body,
-            None,
+            self.session.as_deref(),
             &mut self.signer,
         );
     }
 
     #[inline]
     fn decode(op: Op, body: &[u8], copy: &mut CopyBuf, token: &mut Vec<u8>) -> fastpath::Page {
-        let page = match op {
-            Op::Views => list_views::decode_page(body, copy, token),
-            Op::Resources => list_resources::decode_page(body, copy, token),
-        };
-        page.expect("decode")
+        Self::try_decode(op, body, copy, token).expect("decode")
+    }
+
+    /// `None` when `body` is not a page of `op`.
+    #[inline]
+    fn try_decode(
+        op: Op,
+        body: &[u8],
+        copy: &mut CopyBuf,
+        token: &mut Vec<u8>,
+    ) -> Option<fastpath::Page> {
+        match op {
+            Op::Views => list_views::decode_page(body, copy, token).ok(),
+            Op::Resources => list_resources::decode_page(body, copy, token).ok(),
+        }
     }
 
     async fn step(&mut self, op: Op, items: i64) -> u32 {
@@ -489,7 +518,7 @@ fn run_uring(op: Op, items: i64, concurrency: usize, requests: u64, ep: Endpoint
             rustls::pki_types::ServerName::IpAddress(ep.addr.ip().into()),
         )
     });
-    if let Err(e) = fastpath::uring::run(ep.addr, concurrency, tls, &mut h, || {}) {
+    if let Err(e) = fastpath::uring::run(ep.addr, concurrency, tls, TIMEOUT, &mut h, || {}) {
         eprintln!("uring run: {e}");
         std::process::exit(1);
     }
@@ -762,12 +791,17 @@ fn main() {
             rt.block_on(verify(Endpoint::parse(a(1)), a(2)));
         }
         "run" => {
+            // `threads` 0 selects the current-thread runtime, the like-for-like
+            // comparison with the single-threaded io_uring driver.
             let threads: usize = args.get(7).and_then(|t| t.parse().ok()).unwrap_or(1);
-            let rt = tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(threads)
-                .enable_all()
-                .build()
-                .unwrap();
+            let mut builder = if threads == 0 {
+                tokio::runtime::Builder::new_current_thread()
+            } else {
+                let mut b = tokio::runtime::Builder::new_multi_thread();
+                b.worker_threads(threads);
+                b
+            };
+            let rt = builder.enable_all().build().unwrap();
             rt.block_on(run(
                 a(1),
                 Op::parse(a(2)),
@@ -785,6 +819,7 @@ fn main() {
             a(4).parse().unwrap(),
             Endpoint::parse(a(5)),
         ),
+        "live" => live::main(args.get(1..).unwrap_or_default()),
         "cpu" => {
             let rt = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -797,7 +832,7 @@ fn main() {
                 a(4).parse().unwrap(),
             ));
         }
-        _ => eprintln!("usage: bench verify|run|cpu|sigv4 ..."),
+        _ => eprintln!("usage: bench verify|run|uring|live|cpu|sigv4 ..."),
     }
 }
 
