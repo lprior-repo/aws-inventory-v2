@@ -1,3 +1,4 @@
+use crate::command_output::write_aws_throttling;
 use anyhow::Result;
 use inventory_sweep::{SweepMetrics, SweepSummary};
 use std::io::Write;
@@ -134,46 +135,6 @@ fn write_slowest_scopes(
             scope.service, scope.operation, scope.region, scope.pages, scope.wall_ns, scope.retries
         )
     })?)
-}
-
-fn write_aws_throttling(
-    output: &mut impl Write,
-    limits: &[inventory_sweep::BucketLimit],
-) -> Result<()> {
-    writeln!(output, "AWS throttling observed")?;
-    writeln!(
-        output,
-        "bucket | requests | throttles | peak in-flight | in-flight at first throttle | adaptive target"
-    )?;
-    limits
-        .iter()
-        .filter(|limit| limit.throttles > 0)
-        .try_for_each(|limit| write_bucket(output, limit))?;
-    let never_throttled = limits.iter().filter(|limit| limit.throttles == 0).count();
-    writeln!(output, "Never-throttled buckets: {never_throttled}")?;
-    writeln!(
-        output,
-        "Observed thresholds; AWS does not publish most read-API rate quotas."
-    )?;
-    Ok(())
-}
-
-fn write_bucket(output: &mut impl Write, limit: &inventory_sweep::BucketLimit) -> Result<()> {
-    writeln!(
-        output,
-        "{} | {} | {} | {} | {} | {}",
-        limit.bucket,
-        limit.requests,
-        limit.throttles,
-        limit.peak_in_flight,
-        limit
-            .in_flight_at_first_throttle
-            .map_or_else(|| "unknown".to_owned(), |value| value.to_string()),
-        limit
-            .concurrency_target
-            .map_or_else(|| "unlimited".to_owned(), |value| value.to_string())
-    )?;
-    Ok(())
 }
 
 fn write_metrics(output: &mut impl Write, metrics: &SweepMetrics) -> Result<()> {
