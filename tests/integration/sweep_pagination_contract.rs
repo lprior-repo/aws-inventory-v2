@@ -67,6 +67,7 @@ async fn sweep_persists_every_traffic_policy_instance_when_the_full_marker_tuple
             requests: 6,
             pages: 4,
             claims: 1,
+            never_throttled: 1,
         },
     )?;
     assert_resources(
@@ -110,6 +111,7 @@ async fn sweep_flattens_ec2_reservations_keeps_owner_tags_and_continues() -> Res
             requests: 4,
             pages: 2,
             claims: 1,
+            never_throttled: 1,
         },
     )?;
     assert_nested_resources(&fixture.database, fixture.owner_field()?).await?;
@@ -137,6 +139,7 @@ async fn sweep_reports_partial_and_stops_when_the_entire_traffic_policy_marker_t
             requests: 4,
             pages: 2,
             claims: 1,
+            never_throttled: 1,
         },
     )?;
     assert_resources(
@@ -173,6 +176,7 @@ async fn sweep_rejects_a_truncated_page_missing_a_required_tuple_component_atomi
             requests: 3,
             pages: 0,
             claims: 1,
+            never_throttled: 1,
         },
     )?;
     assert_resources(&fixture.database, &[]).await?;
@@ -230,6 +234,7 @@ async fn sweep_resumes_the_durable_full_marker_tuple_without_replaying_committed
             pending: 6,
             requests: 4,
             pages: 2,
+            never_throttled: 1,
             claims: 1,
         },
     )?;
