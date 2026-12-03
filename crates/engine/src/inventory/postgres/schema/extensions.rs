@@ -60,11 +60,25 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
         ensure_tag_source(pool).await?;
     }
     if !dispersed_ready {
-        let mut tx = pool.begin().await?;
-        super::kinds::lock(&mut tx).await?;
-        sqlx::query(DISPERSED_INDEX).execute(&mut *tx).await?;
-        tx.commit().await?;
+        ensure_dispersed(pool).await?;
     }
+    Ok(())
+}
+
+async fn ensure_dispersed(pool: &PgPool) -> Result<(), StoreError> {
+    let mut tx = pool.begin().await?;
+    super::kinds::lock(&mut tx).await?;
+    let (_, _, dispersed_ready): (bool, bool, bool) =
+        sqlx::query_as(READY).fetch_one(&mut *tx).await?;
+    if !dispersed_ready {
+        // Do not queue a ShareLock request behind a writer: later claims would
+        // also wait behind this migration, even when touching different rows.
+        sqlx::query("LOCK TABLE inventory.work_queue IN SHARE MODE NOWAIT")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(DISPERSED_INDEX).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 
