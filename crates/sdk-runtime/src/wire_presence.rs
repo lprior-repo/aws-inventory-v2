@@ -90,34 +90,40 @@ impl Intercept for WirePresenceInterceptor {
 fn json_members(body: &[u8], names: &[String]) -> Vec<bool> {
     let mut found = vec![false; names.len()];
     let mut depth = 0usize;
-    let mut in_string = false;
-    let mut escaped = false;
-    let mut token_start = 0usize;
-    body.iter().copied().enumerate().for_each(|(index, byte)| {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                in_string = false;
-                if depth == 1 && is_object_key(body, index.saturating_add(1)) {
-                    mark_json_key(body, token_start, index, names, &mut found);
+    let mut bytes = body.iter().copied().enumerate();
+    while let Some((start, byte)) = bytes.next() {
+        match byte {
+            b'"' => {
+                let Some(end) = string_end(&mut bytes) else {
+                    break;
+                };
+                if depth == 1
+                    && is_object_key(body, end.saturating_add(1))
+                    && let Some(key) = body.get(start.saturating_add(1)..end)
+                    && mark_member(key, names, &mut found)
+                {
+                    break;
                 }
             }
-        } else {
-            match byte {
-                b'"' => {
-                    in_string = true;
-                    token_start = index.saturating_add(1);
-                }
-                b'{' | b'[' => depth = depth.saturating_add(1),
-                b'}' | b']' => depth = depth.saturating_sub(1),
-                _ => {}
-            }
+            b'{' | b'[' => depth = depth.saturating_add(1),
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            _ => {}
         }
-    });
+    }
     found
+}
+
+fn string_end(bytes: &mut impl Iterator<Item = (usize, u8)>) -> Option<usize> {
+    while let Some((index, byte)) = bytes.next() {
+        match byte {
+            b'"' => return Some(index),
+            b'\\' => {
+                bytes.next()?;
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn is_object_key(body: &[u8], mut index: usize) -> bool {
@@ -127,20 +133,14 @@ fn is_object_key(body: &[u8], mut index: usize) -> bool {
     body.get(index) == Some(&b':')
 }
 
-fn mark_json_key(body: &[u8], start: usize, end: usize, names: &[String], found: &mut [bool]) {
-    if let Some(key) = body
-        .get(start..end)
-        .and_then(|bytes| std::str::from_utf8(bytes).ok())
-    {
-        names
-            .iter()
-            .zip(found.iter_mut())
-            .for_each(|(name, present)| {
-                if key == name {
-                    *present = true;
-                }
-            });
+/// Record every match, including duplicate names. Once all are present the body scan is complete.
+fn mark_member(key: &[u8], names: &[String], found: &mut [bool]) -> bool {
+    let mut complete = true;
+    for (name, present) in names.iter().zip(found) {
+        *present = *present || key == name.as_bytes();
+        complete &= *present;
     }
+    complete
 }
 
 fn xml_members(body: &[u8], names: &[String], query_wrapped: bool) -> Vec<bool> {
@@ -187,15 +187,8 @@ fn xml_members(body: &[u8], names: &[String], query_wrapped: bool) -> Vec<bool> 
             depth = depth.saturating_sub(1);
         } else {
             let member_depth = if query_wrapped { result_depth } else { Some(1) };
-            if member_depth == Some(depth) {
-                names
-                    .iter()
-                    .zip(found.iter_mut())
-                    .for_each(|(member, present)| {
-                        if name == member.as_bytes() {
-                            *present = true;
-                        }
-                    });
+            if member_depth == Some(depth) && mark_member(name, names, &mut found) {
+                break;
             }
             if query_wrapped && depth == 1 && local_name_ends_result(name) {
                 result_depth = Some(depth.saturating_add(1));
@@ -239,6 +232,17 @@ mod tests {
     }
 
     #[test]
+    fn json_escaped_and_truncated_strings_do_not_introduce_members() {
+        let names = ["Tags", "Missing"].map(str::to_owned);
+        for body in [
+            br#"{"text":"\"Missing\":{}","path":"\\","Tags" : []}"#.as_slice(),
+            br#"{"Tags":[],"text":"unfinished \"Missing\""#,
+        ] {
+            assert_eq!(json_members(body, &names), [true, false]);
+        }
+    }
+
+    #[test]
     fn xml_scans_root_and_query_result_members() {
         let names = vec!["Tags".to_owned()];
         assert_eq!(
@@ -256,6 +260,27 @@ mod tests {
                 true
             ),
             vec![true]
+        );
+    }
+
+    #[test]
+    fn repeated_members_preserve_later_and_missing_flags() {
+        let names = ["Tags", "IsTruncated", "Tags", "Missing"].map(str::to_owned);
+        let expected = [true, true, true, false];
+        assert_eq!(
+            json_members(
+                br#"{"Tags":[],"Tags":[],"Nested":{"Missing":1},"IsTruncated":false}"#,
+                &names,
+            ),
+            expected
+        );
+        assert_eq!(
+            xml_members(
+                b"<Response><ListResult><Tags/><Tags/><Nested><Missing/></Nested><IsTruncated>false</IsTruncated></ListResult></Response>",
+                &names,
+                true,
+            ),
+            expected
         );
     }
 
