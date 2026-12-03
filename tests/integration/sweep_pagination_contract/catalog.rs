@@ -4,6 +4,13 @@ const STS_MODEL: &str = r#"{"smithy":"2.0","shapes":{
 "com.amazonaws.sts#GetCallerIdentity":{"type":"operation","output":{"target":"com.amazonaws.sts#GetCallerIdentityOutput"},"traits":{"smithy.api#http":{"method":"POST","uri":"/"}}},
 "com.amazonaws.sts#GetCallerIdentityOutput":{"type":"structure","members":{"Account":{"target":"smithy.api#String"},"Arn":{"target":"smithy.api#String"},"UserId":{"target":"smithy.api#String"}}}
 }}"#;
+const EC2_BOOTSTRAP_MODEL: &str = r#"{"smithy":"2.0","shapes":{
+"com.amazonaws.ec2#Service":{"type":"service","version":"2016-11-15","operations":[{"target":"com.amazonaws.ec2#DescribeRegions"}],"traits":{"aws.api#service":{"sdkId":"EC2","endpointPrefix":"ec2","arnNamespace":"ec2"},"aws.auth#sigv4":{"name":"ec2"},"aws.protocols#awsQuery":{}}},
+"com.amazonaws.ec2#DescribeRegions":{"type":"operation","output":{"target":"com.amazonaws.ec2#DescribeRegionsOutput"},"traits":{"smithy.api#http":{"method":"POST","uri":"/"}}},
+"com.amazonaws.ec2#DescribeRegionsOutput":{"type":"structure","members":{"Regions":{"target":"com.amazonaws.ec2#RegionList","traits":{"smithy.api#xmlName":"regionInfo"}}}},
+"com.amazonaws.ec2#RegionList":{"type":"list","member":{"target":"com.amazonaws.ec2#Region","traits":{"smithy.api#xmlName":"item"}}},
+"com.amazonaws.ec2#Region":{"type":"structure","members":{"RegionName":{"target":"smithy.api#String","traits":{"smithy.api#xmlName":"regionName"}},"Endpoint":{"target":"smithy.api#String","traits":{"smithy.api#xmlName":"endpoint"}},"OptInStatus":{"target":"smithy.api#String","traits":{"smithy.api#xmlName":"optInStatus"}}}}
+}}"#;
 const EC2_MODEL: &str = r#"{"smithy":"2.0","shapes":{
 "com.amazonaws.ec2#Service":{"type":"service","version":"2016-11-15","operations":[{"target":"com.amazonaws.ec2#DescribeRegions"},{"target":"com.amazonaws.ec2#DescribeInstances"}],"traits":{"aws.api#service":{"sdkId":"EC2","endpointPrefix":"ec2","arnNamespace":"ec2"},"aws.auth#sigv4":{"name":"ec2"},"aws.protocols#awsQuery":{}}},
 "com.amazonaws.ec2#DescribeRegions":{"type":"operation","output":{"target":"com.amazonaws.ec2#DescribeRegionsOutput"},"traits":{"smithy.api#http":{"method":"POST","uri":"/"}}},
@@ -95,6 +102,16 @@ fn route53_fixture_policy() -> Result<overlay::ServiceOverlay> {
 }
 
 fn ec2_fixture_policy() -> Result<overlay::ServiceOverlay> {
+    Ok(overlay::ServiceOverlay::new(
+        "ec2",
+        vec![(
+            "DescribeRegions",
+            bootstrap_plan(overlay::Scope::Region, "Regions", "RegionName")?,
+        )],
+    )?)
+}
+
+fn ec2_instance_fixture_policy() -> Result<overlay::ServiceOverlay> {
     let instances = overlay::embedded()?
         .iter()
         .find(|service| service.service() == "ec2")
@@ -259,7 +276,7 @@ impl Fixture {
         let root = tempfile::tempdir()?;
         let source = root.path().join("source");
         write_model(&source, "sts", "2011-06-15", STS_MODEL)?;
-        write_model(&source, "ec2", "2016-11-15", EC2_MODEL)?;
+        write_model(&source, "ec2", "2016-11-15", EC2_BOOTSTRAP_MODEL)?;
         write_model(&source, "route-53", "2013-04-01", ROUTE53_MODEL)?;
         let checked = overlay::check_policies(
             &source,
@@ -299,7 +316,7 @@ impl Fixture {
         write_model(&source, "ec2", "2016-11-15", EC2_MODEL)?;
         let checked = overlay::check_policies(
             &source,
-            &[sts_fixture_policy()?, ec2_fixture_policy()?],
+            &[sts_fixture_policy()?, ec2_instance_fixture_policy()?],
             &catalog_tool::classes::DenyList::builtin(),
         )?;
         let registry = committed_registry()?;

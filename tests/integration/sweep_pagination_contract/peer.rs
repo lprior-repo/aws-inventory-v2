@@ -17,7 +17,17 @@ pub(super) struct Peer {
     pub(super) ca: PathBuf,
     shutdown: Option<oneshot::Sender<()>>,
     task: Option<JoinHandle<Result<()>>>,
+    requests: Arc<std::sync::Mutex<Vec<RequestTally>>>,
 }
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum RequestTally {
+    QueryAction(String),
+    TrafficPolicy(OwnedTuple),
+    Other { method: String, path: String },
+}
+
+type OwnedTuple = Option<(Option<String>, String, String)>;
 
 impl Peer {
     pub(super) async fn start(directory: &Path, pages: Pages, gate: Option<Gate>) -> Result<Self> {
@@ -25,13 +35,29 @@ impl Peer {
         let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
         let endpoint = format!("https://{}", listener.local_addr()?);
         let (shutdown, receiver) = oneshot::channel();
-        let task = tokio::spawn(serve(listener, acceptor, pages, gate, receiver));
+        let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let task = tokio::spawn(serve(
+            listener,
+            acceptor,
+            pages,
+            gate,
+            Arc::clone(&requests),
+            receiver,
+        ));
         Ok(Self {
             endpoint,
             ca,
             shutdown: Some(shutdown),
             task: Some(task),
+            requests,
         })
+    }
+
+    pub(super) fn request_tally(&self) -> Result<Vec<RequestTally>> {
+        self.requests
+            .lock()
+            .map(|requests| requests.clone())
+            .map_err(|_| anyhow::anyhow!("peer request tally lock was poisoned"))
     }
 
     pub(super) async fn stop(mut self) -> Result<()> {
@@ -87,6 +113,7 @@ async fn timed_out_peer_shutdown_drops_the_serving_owner_before_returning() -> R
         ca: PathBuf::new(),
         shutdown: None,
         task: Some(task),
+        requests: Arc::new(std::sync::Mutex::new(Vec::new())),
     };
     let Err(error) = peer.stop().await else {
         return Err(anyhow::anyhow!(
@@ -129,6 +156,7 @@ async fn serve(
     acceptor: TlsAcceptor,
     pages: Pages,
     mut gate: Option<Gate>,
+    requests: Arc<std::sync::Mutex<Vec<RequestTally>>>,
     mut shutdown: oneshot::Receiver<()>,
 ) -> Result<()> {
     for _ in 0..32 {
@@ -138,7 +166,10 @@ async fn serve(
         };
         tokio::select! {
             _ = &mut shutdown => return Ok(()),
-            result = tokio::time::timeout(DEADLINE, serve_connection(stream, &acceptor, pages, &mut gate)) => result??,
+            result = tokio::time::timeout(
+                DEADLINE,
+                serve_connection(stream, &acceptor, pages, &mut gate, &requests),
+            ) => result??,
         }
     }
     anyhow::bail!("pagination peer exhausted its fixed 32-request budget")
@@ -149,6 +180,7 @@ async fn serve_connection(
     acceptor: &TlsAcceptor,
     pages: Pages,
     gate: &mut Option<Gate>,
+    requests: &std::sync::Mutex<Vec<RequestTally>>,
 ) -> Result<()> {
     let mut tls = acceptor.accept(stream).await?;
     let request = read_request(&mut tls).await?;
@@ -159,6 +191,10 @@ async fn serve_connection(
     } else {
         None
     };
+    requests
+        .lock()
+        .map_err(|_| anyhow::anyhow!("peer request tally lock was poisoned"))?
+        .push(request_tally(&request, route53, tuple)?);
     if route53
         && tuple == Some((None, "same.example.", "AAAA"))
         && let Some(checkpoint) = gate.take()
@@ -177,6 +213,61 @@ async fn serve_connection(
     );
     tls.write_all(reply.as_bytes()).await?;
     Ok(())
+}
+
+fn request_tally(request: &Request, route53: bool, tuple: Tuple<'_>) -> Result<RequestTally> {
+    if route53 {
+        return Ok(RequestTally::TrafficPolicy(tuple.map(
+            |(zone, name, kind)| (zone.map(str::to_owned), name.to_owned(), kind.to_owned()),
+        )));
+    }
+    if request.method == "POST" {
+        if let Some(action) = form_fields(&request.body)?.get("Action") {
+            return Ok(RequestTally::QueryAction((*action).to_owned()));
+        }
+    }
+    Ok(RequestTally::Other {
+        method: request.method.clone(),
+        path: request.uri.path().to_owned(),
+    })
+}
+
+pub(super) fn assert_repeated_request_sequence(requests: &[RequestTally]) -> Result<u64> {
+    const ZONE: &str = "Z0123456789ABCDEF";
+    let prefix = vec![
+        RequestTally::QueryAction("GetCallerIdentity".to_owned()),
+        RequestTally::QueryAction("DescribeRegions".to_owned()),
+        RequestTally::TrafficPolicy(None),
+        RequestTally::TrafficPolicy(Some((
+            Some(ZONE.to_owned()),
+            "same.example.".to_owned(),
+            "A".to_owned(),
+        ))),
+    ];
+    let maximum = prefix
+        .len()
+        .checked_add(1)
+        .context("request sequence bound overflow")?;
+    ensure!(
+        requests.len() >= prefix.len() && requests.len() <= maximum,
+        "repeated-marker request count was outside the bounded 4..=5 sequence"
+    );
+    ensure!(
+        requests.starts_with(&prefix),
+        "repeated-marker peer observed an unexpected operation or marker sequence"
+    );
+    if requests.len() == maximum {
+        ensure!(
+            requests.get(prefix.len())
+                == Some(&RequestTally::TrafficPolicy(Some((
+                    Some(ZONE.to_owned()),
+                    "same.example.".to_owned(),
+                    "A".to_owned(),
+                )))),
+            "speculative request did not repeat the complete marker tuple"
+        );
+    }
+    Ok(u64::try_from(requests.len())?)
 }
 
 struct Request {

@@ -13,6 +13,7 @@ pub(super) struct Summary {
     pub(super) pending: u64,
     pub(super) requests: u64,
     pub(super) pages: u64,
+    pub(super) claims: u64,
     pub(super) never_throttled: u64,
 }
 
@@ -28,8 +29,12 @@ pub(super) fn assert_summary(output: &Output, expected: &Summary) -> Result<()> 
 }
 
 async fn page(database: &TestDatabase) -> Result<ResourcePage> {
-    Ok(Database::open(database.url())
-        .await?
+    let reader = Database::open(database.url()).await?;
+    page_from(&reader).await
+}
+
+async fn page_from(database: &Database) -> Result<ResourcePage> {
+    Ok(database
         .page(
             &ResourceFilter::default(),
             PageRequest {
@@ -38,6 +43,21 @@ async fn page(database: &TestDatabase) -> Result<ResourcePage> {
             },
         )
         .await?)
+}
+
+pub(super) async fn wait_for_resource_total(database: &TestDatabase, expected: u64) -> Result<()> {
+    tokio::time::timeout(DEADLINE, async {
+        let reader = Database::open(database.url()).await?;
+        for _attempt in 0..100 {
+            if page_from(&reader).await?.total_matching == expected {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        anyhow::bail!("resource count did not reach {expected} before the checkpoint deadline")
+    })
+    .await??;
+    Ok(())
 }
 
 pub(super) async fn assert_resources(
