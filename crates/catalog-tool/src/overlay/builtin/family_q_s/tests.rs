@@ -501,3 +501,27 @@ fn generated_sso_assignments_keep_target_account_and_statuses_deferred() -> Test
     }
     Ok(())
 }
+
+#[test]
+fn s3_files_mount_targets_expand_from_file_systems_never_from_access_points() -> TestResult {
+    let policies = super::overlays()?;
+    let mount_targets = operation(&policies, "s3files", "ListMountTargets")?;
+    assert_eq!(mount_targets.class, Some(OverlayClass::Expand));
+    assert_eq!(mount_targets.scope, Some(Scope::Region));
+    assert_eq!(
+        mount_targets
+            .bind
+            .get(&MemberPath::selected("fileSystemId")?),
+        Some(&Binding::From {
+            operation: OperationName::new("ListFileSystems")?,
+            path: MemberPath::selected("fileSystemId")?,
+        })
+    );
+    assert_eq!(
+        mount_targets
+            .bind
+            .get(&MemberPath::selected("accessPointId")?),
+        None
+    );
+    Ok(())
+}

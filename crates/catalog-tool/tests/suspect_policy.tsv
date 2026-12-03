@@ -14,7 +14,7 @@ pinpoint-sms-voice-v2	DescribePhoneNumbers	string	Owner	SELF
 pinpoint-sms-voice-v2	DescribePools	string	Owner	SELF
 pinpoint-sms-voice-v2	DescribeRcsAgents	string	Owner	SELF
 pinpoint-sms-voice-v2	DescribeSenderIds	string	Owner	SELF
-schemas	ListRegistries	string	Scope	Local
+schemas	ListRegistries	string	Scope	LOCAL
 ram	ListPermissionAssociations	string	resourceOwner	SELF
 service-quotas	ListRequestedServiceQuotaChangeHistory	string	QuotaRequestedAtLevel	ALL
 cloudformation	ListTypeVersions	binding	Arn	ListTypes:TypeArn

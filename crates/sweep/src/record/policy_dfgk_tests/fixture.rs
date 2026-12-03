@@ -10,6 +10,7 @@ pub(super) use persistence::persist;
 use std::{collections::BTreeMap, sync::LazyLock};
 
 const SERVICES: &[(&str, &str, &[&str])] = &[
+    ("schemas", "2019-12-02", &["ListRegistries", "ListSchemas"]),
     ("elasticsearch-service", "2015-01-01", &["ListDomainNames"]),
     ("opensearch", "2021-01-01", &["ListDomainNames"]),
     (
