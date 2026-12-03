@@ -127,8 +127,8 @@ impl Head {
 }
 
 /// Parse the response head at the start of `buf`; `None` until it has arrived
-/// in full. Fails once `buf` outgrows [`MAX_HEAD`] without completing a head,
-/// and for a body longer than [`MAX_BODY`].
+/// in full. Fails for a head longer than [`MAX_HEAD`], complete or not, and
+/// for a body longer than [`MAX_BODY`].
 pub(crate) fn parse_head(buf: &[u8]) -> io::Result<Option<Head>> {
     let mut headers = [httparse::EMPTY_HEADER; 32];
     let mut resp = httparse::Response::new(&mut headers);
@@ -142,9 +142,11 @@ pub(crate) fn parse_head(buf: &[u8]) -> io::Result<Option<Head>> {
             Ok(None)
         };
     };
+    if len > MAX_HEAD {
+        return Err(invalid("response head too large"));
+    }
     let mut body = None;
-    // HTTP/1.0 closes after every response unless it says otherwise.
-    let mut close = resp.version == Some(0);
+    let (mut close, mut keep_alive) = (false, false);
     for h in resp.headers.iter() {
         if h.name.eq_ignore_ascii_case("content-length") {
             body = std::str::from_utf8(h.value)
@@ -153,7 +155,9 @@ pub(crate) fn parse_head(buf: &[u8]) -> io::Result<Option<Head>> {
         } else if h.name.eq_ignore_ascii_case("transfer-encoding") {
             return Err(invalid("chunked responses are not supported"));
         } else if h.name.eq_ignore_ascii_case("connection") {
-            close = !lists(h.value, b"keep-alive") && (close || lists(h.value, b"close"));
+            // Every `Connection` field counts, and `close` in any of them wins.
+            close |= lists(h.value, b"close");
+            keep_alive |= lists(h.value, b"keep-alive");
         }
     }
     let body = body.ok_or_else(|| invalid("missing content-length"))?;
@@ -164,7 +168,8 @@ pub(crate) fn parse_head(buf: &[u8]) -> io::Result<Option<Head>> {
         status: resp.code.unwrap_or(0),
         len,
         body,
-        close,
+        // HTTP/1.0 closes after every response unless it says otherwise.
+        close: close || (resp.version == Some(0) && !keep_alive),
     }))
 }
 
@@ -315,5 +320,29 @@ mod tests {
         assert!(!closes(
             "HTTP/1.0 200 OK\r\nConnection: Keep-Alive\r\nContent-Length: 0\r\n\r\n"
         ));
+        for head in [
+            "HTTP/1.1 200 OK\r\nConnection: keep-alive, close\r\nContent-Length: 0\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nConnection: close\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n",
+            "HTTP/1.0 200 OK\r\nConnection: keep-alive\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+        ] {
+            assert!(closes(head), "{head:?}");
+        }
+    }
+
+    /// A complete head of exactly `len` bytes announcing an empty body.
+    fn padded_head(len: usize) -> Vec<u8> {
+        let mut head = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX-Pad: ".to_vec();
+        head.resize(len - 4, b'a');
+        head.extend_from_slice(b"\r\n\r\n");
+        head
+    }
+
+    #[test]
+    fn a_complete_head_is_held_to_the_same_limit_as_an_unfinished_one() {
+        let largest = parse_head(&padded_head(MAX_HEAD)).unwrap().unwrap();
+        assert_eq!(largest.len, MAX_HEAD);
+        let err = parse_head(&padded_head(MAX_HEAD + 1)).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert!(err.to_string().contains("too large"), "{err}");
     }
 }

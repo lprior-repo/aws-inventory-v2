@@ -13,12 +13,12 @@
 //! refuses. With a stable listing every connection therefore decodes the same
 //! rows, on either transport: `digest` is comparable between runs.
 //!
-//! `requests-per-second` (0 = unpaced) spaces requests across all connections
-//! by sleeping on the one thread both transports run their handlers on. A
-//! response that arrives during such a sleep is only seen after it, so paced
-//! latencies are meaningful with one connection only.
+//! `requests-per-second` (0 = unpaced) spaces requests by sleeping on the one
+//! thread both transports run their handlers on. A response that arrives
+//! during such a sleep is only seen after it, so pacing is refused with more
+//! than one connection.
 
-use super::{FLUSH_BYTES, Fast, Op, TIMEOUT, cpu_time, pct};
+use super::{FLUSH_BYTES, Fast, Op, TIMEOUT, cpu_time, now_unix, pct};
 use fastpath::http::Conn;
 use fastpath::sigv4;
 use std::collections::BTreeMap;
@@ -214,6 +214,10 @@ impl Worker {
             return false;
         }
         self.attempts_left -= 1;
+        self.pacer.lock().expect("pacer").wait();
+        // A signature is only good for minutes, so it carries the time of
+        // sending, not the time the run began.
+        self.fast.date = sigv4::amz_date(now_unix());
         match self.call {
             Call::Page(op) => self.fast.prepare(op, self.items, wbuf),
             Call::Identity => fastpath::write_request(
@@ -226,7 +230,6 @@ impl Worker {
                 &mut self.fast.signer,
             ),
         }
-        self.pacer.lock().expect("pacer").wait();
         self.started = Instant::now();
         true
     }
@@ -432,6 +435,12 @@ pub fn main(args: &[String]) {
     let items = i64::from(num(2, "items"));
     let (conns, pages) = (num(3, "connections"), num(4, "pages-per-connection"));
     let rate = args.get(5).map_or(0, |_| num(5, "requests-per-second"));
+    if rate > 0 && conns > 1 {
+        fail(
+            "requests-per-second",
+            "pacing sleeps on the transport's thread, so it takes exactly one connection",
+        );
+    }
     let target = Target::resolve(call, args.get(6).map_or("us-east-1", String::as_str));
     let pacer = Arc::new(Mutex::new(Pacer {
         gap: Duration::from_secs(1)

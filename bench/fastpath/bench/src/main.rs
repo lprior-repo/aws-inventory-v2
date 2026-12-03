@@ -4,7 +4,7 @@
 //!   bench run <fast|sdk> <views|resources> <items> <concurrency> <requests> <addr> [runtime-threads]   (0 = current-thread runtime)
 //!   bench cpu <fast|sdk> <views|resources> <items> <iterations>
 //!   bench uring <views|resources> <items> <concurrency> <requests> <addr>   (fast path on io_uring)
-//!   bench live <tokio|uring> <views|resources> <items> <connections> <requests-per-connection> [region]   (real AWS)
+//!   bench live <tokio|uring> <views|resources|identity> <items> <connections> <pages-per-connection> [requests-per-second] [region]   (real AWS)
 //!   bench sigv4
 
 mod live;

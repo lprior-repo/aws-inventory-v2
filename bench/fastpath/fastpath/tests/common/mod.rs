@@ -51,6 +51,14 @@ pub fn endless_head() -> Vec<u8> {
     head
 }
 
+/// A complete head, announcing an empty body, longer than the client accepts.
+pub fn oversized_head() -> Vec<u8> {
+    let mut head = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX-Pad: ".to_vec();
+    head.resize(MAX_HEAD + 4096, b'a');
+    head.extend_from_slice(b"\r\n\r\n");
+    head
+}
+
 /// Keep the connection open, unanswered, until the peer closes it.
 async fn hold<S: AsyncReadExt + Unpin>(mut s: S) {
     let mut sink = Vec::new();

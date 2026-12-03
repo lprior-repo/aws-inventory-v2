@@ -234,12 +234,14 @@ fn absurd_content_length_is_rejected() {
 }
 
 #[test]
-fn endless_head_is_rejected() {
-    for tls in [false, true] {
-        let (addr, tls) = server(Reply::Raw(common::endless_head), tls);
-        let err = brief_failure(addr, tls, Check::new(4, 5, 0));
-        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
-        assert!(err.to_string().contains("too large"), "{err}");
+fn head_past_the_limit_is_rejected() {
+    for head in [common::endless_head, common::oversized_head] {
+        for tls in [false, true] {
+            let (addr, tls) = server(Reply::Raw(head), tls);
+            let err = brief_failure(addr, tls, Check::new(4, 5, 0));
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+            assert!(err.to_string().contains("too large"), "{err}");
+        }
     }
 }
 
