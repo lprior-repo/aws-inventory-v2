@@ -212,3 +212,49 @@ async fn mixed_refresh(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     );
     finish(store, lease.ok_or("missing kept lease")?, other).await
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_two_owners_when_only_one_misses_twice_then_just_its_facet_retires() -> TestResult {
+    pages::run(retire_one_owner).await
+}
+
+async fn retire_one_owner(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
+    let (left, right) = seed(store).await?;
+    finish(store, left, right).await?;
+    for (sweep, at) in [("first-facet-miss", 100), ("second-facet-miss", 200)] {
+        store
+            .seed_works(&[
+                pages::work(sweep, Some(pages::key("parent_a")?))?,
+                pages::work(sweep, Some(pages::key("parent_b")?))?,
+            ])
+            .await?;
+        let missing = pages::claim(store, sweep, at).await?;
+        let retained = pages::claim(store, sweep, at).await?;
+        assert_eq!(
+            missing.scope().parent().map(|key| key.id.as_str()),
+            Some("parent_a")
+        );
+        store
+            .commit_page(pages::terminal_page(missing, Vec::new(), at + 1))
+            .await?;
+        let row = pages::observation("shared", [(2, Value::Int(7))], Exclusions::none())?
+            .with_facet_precedence(10);
+        let result = store
+            .commit_page(pages::terminal_page(retained, vec![row], at + 2))
+            .await?;
+        assert_eq!(result.stats.resources_deleted, 0);
+        if at == 100 {
+            assert_fields(pool, Some(true), 7).await?;
+        }
+    }
+    let state: (Option<bool>, i64, i64, Vec<String>) = sqlx::query_as(
+        "SELECT f_1,f_2,(SELECT count(*) FROM inventory.resource_facets WHERE id='shared'),
+         ARRAY(SELECT parent_id FROM inventory.resource_parents WHERE child_id='shared' ORDER BY parent_id)
+         FROM inventory.kind_0 WHERE id='shared'",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(state, (None, 7, 1, vec!["parent_b".to_owned()]));
+    Ok(())
+}
