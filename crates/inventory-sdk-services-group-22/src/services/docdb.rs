@@ -2,23 +2,14 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "docdb/op_describe_db_cluster_parameter_groups.rs"]
 mod op_describe_db_cluster_parameter_groups;
-#[path = "docdb/op_describe_db_cluster_parameters.rs"]
 mod op_describe_db_cluster_parameters;
-#[path = "docdb/op_describe_db_cluster_snapshots.rs"]
 mod op_describe_db_cluster_snapshots;
-#[path = "docdb/op_describe_db_clusters.rs"]
 mod op_describe_db_clusters;
-#[path = "docdb/op_describe_db_instances.rs"]
 mod op_describe_db_instances;
-#[path = "docdb/op_describe_db_subnet_groups.rs"]
 mod op_describe_db_subnet_groups;
-#[path = "docdb/op_describe_event_subscriptions.rs"]
 mod op_describe_event_subscriptions;
-#[path = "docdb/op_describe_global_clusters.rs"]
 mod op_describe_global_clusters;
-#[path = "docdb/op_describe_pending_maintenance_actions.rs"]
 mod op_describe_pending_maintenance_actions;
 
 fn client(context: &Context) -> Result<aws_sdk_docdb::Client, SdkServiceError> {

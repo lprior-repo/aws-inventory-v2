@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "workspaces_thin_client/op_get_device.rs"]
 mod op_get_device;
-#[path = "workspaces_thin_client/op_get_environment.rs"]
 mod op_get_environment;
-#[path = "workspaces_thin_client/op_list_devices.rs"]
 mod op_list_devices;
-#[path = "workspaces_thin_client/op_list_environments.rs"]
 mod op_list_environments;
-#[path = "workspaces_thin_client/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client(context: &Context) -> Result<aws_sdk_workspacesthinclient::Client, SdkServiceError> {

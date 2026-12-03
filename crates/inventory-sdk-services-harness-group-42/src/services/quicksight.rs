@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "quicksight/op_create_data_set.rs"]
 mod op_create_data_set;
-#[path = "quicksight/op_create_data_source.rs"]
 mod op_create_data_source;
-#[path = "quicksight/op_create_group.rs"]
 mod op_create_group;
-#[path = "quicksight/op_create_refresh_schedule.rs"]
 mod op_create_refresh_schedule;
 
 fn client(context: &Context) -> Result<aws_sdk_quicksight::Client, SdkServiceError> {

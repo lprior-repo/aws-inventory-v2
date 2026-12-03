@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "qconnect/op_list_ai_prompt_versions.rs"]
 mod op_list_ai_prompt_versions;
-#[path = "qconnect/op_list_ai_prompts.rs"]
 mod op_list_ai_prompts;
-#[path = "qconnect/op_list_assistant_associations.rs"]
 mod op_list_assistant_associations;
-#[path = "qconnect/op_list_assistants.rs"]
 mod op_list_assistants;
-#[path = "qconnect/op_list_knowledge_bases.rs"]
 mod op_list_knowledge_bases;
-#[path = "qconnect/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client(context: &Context) -> Result<aws_sdk_qconnect::Client, SdkServiceError> {

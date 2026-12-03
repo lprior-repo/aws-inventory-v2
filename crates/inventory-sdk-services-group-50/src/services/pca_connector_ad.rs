@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "pca_connector_ad/op_list_connectors.rs"]
 mod op_list_connectors;
-#[path = "pca_connector_ad/op_list_directory_registrations.rs"]
 mod op_list_directory_registrations;
-#[path = "pca_connector_ad/op_list_service_principal_names.rs"]
 mod op_list_service_principal_names;
-#[path = "pca_connector_ad/op_list_template_group_access_control_entries.rs"]
 mod op_list_template_group_access_control_entries;
-#[path = "pca_connector_ad/op_list_templates.rs"]
 mod op_list_templates;
 
 fn client(context: &Context) -> Result<aws_sdk_pcaconnectorad::Client, SdkServiceError> {

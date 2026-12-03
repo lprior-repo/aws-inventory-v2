@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "cloudformation/op_create_generated_template.rs"]
 mod op_create_generated_template;
-#[path = "cloudformation/op_create_stack.rs"]
 mod op_create_stack;
-#[path = "cloudformation/op_create_stack_set.rs"]
 mod op_create_stack_set;
-#[path = "cloudformation/op_describe_type.rs"]
 mod op_describe_type;
-#[path = "cloudformation/op_register_type.rs"]
 mod op_register_type;
-#[path = "cloudformation/op_start_resource_scan.rs"]
 mod op_start_resource_scan;
 
 fn client(context: &Context) -> Result<aws_sdk_cloudformation::Client, SdkServiceError> {

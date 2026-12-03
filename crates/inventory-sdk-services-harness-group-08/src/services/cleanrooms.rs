@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "cleanrooms/op_create_analysis_template.rs"]
 mod op_create_analysis_template;
-#[path = "cleanrooms/op_create_collaboration.rs"]
 mod op_create_collaboration;
-#[path = "cleanrooms/op_create_configured_table.rs"]
 mod op_create_configured_table;
-#[path = "cleanrooms/op_create_configured_table_association.rs"]
 mod op_create_configured_table_association;
-#[path = "cleanrooms/op_create_membership.rs"]
 mod op_create_membership;
-#[path = "cleanrooms/op_create_privacy_budget_template.rs"]
 mod op_create_privacy_budget_template;
 
 fn client(context: &Context) -> Result<aws_sdk_cleanrooms::Client, SdkServiceError> {

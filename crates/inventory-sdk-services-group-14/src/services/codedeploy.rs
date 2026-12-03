@@ -2,19 +2,12 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "codedeploy/op_get_application.rs"]
 mod op_get_application;
-#[path = "codedeploy/op_get_deployment_config.rs"]
 mod op_get_deployment_config;
-#[path = "codedeploy/op_list_applications.rs"]
 mod op_list_applications;
-#[path = "codedeploy/op_list_deployment_configs.rs"]
 mod op_list_deployment_configs;
-#[path = "codedeploy/op_list_deployment_groups.rs"]
 mod op_list_deployment_groups;
-#[path = "codedeploy/op_list_deployments.rs"]
 mod op_list_deployments;
-#[path = "codedeploy/op_list_on_premises_instances.rs"]
 mod op_list_on_premises_instances;
 
 fn client(context: &Context) -> Result<aws_sdk_codedeploy::Client, SdkServiceError> {

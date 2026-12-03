@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "apiportal/op_get_product.rs"]
 mod op_get_product;
-#[path = "apiportal/op_list_managed_apis.rs"]
 mod op_list_managed_apis;
-#[path = "apiportal/op_list_portals.rs"]
 mod op_list_portals;
-#[path = "apiportal/op_list_products.rs"]
 mod op_list_products;
 
 fn client(context: &Context) -> Result<aws_sdk_apiportal::Client, SdkServiceError> {

@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "snow_device_management/op_list_devices.rs"]
 mod op_list_devices;
-#[path = "snow_device_management/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
-#[path = "snow_device_management/op_list_tasks.rs"]
 mod op_list_tasks;
 
 fn client(context: &Context) -> Result<aws_sdk_snowdevicemanagement::Client, SdkServiceError> {

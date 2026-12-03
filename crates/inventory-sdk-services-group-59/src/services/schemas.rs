@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "schemas/op_list_discoverers.rs"]
 mod op_list_discoverers;
-#[path = "schemas/op_list_registries.rs"]
 mod op_list_registries;
-#[path = "schemas/op_list_schemas.rs"]
 mod op_list_schemas;
-#[path = "schemas/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client(context: &Context) -> Result<aws_sdk_schemas::Client, SdkServiceError> {

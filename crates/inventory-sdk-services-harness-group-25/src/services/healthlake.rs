@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "healthlake/op_create_data_transformation_profile.rs"]
 mod op_create_data_transformation_profile;
-#[path = "healthlake/op_create_fhir_datastore.rs"]
 mod op_create_fhir_datastore;
-#[path = "healthlake/op_publish_data_transformation_profile.rs"]
 mod op_publish_data_transformation_profile;
 
 fn client(context: &Context) -> Result<aws_sdk_healthlake::Client, SdkServiceError> {

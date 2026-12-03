@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "s3vectors/op_create_index.rs"]
 mod op_create_index;
-#[path = "s3vectors/op_create_vector_bucket.rs"]
 mod op_create_vector_bucket;
 
 fn client(context: &Context) -> Result<aws_sdk_s3vectors::Client, SdkServiceError> {

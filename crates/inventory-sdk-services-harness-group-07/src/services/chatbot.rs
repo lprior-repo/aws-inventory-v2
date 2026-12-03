@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "chatbot/op_create_custom_action.rs"]
 mod op_create_custom_action;
 
 fn client(context: &Context) -> Result<aws_sdk_chatbot::Client, SdkServiceError> {

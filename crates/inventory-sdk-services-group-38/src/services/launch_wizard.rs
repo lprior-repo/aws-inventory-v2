@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "launch_wizard/op_list_deployments.rs"]
 mod op_list_deployments;
 
 fn client(context: &Context) -> Result<aws_sdk_launchwizard::Client, SdkServiceError> {

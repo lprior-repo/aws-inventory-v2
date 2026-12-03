@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "securitylake/op_list_data_lakes.rs"]
 mod op_list_data_lakes;
-#[path = "securitylake/op_list_subscribers.rs"]
 mod op_list_subscribers;
-#[path = "securitylake/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client(context: &Context) -> Result<aws_sdk_securitylake::Client, SdkServiceError> {

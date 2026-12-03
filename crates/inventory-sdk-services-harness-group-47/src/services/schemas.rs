@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "schemas/op_create_discoverer.rs"]
 mod op_create_discoverer;
-#[path = "schemas/op_create_registry.rs"]
 mod op_create_registry;
-#[path = "schemas/op_create_schema.rs"]
 mod op_create_schema;
 
 fn client(context: &Context) -> Result<aws_sdk_schemas::Client, SdkServiceError> {

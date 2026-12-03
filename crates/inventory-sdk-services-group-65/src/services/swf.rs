@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "swf/op_list_activity_types.rs"]
 mod op_list_activity_types;
-#[path = "swf/op_list_domains.rs"]
 mod op_list_domains;
-#[path = "swf/op_list_workflow_types.rs"]
 mod op_list_workflow_types;
 
 fn client(context: &Context) -> Result<aws_sdk_swf::Client, SdkServiceError> {

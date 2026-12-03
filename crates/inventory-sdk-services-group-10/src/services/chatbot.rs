@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "chatbot/op_describe_chime_webhook_configurations.rs"]
 mod op_describe_chime_webhook_configurations;
-#[path = "chatbot/op_describe_slack_channel_configurations.rs"]
 mod op_describe_slack_channel_configurations;
-#[path = "chatbot/op_list_custom_actions.rs"]
 mod op_list_custom_actions;
-#[path = "chatbot/op_list_microsoft_teams_channel_configurations.rs"]
 mod op_list_microsoft_teams_channel_configurations;
 
 fn client(context: &Context) -> Result<aws_sdk_chatbot::Client, SdkServiceError> {

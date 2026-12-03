@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "kms/op_create_alias.rs"]
 mod op_create_alias;
-#[path = "kms/op_create_grant.rs"]
 mod op_create_grant;
-#[path = "kms/op_create_key.rs"]
 mod op_create_key;
 
 fn client(context: &Context) -> Result<aws_sdk_kms::Client, SdkServiceError> {

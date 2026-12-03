@@ -2,23 +2,14 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "mailmanager/op_get_archive.rs"]
 mod op_get_archive;
-#[path = "mailmanager/op_list_addon_instances.rs"]
 mod op_list_addon_instances;
-#[path = "mailmanager/op_list_addon_subscriptions.rs"]
 mod op_list_addon_subscriptions;
-#[path = "mailmanager/op_list_address_lists.rs"]
 mod op_list_address_lists;
-#[path = "mailmanager/op_list_archives.rs"]
 mod op_list_archives;
-#[path = "mailmanager/op_list_ingress_points.rs"]
 mod op_list_ingress_points;
-#[path = "mailmanager/op_list_relays.rs"]
 mod op_list_relays;
-#[path = "mailmanager/op_list_rule_sets.rs"]
 mod op_list_rule_sets;
-#[path = "mailmanager/op_list_traffic_policies.rs"]
 mod op_list_traffic_policies;
 
 fn client(context: &Context) -> Result<aws_sdk_mailmanager::Client, SdkServiceError> {

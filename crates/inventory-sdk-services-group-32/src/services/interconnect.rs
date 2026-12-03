@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "interconnect/op_list_connections.rs"]
 mod op_list_connections;
 
 fn client(context: &Context) -> Result<aws_sdk_interconnect::Client, SdkServiceError> {

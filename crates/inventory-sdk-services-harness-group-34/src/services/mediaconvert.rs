@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "mediaconvert/op_create_queue.rs"]
 mod op_create_queue;
 
 fn client(context: &Context) -> Result<aws_sdk_mediaconvert::Client, SdkServiceError> {

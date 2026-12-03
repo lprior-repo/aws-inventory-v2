@@ -2,25 +2,15 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "deadline/op_create_budget.rs"]
 mod op_create_budget;
-#[path = "deadline/op_create_farm.rs"]
 mod op_create_farm;
-#[path = "deadline/op_create_fleet.rs"]
 mod op_create_fleet;
-#[path = "deadline/op_create_limit.rs"]
 mod op_create_limit;
-#[path = "deadline/op_create_queue.rs"]
 mod op_create_queue;
-#[path = "deadline/op_create_queue_fleet_association.rs"]
 mod op_create_queue_fleet_association;
-#[path = "deadline/op_create_queue_limit_association.rs"]
 mod op_create_queue_limit_association;
-#[path = "deadline/op_create_storage_profile.rs"]
 mod op_create_storage_profile;
-#[path = "deadline/op_get_farm.rs"]
 mod op_get_farm;
-#[path = "deadline/op_get_queue.rs"]
 mod op_get_queue;
 
 fn client(context: &Context) -> Result<aws_sdk_deadline::Client, SdkServiceError> {

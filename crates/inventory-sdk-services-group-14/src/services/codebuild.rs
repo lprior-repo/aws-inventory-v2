@@ -2,21 +2,13 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "codebuild/op_list_build_batches.rs"]
 mod op_list_build_batches;
-#[path = "codebuild/op_list_builds.rs"]
 mod op_list_builds;
-#[path = "codebuild/op_list_fleets.rs"]
 mod op_list_fleets;
-#[path = "codebuild/op_list_projects.rs"]
 mod op_list_projects;
-#[path = "codebuild/op_list_report_groups.rs"]
 mod op_list_report_groups;
-#[path = "codebuild/op_list_reports.rs"]
 mod op_list_reports;
-#[path = "codebuild/op_list_sandboxes.rs"]
 mod op_list_sandboxes;
-#[path = "codebuild/op_list_source_credentials.rs"]
 mod op_list_source_credentials;
 
 fn client(context: &Context) -> Result<aws_sdk_codebuild::Client, SdkServiceError> {

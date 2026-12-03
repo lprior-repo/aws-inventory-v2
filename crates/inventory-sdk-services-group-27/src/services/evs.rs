@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "evs/op_list_environment_connectors.rs"]
 mod op_list_environment_connectors;
-#[path = "evs/op_list_environment_hosts.rs"]
 mod op_list_environment_hosts;
-#[path = "evs/op_list_environment_vlans.rs"]
 mod op_list_environment_vlans;
-#[path = "evs/op_list_environments.rs"]
 mod op_list_environments;
-#[path = "evs/op_list_vm_entitlements.rs"]
 mod op_list_vm_entitlements;
 
 fn client(context: &Context) -> Result<aws_sdk_evs::Client, SdkServiceError> {

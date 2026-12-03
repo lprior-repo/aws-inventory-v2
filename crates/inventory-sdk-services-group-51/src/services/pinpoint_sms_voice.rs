@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "pinpoint_sms_voice/op_list_configuration_sets.rs"]
 mod op_list_configuration_sets;
 
 fn client(context: &Context) -> Result<aws_sdk_pinpointsmsvoice::Client, SdkServiceError> {

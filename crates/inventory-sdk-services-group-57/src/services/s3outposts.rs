@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "s3outposts/op_list_endpoints.rs"]
 mod op_list_endpoints;
-#[path = "s3outposts/op_list_outposts_with_s3.rs"]
 mod op_list_outposts_with_s3;
 
 fn client(context: &Context) -> Result<aws_sdk_s3outposts::Client, SdkServiceError> {

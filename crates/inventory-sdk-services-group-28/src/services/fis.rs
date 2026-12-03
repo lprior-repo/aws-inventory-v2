@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "fis/op_list_experiment_target_account_configurations.rs"]
 mod op_list_experiment_target_account_configurations;
-#[path = "fis/op_list_experiment_templates.rs"]
 mod op_list_experiment_templates;
-#[path = "fis/op_list_experiments.rs"]
 mod op_list_experiments;
-#[path = "fis/op_list_target_account_configurations.rs"]
 mod op_list_target_account_configurations;
 
 fn client(context: &Context) -> Result<aws_sdk_fis::Client, SdkServiceError> {

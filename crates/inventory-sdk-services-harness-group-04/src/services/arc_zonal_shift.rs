@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "arc_zonal_shift/op_start_zonal_shift.rs"]
 mod op_start_zonal_shift;
 
 fn client(context: &Context) -> Result<aws_sdk_arczonalshift::Client, SdkServiceError> {

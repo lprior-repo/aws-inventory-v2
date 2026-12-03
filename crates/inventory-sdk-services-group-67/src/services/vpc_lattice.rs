@@ -2,55 +2,30 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "vpc_lattice/op_get_domain_verification.rs"]
 mod op_get_domain_verification;
-#[path = "vpc_lattice/op_get_resource_configuration.rs"]
 mod op_get_resource_configuration;
-#[path = "vpc_lattice/op_get_resource_gateway.rs"]
 mod op_get_resource_gateway;
-#[path = "vpc_lattice/op_get_service.rs"]
 mod op_get_service;
-#[path = "vpc_lattice/op_get_service_network.rs"]
 mod op_get_service_network;
-#[path = "vpc_lattice/op_get_service_network_resource_association.rs"]
 mod op_get_service_network_resource_association;
-#[path = "vpc_lattice/op_get_service_network_service_association.rs"]
 mod op_get_service_network_service_association;
-#[path = "vpc_lattice/op_get_service_network_vpc_association.rs"]
 mod op_get_service_network_vpc_association;
-#[path = "vpc_lattice/op_get_target_group.rs"]
 mod op_get_target_group;
-#[path = "vpc_lattice/op_list_access_log_subscriptions.rs"]
 mod op_list_access_log_subscriptions;
-#[path = "vpc_lattice/op_list_domain_verifications.rs"]
 mod op_list_domain_verifications;
-#[path = "vpc_lattice/op_list_listeners.rs"]
 mod op_list_listeners;
-#[path = "vpc_lattice/op_list_resource_configurations.rs"]
 mod op_list_resource_configurations;
-#[path = "vpc_lattice/op_list_resource_endpoint_associations.rs"]
 mod op_list_resource_endpoint_associations;
-#[path = "vpc_lattice/op_list_resource_gateways.rs"]
 mod op_list_resource_gateways;
-#[path = "vpc_lattice/op_list_rules.rs"]
 mod op_list_rules;
-#[path = "vpc_lattice/op_list_service_network_resource_associations.rs"]
 mod op_list_service_network_resource_associations;
-#[path = "vpc_lattice/op_list_service_network_service_associations.rs"]
 mod op_list_service_network_service_associations;
-#[path = "vpc_lattice/op_list_service_network_vpc_associations.rs"]
 mod op_list_service_network_vpc_associations;
-#[path = "vpc_lattice/op_list_service_network_vpc_endpoint_associations.rs"]
 mod op_list_service_network_vpc_endpoint_associations;
-#[path = "vpc_lattice/op_list_service_networks.rs"]
 mod op_list_service_networks;
-#[path = "vpc_lattice/op_list_services.rs"]
 mod op_list_services;
-#[path = "vpc_lattice/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
-#[path = "vpc_lattice/op_list_target_groups.rs"]
 mod op_list_target_groups;
-#[path = "vpc_lattice/op_list_targets.rs"]
 mod op_list_targets;
 
 fn client(context: &Context) -> Result<aws_sdk_vpclattice::Client, SdkServiceError> {

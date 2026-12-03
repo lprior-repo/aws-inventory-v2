@@ -2,29 +2,17 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "deadline/op_list_budgets.rs"]
 mod op_list_budgets;
-#[path = "deadline/op_list_farms.rs"]
 mod op_list_farms;
-#[path = "deadline/op_list_fleets.rs"]
 mod op_list_fleets;
-#[path = "deadline/op_list_license_endpoints.rs"]
 mod op_list_license_endpoints;
-#[path = "deadline/op_list_limits.rs"]
 mod op_list_limits;
-#[path = "deadline/op_list_monitors.rs"]
 mod op_list_monitors;
-#[path = "deadline/op_list_queue_environments.rs"]
 mod op_list_queue_environments;
-#[path = "deadline/op_list_queue_fleet_associations.rs"]
 mod op_list_queue_fleet_associations;
-#[path = "deadline/op_list_queue_limit_associations.rs"]
 mod op_list_queue_limit_associations;
-#[path = "deadline/op_list_queues.rs"]
 mod op_list_queues;
-#[path = "deadline/op_list_storage_profiles.rs"]
 mod op_list_storage_profiles;
-#[path = "deadline/op_list_volumes.rs"]
 mod op_list_volumes;
 
 fn client(context: &Context) -> Result<aws_sdk_deadline::Client, SdkServiceError> {

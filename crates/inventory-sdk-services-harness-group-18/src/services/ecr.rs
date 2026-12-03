@@ -2,19 +2,12 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "ecr/op_complete_layer_upload.rs"]
 mod op_complete_layer_upload;
-#[path = "ecr/op_create_pull_through_cache_rule.rs"]
 mod op_create_pull_through_cache_rule;
-#[path = "ecr/op_create_repository.rs"]
 mod op_create_repository;
-#[path = "ecr/op_create_repository_creation_template.rs"]
 mod op_create_repository_creation_template;
-#[path = "ecr/op_initiate_layer_upload.rs"]
 mod op_initiate_layer_upload;
-#[path = "ecr/op_put_image.rs"]
 mod op_put_image;
-#[path = "ecr/op_upload_layer_part.rs"]
 mod op_upload_layer_part;
 
 fn client(context: &Context) -> Result<aws_sdk_ecr::Client, SdkServiceError> {

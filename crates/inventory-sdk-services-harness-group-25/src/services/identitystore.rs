@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "identitystore/op_create_group.rs"]
 mod op_create_group;
 
 fn client(context: &Context) -> Result<aws_sdk_identitystore::Client, SdkServiceError> {

@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "eks/op_create_cluster.rs"]
 mod op_create_cluster;
-#[path = "eks/op_create_pod_identity_association.rs"]
 mod op_create_pod_identity_association;
 
 fn client(context: &Context) -> Result<aws_sdk_eks::Client, SdkServiceError> {

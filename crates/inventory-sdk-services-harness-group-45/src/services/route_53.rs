@@ -2,21 +2,13 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "route_53/op_create_cidr_collection.rs"]
 mod op_create_cidr_collection;
-#[path = "route_53/op_create_health_check.rs"]
 mod op_create_health_check;
-#[path = "route_53/op_create_hosted_zone.rs"]
 mod op_create_hosted_zone;
-#[path = "route_53/op_create_key_signing_key.rs"]
 mod op_create_key_signing_key;
-#[path = "route_53/op_create_reusable_delegation_set.rs"]
 mod op_create_reusable_delegation_set;
-#[path = "route_53/op_create_traffic_policy.rs"]
 mod op_create_traffic_policy;
-#[path = "route_53/op_create_traffic_policy_instance.rs"]
 mod op_create_traffic_policy_instance;
-#[path = "route_53/op_enable_hosted_zone_dnssec.rs"]
 mod op_enable_hosted_zone_dnssec;
 
 fn client(context: &Context) -> Result<aws_sdk_route53::Client, SdkServiceError> {

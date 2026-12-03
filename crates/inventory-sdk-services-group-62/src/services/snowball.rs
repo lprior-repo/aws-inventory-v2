@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "snowball/op_list_clusters.rs"]
 mod op_list_clusters;
-#[path = "snowball/op_list_long_term_pricing.rs"]
 mod op_list_long_term_pricing;
 
 fn client(context: &Context) -> Result<aws_sdk_snowball::Client, SdkServiceError> {

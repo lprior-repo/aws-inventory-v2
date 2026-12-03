@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "iot_jobs_data_plane/op_start_next_pending_job_execution.rs"]
 mod op_start_next_pending_job_execution;
 
 fn client(context: &Context) -> Result<aws_sdk_iotjobsdataplane::Client, SdkServiceError> {

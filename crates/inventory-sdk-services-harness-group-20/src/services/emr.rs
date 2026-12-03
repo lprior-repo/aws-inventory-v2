@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "emr/op_create_security_configuration.rs"]
 mod op_create_security_configuration;
-#[path = "emr/op_create_studio.rs"]
 mod op_create_studio;
-#[path = "emr/op_create_studio_session_mapping.rs"]
 mod op_create_studio_session_mapping;
-#[path = "emr/op_run_job_flow.rs"]
 mod op_run_job_flow;
-#[path = "emr/op_start_notebook_execution.rs"]
 mod op_start_notebook_execution;
 
 fn client(context: &Context) -> Result<aws_sdk_emr::Client, SdkServiceError> {

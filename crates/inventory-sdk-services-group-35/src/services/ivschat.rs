@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "ivschat/op_list_logging_configurations.rs"]
 mod op_list_logging_configurations;
-#[path = "ivschat/op_list_rooms.rs"]
 mod op_list_rooms;
 
 fn client(context: &Context) -> Result<aws_sdk_ivschat::Client, SdkServiceError> {

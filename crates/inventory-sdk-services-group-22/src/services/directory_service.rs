@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "directory_service/op_describe_directories.rs"]
 mod op_describe_directories;
-#[path = "directory_service/op_describe_event_topics.rs"]
 mod op_describe_event_topics;
-#[path = "directory_service/op_describe_snapshots.rs"]
 mod op_describe_snapshots;
-#[path = "directory_service/op_describe_trusts.rs"]
 mod op_describe_trusts;
-#[path = "directory_service/op_list_ad_assessments.rs"]
 mod op_list_ad_assessments;
-#[path = "directory_service/op_list_log_subscriptions.rs"]
 mod op_list_log_subscriptions;
 
 fn client(context: &Context) -> Result<aws_sdk_directory::Client, SdkServiceError> {

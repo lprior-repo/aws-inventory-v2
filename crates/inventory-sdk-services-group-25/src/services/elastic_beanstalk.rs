@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "elastic_beanstalk/op_describe_application_versions.rs"]
 mod op_describe_application_versions;
-#[path = "elastic_beanstalk/op_describe_applications.rs"]
 mod op_describe_applications;
-#[path = "elastic_beanstalk/op_describe_environments.rs"]
 mod op_describe_environments;
 
 fn client(context: &Context) -> Result<aws_sdk_elasticbeanstalk::Client, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "service_quotas/op_list_requested_service_quota_change_history.rs"]
 mod op_list_requested_service_quota_change_history;
 
 fn client(context: &Context) -> Result<aws_sdk_servicequotas::Client, SdkServiceError> {

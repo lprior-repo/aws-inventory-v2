@@ -2,31 +2,18 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "medialive/op_claim_device.rs"]
 mod op_claim_device;
-#[path = "medialive/op_create_channel.rs"]
 mod op_create_channel;
-#[path = "medialive/op_create_channel_placement_group.rs"]
 mod op_create_channel_placement_group;
-#[path = "medialive/op_create_cluster.rs"]
 mod op_create_cluster;
-#[path = "medialive/op_create_event_bridge_rule_template.rs"]
 mod op_create_event_bridge_rule_template;
-#[path = "medialive/op_create_event_bridge_rule_template_group.rs"]
 mod op_create_event_bridge_rule_template_group;
-#[path = "medialive/op_create_input.rs"]
 mod op_create_input;
-#[path = "medialive/op_create_input_security_group.rs"]
 mod op_create_input_security_group;
-#[path = "medialive/op_create_multiplex.rs"]
 mod op_create_multiplex;
-#[path = "medialive/op_create_network.rs"]
 mod op_create_network;
-#[path = "medialive/op_create_node.rs"]
 mod op_create_node;
-#[path = "medialive/op_create_sdi_source.rs"]
 mod op_create_sdi_source;
-#[path = "medialive/op_create_signal_map.rs"]
 mod op_create_signal_map;
 
 fn client(context: &Context) -> Result<aws_sdk_medialive::Client, SdkServiceError> {

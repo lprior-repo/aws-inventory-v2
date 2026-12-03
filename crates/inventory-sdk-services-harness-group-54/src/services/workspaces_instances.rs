@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "workspaces_instances/op_create_workspace_instance.rs"]
 mod op_create_workspace_instance;
 
 fn client(context: &Context) -> Result<aws_sdk_workspacesinstances::Client, SdkServiceError> {

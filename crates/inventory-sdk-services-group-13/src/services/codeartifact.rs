@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "codeartifact/op_describe_domain.rs"]
 mod op_describe_domain;
-#[path = "codeartifact/op_describe_repository.rs"]
 mod op_describe_repository;
-#[path = "codeartifact/op_list_domains.rs"]
 mod op_list_domains;
-#[path = "codeartifact/op_list_package_groups.rs"]
 mod op_list_package_groups;
-#[path = "codeartifact/op_list_repositories.rs"]
 mod op_list_repositories;
 
 fn client(context: &Context) -> Result<aws_sdk_codeartifact::Client, SdkServiceError> {

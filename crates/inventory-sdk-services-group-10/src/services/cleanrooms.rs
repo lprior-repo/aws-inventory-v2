@@ -2,31 +2,18 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "cleanrooms/op_get_collaboration.rs"]
 mod op_get_collaboration;
-#[path = "cleanrooms/op_get_configured_table.rs"]
 mod op_get_configured_table;
-#[path = "cleanrooms/op_get_membership.rs"]
 mod op_get_membership;
-#[path = "cleanrooms/op_list_analysis_templates.rs"]
 mod op_list_analysis_templates;
-#[path = "cleanrooms/op_list_collaborations.rs"]
 mod op_list_collaborations;
-#[path = "cleanrooms/op_list_configured_audience_model_associations.rs"]
 mod op_list_configured_audience_model_associations;
-#[path = "cleanrooms/op_list_configured_table_associations.rs"]
 mod op_list_configured_table_associations;
-#[path = "cleanrooms/op_list_configured_tables.rs"]
 mod op_list_configured_tables;
-#[path = "cleanrooms/op_list_id_mapping_tables.rs"]
 mod op_list_id_mapping_tables;
-#[path = "cleanrooms/op_list_id_namespace_associations.rs"]
 mod op_list_id_namespace_associations;
-#[path = "cleanrooms/op_list_intermediate_tables.rs"]
 mod op_list_intermediate_tables;
-#[path = "cleanrooms/op_list_memberships.rs"]
 mod op_list_memberships;
-#[path = "cleanrooms/op_list_privacy_budget_templates.rs"]
 mod op_list_privacy_budget_templates;
 
 fn client(context: &Context) -> Result<aws_sdk_cleanrooms::Client, SdkServiceError> {

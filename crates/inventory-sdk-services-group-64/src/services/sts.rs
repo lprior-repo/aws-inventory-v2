@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "sts/op_get_caller_identity.rs"]
 mod op_get_caller_identity;
 
 fn client(context: &Context) -> Result<aws_sdk_sts::Client, SdkServiceError> {

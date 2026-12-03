@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "support_app/op_list_slack_channel_configurations.rs"]
 mod op_list_slack_channel_configurations;
-#[path = "support_app/op_list_slack_workspace_configurations.rs"]
 mod op_list_slack_workspace_configurations;
 
 fn client(context: &Context) -> Result<aws_sdk_supportapp::Client, SdkServiceError> {

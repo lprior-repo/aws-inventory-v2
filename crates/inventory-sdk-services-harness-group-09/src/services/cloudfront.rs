@@ -2,21 +2,13 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "cloudfront/op_create_cache_policy.rs"]
 mod op_create_cache_policy;
-#[path = "cloudfront/op_create_cloud_front_origin_access_identity.rs"]
 mod op_create_cloud_front_origin_access_identity;
-#[path = "cloudfront/op_create_connection_group.rs"]
 mod op_create_connection_group;
-#[path = "cloudfront/op_create_key_group.rs"]
 mod op_create_key_group;
-#[path = "cloudfront/op_create_key_value_store.rs"]
 mod op_create_key_value_store;
-#[path = "cloudfront/op_create_origin_access_control.rs"]
 mod op_create_origin_access_control;
-#[path = "cloudfront/op_create_origin_request_policy.rs"]
 mod op_create_origin_request_policy;
-#[path = "cloudfront/op_create_response_headers_policy.rs"]
 mod op_create_response_headers_policy;
 
 fn client(context: &Context) -> Result<aws_sdk_cloudfront::Client, SdkServiceError> {

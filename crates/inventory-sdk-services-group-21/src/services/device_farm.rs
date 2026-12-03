@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "device_farm/op_list_device_instances.rs"]
 mod op_list_device_instances;
-#[path = "device_farm/op_list_instance_profiles.rs"]
 mod op_list_instance_profiles;
-#[path = "device_farm/op_list_test_grid_projects.rs"]
 mod op_list_test_grid_projects;
-#[path = "device_farm/op_list_vpce_configurations.rs"]
 mod op_list_vpce_configurations;
 
 fn client(context: &Context) -> Result<aws_sdk_devicefarm::Client, SdkServiceError> {

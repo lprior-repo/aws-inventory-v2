@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "translate/op_describe_text_translation_job.rs"]
 mod op_describe_text_translation_job;
-#[path = "translate/op_list_parallel_data.rs"]
 mod op_list_parallel_data;
-#[path = "translate/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
-#[path = "translate/op_list_terminologies.rs"]
 mod op_list_terminologies;
-#[path = "translate/op_list_text_translation_jobs.rs"]
 mod op_list_text_translation_jobs;
 
 fn client(context: &Context) -> Result<aws_sdk_translate::Client, SdkServiceError> {

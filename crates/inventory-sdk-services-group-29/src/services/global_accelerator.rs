@@ -2,27 +2,16 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "global_accelerator/op_describe_accelerator.rs"]
 mod op_describe_accelerator;
-#[path = "global_accelerator/op_list_accelerators.rs"]
 mod op_list_accelerators;
-#[path = "global_accelerator/op_list_byoip_cidrs.rs"]
 mod op_list_byoip_cidrs;
-#[path = "global_accelerator/op_list_cross_account_attachments.rs"]
 mod op_list_cross_account_attachments;
-#[path = "global_accelerator/op_list_custom_routing_accelerators.rs"]
 mod op_list_custom_routing_accelerators;
-#[path = "global_accelerator/op_list_custom_routing_endpoint_groups.rs"]
 mod op_list_custom_routing_endpoint_groups;
-#[path = "global_accelerator/op_list_custom_routing_listeners.rs"]
 mod op_list_custom_routing_listeners;
-#[path = "global_accelerator/op_list_custom_routing_port_mappings.rs"]
 mod op_list_custom_routing_port_mappings;
-#[path = "global_accelerator/op_list_endpoint_groups.rs"]
 mod op_list_endpoint_groups;
-#[path = "global_accelerator/op_list_listeners.rs"]
 mod op_list_listeners;
-#[path = "global_accelerator/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client(context: &Context) -> Result<aws_sdk_globalaccelerator::Client, SdkServiceError> {

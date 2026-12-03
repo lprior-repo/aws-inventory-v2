@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "application_signals/op_create_service_level_objective.rs"]
 mod op_create_service_level_objective;
 
 fn client(context: &Context) -> Result<aws_sdk_applicationsignals::Client, SdkServiceError> {

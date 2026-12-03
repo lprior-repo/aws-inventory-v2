@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "iotsecuretunneling/op_open_tunnel.rs"]
 mod op_open_tunnel;
 
 fn client(context: &Context) -> Result<aws_sdk_iotsecuretunneling::Client, SdkServiceError> {

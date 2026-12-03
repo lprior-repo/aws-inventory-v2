@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "mediapackagev2/op_get_channel_group.rs"]
 mod op_get_channel_group;
-#[path = "mediapackagev2/op_list_channel_groups.rs"]
 mod op_list_channel_groups;
-#[path = "mediapackagev2/op_list_channels.rs"]
 mod op_list_channels;
-#[path = "mediapackagev2/op_list_origin_endpoints.rs"]
 mod op_list_origin_endpoints;
 
 fn client(context: &Context) -> Result<aws_sdk_mediapackagev2::Client, SdkServiceError> {

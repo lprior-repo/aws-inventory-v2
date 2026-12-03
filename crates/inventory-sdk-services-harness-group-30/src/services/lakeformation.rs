@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "lakeformation/op_create_lf_tag.rs"]
 mod op_create_lf_tag;
 
 fn client(context: &Context) -> Result<aws_sdk_lakeformation::Client, SdkServiceError> {

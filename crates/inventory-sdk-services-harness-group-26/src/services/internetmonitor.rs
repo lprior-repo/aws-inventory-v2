@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "internetmonitor/op_create_monitor.rs"]
 mod op_create_monitor;
 
 fn client(context: &Context) -> Result<aws_sdk_internetmonitor::Client, SdkServiceError> {

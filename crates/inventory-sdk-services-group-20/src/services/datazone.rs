@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "datazone/op_list_data_sources.rs"]
 mod op_list_data_sources;
-#[path = "datazone/op_list_domains.rs"]
 mod op_list_domains;
-#[path = "datazone/op_list_environment_profiles.rs"]
 mod op_list_environment_profiles;
-#[path = "datazone/op_list_environments.rs"]
 mod op_list_environments;
-#[path = "datazone/op_list_project_profiles.rs"]
 mod op_list_project_profiles;
-#[path = "datazone/op_list_projects.rs"]
 mod op_list_projects;
 
 fn client(context: &Context) -> Result<aws_sdk_datazone::Client, SdkServiceError> {

@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "bcm_pricing_calculator/op_list_bill_estimates.rs"]
 mod op_list_bill_estimates;
-#[path = "bcm_pricing_calculator/op_list_bill_scenarios.rs"]
 mod op_list_bill_scenarios;
-#[path = "bcm_pricing_calculator/op_list_workload_estimates.rs"]
 mod op_list_workload_estimates;
 
 fn client(context: &Context) -> Result<aws_sdk_bcmpricingcalculator::Client, SdkServiceError> {

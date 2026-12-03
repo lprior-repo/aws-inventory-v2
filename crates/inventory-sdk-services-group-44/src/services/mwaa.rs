@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "mwaa/op_list_environments.rs"]
 mod op_list_environments;
 
 fn client(context: &Context) -> Result<aws_sdk_mwaa::Client, SdkServiceError> {

@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "rolesanywhere/op_create_profile.rs"]
 mod op_create_profile;
-#[path = "rolesanywhere/op_create_trust_anchor.rs"]
 mod op_create_trust_anchor;
-#[path = "rolesanywhere/op_import_crl.rs"]
 mod op_import_crl;
 
 fn client(context: &Context) -> Result<aws_sdk_rolesanywhere::Client, SdkServiceError> {

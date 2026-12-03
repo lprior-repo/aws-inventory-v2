@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "rekognition/op_describe_project_versions.rs"]
 mod op_describe_project_versions;
-#[path = "rekognition/op_describe_projects.rs"]
 mod op_describe_projects;
-#[path = "rekognition/op_list_collections.rs"]
 mod op_list_collections;
-#[path = "rekognition/op_list_media_analysis_jobs.rs"]
 mod op_list_media_analysis_jobs;
-#[path = "rekognition/op_list_stream_processors.rs"]
 mod op_list_stream_processors;
 
 fn client(context: &Context) -> Result<aws_sdk_rekognition::Client, SdkServiceError> {

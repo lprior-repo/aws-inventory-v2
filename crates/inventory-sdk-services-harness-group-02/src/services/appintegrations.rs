@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "appintegrations/op_create_data_integration.rs"]
 mod op_create_data_integration;
-#[path = "appintegrations/op_create_data_integration_association.rs"]
 mod op_create_data_integration_association;
-#[path = "appintegrations/op_create_event_integration.rs"]
 mod op_create_event_integration;
 
 fn client(context: &Context) -> Result<aws_sdk_appintegrations::Client, SdkServiceError> {

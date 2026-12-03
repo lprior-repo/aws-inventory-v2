@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "pinpoint_email/op_create_configuration_set.rs"]
 mod op_create_configuration_set;
-#[path = "pinpoint_email/op_create_email_identity.rs"]
 mod op_create_email_identity;
 
 fn client(context: &Context) -> Result<aws_sdk_pinpointemail::Client, SdkServiceError> {

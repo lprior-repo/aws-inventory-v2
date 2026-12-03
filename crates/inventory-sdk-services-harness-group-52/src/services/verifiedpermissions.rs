@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "verifiedpermissions/op_create_identity_source.rs"]
 mod op_create_identity_source;
-#[path = "verifiedpermissions/op_create_policy.rs"]
 mod op_create_policy;
-#[path = "verifiedpermissions/op_create_policy_store.rs"]
 mod op_create_policy_store;
-#[path = "verifiedpermissions/op_create_policy_store_alias.rs"]
 mod op_create_policy_store_alias;
-#[path = "verifiedpermissions/op_create_policy_template.rs"]
 mod op_create_policy_template;
 
 fn client(context: &Context) -> Result<aws_sdk_verifiedpermissions::Client, SdkServiceError> {

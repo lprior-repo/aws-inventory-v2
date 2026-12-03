@@ -2,23 +2,14 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "kafka/op_list_channels.rs"]
 mod op_list_channels;
-#[path = "kafka/op_list_client_vpc_connections.rs"]
 mod op_list_client_vpc_connections;
-#[path = "kafka/op_list_cluster_operations_v2.rs"]
 mod op_list_cluster_operations_v2;
-#[path = "kafka/op_list_clusters_v2.rs"]
 mod op_list_clusters_v2;
-#[path = "kafka/op_list_configuration_revisions.rs"]
 mod op_list_configuration_revisions;
-#[path = "kafka/op_list_configurations.rs"]
 mod op_list_configurations;
-#[path = "kafka/op_list_replicators.rs"]
 mod op_list_replicators;
-#[path = "kafka/op_list_topics.rs"]
 mod op_list_topics;
-#[path = "kafka/op_list_vpc_connections.rs"]
 mod op_list_vpc_connections;
 
 fn client(context: &Context) -> Result<aws_sdk_kafka::Client, SdkServiceError> {

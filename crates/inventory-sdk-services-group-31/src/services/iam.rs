@@ -2,55 +2,30 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "iam/op_get_instance_profile.rs"]
 mod op_get_instance_profile;
-#[path = "iam/op_get_login_profile.rs"]
 mod op_get_login_profile;
-#[path = "iam/op_get_policy.rs"]
 mod op_get_policy;
-#[path = "iam/op_get_role.rs"]
 mod op_get_role;
-#[path = "iam/op_get_user.rs"]
 mod op_get_user;
-#[path = "iam/op_list_access_keys.rs"]
 mod op_list_access_keys;
-#[path = "iam/op_list_account_aliases.rs"]
 mod op_list_account_aliases;
-#[path = "iam/op_list_group_policies.rs"]
 mod op_list_group_policies;
-#[path = "iam/op_list_groups.rs"]
 mod op_list_groups;
-#[path = "iam/op_list_instance_profiles.rs"]
 mod op_list_instance_profiles;
-#[path = "iam/op_list_instance_profiles_for_role.rs"]
 mod op_list_instance_profiles_for_role;
-#[path = "iam/op_list_mfa_devices.rs"]
 mod op_list_mfa_devices;
-#[path = "iam/op_list_open_id_connect_providers.rs"]
 mod op_list_open_id_connect_providers;
-#[path = "iam/op_list_policies.rs"]
 mod op_list_policies;
-#[path = "iam/op_list_policy_versions.rs"]
 mod op_list_policy_versions;
-#[path = "iam/op_list_role_policies.rs"]
 mod op_list_role_policies;
-#[path = "iam/op_list_role_tags.rs"]
 mod op_list_role_tags;
-#[path = "iam/op_list_roles.rs"]
 mod op_list_roles;
-#[path = "iam/op_list_saml_providers.rs"]
 mod op_list_saml_providers;
-#[path = "iam/op_list_ssh_public_keys.rs"]
 mod op_list_ssh_public_keys;
-#[path = "iam/op_list_server_certificates.rs"]
 mod op_list_server_certificates;
-#[path = "iam/op_list_service_specific_credentials.rs"]
 mod op_list_service_specific_credentials;
-#[path = "iam/op_list_user_policies.rs"]
 mod op_list_user_policies;
-#[path = "iam/op_list_users.rs"]
 mod op_list_users;
-#[path = "iam/op_list_virtual_mfa_devices.rs"]
 mod op_list_virtual_mfa_devices;
 
 fn client(context: &Context) -> Result<aws_sdk_iam::Client, SdkServiceError> {

@@ -2,31 +2,18 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "bedrock_agent/op_get_knowledge_base.rs"]
 mod op_get_knowledge_base;
-#[path = "bedrock_agent/op_list_agent_action_groups.rs"]
 mod op_list_agent_action_groups;
-#[path = "bedrock_agent/op_list_agent_aliases.rs"]
 mod op_list_agent_aliases;
-#[path = "bedrock_agent/op_list_agent_collaborators.rs"]
 mod op_list_agent_collaborators;
-#[path = "bedrock_agent/op_list_agent_knowledge_bases.rs"]
 mod op_list_agent_knowledge_bases;
-#[path = "bedrock_agent/op_list_agents.rs"]
 mod op_list_agents;
-#[path = "bedrock_agent/op_list_data_sources.rs"]
 mod op_list_data_sources;
-#[path = "bedrock_agent/op_list_flow_aliases.rs"]
 mod op_list_flow_aliases;
-#[path = "bedrock_agent/op_list_flows.rs"]
 mod op_list_flows;
-#[path = "bedrock_agent/op_list_knowledge_bases.rs"]
 mod op_list_knowledge_bases;
-#[path = "bedrock_agent/op_list_prompts.rs"]
 mod op_list_prompts;
-#[path = "bedrock_agent/op_list_retrieval_instructions.rs"]
 mod op_list_retrieval_instructions;
-#[path = "bedrock_agent/op_list_vpc_configurations.rs"]
 mod op_list_vpc_configurations;
 
 fn client(context: &Context) -> Result<aws_sdk_bedrockagent::Client, SdkServiceError> {

@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "mgn/op_create_application.rs"]
 mod op_create_application;
-#[path = "mgn/op_create_connector.rs"]
 mod op_create_connector;
-#[path = "mgn/op_create_wave.rs"]
 mod op_create_wave;
-#[path = "mgn/op_initialize_service.rs"]
 mod op_initialize_service;
 
 fn client(context: &Context) -> Result<aws_sdk_mgn::Client, SdkServiceError> {

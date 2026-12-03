@@ -2,39 +2,22 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "iotsitewise/op_list_access_policies.rs"]
 mod op_list_access_policies;
-#[path = "iotsitewise/op_list_applications.rs"]
 mod op_list_applications;
-#[path = "iotsitewise/op_list_asset_model_composite_models.rs"]
 mod op_list_asset_model_composite_models;
-#[path = "iotsitewise/op_list_asset_model_properties.rs"]
 mod op_list_asset_model_properties;
-#[path = "iotsitewise/op_list_asset_models.rs"]
 mod op_list_asset_models;
-#[path = "iotsitewise/op_list_asset_properties.rs"]
 mod op_list_asset_properties;
-#[path = "iotsitewise/op_list_assets.rs"]
 mod op_list_assets;
-#[path = "iotsitewise/op_list_computation_models.rs"]
 mod op_list_computation_models;
-#[path = "iotsitewise/op_list_dashboards.rs"]
 mod op_list_dashboards;
-#[path = "iotsitewise/op_list_datasets.rs"]
 mod op_list_datasets;
-#[path = "iotsitewise/op_list_gateways.rs"]
 mod op_list_gateways;
-#[path = "iotsitewise/op_list_pipelines.rs"]
 mod op_list_pipelines;
-#[path = "iotsitewise/op_list_portals.rs"]
 mod op_list_portals;
-#[path = "iotsitewise/op_list_projects.rs"]
 mod op_list_projects;
-#[path = "iotsitewise/op_list_tasks.rs"]
 mod op_list_tasks;
-#[path = "iotsitewise/op_list_time_series.rs"]
 mod op_list_time_series;
-#[path = "iotsitewise/op_list_workspaces.rs"]
 mod op_list_workspaces;
 
 fn client(context: &Context) -> Result<aws_sdk_iotsitewise::Client, SdkServiceError> {

@@ -2,25 +2,15 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "api_gateway/op_create_api_key.rs"]
 mod op_create_api_key;
-#[path = "api_gateway/op_create_authorizer.rs"]
 mod op_create_authorizer;
-#[path = "api_gateway/op_create_domain_name.rs"]
 mod op_create_domain_name;
-#[path = "api_gateway/op_create_domain_name_access_association.rs"]
 mod op_create_domain_name_access_association;
-#[path = "api_gateway/op_create_request_validator.rs"]
 mod op_create_request_validator;
-#[path = "api_gateway/op_create_resource.rs"]
 mod op_create_resource;
-#[path = "api_gateway/op_create_rest_api.rs"]
 mod op_create_rest_api;
-#[path = "api_gateway/op_create_usage_plan.rs"]
 mod op_create_usage_plan;
-#[path = "api_gateway/op_create_vpc_link.rs"]
 mod op_create_vpc_link;
-#[path = "api_gateway/op_generate_client_certificate.rs"]
 mod op_generate_client_certificate;
 
 fn client(context: &Context) -> Result<aws_sdk_apigateway::Client, SdkServiceError> {

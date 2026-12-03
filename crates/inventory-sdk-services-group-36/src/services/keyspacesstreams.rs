@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "keyspacesstreams/op_list_streams.rs"]
 mod op_list_streams;
 
 fn client(context: &Context) -> Result<aws_sdk_keyspacesstreams::Client, SdkServiceError> {

@@ -2,19 +2,12 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "lambda/op_create_alias.rs"]
 mod op_create_alias;
-#[path = "lambda/op_create_capacity_provider.rs"]
 mod op_create_capacity_provider;
-#[path = "lambda/op_create_code_signing_config.rs"]
 mod op_create_code_signing_config;
-#[path = "lambda/op_create_event_source_mapping.rs"]
 mod op_create_event_source_mapping;
-#[path = "lambda/op_create_function.rs"]
 mod op_create_function;
-#[path = "lambda/op_publish_layer_version.rs"]
 mod op_publish_layer_version;
-#[path = "lambda/op_publish_version.rs"]
 mod op_publish_version;
 
 fn client(context: &Context) -> Result<aws_sdk_lambda::Client, SdkServiceError> {

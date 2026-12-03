@@ -2,19 +2,12 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "qbusiness/op_get_retriever.rs"]
 mod op_get_retriever;
-#[path = "qbusiness/op_list_applications.rs"]
 mod op_list_applications;
-#[path = "qbusiness/op_list_data_sources.rs"]
 mod op_list_data_sources;
-#[path = "qbusiness/op_list_indices.rs"]
 mod op_list_indices;
-#[path = "qbusiness/op_list_plugins.rs"]
 mod op_list_plugins;
-#[path = "qbusiness/op_list_retrievers.rs"]
 mod op_list_retrievers;
-#[path = "qbusiness/op_list_web_experiences.rs"]
 mod op_list_web_experiences;
 
 fn client(context: &Context) -> Result<aws_sdk_qbusiness::Client, SdkServiceError> {

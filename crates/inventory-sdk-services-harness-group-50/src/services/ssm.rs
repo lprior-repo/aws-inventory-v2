@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "ssm/op_create_activation.rs"]
 mod op_create_activation;
 
 fn client(context: &Context) -> Result<aws_sdk_ssm::Client, SdkServiceError> {

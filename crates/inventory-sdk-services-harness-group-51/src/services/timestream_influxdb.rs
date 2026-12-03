@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "timestream_influxdb/op_create_db_instance.rs"]
 mod op_create_db_instance;
-#[path = "timestream_influxdb/op_create_db_parameter_group.rs"]
 mod op_create_db_parameter_group;
 
 fn client(context: &Context) -> Result<aws_sdk_timestreaminfluxdb::Client, SdkServiceError> {

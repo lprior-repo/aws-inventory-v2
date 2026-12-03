@@ -2,25 +2,15 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "sesv2/op_associate_email_identity_certificate.rs"]
 mod op_associate_email_identity_certificate;
-#[path = "sesv2/op_create_configuration_set.rs"]
 mod op_create_configuration_set;
-#[path = "sesv2/op_create_contact_list.rs"]
 mod op_create_contact_list;
-#[path = "sesv2/op_create_dedicated_ip_pool.rs"]
 mod op_create_dedicated_ip_pool;
-#[path = "sesv2/op_create_email_identity.rs"]
 mod op_create_email_identity;
-#[path = "sesv2/op_create_email_template.rs"]
 mod op_create_email_template;
-#[path = "sesv2/op_create_export_job.rs"]
 mod op_create_export_job;
-#[path = "sesv2/op_create_multi_region_endpoint.rs"]
 mod op_create_multi_region_endpoint;
-#[path = "sesv2/op_create_tenant.rs"]
 mod op_create_tenant;
-#[path = "sesv2/op_update_reputation_entity_customer_managed_status.rs"]
 mod op_update_reputation_entity_customer_managed_status;
 
 fn client(context: &Context) -> Result<aws_sdk_sesv2::Client, SdkServiceError> {

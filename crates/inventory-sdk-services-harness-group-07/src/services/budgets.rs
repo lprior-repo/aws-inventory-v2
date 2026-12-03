@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "budgets/op_create_budget.rs"]
 mod op_create_budget;
 
 fn client(context: &Context) -> Result<aws_sdk_budgets::Client, SdkServiceError> {

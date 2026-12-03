@@ -2,25 +2,15 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "chime_sdk_voice/op_get_sip_media_application.rs"]
 mod op_get_sip_media_application;
-#[path = "chime_sdk_voice/op_get_sip_rule.rs"]
 mod op_get_sip_rule;
-#[path = "chime_sdk_voice/op_get_voice_connector.rs"]
 mod op_get_voice_connector;
-#[path = "chime_sdk_voice/op_get_voice_connector_group.rs"]
 mod op_get_voice_connector_group;
-#[path = "chime_sdk_voice/op_list_phone_numbers.rs"]
 mod op_list_phone_numbers;
-#[path = "chime_sdk_voice/op_list_sip_media_applications.rs"]
 mod op_list_sip_media_applications;
-#[path = "chime_sdk_voice/op_list_sip_rules.rs"]
 mod op_list_sip_rules;
-#[path = "chime_sdk_voice/op_list_voice_connector_groups.rs"]
 mod op_list_voice_connector_groups;
-#[path = "chime_sdk_voice/op_list_voice_connectors.rs"]
 mod op_list_voice_connectors;
-#[path = "chime_sdk_voice/op_list_voice_profile_domains.rs"]
 mod op_list_voice_profile_domains;
 
 fn client(context: &Context) -> Result<aws_sdk_chimesdkvoice::Client, SdkServiceError> {

@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "backup_gateway/op_get_gateway.rs"]
 mod op_get_gateway;
-#[path = "backup_gateway/op_get_hypervisor.rs"]
 mod op_get_hypervisor;
-#[path = "backup_gateway/op_get_virtual_machine.rs"]
 mod op_get_virtual_machine;
-#[path = "backup_gateway/op_list_gateways.rs"]
 mod op_list_gateways;
-#[path = "backup_gateway/op_list_hypervisors.rs"]
 mod op_list_hypervisors;
-#[path = "backup_gateway/op_list_virtual_machines.rs"]
 mod op_list_virtual_machines;
 
 fn client(context: &Context) -> Result<aws_sdk_backupgateway::Client, SdkServiceError> {

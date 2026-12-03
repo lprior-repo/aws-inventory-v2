@@ -2,37 +2,21 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "config_service/op_describe_aggregation_authorizations.rs"]
 mod op_describe_aggregation_authorizations;
-#[path = "config_service/op_describe_config_rule_evaluation_status.rs"]
 mod op_describe_config_rule_evaluation_status;
-#[path = "config_service/op_describe_config_rules.rs"]
 mod op_describe_config_rules;
-#[path = "config_service/op_describe_configuration_aggregators.rs"]
 mod op_describe_configuration_aggregators;
-#[path = "config_service/op_describe_configuration_recorder_status.rs"]
 mod op_describe_configuration_recorder_status;
-#[path = "config_service/op_describe_configuration_recorders.rs"]
 mod op_describe_configuration_recorders;
-#[path = "config_service/op_describe_conformance_pack_status.rs"]
 mod op_describe_conformance_pack_status;
-#[path = "config_service/op_describe_conformance_packs.rs"]
 mod op_describe_conformance_packs;
-#[path = "config_service/op_describe_delivery_channels.rs"]
 mod op_describe_delivery_channels;
-#[path = "config_service/op_describe_organization_config_rules.rs"]
 mod op_describe_organization_config_rules;
-#[path = "config_service/op_describe_organization_conformance_packs.rs"]
 mod op_describe_organization_conformance_packs;
-#[path = "config_service/op_describe_retention_configurations.rs"]
 mod op_describe_retention_configurations;
-#[path = "config_service/op_list_configuration_recorders.rs"]
 mod op_list_configuration_recorders;
-#[path = "config_service/op_list_connectors.rs"]
 mod op_list_connectors;
-#[path = "config_service/op_list_resource_evaluations.rs"]
 mod op_list_resource_evaluations;
-#[path = "config_service/op_list_stored_queries.rs"]
 mod op_list_stored_queries;
 
 fn client(context: &Context) -> Result<aws_sdk_config::Client, SdkServiceError> {

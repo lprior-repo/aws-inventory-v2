@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "lambda_microvms/op_create_microvm_image.rs"]
 mod op_create_microvm_image;
 
 fn client(context: &Context) -> Result<aws_sdk_lambdamicrovms::Client, SdkServiceError> {

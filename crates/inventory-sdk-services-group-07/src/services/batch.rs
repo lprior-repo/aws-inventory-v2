@@ -2,21 +2,13 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "batch/op_describe_compute_environments.rs"]
 mod op_describe_compute_environments;
-#[path = "batch/op_describe_job_queues.rs"]
 mod op_describe_job_queues;
-#[path = "batch/op_describe_service_environments.rs"]
 mod op_describe_service_environments;
-#[path = "batch/op_list_consumable_resources.rs"]
 mod op_list_consumable_resources;
-#[path = "batch/op_list_jobs.rs"]
 mod op_list_jobs;
-#[path = "batch/op_list_quota_shares.rs"]
 mod op_list_quota_shares;
-#[path = "batch/op_list_scheduling_policies.rs"]
 mod op_list_scheduling_policies;
-#[path = "batch/op_list_service_jobs.rs"]
 mod op_list_service_jobs;
 
 fn client(context: &Context) -> Result<aws_sdk_batch::Client, SdkServiceError> {

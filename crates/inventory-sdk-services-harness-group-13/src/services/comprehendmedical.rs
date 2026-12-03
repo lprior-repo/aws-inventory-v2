@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "comprehendmedical/op_start_entities_detection_v2_job.rs"]
 mod op_start_entities_detection_v2_job;
-#[path = "comprehendmedical/op_start_phi_detection_job.rs"]
 mod op_start_phi_detection_job;
 
 fn client(context: &Context) -> Result<aws_sdk_comprehendmedical::Client, SdkServiceError> {

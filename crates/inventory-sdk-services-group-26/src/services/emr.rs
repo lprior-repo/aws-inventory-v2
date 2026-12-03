@@ -2,21 +2,13 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "emr/op_list_clusters.rs"]
 mod op_list_clusters;
-#[path = "emr/op_list_instance_fleets.rs"]
 mod op_list_instance_fleets;
-#[path = "emr/op_list_instance_groups.rs"]
 mod op_list_instance_groups;
-#[path = "emr/op_list_notebook_executions.rs"]
 mod op_list_notebook_executions;
-#[path = "emr/op_list_security_configurations.rs"]
 mod op_list_security_configurations;
-#[path = "emr/op_list_steps.rs"]
 mod op_list_steps;
-#[path = "emr/op_list_studio_session_mappings.rs"]
 mod op_list_studio_session_mappings;
-#[path = "emr/op_list_studios.rs"]
 mod op_list_studios;
 
 fn client(context: &Context) -> Result<aws_sdk_emr::Client, SdkServiceError> {

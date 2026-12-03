@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "wickr/op_create_network.rs"]
 mod op_create_network;
 
 fn client(context: &Context) -> Result<aws_sdk_wickr::Client, SdkServiceError> {

@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "kafka/op_create_channel.rs"]
 mod op_create_channel;
-#[path = "kafka/op_create_cluster_v2.rs"]
 mod op_create_cluster_v2;
-#[path = "kafka/op_create_configuration.rs"]
 mod op_create_configuration;
-#[path = "kafka/op_create_replicator.rs"]
 mod op_create_replicator;
-#[path = "kafka/op_create_topic.rs"]
 mod op_create_topic;
-#[path = "kafka/op_update_configuration.rs"]
 mod op_update_configuration;
 
 fn client(context: &Context) -> Result<aws_sdk_kafka::Client, SdkServiceError> {

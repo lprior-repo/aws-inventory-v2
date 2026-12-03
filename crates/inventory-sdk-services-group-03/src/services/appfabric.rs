@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "appfabric/op_get_app_bundle.rs"]
 mod op_get_app_bundle;
-#[path = "appfabric/op_list_app_authorizations.rs"]
 mod op_list_app_authorizations;
-#[path = "appfabric/op_list_app_bundles.rs"]
 mod op_list_app_bundles;
-#[path = "appfabric/op_list_ingestion_destinations.rs"]
 mod op_list_ingestion_destinations;
-#[path = "appfabric/op_list_ingestions.rs"]
 mod op_list_ingestions;
 
 fn client(context: &Context) -> Result<aws_sdk_appfabric::Client, SdkServiceError> {

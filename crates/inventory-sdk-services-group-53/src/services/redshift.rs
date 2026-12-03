@@ -2,49 +2,27 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "redshift/op_describe_cluster_db_revisions.rs"]
 mod op_describe_cluster_db_revisions;
-#[path = "redshift/op_describe_cluster_parameter_groups.rs"]
 mod op_describe_cluster_parameter_groups;
-#[path = "redshift/op_describe_cluster_security_groups.rs"]
 mod op_describe_cluster_security_groups;
-#[path = "redshift/op_describe_cluster_snapshots.rs"]
 mod op_describe_cluster_snapshots;
-#[path = "redshift/op_describe_cluster_subnet_groups.rs"]
 mod op_describe_cluster_subnet_groups;
-#[path = "redshift/op_describe_data_shares_for_producer.rs"]
 mod op_describe_data_shares_for_producer;
-#[path = "redshift/op_describe_endpoint_access.rs"]
 mod op_describe_endpoint_access;
-#[path = "redshift/op_describe_endpoint_authorization.rs"]
 mod op_describe_endpoint_authorization;
-#[path = "redshift/op_describe_event_subscriptions.rs"]
 mod op_describe_event_subscriptions;
-#[path = "redshift/op_describe_hsm_client_certificates.rs"]
 mod op_describe_hsm_client_certificates;
-#[path = "redshift/op_describe_hsm_configurations.rs"]
 mod op_describe_hsm_configurations;
-#[path = "redshift/op_describe_inbound_integrations.rs"]
 mod op_describe_inbound_integrations;
-#[path = "redshift/op_describe_integrations.rs"]
 mod op_describe_integrations;
-#[path = "redshift/op_describe_qev2_idc_applications.rs"]
 mod op_describe_qev2_idc_applications;
-#[path = "redshift/op_describe_redshift_idc_applications.rs"]
 mod op_describe_redshift_idc_applications;
-#[path = "redshift/op_describe_reserved_node_exchange_status.rs"]
 mod op_describe_reserved_node_exchange_status;
-#[path = "redshift/op_describe_reserved_nodes.rs"]
 mod op_describe_reserved_nodes;
-#[path = "redshift/op_describe_scheduled_actions.rs"]
 mod op_describe_scheduled_actions;
-#[path = "redshift/op_describe_snapshot_copy_grants.rs"]
 mod op_describe_snapshot_copy_grants;
-#[path = "redshift/op_describe_snapshot_schedules.rs"]
 mod op_describe_snapshot_schedules;
-#[path = "redshift/op_describe_usage_limits.rs"]
 mod op_describe_usage_limits;
-#[path = "redshift/op_list_recommendations.rs"]
 mod op_list_recommendations;
 
 fn client(context: &Context) -> Result<aws_sdk_redshift::Client, SdkServiceError> {

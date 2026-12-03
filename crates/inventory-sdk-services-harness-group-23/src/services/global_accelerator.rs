@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "global_accelerator/op_create_accelerator.rs"]
 mod op_create_accelerator;
-#[path = "global_accelerator/op_create_endpoint_group.rs"]
 mod op_create_endpoint_group;
-#[path = "global_accelerator/op_create_listener.rs"]
 mod op_create_listener;
 
 fn client(context: &Context) -> Result<aws_sdk_globalaccelerator::Client, SdkServiceError> {

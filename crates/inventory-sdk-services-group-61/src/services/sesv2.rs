@@ -2,37 +2,21 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "sesv2/op_get_dedicated_ips.rs"]
 mod op_get_dedicated_ips;
-#[path = "sesv2/op_list_configuration_sets.rs"]
 mod op_list_configuration_sets;
-#[path = "sesv2/op_list_contact_lists.rs"]
 mod op_list_contact_lists;
-#[path = "sesv2/op_list_custom_verification_email_templates.rs"]
 mod op_list_custom_verification_email_templates;
-#[path = "sesv2/op_list_dedicated_ip_pools.rs"]
 mod op_list_dedicated_ip_pools;
-#[path = "sesv2/op_list_deliverability_test_reports.rs"]
 mod op_list_deliverability_test_reports;
-#[path = "sesv2/op_list_email_identities.rs"]
 mod op_list_email_identities;
-#[path = "sesv2/op_list_email_identity_certificates.rs"]
 mod op_list_email_identity_certificates;
-#[path = "sesv2/op_list_email_templates.rs"]
 mod op_list_email_templates;
-#[path = "sesv2/op_list_export_jobs.rs"]
 mod op_list_export_jobs;
-#[path = "sesv2/op_list_import_jobs.rs"]
 mod op_list_import_jobs;
-#[path = "sesv2/op_list_multi_region_endpoints.rs"]
 mod op_list_multi_region_endpoints;
-#[path = "sesv2/op_list_recommendations.rs"]
 mod op_list_recommendations;
-#[path = "sesv2/op_list_reputation_entities.rs"]
 mod op_list_reputation_entities;
-#[path = "sesv2/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
-#[path = "sesv2/op_list_tenants.rs"]
 mod op_list_tenants;
 
 fn client(context: &Context) -> Result<aws_sdk_sesv2::Client, SdkServiceError> {

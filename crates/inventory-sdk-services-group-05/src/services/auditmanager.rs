@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "auditmanager/op_list_assessment_frameworks.rs"]
 mod op_list_assessment_frameworks;
-#[path = "auditmanager/op_list_assessment_reports.rs"]
 mod op_list_assessment_reports;
-#[path = "auditmanager/op_list_assessments.rs"]
 mod op_list_assessments;
-#[path = "auditmanager/op_list_controls.rs"]
 mod op_list_controls;
 
 fn client(context: &Context) -> Result<aws_sdk_auditmanager::Client, SdkServiceError> {

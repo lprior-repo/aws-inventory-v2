@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "dataexchange/op_create_data_grant.rs"]
 mod op_create_data_grant;
-#[path = "dataexchange/op_create_data_set.rs"]
 mod op_create_data_set;
-#[path = "dataexchange/op_create_revision.rs"]
 mod op_create_revision;
 
 fn client(context: &Context) -> Result<aws_sdk_dataexchange::Client, SdkServiceError> {

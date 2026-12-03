@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "codeguru_reviewer/op_associate_repository.rs"]
 mod op_associate_repository;
 
 fn client(context: &Context) -> Result<aws_sdk_codegurureviewer::Client, SdkServiceError> {

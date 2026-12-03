@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "voice_id/op_create_domain.rs"]
 mod op_create_domain;
-#[path = "voice_id/op_create_watchlist.rs"]
 mod op_create_watchlist;
 
 fn client(context: &Context) -> Result<aws_sdk_voiceid::Client, SdkServiceError> {

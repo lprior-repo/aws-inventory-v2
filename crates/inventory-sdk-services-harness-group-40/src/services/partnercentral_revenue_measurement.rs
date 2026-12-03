@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "partnercentral_revenue_measurement/op_create_marketplace_revenue_share.rs"]
 mod op_create_marketplace_revenue_share;
 
 fn client(context: &Context) -> Result<aws_sdk_partnercentralrevenuemeasurement::Client, SdkServiceError> {

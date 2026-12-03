@@ -2,49 +2,27 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "lightsail/op_get_alarms.rs"]
 mod op_get_alarms;
-#[path = "lightsail/op_get_buckets.rs"]
 mod op_get_buckets;
-#[path = "lightsail/op_get_certificates.rs"]
 mod op_get_certificates;
-#[path = "lightsail/op_get_container_service_deployments.rs"]
 mod op_get_container_service_deployments;
-#[path = "lightsail/op_get_container_services.rs"]
 mod op_get_container_services;
-#[path = "lightsail/op_get_disk.rs"]
 mod op_get_disk;
-#[path = "lightsail/op_get_disk_snapshot.rs"]
 mod op_get_disk_snapshot;
-#[path = "lightsail/op_get_disk_snapshots.rs"]
 mod op_get_disk_snapshots;
-#[path = "lightsail/op_get_disks.rs"]
 mod op_get_disks;
-#[path = "lightsail/op_get_distributions.rs"]
 mod op_get_distributions;
-#[path = "lightsail/op_get_domain.rs"]
 mod op_get_domain;
-#[path = "lightsail/op_get_domains.rs"]
 mod op_get_domains;
-#[path = "lightsail/op_get_instance.rs"]
 mod op_get_instance;
-#[path = "lightsail/op_get_instance_snapshot.rs"]
 mod op_get_instance_snapshot;
-#[path = "lightsail/op_get_instance_snapshots.rs"]
 mod op_get_instance_snapshots;
-#[path = "lightsail/op_get_instances.rs"]
 mod op_get_instances;
-#[path = "lightsail/op_get_load_balancer.rs"]
 mod op_get_load_balancer;
-#[path = "lightsail/op_get_load_balancers.rs"]
 mod op_get_load_balancers;
-#[path = "lightsail/op_get_relational_database_snapshot.rs"]
 mod op_get_relational_database_snapshot;
-#[path = "lightsail/op_get_relational_database_snapshots.rs"]
 mod op_get_relational_database_snapshots;
-#[path = "lightsail/op_get_static_ip.rs"]
 mod op_get_static_ip;
-#[path = "lightsail/op_get_static_ips.rs"]
 mod op_get_static_ips;
 
 fn client(context: &Context) -> Result<aws_sdk_lightsail::Client, SdkServiceError> {

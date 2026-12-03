@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "xray/op_get_group.rs"]
 mod op_get_group;
-#[path = "xray/op_get_groups.rs"]
 mod op_get_groups;
-#[path = "xray/op_get_indexing_rules.rs"]
 mod op_get_indexing_rules;
-#[path = "xray/op_get_sampling_rules.rs"]
 mod op_get_sampling_rules;
-#[path = "xray/op_list_resource_policies.rs"]
 mod op_list_resource_policies;
-#[path = "xray/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client(context: &Context) -> Result<aws_sdk_xray::Client, SdkServiceError> {

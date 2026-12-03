@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "backup_gateway/op_import_hypervisor_configuration.rs"]
 mod op_import_hypervisor_configuration;
 
 fn client(context: &Context) -> Result<aws_sdk_backupgateway::Client, SdkServiceError> {

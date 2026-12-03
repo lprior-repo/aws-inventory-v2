@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "sagemaker_geospatial/op_list_earth_observation_jobs.rs"]
 mod op_list_earth_observation_jobs;
-#[path = "sagemaker_geospatial/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
-#[path = "sagemaker_geospatial/op_list_vector_enrichment_jobs.rs"]
 mod op_list_vector_enrichment_jobs;
 
 fn client(context: &Context) -> Result<aws_sdk_sagemakergeospatial::Client, SdkServiceError> {

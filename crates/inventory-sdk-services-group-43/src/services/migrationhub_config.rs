@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "migrationhub_config/op_describe_home_region_controls.rs"]
 mod op_describe_home_region_controls;
 
 fn client(context: &Context) -> Result<aws_sdk_migrationhubconfig::Client, SdkServiceError> {

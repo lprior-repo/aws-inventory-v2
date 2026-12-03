@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "cloudtrail/op_create_channel.rs"]
 mod op_create_channel;
-#[path = "cloudtrail/op_create_dashboard.rs"]
 mod op_create_dashboard;
-#[path = "cloudtrail/op_create_event_data_store.rs"]
 mod op_create_event_data_store;
-#[path = "cloudtrail/op_create_trail.rs"]
 mod op_create_trail;
-#[path = "cloudtrail/op_start_import.rs"]
 mod op_start_import;
 
 fn client(context: &Context) -> Result<aws_sdk_cloudtrail::Client, SdkServiceError> {

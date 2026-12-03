@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "managedblockchain/op_list_accessors.rs"]
 mod op_list_accessors;
-#[path = "managedblockchain/op_list_members.rs"]
 mod op_list_members;
-#[path = "managedblockchain/op_list_networks.rs"]
 mod op_list_networks;
 
 fn client(context: &Context) -> Result<aws_sdk_managedblockchain::Client, SdkServiceError> {

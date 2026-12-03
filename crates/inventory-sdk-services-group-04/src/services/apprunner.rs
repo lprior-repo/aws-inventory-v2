@@ -2,27 +2,16 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "apprunner/op_describe_auto_scaling_configuration.rs"]
 mod op_describe_auto_scaling_configuration;
-#[path = "apprunner/op_describe_observability_configuration.rs"]
 mod op_describe_observability_configuration;
-#[path = "apprunner/op_describe_service.rs"]
 mod op_describe_service;
-#[path = "apprunner/op_describe_vpc_connector.rs"]
 mod op_describe_vpc_connector;
-#[path = "apprunner/op_describe_vpc_ingress_connection.rs"]
 mod op_describe_vpc_ingress_connection;
-#[path = "apprunner/op_list_auto_scaling_configurations.rs"]
 mod op_list_auto_scaling_configurations;
-#[path = "apprunner/op_list_connections.rs"]
 mod op_list_connections;
-#[path = "apprunner/op_list_observability_configurations.rs"]
 mod op_list_observability_configurations;
-#[path = "apprunner/op_list_services.rs"]
 mod op_list_services;
-#[path = "apprunner/op_list_vpc_connectors.rs"]
 mod op_list_vpc_connectors;
-#[path = "apprunner/op_list_vpc_ingress_connections.rs"]
 mod op_list_vpc_ingress_connections;
 
 fn client(context: &Context) -> Result<aws_sdk_apprunner::Client, SdkServiceError> {

@@ -2,19 +2,12 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "network_firewall/op_list_container_associations.rs"]
 mod op_list_container_associations;
-#[path = "network_firewall/op_list_firewall_policies.rs"]
 mod op_list_firewall_policies;
-#[path = "network_firewall/op_list_firewall_policies_v2.rs"]
 mod op_list_firewall_policies_v2;
-#[path = "network_firewall/op_list_firewalls.rs"]
 mod op_list_firewalls;
-#[path = "network_firewall/op_list_rule_groups.rs"]
 mod op_list_rule_groups;
-#[path = "network_firewall/op_list_tls_inspection_configurations.rs"]
 mod op_list_tls_inspection_configurations;
-#[path = "network_firewall/op_list_vpc_endpoint_associations.rs"]
 mod op_list_vpc_endpoint_associations;
 
 fn client(context: &Context) -> Result<aws_sdk_networkfirewall::Client, SdkServiceError> {

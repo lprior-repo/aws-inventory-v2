@@ -2,19 +2,12 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "iotfleetwise/op_list_campaigns.rs"]
 mod op_list_campaigns;
-#[path = "iotfleetwise/op_list_decoder_manifests.rs"]
 mod op_list_decoder_manifests;
-#[path = "iotfleetwise/op_list_fleets.rs"]
 mod op_list_fleets;
-#[path = "iotfleetwise/op_list_model_manifests.rs"]
 mod op_list_model_manifests;
-#[path = "iotfleetwise/op_list_signal_catalogs.rs"]
 mod op_list_signal_catalogs;
-#[path = "iotfleetwise/op_list_state_templates.rs"]
 mod op_list_state_templates;
-#[path = "iotfleetwise/op_list_vehicles.rs"]
 mod op_list_vehicles;
 
 fn client(context: &Context) -> Result<aws_sdk_iotfleetwise::Client, SdkServiceError> {

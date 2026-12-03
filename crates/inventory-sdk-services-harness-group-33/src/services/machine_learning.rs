@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "machine_learning/op_create_data_source_from_s3.rs"]
 mod op_create_data_source_from_s3;
-#[path = "machine_learning/op_create_ml_model.rs"]
 mod op_create_ml_model;
 
 fn client(context: &Context) -> Result<aws_sdk_machinelearning::Client, SdkServiceError> {

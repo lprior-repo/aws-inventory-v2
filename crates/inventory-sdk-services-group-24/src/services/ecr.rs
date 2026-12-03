@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "ecr/op_describe_images.rs"]
 mod op_describe_images;
-#[path = "ecr/op_describe_pull_through_cache_rules.rs"]
 mod op_describe_pull_through_cache_rules;
-#[path = "ecr/op_describe_replication_backfill_results.rs"]
 mod op_describe_replication_backfill_results;
-#[path = "ecr/op_describe_repositories.rs"]
 mod op_describe_repositories;
-#[path = "ecr/op_describe_repository_creation_templates.rs"]
 mod op_describe_repository_creation_templates;
-#[path = "ecr/op_list_replication_backfills.rs"]
 mod op_list_replication_backfills;
 
 fn client(context: &Context) -> Result<aws_sdk_ecr::Client, SdkServiceError> {

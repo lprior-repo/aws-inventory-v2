@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "connectcases/op_create_domain.rs"]
 mod op_create_domain;
-#[path = "connectcases/op_create_layout.rs"]
 mod op_create_layout;
-#[path = "connectcases/op_create_template.rs"]
 mod op_create_template;
 
 fn client(context: &Context) -> Result<aws_sdk_connectcases::Client, SdkServiceError> {

@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "waf_regional/op_create_ip_set.rs"]
 mod op_create_ip_set;
-#[path = "waf_regional/op_create_rate_based_rule.rs"]
 mod op_create_rate_based_rule;
-#[path = "waf_regional/op_create_rule.rs"]
 mod op_create_rule;
-#[path = "waf_regional/op_create_xss_match_set.rs"]
 mod op_create_xss_match_set;
-#[path = "waf_regional/op_get_change_token.rs"]
 mod op_get_change_token;
 
 fn client(context: &Context) -> Result<aws_sdk_wafregional::Client, SdkServiceError> {

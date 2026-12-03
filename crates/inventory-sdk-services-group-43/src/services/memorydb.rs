@@ -2,19 +2,12 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "memorydb/op_describe_acls.rs"]
 mod op_describe_acls;
-#[path = "memorydb/op_describe_clusters.rs"]
 mod op_describe_clusters;
-#[path = "memorydb/op_describe_multi_region_clusters.rs"]
 mod op_describe_multi_region_clusters;
-#[path = "memorydb/op_describe_parameter_groups.rs"]
 mod op_describe_parameter_groups;
-#[path = "memorydb/op_describe_snapshots.rs"]
 mod op_describe_snapshots;
-#[path = "memorydb/op_describe_subnet_groups.rs"]
 mod op_describe_subnet_groups;
-#[path = "memorydb/op_describe_users.rs"]
 mod op_describe_users;
 
 fn client(context: &Context) -> Result<aws_sdk_memorydb::Client, SdkServiceError> {

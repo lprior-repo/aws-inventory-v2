@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "backupsearch/op_start_search_job.rs"]
 mod op_start_search_job;
 
 fn client(context: &Context) -> Result<aws_sdk_backupsearch::Client, SdkServiceError> {

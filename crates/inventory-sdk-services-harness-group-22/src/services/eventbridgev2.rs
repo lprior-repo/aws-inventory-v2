@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "eventbridgev2/op_create_event_bus.rs"]
 mod op_create_event_bus;
 
 fn client(context: &Context) -> Result<aws_sdk_eventbridgev2::Client, SdkServiceError> {

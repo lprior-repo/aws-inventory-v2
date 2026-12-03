@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "guardduty/op_list_custom_detection_rule_associations.rs"]
 mod op_list_custom_detection_rule_associations;
-#[path = "guardduty/op_list_custom_detection_rules.rs"]
 mod op_list_custom_detection_rules;
-#[path = "guardduty/op_list_detectors.rs"]
 mod op_list_detectors;
-#[path = "guardduty/op_list_filters.rs"]
 mod op_list_filters;
-#[path = "guardduty/op_list_malware_protection_plans.rs"]
 mod op_list_malware_protection_plans;
-#[path = "guardduty/op_list_publishing_destinations.rs"]
 mod op_list_publishing_destinations;
 
 fn client(context: &Context) -> Result<aws_sdk_guardduty::Client, SdkServiceError> {

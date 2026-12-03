@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "amp/op_create_anomaly_detector.rs"]
 mod op_create_anomaly_detector;
-#[path = "amp/op_create_scraper.rs"]
 mod op_create_scraper;
-#[path = "amp/op_create_workspace.rs"]
 mod op_create_workspace;
 
 fn client(context: &Context) -> Result<aws_sdk_amp::Client, SdkServiceError> {

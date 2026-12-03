@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "omics/op_create_run_cache.rs"]
 mod op_create_run_cache;
-#[path = "omics/op_create_run_group.rs"]
 mod op_create_run_group;
-#[path = "omics/op_create_workflow.rs"]
 mod op_create_workflow;
-#[path = "omics/op_create_workflow_version.rs"]
 mod op_create_workflow_version;
 
 fn client(context: &Context) -> Result<aws_sdk_omics::Client, SdkServiceError> {

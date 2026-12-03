@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "rbin/op_list_rules.rs"]
 mod op_list_rules;
 
 fn client(context: &Context) -> Result<aws_sdk_rbin::Client, SdkServiceError> {

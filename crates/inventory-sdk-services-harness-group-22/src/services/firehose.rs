@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "firehose/op_create_delivery_stream.rs"]
 mod op_create_delivery_stream;
 
 fn client(context: &Context) -> Result<aws_sdk_firehose::Client, SdkServiceError> {

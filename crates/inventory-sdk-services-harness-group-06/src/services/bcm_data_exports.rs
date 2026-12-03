@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "bcm_data_exports/op_create_export.rs"]
 mod op_create_export;
 
 fn client(context: &Context) -> Result<aws_sdk_bcmdataexports::Client, SdkServiceError> {

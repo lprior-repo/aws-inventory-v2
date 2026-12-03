@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "ram/op_get_resource_share_invitations.rs"]
 mod op_get_resource_share_invitations;
-#[path = "ram/op_get_resource_shares.rs"]
 mod op_get_resource_shares;
-#[path = "ram/op_list_permission_associations.rs"]
 mod op_list_permission_associations;
-#[path = "ram/op_list_permissions.rs"]
 mod op_list_permissions;
-#[path = "ram/op_list_replace_permission_associations_work.rs"]
 mod op_list_replace_permission_associations_work;
-#[path = "ram/op_list_source_associations.rs"]
 mod op_list_source_associations;
 
 fn client(context: &Context) -> Result<aws_sdk_ram::Client, SdkServiceError> {

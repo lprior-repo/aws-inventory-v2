@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "savingsplans/op_create_savings_plan.rs"]
 mod op_create_savings_plan;
-#[path = "savingsplans/op_describe_savings_plans_offerings.rs"]
 mod op_describe_savings_plans_offerings;
 
 fn client(context: &Context) -> Result<aws_sdk_savingsplans::Client, SdkServiceError> {

@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "rum/op_create_app_monitor.rs"]
 mod op_create_app_monitor;
 
 fn client(context: &Context) -> Result<aws_sdk_rum::Client, SdkServiceError> {

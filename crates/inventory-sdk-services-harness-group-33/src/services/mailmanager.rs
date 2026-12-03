@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "mailmanager/op_create_archive.rs"]
 mod op_create_archive;
 
 fn client(context: &Context) -> Result<aws_sdk_mailmanager::Client, SdkServiceError> {

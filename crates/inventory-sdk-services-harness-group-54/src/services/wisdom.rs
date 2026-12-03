@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "wisdom/op_create_assistant.rs"]
 mod op_create_assistant;
-#[path = "wisdom/op_create_assistant_association.rs"]
 mod op_create_assistant_association;
-#[path = "wisdom/op_create_content.rs"]
 mod op_create_content;
-#[path = "wisdom/op_create_knowledge_base.rs"]
 mod op_create_knowledge_base;
-#[path = "wisdom/op_create_quick_response.rs"]
 mod op_create_quick_response;
-#[path = "wisdom/op_start_content_upload.rs"]
 mod op_start_content_upload;
 
 fn client(context: &Context) -> Result<aws_sdk_wisdom::Client, SdkServiceError> {

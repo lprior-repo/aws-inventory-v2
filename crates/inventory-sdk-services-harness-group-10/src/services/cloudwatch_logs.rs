@@ -2,33 +2,19 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "cloudwatch_logs/op_create_delivery.rs"]
 mod op_create_delivery;
-#[path = "cloudwatch_logs/op_create_export_task.rs"]
 mod op_create_export_task;
-#[path = "cloudwatch_logs/op_create_import_task.rs"]
 mod op_create_import_task;
-#[path = "cloudwatch_logs/op_create_log_anomaly_detector.rs"]
 mod op_create_log_anomaly_detector;
-#[path = "cloudwatch_logs/op_create_log_group.rs"]
 mod op_create_log_group;
-#[path = "cloudwatch_logs/op_create_log_stream.rs"]
 mod op_create_log_stream;
-#[path = "cloudwatch_logs/op_create_lookup_table.rs"]
 mod op_create_lookup_table;
-#[path = "cloudwatch_logs/op_create_scheduled_query.rs"]
 mod op_create_scheduled_query;
-#[path = "cloudwatch_logs/op_put_delivery_destination.rs"]
 mod op_put_delivery_destination;
-#[path = "cloudwatch_logs/op_put_delivery_source.rs"]
 mod op_put_delivery_source;
-#[path = "cloudwatch_logs/op_put_destination.rs"]
 mod op_put_destination;
-#[path = "cloudwatch_logs/op_put_integration.rs"]
 mod op_put_integration;
-#[path = "cloudwatch_logs/op_put_metric_filter.rs"]
 mod op_put_metric_filter;
-#[path = "cloudwatch_logs/op_put_resource_policy.rs"]
 mod op_put_resource_policy;
 
 fn client(context: &Context) -> Result<aws_sdk_cloudwatchlogs::Client, SdkServiceError> {

@@ -2,21 +2,13 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "wisdom/op_get_assistant.rs"]
 mod op_get_assistant;
-#[path = "wisdom/op_get_assistant_association.rs"]
 mod op_get_assistant_association;
-#[path = "wisdom/op_get_knowledge_base.rs"]
 mod op_get_knowledge_base;
-#[path = "wisdom/op_list_assistant_associations.rs"]
 mod op_list_assistant_associations;
-#[path = "wisdom/op_list_assistants.rs"]
 mod op_list_assistants;
-#[path = "wisdom/op_list_import_jobs.rs"]
 mod op_list_import_jobs;
-#[path = "wisdom/op_list_knowledge_bases.rs"]
 mod op_list_knowledge_bases;
-#[path = "wisdom/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client(context: &Context) -> Result<aws_sdk_wisdom::Client, SdkServiceError> {

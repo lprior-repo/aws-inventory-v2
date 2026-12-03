@@ -2,25 +2,15 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "app_mesh/op_describe_mesh.rs"]
 mod op_describe_mesh;
-#[path = "app_mesh/op_describe_virtual_router.rs"]
 mod op_describe_virtual_router;
-#[path = "app_mesh/op_describe_virtual_service.rs"]
 mod op_describe_virtual_service;
-#[path = "app_mesh/op_list_gateway_routes.rs"]
 mod op_list_gateway_routes;
-#[path = "app_mesh/op_list_meshes.rs"]
 mod op_list_meshes;
-#[path = "app_mesh/op_list_routes.rs"]
 mod op_list_routes;
-#[path = "app_mesh/op_list_virtual_gateways.rs"]
 mod op_list_virtual_gateways;
-#[path = "app_mesh/op_list_virtual_nodes.rs"]
 mod op_list_virtual_nodes;
-#[path = "app_mesh/op_list_virtual_routers.rs"]
 mod op_list_virtual_routers;
-#[path = "app_mesh/op_list_virtual_services.rs"]
 mod op_list_virtual_services;
 
 fn client(context: &Context) -> Result<aws_sdk_appmesh::Client, SdkServiceError> {

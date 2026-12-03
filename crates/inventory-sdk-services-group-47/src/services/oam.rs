@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "oam/op_list_links.rs"]
 mod op_list_links;
-#[path = "oam/op_list_sinks.rs"]
 mod op_list_sinks;
 
 fn client(context: &Context) -> Result<aws_sdk_oam::Client, SdkServiceError> {

@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "kms/op_describe_custom_key_stores.rs"]
 mod op_describe_custom_key_stores;
-#[path = "kms/op_list_aliases.rs"]
 mod op_list_aliases;
-#[path = "kms/op_list_grants.rs"]
 mod op_list_grants;
-#[path = "kms/op_list_key_policies.rs"]
 mod op_list_key_policies;
-#[path = "kms/op_list_keys.rs"]
 mod op_list_keys;
 
 fn client(context: &Context) -> Result<aws_sdk_kms::Client, SdkServiceError> {

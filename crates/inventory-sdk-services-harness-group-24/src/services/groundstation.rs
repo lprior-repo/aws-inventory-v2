@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "groundstation/op_create_config.rs"]
 mod op_create_config;
-#[path = "groundstation/op_create_dataflow_endpoint_group.rs"]
 mod op_create_dataflow_endpoint_group;
-#[path = "groundstation/op_create_mission_profile.rs"]
 mod op_create_mission_profile;
-#[path = "groundstation/op_get_dataflow_endpoint_group.rs"]
 mod op_get_dataflow_endpoint_group;
 
 fn client(context: &Context) -> Result<aws_sdk_groundstation::Client, SdkServiceError> {

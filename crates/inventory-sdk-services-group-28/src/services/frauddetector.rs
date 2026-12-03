@@ -2,25 +2,15 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "frauddetector/op_describe_detector.rs"]
 mod op_describe_detector;
-#[path = "frauddetector/op_get_batch_import_jobs.rs"]
 mod op_get_batch_import_jobs;
-#[path = "frauddetector/op_get_batch_prediction_jobs.rs"]
 mod op_get_batch_prediction_jobs;
-#[path = "frauddetector/op_get_detectors.rs"]
 mod op_get_detectors;
-#[path = "frauddetector/op_get_entity_types.rs"]
 mod op_get_entity_types;
-#[path = "frauddetector/op_get_event_types.rs"]
 mod op_get_event_types;
-#[path = "frauddetector/op_get_labels.rs"]
 mod op_get_labels;
-#[path = "frauddetector/op_get_lists_metadata.rs"]
 mod op_get_lists_metadata;
-#[path = "frauddetector/op_get_models.rs"]
 mod op_get_models;
-#[path = "frauddetector/op_get_outcomes.rs"]
 mod op_get_outcomes;
 
 fn client(context: &Context) -> Result<aws_sdk_frauddetector::Client, SdkServiceError> {

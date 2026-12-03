@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "backup_external/op_list_appliances.rs"]
 mod op_list_appliances;
-#[path = "backup_external/op_list_nodes.rs"]
 mod op_list_nodes;
-#[path = "backup_external/op_list_resource_providers.rs"]
 mod op_list_resource_providers;
-#[path = "backup_external/op_list_resource_targets.rs"]
 mod op_list_resource_targets;
 
 fn client(context: &Context) -> Result<aws_sdk_backupexternal::Client, SdkServiceError> {

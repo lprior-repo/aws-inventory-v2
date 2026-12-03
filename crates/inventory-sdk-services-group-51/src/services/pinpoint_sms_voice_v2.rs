@@ -2,25 +2,15 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "pinpoint_sms_voice_v2/op_describe_configuration_sets.rs"]
 mod op_describe_configuration_sets;
-#[path = "pinpoint_sms_voice_v2/op_describe_notify_configurations.rs"]
 mod op_describe_notify_configurations;
-#[path = "pinpoint_sms_voice_v2/op_describe_opt_out_lists.rs"]
 mod op_describe_opt_out_lists;
-#[path = "pinpoint_sms_voice_v2/op_describe_phone_numbers.rs"]
 mod op_describe_phone_numbers;
-#[path = "pinpoint_sms_voice_v2/op_describe_pools.rs"]
 mod op_describe_pools;
-#[path = "pinpoint_sms_voice_v2/op_describe_protect_configurations.rs"]
 mod op_describe_protect_configurations;
-#[path = "pinpoint_sms_voice_v2/op_describe_rcs_agents.rs"]
 mod op_describe_rcs_agents;
-#[path = "pinpoint_sms_voice_v2/op_describe_registrations.rs"]
 mod op_describe_registrations;
-#[path = "pinpoint_sms_voice_v2/op_describe_sender_ids.rs"]
 mod op_describe_sender_ids;
-#[path = "pinpoint_sms_voice_v2/op_describe_verified_destination_numbers.rs"]
 mod op_describe_verified_destination_numbers;
 
 fn client(context: &Context) -> Result<aws_sdk_pinpointsmsvoicev2::Client, SdkServiceError> {

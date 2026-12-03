@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "cloudwatchomni/op_create_domain.rs"]
 mod op_create_domain;
-#[path = "cloudwatchomni/op_create_space.rs"]
 mod op_create_space;
-#[path = "cloudwatchomni/op_create_view.rs"]
 mod op_create_view;
 
 fn client(context: &Context) -> Result<aws_sdk_cloudwatchomni::Client, SdkServiceError> {

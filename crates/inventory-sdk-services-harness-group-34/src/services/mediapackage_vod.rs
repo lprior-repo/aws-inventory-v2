@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "mediapackage_vod/op_create_asset.rs"]
 mod op_create_asset;
-#[path = "mediapackage_vod/op_create_packaging_configuration.rs"]
 mod op_create_packaging_configuration;
-#[path = "mediapackage_vod/op_create_packaging_group.rs"]
 mod op_create_packaging_group;
 
 fn client(context: &Context) -> Result<aws_sdk_mediapackagevod::Client, SdkServiceError> {

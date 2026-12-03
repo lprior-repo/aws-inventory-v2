@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "athena/op_create_prepared_statement.rs"]
 mod op_create_prepared_statement;
-#[path = "athena/op_create_work_group.rs"]
 mod op_create_work_group;
 
 fn client(context: &Context) -> Result<aws_sdk_athena::Client, SdkServiceError> {

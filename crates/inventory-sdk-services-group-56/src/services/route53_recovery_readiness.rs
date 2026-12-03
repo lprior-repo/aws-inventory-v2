@@ -2,23 +2,14 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "route53_recovery_readiness/op_get_cell.rs"]
 mod op_get_cell;
-#[path = "route53_recovery_readiness/op_get_readiness_check.rs"]
 mod op_get_readiness_check;
-#[path = "route53_recovery_readiness/op_get_recovery_group.rs"]
 mod op_get_recovery_group;
-#[path = "route53_recovery_readiness/op_get_resource_set.rs"]
 mod op_get_resource_set;
-#[path = "route53_recovery_readiness/op_list_cells.rs"]
 mod op_list_cells;
-#[path = "route53_recovery_readiness/op_list_readiness_checks.rs"]
 mod op_list_readiness_checks;
-#[path = "route53_recovery_readiness/op_list_recovery_groups.rs"]
 mod op_list_recovery_groups;
-#[path = "route53_recovery_readiness/op_list_resource_sets.rs"]
 mod op_list_resource_sets;
-#[path = "route53_recovery_readiness/op_list_tags_for_resources.rs"]
 mod op_list_tags_for_resources;
 
 fn client(context: &Context) -> Result<aws_sdk_route53recoveryreadiness::Client, SdkServiceError> {

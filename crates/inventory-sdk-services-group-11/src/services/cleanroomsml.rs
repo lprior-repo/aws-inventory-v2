@@ -2,19 +2,12 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "cleanroomsml/op_get_audience_model.rs"]
 mod op_get_audience_model;
-#[path = "cleanroomsml/op_get_configured_model_algorithm.rs"]
 mod op_get_configured_model_algorithm;
-#[path = "cleanroomsml/op_list_audience_generation_jobs.rs"]
 mod op_list_audience_generation_jobs;
-#[path = "cleanroomsml/op_list_audience_models.rs"]
 mod op_list_audience_models;
-#[path = "cleanroomsml/op_list_configured_audience_models.rs"]
 mod op_list_configured_audience_models;
-#[path = "cleanroomsml/op_list_configured_model_algorithms.rs"]
 mod op_list_configured_model_algorithms;
-#[path = "cleanroomsml/op_list_training_datasets.rs"]
 mod op_list_training_datasets;
 
 fn client(context: &Context) -> Result<aws_sdk_cleanroomsml::Client, SdkServiceError> {

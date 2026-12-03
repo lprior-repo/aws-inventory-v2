@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "rtbfabric/op_create_requester_gateway.rs"]
 mod op_create_requester_gateway;
 
 fn client(context: &Context) -> Result<aws_sdk_rtbfabric::Client, SdkServiceError> {

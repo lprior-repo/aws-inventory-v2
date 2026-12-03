@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "socialmessaging/op_list_linked_whats_app_business_accounts.rs"]
 mod op_list_linked_whats_app_business_accounts;
-#[path = "socialmessaging/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client(context: &Context) -> Result<aws_sdk_socialmessaging::Client, SdkServiceError> {

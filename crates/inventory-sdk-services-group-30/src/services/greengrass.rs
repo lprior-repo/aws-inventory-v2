@@ -2,39 +2,22 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "greengrass/op_list_bulk_deployments.rs"]
 mod op_list_bulk_deployments;
-#[path = "greengrass/op_list_connector_definition_versions.rs"]
 mod op_list_connector_definition_versions;
-#[path = "greengrass/op_list_connector_definitions.rs"]
 mod op_list_connector_definitions;
-#[path = "greengrass/op_list_core_definition_versions.rs"]
 mod op_list_core_definition_versions;
-#[path = "greengrass/op_list_core_definitions.rs"]
 mod op_list_core_definitions;
-#[path = "greengrass/op_list_device_definition_versions.rs"]
 mod op_list_device_definition_versions;
-#[path = "greengrass/op_list_device_definitions.rs"]
 mod op_list_device_definitions;
-#[path = "greengrass/op_list_function_definition_versions.rs"]
 mod op_list_function_definition_versions;
-#[path = "greengrass/op_list_function_definitions.rs"]
 mod op_list_function_definitions;
-#[path = "greengrass/op_list_group_versions.rs"]
 mod op_list_group_versions;
-#[path = "greengrass/op_list_groups.rs"]
 mod op_list_groups;
-#[path = "greengrass/op_list_logger_definition_versions.rs"]
 mod op_list_logger_definition_versions;
-#[path = "greengrass/op_list_logger_definitions.rs"]
 mod op_list_logger_definitions;
-#[path = "greengrass/op_list_resource_definition_versions.rs"]
 mod op_list_resource_definition_versions;
-#[path = "greengrass/op_list_resource_definitions.rs"]
 mod op_list_resource_definitions;
-#[path = "greengrass/op_list_subscription_definition_versions.rs"]
 mod op_list_subscription_definition_versions;
-#[path = "greengrass/op_list_subscription_definitions.rs"]
 mod op_list_subscription_definitions;
 
 fn client(context: &Context) -> Result<aws_sdk_greengrass::Client, SdkServiceError> {

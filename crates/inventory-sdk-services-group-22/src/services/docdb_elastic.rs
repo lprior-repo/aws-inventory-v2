@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "docdb_elastic/op_list_cluster_snapshots.rs"]
 mod op_list_cluster_snapshots;
-#[path = "docdb_elastic/op_list_clusters.rs"]
 mod op_list_clusters;
-#[path = "docdb_elastic/op_list_pending_maintenance_actions.rs"]
 mod op_list_pending_maintenance_actions;
 
 fn client(context: &Context) -> Result<aws_sdk_docdbelastic::Client, SdkServiceError> {

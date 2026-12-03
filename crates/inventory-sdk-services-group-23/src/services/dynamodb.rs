@@ -2,33 +2,19 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "dynamodb/op_describe_backup.rs"]
 mod op_describe_backup;
-#[path = "dynamodb/op_describe_bulk_operation.rs"]
 mod op_describe_bulk_operation;
-#[path = "dynamodb/op_describe_global_table.rs"]
 mod op_describe_global_table;
-#[path = "dynamodb/op_describe_global_table_settings.rs"]
 mod op_describe_global_table_settings;
-#[path = "dynamodb/op_describe_import.rs"]
 mod op_describe_import;
-#[path = "dynamodb/op_describe_kinesis_streaming_destination.rs"]
 mod op_describe_kinesis_streaming_destination;
-#[path = "dynamodb/op_describe_table.rs"]
 mod op_describe_table;
-#[path = "dynamodb/op_describe_table_replica_auto_scaling.rs"]
 mod op_describe_table_replica_auto_scaling;
-#[path = "dynamodb/op_list_backups.rs"]
 mod op_list_backups;
-#[path = "dynamodb/op_list_bulk_operations.rs"]
 mod op_list_bulk_operations;
-#[path = "dynamodb/op_list_exports.rs"]
 mod op_list_exports;
-#[path = "dynamodb/op_list_global_tables.rs"]
 mod op_list_global_tables;
-#[path = "dynamodb/op_list_imports.rs"]
 mod op_list_imports;
-#[path = "dynamodb/op_list_tables.rs"]
 mod op_list_tables;
 
 fn client(context: &Context) -> Result<aws_sdk_dynamodb::Client, SdkServiceError> {

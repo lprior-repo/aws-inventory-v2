@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "organizations/op_create_organizational_unit.rs"]
 mod op_create_organizational_unit;
 
 fn client(context: &Context) -> Result<aws_sdk_organizations::Client, SdkServiceError> {

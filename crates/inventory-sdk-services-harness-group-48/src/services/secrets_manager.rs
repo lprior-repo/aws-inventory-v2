@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "secrets_manager/op_create_secret.rs"]
 mod op_create_secret;
 
 fn client(context: &Context) -> Result<aws_sdk_secretsmanager::Client, SdkServiceError> {

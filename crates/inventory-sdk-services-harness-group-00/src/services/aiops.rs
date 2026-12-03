@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "aiops/op_create_investigation_group.rs"]
 mod op_create_investigation_group;
 
 fn client(context: &Context) -> Result<aws_sdk_aiops::Client, SdkServiceError> {

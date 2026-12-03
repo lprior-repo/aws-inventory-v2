@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "redshift_serverless/op_create_namespace.rs"]
 mod op_create_namespace;
-#[path = "redshift_serverless/op_create_snapshot.rs"]
 mod op_create_snapshot;
-#[path = "redshift_serverless/op_create_usage_limit.rs"]
 mod op_create_usage_limit;
-#[path = "redshift_serverless/op_create_workgroup.rs"]
 mod op_create_workgroup;
 
 fn client(context: &Context) -> Result<aws_sdk_redshiftserverless::Client, SdkServiceError> {

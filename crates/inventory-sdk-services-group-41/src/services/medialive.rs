@@ -2,35 +2,20 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "medialive/op_list_channel_placement_groups.rs"]
 mod op_list_channel_placement_groups;
-#[path = "medialive/op_list_channels.rs"]
 mod op_list_channels;
-#[path = "medialive/op_list_cloud_watch_alarm_template_groups.rs"]
 mod op_list_cloud_watch_alarm_template_groups;
-#[path = "medialive/op_list_cloud_watch_alarm_templates.rs"]
 mod op_list_cloud_watch_alarm_templates;
-#[path = "medialive/op_list_clusters.rs"]
 mod op_list_clusters;
-#[path = "medialive/op_list_event_bridge_rule_template_groups.rs"]
 mod op_list_event_bridge_rule_template_groups;
-#[path = "medialive/op_list_event_bridge_rule_templates.rs"]
 mod op_list_event_bridge_rule_templates;
-#[path = "medialive/op_list_input_devices.rs"]
 mod op_list_input_devices;
-#[path = "medialive/op_list_input_security_groups.rs"]
 mod op_list_input_security_groups;
-#[path = "medialive/op_list_inputs.rs"]
 mod op_list_inputs;
-#[path = "medialive/op_list_multiplexes.rs"]
 mod op_list_multiplexes;
-#[path = "medialive/op_list_networks.rs"]
 mod op_list_networks;
-#[path = "medialive/op_list_nodes.rs"]
 mod op_list_nodes;
-#[path = "medialive/op_list_sdi_sources.rs"]
 mod op_list_sdi_sources;
-#[path = "medialive/op_list_signal_maps.rs"]
 mod op_list_signal_maps;
 
 fn client(context: &Context) -> Result<aws_sdk_medialive::Client, SdkServiceError> {

@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "entityresolution/op_create_id_mapping_workflow.rs"]
 mod op_create_id_mapping_workflow;
-#[path = "entityresolution/op_create_matching_workflow.rs"]
 mod op_create_matching_workflow;
-#[path = "entityresolution/op_create_schema_mapping.rs"]
 mod op_create_schema_mapping;
-#[path = "entityresolution/op_start_matching_job.rs"]
 mod op_start_matching_job;
 
 fn client(context: &Context) -> Result<aws_sdk_entityresolution::Client, SdkServiceError> {

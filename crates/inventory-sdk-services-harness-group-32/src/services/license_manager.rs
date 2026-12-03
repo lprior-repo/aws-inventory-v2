@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "license_manager/op_create_license_configuration.rs"]
 mod op_create_license_configuration;
 
 fn client(context: &Context) -> Result<aws_sdk_licensemanager::Client, SdkServiceError> {

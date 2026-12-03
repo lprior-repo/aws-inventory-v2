@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "chime_sdk_media_pipelines/op_list_media_capture_pipelines.rs"]
 mod op_list_media_capture_pipelines;
-#[path = "chime_sdk_media_pipelines/op_list_media_insights_pipeline_configurations.rs"]
 mod op_list_media_insights_pipeline_configurations;
-#[path = "chime_sdk_media_pipelines/op_list_media_pipeline_kinesis_video_stream_pools.rs"]
 mod op_list_media_pipeline_kinesis_video_stream_pools;
-#[path = "chime_sdk_media_pipelines/op_list_media_pipelines.rs"]
 mod op_list_media_pipelines;
 
 fn client(context: &Context) -> Result<aws_sdk_chimesdkmediapipelines::Client, SdkServiceError> {

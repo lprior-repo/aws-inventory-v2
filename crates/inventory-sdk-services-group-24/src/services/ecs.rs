@@ -2,37 +2,21 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "ecs/op_describe_daemon.rs"]
 mod op_describe_daemon;
-#[path = "ecs/op_describe_gateway.rs"]
 mod op_describe_gateway;
-#[path = "ecs/op_describe_gateway_route.rs"]
 mod op_describe_gateway_route;
-#[path = "ecs/op_list_account_settings.rs"]
 mod op_list_account_settings;
-#[path = "ecs/op_list_attributes.rs"]
 mod op_list_attributes;
-#[path = "ecs/op_list_clusters.rs"]
 mod op_list_clusters;
-#[path = "ecs/op_list_container_instances.rs"]
 mod op_list_container_instances;
-#[path = "ecs/op_list_daemon_deployments.rs"]
 mod op_list_daemon_deployments;
-#[path = "ecs/op_list_daemon_task_definitions.rs"]
 mod op_list_daemon_task_definitions;
-#[path = "ecs/op_list_daemons.rs"]
 mod op_list_daemons;
-#[path = "ecs/op_list_gateway_cluster_associations.rs"]
 mod op_list_gateway_cluster_associations;
-#[path = "ecs/op_list_gateway_routes.rs"]
 mod op_list_gateway_routes;
-#[path = "ecs/op_list_gateways.rs"]
 mod op_list_gateways;
-#[path = "ecs/op_list_services.rs"]
 mod op_list_services;
-#[path = "ecs/op_list_task_definition_families.rs"]
 mod op_list_task_definition_families;
-#[path = "ecs/op_list_task_definitions.rs"]
 mod op_list_task_definitions;
 
 fn client(context: &Context) -> Result<aws_sdk_ecs::Client, SdkServiceError> {

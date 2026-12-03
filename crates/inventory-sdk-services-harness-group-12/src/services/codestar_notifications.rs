@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "codestar_notifications/op_create_notification_rule.rs"]
 mod op_create_notification_rule;
 
 fn client(context: &Context) -> Result<aws_sdk_codestarnotifications::Client, SdkServiceError> {

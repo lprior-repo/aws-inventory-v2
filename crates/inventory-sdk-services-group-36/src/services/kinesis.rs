@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "kinesis/op_describe_stream_summary.rs"]
 mod op_describe_stream_summary;
-#[path = "kinesis/op_list_channels.rs"]
 mod op_list_channels;
-#[path = "kinesis/op_list_stream_consumers.rs"]
 mod op_list_stream_consumers;
-#[path = "kinesis/op_list_streams.rs"]
 mod op_list_streams;
 
 fn client(context: &Context) -> Result<aws_sdk_kinesis::Client, SdkServiceError> {

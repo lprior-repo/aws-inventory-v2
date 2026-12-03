@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "firehose/op_list_delivery_streams.rs"]
 mod op_list_delivery_streams;
 
 fn client(context: &Context) -> Result<aws_sdk_firehose::Client, SdkServiceError> {

@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "amp/op_describe_workspace.rs"]
 mod op_describe_workspace;
-#[path = "amp/op_list_anomaly_detectors.rs"]
 mod op_list_anomaly_detectors;
-#[path = "amp/op_list_rule_groups_namespaces.rs"]
 mod op_list_rule_groups_namespaces;
-#[path = "amp/op_list_scrapers.rs"]
 mod op_list_scrapers;
-#[path = "amp/op_list_workspaces.rs"]
 mod op_list_workspaces;
 
 fn client(context: &Context) -> Result<aws_sdk_amp::Client, SdkServiceError> {

@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "ecs/op_create_capacity_provider.rs"]
 mod op_create_capacity_provider;
-#[path = "ecs/op_create_cluster.rs"]
 mod op_create_cluster;
-#[path = "ecs/op_create_daemon.rs"]
 mod op_create_daemon;
-#[path = "ecs/op_create_service.rs"]
 mod op_create_service;
-#[path = "ecs/op_register_daemon_task_definition.rs"]
 mod op_register_daemon_task_definition;
-#[path = "ecs/op_register_task_definition.rs"]
 mod op_register_task_definition;
 
 fn client(context: &Context) -> Result<aws_sdk_ecs::Client, SdkServiceError> {

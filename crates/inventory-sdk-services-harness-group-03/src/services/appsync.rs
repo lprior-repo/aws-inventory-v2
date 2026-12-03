@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "appsync/op_create_api.rs"]
 mod op_create_api;
-#[path = "appsync/op_create_channel_namespace.rs"]
 mod op_create_channel_namespace;
-#[path = "appsync/op_create_domain_name.rs"]
 mod op_create_domain_name;
-#[path = "appsync/op_create_graphql_api.rs"]
 mod op_create_graphql_api;
 
 fn client(context: &Context) -> Result<aws_sdk_appsync::Client, SdkServiceError> {

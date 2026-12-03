@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "glacier/op_create_vault.rs"]
 mod op_create_vault;
 
 fn client(context: &Context) -> Result<aws_sdk_glacier::Client, SdkServiceError> {

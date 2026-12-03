@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "workspaces_instances/op_get_workspace_instance.rs"]
 mod op_get_workspace_instance;
-#[path = "workspaces_instances/op_list_workspace_instances.rs"]
 mod op_list_workspace_instances;
 
 fn client(context: &Context) -> Result<aws_sdk_workspacesinstances::Client, SdkServiceError> {

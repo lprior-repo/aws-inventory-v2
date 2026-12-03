@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "emr_serverless/op_create_application.rs"]
 mod op_create_application;
-#[path = "emr_serverless/op_start_job_run.rs"]
 mod op_start_job_run;
-#[path = "emr_serverless/op_start_session.rs"]
 mod op_start_session;
-#[path = "emr_serverless/op_update_application.rs"]
 mod op_update_application;
 
 fn client(context: &Context) -> Result<aws_sdk_emrserverless::Client, SdkServiceError> {

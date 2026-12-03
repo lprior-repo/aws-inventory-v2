@@ -2,39 +2,22 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "ssm/op_describe_activations.rs"]
 mod op_describe_activations;
-#[path = "ssm/op_describe_instance_information.rs"]
 mod op_describe_instance_information;
-#[path = "ssm/op_describe_inventory_deletions.rs"]
 mod op_describe_inventory_deletions;
-#[path = "ssm/op_describe_maintenance_window_targets.rs"]
 mod op_describe_maintenance_window_targets;
-#[path = "ssm/op_describe_maintenance_window_tasks.rs"]
 mod op_describe_maintenance_window_tasks;
-#[path = "ssm/op_describe_maintenance_windows.rs"]
 mod op_describe_maintenance_windows;
-#[path = "ssm/op_describe_parameters.rs"]
 mod op_describe_parameters;
-#[path = "ssm/op_describe_patch_baselines.rs"]
 mod op_describe_patch_baselines;
-#[path = "ssm/op_describe_patch_groups.rs"]
 mod op_describe_patch_groups;
-#[path = "ssm/op_list_association_versions.rs"]
 mod op_list_association_versions;
-#[path = "ssm/op_list_associations.rs"]
 mod op_list_associations;
-#[path = "ssm/op_list_cloud_connectors.rs"]
 mod op_list_cloud_connectors;
-#[path = "ssm/op_list_compliance_summaries.rs"]
 mod op_list_compliance_summaries;
-#[path = "ssm/op_list_documents.rs"]
 mod op_list_documents;
-#[path = "ssm/op_list_ops_metadata.rs"]
 mod op_list_ops_metadata;
-#[path = "ssm/op_list_resource_compliance_summaries.rs"]
 mod op_list_resource_compliance_summaries;
-#[path = "ssm/op_list_resource_data_sync.rs"]
 mod op_list_resource_data_sync;
 
 fn client(context: &Context) -> Result<aws_sdk_ssm::Client, SdkServiceError> {

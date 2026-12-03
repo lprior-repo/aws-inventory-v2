@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "acm/op_create_acme_domain_validation.rs"]
 mod op_create_acme_domain_validation;
-#[path = "acm/op_create_acme_endpoint.rs"]
 mod op_create_acme_endpoint;
-#[path = "acm/op_create_acme_external_account_binding.rs"]
 mod op_create_acme_external_account_binding;
-#[path = "acm/op_request_certificate.rs"]
 mod op_request_certificate;
 
 fn client(context: &Context) -> Result<aws_sdk_acm::Client, SdkServiceError> {

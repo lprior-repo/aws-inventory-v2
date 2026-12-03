@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "payments/op_list_payment_instruments.rs"]
 mod op_list_payment_instruments;
 
 fn client(context: &Context) -> Result<aws_sdk_payments::Client, SdkServiceError> {

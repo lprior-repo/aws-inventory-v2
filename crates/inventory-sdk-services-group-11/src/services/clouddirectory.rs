@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "clouddirectory/op_list_development_schema_arns.rs"]
 mod op_list_development_schema_arns;
-#[path = "clouddirectory/op_list_directories.rs"]
 mod op_list_directories;
-#[path = "clouddirectory/op_list_published_schema_arns.rs"]
 mod op_list_published_schema_arns;
 
 fn client(context: &Context) -> Result<aws_sdk_clouddirectory::Client, SdkServiceError> {

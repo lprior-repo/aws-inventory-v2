@@ -2,21 +2,13 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "kendra/op_list_access_control_configurations.rs"]
 mod op_list_access_control_configurations;
-#[path = "kendra/op_list_data_sources.rs"]
 mod op_list_data_sources;
-#[path = "kendra/op_list_experiences.rs"]
 mod op_list_experiences;
-#[path = "kendra/op_list_faqs.rs"]
 mod op_list_faqs;
-#[path = "kendra/op_list_featured_results_sets.rs"]
 mod op_list_featured_results_sets;
-#[path = "kendra/op_list_indices.rs"]
 mod op_list_indices;
-#[path = "kendra/op_list_query_suggestions_block_lists.rs"]
 mod op_list_query_suggestions_block_lists;
-#[path = "kendra/op_list_thesauri.rs"]
 mod op_list_thesauri;
 
 fn client(context: &Context) -> Result<aws_sdk_kendra::Client, SdkServiceError> {

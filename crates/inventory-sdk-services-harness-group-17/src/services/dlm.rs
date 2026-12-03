@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "dlm/op_create_lifecycle_policy.rs"]
 mod op_create_lifecycle_policy;
 
 fn client(context: &Context) -> Result<aws_sdk_dlm::Client, SdkServiceError> {

@@ -2,31 +2,18 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "lightsail/op_allocate_static_ip.rs"]
 mod op_allocate_static_ip;
-#[path = "lightsail/op_create_bucket.rs"]
 mod op_create_bucket;
-#[path = "lightsail/op_create_certificate.rs"]
 mod op_create_certificate;
-#[path = "lightsail/op_create_disk.rs"]
 mod op_create_disk;
-#[path = "lightsail/op_create_disk_snapshot.rs"]
 mod op_create_disk_snapshot;
-#[path = "lightsail/op_create_distribution.rs"]
 mod op_create_distribution;
-#[path = "lightsail/op_create_domain.rs"]
 mod op_create_domain;
-#[path = "lightsail/op_create_instance_snapshot.rs"]
 mod op_create_instance_snapshot;
-#[path = "lightsail/op_create_instances.rs"]
 mod op_create_instances;
-#[path = "lightsail/op_create_load_balancer.rs"]
 mod op_create_load_balancer;
-#[path = "lightsail/op_create_relational_database.rs"]
 mod op_create_relational_database;
-#[path = "lightsail/op_create_relational_database_snapshot.rs"]
 mod op_create_relational_database_snapshot;
-#[path = "lightsail/op_put_alarm.rs"]
 mod op_put_alarm;
 
 fn client(context: &Context) -> Result<aws_sdk_lightsail::Client, SdkServiceError> {

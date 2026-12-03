@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "elb_proxy/op_list_proxies.rs"]
 mod op_list_proxies;
 
 fn client(context: &Context) -> Result<aws_sdk_elbproxy::Client, SdkServiceError> {

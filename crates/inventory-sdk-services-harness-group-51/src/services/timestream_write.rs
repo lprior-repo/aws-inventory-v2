@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "timestream_write/op_create_database.rs"]
 mod op_create_database;
 
 fn client_without_discovery(context: &Context) -> Result<aws_sdk_timestreamwrite::Client, SdkServiceError> {

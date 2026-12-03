@@ -2,19 +2,12 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "mgn/op_describe_launch_configuration_templates.rs"]
 mod op_describe_launch_configuration_templates;
-#[path = "mgn/op_describe_replication_configuration_templates.rs"]
 mod op_describe_replication_configuration_templates;
-#[path = "mgn/op_describe_source_servers.rs"]
 mod op_describe_source_servers;
-#[path = "mgn/op_describe_vcenter_clients.rs"]
 mod op_describe_vcenter_clients;
-#[path = "mgn/op_list_applications.rs"]
 mod op_list_applications;
-#[path = "mgn/op_list_connectors.rs"]
 mod op_list_connectors;
-#[path = "mgn/op_list_waves.rs"]
 mod op_list_waves;
 
 fn client(context: &Context) -> Result<aws_sdk_mgn::Client, SdkServiceError> {

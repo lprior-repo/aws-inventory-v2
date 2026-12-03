@@ -1,13 +1,9 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "iot/op_create_command.rs"]
 mod op_create_command;
-#[path = "iot/op_create_job.rs"]
 mod op_create_job;
-#[path = "iot/op_create_thing.rs"]
 mod op_create_thing;
-#[path = "iot/op_create_topic_rule.rs"]
 mod op_create_topic_rule;
 
 fn client(context: &Context) -> Result<aws_sdk_iot::Client, SdkServiceError> {

@@ -2,37 +2,21 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "api_gateway/op_get_account.rs"]
 mod op_get_account;
-#[path = "api_gateway/op_get_api_keys.rs"]
 mod op_get_api_keys;
-#[path = "api_gateway/op_get_authorizers.rs"]
 mod op_get_authorizers;
-#[path = "api_gateway/op_get_client_certificates.rs"]
 mod op_get_client_certificates;
-#[path = "api_gateway/op_get_domain_name.rs"]
 mod op_get_domain_name;
-#[path = "api_gateway/op_get_domain_name_access_associations.rs"]
 mod op_get_domain_name_access_associations;
-#[path = "api_gateway/op_get_domain_names.rs"]
 mod op_get_domain_names;
-#[path = "api_gateway/op_get_models.rs"]
 mod op_get_models;
-#[path = "api_gateway/op_get_request_validators.rs"]
 mod op_get_request_validators;
-#[path = "api_gateway/op_get_resources.rs"]
 mod op_get_resources;
-#[path = "api_gateway/op_get_rest_api.rs"]
 mod op_get_rest_api;
-#[path = "api_gateway/op_get_rest_apis.rs"]
 mod op_get_rest_apis;
-#[path = "api_gateway/op_get_usage_plan.rs"]
 mod op_get_usage_plan;
-#[path = "api_gateway/op_get_usage_plans.rs"]
 mod op_get_usage_plans;
-#[path = "api_gateway/op_get_vpc_link.rs"]
 mod op_get_vpc_link;
-#[path = "api_gateway/op_get_vpc_links.rs"]
 mod op_get_vpc_links;
 
 fn client(context: &Context) -> Result<aws_sdk_apigateway::Client, SdkServiceError> {

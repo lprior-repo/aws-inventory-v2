@@ -2,19 +2,12 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "ivs/op_list_ad_configurations.rs"]
 mod op_list_ad_configurations;
-#[path = "ivs/op_list_channels.rs"]
 mod op_list_channels;
-#[path = "ivs/op_list_failover_slate_configurations.rs"]
 mod op_list_failover_slate_configurations;
-#[path = "ivs/op_list_playback_key_pairs.rs"]
 mod op_list_playback_key_pairs;
-#[path = "ivs/op_list_playback_restriction_policies.rs"]
 mod op_list_playback_restriction_policies;
-#[path = "ivs/op_list_recording_configurations.rs"]
 mod op_list_recording_configurations;
-#[path = "ivs/op_list_stream_keys.rs"]
 mod op_list_stream_keys;
 
 fn client(context: &Context) -> Result<aws_sdk_ivs::Client, SdkServiceError> {

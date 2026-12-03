@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "storage_gateway/op_activate_gateway.rs"]
 mod op_activate_gateway;
-#[path = "storage_gateway/op_create_nfs_file_share.rs"]
 mod op_create_nfs_file_share;
 
 fn client(context: &Context) -> Result<aws_sdk_storagegateway::Client, SdkServiceError> {

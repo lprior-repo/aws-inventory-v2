@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "location/op_list_geofence_collections.rs"]
 mod op_list_geofence_collections;
-#[path = "location/op_list_maps.rs"]
 mod op_list_maps;
-#[path = "location/op_list_place_indexes.rs"]
 mod op_list_place_indexes;
-#[path = "location/op_list_route_calculators.rs"]
 mod op_list_route_calculators;
-#[path = "location/op_list_trackers.rs"]
 mod op_list_trackers;
 
 fn client(context: &Context) -> Result<aws_sdk_location::Client, SdkServiceError> {

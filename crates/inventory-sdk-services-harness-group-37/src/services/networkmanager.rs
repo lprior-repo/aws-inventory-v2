@@ -2,25 +2,15 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "networkmanager/op_create_connect_attachment.rs"]
 mod op_create_connect_attachment;
-#[path = "networkmanager/op_create_connect_peer.rs"]
 mod op_create_connect_peer;
-#[path = "networkmanager/op_create_connection.rs"]
 mod op_create_connection;
-#[path = "networkmanager/op_create_core_network.rs"]
 mod op_create_core_network;
-#[path = "networkmanager/op_create_device.rs"]
 mod op_create_device;
-#[path = "networkmanager/op_create_global_network.rs"]
 mod op_create_global_network;
-#[path = "networkmanager/op_create_link.rs"]
 mod op_create_link;
-#[path = "networkmanager/op_create_site.rs"]
 mod op_create_site;
-#[path = "networkmanager/op_create_transit_gateway_peering.rs"]
 mod op_create_transit_gateway_peering;
-#[path = "networkmanager/op_create_vpc_attachment.rs"]
 mod op_create_vpc_attachment;
 
 fn client(context: &Context) -> Result<aws_sdk_networkmanager::Client, SdkServiceError> {

@@ -1,11 +1,8 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "pca_connector_ad/op_create_connector.rs"]
 mod op_create_connector;
-#[path = "pca_connector_ad/op_create_directory_registration.rs"]
 mod op_create_directory_registration;
-#[path = "pca_connector_ad/op_create_template.rs"]
 mod op_create_template;
 
 fn client(context: &Context) -> Result<aws_sdk_pcaconnectorad::Client, SdkServiceError> {

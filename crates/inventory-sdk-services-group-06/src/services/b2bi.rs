@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "b2bi/op_get_partnership.rs"]
 mod op_get_partnership;
-#[path = "b2bi/op_get_profile.rs"]
 mod op_get_profile;
-#[path = "b2bi/op_list_capabilities.rs"]
 mod op_list_capabilities;
-#[path = "b2bi/op_list_partnerships.rs"]
 mod op_list_partnerships;
-#[path = "b2bi/op_list_profiles.rs"]
 mod op_list_profiles;
 
 fn client(context: &Context) -> Result<aws_sdk_b2bi::Client, SdkServiceError> {

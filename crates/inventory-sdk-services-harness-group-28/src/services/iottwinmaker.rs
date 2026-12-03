@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "iottwinmaker/op_create_entity.rs"]
 mod op_create_entity;
-#[path = "iottwinmaker/op_create_scene.rs"]
 mod op_create_scene;
-#[path = "iottwinmaker/op_create_sync_job.rs"]
 mod op_create_sync_job;
-#[path = "iottwinmaker/op_create_workspace.rs"]
 mod op_create_workspace;
-#[path = "iottwinmaker/op_update_workspace.rs"]
 mod op_update_workspace;
 
 fn client(context: &Context) -> Result<aws_sdk_iottwinmaker::Client, SdkServiceError> {

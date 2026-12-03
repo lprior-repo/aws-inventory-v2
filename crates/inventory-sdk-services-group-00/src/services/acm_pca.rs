@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "acm_pca/op_describe_certificate_authority.rs"]
 mod op_describe_certificate_authority;
-#[path = "acm_pca/op_list_certificate_authorities.rs"]
 mod op_list_certificate_authorities;
-#[path = "acm_pca/op_list_permissions.rs"]
 mod op_list_permissions;
 
 fn client(context: &Context) -> Result<aws_sdk_acmpca::Client, SdkServiceError> {

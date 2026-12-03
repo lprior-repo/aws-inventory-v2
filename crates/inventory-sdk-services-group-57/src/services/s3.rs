@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "s3/op_list_buckets.rs"]
 mod op_list_buckets;
-#[path = "s3/op_list_directory_buckets.rs"]
 mod op_list_directory_buckets;
 
 fn client(context: &Context) -> Result<aws_sdk_s3::Client, SdkServiceError> {

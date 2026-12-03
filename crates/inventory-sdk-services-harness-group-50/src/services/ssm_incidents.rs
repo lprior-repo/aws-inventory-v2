@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "ssm_incidents/op_create_response_plan.rs"]
 mod op_create_response_plan;
-#[path = "ssm_incidents/op_start_incident.rs"]
 mod op_start_incident;
 
 fn client(context: &Context) -> Result<aws_sdk_ssmincidents::Client, SdkServiceError> {

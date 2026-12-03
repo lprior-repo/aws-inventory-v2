@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "cloud9/op_create_environment_ec2.rs"]
 mod op_create_environment_ec2;
 
 fn client(context: &Context) -> Result<aws_sdk_cloud9::Client, SdkServiceError> {

@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "identitystore/op_describe_identity_store.rs"]
 mod op_describe_identity_store;
-#[path = "identitystore/op_list_groups.rs"]
 mod op_list_groups;
-#[path = "identitystore/op_list_identity_stores.rs"]
 mod op_list_identity_stores;
 
 fn client(context: &Context) -> Result<aws_sdk_identitystore::Client, SdkServiceError> {

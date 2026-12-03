@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "mediaconnect/op_create_bridge.rs"]
 mod op_create_bridge;
-#[path = "mediaconnect/op_create_flow.rs"]
 mod op_create_flow;
-#[path = "mediaconnect/op_create_gateway.rs"]
 mod op_create_gateway;
 
 fn client(context: &Context) -> Result<aws_sdk_mediaconnect::Client, SdkServiceError> {

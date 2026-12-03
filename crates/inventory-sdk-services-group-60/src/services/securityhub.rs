@@ -2,41 +2,23 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "securityhub/op_describe_action_targets.rs"]
 mod op_describe_action_targets;
-#[path = "securityhub/op_describe_hub.rs"]
 mod op_describe_hub;
-#[path = "securityhub/op_get_enabled_standards.rs"]
 mod op_get_enabled_standards;
-#[path = "securityhub/op_get_insights.rs"]
 mod op_get_insights;
-#[path = "securityhub/op_list_aggregators_v2.rs"]
 mod op_list_aggregators_v2;
-#[path = "securityhub/op_list_automation_rules.rs"]
 mod op_list_automation_rules;
-#[path = "securityhub/op_list_automation_rules_v2.rs"]
 mod op_list_automation_rules_v2;
-#[path = "securityhub/op_list_configuration_policies.rs"]
 mod op_list_configuration_policies;
-#[path = "securityhub/op_list_connectors.rs"]
 mod op_list_connectors;
-#[path = "securityhub/op_list_connectors_v2.rs"]
 mod op_list_connectors_v2;
-#[path = "securityhub/op_list_enabled_products_for_import.rs"]
 mod op_list_enabled_products_for_import;
-#[path = "securityhub/op_list_export_jobs_v2.rs"]
 mod op_list_export_jobs_v2;
-#[path = "securityhub/op_list_finding_aggregators.rs"]
 mod op_list_finding_aggregators;
-#[path = "securityhub/op_list_free_trial_statuses_v2.rs"]
 mod op_list_free_trial_statuses_v2;
-#[path = "securityhub/op_list_invitations.rs"]
 mod op_list_invitations;
-#[path = "securityhub/op_list_members.rs"]
 mod op_list_members;
-#[path = "securityhub/op_list_organization_admin_accounts.rs"]
 mod op_list_organization_admin_accounts;
-#[path = "securityhub/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client(context: &Context) -> Result<aws_sdk_securityhub::Client, SdkServiceError> {

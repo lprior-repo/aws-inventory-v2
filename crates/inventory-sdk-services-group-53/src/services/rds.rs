@@ -2,59 +2,32 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "rds/op_describe_account_attributes.rs"]
 mod op_describe_account_attributes;
-#[path = "rds/op_describe_blue_green_deployments.rs"]
 mod op_describe_blue_green_deployments;
-#[path = "rds/op_describe_db_capacity_reservations.rs"]
 mod op_describe_db_capacity_reservations;
-#[path = "rds/op_describe_db_cluster_automated_backups.rs"]
 mod op_describe_db_cluster_automated_backups;
-#[path = "rds/op_describe_db_cluster_endpoints.rs"]
 mod op_describe_db_cluster_endpoints;
-#[path = "rds/op_describe_db_cluster_parameter_groups.rs"]
 mod op_describe_db_cluster_parameter_groups;
-#[path = "rds/op_describe_db_cluster_parameters.rs"]
 mod op_describe_db_cluster_parameters;
-#[path = "rds/op_describe_db_cluster_snapshots.rs"]
 mod op_describe_db_cluster_snapshots;
-#[path = "rds/op_describe_db_clusters.rs"]
 mod op_describe_db_clusters;
-#[path = "rds/op_describe_db_instance_automated_backups.rs"]
 mod op_describe_db_instance_automated_backups;
-#[path = "rds/op_describe_db_instances.rs"]
 mod op_describe_db_instances;
-#[path = "rds/op_describe_db_parameter_groups.rs"]
 mod op_describe_db_parameter_groups;
-#[path = "rds/op_describe_db_parameters.rs"]
 mod op_describe_db_parameters;
-#[path = "rds/op_describe_db_proxies.rs"]
 mod op_describe_db_proxies;
-#[path = "rds/op_describe_db_proxy_endpoints.rs"]
 mod op_describe_db_proxy_endpoints;
-#[path = "rds/op_describe_db_security_groups.rs"]
 mod op_describe_db_security_groups;
-#[path = "rds/op_describe_db_shard_groups.rs"]
 mod op_describe_db_shard_groups;
-#[path = "rds/op_describe_db_snapshots.rs"]
 mod op_describe_db_snapshots;
-#[path = "rds/op_describe_db_subnet_groups.rs"]
 mod op_describe_db_subnet_groups;
-#[path = "rds/op_describe_event_subscriptions.rs"]
 mod op_describe_event_subscriptions;
-#[path = "rds/op_describe_export_tasks.rs"]
 mod op_describe_export_tasks;
-#[path = "rds/op_describe_global_clusters.rs"]
 mod op_describe_global_clusters;
-#[path = "rds/op_describe_integrations.rs"]
 mod op_describe_integrations;
-#[path = "rds/op_describe_option_groups.rs"]
 mod op_describe_option_groups;
-#[path = "rds/op_describe_pending_maintenance_actions.rs"]
 mod op_describe_pending_maintenance_actions;
-#[path = "rds/op_describe_reserved_db_instances.rs"]
 mod op_describe_reserved_db_instances;
-#[path = "rds/op_describe_tenant_databases.rs"]
 mod op_describe_tenant_databases;
 
 fn client(context: &Context) -> Result<aws_sdk_rds::Client, SdkServiceError> {

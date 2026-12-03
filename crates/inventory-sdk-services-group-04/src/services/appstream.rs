@@ -2,27 +2,16 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "appstream/op_describe_app_block_builders.rs"]
 mod op_describe_app_block_builders;
-#[path = "appstream/op_describe_app_blocks.rs"]
 mod op_describe_app_blocks;
-#[path = "appstream/op_describe_applications.rs"]
 mod op_describe_applications;
-#[path = "appstream/op_describe_directory_configs.rs"]
 mod op_describe_directory_configs;
-#[path = "appstream/op_describe_entitlements.rs"]
 mod op_describe_entitlements;
-#[path = "appstream/op_describe_fleets.rs"]
 mod op_describe_fleets;
-#[path = "appstream/op_describe_image_builders.rs"]
 mod op_describe_image_builders;
-#[path = "appstream/op_describe_images.rs"]
 mod op_describe_images;
-#[path = "appstream/op_describe_stacks.rs"]
 mod op_describe_stacks;
-#[path = "appstream/op_describe_usage_report_subscriptions.rs"]
 mod op_describe_usage_report_subscriptions;
-#[path = "appstream/op_list_export_image_tasks.rs"]
 mod op_list_export_image_tasks;
 
 fn client(context: &Context) -> Result<aws_sdk_appstream::Client, SdkServiceError> {

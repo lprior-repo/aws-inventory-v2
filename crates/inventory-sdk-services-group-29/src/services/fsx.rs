@@ -2,33 +2,19 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "fsx/op_describe_backups.rs"]
 mod op_describe_backups;
-#[path = "fsx/op_describe_cluster_peers.rs"]
 mod op_describe_cluster_peers;
-#[path = "fsx/op_describe_data_repository_associations.rs"]
 mod op_describe_data_repository_associations;
-#[path = "fsx/op_describe_data_repository_tasks.rs"]
 mod op_describe_data_repository_tasks;
-#[path = "fsx/op_describe_file_caches.rs"]
 mod op_describe_file_caches;
-#[path = "fsx/op_describe_file_systems.rs"]
 mod op_describe_file_systems;
-#[path = "fsx/op_describe_s3_access_point_attachments.rs"]
 mod op_describe_s3_access_point_attachments;
-#[path = "fsx/op_describe_snapmirror_policies.rs"]
 mod op_describe_snapmirror_policies;
-#[path = "fsx/op_describe_snapmirror_relationships.rs"]
 mod op_describe_snapmirror_relationships;
-#[path = "fsx/op_describe_snapshot_policies.rs"]
 mod op_describe_snapshot_policies;
-#[path = "fsx/op_describe_snapshots.rs"]
 mod op_describe_snapshots;
-#[path = "fsx/op_describe_storage_virtual_machine_peers.rs"]
 mod op_describe_storage_virtual_machine_peers;
-#[path = "fsx/op_describe_storage_virtual_machines.rs"]
 mod op_describe_storage_virtual_machines;
-#[path = "fsx/op_describe_volumes.rs"]
 mod op_describe_volumes;
 
 fn client(context: &Context) -> Result<aws_sdk_fsx::Client, SdkServiceError> {

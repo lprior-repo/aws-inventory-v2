@@ -2,37 +2,21 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "omics/op_get_annotation_store.rs"]
 mod op_get_annotation_store;
-#[path = "omics/op_get_configuration.rs"]
 mod op_get_configuration;
-#[path = "omics/op_get_run_cache.rs"]
 mod op_get_run_cache;
-#[path = "omics/op_get_run_group.rs"]
 mod op_get_run_group;
-#[path = "omics/op_get_variant_store.rs"]
 mod op_get_variant_store;
-#[path = "omics/op_list_annotation_store_versions.rs"]
 mod op_list_annotation_store_versions;
-#[path = "omics/op_list_annotation_stores.rs"]
 mod op_list_annotation_stores;
-#[path = "omics/op_list_configurations.rs"]
 mod op_list_configurations;
-#[path = "omics/op_list_reference_stores.rs"]
 mod op_list_reference_stores;
-#[path = "omics/op_list_references.rs"]
 mod op_list_references;
-#[path = "omics/op_list_run_caches.rs"]
 mod op_list_run_caches;
-#[path = "omics/op_list_run_groups.rs"]
 mod op_list_run_groups;
-#[path = "omics/op_list_sequence_stores.rs"]
 mod op_list_sequence_stores;
-#[path = "omics/op_list_variant_stores.rs"]
 mod op_list_variant_stores;
-#[path = "omics/op_list_workflow_versions.rs"]
 mod op_list_workflow_versions;
-#[path = "omics/op_list_workflows.rs"]
 mod op_list_workflows;
 
 fn client(context: &Context) -> Result<aws_sdk_omics::Client, SdkServiceError> {

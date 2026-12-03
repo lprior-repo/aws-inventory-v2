@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "sso_admin/op_create_application.rs"]
 mod op_create_application;
-#[path = "sso_admin/op_create_trusted_token_issuer.rs"]
 mod op_create_trusted_token_issuer;
 
 fn client(context: &Context) -> Result<aws_sdk_ssoadmin::Client, SdkServiceError> {

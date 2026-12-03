@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "lex_model_building_service/op_put_bot.rs"]
 mod op_put_bot;
 
 fn client(context: &Context) -> Result<aws_sdk_lexmodelbuilding::Client, SdkServiceError> {

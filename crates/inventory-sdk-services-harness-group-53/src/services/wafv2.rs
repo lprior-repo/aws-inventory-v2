@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "wafv2/op_create_regex_pattern_set.rs"]
 mod op_create_regex_pattern_set;
 
 fn client(context: &Context) -> Result<aws_sdk_wafv2::Client, SdkServiceError> {

@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "bedrock_runtime/op_list_async_invokes.rs"]
 mod op_list_async_invokes;
 
 fn client(context: &Context) -> Result<aws_sdk_bedrockruntime::Client, SdkServiceError> {

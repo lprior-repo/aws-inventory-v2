@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "endusermessaging/op_list_brand_profile_attributes.rs"]
 mod op_list_brand_profile_attributes;
-#[path = "endusermessaging/op_list_brand_profiles.rs"]
 mod op_list_brand_profiles;
-#[path = "endusermessaging/op_list_jobs.rs"]
 mod op_list_jobs;
-#[path = "endusermessaging/op_list_registrations_from_brand_profile.rs"]
 mod op_list_registrations_from_brand_profile;
 
 fn client(context: &Context) -> Result<aws_sdk_endusermessaging::Client, SdkServiceError> {

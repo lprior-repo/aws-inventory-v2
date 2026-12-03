@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "scheduler/op_list_schedule_groups.rs"]
 mod op_list_schedule_groups;
-#[path = "scheduler/op_list_schedules.rs"]
 mod op_list_schedules;
-#[path = "scheduler/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client(context: &Context) -> Result<aws_sdk_scheduler::Client, SdkServiceError> {

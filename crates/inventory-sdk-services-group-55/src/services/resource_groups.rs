@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "resource_groups/op_get_tags.rs"]
 mod op_get_tags;
-#[path = "resource_groups/op_list_groups.rs"]
 mod op_list_groups;
-#[path = "resource_groups/op_list_tag_sync_tasks.rs"]
 mod op_list_tag_sync_tasks;
 
 fn client(context: &Context) -> Result<aws_sdk_resourcegroups::Client, SdkServiceError> {

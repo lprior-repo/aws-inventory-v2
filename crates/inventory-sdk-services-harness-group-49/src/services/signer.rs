@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "signer/op_put_signing_profile.rs"]
 mod op_put_signing_profile;
-#[path = "signer/op_start_signing_job.rs"]
 mod op_start_signing_job;
 
 fn client(context: &Context) -> Result<aws_sdk_signer::Client, SdkServiceError> {

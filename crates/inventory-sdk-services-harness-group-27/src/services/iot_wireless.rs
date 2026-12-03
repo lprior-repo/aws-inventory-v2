@@ -1,13 +1,9 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "iot_wireless/op_create_destination.rs"]
 mod op_create_destination;
-#[path = "iot_wireless/op_create_device_profile.rs"]
 mod op_create_device_profile;
-#[path = "iot_wireless/op_create_service_profile.rs"]
 mod op_create_service_profile;
-#[path = "iot_wireless/op_create_wireless_device.rs"]
 mod op_create_wireless_device;
 
 fn client(context: &Context) -> Result<aws_sdk_iotwireless::Client, SdkServiceError> {

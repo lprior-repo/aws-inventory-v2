@@ -2,7 +2,6 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "braket/op_search_spending_limits.rs"]
 mod op_search_spending_limits;
 
 fn client(context: &Context) -> Result<aws_sdk_braket::Client, SdkServiceError> {

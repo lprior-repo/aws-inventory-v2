@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "comprehend/op_create_document_classifier.rs"]
 mod op_create_document_classifier;
-#[path = "comprehend/op_create_endpoint.rs"]
 mod op_create_endpoint;
 
 fn client(context: &Context) -> Result<aws_sdk_comprehend::Client, SdkServiceError> {

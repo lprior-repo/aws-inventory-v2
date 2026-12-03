@@ -1,11 +1,8 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "keyspaces/op_create_keyspace.rs"]
 mod op_create_keyspace;
-#[path = "keyspaces/op_create_table.rs"]
 mod op_create_table;
-#[path = "keyspaces/op_create_type.rs"]
 mod op_create_type;
 
 fn client(context: &Context) -> Result<aws_sdk_keyspaces::Client, SdkServiceError> {

@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "migrationhubstrategy/op_list_analyzable_servers.rs"]
 mod op_list_analyzable_servers;
-#[path = "migrationhubstrategy/op_list_application_components.rs"]
 mod op_list_application_components;
-#[path = "migrationhubstrategy/op_list_collectors.rs"]
 mod op_list_collectors;
-#[path = "migrationhubstrategy/op_list_import_file_task.rs"]
 mod op_list_import_file_task;
-#[path = "migrationhubstrategy/op_list_servers.rs"]
 mod op_list_servers;
 
 fn client(context: &Context) -> Result<aws_sdk_migrationhubstrategy::Client, SdkServiceError> {

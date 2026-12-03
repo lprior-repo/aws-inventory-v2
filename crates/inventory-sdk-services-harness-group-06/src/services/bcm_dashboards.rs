@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "bcm_dashboards/op_create_dashboard.rs"]
 mod op_create_dashboard;
-#[path = "bcm_dashboards/op_create_scheduled_report.rs"]
 mod op_create_scheduled_report;
 
 fn client(context: &Context) -> Result<aws_sdk_bcmdashboards::Client, SdkServiceError> {

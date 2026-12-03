@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "notificationscontacts/op_get_email_contact.rs"]
 mod op_get_email_contact;
-#[path = "notificationscontacts/op_list_email_contacts.rs"]
 mod op_list_email_contacts;
 
 fn client(context: &Context) -> Result<aws_sdk_notificationscontacts::Client, SdkServiceError> {

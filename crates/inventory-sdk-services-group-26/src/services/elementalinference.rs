@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "elementalinference/op_list_dictionaries.rs"]
 mod op_list_dictionaries;
-#[path = "elementalinference/op_list_feeds.rs"]
 mod op_list_feeds;
-#[path = "elementalinference/op_list_functions.rs"]
 mod op_list_functions;
-#[path = "elementalinference/op_list_question_set_versions.rs"]
 mod op_list_question_set_versions;
-#[path = "elementalinference/op_list_question_sets.rs"]
 mod op_list_question_sets;
-#[path = "elementalinference/op_list_schedule_actions.rs"]
 mod op_list_schedule_actions;
 
 fn client(context: &Context) -> Result<aws_sdk_elementalinference::Client, SdkServiceError> {

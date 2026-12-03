@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "resource_explorer_2/op_create_resource_explorer_setup.rs"]
 mod op_create_resource_explorer_setup;
 
 fn client(context: &Context) -> Result<aws_sdk_resourceexplorer2::Client, SdkServiceError> {

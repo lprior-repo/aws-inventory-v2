@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "greengrass/op_create_group.rs"]
 mod op_create_group;
-#[path = "greengrass/op_create_group_version.rs"]
 mod op_create_group_version;
 
 fn client(context: &Context) -> Result<aws_sdk_greengrass::Client, SdkServiceError> {

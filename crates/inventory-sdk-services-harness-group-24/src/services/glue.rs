@@ -1,13 +1,9 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "glue/op_create_crawler.rs"]
 mod op_create_crawler;
-#[path = "glue/op_create_database.rs"]
 mod op_create_database;
-#[path = "glue/op_create_job.rs"]
 mod op_create_job;
-#[path = "glue/op_create_table.rs"]
 mod op_create_table;
 
 fn client(context: &Context) -> Result<aws_sdk_glue::Client, SdkServiceError> {

@@ -2,57 +2,31 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "cloudfront/op_get_anycast_ip_list.rs"]
 mod op_get_anycast_ip_list;
-#[path = "cloudfront/op_get_connection_group.rs"]
 mod op_get_connection_group;
-#[path = "cloudfront/op_get_distribution.rs"]
 mod op_get_distribution;
-#[path = "cloudfront/op_get_streaming_distribution.rs"]
 mod op_get_streaming_distribution;
-#[path = "cloudfront/op_get_trust_store.rs"]
 mod op_get_trust_store;
-#[path = "cloudfront/op_get_vpc_origin.rs"]
 mod op_get_vpc_origin;
-#[path = "cloudfront/op_list_anycast_ip_lists.rs"]
 mod op_list_anycast_ip_lists;
-#[path = "cloudfront/op_list_cache_policies.rs"]
 mod op_list_cache_policies;
-#[path = "cloudfront/op_list_cloud_front_origin_access_identities.rs"]
 mod op_list_cloud_front_origin_access_identities;
-#[path = "cloudfront/op_list_connection_functions.rs"]
 mod op_list_connection_functions;
-#[path = "cloudfront/op_list_connection_groups.rs"]
 mod op_list_connection_groups;
-#[path = "cloudfront/op_list_continuous_deployment_policies.rs"]
 mod op_list_continuous_deployment_policies;
-#[path = "cloudfront/op_list_distribution_tenants.rs"]
 mod op_list_distribution_tenants;
-#[path = "cloudfront/op_list_distributions.rs"]
 mod op_list_distributions;
-#[path = "cloudfront/op_list_field_level_encryption_configs.rs"]
 mod op_list_field_level_encryption_configs;
-#[path = "cloudfront/op_list_field_level_encryption_profiles.rs"]
 mod op_list_field_level_encryption_profiles;
-#[path = "cloudfront/op_list_functions.rs"]
 mod op_list_functions;
-#[path = "cloudfront/op_list_key_groups.rs"]
 mod op_list_key_groups;
-#[path = "cloudfront/op_list_key_value_stores.rs"]
 mod op_list_key_value_stores;
-#[path = "cloudfront/op_list_origin_access_controls.rs"]
 mod op_list_origin_access_controls;
-#[path = "cloudfront/op_list_origin_request_policies.rs"]
 mod op_list_origin_request_policies;
-#[path = "cloudfront/op_list_realtime_log_configs.rs"]
 mod op_list_realtime_log_configs;
-#[path = "cloudfront/op_list_response_headers_policies.rs"]
 mod op_list_response_headers_policies;
-#[path = "cloudfront/op_list_streaming_distributions.rs"]
 mod op_list_streaming_distributions;
-#[path = "cloudfront/op_list_trust_stores.rs"]
 mod op_list_trust_stores;
-#[path = "cloudfront/op_list_vpc_origins.rs"]
 mod op_list_vpc_origins;
 
 fn client(context: &Context) -> Result<aws_sdk_cloudfront::Client, SdkServiceError> {

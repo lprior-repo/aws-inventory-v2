@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "imagebuilder/op_create_component.rs"]
 mod op_create_component;
-#[path = "imagebuilder/op_create_image_recipe.rs"]
 mod op_create_image_recipe;
-#[path = "imagebuilder/op_create_infrastructure_configuration.rs"]
 mod op_create_infrastructure_configuration;
 
 fn client(context: &Context) -> Result<aws_sdk_imagebuilder::Client, SdkServiceError> {

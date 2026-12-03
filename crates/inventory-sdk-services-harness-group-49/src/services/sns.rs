@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "sns/op_create_topic.rs"]
 mod op_create_topic;
-#[path = "sns/op_subscribe.rs"]
 mod op_subscribe;
 
 fn client(context: &Context) -> Result<aws_sdk_sns::Client, SdkServiceError> {

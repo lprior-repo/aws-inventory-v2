@@ -2,23 +2,14 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "ssm_contacts/op_list_contact_channels.rs"]
 mod op_list_contact_channels;
-#[path = "ssm_contacts/op_list_contacts.rs"]
 mod op_list_contacts;
-#[path = "ssm_contacts/op_list_engagements.rs"]
 mod op_list_engagements;
-#[path = "ssm_contacts/op_list_page_resolutions.rs"]
 mod op_list_page_resolutions;
-#[path = "ssm_contacts/op_list_pages_by_contact.rs"]
 mod op_list_pages_by_contact;
-#[path = "ssm_contacts/op_list_pages_by_engagement.rs"]
 mod op_list_pages_by_engagement;
-#[path = "ssm_contacts/op_list_rotation_overrides.rs"]
 mod op_list_rotation_overrides;
-#[path = "ssm_contacts/op_list_rotations.rs"]
 mod op_list_rotations;
-#[path = "ssm_contacts/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
 
 fn client(context: &Context) -> Result<aws_sdk_ssmcontacts::Client, SdkServiceError> {

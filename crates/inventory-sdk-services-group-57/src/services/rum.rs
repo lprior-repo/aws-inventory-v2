@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "rum/op_get_app_monitor.rs"]
 mod op_get_app_monitor;
-#[path = "rum/op_list_app_monitors.rs"]
 mod op_list_app_monitors;
 
 fn client(context: &Context) -> Result<aws_sdk_rum::Client, SdkServiceError> {

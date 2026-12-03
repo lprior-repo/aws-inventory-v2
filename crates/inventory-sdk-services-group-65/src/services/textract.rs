@@ -2,15 +2,10 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "textract/op_get_adapter.rs"]
 mod op_get_adapter;
-#[path = "textract/op_get_adapter_version.rs"]
 mod op_get_adapter_version;
-#[path = "textract/op_list_adapter_versions.rs"]
 mod op_list_adapter_versions;
-#[path = "textract/op_list_adapters.rs"]
 mod op_list_adapters;
-#[path = "textract/op_list_projects.rs"]
 mod op_list_projects;
 
 fn client(context: &Context) -> Result<aws_sdk_textract::Client, SdkServiceError> {

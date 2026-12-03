@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "mpa/op_list_approval_teams.rs"]
 mod op_list_approval_teams;
-#[path = "mpa/op_list_identity_sources.rs"]
 mod op_list_identity_sources;
 
 fn client(context: &Context) -> Result<aws_sdk_mpa::Client, SdkServiceError> {

@@ -2,17 +2,11 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "elasticache/op_create_cache_subnet_group.rs"]
 mod op_create_cache_subnet_group;
-#[path = "elasticache/op_create_replication_group.rs"]
 mod op_create_replication_group;
-#[path = "elasticache/op_create_serverless_cache.rs"]
 mod op_create_serverless_cache;
-#[path = "elasticache/op_create_user_group.rs"]
 mod op_create_user_group;
-#[path = "elasticache/op_describe_reserved_cache_nodes_offerings.rs"]
 mod op_describe_reserved_cache_nodes_offerings;
-#[path = "elasticache/op_purchase_reserved_cache_nodes_offering.rs"]
 mod op_purchase_reserved_cache_nodes_offering;
 
 fn client(context: &Context) -> Result<aws_sdk_elasticache::Client, SdkServiceError> {

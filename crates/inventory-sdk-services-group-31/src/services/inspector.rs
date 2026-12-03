@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "inspector/op_list_assessment_targets.rs"]
 mod op_list_assessment_targets;
-#[path = "inspector/op_list_assessment_templates.rs"]
 mod op_list_assessment_templates;
 
 fn client(context: &Context) -> Result<aws_sdk_inspector::Client, SdkServiceError> {

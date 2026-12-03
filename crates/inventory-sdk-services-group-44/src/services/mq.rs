@@ -2,11 +2,8 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "mq/op_describe_broker.rs"]
 mod op_describe_broker;
-#[path = "mq/op_list_brokers.rs"]
 mod op_list_brokers;
-#[path = "mq/op_list_configurations.rs"]
 mod op_list_configurations;
 
 fn client(context: &Context) -> Result<aws_sdk_mq::Client, SdkServiceError> {

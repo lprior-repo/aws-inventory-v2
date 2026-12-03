@@ -2,13 +2,9 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "efs/op_describe_access_points.rs"]
 mod op_describe_access_points;
-#[path = "efs/op_describe_file_systems.rs"]
 mod op_describe_file_systems;
-#[path = "efs/op_describe_mount_targets.rs"]
 mod op_describe_mount_targets;
-#[path = "efs/op_describe_replication_configurations.rs"]
 mod op_describe_replication_configurations;
 
 fn client(context: &Context) -> Result<aws_sdk_efs::Client, SdkServiceError> {

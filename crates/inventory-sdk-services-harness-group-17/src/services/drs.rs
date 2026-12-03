@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "drs/op_initialize_service.rs"]
 mod op_initialize_service;
 
 fn client(context: &Context) -> Result<aws_sdk_drs::Client, SdkServiceError> {

@@ -1,7 +1,6 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-#[path = "notificationscontacts/op_create_email_contact.rs"]
 mod op_create_email_contact;
 
 fn client(context: &Context) -> Result<aws_sdk_notificationscontacts::Client, SdkServiceError> {

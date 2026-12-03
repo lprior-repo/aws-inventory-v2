@@ -2,25 +2,15 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "storage_gateway/op_describe_tape_archives.rs"]
 mod op_describe_tape_archives;
-#[path = "storage_gateway/op_list_automatic_tape_creation_policies.rs"]
 mod op_list_automatic_tape_creation_policies;
-#[path = "storage_gateway/op_list_cache_reports.rs"]
 mod op_list_cache_reports;
-#[path = "storage_gateway/op_list_file_shares.rs"]
 mod op_list_file_shares;
-#[path = "storage_gateway/op_list_file_system_associations.rs"]
 mod op_list_file_system_associations;
-#[path = "storage_gateway/op_list_gateways.rs"]
 mod op_list_gateways;
-#[path = "storage_gateway/op_list_tags_for_resource.rs"]
 mod op_list_tags_for_resource;
-#[path = "storage_gateway/op_list_tape_pools.rs"]
 mod op_list_tape_pools;
-#[path = "storage_gateway/op_list_tapes.rs"]
 mod op_list_tapes;
-#[path = "storage_gateway/op_list_volumes.rs"]
 mod op_list_volumes;
 
 fn client(context: &Context) -> Result<aws_sdk_storagegateway::Client, SdkServiceError> {

@@ -2,43 +2,24 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "eks/op_describe_access_entry.rs"]
 mod op_describe_access_entry;
-#[path = "eks/op_describe_addon.rs"]
 mod op_describe_addon;
-#[path = "eks/op_describe_cluster.rs"]
 mod op_describe_cluster;
-#[path = "eks/op_describe_eks_anywhere_subscription.rs"]
 mod op_describe_eks_anywhere_subscription;
-#[path = "eks/op_describe_fargate_profile.rs"]
 mod op_describe_fargate_profile;
-#[path = "eks/op_describe_identity_provider_config.rs"]
 mod op_describe_identity_provider_config;
-#[path = "eks/op_describe_nodegroup.rs"]
 mod op_describe_nodegroup;
-#[path = "eks/op_describe_pod_identity_association.rs"]
 mod op_describe_pod_identity_association;
-#[path = "eks/op_list_access_entries.rs"]
 mod op_list_access_entries;
-#[path = "eks/op_list_addons.rs"]
 mod op_list_addons;
-#[path = "eks/op_list_associated_access_policies.rs"]
 mod op_list_associated_access_policies;
-#[path = "eks/op_list_capabilities.rs"]
 mod op_list_capabilities;
-#[path = "eks/op_list_certificate_authorities.rs"]
 mod op_list_certificate_authorities;
-#[path = "eks/op_list_clusters.rs"]
 mod op_list_clusters;
-#[path = "eks/op_list_eks_anywhere_subscriptions.rs"]
 mod op_list_eks_anywhere_subscriptions;
-#[path = "eks/op_list_fargate_profiles.rs"]
 mod op_list_fargate_profiles;
-#[path = "eks/op_list_identity_provider_configs.rs"]
 mod op_list_identity_provider_configs;
-#[path = "eks/op_list_nodegroups.rs"]
 mod op_list_nodegroups;
-#[path = "eks/op_list_pod_identity_associations.rs"]
 mod op_list_pod_identity_associations;
 
 fn client(context: &Context) -> Result<aws_sdk_eks::Client, SdkServiceError> {

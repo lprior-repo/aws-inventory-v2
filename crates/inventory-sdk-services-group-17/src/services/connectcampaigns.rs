@@ -2,9 +2,7 @@ use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
 mod shared;
-#[path = "connectcampaigns/op_describe_campaign.rs"]
 mod op_describe_campaign;
-#[path = "connectcampaigns/op_list_campaigns.rs"]
 mod op_list_campaigns;
 
 fn client(context: &Context) -> Result<aws_sdk_connectcampaigns::Client, SdkServiceError> {
