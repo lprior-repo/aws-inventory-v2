@@ -56,16 +56,17 @@ impl AsyncWrite for Stream {
 }
 
 /// rustls client config with the aws-lc-rs provider, trusting `roots`.
-pub fn tls_config(roots: rustls::RootCertStore) -> Arc<rustls::ClientConfig> {
+pub fn tls_config(
+    roots: rustls::RootCertStore,
+) -> Result<Arc<rustls::ClientConfig>, rustls::Error> {
     let mut cfg = rustls::ClientConfig::builder_with_provider(Arc::new(
         rustls::crypto::aws_lc_rs::default_provider(),
     ))
-    .with_safe_default_protocol_versions()
-    .expect("protocol versions")
+    .with_safe_default_protocol_versions()?
     .with_root_certificates(roots)
     .with_no_client_auth();
     cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
-    Arc::new(cfg)
+    Ok(Arc::new(cfg))
 }
 
 pub struct Conn {

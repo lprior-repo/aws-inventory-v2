@@ -93,7 +93,7 @@ impl Endpoint {
         for cert in rustls::pki_types::pem::PemObject::pem_slice_iter(&Self::cert_pem()) {
             roots.add(cert.expect("pem")).expect("root");
         }
-        fastpath::http::tls_config(roots)
+        fastpath::http::tls_config(roots).expect("tls config")
     }
     async fn connect(&self, cfg: Option<&Arc<rustls::ClientConfig>>) -> Conn {
         match cfg {
@@ -696,7 +696,10 @@ fn run_uring(op: Op, items: i64, concurrency: usize, requests: u64, ep: Endpoint
             rustls::pki_types::ServerName::IpAddress(ep.addr.ip().into()),
         )
     });
-    let stats = fastpath::uring::run(ep.addr, concurrency, tls, &mut h, || {}).expect("uring run");
+    if let Err(e) = fastpath::uring::run(ep.addr, concurrency, tls, &mut h, || {}) {
+        eprintln!("uring run: {e}");
+        std::process::exit(1);
+    }
     let (u1, s1) = cpu_time();
     let (t0, (u0, s0)) = h.t0.expect("warmup finished");
     let wall = t0.elapsed();
@@ -705,7 +708,7 @@ fn run_uring(op: Op, items: i64, concurrency: usize, requests: u64, ep: Endpoint
     let n = lat.len() as f64;
     let cpu_us = ((u1 - u0) + (s1 - s0)).as_secs_f64() * 1e6;
     println!(
-        "{{\"io\":\"uring\",\"tls\":{},\"client\":\"fast\",\"op\":\"{}\",\"items\":{items},\"concurrency\":{concurrency},\"requests\":{},\"rows\":{},\"wall_s\":{:.4},\"req_per_s\":{:.0},\"cpu_us_per_req\":{:.2},\"user_us_per_req\":{:.2},\"sys_us_per_req\":{:.2},\"enters_per_req\":{:.3},\"p50_us\":{:.1},\"p95_us\":{:.1},\"p99_us\":{:.1}}}",
+        "{{\"io\":\"uring\",\"tls\":{},\"client\":\"fast\",\"op\":\"{}\",\"items\":{items},\"concurrency\":{concurrency},\"requests\":{},\"rows\":{},\"wall_s\":{:.4},\"req_per_s\":{:.0},\"cpu_us_per_req\":{:.2},\"user_us_per_req\":{:.2},\"sys_us_per_req\":{:.2},\"p50_us\":{:.1},\"p95_us\":{:.1},\"p99_us\":{:.1}}}",
         ep.tls,
         op.name(),
         lat.len(),
@@ -715,7 +718,6 @@ fn run_uring(op: Op, items: i64, concurrency: usize, requests: u64, ep: Endpoint
         cpu_us / n,
         (u1 - u0).as_secs_f64() * 1e6 / n,
         (s1 - s0).as_secs_f64() * 1e6 / n,
-        stats.enters as f64 / stats.requests as f64,
         pct(&lat, 0.50),
         pct(&lat, 0.95),
         pct(&lat, 0.99),

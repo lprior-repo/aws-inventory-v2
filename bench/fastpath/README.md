@@ -126,7 +126,7 @@ movemask instruction.
 * JSON decode: ~150–165 ns/row on ListResources (≈2.7–3.0 GB/s in, PGCOPY out); structural scan ~10 GB/s.
 * XML decode: ≈2.2–2.5 GB/s including the XML→JSON transcode of every nested member (EC2 `DescribeInstances`, 225 KB page with 24 instances, ≈95–100 µs).
 * Request: encode ≈45 ns, encode+SigV4+framing ≈1.0 µs (about ten mandatory SHA-256 blocks at SHA-NI speed).
-* tokio transport: one `writev` + one `recvfrom` per request. io_uring: ≈0.13–0.2 `io_uring_enter` per request (≈5–8 requests per syscall), registered file descriptors.
+* tokio transport: one `writev` + one `recvfrom` per request. io_uring: ≈0.13–0.2 `io_uring_enter` per request (≈5–8 requests per syscall).
 * The SDK spends ~60% of its CPU in `aws-sigv4` (re-deriving the signing key on every request, RustCrypto SHA-256).
 
 ## Findings worth knowing
