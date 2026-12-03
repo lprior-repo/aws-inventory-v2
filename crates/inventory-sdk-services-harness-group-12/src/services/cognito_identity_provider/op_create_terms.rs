@@ -26,9 +26,7 @@ pub(super) fn convert_create_terms(output: &aws_sdk_cognitoidentityprovider::ope
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_terms();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[4267, 9202, 15117, 27623, 27624, 29461];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[4267, 9202, 15117, 27623, 27624, 29461])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4267).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_id(Some(convert_clientidtype_436c69656e74496454797065_12(field_value)?)), None => return Err(input_value_error("missing required field ClientId")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(9202).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_enforcement(Some(convert_termsenforcementtype_5465726d73456e666f7263656d656e7454797065_20(field_value)?)), None => return Err(input_value_error("missing required field Enforcement")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(15117).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_links(Some(convert_linkstype_4c696e6b7354797065_9(field_value)?)), None => builder, };

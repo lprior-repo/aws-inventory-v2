@@ -53,9 +53,7 @@ pub(super) fn convert_create_stack_set(output: &aws_sdk_cloudformation::operatio
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_stack_set();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[729, 2253, 3509, 3599, 4283, 7534, 9843, 15627, 18827, 19218, 25918, 25952, 27120, 27513, 27538, 49355, 49356, 49804];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[729, 2253, 3509, 3599, 4283, 7534, 9843, 15627, 18827, 19218, 25918, 25952, 27120, 27513, 27538, 49355, 49356, 49804])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(729).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_administration_role_arn(Some(convert_rolearn_526f6c6541524e_7(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2253).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_auto_deployment(Some(convert_autodeployment_4175746f4465706c6f796d656e74_14(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3509).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_call_as(Some(convert_callas_43616c6c4173_6(field_value)?)), None => builder, };

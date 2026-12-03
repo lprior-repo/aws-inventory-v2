@@ -47,9 +47,7 @@ pub(super) fn convert_create_daemon(output: &aws_sdk_ecs::operation::create_daem
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_daemon();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[33170, 33496, 33602, 34628, 34868, 34874, 35413, 36176, 36178, 43084, 46936];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[33170, 33496, 33602, 34628, 34868, 34874, 35413, 36176, 36178, 43084, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33170).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_capacity_provider_arns(Some(convert_stringlist_537472696e674c697374_10(field_value)?)), None => return Err(input_value_error("missing required field capacityProviderArns")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33496).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_token(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33602).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_cluster_arn(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };

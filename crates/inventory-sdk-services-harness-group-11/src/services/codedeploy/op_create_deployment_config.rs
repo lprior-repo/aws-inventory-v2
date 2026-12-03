@@ -42,9 +42,7 @@ pub(super) fn convert_create_deployment_config(output: &aws_sdk_codedeploy::oper
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_deployment_config();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[33969, 35411, 40951, 47861, 49064];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[33969, 35411, 40951, 47861, 49064])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33969).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_compute_platform(Some(convert_computeplatform_436f6d70757465506c6174666f726d_15(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35411).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_deployment_config_name(Some(convert_deploymentconfigname_4465706c6f796d656e74436f6e6669674e616d65_20(field_value)?)), None => return Err(input_value_error("missing required field deploymentConfigName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40951).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_minimum_healthy_hosts(Some(convert_minimumhealthyhosts_4d696e696d756d4865616c746879486f737473_19(field_value)?)), None => builder, };

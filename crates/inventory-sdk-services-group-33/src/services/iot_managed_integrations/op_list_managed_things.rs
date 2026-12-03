@@ -34,9 +34,7 @@ pub(super) fn convert_list_managed_things(output: &aws_sdk_iotmanagedintegration
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.list_managed_things();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[5214, 5217, 5224, 6017, 16053, 17477, 18672, 18843, 20499, 22850, 24373];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[5214, 5217, 5224, 6017, 16053, 17477, 18672, 18843, 20499, 22850, 24373])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(5214).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_connector_destination_id_filter(Some(convert_connectordestinationid_436f6e6e6563746f7244657374696e6174696f6e4964_22(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(5217).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_connector_device_id_filter(Some(convert_connectordeviceid_436f6e6e6563746f724465766963654964_17(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(5224).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_connector_policy_id_filter(Some(convert_connectorpolicyid_436f6e6e6563746f72506f6c6963794964_17(field_value)?)), None => builder, };

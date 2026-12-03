@@ -24,9 +24,7 @@ pub(super) fn convert_create_qev2_idc_application(output: &aws_sdk_redshift::ope
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_qev2_idc_application();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[12317, 12318, 20665, 27120];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[12317, 12318, 20665, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(12317).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_idc_display_name(Some(convert_idcdisplaynamestring_496463446973706c61794e616d65537472696e67_20(field_value)?)), None => return Err(input_value_error("missing required field IdcDisplayName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(12318).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_idc_instance_arn(Some(convert_string_537472696e67_6(field_value)?)), None => return Err(input_value_error("missing required field IdcInstanceArn")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(20665).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_qev2_idc_application_name(Some(convert_qev2idcapplicationname_516576324964634170706c69636174696f6e4e616d65_22(field_value)?)), None => return Err(input_value_error("missing required field Qev2IdcApplicationName")), };

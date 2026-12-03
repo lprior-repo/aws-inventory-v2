@@ -61,9 +61,7 @@ pub(super) fn convert_create_workload(output: &aws_sdk_wellarchitected::operatio
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_workload();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[276, 1525, 1615, 2594, 4283, 7534, 8025, 9332, 12869, 12871, 13942, 14916, 17573, 17665, 19342, 20212, 22769, 22776, 27120, 30483];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[276, 1525, 1615, 2594, 4283, 7534, 8025, 9332, 12869, 12871, 13942, 14916, 17573, 17665, 19342, 20212, 22769, 22776, 27120, 30483])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(276).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_account_ids(Some(convert_workloadaccountids_576f726b6c6f61644163636f756e74496473_18(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1525).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_applications(Some(convert_workloadapplications_576f726b6c6f61644170706c69636174696f6e73_20(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1615).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_architectural_design(Some(convert_workloadarchitecturaldesign_576f726b6c6f61644172636869746563747572616c44657369676e_27(field_value)?)), None => builder, };

@@ -41,9 +41,7 @@ pub(super) fn convert_create_outbound_cross_cluster_search_connection(output: &a
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_outbound_cross_cluster_search_connection();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[5112, 7621, 25502];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[5112, 7621, 25502])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(5112).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_connection_alias(Some(convert_connectionalias_436f6e6e656374696f6e416c696173_15(field_value)?)), None => return Err(input_value_error("missing required field ConnectionAlias")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7621).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_destination_domain_info(Some(convert_domaininformation_446f6d61696e496e666f726d6174696f6e_17(field_value)?)), None => return Err(input_value_error("missing required field DestinationDomainInfo")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(25502).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_source_domain_info(Some(convert_domaininformation_446f6d61696e496e666f726d6174696f6e_17(field_value)?)), None => return Err(input_value_error("missing required field SourceDomainInfo")), };

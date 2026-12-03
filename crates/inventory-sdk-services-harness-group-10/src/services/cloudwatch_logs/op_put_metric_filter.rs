@@ -35,9 +35,7 @@ pub(super) fn convert_put_metric_filter() -> Result<inventory_core::record::Reco
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.put_metric_filter();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[31772, 36148, 37178, 37276, 37280, 40168, 40865];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[31772, 36148, 37178, 37276, 37280, 40168, 40865])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31772).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_apply_on_transformed_logs(Some(convert_applyontransformedlogs_4170706c794f6e5472616e73666f726d65644c6f6773_22(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(36148).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_emit_system_field_dimensions(Some(convert_emitsystemfields_456d697453797374656d4669656c6473_16(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(37178).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_field_selection_criteria(Some(convert_fieldselectioncriteria_4669656c6453656c656374696f6e4372697465726961_22(field_value)?)), None => builder, };

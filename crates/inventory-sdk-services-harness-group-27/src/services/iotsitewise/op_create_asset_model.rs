@@ -98,9 +98,7 @@ pub(super) fn convert_create_asset_model(output: &aws_sdk_iotsitewise::operation
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_asset_model();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[31960, 31962, 31963, 31964, 31966, 31968, 31969, 31975, 33496, 46936];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[31960, 31962, 31963, 31964, 31966, 31968, 31969, 31975, 33496, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31960).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_asset_model_composite_models(Some(convert_assetmodelcompositemodeldefinitions_41737365744d6f64656c436f6d706f736974654d6f64656c446566696e6974696f6e73_35(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31962).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_asset_model_description(Some(convert_description_4465736372697074696f6e_11(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31963).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_asset_model_external_id(Some(convert_externalid_45787465726e616c4964_10(field_value)?)), None => builder, };

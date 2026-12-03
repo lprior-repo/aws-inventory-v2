@@ -27,9 +27,7 @@ pub(super) fn convert_create_trust_store(output: &aws_sdk_elasticloadbalancingv2
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_trust_store();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[3404, 3405, 3407, 17136, 27120];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[3404, 3405, 3407, 17136, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3404).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_ca_certificates_bundle_s3_bucket(Some(convert_s3bucket_53334275636b6574_8(field_value)?)), None => return Err(input_value_error("missing required field CaCertificatesBundleS3Bucket")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3405).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_ca_certificates_bundle_s3_key(Some(convert_s3key_53334b6579_5(field_value)?)), None => return Err(input_value_error("missing required field CaCertificatesBundleS3Key")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3407).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_ca_certificates_bundle_s3_object_version(Some(convert_s3objectversion_53334f626a65637456657273696f6e_15(field_value)?)), None => builder, };

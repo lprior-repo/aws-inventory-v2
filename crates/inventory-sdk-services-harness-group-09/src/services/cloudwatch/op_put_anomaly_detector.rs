@@ -69,9 +69,7 @@ pub(super) fn convert_put_anomaly_detector(output: &aws_sdk_cloudwatch::operatio
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.put_anomaly_detector();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[4957, 7907, 16477, 16505, 16506, 17159, 25058, 26129];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[4957, 7907, 16477, 16505, 16506, 17159, 25058, 26129])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4957).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_configuration(Some(convert_anomalydetectorconfiguration_416e6f6d616c794465746563746f72436f6e66696775726174696f6e_28(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7907).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_dimensions(Some(convert_dimensions_44696d656e73696f6e73_10(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(16477).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_metric_characteristics(Some(convert_metriccharacteristics_4d6574726963436861726163746572697374696373_21(field_value)?)), None => builder, };

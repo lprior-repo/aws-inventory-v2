@@ -60,9 +60,7 @@ pub(super) fn convert_get_adapter_version(output: &aws_sdk_textract::operation::
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.get_adapter_version();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[525, 528];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[525, 528])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(525).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_adapter_id(Some(convert_adapterid_416461707465724964_9(field_value)?)), None => return Err(input_value_error("missing required field AdapterId")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(528).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_adapter_version(Some(convert_adapterversion_4164617074657256657273696f6e_14(field_value)?)), None => return Err(input_value_error("missing required field AdapterVersion")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();

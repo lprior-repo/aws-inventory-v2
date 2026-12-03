@@ -40,9 +40,7 @@ pub(super) fn convert_create_gateway(output: &aws_sdk_iotsitewise::operation::cr
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_gateway();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[37617, 37618, 37629, 46936];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[37617, 37618, 37629, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(37617).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_gateway_name(Some(convert_gatewayname_476174657761794e616d65_11(field_value)?)), None => return Err(input_value_error("missing required field gatewayName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(37618).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_gateway_platform(Some(convert_gatewayplatform_47617465776179506c6174666f726d_15(field_value)?)), None => return Err(input_value_error("missing required field gatewayPlatform")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(37629).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_gateway_version(Some(convert_gatewayversion_4761746577617956657273696f6e_14(field_value)?)), None => builder, };

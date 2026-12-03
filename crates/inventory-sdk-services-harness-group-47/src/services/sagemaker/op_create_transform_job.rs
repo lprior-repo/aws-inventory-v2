@@ -75,9 +75,7 @@ pub(super) fn convert_create_transform_job(output: &aws_sdk_sagemaker::operation
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_transform_job();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[2866, 6580, 6685, 9332, 9930, 15920, 16022, 16790, 16823, 27120, 28477, 28481, 28486, 28487];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[2866, 6580, 6685, 9332, 9930, 15920, 16022, 16790, 16823, 27120, 28477, 28481, 28486, 28487])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2866).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_batch_strategy(Some(convert_batchstrategy_42617463685374726174656779_13(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6580).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_data_capture_config(Some(convert_batchdatacaptureconfig_42617463684461746143617074757265436f6e666967_22(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6685).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_data_processing(Some(convert_dataprocessing_4461746150726f63657373696e67_14(field_value)?)), None => builder, };

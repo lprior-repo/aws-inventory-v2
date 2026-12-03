@@ -26,9 +26,7 @@ pub(super) fn convert_put_report_definition(output: &aws_sdk_applicationcostprof
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.put_report_definition();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[35538, 37484, 44036, 44043, 44052];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[35538, 37484, 44036, 44043, 44052])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35538).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_destination_s3_location(Some(convert_s3location_53334c6f636174696f6e_10(field_value)?)), None => return Err(input_value_error("missing required field destinationS3Location")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(37484).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_format(Some(convert_format_466f726d6174_6(field_value)?)), None => return Err(input_value_error("missing required field format")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(44036).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_report_description(Some(convert_reportdescription_5265706f72744465736372697074696f6e_17(field_value)?)), None => return Err(input_value_error("missing required field reportDescription")), };

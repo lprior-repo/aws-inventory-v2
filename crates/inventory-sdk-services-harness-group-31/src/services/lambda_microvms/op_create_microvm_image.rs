@@ -153,9 +153,7 @@ pub(super) fn convert_create_microvm_image(output: &aws_sdk_lambdamicrovms::oper
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_microvm_image();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[31067, 32583, 32584, 32977, 33496, 33623, 34508, 35469, 36077, 36454, 38009, 39483, 40203, 41185, 44349, 46936];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[31067, 32583, 32584, 32977, 33496, 33623, 34508, 35469, 36077, 36454, 38009, 39483, 40203, 41185, 44349, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31067).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_additional_os_capabilities(Some(convert_capabilitylist_4361706162696c6974794c697374_14(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32583).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_base_image_arn(Some(convert_nonblankstring_4e6f6e426c616e6b537472696e67_14(field_value)?)), None => return Err(input_value_error("missing required field baseImageArn")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32584).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_base_image_version(Some(convert_version_56657273696f6e_7(field_value)?)), None => builder, };

@@ -71,9 +71,7 @@ pub(super) fn convert_create_authorizer(output: &aws_sdk_apigatewayv2::operation
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_authorizer();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[1313, 2219, 2222, 2223, 2224, 2225, 8953, 12384, 12396, 14076, 17136];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[1313, 2219, 2222, 2223, 2224, 2225, 8953, 12384, 12396, 14076, 17136])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1313).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_api_id(Some(convert_string_5f5f737472696e67_8(field_value)?)), None => return Err(input_value_error("missing required field ApiId")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2219).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_authorizer_credentials_arn(Some(convert_arn_41726e_3(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2222).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_authorizer_payload_format_version(Some(convert_stringwithlengthbetween1and64_537472696e67576974684c656e6774684265747765656e31416e643634_29(field_value)?)), None => builder, };

@@ -29,9 +29,7 @@ pub(super) fn convert_create_ad_configuration(output: &aws_sdk_ivs::operation::c
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_ad_configuration();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[40673, 41185, 42708, 46936];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[40673, 41185, 42708, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40673).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_media_tailor_playback_configurations(Some(convert_mediatailorplaybackconfigurationslist_4d656469615461696c6f72506c61796261636b436f6e66696775726174696f6e734c697374_37(field_value)?)), None => return Err(input_value_error("missing required field mediaTailorPlaybackConfigurations")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(41185).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_name(Some(convert_adconfigurationname_4164436f6e66696775726174696f6e4e616d65_19(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(42708).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_post_roll_configuration(Some(convert_postrollconfiguration_506f7374526f6c6c436f6e66696775726174696f6e_21(field_value)?)), None => builder, };

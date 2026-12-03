@@ -40,9 +40,7 @@ pub(super) fn convert_create_ai_prompt(output: &aws_sdk_qconnect::operation::cre
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_ai_prompt();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[31616, 32015, 33496, 35469, 38565, 41036, 41185, 46936, 47196, 47222, 48037, 48678];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[31616, 32015, 33496, 35469, 38565, 41036, 41185, 46936, 47196, 47222, 48037, 48678])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31616).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_api_format(Some(convert_aipromptapiformat_414950726f6d7074415049466f726d6174_17(field_value)?)), None => return Err(input_value_error("missing required field apiFormat")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32015).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_assistant_id(Some(convert_uuidorarn_557569644f7241726e_9(field_value)?)), None => return Err(input_value_error("missing required field assistantId")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33496).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_token(Some(convert_clienttoken_436c69656e74546f6b656e_11(field_value)?)), None => builder, };

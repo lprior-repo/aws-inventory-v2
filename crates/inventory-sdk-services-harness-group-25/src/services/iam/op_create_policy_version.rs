@@ -21,9 +21,7 @@ pub(super) fn convert_create_policy_version(output: &aws_sdk_iam::operation::cre
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_policy_version();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[19539, 19551, 24652];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[19539, 19551, 24652])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(19539).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_policy_arn(Some(convert_arntype_61726e54797065_7(field_value)?)), None => return Err(input_value_error("missing required field PolicyArn")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(19551).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_policy_document(Some(convert_policydocumenttype_706f6c696379446f63756d656e7454797065_18(field_value)?)), None => return Err(input_value_error("missing required field PolicyDocument")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(24652).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_set_as_default(Some(convert_booleantype_626f6f6c65616e54797065_11(field_value)?)), None => builder, };

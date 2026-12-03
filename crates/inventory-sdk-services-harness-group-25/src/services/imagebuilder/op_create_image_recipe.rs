@@ -73,9 +73,7 @@ pub(super) fn convert_create_image_recipe(output: &aws_sdk_imagebuilder::operati
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_image_recipe();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[31060, 31508, 31510, 32782, 33496, 33911, 35469, 35920, 41185, 42169, 45324, 46936, 49000];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[31060, 31508, 31510, 32782, 33496, 33911, 35469, 35920, 41185, 42169, 45324, 46936, 49000])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31060).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_additional_instance_configuration(Some(convert_additionalinstanceconfiguration_4164646974696f6e616c496e7374616e6365436f6e66696775726174696f6e_31(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31508).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_ami_tags(Some(convert_tagmap_5461674d6170_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31510).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_ami_watermarks(Some(convert_amiwatermarkslist_416d6957617465726d61726b734c697374_17(field_value)?)), None => builder, };

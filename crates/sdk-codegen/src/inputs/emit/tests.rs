@@ -109,7 +109,11 @@ fn emits_resolved_sts_sdk_structure_and_field_names() -> TestResult {
         "builder.set_value(Some({string_converter}(field_value)?))"
     )));
     assert!(source.contains(&format!("fn {string_converter}(")));
-    assert!(source.contains("operation input contains an unknown field"));
+    assert!(
+        source.contains(
+            "let fields = inventory_sdk_runtime::operation_input_fields(&input, &[41])?;"
+        )
+    );
     assert!(source.contains("Ok(builder.build())"));
     assert!(source.contains("None => builder,"));
     assert!(source.contains("None => return Err(input_value_error"));
@@ -149,7 +153,9 @@ fn empty_input_emits_no_mutability_or_unused_builder_binding() -> TestResult {
     assert!(!source.contains("mut "));
     assert!(!source.contains("let builder"));
     assert!(!source.contains("None if false"));
-    assert!(source.contains("let allowed_field_ids: &[u32] = &[];"));
+    assert!(source.contains("inventory_sdk_runtime::operation_input_fields(&input, &[])?;"));
+    assert!(!source.contains("let fields"));
+    assert!(!source.contains("fn input_value_error"));
     Ok(())
 }
 

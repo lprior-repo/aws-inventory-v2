@@ -70,9 +70,7 @@ pub(super) fn convert_create_domain_name(output: &aws_sdk_apigatewayv2::operatio
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_domain_name();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[8294, 8296, 17114, 23048, 27120];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[8294, 8296, 17114, 23048, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(8294).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_domain_name(Some(convert_stringwithlengthbetween1and512_537472696e67576974684c656e6774684265747765656e31416e64353132_30(field_value)?)), None => return Err(input_value_error("missing required field DomainName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(8296).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_domain_name_configurations(Some(convert_domainnameconfigurations_446f6d61696e4e616d65436f6e66696775726174696f6e73_24(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(17114).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_mutual_tls_authentication(Some(convert_mutualtlsauthenticationinput_4d757475616c546c7341757468656e7469636174696f6e496e707574_28(field_value)?)), None => builder, };

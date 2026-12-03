@@ -82,9 +82,7 @@ pub(super) fn convert_create_channel(output: &aws_sdk_kafka::operation::create_c
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_channel();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[4036, 4413, 9029, 12288, 15389, 23336, 27120, 28053];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[4036, 4413, 9029, 12288, 15389, 23336, 27120, 28053])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4036).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_channel_name(Some(convert_string_5f5f737472696e67_8(field_value)?)), None => return Err(input_value_error("missing required field ChannelName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4413).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_cluster_arn(Some(convert_string_5f5f737472696e67_8(field_value)?)), None => return Err(input_value_error("missing required field ClusterArn")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(9029).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_encryption_configuration(Some(convert_encryptionconfiguration_456e6372797074696f6e436f6e66696775726174696f6e_23(field_value)?)), None => builder, };

@@ -105,9 +105,7 @@ pub(super) fn convert_create_experiment_definition(output: &aws_sdk_appconfig::o
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_experiment_definition();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[1447, 2012, 2015, 4994, 5537, 9338, 10818, 12207, 14823, 17136, 27120, 28619];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[1447, 2012, 2015, 4994, 5537, 9338, 10818, 12207, 14823, 17136, 27120, 28619])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1447).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_application_identifier(Some(convert_identifier_4964656e746966696572_10(field_value)?)), None => return Err(input_value_error("missing required field ApplicationIdentifier")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2012).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_audience_description(Some(convert_description_4465736372697074696f6e_11(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2015).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_audience_rule(Some(convert_rule_52756c65_4(field_value)?)), None => return Err(input_value_error("missing required field AudienceRule")), };

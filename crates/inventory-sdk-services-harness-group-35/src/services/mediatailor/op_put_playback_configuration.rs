@@ -195,9 +195,7 @@ pub(super) fn convert_put_playback_configuration(output: &aws_sdk_mediatailor::o
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.put_playback_configuration();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[511, 512, 513, 740, 741, 2396, 2875, 3278, 3852, 4964, 6541, 11192, 13122, 15169, 15706, 17136, 19263, 25167, 27120, 28435, 29826, 30637];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[511, 512, 513, 740, 741, 2396, 2875, 3278, 3852, 4964, 6541, 11192, 13122, 15169, 15706, 17136, 19263, 25167, 27120, 28435, 29826, 30637])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(511).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_ad_conditioning_configuration(Some(convert_adconditioningconfiguration_4164436f6e646974696f6e696e67436f6e66696775726174696f6e_27(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(512).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_ad_decision_server_configuration(Some(convert_addecisionserverconfiguration_41644465636973696f6e536572766572436f6e66696775726174696f6e_29(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(513).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_ad_decision_server_url(Some(convert_string_5f5f737472696e67_8(field_value)?)), None => builder, };

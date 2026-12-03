@@ -52,9 +52,7 @@ pub(super) fn convert_create_pull_through_cache_rule(output: &aws_sdk_ecr::opera
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_pull_through_cache_rule();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[34594, 34804, 36015, 43805, 48251, 48252, 48253];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[34594, 34804, 36015, 43805, 48251, 48252, 48253])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34594).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_credential_arn(Some(convert_credentialarn_43726564656e7469616c41726e_13(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34804).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_custom_role_arn(Some(convert_customrolearn_437573746f6d526f6c6541726e_13(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(36015).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_ecr_repository_prefix(Some(convert_pullthroughcacherulerepositoryprefix_50756c6c5468726f756768436163686552756c655265706f7369746f7279507265666978_36(field_value)?)), None => return Err(input_value_error("missing required field ecrRepositoryPrefix")), };

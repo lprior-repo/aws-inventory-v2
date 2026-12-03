@@ -30,9 +30,7 @@ pub(super) fn convert_create_acme_endpoint(output: &aws_sdk_acm::operation::crea
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_acme_endpoint();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[2184, 3884, 3928, 5294, 12322, 27120];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[2184, 3884, 3928, 5294, 12322, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2184).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_authorization_behavior(Some(convert_acmeauthorizationbehavior_41636d65417574686f72697a6174696f6e4265686176696f72_25(field_value)?)), None => return Err(input_value_error("missing required field AuthorizationBehavior")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3884).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_certificate_authority(Some(convert_certificateauthority_4365727469666963617465417574686f72697479_20(field_value)?)), None => return Err(input_value_error("missing required field CertificateAuthority")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3928).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_certificate_tags(Some(convert_taglist_5461674c697374_7(field_value)?)), None => builder, };

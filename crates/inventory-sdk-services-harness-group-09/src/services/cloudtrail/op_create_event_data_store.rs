@@ -92,9 +92,7 @@ pub(super) fn convert_create_event_data_store(output: &aws_sdk_cloudtrail::opera
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_event_data_store();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[747, 2964, 14305, 17062, 17136, 18351, 22671, 26054, 27122, 27612];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[747, 2964, 14305, 17062, 17136, 18351, 22671, 26054, 27122, 27612])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(747).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_advanced_event_selectors(Some(convert_advancedeventselectors_416476616e6365644576656e7453656c6563746f7273_22(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2964).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_billing_mode(Some(convert_billingmode_42696c6c696e674d6f6465_11(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(14305).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_kms_key_id(Some(convert_eventdatastorekmskeyid_4576656e744461746153746f72654b6d734b65794964_22(field_value)?)), None => builder, };

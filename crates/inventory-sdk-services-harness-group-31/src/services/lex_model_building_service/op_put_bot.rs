@@ -128,9 +128,7 @@ pub(super) fn convert_put_bot(output: &aws_sdk_lexmodelbuilding::operation::put_
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.put_bot();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[30691, 33377, 33382, 33436, 34547, 35469, 35563, 36189, 38209, 38898, 40116, 41185, 41348, 42923, 46936, 48714];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[30691, 33377, 33382, 33436, 34547, 35469, 35563, 36189, 38209, 38898, 40116, 41185, 41348, 42923, 46936, 48714])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(30691).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_abort_statement(Some(convert_statement_53746174656d656e74_9(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33377).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_checksum(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33382).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_child_directed(Some(convert_boolean_426f6f6c65616e_7(field_value)?)), None => return Err(input_value_error("missing required field childDirected")), };

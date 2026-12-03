@@ -36,9 +36,7 @@ pub(super) fn convert_create_api_destination(output: &aws_sdk_cloudwatchevents::
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_api_destination();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[5116, 7534, 12114, 13508, 13512, 17136];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[5116, 7534, 12114, 13508, 13512, 17136])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(5116).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_connection_arn(Some(convert_connectionarn_436f6e6e656374696f6e41726e_13(field_value)?)), None => return Err(input_value_error("missing required field ConnectionArn")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7534).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_description(Some(convert_apidestinationdescription_41706944657374696e6174696f6e4465736372697074696f6e_25(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(12114).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_http_method(Some(convert_apidestinationhttpmethod_41706944657374696e6174696f6e487474704d6574686f64_24(field_value)?)), None => return Err(input_value_error("missing required field HttpMethod")), };

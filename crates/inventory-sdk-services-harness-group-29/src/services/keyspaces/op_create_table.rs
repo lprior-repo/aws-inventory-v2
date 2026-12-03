@@ -89,9 +89,7 @@ pub(super) fn convert_create_table(output: &aws_sdk_keyspaces::operation::create
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_table();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[32363, 33184, 33244, 33491, 33785, 35267, 36260, 39452, 42581, 43995, 45100, 46900, 46936, 48018, 48834];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[32363, 33184, 33244, 33491, 33785, 35267, 36260, 39452, 42581, 43995, 45100, 46900, 46936, 48018, 48834])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32363).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_auto_scaling_specification(Some(convert_autoscalingspecification_4175746f5363616c696e6753706563696669636174696f6e_24(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33184).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_capacity_specification(Some(convert_capacityspecification_436170616369747953706563696669636174696f6e_21(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33244).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_cdc_specification(Some(convert_cdcspecification_43646353706563696669636174696f6e_16(field_value)?)), None => builder, };

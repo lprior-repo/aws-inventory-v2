@@ -29,9 +29,7 @@ pub(super) fn convert_create_cloud_front_origin_access_identity(output: &aws_sdk
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_cloud_front_origin_access_identity();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[4345];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[4345])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4345).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_cloud_front_origin_access_identity_config(Some(convert_cloudfrontoriginaccessidentityconfig_436c6f756446726f6e744f726967696e4163636573734964656e74697479436f6e666967_36(field_value)?)), None => return Err(input_value_error("missing required field CloudFrontOriginAccessIdentityConfig")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
     let output = context.await_sdk(async {

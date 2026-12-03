@@ -19,9 +19,7 @@ pub(super) fn convert_create_job(output: &aws_sdk_glue::operation::create_job::C
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_job();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[976, 4521, 4683, 5197, 7110, 7534, 9809, 9836, 11485, 13992, 14009, 15376, 15589, 15899, 16055, 17136, 17588, 17683, 17846, 22842, 24105, 25472, 27120, 27907, 30450];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[976, 4521, 4683, 5197, 7110, 7534, 9809, 9836, 11485, 13992, 14009, 15376, 15589, 15899, 16055, 17136, 17588, 17683, 17846, 22842, 24105, 25472, 27120, 27907, 30450])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(976).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_allocated_capacity(Some(convert_integervalue_496e746567657256616c7565_12(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4521).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_code_gen_configuration_nodes(Some(convert_codegenconfigurationnodes_436f646547656e436f6e66696775726174696f6e4e6f646573_25(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4683).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_command(Some(convert_jobcommand_4a6f62436f6d6d616e64_10(field_value)?)), None => return Err(input_value_error("missing required field Command")), };

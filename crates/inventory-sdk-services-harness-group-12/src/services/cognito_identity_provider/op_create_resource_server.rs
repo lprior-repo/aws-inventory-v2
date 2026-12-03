@@ -26,9 +26,7 @@ pub(super) fn convert_create_resource_server(output: &aws_sdk_cognitoidentitypro
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_resource_server();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[12330, 17136, 23889, 29461];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[12330, 17136, 23889, 29461])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(12330).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_identifier(Some(convert_resourceserveridentifiertype_5265736f757263655365727665724964656e74696669657254797065_28(field_value)?)), None => return Err(input_value_error("missing required field Identifier")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(17136).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_name(Some(convert_resourceservernametype_5265736f757263655365727665724e616d6554797065_22(field_value)?)), None => return Err(input_value_error("missing required field Name")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(23889).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_scopes(Some(convert_resourceserverscopelisttype_5265736f7572636553657276657253636f70654c69737454797065_27(field_value)?)), None => builder, };

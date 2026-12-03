@@ -44,9 +44,7 @@ pub(super) fn convert_create_access_policy(output: &aws_sdk_iotsitewise::operati
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_access_policy();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[30765, 30767, 30768, 33496, 46936];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[30765, 30767, 30768, 33496, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(30765).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_access_policy_identity(Some(convert_identity_4964656e74697479_8(field_value)?)), None => return Err(input_value_error("missing required field accessPolicyIdentity")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(30767).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_access_policy_permission(Some(convert_permission_5065726d697373696f6e_10(field_value)?)), None => return Err(input_value_error("missing required field accessPolicyPermission")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(30768).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_access_policy_resource(Some(convert_resource_5265736f75726365_8(field_value)?)), None => return Err(input_value_error("missing required field accessPolicyResource")), };

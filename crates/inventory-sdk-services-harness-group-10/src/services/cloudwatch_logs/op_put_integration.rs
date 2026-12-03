@@ -33,9 +33,7 @@ pub(super) fn convert_put_integration(output: &aws_sdk_cloudwatchlogs::operation
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.put_integration();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[38863, 38870, 44254];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[38863, 38870, 44254])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(38863).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_integration_name(Some(convert_integrationname_496e746567726174696f6e4e616d65_15(field_value)?)), None => return Err(input_value_error("missing required field integrationName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(38870).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_integration_type(Some(convert_integrationtype_496e746567726174696f6e54797065_15(field_value)?)), None => return Err(input_value_error("missing required field integrationType")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(44254).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_resource_config(Some(convert_resourceconfig_5265736f75726365436f6e666967_14(field_value)?)), None => return Err(input_value_error("missing required field resourceConfig")), };

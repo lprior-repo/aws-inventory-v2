@@ -35,9 +35,7 @@ pub(super) fn convert_create_key(output: &aws_sdk_kms::operation::create_key::Cr
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_key();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[3348, 6265, 6353, 7534, 14228, 14239, 17054, 18392, 19536, 27120, 30605];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[3348, 6265, 6353, 7534, 14228, 14239, 17054, 18392, 19536, 27120, 30605])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3348).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_bypass_policy_lockout_safety_check(Some(convert_booleantype_426f6f6c65616e54797065_11(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6265).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_custom_key_store_id(Some(convert_customkeystoreidtype_437573746f6d4b657953746f7265496454797065_20(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6353).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_customer_master_key_spec(Some(convert_customermasterkeyspec_437573746f6d65724d61737465724b657953706563_21(field_value)?)), None => builder, };

@@ -24,9 +24,7 @@ pub(super) fn convert_create_export_task(output: &aws_sdk_cloudwatchlogs::operat
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_export_task();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[35497, 35529, 37539, 40168, 40191, 47110, 47592];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[35497, 35529, 37539, 40168, 40191, 47110, 47592])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35497).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_destination(Some(convert_exportdestinationbucket_4578706f727444657374696e6174696f6e4275636b6574_23(field_value)?)), None => return Err(input_value_error("missing required field destination")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35529).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_destination_prefix(Some(convert_exportdestinationprefix_4578706f727444657374696e6174696f6e507265666978_23(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(37539).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_from(Some(convert_timestamp_54696d657374616d70_9(field_value)?)), None => return Err(input_value_error("missing required field from")), };

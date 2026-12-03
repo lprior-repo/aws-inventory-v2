@@ -37,9 +37,7 @@ pub(super) fn convert_add_direct_query_data_source(output: &aws_sdk_opensearch::
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.add_direct_query_data_source();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[6774, 6783, 6791, 7534, 18138, 27092];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[6774, 6783, 6791, 7534, 18138, 27092])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6774).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_data_source_access_policy(Some(convert_policydocument_506f6c696379446f63756d656e74_14(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6783).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_data_source_name(Some(convert_directquerydatasourcename_446972656374517565727944617461536f757263654e616d65_25(field_value)?)), None => return Err(input_value_error("missing required field DataSourceName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6791).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_data_source_type(Some(convert_directquerydatasourcetype_446972656374517565727944617461536f7572636554797065_25(field_value)?)), None => return Err(input_value_error("missing required field DataSourceType")), };

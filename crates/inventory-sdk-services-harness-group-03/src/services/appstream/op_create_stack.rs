@@ -84,9 +84,7 @@ pub(super) fn convert_create_stack(output: &aws_sdk_appstream::operation::create
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_stack();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[181, 794, 1482, 5448, 7534, 8069, 8821, 10427, 17136, 21293, 26343, 26344, 26463, 27120, 29484, 49941];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[181, 794, 1482, 5448, 7534, 8069, 8821, 10427, 17136, 21293, 26343, 26344, 26463, 27120, 29484, 49941])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(181).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_access_endpoints(Some(convert_accessendpointlist_416363657373456e64706f696e744c697374_18(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(794).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_agent_access_config(Some(convert_agentaccessconfig_4167656e74416363657373436f6e666967_17(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1482).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_application_settings(Some(convert_applicationsettings_4170706c69636174696f6e53657474696e6773_19(field_value)?)), None => builder, };

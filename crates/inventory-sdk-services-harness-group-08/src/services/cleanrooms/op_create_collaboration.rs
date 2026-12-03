@@ -59,9 +59,7 @@ pub(super) fn convert_create_collaboration(output: &aws_sdk_cleanrooms::operatio
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_collaboration();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[31466, 31542, 32315, 34586, 34588, 34589, 34592, 34923, 35469, 39160, 39338, 40697, 41185, 43343, 46936];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[31466, 31542, 32315, 34586, 34588, 34589, 34592, 34923, 35469, 39160, 39338, 40697, 41185, 43343, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31466).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_allowed_result_regions(Some(convert_allowedresultregions_416c6c6f776564526573756c74526567696f6e73_20(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31542).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_analytics_engine(Some(convert_analyticsengine_416e616c7974696373456e67696e65_15(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32315).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_auto_approved_change_request_types(Some(convert_autoapprovedchangetypelist_4175746f417070726f7665644368616e6765547970654c697374_26(field_value)?)), None => builder, };

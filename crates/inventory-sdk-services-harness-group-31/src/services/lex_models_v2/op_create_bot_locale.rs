@@ -139,9 +139,7 @@ pub(super) fn convert_create_bot_locale(output: &aws_sdk_lexmodelsv2::operation:
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_bot_locale();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[32206, 32860, 32890, 35469, 37667, 40117, 41348, 46098, 46112, 46116, 48086, 48716];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[32206, 32860, 32890, 35469, 37667, 40117, 41348, 46098, 46112, 46116, 48086, 48716])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32206).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_audio_filler_settings(Some(convert_audiofillersettings_417564696f46696c6c657253657474696e6773_19(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32860).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_bot_id(Some(convert_id_4964_2(field_value)?)), None => return Err(input_value_error("missing required field botId")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32890).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_bot_version(Some(convert_draftbotversion_4472616674426f7456657273696f6e_15(field_value)?)), None => return Err(input_value_error("missing required field botVersion")), };

@@ -41,9 +41,7 @@ pub(super) fn convert_create_workgroup(output: &aws_sdk_redshiftserverless::oper
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_workgroup();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[32576, 34019, 36359, 37016, 39049, 40499, 41202, 42655, 42824, 43224, 45249, 46626, 46936, 47848, 48996];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[32576, 34019, 36359, 37016, 39049, 40499, 41202, 42655, 42824, 43224, 45249, 46626, 46936, 47848, 48996])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32576).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_base_capacity(Some(convert_integer_496e7465676572_7(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34019).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_config_parameters(Some(convert_configparameterlist_436f6e666967506172616d657465724c697374_19(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(36359).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_enhanced_vpc_routing(Some(convert_boolean_426f6f6c65616e_7(field_value)?)), None => builder, };

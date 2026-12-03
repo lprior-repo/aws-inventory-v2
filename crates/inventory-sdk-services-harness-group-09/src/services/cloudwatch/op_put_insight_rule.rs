@@ -22,9 +22,7 @@ pub(super) fn convert_put_insight_rule() -> Result<inventory_core::record::Recor
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.put_insight_rule();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[1546, 23140, 23168, 23186, 27120];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[1546, 23140, 23168, 23186, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1546).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_apply_on_transformed_logs(Some(convert_insightruleontransformedlogs_496e736967687452756c654f6e5472616e73666f726d65644c6f6773_28(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(23140).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_rule_definition(Some(convert_insightruledefinition_496e736967687452756c65446566696e6974696f6e_21(field_value)?)), None => return Err(input_value_error("missing required field RuleDefinition")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(23168).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_rule_name(Some(convert_insightrulename_496e736967687452756c654e616d65_15(field_value)?)), None => return Err(input_value_error("missing required field RuleName")), };

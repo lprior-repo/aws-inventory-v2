@@ -59,9 +59,7 @@ pub(super) fn convert_create_broker(output: &aws_sdk_mq::operation::create_broke
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_broker();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[2171, 2292, 3189, 4957, 6011, 6723, 6724, 7491, 9053, 9245, 9246, 12006, 14871, 15429, 15591, 20586, 24142, 26371, 26376, 26617, 27120, 29508];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[2171, 2292, 3189, 4957, 6011, 6723, 6724, 7491, 9053, 9245, 9246, 12006, 14871, 15429, 15591, 20586, 24142, 26371, 26376, 26617, 27120, 29508])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2171).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_authentication_strategy(Some(convert_authenticationstrategy_41757468656e7469636174696f6e5374726174656779_22(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2292).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_auto_minor_version_upgrade(Some(convert_boolean_5f5f626f6f6c65616e_9(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3189).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_broker_name(Some(convert_string_5f5f737472696e67_8(field_value)?)), None => return Err(input_value_error("missing required field BrokerName")), };

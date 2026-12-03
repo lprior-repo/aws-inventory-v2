@@ -75,9 +75,7 @@ pub(super) fn convert_create_configured_table(output: &aws_sdk_cleanrooms::opera
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_configured_table();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[31441, 31524, 35469, 41185, 45286, 46905, 46936];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[31441, 31524, 35469, 41185, 45286, 46905, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31441).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_allowed_columns(Some(convert_allowedcolumnlist_416c6c6f776564436f6c756d6e4c697374_17(field_value)?)), None => return Err(input_value_error("missing required field allowedColumns")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31524).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_analysis_method(Some(convert_analysismethod_416e616c797369734d6574686f64_14(field_value)?)), None => return Err(input_value_error("missing required field analysisMethod")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35469).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_description(Some(convert_tabledescription_5461626c654465736372697074696f6e_16(field_value)?)), None => builder, };

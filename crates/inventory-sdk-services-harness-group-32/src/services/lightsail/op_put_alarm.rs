@@ -34,9 +34,7 @@ pub(super) fn convert_put_alarm(output: &aws_sdk_lightsail::operation::put_alarm
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.put_alarm();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[31351, 33834, 34252, 35054, 36584, 40858, 41101, 41459, 41473, 46936, 47433, 47964];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[31351, 33834, 34252, 35054, 36584, 40858, 41101, 41459, 41473, 46936, 47433, 47964])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31351).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_alarm_name(Some(convert_resourcename_5265736f757263654e616d65_12(field_value)?)), None => return Err(input_value_error("missing required field alarmName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33834).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_comparison_operator(Some(convert_comparisonoperator_436f6d70617269736f6e4f70657261746f72_18(field_value)?)), None => return Err(input_value_error("missing required field comparisonOperator")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34252).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_contact_protocols(Some(convert_contactprotocolslist_436f6e7461637450726f746f636f6c734c697374_20(field_value)?)), None => builder, };

@@ -172,9 +172,7 @@ pub(super) fn convert_create_private_virtual_interface(output: &aws_sdk_directco
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_private_virtual_interface();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[34135, 41299];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[34135, 41299])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34135).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_connection_id(Some(convert_connectionid_436f6e6e656374696f6e4964_12(field_value)?)), None => return Err(input_value_error("missing required field connectionId")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(41299).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_new_private_virtual_interface(Some(convert_newprivatevirtualinterface_4e6577507269766174655669727475616c496e74657266616365_26(field_value)?)), None => return Err(input_value_error("missing required field newPrivateVirtualInterface")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();

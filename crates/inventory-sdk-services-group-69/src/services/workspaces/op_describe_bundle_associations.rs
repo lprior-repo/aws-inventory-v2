@@ -21,9 +21,7 @@ pub(super) fn convert_describe_bundle_associations(output: &aws_sdk_workspaces::
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.describe_bundle_associations();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[1819, 3280];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[1819, 3280])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1819).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_associated_resource_types(Some(convert_bundleassociatedresourcetypelist_42756e646c654173736f6369617465645265736f75726365547970654c697374_32(field_value)?)), None => return Err(input_value_error("missing required field AssociatedResourceTypes")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3280).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_bundle_id(Some(convert_bundleid_42756e646c654964_8(field_value)?)), None => return Err(input_value_error("missing required field BundleId")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();

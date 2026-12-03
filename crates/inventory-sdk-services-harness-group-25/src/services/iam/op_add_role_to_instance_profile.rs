@@ -15,9 +15,7 @@ pub(super) fn convert_add_role_to_instance_profile() -> Result<inventory_core::r
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.add_role_to_instance_profile();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[13259, 22856];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[13259, 22856])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(13259).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_instance_profile_name(Some(convert_instanceprofilenametype_696e7374616e636550726f66696c654e616d6554797065_23(field_value)?)), None => return Err(input_value_error("missing required field InstanceProfileName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(22856).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_role_name(Some(convert_rolenametype_726f6c654e616d6554797065_12(field_value)?)), None => return Err(input_value_error("missing required field RoleName")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();

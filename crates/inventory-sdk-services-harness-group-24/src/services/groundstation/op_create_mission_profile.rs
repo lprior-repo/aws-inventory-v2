@@ -34,9 +34,7 @@ pub(super) fn convert_create_mission_profile(output: &aws_sdk_groundstation::ope
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_mission_profile();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[34250, 34251, 35041, 40968, 41185, 46535, 46536, 46936, 47182, 47852];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[34250, 34251, 35041, 40968, 41185, 46535, 46536, 46936, 47182, 47852])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34250).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_contact_post_pass_duration_seconds(Some(convert_durationinseconds_4475726174696f6e496e5365636f6e6473_17(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34251).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_contact_pre_pass_duration_seconds(Some(convert_durationinseconds_4475726174696f6e496e5365636f6e6473_17(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35041).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_dataflow_edges(Some(convert_dataflowedgelist_44617461666c6f77456467654c697374_16(field_value)?)), None => return Err(input_value_error("missing required field dataflowEdges")), };

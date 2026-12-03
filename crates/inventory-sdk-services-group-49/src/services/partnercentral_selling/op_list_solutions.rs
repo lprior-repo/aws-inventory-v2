@@ -38,9 +38,7 @@ pub(super) fn convert_list_solutions(output: &aws_sdk_partnercentralselling::ope
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.list_solutions();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[2571, 3763, 3803, 12330, 16053, 17477, 25387, 26218];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[2571, 3763, 3803, 12330, 16053, 17477, 25387, 26218])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2571).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_aws_marketplace_solution_arn(Some(convert_awsmarketplacesolutionarnlist_4177734d61726b6574706c616365536f6c7574696f6e41726e4c697374_29(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3763).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_catalog(Some(convert_catalogidentifier_436174616c6f674964656e746966696572_17(field_value)?)), None => return Err(input_value_error("missing required field Catalog")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3803).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_category(Some(convert_stringlist_537472696e674c697374_10(field_value)?)), None => builder, };

@@ -34,9 +34,7 @@ pub(super) fn convert_enable_baseline(output: &aws_sdk_controltower::operation::
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.enable_baseline();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[32599, 32602, 42142, 46936, 47001];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[32599, 32602, 42142, 46936, 47001])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32599).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_baseline_identifier(Some(convert_arn_41726e_3(field_value)?)), None => return Err(input_value_error("missing required field baselineIdentifier")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32602).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_baseline_version(Some(convert_baselineversion_426173656c696e6556657273696f6e_15(field_value)?)), None => return Err(input_value_error("missing required field baselineVersion")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(42142).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_parameters(Some(convert_enabledbaselineparameters_456e61626c6564426173656c696e65506172616d6574657273_25(field_value)?)), None => builder, };

@@ -26,9 +26,7 @@ pub(super) fn convert_create_assistant_association(output: &aws_sdk_wisdom::oper
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_assistant_association();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[32015, 32068, 32079, 33496, 46936];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[32015, 32068, 32079, 33496, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32015).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_assistant_id(Some(convert_uuidorarn_557569644f7241726e_9(field_value)?)), None => return Err(input_value_error("missing required field assistantId")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32068).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_association(Some(convert_assistantassociationinputdata_417373697374616e744173736f63696174696f6e496e70757444617461_29(field_value)?)), None => return Err(input_value_error("missing required field association")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32079).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_association_type(Some(convert_associationtype_4173736f63696174696f6e54797065_15(field_value)?)), None => return Err(input_value_error("missing required field associationType")), };

@@ -123,9 +123,7 @@ pub(super) fn convert_create_inference_recommendations_job(output: &aws_sdk_sage
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_inference_recommendations_job();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[13036, 13970, 13993, 14028, 18550, 22845, 26327, 27120];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[13036, 13970, 13993, 14028, 18550, 22845, 26327, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(13036).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_input_config(Some(convert_recommendationjobinputconfig_5265636f6d6d656e646174696f6e4a6f62496e707574436f6e666967_28(field_value)?)), None => return Err(input_value_error("missing required field InputConfig")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(13970).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_job_description(Some(convert_recommendationjobdescription_5265636f6d6d656e646174696f6e4a6f624465736372697074696f6e_28(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(13993).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_job_name(Some(convert_recommendationjobname_5265636f6d6d656e646174696f6e4a6f624e616d65_21(field_value)?)), None => return Err(input_value_error("missing required field JobName")), };

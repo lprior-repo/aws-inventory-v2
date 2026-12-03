@@ -99,9 +99,7 @@ pub(super) fn convert_create_crawler() -> Result<inventory_core::record::Record,
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_crawler();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[3776, 4215, 4957, 5777, 6858, 7534, 14416, 15080, 17136, 21248, 22842, 23764, 23841, 27041, 27120, 27391];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[3776, 4215, 4957, 5777, 6858, 7534, 14416, 15080, 17136, 21248, 22842, 23764, 23841, 27041, 27120, 27391])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3776).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_catalog_id(Some(convert_catalogidstring_436174616c6f674964537472696e67_15(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4215).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_classifiers(Some(convert_classifiernamelist_436c61737369666965724e616d654c697374_18(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4957).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_configuration(Some(convert_crawlerconfiguration_437261776c6572436f6e66696775726174696f6e_20(field_value)?)), None => builder, };

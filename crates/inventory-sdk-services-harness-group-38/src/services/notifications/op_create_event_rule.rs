@@ -35,9 +35,7 @@ pub(super) fn convert_create_event_rule(output: &aws_sdk_notifications::operatio
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_event_rule();
-let fields = match &input { inventory_core::record::Value::Map(fields) => fields, _ => return Err(input_value_error("operation input must be a record map")), };
-let allowed_field_ids: &[u32] = &[36648, 36675, 41456, 43775, 45896];
-if fields.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_field_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("operation input contains an unknown field")); }
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[36648, 36675, 41456, 43775, 45896])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(36648).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_event_pattern(Some(convert_eventruleeventpattern_4576656e7452756c654576656e745061747465726e_21(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(36675).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_event_type(Some(convert_eventtype_4576656e7454797065_9(field_value)?)), None => return Err(input_value_error("missing required field eventType")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(41456).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_notification_configuration_arn(Some(convert_notificationconfigurationarn_4e6f74696669636174696f6e436f6e66696775726174696f6e41726e_28(field_value)?)), None => return Err(input_value_error("missing required field notificationConfigurationArn")), };
