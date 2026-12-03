@@ -1,5 +1,5 @@
 use super::{RuntimeCatalog, SeedError, directory};
-use crate::inventory_seed::model::SeedModels;
+use crate::inventory_seed::runner::preflight;
 use std::{collections::BTreeMap, path::Path, process::ExitCode};
 
 type Options = (BTreeMap<String, String>, Vec<String>);
@@ -33,7 +33,7 @@ fn execute(arguments: &[String]) -> Result<bool, SeedError> {
 
 fn validate(path: &Path, catalog: &RuntimeCatalog<'_>) -> Result<(), SeedError> {
     let scenario = directory::read_scenario(path)?;
-    SeedModels::load(catalog, &scenario)?;
+    preflight(catalog, &scenario)?;
     Ok(())
 }
 

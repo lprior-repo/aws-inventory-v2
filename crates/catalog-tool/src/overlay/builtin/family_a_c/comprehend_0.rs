@@ -2,260 +2,190 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "BatchDetectDominantLanguage",
-            deferred_missing_binding(
-                &["TextList"],
-                "Determines the dominant language of the input text for a batch of documents. For a list of languages that Amazon Comprehend can detect, see Amazon Comprehend Supported Languages .",
-            ),
+            &["TextList"],
+            "Determines the dominant language of the input text for a batch of documents. For a list of languages that Amazon Comprehend can detect, see Amazon Comprehend Supported Languages .",
         ),
-        (
+        reviewed_missing_binding(
             "BatchDetectEntities",
-            deferred_missing_binding(
-                &["TextList", "LanguageCode"],
-                "Inspects the text of a batch of documents for named entities and returns information about them. For more information about named entities, see Entities in the Comprehend Developer Guide.",
-            ),
+            &["TextList", "LanguageCode"],
+            "Inspects the text of a batch of documents for named entities and returns information about them. For more information about named entities, see Entities in the Comprehend Developer Guide.",
         ),
-        (
+        reviewed_missing_binding(
             "BatchDetectKeyPhrases",
-            deferred_missing_binding(
-                &["TextList", "LanguageCode"],
-                "Detects the key noun phrases found in a batch of documents.",
-            ),
+            &["TextList", "LanguageCode"],
+            "Detects the key noun phrases found in a batch of documents.",
         ),
-        (
+        reviewed_missing_binding(
             "BatchDetectSentiment",
-            deferred_missing_binding(
-                &["TextList", "LanguageCode"],
-                "Inspects a batch of documents and returns an inference of the prevailing sentiment, POSITIVE , NEUTRAL , MIXED , or NEGATIVE , in each one.",
-            ),
+            &["TextList", "LanguageCode"],
+            "Inspects a batch of documents and returns an inference of the prevailing sentiment, POSITIVE , NEUTRAL , MIXED , or NEGATIVE , in each one.",
         ),
-        (
+        reviewed_missing_binding(
             "BatchDetectSyntax",
-            deferred_missing_binding(
-                &["TextList", "LanguageCode"],
-                "Inspects the text of a batch of documents for the syntax and part of speech of the words in the document and returns information about them. For more information, see Syntax in the Comprehend Developer Guide.",
-            ),
+            &["TextList", "LanguageCode"],
+            "Inspects the text of a batch of documents for the syntax and part of speech of the words in the document and returns information about them. For more information, see Syntax in the Comprehend Developer Guide.",
         ),
-        (
+        reviewed_missing_binding(
             "BatchDetectTargetedSentiment",
-            deferred_missing_binding(
-                &["TextList", "LanguageCode"],
-                "Inspects a batch of documents and returns a sentiment analysis for each entity identified in the documents. For more information about targeted sentiment, see Targeted sentiment in the Amazon Comprehend Developer Guide .",
-            ),
+            &["TextList", "LanguageCode"],
+            "Inspects a batch of documents and returns a sentiment analysis for each entity identified in the documents. For more information about targeted sentiment, see Targeted sentiment in the Amazon Comprehend Developer Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "ClassifyDocument",
-            deferred_missing_binding(
-                &["EndpointArn"],
-                "Creates a classification request to analyze a single document in real-time. ClassifyDocument supports the following model types: Custom classifier - a custom model that you have created and trained. For input, you can provide…",
-            ),
+            &["EndpointArn"],
+            "Creates a classification request to analyze a single document in real-time. ClassifyDocument supports the following model types: Custom classifier - a custom model that you have created and trained. For input, you can provide…",
         ),
-        (
+        reviewed_missing_binding(
             "ContainsPiiEntities",
-            deferred_missing_binding(
-                &["Text", "LanguageCode"],
-                "Analyzes input text for the presence of personally identifiable information (PII) and returns the labels of identified PII entity types such as name, address, bank account number, or phone number.",
-            ),
+            &["Text", "LanguageCode"],
+            "Analyzes input text for the presence of personally identifiable information (PII) and returns the labels of identified PII entity types such as name, address, bank account number, or phone number.",
         ),
-        (
+        reviewed_missing_binding(
             "CreateDataset",
-            deferred_missing_binding(
-                &["FlywheelArn", "DatasetName", "InputDataConfig"],
-                "Creates a dataset to upload training or test data for a model associated with a flywheel. For more information about datasets, see Flywheel overview in the Amazon Comprehend Developer Guide .",
-            ),
+            &["FlywheelArn", "DatasetName", "InputDataConfig"],
+            "Creates a dataset to upload training or test data for a model associated with a flywheel. For more information about datasets, see Flywheel overview in the Amazon Comprehend Developer Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "CreateDocumentClassifier",
-            deferred_missing_binding(
-                &[
-                    "DocumentClassifierName",
-                    "DataAccessRoleArn",
-                    "InputDataConfig",
-                    "LanguageCode",
-                ],
-                "Creates a new document classifier that you can use to categorize documents. To create a classifier, you provide a set of training documents that are labeled with the categories that you want to use. For more information, see…",
-            ),
+            &[
+                "DocumentClassifierName",
+                "DataAccessRoleArn",
+                "InputDataConfig",
+                "LanguageCode",
+            ],
+            "Creates a new document classifier that you can use to categorize documents. To create a classifier, you provide a set of training documents that are labeled with the categories that you want to use. For more information, see…",
         ),
-        (
+        reviewed_missing_binding(
             "CreateEndpoint",
-            deferred_missing_binding(
-                &["EndpointName", "DesiredInferenceUnits"],
-                "Creates a model-specific endpoint for synchronous inference for a previously trained custom model For information about endpoints, see Managing endpoints .",
-            ),
+            &["EndpointName", "DesiredInferenceUnits"],
+            "Creates a model-specific endpoint for synchronous inference for a previously trained custom model For information about endpoints, see Managing endpoints .",
         ),
-        (
+        reviewed_missing_binding(
             "CreateEntityRecognizer",
-            deferred_missing_binding(
-                &[
-                    "RecognizerName",
-                    "DataAccessRoleArn",
-                    "InputDataConfig",
-                    "LanguageCode",
-                ],
-                "Creates an entity recognizer using submitted files. After your CreateEntityRecognizer request is submitted, you can check job status using the DescribeEntityRecognizer API.",
-            ),
+            &[
+                "RecognizerName",
+                "DataAccessRoleArn",
+                "InputDataConfig",
+                "LanguageCode",
+            ],
+            "Creates an entity recognizer using submitted files. After your CreateEntityRecognizer request is submitted, you can check job status using the DescribeEntityRecognizer API.",
         ),
-        (
+        reviewed_missing_binding(
             "CreateFlywheel",
-            deferred_missing_binding(
-                &["FlywheelName", "DataAccessRoleArn", "DataLakeS3Uri"],
-                "A flywheel is an Amazon Web Services resource that orchestrates the ongoing training of a model for custom classification or custom entity recognition. You can create a flywheel to start with an existing trained model, or…",
-            ),
+            &["FlywheelName", "DataAccessRoleArn", "DataLakeS3Uri"],
+            "A flywheel is an Amazon Web Services resource that orchestrates the ongoing training of a model for custom classification or custom entity recognition. You can create a flywheel to start with an existing trained model, or…",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteDocumentClassifier",
-            deferred_missing_binding(
-                &["DocumentClassifierArn"],
-                "Deletes a previously created document classifier Only those classifiers that are in terminated states (IN_ERROR, TRAINED) will be deleted. If an active inference job is using the model, a ResourceInUseException will be returned.…",
-            ),
+            &["DocumentClassifierArn"],
+            "Deletes a previously created document classifier Only those classifiers that are in terminated states (IN_ERROR, TRAINED) will be deleted. If an active inference job is using the model, a ResourceInUseException will be returned.…",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteEndpoint",
-            deferred_missing_binding(
-                &["EndpointArn"],
-                "Deletes a model-specific endpoint for a previously-trained custom model. All endpoints must be deleted in order for the model to be deleted. For information about endpoints, see Managing endpoints .",
-            ),
+            &["EndpointArn"],
+            "Deletes a model-specific endpoint for a previously-trained custom model. All endpoints must be deleted in order for the model to be deleted. For information about endpoints, see Managing endpoints .",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteEntityRecognizer",
-            deferred_missing_binding(
-                &["EntityRecognizerArn"],
-                "Deletes an entity recognizer. Only those recognizers that are in terminated states (IN_ERROR, TRAINED) will be deleted. If an active inference job is using the model, a ResourceInUseException will be returned. This is an…",
-            ),
+            &["EntityRecognizerArn"],
+            "Deletes an entity recognizer. Only those recognizers that are in terminated states (IN_ERROR, TRAINED) will be deleted. If an active inference job is using the model, a ResourceInUseException will be returned. This is an…",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteFlywheel",
-            deferred_missing_binding(
-                &["FlywheelArn"],
-                "Deletes a flywheel. When you delete the flywheel, Amazon Comprehend does not delete the data lake or the model associated with the flywheel. For more information about flywheels, see Flywheel overview in the Amazon Comprehend…",
-            ),
+            &["FlywheelArn"],
+            "Deletes a flywheel. When you delete the flywheel, Amazon Comprehend does not delete the data lake or the model associated with the flywheel. For more information about flywheels, see Flywheel overview in the Amazon Comprehend…",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteResourcePolicy",
-            deferred_missing_binding(
-                &["ResourceArn"],
-                "Deletes a resource-based policy that is attached to a custom model.",
-            ),
+            &["ResourceArn"],
+            "Deletes a resource-based policy that is attached to a custom model.",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeDataset",
-            deferred_missing_binding(
-                &["DatasetArn"],
-                "Returns information about the dataset that you specify. For more information about datasets, see Flywheel overview in the Amazon Comprehend Developer Guide .",
-            ),
+            &["DatasetArn"],
+            "Returns information about the dataset that you specify. For more information about datasets, see Flywheel overview in the Amazon Comprehend Developer Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeDocumentClassificationJob",
-            deferred_missing_binding(
-                &["JobId"],
-                "Gets the properties associated with a document classification job. Use this operation to get the status of a classification job.",
-            ),
+            &["JobId"],
+            "Gets the properties associated with a document classification job. Use this operation to get the status of a classification job.",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeDocumentClassifier",
-            deferred_missing_binding(
-                &["DocumentClassifierArn"],
-                "Gets the properties associated with a document classifier.",
-            ),
+            &["DocumentClassifierArn"],
+            "Gets the properties associated with a document classifier.",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeDominantLanguageDetectionJob",
-            deferred_missing_binding(
-                &["JobId"],
-                "Gets the properties associated with a dominant language detection job. Use this operation to get the status of a detection job.",
-            ),
+            &["JobId"],
+            "Gets the properties associated with a dominant language detection job. Use this operation to get the status of a detection job.",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeEndpoint",
-            deferred_missing_binding(
-                &["EndpointArn"],
-                "Gets the properties associated with a specific endpoint. Use this operation to get the status of an endpoint. For information about endpoints, see Managing endpoints .",
-            ),
+            &["EndpointArn"],
+            "Gets the properties associated with a specific endpoint. Use this operation to get the status of an endpoint. For information about endpoints, see Managing endpoints .",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeEntitiesDetectionJob",
-            deferred_missing_binding(
-                &["JobId"],
-                "Gets the properties associated with an entities detection job. Use this operation to get the status of a detection job.",
-            ),
+            &["JobId"],
+            "Gets the properties associated with an entities detection job. Use this operation to get the status of a detection job.",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeEntityRecognizer",
-            deferred_missing_binding(
-                &["EntityRecognizerArn"],
-                "Provides details about an entity recognizer including status, S3 buckets containing training data, recognizer metadata, metrics, and so on.",
-            ),
+            &["EntityRecognizerArn"],
+            "Provides details about an entity recognizer including status, S3 buckets containing training data, recognizer metadata, metrics, and so on.",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeEventsDetectionJob",
-            deferred_missing_binding(
-                &["JobId"],
-                "Gets the status and details of an events detection job.",
-            ),
+            &["JobId"],
+            "Gets the status and details of an events detection job.",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeFlywheel",
-            deferred_missing_binding(
-                &["FlywheelArn"],
-                "Provides configuration information about the flywheel. For more information about flywheels, see Flywheel overview in the Amazon Comprehend Developer Guide .",
-            ),
+            &["FlywheelArn"],
+            "Provides configuration information about the flywheel. For more information about flywheels, see Flywheel overview in the Amazon Comprehend Developer Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeFlywheelIteration",
-            deferred_missing_binding(
-                &["FlywheelArn", "FlywheelIterationId"],
-                "Retrieve the configuration properties of a flywheel iteration. For more information about flywheels, see Flywheel overview in the Amazon Comprehend Developer Guide .",
-            ),
+            &["FlywheelArn", "FlywheelIterationId"],
+            "Retrieve the configuration properties of a flywheel iteration. For more information about flywheels, see Flywheel overview in the Amazon Comprehend Developer Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeKeyPhrasesDetectionJob",
-            deferred_missing_binding(
-                &["JobId"],
-                "Gets the properties associated with a key phrases detection job. Use this operation to get the status of a detection job.",
-            ),
+            &["JobId"],
+            "Gets the properties associated with a key phrases detection job. Use this operation to get the status of a detection job.",
         ),
-        (
+        reviewed_missing_binding(
             "DescribePiiEntitiesDetectionJob",
-            deferred_missing_binding(
-                &["JobId"],
-                "Gets the properties associated with a PII entities detection job. For example, you can use this operation to get the job status.",
-            ),
+            &["JobId"],
+            "Gets the properties associated with a PII entities detection job. For example, you can use this operation to get the job status.",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeResourcePolicy",
-            deferred_missing_binding(
-                &["ResourceArn"],
-                "Gets the details of a resource-based policy that is attached to a custom model, including the JSON body of the policy.",
-            ),
+            &["ResourceArn"],
+            "Gets the details of a resource-based policy that is attached to a custom model, including the JSON body of the policy.",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeSentimentDetectionJob",
-            deferred_missing_binding(
-                &["JobId"],
-                "Gets the properties associated with a sentiment detection job. Use this operation to get the status of a detection job.",
-            ),
+            &["JobId"],
+            "Gets the properties associated with a sentiment detection job. Use this operation to get the status of a detection job.",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeTargetedSentimentDetectionJob",
-            deferred_missing_binding(
-                &["JobId"],
-                "Gets the properties associated with a targeted sentiment detection job. Use this operation to get the status of the job.",
-            ),
+            &["JobId"],
+            "Gets the properties associated with a targeted sentiment detection job. Use this operation to get the status of the job.",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeTopicsDetectionJob",
-            deferred_missing_binding(
-                &["JobId"],
-                "Gets the properties associated with a topic detection job. Use this operation to get the status of a detection job.",
-            ),
+            &["JobId"],
+            "Gets the properties associated with a topic detection job. Use this operation to get the status of a detection job.",
         ),
-        (
+        reviewed_missing_binding(
             "DetectDominantLanguage",
-            deferred_missing_binding(
-                &["Text"],
-                "Determines the dominant language of the input text. For a list of languages that Amazon Comprehend can detect, see Amazon Comprehend Supported Languages .",
-            ),
+            &["Text"],
+            "Determines the dominant language of the input text. For a list of languages that Amazon Comprehend can detect, see Amazon Comprehend Supported Languages .",
         ),
         (
             "DetectEntities",
@@ -263,59 +193,45 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is Entities, DocumentMetadata, DocumentType, Blocks, Errors; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Detects named entities in input text when you use the pre-trained model. Detects custom entities if you have a custom entity recognition model. When detecting named entities using the pre-trained model, use plain text as the…",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "DetectKeyPhrases",
-            deferred_missing_binding(
-                &["Text", "LanguageCode"],
-                "Detects the key noun phrases found in the text.",
-            ),
+            &["Text", "LanguageCode"],
+            "Detects the key noun phrases found in the text.",
         ),
-        (
+        reviewed_missing_binding(
             "DetectPiiEntities",
-            deferred_missing_binding(
-                &["Text", "LanguageCode"],
-                "Inspects the input text for entities that contain personally identifiable information (PII) and returns information about them.",
-            ),
+            &["Text", "LanguageCode"],
+            "Inspects the input text for entities that contain personally identifiable information (PII) and returns information about them.",
         ),
-        (
+        reviewed_missing_binding(
             "DetectSentiment",
-            deferred_missing_binding(
-                &["Text", "LanguageCode"],
-                "Inspects text and returns an inference of the prevailing sentiment ( POSITIVE , NEUTRAL , MIXED , or NEGATIVE ).",
-            ),
+            &["Text", "LanguageCode"],
+            "Inspects text and returns an inference of the prevailing sentiment ( POSITIVE , NEUTRAL , MIXED , or NEGATIVE ).",
         ),
-        (
+        reviewed_missing_binding(
             "DetectSyntax",
-            deferred_missing_binding(
-                &["Text", "LanguageCode"],
-                "Inspects text for syntax and the part of speech of words in the document. For more information, see Syntax in the Comprehend Developer Guide.",
-            ),
+            &["Text", "LanguageCode"],
+            "Inspects text for syntax and the part of speech of words in the document. For more information, see Syntax in the Comprehend Developer Guide.",
         ),
-        (
+        reviewed_missing_binding(
             "DetectTargetedSentiment",
-            deferred_missing_binding(
-                &["Text", "LanguageCode"],
-                "Inspects the input text and returns a sentiment analysis for each entity identified in the text. For more information about targeted sentiment, see Targeted sentiment in the Amazon Comprehend Developer Guide .",
-            ),
+            &["Text", "LanguageCode"],
+            "Inspects the input text and returns a sentiment analysis for each entity identified in the text. For more information about targeted sentiment, see Targeted sentiment in the Amazon Comprehend Developer Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "DetectToxicContent",
-            deferred_missing_binding(
-                &["TextSegments", "LanguageCode"],
-                "Performs toxicity analysis on the list of text strings that you provide as input. The API response contains a results list that matches the size of the input list. For more information about toxicity detection, see Toxicity…",
-            ),
+            &["TextSegments", "LanguageCode"],
+            "Performs toxicity analysis on the list of text strings that you provide as input. The API response contains a results list that matches the size of the input list. For more information about toxicity detection, see Toxicity…",
         ),
     ])
 }
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "ImportModel",
-            deferred_missing_binding(
-                &["SourceModelArn"],
-                "Creates a new custom model that replicates a source custom model that you import. The source model can be in your Amazon Web Services account or another one. If the source model is in another Amazon Web Services account, then it…",
-            ),
+            &["SourceModelArn"],
+            "Creates a new custom model that replicates a source custom model that you import. The source model can be in your Amazon Web Services account or another one. If the source model is in another Amazon Web Services account, then it…",
         ),
         (
             "ListDatasets",
@@ -329,11 +245,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     },
                 )]),
                 queryable: vec![path("DatasetArn")?],
-                ..read(
+                ..super::regional_arn(
                     "DatasetPropertiesList",
-                    Identity::Arn(path("DatasetArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "DatasetArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -341,11 +256,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListDocumentClassificationJobs",
             OperationOverlay {
                 queryable: vec![path("JobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "DocumentClassificationJobPropertiesList",
-                    Identity::Arn(path("JobArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "JobArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -359,11 +273,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListDocumentClassifiers",
             OperationOverlay {
                 queryable: vec![path("DocumentClassifierArn")?],
-                ..read(
+                ..super::regional_arn(
                     "DocumentClassifierPropertiesList",
-                    Identity::Arn(path("DocumentClassifierArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "DocumentClassifierArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -371,11 +284,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListDominantLanguageDetectionJobs",
             OperationOverlay {
                 queryable: vec![path("JobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "DominantLanguageDetectionJobPropertiesList",
-                    Identity::Arn(path("JobArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "JobArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -383,11 +295,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListEndpoints",
             OperationOverlay {
                 queryable: vec![path("EndpointArn")?],
-                ..read(
+                ..super::regional_arn(
                     "EndpointPropertiesList",
-                    Identity::Arn(path("EndpointArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "EndpointArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -395,11 +306,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListEntitiesDetectionJobs",
             OperationOverlay {
                 queryable: vec![path("JobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "EntitiesDetectionJobPropertiesList",
-                    Identity::Arn(path("JobArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "JobArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -413,11 +323,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListEntityRecognizers",
             OperationOverlay {
                 queryable: vec![path("EntityRecognizerArn")?],
-                ..read(
+                ..super::regional_arn(
                     "EntityRecognizerPropertiesList",
-                    Identity::Arn(path("EntityRecognizerArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "EntityRecognizerArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -430,30 +339,26 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListEventsDetectionJobs",
             OperationOverlay {
                 queryable: vec![path("JobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "EventsDetectionJobPropertiesList",
-                    Identity::Arn(path("JobArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "JobArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListFlywheelIterationHistory",
-            deferred_missing_binding(
-                &["FlywheelArn"],
-                "Information about the history of a flywheel iteration. For more information about flywheels, see Flywheel overview in the Amazon Comprehend Developer Guide .",
-            ),
+            &["FlywheelArn"],
+            "Information about the history of a flywheel iteration. For more information about flywheels, see Flywheel overview in the Amazon Comprehend Developer Guide .",
         ),
         (
             "ListFlywheels",
             OperationOverlay {
                 queryable: vec![path("FlywheelArn")?],
-                ..read(
+                ..super::regional_arn(
                     "FlywheelSummaryList",
-                    Identity::Arn(path("FlywheelArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "FlywheelArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -461,11 +366,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListKeyPhrasesDetectionJobs",
             OperationOverlay {
                 queryable: vec![path("JobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "KeyPhrasesDetectionJobPropertiesList",
-                    Identity::Arn(path("JobArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "JobArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -473,11 +377,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListPiiEntitiesDetectionJobs",
             OperationOverlay {
                 queryable: vec![path("JobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "PiiEntitiesDetectionJobPropertiesList",
-                    Identity::Arn(path("JobArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "JobArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -485,30 +388,26 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListSentimentDetectionJobs",
             OperationOverlay {
                 queryable: vec![path("JobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "SentimentDetectionJobPropertiesList",
-                    Identity::Arn(path("JobArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "JobArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListTagsForResource",
-            deferred_missing_binding(
-                &["ResourceArn"],
-                "Lists all tags associated with a given Amazon Comprehend resource.",
-            ),
+            &["ResourceArn"],
+            "Lists all tags associated with a given Amazon Comprehend resource.",
         ),
         (
             "ListTargetedSentimentDetectionJobs",
             OperationOverlay {
                 queryable: vec![path("JobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "TargetedSentimentDetectionJobPropertiesList",
-                    Identity::Arn(path("JobArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "JobArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -516,215 +415,168 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListTopicsDetectionJobs",
             OperationOverlay {
                 queryable: vec![path("JobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "TopicsDetectionJobPropertiesList",
-                    Identity::Arn(path("JobArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "JobArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "PutResourcePolicy",
-            deferred_missing_binding(
-                &["ResourceArn", "ResourcePolicy"],
-                "Attaches a resource-based policy to a custom model. You can use this policy to authorize an entity in another Amazon Web Services account to import the custom model, which replicates it in Amazon Comprehend in their account.",
-            ),
+            &["ResourceArn", "ResourcePolicy"],
+            "Attaches a resource-based policy to a custom model. You can use this policy to authorize an entity in another Amazon Web Services account to import the custom model, which replicates it in Amazon Comprehend in their account.",
         ),
-        (
+        reviewed_missing_binding(
             "StartDocumentClassificationJob",
-            deferred_missing_binding(
-                &["InputDataConfig", "OutputDataConfig", "DataAccessRoleArn"],
-                "Starts an asynchronous document classification job using a custom classification model. Use the DescribeDocumentClassificationJob operation to track the progress of the job.",
-            ),
+            &["InputDataConfig", "OutputDataConfig", "DataAccessRoleArn"],
+            "Starts an asynchronous document classification job using a custom classification model. Use the DescribeDocumentClassificationJob operation to track the progress of the job.",
         ),
-        (
+        reviewed_missing_binding(
             "StartDominantLanguageDetectionJob",
-            deferred_missing_binding(
-                &["InputDataConfig", "OutputDataConfig", "DataAccessRoleArn"],
-                "Starts an asynchronous dominant language detection job for a collection of documents. Use the operation to track the status of a job.",
-            ),
+            &["InputDataConfig", "OutputDataConfig", "DataAccessRoleArn"],
+            "Starts an asynchronous dominant language detection job for a collection of documents. Use the operation to track the status of a job.",
         ),
-        (
+        reviewed_missing_binding(
             "StartEntitiesDetectionJob",
-            deferred_missing_binding(
-                &[
-                    "InputDataConfig",
-                    "OutputDataConfig",
-                    "DataAccessRoleArn",
-                    "LanguageCode",
-                ],
-                "Starts an asynchronous entity detection job for a collection of documents. Use the operation to track the status of a job. This API can be used for either standard entity detection or custom entity recognition. In order to be…",
-            ),
+            &[
+                "InputDataConfig",
+                "OutputDataConfig",
+                "DataAccessRoleArn",
+                "LanguageCode",
+            ],
+            "Starts an asynchronous entity detection job for a collection of documents. Use the operation to track the status of a job. This API can be used for either standard entity detection or custom entity recognition. In order to be…",
         ),
-        (
+        reviewed_missing_binding(
             "StartEventsDetectionJob",
-            deferred_missing_binding(
-                &[
-                    "InputDataConfig",
-                    "OutputDataConfig",
-                    "DataAccessRoleArn",
-                    "LanguageCode",
-                    "TargetEventTypes",
-                ],
-                "Starts an asynchronous event detection job for a collection of documents.",
-            ),
+            &[
+                "InputDataConfig",
+                "OutputDataConfig",
+                "DataAccessRoleArn",
+                "LanguageCode",
+                "TargetEventTypes",
+            ],
+            "Starts an asynchronous event detection job for a collection of documents.",
         ),
     ])
 }
 
 pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "StartFlywheelIteration",
-            deferred_missing_binding(
-                &["FlywheelArn"],
-                "Start the flywheel iteration.This operation uses any new datasets to train a new model version. For more information about flywheels, see Flywheel overview in the Amazon Comprehend Developer Guide .",
-            ),
+            &["FlywheelArn"],
+            "Start the flywheel iteration.This operation uses any new datasets to train a new model version. For more information about flywheels, see Flywheel overview in the Amazon Comprehend Developer Guide .",
         ),
-        (
+        reviewed_missing_binding(
             "StartKeyPhrasesDetectionJob",
-            deferred_missing_binding(
-                &[
-                    "InputDataConfig",
-                    "OutputDataConfig",
-                    "DataAccessRoleArn",
-                    "LanguageCode",
-                ],
-                "Starts an asynchronous key phrase detection job for a collection of documents. Use the operation to track the status of a job.",
-            ),
+            &[
+                "InputDataConfig",
+                "OutputDataConfig",
+                "DataAccessRoleArn",
+                "LanguageCode",
+            ],
+            "Starts an asynchronous key phrase detection job for a collection of documents. Use the operation to track the status of a job.",
         ),
-        (
+        reviewed_missing_binding(
             "StartPiiEntitiesDetectionJob",
-            deferred_missing_binding(
-                &[
-                    "InputDataConfig",
-                    "OutputDataConfig",
-                    "Mode",
-                    "DataAccessRoleArn",
-                    "LanguageCode",
-                ],
-                "Starts an asynchronous PII entity detection job for a collection of documents.",
-            ),
+            &[
+                "InputDataConfig",
+                "OutputDataConfig",
+                "Mode",
+                "DataAccessRoleArn",
+                "LanguageCode",
+            ],
+            "Starts an asynchronous PII entity detection job for a collection of documents.",
         ),
-        (
+        reviewed_missing_binding(
             "StartSentimentDetectionJob",
-            deferred_missing_binding(
-                &[
-                    "InputDataConfig",
-                    "OutputDataConfig",
-                    "DataAccessRoleArn",
-                    "LanguageCode",
-                ],
-                "Starts an asynchronous sentiment detection job for a collection of documents. Use the operation to track the status of a job.",
-            ),
+            &[
+                "InputDataConfig",
+                "OutputDataConfig",
+                "DataAccessRoleArn",
+                "LanguageCode",
+            ],
+            "Starts an asynchronous sentiment detection job for a collection of documents. Use the operation to track the status of a job.",
         ),
-        (
+        reviewed_missing_binding(
             "StartTargetedSentimentDetectionJob",
-            deferred_missing_binding(
-                &[
-                    "InputDataConfig",
-                    "OutputDataConfig",
-                    "DataAccessRoleArn",
-                    "LanguageCode",
-                ],
-                "Starts an asynchronous targeted sentiment detection job for a collection of documents. Use the DescribeTargetedSentimentDetectionJob operation to track the status of a job.",
-            ),
+            &[
+                "InputDataConfig",
+                "OutputDataConfig",
+                "DataAccessRoleArn",
+                "LanguageCode",
+            ],
+            "Starts an asynchronous targeted sentiment detection job for a collection of documents. Use the DescribeTargetedSentimentDetectionJob operation to track the status of a job.",
         ),
-        (
+        reviewed_missing_binding(
             "StartTopicsDetectionJob",
-            deferred_missing_binding(
-                &["InputDataConfig", "OutputDataConfig", "DataAccessRoleArn"],
-                "Starts an asynchronous topic detection job. Use the DescribeTopicDetectionJob operation to track the status of a job.",
-            ),
+            &["InputDataConfig", "OutputDataConfig", "DataAccessRoleArn"],
+            "Starts an asynchronous topic detection job. Use the DescribeTopicDetectionJob operation to track the status of a job.",
         ),
-        (
+        reviewed_missing_binding(
             "StopDominantLanguageDetectionJob",
-            deferred_missing_binding(
-                &["JobId"],
-                "Stops a dominant language detection job in progress. If the job state is IN_PROGRESS the job is marked for termination and put into the STOP_REQUESTED state. If the job completes before it can be stopped, it is put into the…",
-            ),
+            &["JobId"],
+            "Stops a dominant language detection job in progress. If the job state is IN_PROGRESS the job is marked for termination and put into the STOP_REQUESTED state. If the job completes before it can be stopped, it is put into the…",
         ),
-        (
+        reviewed_missing_binding(
             "StopEntitiesDetectionJob",
-            deferred_missing_binding(
-                &["JobId"],
-                "Stops an entities detection job in progress. If the job state is IN_PROGRESS the job is marked for termination and put into the STOP_REQUESTED state. If the job completes before it can be stopped, it is put into the COMPLETED…",
-            ),
+            &["JobId"],
+            "Stops an entities detection job in progress. If the job state is IN_PROGRESS the job is marked for termination and put into the STOP_REQUESTED state. If the job completes before it can be stopped, it is put into the COMPLETED…",
         ),
         (
             "StopEventsDetectionJob",
             deferred_missing_binding(&["JobId"], "Stops an events detection job in progress."),
         ),
-        (
+        reviewed_missing_binding(
             "StopKeyPhrasesDetectionJob",
-            deferred_missing_binding(
-                &["JobId"],
-                "Stops a key phrases detection job in progress. If the job state is IN_PROGRESS the job is marked for termination and put into the STOP_REQUESTED state. If the job completes before it can be stopped, it is put into the COMPLETED…",
-            ),
+            &["JobId"],
+            "Stops a key phrases detection job in progress. If the job state is IN_PROGRESS the job is marked for termination and put into the STOP_REQUESTED state. If the job completes before it can be stopped, it is put into the COMPLETED…",
         ),
-        (
+        reviewed_missing_binding(
             "StopPiiEntitiesDetectionJob",
-            deferred_missing_binding(
-                &["JobId"],
-                "Stops a PII entities detection job in progress.",
-            ),
+            &["JobId"],
+            "Stops a PII entities detection job in progress.",
         ),
-        (
+        reviewed_missing_binding(
             "StopSentimentDetectionJob",
-            deferred_missing_binding(
-                &["JobId"],
-                "Stops a sentiment detection job in progress. If the job state is IN_PROGRESS , the job is marked for termination and put into the STOP_REQUESTED state. If the job completes before it can be stopped, it is put into the COMPLETED…",
-            ),
+            &["JobId"],
+            "Stops a sentiment detection job in progress. If the job state is IN_PROGRESS , the job is marked for termination and put into the STOP_REQUESTED state. If the job completes before it can be stopped, it is put into the COMPLETED…",
         ),
-        (
+        reviewed_missing_binding(
             "StopTargetedSentimentDetectionJob",
-            deferred_missing_binding(
-                &["JobId"],
-                "Stops a targeted sentiment detection job in progress. If the job state is IN_PROGRESS , the job is marked for termination and put into the STOP_REQUESTED state. If the job completes before it can be stopped, it is put into the…",
-            ),
+            &["JobId"],
+            "Stops a targeted sentiment detection job in progress. If the job state is IN_PROGRESS , the job is marked for termination and put into the STOP_REQUESTED state. If the job completes before it can be stopped, it is put into the…",
         ),
-        (
+        reviewed_missing_binding(
             "StopTrainingDocumentClassifier",
-            deferred_missing_binding(
-                &["DocumentClassifierArn"],
-                "Stops a document classifier training job while in progress. If the training job state is TRAINING , the job is marked for termination and put into the STOP_REQUESTED state. If the training job completes before it can be stopped,…",
-            ),
+            &["DocumentClassifierArn"],
+            "Stops a document classifier training job while in progress. If the training job state is TRAINING , the job is marked for termination and put into the STOP_REQUESTED state. If the training job completes before it can be stopped,…",
         ),
-        (
+        reviewed_missing_binding(
             "StopTrainingEntityRecognizer",
-            deferred_missing_binding(
-                &["EntityRecognizerArn"],
-                "Stops an entity recognizer training job while in progress. If the training job state is TRAINING , the job is marked for termination and put into the STOP_REQUESTED state. If the training job completes before it can be stopped,…",
-            ),
+            &["EntityRecognizerArn"],
+            "Stops an entity recognizer training job while in progress. If the training job state is TRAINING , the job is marked for termination and put into the STOP_REQUESTED state. If the training job completes before it can be stopped,…",
         ),
-        (
+        reviewed_missing_binding(
             "TagResource",
-            deferred_missing_binding(
-                &["ResourceArn", "Tags"],
-                "Associates a specific tag with an Amazon Comprehend resource. A tag is a key-value pair that adds as a metadata to a resource used by Amazon Comprehend. For example, a tag with \"Sales\" as the key might be added to a resource to…",
-            ),
+            &["ResourceArn", "Tags"],
+            "Associates a specific tag with an Amazon Comprehend resource. A tag is a key-value pair that adds as a metadata to a resource used by Amazon Comprehend. For example, a tag with \"Sales\" as the key might be added to a resource to…",
         ),
-        (
+        reviewed_missing_binding(
             "UntagResource",
-            deferred_missing_binding(
-                &["ResourceArn", "TagKeys"],
-                "Removes a specific tag associated with an Amazon Comprehend resource.",
-            ),
+            &["ResourceArn", "TagKeys"],
+            "Removes a specific tag associated with an Amazon Comprehend resource.",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateEndpoint",
-            deferred_missing_binding(
-                &["EndpointArn"],
-                "Updates information about the specified endpoint. For information about endpoints, see Managing endpoints .",
-            ),
+            &["EndpointArn"],
+            "Updates information about the specified endpoint. For information about endpoints, see Managing endpoints .",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateFlywheel",
-            deferred_missing_binding(
-                &["FlywheelArn"],
-                "Update the configuration information for an existing flywheel.",
-            ),
+            &["FlywheelArn"],
+            "Update the configuration information for an existing flywheel.",
         ),
     ])
 }

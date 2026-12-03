@@ -1,4 +1,26 @@
 use super::*;
+use crate::sdk_test_support::{ReplayResponse, SdkReplay, value_from_record};
+fn fms_replay_body(operation: &str) -> TestResult<bytes::Bytes> {
+    let mut encoder = minicbor::Encoder::new(Vec::new());
+    match operation {
+        "GetNotificationChannel" => {
+            encoder
+                .map(2)?
+                .str("SnsTopicArn")?
+                .str("arn:aws:sns:us-east-1:123456789012:inventory-notifications")?
+                .str("SnsRoleName")?
+                .str("arn:aws:iam::123456789012:role/fms-notification")?;
+        }
+        "ListResourceSets" => {
+            encoder.map(1)?.str("ResourceSets")?.array(0)?;
+        }
+        "ListResourceSetResources" => {
+            encoder.map(1)?.str("Items")?.array(0)?;
+        }
+        _ => return Err(format!("unexpected FMS operation {operation}").into()),
+    }
+    Ok(bytes::Bytes::from(encoder.into_writer()))
+}
 impl<'a, 'catalog> Scenario<'a, 'catalog> {
     pub(super) async fn new(catalog: &'a RuntimeCatalog<'catalog>, name: &str) -> TestResult<Self> {
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
@@ -32,16 +54,16 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         Ok(())
     }
 
-    pub(super) fn request(
+    pub(super) async fn request(
         &self,
         plan: &CallablePlan<'_>,
         lease: &WorkLease,
     ) -> TestResult<(Record, Json)> {
-        let (request, wire) = self.prepared_request(plan, lease)?;
+        let (request, wire) = self.prepared_request(plan, lease).await?;
         Ok((request, serde_json::from_slice(wire.body())?))
     }
 
-    pub(super) fn prepared_request(
+    pub(super) async fn prepared_request(
         &self,
         plan: &CallablePlan<'_>,
         lease: &WorkLease,
@@ -52,8 +74,8 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             &self.home,
             lease.scope().branch(),
         )?;
-        let endpoint = routing::resolve(plan, &region)?;
         if plan.service_name() == "global-accelerator" {
+            let endpoint = routing::resolve(plan, &region)?;
             assert_eq!(region.as_str(), "us-west-2");
             assert_eq!(endpoint.signing_region, "us-west-2");
             assert_eq!(lease.scope().region(), &Region::Global);
@@ -67,8 +89,92 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
                 value: size.value(),
             });
         }
-        let wire = crate::request::encode(plan, &endpoint.url, &base, &fields)?;
-        Ok((input::merge_input(&base, &fields)?, wire))
+        let request = input::merge_input(&base, &fields)?;
+        let (headers, body) = if plan.service_name() == "fms" {
+            let mut headers = http::HeaderMap::new();
+            headers.insert(
+                http::header::CONTENT_TYPE,
+                http::HeaderValue::from_static("application/cbor"),
+            );
+            (headers, fms_replay_body(plan.operation_name())?)
+        } else {
+            (http::HeaderMap::new(), bytes::Bytes::new())
+        };
+        let replay =
+            SdkReplay::new([ReplayResponse::new(http::StatusCode::OK, headers, body)]).await?;
+        let replay_endpoint = http::Uri::try_from(replay.endpoint())?;
+        let replay_host = replay_endpoint
+            .host()
+            .ok_or("SDK replay endpoint host absent")?;
+        if !replay_host.ends_with(".localhost") {
+            return Err("SDK replay endpoint is not local".into());
+        }
+        let context = replay
+            .context(region.as_str(), plan.service_name(), plan.operation_name())
+            .await?;
+        crate::sdk_test_support::invoke(
+            &context,
+            plan.service_name(),
+            plan.operation_name(),
+            value_from_record(&request)?,
+        )
+        .await
+        .map_err(|error| {
+            format!(
+                "SDK request {}.{} failed: {error}",
+                plan.service_name(),
+                plan.operation_name()
+            )
+        })?;
+        let mut requests = replay.captured_requests()?.into_iter();
+        let captured = requests.next().ok_or("SDK issued no page request")?;
+        if requests.next().is_some() {
+            return Err("SDK retried the page request".into());
+        }
+        let mut wire = http::Request::new(captured.body);
+        *wire.method_mut() = captured.method;
+        *wire.uri_mut() = captured.uri;
+        *wire.headers_mut() = captured.headers;
+        Ok((request, wire))
+    }
+    pub(super) async fn sdk_response_error(
+        &self,
+        plan: &CallablePlan<'_>,
+        lease: &WorkLease,
+        request: &Record,
+        body: Json,
+    ) -> TestResult<inventory_sdk_runtime::SdkServiceError> {
+        let region = routing::request_region(
+            plan,
+            lease.scope().region(),
+            &self.home,
+            lease.scope().branch(),
+        )?;
+        let mut headers = http::HeaderMap::new();
+        headers.insert(
+            http::header::CONTENT_TYPE,
+            http::HeaderValue::from_static("application/x-amz-json-1.1"),
+        );
+        let replay = SdkReplay::new([ReplayResponse::new(
+            http::StatusCode::OK,
+            headers,
+            serde_json::to_vec(&body)?,
+        )])
+        .await?;
+        let context = replay
+            .context(region.as_str(), plan.service_name(), plan.operation_name())
+            .await?;
+        match crate::sdk_test_support::invoke(
+            &context,
+            plan.service_name(),
+            plan.operation_name(),
+            value_from_record(request)?,
+        )
+        .await
+        {
+            Ok(_) => Err("SDK accepted malformed modeled response".into()),
+            Err(error) => Ok(error),
+        }
     }
 
     pub(super) async fn apply(
@@ -79,13 +185,8 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         request: &Record,
         body: Json,
     ) -> TestResult {
-        use inventory_core::catalog::runtime::RuntimeProtocol;
-        let bytes = if plan.protocol() == RuntimeProtocol::RpcV2Cbor {
-            complete_df::json_to_cbor(&body)?
-        } else {
-            serde_json::to_vec(&body)?
-        };
-        let response = fixture::decode(plan, &bytes)?;
+        let fields = crate::sdk_test_support::production_fields()?;
+        let response = crate::sdk_test_support::record_from_json(&fields, &body)?;
         let cursor = cursor::Cursor::decode(lease.token())?;
         let next = cursor.next(plan.pagination(), &response, &http::HeaderMap::new(), 10)?;
         let (observations, children, unresolved, tags) = match plan.purpose() {

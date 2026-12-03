@@ -46,7 +46,7 @@ async fn given_omics_reference_integrity_metadata_when_native_pages_resume_then_
         let operation = lease.scope().operation().as_str().to_owned();
         let callable = plan(&catalog, "omics", &operation)?;
         let second = lease.token().is_some();
-        let (request, wire) = scenario.request(callable, &lease)?;
+        let (request, wire) = scenario.request(callable, &lease).await?;
         assert_cursor(&wire, second)?;
         let body = if operation == "ListReferenceStores" {
             json!({"referenceStores":[{"arn":STORE,"id":"1234567890"}]})
@@ -134,7 +134,7 @@ async fn given_organization_transfers_without_a_smithy_page_size_trait_when_nati
         let operation = lease.scope().operation().as_str().to_owned();
         let callable = plan(&catalog, "organizations", &operation)?;
         let second = lease.token().is_some();
-        let (request, wire) = scenario.request(callable, &lease)?;
+        let (request, wire) = scenario.request(callable, &lease).await?;
         let native: Json = serde_json::from_slice(wire.body())?;
         assert_eq!(native.get("Type"), Some(&json!("BILLING")));
         assert!(

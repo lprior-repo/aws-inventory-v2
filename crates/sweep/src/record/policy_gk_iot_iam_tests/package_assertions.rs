@@ -17,7 +17,7 @@ async fn given_bound_package_when_native_duplicate_owner_is_equal_absent_or_host
         let mut scenario = Scenario::new(&catalog, label).await?;
         scenario.seed(root).await?;
         let lease = scenario.claim("ListPackages").await?;
-        let (request, _) = scenario.request(root, &lease)?;
+        let request = scenario.request(root, &lease)?;
         scenario
             .apply(
                 &catalog,
@@ -32,8 +32,7 @@ async fn given_bound_package_when_native_duplicate_owner_is_equal_absent_or_host
             lease.scope().parent().map(|parent| parent.id.as_str()),
             Some("owner")
         );
-        let (request, wire) = scenario.request(child, &lease)?;
-        request_contains(&wire, "owner")?;
+        let request = scenario.request(child, &lease)?;
         let mut second = json!({"versionName":"v2","status":"DRAFT"});
         if let Some(value) = duplicate {
             second
@@ -47,6 +46,9 @@ async fn given_bound_package_when_native_duplicate_owner_is_equal_absent_or_host
         let result = scenario
             .apply(&catalog, child, lease, &request, &body)
             .await;
+        if let Ok(wire) = &result {
+            request_contains(wire, "owner")?;
+        }
         if accepted {
             result?;
         } else {

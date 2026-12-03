@@ -1,6 +1,6 @@
 use super::report::Outcome;
 use inventory_core::catalog::{Target, runtime::CallablePlan};
-use inventory_engine::limiter::ApiError;
+use inventory_engine::limiter::{ApiError, RetryKind};
 use inventory_sweep::{ChildProbeOutcome, SweepError};
 use std::fmt::{self, Write};
 
@@ -72,9 +72,18 @@ pub(super) fn schedule_detail(error: &SweepError) -> Result<String, fmt::Error> 
     Ok(detail.0)
 }
 
+fn is_response_decode_failure(error: &SweepError) -> bool {
+    matches!(
+        error,
+        SweepError::Api(ApiError::Permanent(message))
+            if message.starts_with("response decode failure:")
+    )
+}
+
 fn detail(plan: &CallablePlan<'_>, error: &SweepError) -> Result<String, fmt::Error> {
     let mut detail = Detail(String::new());
-    if matches!(error, SweepError::Decode(_))
+    if (matches!(error, SweepError::Record(_) | SweepError::Build(_))
+        || is_response_decode_failure(error))
         && let Some(shape) = output_shape(plan)
     {
         write!(detail, "shape={shape} ")?;
@@ -93,14 +102,32 @@ fn output_shape<'a>(plan: &'a CallablePlan<'_>) -> Option<&'a str> {
 
 fn class(error: &SweepError) -> &'static str {
     match error {
-        SweepError::Decode(_) => "decode",
-        SweepError::Encode(_) => "protocol",
-        SweepError::Transport(_) => "transport",
-        SweepError::Credentials(_) | SweepError::Signing(_) => "credentials",
+        SweepError::Record(_) | SweepError::Build(_) => "decode",
+        SweepError::Api(ApiError::Permanent(message))
+            if message.starts_with("response decode failure:") =>
+        {
+            "decode"
+        }
+        SweepError::Api(ApiError::EndpointAbsent) => "endpoint_absent",
+        SweepError::Api(ApiError::Transient(_))
+        | SweepError::Api(ApiError::RetryAfter {
+            kind: RetryKind::Transient,
+            ..
+        }) => "transport",
+        SweepError::Api(ApiError::Timeout)
+        | SweepError::Api(ApiError::RetryAfter {
+            kind: RetryKind::Timeout,
+            ..
+        }) => "timeout",
+        SweepError::Api(ApiError::InvalidConfig(_)) => "credentials",
+        SweepError::Api(ApiError::Throttled(_))
+        | SweepError::Api(ApiError::RetryAfter {
+            kind: RetryKind::Throttled,
+            ..
+        }) => "throttled",
         SweepError::Api(ApiError::Denied(_)) => "denied",
-        SweepError::Api(ApiError::Throttled(_)) => "throttled",
-        SweepError::Api(ApiError::Timeout) => "timeout",
         SweepError::Api(ApiError::Cancelled) => "cancelled",
+        SweepError::Api(ApiError::UnsupportedType(_)) => "protocol",
         SweepError::Api(_) => "api",
         SweepError::Store(_) => "store",
         _ => "plan",

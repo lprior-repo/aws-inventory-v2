@@ -5,14 +5,19 @@ mod bounds;
 mod budget;
 mod credential;
 mod error;
+mod host;
 mod outcome;
 mod plan;
 mod shard;
 
 pub use bounds::{MAX_ACCOUNTS, MAX_PLAN_BYTES, MAX_REGIONS, PLAN_VERSION};
-pub use budget::{Budget, BudgetSpec};
+pub use budget::{Budget, BudgetSpec, PageMemory};
 pub use credential::{CredentialSpec, Partition};
 pub use error::{Error, Result};
+pub use host::{
+    FALLBACK_PAGE_MEMORY, Host, HostMemory, MemoryReadings, MemorySource, Parallelism,
+    machine_parallelism, resolve_account_workers,
+};
 pub use outcome::{AccountOutcome, AccountReport, FleetTotals, Outcome};
 pub use plan::{FleetPlan, PlanSpec, Target, TargetId, TargetSpec};
 pub use shard::Shard;

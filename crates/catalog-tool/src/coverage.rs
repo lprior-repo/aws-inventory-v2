@@ -5,9 +5,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
+use crate::hash::sha256_hex;
 use crate::report::{self, ReportError, ReportMode};
 
 pub const REPORT_PATH: &str = "catalog/coverage-denominator.report";
@@ -16,6 +16,7 @@ const MODELS: &str = "catalog/aws-models.report";
 const PLANS: &str = "catalog/aws-plans.report";
 const CLASSES: &str = "catalog/aws-classes.report";
 const OVERLAY: &str = "catalog/aws-overlay.report";
+const OWNER_TABLE: &str = "catalog/cloudcontrol-resources.toml";
 
 #[derive(Debug, Error)]
 pub enum Error {
@@ -142,13 +143,10 @@ pub fn build(root: &Path) -> Result<Report, Error> {
     let plans = Input::load(root, PLANS)?;
     let classes = Input::load(root, CLASSES)?;
     let overlay = Input::load(root, OVERLAY)?;
+    let owner_table = Input::load(root, OWNER_TABLE)?;
 
-    let inputs = [&models, &plans, &classes, &overlay];
-    let manifest: String = inputs
-        .iter()
-        .map(|input| format!("{} {}\n", input.path, input.sha256))
-        .collect();
-    let digest = hex(&Sha256::digest(manifest.as_bytes())).map_err(ReportError::Formatting)?;
+    let inputs = [&models, &plans, &classes, &overlay, &owner_table];
+    let digest = digest_inputs(&inputs);
 
     let funnels = vec![
         operation_funnel(&models, &classes, &plans, &overlay)?,
@@ -173,6 +171,14 @@ pub fn build(root: &Path) -> Result<Report, Error> {
     })
 }
 
+fn digest_inputs(inputs: &[&Input]) -> String {
+    let manifest: String = inputs
+        .iter()
+        .map(|input| format!("{} {}\n", input.path, input.sha256))
+        .collect();
+    sha256_hex(manifest.as_bytes())
+}
+
 struct Input {
     path: &'static str,
     text: String,
@@ -186,7 +192,7 @@ impl Input {
             file: file.clone(),
             source,
         })?;
-        let sha256 = hex(&Sha256::digest(&bytes)).map_err(ReportError::Formatting)?;
+        let sha256 = sha256_hex(&bytes);
         let text = String::from_utf8(bytes).map_err(|error| Error::Io {
             file,
             source: io::Error::new(io::ErrorKind::InvalidData, error),
@@ -208,16 +214,6 @@ impl Input {
             Err(self.invalid(format!("{what}: {actual} != {expected}")))
         }
     }
-}
-
-fn hex(bytes: &[u8]) -> Result<String, fmt::Error> {
-    bytes.iter().try_fold(
-        String::with_capacity(bytes.len().saturating_mul(2)),
-        |mut text, byte| {
-            write!(text, "{byte:02x}")?;
-            Ok(text)
-        },
-    )
 }
 
 fn sum(values: &[u64]) -> u64 {
@@ -502,4 +498,24 @@ fn resource_kind_funnel(models: &Input, plans: &Input) -> Result<Funnel, Error> 
         ],
         basis: Vec::new(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn owner_table_bytes_are_part_of_catalog_digest() {
+        let base = Input {
+            path: OWNER_TABLE,
+            text: String::new(),
+            sha256: "first".to_owned(),
+        };
+        let changed = Input {
+            path: OWNER_TABLE,
+            text: String::new(),
+            sha256: "second".to_owned(),
+        };
+        assert_ne!(digest_inputs(&[&base]), digest_inputs(&[&changed]));
+    }
 }

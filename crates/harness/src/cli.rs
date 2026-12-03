@@ -7,7 +7,7 @@ use super::{Command, cli_command::USAGE, workspace_root};
 pub(super) type SeedDraftOptions = (String, PathBuf, Option<PathBuf>);
 
 pub(super) fn parse_seed_draft(arguments: &[String]) -> Result<SeedDraftOptions, HarnessError> {
-    let options = options(arguments, &["--service", "--catalog", "--output"], &[])?;
+    let options = options(arguments, &["--service", "--catalog", "--output"])?;
     let service = options
         .text("--service")
         .filter(|value| !value.is_empty())
@@ -27,7 +27,7 @@ pub(super) fn parse(arguments: &[String]) -> Result<Command, HarnessError> {
         Some("install") => parse_install(arguments.get(1..).unwrap_or_default()),
         Some("install-graph") => parse_install_graph(arguments.get(1..).unwrap_or_default()),
         Some("catalog") if arguments.get(1).map(String::as_str) == Some("bootstrap") => {
-            let options = options(arguments.get(2..).unwrap_or_default(), &["--root"], &[])?;
+            let options = options(arguments.get(2..).unwrap_or_default(), &["--root"])?;
             Ok(Command::CatalogBootstrap {
                 root: options.get("--root").unwrap_or_else(workspace_root),
             })
@@ -51,7 +51,7 @@ fn parse_install(arguments: &[String]) -> Result<Command, HarnessError> {
         .filter(|value| !value.starts_with("--"))
         .map(PathBuf::from)
         .ok_or_else(|| HarnessError::invalid(USAGE))?;
-    let options = options(arguments.get(1..).unwrap_or_default(), &["--root"], &[])?;
+    let options = options(arguments.get(1..).unwrap_or_default(), &["--root"])?;
     Ok(Command::Install {
         destination,
         root: options.get("--root").unwrap_or_else(workspace_root),
@@ -103,7 +103,7 @@ fn parse_universal(arguments: &[String]) -> Result<Command, HarnessError> {
 }
 
 fn parse_seed_s3(arguments: &[String]) -> Result<Command, HarnessError> {
-    let options = options(arguments, &["--bucket"], &[])?;
+    let options = options(arguments, &["--bucket"])?;
     let bucket = options
         .text("--bucket")
         .filter(|name| !name.is_empty())
@@ -112,7 +112,7 @@ fn parse_seed_s3(arguments: &[String]) -> Result<Command, HarnessError> {
 }
 
 fn parse_seed_cloud_control(arguments: &[String]) -> Result<Command, HarnessError> {
-    let options = options(arguments, &["--prefix", "--count"], &[])?;
+    let options = options(arguments, &["--prefix", "--count"])?;
     let prefix = options
         .text("--prefix")
         .filter(|value| !value.is_empty())
@@ -141,7 +141,7 @@ const VERIFY_CLOUD_CONTROL_FLAGS: &[&str] = &[
 pub(super) fn parse_verify_cloud_control(
     arguments: &[String],
 ) -> Result<inventory_harness::verify::cloud_control::Args, HarnessError> {
-    let options = options(arguments, VERIFY_CLOUD_CONTROL_FLAGS, &[])?;
+    let options = options(arguments, VERIFY_CLOUD_CONTROL_FLAGS)?;
     let root = options.get("--root").unwrap_or_else(workspace_root);
     let required = |name| {
         options
@@ -176,17 +176,18 @@ struct Options {
 
 impl Options {
     fn get(&self, flag: &str) -> Option<PathBuf> {
-        self.pairs
-            .iter()
-            .find(|(name, _)| name == flag)
-            .map(|(_, value)| PathBuf::from(value))
+        self.lookup(flag).map(PathBuf::from)
     }
 
     fn text(&self, flag: &str) -> Option<String> {
+        self.lookup(flag).map(str::to_owned)
+    }
+
+    fn lookup(&self, flag: &str) -> Option<&str> {
         self.pairs
             .iter()
             .find(|(name, _)| name == flag)
-            .map(|(_, value)| value.clone())
+            .map(|(_, value)| value.as_str())
     }
 
     fn value(&self, flag: &str) -> Result<PathBuf, HarnessError> {
@@ -194,11 +195,7 @@ impl Options {
     }
 }
 
-fn options(
-    arguments: &[String],
-    allowed: &[&str],
-    boolean_flags: &[&str],
-) -> Result<Options, HarnessError> {
+fn options(arguments: &[String], allowed: &[&str]) -> Result<Options, HarnessError> {
     let mut pairs: Vec<(String, String)> = Vec::new();
     let mut remaining = arguments.iter();
     while let Some(flag) = remaining.next() {
@@ -206,14 +203,10 @@ fn options(
         if repeated || !allowed.contains(&flag.as_str()) {
             return Err(HarnessError::invalid(format!("unexpected {flag}; {USAGE}")));
         }
-        if boolean_flags.contains(&flag.as_str()) {
-            pairs.push((flag.clone(), "true".to_string()));
-        } else {
-            let value = remaining
-                .next()
-                .ok_or_else(|| HarnessError::invalid(format!("{flag} requires a value")))?;
-            pairs.push((flag.clone(), value.clone()));
-        }
+        let value = remaining
+            .next()
+            .ok_or_else(|| HarnessError::invalid(format!("{flag} requires a value")))?;
+        pairs.push((flag.clone(), value.clone()));
     }
     Ok(Options { pairs })
 }

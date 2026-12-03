@@ -92,17 +92,20 @@ async fn claim(scenario: &Scenario<'_, '_>, now: i64) -> TestResult<WorkLease> {
     Ok(lease)
 }
 
-fn native_request(
+async fn native_request(
     scenario: &Scenario<'_, '_>,
     plan: &CallablePlan<'_>,
     lease: &WorkLease,
     expected: Json,
 ) -> TestResult<Record> {
-    let (record, wire) = scenario.prepared_request(plan, lease)?;
+    let (record, wire) = scenario.prepared_request(plan, lease).await?;
     assert_eq!(wire.method(), http::Method::POST);
+    assert_eq!(wire.uri().path(), "/");
+    let region = RegionId::parse("us-east-1")?;
+    let endpoint = routing::resolve(plan, &region)?;
     assert_eq!(
-        wire.uri().to_string(),
-        "https://firehose.us-east-1.amazonaws.com/"
+        http::Uri::try_from(endpoint.url.as_str())?.host(),
+        Some("firehose.us-east-1.amazonaws.com")
     );
     assert_eq!(
         wire.headers()
@@ -126,7 +129,7 @@ async fn first_page(
 ) -> TestResult {
     let lease = claim(scenario, 1001).await?;
     assert!(lease.token().is_none());
-    let request = native_request(scenario, plan, &lease, json!({}))?;
+    let request = native_request(scenario, plan, &lease, json!({})).await?;
     scenario
         .apply(
             catalog,

@@ -113,6 +113,14 @@ impl<'a> Catalog<'a> {
         views::field_name(self.field_names, self.field_offsets, id)
     }
 
+    /// Identifies the complete field-ID mapping, independently of selected services and plans.
+    pub fn field_registry_digest(self) -> [u8; 32] {
+        let mut hash = blake3::Hasher::new_derive_key("aws-inventory catalog field registry v1");
+        hash.update(blake3::hash(self.field_offsets).as_bytes());
+        hash.update(self.field_names);
+        *hash.finalize().as_bytes()
+    }
+
     pub fn counts(self) -> Result<Counts<'a>, CatalogError> {
         Counts::read(self)
     }

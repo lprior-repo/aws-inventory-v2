@@ -122,7 +122,7 @@ pub(in crate::record::policy_gk_root_tests) fn all() -> Vec<Case> {
             "DevEndpointNames",
         ),
         ("ListMLTransforms", "AWS::Glue::MLTransform", "TransformIds"),
-        ("ListTriggers", "AWS::Glue::Trigger", "TriggerNames"),
+        ("GetTriggers", "AWS::Glue::Trigger", "Triggers"),
         (
             "ListDataQualityRulesets",
             "AWS::Glue::DataQualityRuleset",
@@ -137,7 +137,7 @@ pub(in crate::record::policy_gk_root_tests) fn all() -> Vec<Case> {
     ] {
         let scalar = matches!(
             operation,
-            "ListBlueprints" | "ListDevEndpoints" | "ListMLTransforms" | "ListTriggers"
+            "ListBlueprints" | "ListDevEndpoints" | "ListMLTransforms"
         );
         let mut entry = case(
             ("glue", operation, kind, items),

@@ -76,9 +76,7 @@ pub(super) fn resolve(
                 request_region.as_str().to_owned(),
             )])),
         )),
-        BindingSource::Fixed(value) => {
-            Ok((false, Some(crate::request::fixed_input::value(value)?)))
-        }
+        BindingSource::Fixed(value) => Ok((false, Some(crate::input::fixed_input::value(value)?))),
         BindingSource::ParentIdentity { path } => row_value(row.row, path),
         _ => binding_value(context, request_region, row, source),
     }
@@ -211,10 +209,24 @@ fn operation_value(
     row: &BindingRow<'_>,
     source: &BindingSource,
 ) -> Result<(bool, Option<Value>), SweepError> {
-    if !consumes_current(source, context.parent_plan, row.branch) {
-        return Ok((false, None));
+    if consumes_current(source, context.parent_plan, row.branch) {
+        return current_operation(context, request_region, row, source);
     }
-    current_operation(context, request_region, row, source)
+    match source {
+        BindingSource::Operation {
+            service,
+            operation,
+            path,
+        } => ancestor_value(
+            context,
+            row,
+            service,
+            operation,
+            ContextSource::SelectedItem,
+            path,
+        ),
+        _ => Ok((false, None)),
+    }
 }
 
 fn current_operation(

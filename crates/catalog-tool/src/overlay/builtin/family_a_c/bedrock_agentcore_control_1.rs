@@ -5,54 +5,36 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "ListWorkloadIdentities",
-            OperationOverlay {
-                queryable: vec![path("workloadIdentityArn")?],
-                ..read(
-                    "workloadIdentities",
-                    Identity::Arn(path("workloadIdentityArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            list_arn_items("workloadIdentityArn", "workloadIdentities")?,
         ),
-        (
+        reviewed_missing_binding(
             "RotatePaymentConnectorCredentials",
-            deferred_missing_binding(
-                &[
-                    "paymentManagerId",
-                    "paymentConnectorId",
-                    "credentialsToRotate",
-                ],
-                "Replaces the service-managed credentials of a payment connector with newly issued credentials. Use this operation only for payment connectors with a provisionMode of QUICK_CREATE . For payment connectors with a provisionMode of…",
-            ),
+            &[
+                "paymentManagerId",
+                "paymentConnectorId",
+                "credentialsToRotate",
+            ],
+            "Replaces the service-managed credentials of a payment connector with newly issued credentials. Use this operation only for payment connectors with a provisionMode of QUICK_CREATE . For payment connectors with a provisionMode of…",
         ),
-        (
+        reviewed_missing_binding(
             "SynchronizeGatewayTargets",
-            deferred_missing_binding(
-                &["gatewayIdentifier", "targetIdList"],
-                "Synchronizes the gateway targets by fetching the latest tool definitions from the target endpoints. You cannot synchronize a target that is in a pending authorization state ( CREATE_PENDING_AUTH , UPDATE_PENDING_AUTH , or…",
-            ),
+            &["gatewayIdentifier", "targetIdList"],
+            "Synchronizes the gateway targets by fetching the latest tool definitions from the target endpoints. You cannot synchronize a target that is in a pending authorization state ( CREATE_PENDING_AUTH , UPDATE_PENDING_AUTH , or…",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateDataset",
-            deferred_missing_binding(
-                &["datasetId"],
-                "Updates a dataset's metadata. Synchronous operation. Only provided fields are updated; omitted fields remain unchanged. To modify dataset content, use AddDatasetExamples , UpdateDatasetExamples , or DeleteDatasetExamples .",
-            ),
+            &["datasetId"],
+            "Updates a dataset's metadata. Synchronous operation. Only provided fields are updated; omitted fields remain unchanged. To modify dataset content, use AddDatasetExamples , UpdateDatasetExamples , or DeleteDatasetExamples .",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateGateway",
-            deferred_missing_binding(
-                &["gatewayIdentifier", "name", "roleArn", "authorizerType"],
-                "Updates an existing gateway. Replaces the entire gateway configuration. Any optional field that you omit, including fields in protocolConfiguration , is reset. For information about retrieving the current configuration, see…",
-            ),
+            &["gatewayIdentifier", "name", "roleArn", "authorizerType"],
+            "Updates an existing gateway. Replaces the entire gateway configuration. Any optional field that you omit, including fields in protocolConfiguration , is reset. For information about retrieving the current configuration, see…",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateGatewayTarget",
-            deferred_missing_binding(
-                &["gatewayIdentifier", "targetId", "targetConfiguration"],
-                "Updates an existing gateway target. You cannot update a target that is in a pending authorization state ( CREATE_PENDING_AUTH , UPDATE_PENDING_AUTH , or SYNCHRONIZE_PENDING_AUTH ). Wait for the authorization to complete or fail…",
-            ),
+            &["gatewayIdentifier", "targetId", "targetConfiguration"],
+            "Updates an existing gateway target. You cannot update a target that is in a pending authorization state ( CREATE_PENDING_AUTH , UPDATE_PENDING_AUTH , or SYNCHRONIZE_PENDING_AUTH ). Wait for the authorization to complete or fail…",
         ),
     ])
 }
@@ -158,51 +140,16 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListHarnesses",
-            OperationOverlay {
-                queryable: vec![path("arn")?, path("harnessId")?],
-                ..read(
-                    "harnesses",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            list_arn_and_id_items("arn", "harnessId", "harnesses")?,
         ),
-        (
-            "ListMemories",
-            OperationOverlay {
-                queryable: vec![path("arn")?],
-                ..read(
-                    "memories",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
+        ("ListMemories", list_arn_items("arn", "memories")?),
         (
             "ListOauth2CredentialProviders",
-            OperationOverlay {
-                queryable: vec![path("credentialProviderArn")?],
-                ..read(
-                    "credentialProviders",
-                    Identity::Arn(path("credentialProviderArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            list_arn_items("credentialProviderArn", "credentialProviders")?,
         ),
         (
             "ListOnlineEvaluationConfigs",
-            OperationOverlay {
-                queryable: vec![path("onlineEvaluationConfigArn")?],
-                ..read(
-                    "onlineEvaluationConfigs",
-                    Identity::Arn(path("onlineEvaluationConfigArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            list_arn_items("onlineEvaluationConfigArn", "onlineEvaluationConfigs")?,
         ),
         (
             "ListPaymentConnectors",
@@ -231,27 +178,11 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListPaymentCredentialProviders",
-            OperationOverlay {
-                queryable: vec![path("credentialProviderArn")?],
-                ..read(
-                    "credentialProviders",
-                    Identity::Arn(path("credentialProviderArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            list_arn_items("credentialProviderArn", "credentialProviders")?,
         ),
         (
             "ListPaymentManagers",
-            OperationOverlay {
-                queryable: vec![path("paymentManagerArn")?, path("paymentManagerId")?],
-                ..read(
-                    "paymentManagers",
-                    Identity::Arn(path("paymentManagerArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            list_arn_and_id_items("paymentManagerArn", "paymentManagerId", "paymentManagers")?,
         ),
         (
             "ListPolicies",
@@ -261,15 +192,7 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListPolicyEngineSummaries",
-            OperationOverlay {
-                queryable: vec![path("policyEngineArn")?, path("policyEngineId")?],
-                ..read(
-                    "policyEngines",
-                    Identity::Arn(path("policyEngineArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            list_arn_and_id_items("policyEngineArn", "policyEngineId", "policyEngines")?,
         ),
         (
             "ListPolicyEngines",
@@ -319,29 +242,41 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListRegistries",
-            OperationOverlay {
-                queryable: vec![path("registryArn")?],
-                ..read(
-                    "registries",
-                    Identity::Arn(path("registryArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            list_arn_items("registryArn", "registries")?,
         ),
-        (
+        reviewed_missing_binding(
             "ListRegistryRecords",
-            deferred_missing_binding(
-                &["registryId"],
-                "Lists registry records within a registry. You can optionally filter results using the name , status , and descriptorType parameters. When multiple filters are specified, they are combined using AND logic.",
-            ),
+            &["registryId"],
+            "Lists registry records within a registry. You can optionally filter results using the name , status , and descriptorType parameters. When multiple filters are specified, they are combined using AND logic.",
         ),
-        (
+        reviewed_missing_binding(
             "ListTagsForResource",
-            deferred_missing_binding(
-                &["resourceArn"],
-                "Lists the tags associated with the specified resource. This feature is currently available only for AgentCore Runtime, Browser, Browser Profile, Code Interpreter tool, and Gateway.",
-            ),
+            &["resourceArn"],
+            "Lists the tags associated with the specified resource. This feature is currently available only for AgentCore Runtime, Browser, Browser Profile, Code Interpreter tool, and Gateway.",
         ),
     ])
+}
+
+fn list_arn_items(arn: &str, items: &str) -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        queryable: vec![path(arn)?],
+        ..read(
+            items,
+            Identity::Arn(path(arn)?),
+            Scope::Region,
+            token("nextToken", "nextToken")?,
+        )?
+    })
+}
+
+fn list_arn_and_id_items(arn: &str, id: &str, items: &str) -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        queryable: vec![path(arn)?, path(id)?],
+        ..read(
+            items,
+            Identity::Arn(path(arn)?),
+            Scope::Region,
+            token("nextToken", "nextToken")?,
+        )?
+    })
 }

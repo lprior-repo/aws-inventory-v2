@@ -1,3 +1,5 @@
+#[path = "postgres_support/catalog_store.rs"]
+mod catalog_store;
 mod postgres_support;
 #[path = "postgres_work/success.rs"]
 mod success;
@@ -12,13 +14,13 @@ use inventory_harness::postgres::{TestDatabase, admin_url};
 use postgres_support::{TestResult, registry};
 use sqlx::PgPool;
 
-async fn run(check: impl AsyncFn(&PgStore, &PgPool, &DatabaseUrl) -> TestResult) -> TestResult {
+async fn run(check: impl AsyncFn(&PgStore, &PgPool, &str) -> TestResult) -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;
     let url = DatabaseUrl::parse(database.url())?;
     let pool = PgPool::connect(database.url()).await?;
     let (registry, _) = registry(1, None)?;
     let store = PgStore::create(&url, registry, PgWriteConfig::default()).await?;
-    let result = check(&store, &pool, &url).await;
+    let result = check(&store, &pool, database.url()).await;
     store.close().await;
     pool.close().await;
     database.finish().await?;
@@ -54,7 +56,7 @@ async fn postgres_work_given_two_regions_when_claimed_then_fenced() -> TestResul
     run(identity).await
 }
 
-async fn identity(store: &PgStore, _: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn identity(store: &PgStore, _: &PgPool, _: &str) -> TestResult {
     store
         .seed_works(&[work("s", "us-east-1")?, work("s", "us-west-2")?])
         .await?;
@@ -82,11 +84,12 @@ async fn postgres_work_given_two_connections_when_claimed_then_scopes_are_distin
     run(concurrent_claim).await
 }
 
-async fn concurrent_claim(store: &PgStore, _: &PgPool, url: &DatabaseUrl) -> TestResult {
+async fn concurrent_claim(store: &PgStore, _: &PgPool, url: &str) -> TestResult {
     store
         .seed_works(&[work("s", "us-east-1")?, work("s", "us-west-2")?])
         .await?;
-    let other = PgStore::open(url, PgWriteConfig::default()).await?;
+    let other =
+        crate::postgres_work::catalog_store::open_store(url, PgWriteConfig::default()).await?;
     let (left, right) = tokio::join!(claim(store, "s", 100), claim(&other, "s", 100));
     assert_ne!(left?.scope(), right?.scope());
     other.close().await;
@@ -99,8 +102,9 @@ async fn postgres_work_given_two_sweeps_when_seeded_then_one_identity_wins() -> 
     run(concurrent_seed).await
 }
 
-async fn concurrent_seed(store: &PgStore, _: &PgPool, url: &DatabaseUrl) -> TestResult {
-    let other = PgStore::open(url, PgWriteConfig::default()).await?;
+async fn concurrent_seed(store: &PgStore, _: &PgPool, url: &str) -> TestResult {
+    let other =
+        crate::postgres_work::catalog_store::open_store(url, PgWriteConfig::default()).await?;
     let a = [work("a", "us-east-1")?];
     let b = [work("b", "us-east-1")?];
     let (a, b) = tokio::join!(store.seed_works(&a), other.seed_works(&b));
@@ -119,7 +123,7 @@ async fn postgres_work_given_manifests_when_resumed_then_checked() -> TestResult
     run(resume).await
 }
 
-async fn resume(store: &PgStore, _: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn resume(store: &PgStore, _: &PgPool, _: &str) -> TestResult {
     let account = AccountId::parse("123456789012")?;
     let sweep = SweepId::new("s".to_owned())?;
     store.seed_works(&[work("s", "us-east-1")?]).await?;
@@ -176,7 +180,7 @@ async fn postgres_work_given_max_generation_when_claimed_then_overflow_is_atomic
     run(overflow).await
 }
 
-async fn overflow(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn overflow(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     store.seed_works(&[work("s", "us-east-1")?]).await?;
     sqlx::query("UPDATE inventory.work_queue SET generation=9223372036854775807")
         .execute(pool)
@@ -201,7 +205,7 @@ async fn postgres_work_given_5001_scopes_when_seeded_then_all_batches_persist() 
     run(batches).await
 }
 
-async fn batches(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn batches(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let works = (0..5_001)
         .map(|n| work("s", &format!("us-east-{n}")))
         .collect::<TestResult<Vec<_>>>()?;
@@ -231,7 +235,7 @@ async fn postgres_work_given_invalid_context_when_seeded_then_batch_is_atomic() 
     run(invalid_batch).await
 }
 
-async fn invalid_batch(store: &PgStore, _: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn invalid_batch(store: &PgStore, _: &PgPool, _: &str) -> TestResult {
     let good = work("s", "us-east-1")?;
     let bad = good.clone().with_context(vec![0])?;
     assert!(store.seed_works(&[good, bad]).await.is_err());
@@ -246,7 +250,7 @@ async fn postgres_work_given_unavailable_regions_when_seeded_then_only_supported
     run(unavailable_regions).await
 }
 
-async fn unavailable_regions(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn unavailable_regions(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let sweep = SweepId::new("regions".to_owned())?;
     let mut unavailable = work("regions", "ap-northeast-3")?;
     unavailable.mark_region_unavailable();

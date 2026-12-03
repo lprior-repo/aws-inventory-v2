@@ -1,0 +1,20 @@
+[package]
+name = "inventory-sdk-services-harness-group-38"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+inventory-core.workspace = true
+inventory-sdk-runtime = { path = "../sdk-runtime" }
+aws-smithy-types = "1"
+num-traits = "0.2"
+aws-sdk-notifications = { version = "=1.77.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-notificationscontacts = { version = "=1.74.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-novaact = { version = "=1.33.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-oam = { version = "=1.126.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-observabilityadmin = { version = "=1.91.0", default-features = false, features = ["rt-tokio"] }
+
+[lints]
+workspace = true

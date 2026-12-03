@@ -1,7 +1,6 @@
-use super::{TestResult, owner, peer};
+use super::{TestResult, fixture_node, owner, peer, referred_edges};
 use crate::falkor::FalkorDb;
 use crate::{EdgeRow, GraphBackend, GraphError, NodeKey, Provenance, cypher};
-use inventory_core::inventory::{Relation, ResourceId};
 use std::sync::{Arc, Mutex};
 
 type TestValue<T> = Result<T, Box<dyn std::error::Error>>;
@@ -34,33 +33,13 @@ impl Failure {
 
 fn fixture() -> TestValue<(NodeKey, [EdgeRow; 2], EdgeRow)> {
     let owner = owner()?;
-    let mut first = owner.clone();
-    first.id = ResourceId::parse("first")?;
-    let mut second = owner.clone();
-    second.id = ResourceId::parse("second")?;
-    let relation = Relation::parse("refers")?;
-    let provenance = Provenance::parse("new")?;
-    let edges = [
-        EdgeRow {
-            from: owner.clone(),
-            to: first,
-            relation: relation.clone(),
-            provenance: provenance.clone(),
-        },
-        EdgeRow {
-            from: second.clone(),
-            to: owner.clone(),
-            relation: relation.clone(),
-            provenance: provenance.clone(),
-        },
-    ];
-    let foreign = EdgeRow {
-        from: second.clone(),
-        to: second,
-        relation,
-        provenance,
-    };
-    Ok((owner, edges, foreign))
+    let first = fixture_node("first")?;
+    let second = fixture_node("second")?;
+    let [outgoing, incoming, foreign] = referred_edges(
+        [(&owner, &first), (&second, &owner), (&second, &second)],
+        "new",
+    )?;
+    Ok((owner, [outgoing, incoming], foreign))
 }
 
 fn stateful_peer(owner: &NodeKey, edges: &[EdgeRow; 2], state: Edges) -> TestValue<peer::Peer> {

@@ -66,6 +66,7 @@ async fn run_open(
     }
     let shard = options.shard;
     let runner = PgRunner::new(plan, catalog, store, options)
+        .await
         .map_err(|_| Error::Invalid("fleet runner initialization"))?;
     let lease = monitor::bounded(control, control.acquire()).await?;
     let signals = ServerSignals::default();

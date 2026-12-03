@@ -2,40 +2,30 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "CancelResourceRequest",
-            deferred_missing_binding(
-                &["RequestToken"],
-                "Cancels the specified resource operation request. For more information, see Canceling resource operation requests in the Amazon Web Services Cloud Control API User Guide . Only resource operations requests with a status of…",
-            ),
+            &["RequestToken"],
+            "Cancels the specified resource operation request. For more information, see Canceling resource operation requests in the Amazon Web Services Cloud Control API User Guide . Only resource operations requests with a status of…",
         ),
-        (
+        reviewed_missing_binding(
             "CreateResource",
-            deferred_missing_binding(
-                &["TypeName", "DesiredState"],
-                "Creates the specified resource. For more information, see Creating a resource in the Amazon Web Services Cloud Control API User Guide . After you have initiated a resource creation request, you can monitor the progress of your…",
-            ),
+            &["TypeName", "DesiredState"],
+            "Creates the specified resource. For more information, see Creating a resource in the Amazon Web Services Cloud Control API User Guide . After you have initiated a resource creation request, you can monitor the progress of your…",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteResource",
-            deferred_missing_binding(
-                &["TypeName", "Identifier"],
-                "Deletes the specified resource. For details, see Deleting a resource in the Amazon Web Services Cloud Control API User Guide . After you have initiated a resource deletion request, you can monitor the progress of your request by…",
-            ),
+            &["TypeName", "Identifier"],
+            "Deletes the specified resource. For details, see Deleting a resource in the Amazon Web Services Cloud Control API User Guide . After you have initiated a resource deletion request, you can monitor the progress of your request by…",
         ),
-        (
+        reviewed_missing_binding(
             "GetResource",
-            deferred_missing_binding(
-                &["TypeName", "Identifier"],
-                "Returns information about the current state of the specified resource. For details, see Reading a resource's current state . You can use this action to return information about an existing resource in your account and Amazon Web…",
-            ),
+            &["TypeName", "Identifier"],
+            "Returns information about the current state of the specified resource. For details, see Reading a resource's current state . You can use this action to return information about an existing resource in your account and Amazon Web…",
         ),
-        (
+        reviewed_missing_binding(
             "GetResourceRequestStatus",
-            deferred_missing_binding(
-                &["RequestToken"],
-                "Returns the current status of a resource operation request. For more information, see Tracking the progress of resource operation requests in the Amazon Web Services Cloud Control API User Guide .",
-            ),
+            &["RequestToken"],
+            "Returns the current status of a resource operation request. For more information, see Tracking the progress of resource operation requests in the Amazon Web Services Cloud Control API User Guide .",
         ),
         (
             "ListResourceRequests",
@@ -49,12 +39,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Requires TypeName: complete collection needs a CloudFormation resource-type discovery stream and cross-service binding. No reviewed same-service parent supplies TypeName; a single fixed type would silently narrow inventory.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "UpdateResource",
-            deferred_missing_binding(
-                &["TypeName", "Identifier", "PatchDocument"],
-                "Updates the specified property values in the resource. You specify your resource property updates as a list of patch operations contained in a JSON patch document that adheres to the RFC 6902 - JavaScript Object Notation (JSON)…",
-            ),
+            &["TypeName", "Identifier", "PatchDocument"],
+            "Updates the specified property values in the resource. You specify your resource property updates as a list of patch operations contained in a JSON patch document that adheres to the RFC 6902 - JavaScript Object Notation (JSON)…",
         ),
     ])
 }

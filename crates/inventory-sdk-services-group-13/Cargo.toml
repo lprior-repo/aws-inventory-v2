@@ -1,0 +1,20 @@
+[package]
+name = "inventory-sdk-services-group-13"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+inventory-core.workspace = true
+inventory-sdk-runtime = { path = "../sdk-runtime" }
+aws-smithy-types = "1"
+num-traits = "0.2"
+aws-sdk-cloudwatch = { version = "=1.146.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-cloudwatchevents = { version = "=1.124.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-cloudwatchlogs = { version = "=1.167.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-cloudwatchomni = { version = "=1.15.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-codeartifact = { version = "=1.126.0", default-features = false, features = ["rt-tokio"] }
+
+[lints]
+workspace = true

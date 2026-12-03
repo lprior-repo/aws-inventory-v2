@@ -1,0 +1,20 @@
+[package]
+name = "inventory-sdk-services-group-50"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+inventory-core.workspace = true
+inventory-sdk-runtime = { path = "../sdk-runtime" }
+aws-smithy-types = "1"
+num-traits = "0.2"
+aws-sdk-pcaconnectorad = { version = "=1.124.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-pcaconnectorscep = { version = "=1.94.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-pcs = { version = "=1.103.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-personalize = { version = "=1.128.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-pinpoint = { version = "=1.125.0", default-features = false, features = ["rt-tokio"] }
+
+[lints]
+workspace = true

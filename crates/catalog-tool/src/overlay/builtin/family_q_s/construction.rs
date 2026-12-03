@@ -65,10 +65,13 @@ pub(super) fn reviewed(
         });
         deferred.chain(denied)
     });
+    let modeled = super::model_diagnostics::for_service(key)
+        .map(|name| Ok((name, crate::overlay::model_defer::deferred())));
     service(
         key,
         calls
             .chain(blocked)
+            .chain(modeled)
             .collect::<Result<Vec<_>, NameError>>()?,
     )
 }

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Budget, BudgetSpec, CredentialSpec, Error, Partition, Result, Shard, bounds};
+use crate::{Budget, BudgetSpec, CredentialSpec, Error, Host, Partition, Result, Shard, bounds};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -77,16 +77,17 @@ pub struct FleetPlan {
 }
 
 impl FleetPlan {
-    pub fn from_json(bytes: &[u8]) -> Result<Self> {
+    pub fn from_json(bytes: &[u8], host: &Host) -> Result<Self> {
         if bytes.len() > bounds::MAX_PLAN_BYTES {
             return Err(Error::PlanBytes {
                 maximum: bounds::MAX_PLAN_BYTES,
             });
         }
-        Self::new(serde_json::from_slice(bytes)?)
+        Self::new(serde_json::from_slice(bytes)?, host)
     }
 
-    pub fn new(mut spec: PlanSpec) -> Result<Self> {
+    /// Validates `spec`; host-derived budget defaults resolve against `host`.
+    pub fn new(mut spec: PlanSpec, host: &Host) -> Result<Self> {
         if spec.version != bounds::PLAN_VERSION {
             return Err(Error::Version(spec.version));
         }
@@ -102,7 +103,7 @@ impl FleetPlan {
         }
         spec.services.sort_unstable();
         spec.services.dedup();
-        let budget = Budget::new(spec.budget.clone())?;
+        let budget = Budget::new(spec.budget.clone(), host)?;
         for (index, target) in spec.targets.iter_mut().enumerate() {
             validate_target(target, index)?;
         }

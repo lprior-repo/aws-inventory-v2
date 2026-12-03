@@ -32,7 +32,7 @@ impl Fixture {
             None,
         )?;
         let now = now_ms()?;
-        let lease_ms = lease_budget(executor_config(4, None)?)?;
+        let lease_ms = lease_budget(executor_config())?;
         Ok(Self {
             database,
             store,

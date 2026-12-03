@@ -12,36 +12,21 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListCollectors",
             OperationOverlay {
                 queryable: vec![path("collectorArn")?],
-                ..read(
-                    "items",
-                    Identity::Arn(path("collectorArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("items", "collectorArn", None)?
             },
         ),
         (
             "ListEnvironments",
             OperationOverlay {
                 queryable: vec![path("environmentArn")?],
-                ..read(
-                    "items",
-                    Identity::Arn(path("environmentArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("items", "environmentArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
             "ListIntegrations",
             OperationOverlay {
                 queryable: vec![path("integrationArn")?],
-                ..read(
-                    "items",
-                    Identity::Arn(path("integrationArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("items", "integrationArn", Some(("nextToken", "nextToken")))?
             },
         ),
     ])

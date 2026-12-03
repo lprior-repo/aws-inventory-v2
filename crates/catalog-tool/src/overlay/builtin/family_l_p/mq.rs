@@ -70,13 +70,12 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListBrokers",
-        items: "BrokerSummaries",
-        id: Id::Arn("BrokerArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+    Resource::regional_inventory(
+        "ListBrokers",
+        "BrokerSummaries",
+        Id::Arn("BrokerArn"),
+        Some(("NextToken", "NextToken")),
+        &[
             "BrokerArn",
             "BrokerId",
             "BrokerName",
@@ -84,21 +83,16 @@ const RESOURCES: &[Resource] = &[
             "EngineType",
             "HostInstanceType",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListConfigurations",
-        items: "Configurations",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "EngineType", "Id", "Name"],
-        tags: Some("Tags"),
-        bindings: &[],
-        fixed: &[],
-    },
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListConfigurations",
+        "Configurations",
+        Id::Arn("Arn"),
+        Some(("NextToken", "NextToken")),
+        &["Arn", "EngineType", "Id", "Name"],
+        Some("Tags"),
+    ),
     Resource {
         operation: "DescribeBroker",
         items: "$",

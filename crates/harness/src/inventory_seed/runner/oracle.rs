@@ -1,4 +1,5 @@
 use super::*;
+use inventory_core::record::MapRef;
 
 #[cfg(test)]
 #[path = "oracle/oracle_tests.rs"]

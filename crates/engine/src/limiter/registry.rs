@@ -10,7 +10,8 @@ const EVICT_BATCH: usize = 1_024;
 #[derive(Debug, Default)]
 pub(super) struct Registry {
     buckets: HashMap<String, Arc<Bucket>>,
-    learned: HashMap<String, AdaptiveRate>,
+    learned: HashMap<String, usize>,
+    retired: HashMap<String, BucketLimit>,
     budget: Option<QuotaBudget>,
     retained: Option<OwnedSemaphorePermit>,
 }
@@ -18,7 +19,6 @@ pub(super) struct Registry {
 #[derive(Clone, Copy, Debug, Default)]
 struct Evicted {
     buckets: usize,
-    forgotten_rates: usize,
 }
 
 impl ApiExecutor {
@@ -34,12 +34,7 @@ impl ApiExecutor {
         if registry.buckets.len() == MAX_BUCKETS {
             self.make_room(&mut registry)?;
         }
-        let limits = self
-            .policies
-            .get(key)
-            .copied()
-            .unwrap_or(self.default_limits);
-        let bucket = registry.create(key, limits)?;
+        let bucket = registry.create(key)?;
         self.counters.record_registry(&registry);
         Ok(bucket)
     }
@@ -52,19 +47,7 @@ impl ApiExecutor {
             ));
         }
         self.counters.record_evicted(evicted.buckets);
-        if evicted.forgotten_rates != 0 {
-            tracing::warn!(
-                forgotten_rates = evicted.forgotten_rates,
-                "learned-rate map is full; evicted buckets restart at their policy rate"
-            );
-        }
         Ok(())
-    }
-
-    pub fn bucket_rates(&self) -> Vec<(String, u32, u64)> {
-        self.registry
-            .lock()
-            .map_or_else(|_| Vec::new(), |registry| registry.rates())
     }
 }
 
@@ -73,31 +56,33 @@ impl Registry {
         self.buckets.len()
     }
 
-    pub(super) fn learned(&self) -> usize {
-        self.learned.len()
+    pub(super) fn observations(&self) -> Vec<BucketLimit> {
+        let mut observations = self.retired.clone();
+        self.buckets.iter().for_each(|(key, bucket)| {
+            let current = bucket.observation(key);
+            observations
+                .entry(key.clone())
+                .and_modify(|retired| merge_observation(retired, &current))
+                .or_insert(current);
+        });
+        let mut observations = observations.into_values().collect::<Vec<_>>();
+        observations.sort_by(|left, right| left.bucket.cmp(&right.bucket));
+        observations
     }
 
-    fn rates(&self) -> Vec<(String, u32, u64)> {
-        let live = self
-            .buckets
-            .iter()
-            .filter_map(|(key, bucket)| Some((key, bucket.rate()?)));
-        let evicted = self.learned.iter().map(|(key, rate)| (key, *rate));
-        live.chain(evicted)
-            .filter_map(|(key, rate)| {
-                let (rps, samples) = rate.seeking()?;
-                Some((key.clone(), rps, samples))
-            })
-            .collect()
-    }
-
-    fn create(&mut self, key: &str, limits: ValidatedLimits) -> Result<Arc<Bucket>, ApiError> {
+    fn create(&mut self, key: &str) -> Result<Arc<Bucket>, ApiError> {
         let retained = self.reserve_key(key)?;
         self.buckets
             .try_reserve(1)
             .map_err(|_| ApiError::Exhausted("bucket registry allocation failed".into()))?;
-        let rate = self.learned.remove(key).unwrap_or(limits.rate);
-        let bucket = Arc::new(Bucket::new(ValidatedLimits { rate, ..limits }));
+        let prior = self.retired.remove(key);
+        let target = self.learned.remove(key).or_else(|| {
+            prior
+                .as_ref()
+                .and_then(|observation| observation.concurrency_target)
+                .and_then(|target| usize::try_from(target).ok())
+        });
+        let bucket = Arc::new(Bucket::new(target, prior));
         if self
             .buckets
             .insert(key.to_owned(), Arc::clone(&bucket))
@@ -139,33 +124,35 @@ impl Registry {
     }
 
     fn remove(&mut self, evicted: Evicted, key: &str) -> Result<Evicted, ApiError> {
-        let rate = self
-            .buckets
-            .get(key)
-            .and_then(|bucket| bucket.learned_rate());
-        let preserve_rate = rate.is_some()
-            && self.learned.len() < MAX_LEARNED_RATES
-            && self.learned.try_reserve(1).is_ok();
-        if rate.is_some() && !preserve_rate && self.budget.is_some() {
-            // A retained registry fails admission instead of forgetting its
-            // learned policy when both bounded maps are full.
-            return Ok(evicted);
-        }
         let Some((key, bucket)) = self.buckets.remove_entry(key) else {
             return Ok(evicted);
         };
+        let observation = bucket.observation(&key);
+        let target = bucket.concurrency.target();
         drop(bucket);
-        let buckets = evicted.buckets.saturating_add(1);
-        if let Some(rate) = rate.filter(|_| preserve_rate) {
-            self.learned.insert(key, rate);
-            return Ok(Evicted { buckets, ..evicted });
+        self.retired
+            .entry(key.clone())
+            .and_modify(|retired| merge_observation(retired, &observation))
+            .or_insert(observation);
+        if let Some(target) = target {
+            self.learned.insert(key, target);
+        } else {
+            self.release_key()?;
         }
-        self.release_key()?;
         Ok(Evicted {
-            buckets,
-            forgotten_rates: evicted
-                .forgotten_rates
-                .saturating_add(usize::from(rate.is_some())),
+            buckets: evicted.buckets.saturating_add(1),
         })
+    }
+}
+
+fn merge_observation(retired: &mut BucketLimit, current: &BucketLimit) {
+    retired.requests = retired.requests.saturating_add(current.requests);
+    retired.throttles = retired.throttles.saturating_add(current.throttles);
+    retired.peak_in_flight = retired.peak_in_flight.max(current.peak_in_flight);
+    if retired.in_flight_at_first_throttle.is_none() {
+        retired.in_flight_at_first_throttle = current.in_flight_at_first_throttle;
+    }
+    if current.concurrency_target.is_some() {
+        retired.concurrency_target = current.concurrency_target;
     }
 }

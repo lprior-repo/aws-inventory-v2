@@ -1,13 +1,11 @@
 use super::*;
-use descriptors::SoftLimit;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-fn config(concurrency: usize) -> SweepConfig {
+fn config() -> SweepConfig {
     SweepConfig {
         region: None,
         max_pages: 1,
-        concurrency,
         account_execution_workers: 1,
         resume: false,
         endpoint: None,
@@ -15,11 +13,9 @@ fn config(concurrency: usize) -> SweepConfig {
         idle_timeout: None,
         pool_idle_per_host: None,
         slice_timeout_secs: None,
-        max_rps: None,
-        max_rps_milli: None,
-        initial_rps: None,
-        per_bucket_concurrency: None,
         max_page_size: None,
+        catalog_loaded_ms: 0,
+        phase_origin: None,
     }
 }
 
@@ -37,7 +33,7 @@ fn malformed_requested_regions_are_rejected_during_configuration_validation() {
     ] {
         let config = SweepConfig {
             region: Some(region),
-            ..config(1)
+            ..config()
         };
         assert!(matches!(
             config.validate(),
@@ -48,7 +44,7 @@ fn malformed_requested_regions_are_rejected_during_configuration_validation() {
 
 #[test]
 fn absent_and_bounded_requested_regions_remain_valid() -> TestResult {
-    config(1).validate()?;
+    config().validate()?;
     for region in [
         "us-east-1".to_owned(),
         "us-gov-west-1".to_owned(),
@@ -57,15 +53,15 @@ fn absent_and_bounded_requested_regions_remain_valid() -> TestResult {
     ] {
         SweepConfig {
             region: Some(region),
-            ..config(1)
+            ..config()
         }
         .validate()?;
     }
     Ok(())
 }
 
-#[test]
-fn invalid_requested_region_is_rejected_before_consulting_credentials() {
+#[tokio::test]
+async fn invalid_requested_region_is_rejected_before_consulting_credentials() -> TestResult {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Credentials(AtomicUsize);
@@ -75,100 +71,48 @@ fn invalid_requested_region_is_rejected_before_consulting_credentials() {
             "us-east-1"
         }
 
-        fn resolve(
+        fn credentials_provider(
             &self,
-        ) -> impl Future<Output = Result<aws_wire::sign::Credentials, crate::CredentialFailure>> + Send
-        {
-            std::future::ready(Err(crate::CredentialFailure {
-                retryable: false,
-                message: "credentials must not be resolved".to_owned(),
-            }))
+        ) -> aws_credential_types::provider::SharedCredentialsProvider {
+            crate::credentials::TestCredentials::new("us-east-1").credentials_provider()
         }
     }
 
     let credentials = Credentials(AtomicUsize::new(0));
     let invalid = SweepConfig {
         region: Some("invalid region".to_owned()),
-        ..config(1)
+        ..config()
     };
-    let result = collection::Resources::new(&invalid, &credentials);
+    let result = collection::Resources::new(
+        &invalid,
+        &credentials,
+        tokio_util::sync::CancellationToken::new(),
+    )
+    .await;
     assert_eq!(credentials.0.load(Ordering::Relaxed), 0);
     assert!(matches!(
         result,
         Err(SweepError::InvalidConfig("region is invalid"))
     ));
-    assert!(collection::Resources::new(&config(1), &credentials).is_ok());
-    assert_eq!(credentials.0.load(Ordering::Relaxed), 1);
-}
-
-#[test]
-fn given_concurrency_outside_the_limiter_range_when_validated_then_it_is_rejected() {
-    for concurrency in [0, 4_097] {
-        let result = config(concurrency).validate();
-        assert!(matches!(
-            result,
-            Err(SweepError::InvalidConfig("concurrency must be in 1..=4096"))
-        ));
-    }
-}
-
-#[test]
-fn given_a_rate_cap_outside_the_limiter_range_when_validated_then_it_is_rejected() {
-    for cap in [0, 100_001] {
-        let config = SweepConfig {
-            max_rps: Some(cap),
-            ..config(1)
-        };
-        let result = config.validate();
-        assert!(matches!(
-            result,
-            Err(SweepError::InvalidConfig("max-rps must be in 1..=100000"))
-        ));
-    }
-}
-
-#[test]
-fn given_a_rate_cap_at_either_bound_when_validated_then_it_is_accepted() -> TestResult {
-    for cap in [1, 100_000] {
-        let config = SweepConfig {
-            max_rps: Some(cap),
-            ..config(1)
-        };
-        config.validate()?;
-    }
+    let _resources = collection::Resources::new(
+        &config(),
+        &credentials,
+        tokio_util::sync::CancellationToken::new(),
+    )
+    .await?;
+    assert!(credentials.0.load(Ordering::Relaxed) > 0);
     Ok(())
 }
 
 #[test]
-fn given_fractional_rate_caps_when_validated_then_supported_values_are_accepted() -> TestResult {
-    let accepted = SweepConfig {
-        max_rps_milli: Some(500),
-        ..config(1)
-    };
-    accepted.validate()?;
-    for cap in [0, 3, 1_000] {
-        let rejected = SweepConfig {
-            max_rps_milli: Some(cap),
-            ..config(1)
-        };
-        assert!(matches!(
-            rejected.validate(),
-            Err(SweepError::InvalidConfig(_))
-        ));
-    }
-    Ok(())
-}
-
-#[test]
-fn given_a_page_size_outside_the_allowed_range_when_validated_then_it_is_rejected() {
+fn page_size_outside_the_allowed_range_is_rejected() {
     for size in [0, 1_000_001] {
-        let config = SweepConfig {
+        let requested = SweepConfig {
             max_page_size: Some(size),
-            ..config(1)
+            ..config()
         };
-        let result = config.validate();
         assert!(matches!(
-            result,
+            requested.validate(),
             Err(SweepError::InvalidConfig(
                 "max-page-size must be in 1..=1000000"
             ))
@@ -177,73 +121,55 @@ fn given_a_page_size_outside_the_allowed_range_when_validated_then_it_is_rejecte
 }
 
 #[test]
-fn given_a_page_size_at_either_bound_when_validated_then_it_is_accepted() -> TestResult {
+fn page_size_at_either_bound_is_accepted() -> TestResult {
     for size in [1, 1_000_000] {
-        let config = SweepConfig {
+        let requested = SweepConfig {
             max_page_size: Some(size),
-            ..config(1)
+            ..config()
         };
-        config.validate()?;
+        requested.validate()?;
     }
     Ok(())
 }
 
-#[tokio::test]
-async fn given_the_largest_concurrency_when_resources_are_built_then_every_layer_accepts_it()
--> TestResult {
-    let config = config(4_096);
-    config.validate()?;
-    let transport = transport_config(&config, Some(SoftLimit::Unlimited))?;
-    let settings = executor_config(config.concurrency, config.per_bucket_concurrency)?;
-    assert_eq!(transport.max_connections, 4_096);
-    let _client = Client::new(transport)?;
-    let _executor = ApiExecutor::new(settings)?;
-    assert!(lease_budget(settings)? > 0);
+#[test]
+fn default_idle_pool_size_is_independent_of_machine_connection_capacity() -> TestResult {
+    let (idle_timeout, pool_idle_per_host) = pool_settings(&config())?;
+    assert_eq!(idle_timeout, Duration::from_secs(90));
+    assert_eq!(pool_idle_per_host, DEFAULT_POOL_IDLE_PER_HOST);
     Ok(())
 }
 
 #[test]
-fn given_a_1024_file_limit_when_concurrency_is_4096_then_connections_stop_at_768() -> TestResult {
-    let config = config(4_096);
-    let transport = transport_config(&config, Some(SoftLimit::Files(1_024)))?;
-    assert_eq!(transport.max_connections, 768);
-    assert_eq!(transport.idle_timeout, Duration::from_secs(1));
-    assert_eq!(transport.pool_idle_per_host, 8);
-    Ok(())
-}
-
-#[test]
-fn given_one_page_at_a_time_when_configured_then_the_idle_pool_fits_the_connection_bound()
--> TestResult {
-    let config = config(1);
-    let transport = transport_config(&config, None)?;
-    assert_eq!(transport.max_connections, 1);
-    assert_eq!(transport.pool_idle_per_host, 1);
+fn explicit_idle_pool_size_is_not_bounded_by_unenforced_connections() -> TestResult {
+    let (idle_timeout, pool_idle_per_host) = pool_settings(&SweepConfig {
+        pool_idle_per_host: Some(769),
+        ..config()
+    })?;
+    assert_eq!(idle_timeout, Duration::from_secs(90));
+    assert_eq!(pool_idle_per_host, 769);
     Ok(())
 }
 
 #[test]
 fn given_transport_overrides_when_configured_then_the_pool_uses_them() -> TestResult {
-    let config = SweepConfig {
+    let requested = SweepConfig {
         idle_timeout: Some(Duration::from_secs(10)),
         pool_idle_per_host: Some(64),
-        ..config(64)
+        ..config()
     };
-    let transport = transport_config(&config, Some(SoftLimit::Unlimited))?;
-    assert_eq!(transport.idle_timeout, Duration::from_secs(10));
-    assert_eq!(transport.pool_idle_per_host, 64);
-    assert_eq!(Client::new(transport)?.statistics(), Default::default());
+    assert_eq!(pool_settings(&requested)?, (Duration::from_secs(10), 64));
     Ok(())
 }
 
 #[test]
-fn given_invalid_idle_timeout_when_configured_then_the_error_names_the_option_value_and_range() {
+fn invalid_idle_timeout_reports_its_value_and_range() {
     for milliseconds in [0, 90_001] {
-        let config = SweepConfig {
+        let requested = SweepConfig {
             idle_timeout: Some(Duration::from_millis(milliseconds)),
-            ..config(64)
+            ..config()
         };
-        let result = transport_config(&config, Some(SoftLimit::Unlimited));
+        let result = pool_settings(&requested);
         assert_eq!(
             result.err().map(|error| error.to_string()),
             Some(format!(
@@ -255,19 +181,21 @@ fn given_invalid_idle_timeout_when_configured_then_the_error_names_the_option_va
 }
 
 #[test]
-fn given_invalid_pool_size_when_configured_then_the_error_names_the_descriptor_bound() {
-    for given in [0, 17] {
-        let config = SweepConfig {
-            pool_idle_per_host: Some(given),
-            ..config(64)
-        };
-        let result = transport_config(&config, Some(SoftLimit::Files(272)));
-        assert_eq!(
-            result.err().map(|error| error.to_string()),
-            Some(format!(
-                "invalid sweep configuration: --pool-idle-per-host \
-                 (INVENTORY_SWEEP_POOL_IDLE_PER_HOST) was {given}; allowed range is 1..=16"
-            ))
-        );
-    }
+fn pool_idle_size_rejects_zero_without_an_inactive_connection_cap() -> TestResult {
+    let requested = SweepConfig {
+        pool_idle_per_host: Some(0),
+        ..config()
+    };
+    assert!(matches!(
+        pool_settings(&requested),
+        Err(SweepError::InvalidPoolIdlePerHost { given: 0, min: 1 })
+    ));
+    assert_eq!(
+        pool_settings(&SweepConfig {
+            pool_idle_per_host: Some(5),
+            ..config()
+        })?,
+        (Duration::from_secs(90), 5)
+    );
+    Ok(())
 }

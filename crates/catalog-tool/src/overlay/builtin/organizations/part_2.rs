@@ -1,148 +1,58 @@
-use super::super::empty;
+use super::super::lowering;
 use crate::classes::DenyReason;
-use crate::overlay::{NameError, OperationOverlay, OverlayClass};
+use crate::overlay::{NameError, OperationOverlay};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         (
             "DeleteOrganizationalUnit",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
-        (
-            "DeletePolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("DeletePolicy", lowering::denied(DenyReason::Mutating)),
         (
             "DeleteResourcePolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
         (
             "DeregisterDelegatedAdministrator",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
-        (
-            "DetachPolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("DetachPolicy", lowering::denied(DenyReason::Mutating)),
         (
             "DisableAWSServiceAccess",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
-        (
-            "DisablePolicyType",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("DisablePolicyType", lowering::denied(DenyReason::Mutating)),
         (
             "EnableAWSServiceAccess",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
-        (
-            "EnableAllFeatures",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "EnablePolicyType",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("EnableAllFeatures", lowering::denied(DenyReason::Mutating)),
+        ("EnablePolicyType", lowering::denied(DenyReason::Mutating)),
         (
             "InviteAccountToOrganization",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
         (
             "InviteOrganizationToTransferResponsibility",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
-        (
-            "LeaveOrganization",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "MoveAccount",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "PutResourcePolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("LeaveOrganization", lowering::denied(DenyReason::Mutating)),
+        ("MoveAccount", lowering::denied(DenyReason::Mutating)),
+        ("PutResourcePolicy", lowering::denied(DenyReason::Mutating)),
         (
             "RegisterDelegatedAdministrator",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
         (
             "RemoveAccountFromOrganization",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
-        (
-            "TagResource",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("TagResource", lowering::denied(DenyReason::Mutating)),
         (
             "TerminateResponsibilityTransfer",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            lowering::denied(DenyReason::Mutating),
         ),
-        (
-            "UntagResource",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("UntagResource", lowering::denied(DenyReason::Mutating)),
     ])
 }

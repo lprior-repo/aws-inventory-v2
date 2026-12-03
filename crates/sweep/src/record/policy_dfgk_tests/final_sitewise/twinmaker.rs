@@ -17,47 +17,34 @@ async fn given_two_workspaces_when_scene_and_sync_job_pages_resume_then_same_nam
         };
         let operation = lease.scope().operation().as_str().to_owned();
         let plan = plan(&catalog, "iottwinmaker", &operation)?;
-        let (request, wire) = scenario.request(plan, &lease)?;
-        assert_eq!(wire.method(), http::Method::POST);
-        let body: Json = serde_json::from_slice(wire.body())?;
+        let request = scenario.request(plan, &lease)?;
         let later = lease.token().is_some();
-        assert_eq!(
-            body.get("nextToken").and_then(Json::as_str),
-            later.then_some("resume-twin")
-        );
         let workspace = if operation == "ListWorkspaces" {
             String::new()
         } else {
-            let workspace = wire
-                .uri()
-                .path()
-                .split('/')
-                .nth(2)
+            let parent = lease
+                .scope()
+                .parent()
+                .ok_or("TwinMaker child lost workspace")?;
+            let name = parent
+                .id
+                .as_str()
+                .rsplit('/')
+                .next()
                 .ok_or("workspace path absent")?
                 .to_owned();
-            assert!(["factory-a", "factory-b"].contains(&workspace.as_str()),);
+            assert!(["factory-a", "factory-b"].contains(&name.as_str()),);
             assert_eq!(
-                lease
-                    .scope()
-                    .parent()
-                    .ok_or("TwinMaker child lost workspace")?
-                    .id
-                    .as_str(),
-                arn("iottwinmaker", &format!("workspace/{workspace}"))
+                parent.id.as_str(),
+                arn("iottwinmaker", &format!("workspace/{name}"))
             );
-            workspace
+            name
         };
         assert!(requests.insert((operation.clone(), workspace.clone(), later)),);
         let (items, rows) = match operation.as_str() {
             "ListWorkspaces" => ("workspaceSummaries", ["factory-a", "factory-b"].iter().map(|id| json!({"workspaceId":id,"arn":arn("iottwinmaker", &format!("workspace/{id}")),"creationDateTime":1.0,"updateDateTime":2.0})).collect::<Vec<_>>()),
-            "ListScenes" => {
-                assert_eq!(wire.uri().path(), format!("/workspaces/{workspace}/scenes-list"));
-                ("sceneSummaries", vec![json!({"sceneId":"shared","arn":arn("iottwinmaker", &format!("workspace/{workspace}/scene/shared")),"contentLocation":format!("s3://scene-references/{workspace}/shared.json"),"creationDateTime":1.0,"updateDateTime":2.0})])
-            },
-            "ListSyncJobs" => {
-                assert_eq!(wire.uri().path(), format!("/workspaces/{workspace}/sync-jobs-list"));
-                ("syncJobSummaries", vec![json!({"syncSource":"SITEWISE","workspaceId":workspace,"arn":arn("iottwinmaker", &format!("workspace/{workspace}/sync-job/SITEWISE")),"status":{"state":"ACTIVE"},"creationDateTime":1.0,"updateDateTime":2.0})])
-            },
+            "ListScenes" => ("sceneSummaries", vec![json!({"sceneId":"shared","arn":arn("iottwinmaker", &format!("workspace/{workspace}/scene/shared")),"contentLocation":format!("s3://scene-references/{workspace}/shared.json"),"creationDateTime":1.0,"updateDateTime":2.0})]),
+            "ListSyncJobs" => ("syncJobSummaries", vec![json!({"syncSource":"SITEWISE","workspaceId":workspace.clone(),"arn":arn("iottwinmaker", &format!("workspace/{workspace}/sync-job/SITEWISE")),"status":{"state":"ACTIVE"},"creationDateTime":1.0,"updateDateTime":2.0})]),
             _ => return Err(format!("unexpected TwinMaker content/template call {operation}").into()),
         };
         let response = if later {
@@ -68,6 +55,25 @@ async fn given_two_workspaces_when_scene_and_sync_job_pages_resume_then_same_nam
         scenario
             .apply(&catalog, plan, lease, &request, response)
             .await?;
+        let wire = scenario.last_request()?;
+        assert_eq!(wire.method, http::Method::POST);
+        let body: Json = serde_json::from_slice(&wire.body)?;
+        assert_eq!(
+            body.get("nextToken").and_then(Json::as_str),
+            later.then_some("resume-twin")
+        );
+        if operation == "ListScenes" {
+            assert_eq!(
+                wire.uri.path(),
+                format!("/workspaces/{workspace}/scenes-list")
+            );
+        }
+        if operation == "ListSyncJobs" {
+            assert_eq!(
+                wire.uri.path(),
+                format!("/workspaces/{workspace}/sync-jobs-list")
+            );
+        }
     }
     assert_eq!(requests.len(), 10);
     assert!(

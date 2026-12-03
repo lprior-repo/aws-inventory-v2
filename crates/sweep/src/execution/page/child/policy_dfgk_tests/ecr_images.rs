@@ -21,7 +21,7 @@ async fn given_many_unrelated_plans_when_indexed_repository_pages_resume_then_on
         .claim(&scenario.sweep, 1001, 10_000)
         .await?
         .ok_or("repository work absent")?;
-    let (request, _) = scenario.request(root, &lease)?;
+    let (request, _) = scenario.request(root, &lease).await?;
     let repositories = ["alpha", "beta"].map(|name| {
         json!({
             "registryId":"123456789012", "repositoryName":name,
@@ -47,7 +47,7 @@ async fn given_many_unrelated_plans_when_indexed_repository_pages_resume_then_on
         assert_eq!(lease.scope().operation().as_str(), "DescribeImages");
         assert_eq!(lease.scope().service().as_str(), "ecr");
         let plan = fixture::plan(&catalog, "ecr", "DescribeImages")?;
-        let (request, wire) = scenario.request(plan, &lease)?;
+        let (request, wire) = scenario.request(plan, &lease).await?;
         let repository = text(&wire, "repositoryName")?.to_owned();
         let status = wire
             .get("filter")

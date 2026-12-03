@@ -1,3 +1,7 @@
+#[path = "postgres_support/catalog_store.rs"]
+mod catalog_store;
+mod postgres_support;
+
 #[allow(
     dead_code,
     reason = "shared via #[path]; each test target uses a subset of the helpers"
@@ -29,7 +33,7 @@ use support::*;
 
 struct BranchFixture {
     database: TestDatabase,
-    url: DatabaseUrl,
+    url: String,
     store: PgStore,
     pool: PgPool,
 }
@@ -68,15 +72,18 @@ async fn branch_fixture(base_discovery: bool) -> TestResult<BranchFixture> {
         .connect(database.url())
         .await?;
     Ok(BranchFixture {
+        url: database.url().to_owned(),
         database,
-        url,
         store,
         pool,
     })
 }
 
-async fn reopen(url: &DatabaseUrl) -> TestResult<PgStore> {
-    Ok(PgStore::open(url, PgWriteConfig::default()).await?)
+async fn reopen(url: &str) -> TestResult<PgStore> {
+    Ok(
+        crate::branch_relation_authority::catalog_store::open_store(url, PgWriteConfig::default())
+            .await?,
+    )
 }
 
 async fn stage_lease(

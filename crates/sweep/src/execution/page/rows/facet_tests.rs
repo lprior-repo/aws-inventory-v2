@@ -72,16 +72,8 @@ async fn persist_scoped(
     let plan = catalog
         .lookup("workspaces-web", operation)
         .ok_or("fixture plan absent")?;
-    let body = serde_json::to_vec(&body)?;
-    let response = aws_wire::response::decode(aws_wire::response::ResponseContext {
-        service: plan.service(),
-        operation: plan.operation(),
-        protocol: aws_wire::request::Protocol::RestJson1,
-        body: &body,
-        headers: &http::HeaderMap::new(),
-        status: http::StatusCode::OK,
-        limits: aws_wire::response::DecodeLimits::default(),
-    })?;
+    let fields = catalog_tool::smithy::Registry::parse(fixture::FIELDS)?;
+    let response = crate::sdk_test_support::record_from_json(&fields, &body)?;
     let mut rows = record::item_records(&response, plan.items())?;
     for row in &mut rows {
         *row = resource_projection::project(plan, row)?;

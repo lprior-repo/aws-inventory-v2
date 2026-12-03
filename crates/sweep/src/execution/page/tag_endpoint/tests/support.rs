@@ -1,4 +1,5 @@
 use super::*;
+use crate::sdk_test_support::{ReplayResponse, SdkReplay, value_from_record};
 use inventory_core::{
     inventory::{Region, ResourceId, Tag, TagCoverage, TagObservation},
     record::{Exclusions, Key},
@@ -124,7 +125,7 @@ pub(super) async fn claim(store: &PgStore, sweep: &SweepId, now: i64) -> TestRes
         .ok_or("pending work missing")?)
 }
 
-pub(super) fn xml(
+pub(super) async fn xml(
     plan: &CallablePlan<'_>,
     tags: Option<&[(&str, &str)]>,
     marker: Option<&str>,
@@ -149,19 +150,37 @@ pub(super) fn xml(
     let body = format!(
         "<ListRoleTagsResponse xmlns=\"https://iam.amazonaws.com/doc/2010-05-08/\"><ListRoleTagsResult>{pairs}{token}</ListRoleTagsResult></ListRoleTagsResponse>"
     );
-    let record = aws_wire::response::decode(aws_wire::response::ResponseContext {
-        service: plan.service(),
-        operation: plan.operation(),
-        protocol: aws_wire::request::Protocol::AwsQuery,
-        body: body.as_bytes(),
-        headers: &http::HeaderMap::new(),
-        status: http::StatusCode::OK,
-        limits: aws_wire::response::DecodeLimits::default().preserve_field_presence(),
-    })?;
+    let fields = crate::sdk_test_support::production_fields()?;
+    let role_name = fields.id("RoleName").ok_or("RoleName field missing")?;
+    let input = Record::encode(&Value::Map(std::collections::BTreeMap::from([(
+        Key::Field(role_name),
+        Value::Text("owner".to_owned()),
+    )])))?;
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        http::header::CONTENT_TYPE,
+        http::HeaderValue::from_static("text/xml"),
+    );
+    let replay = SdkReplay::new([ReplayResponse::new(
+        http::StatusCode::OK,
+        headers,
+        bytes::Bytes::from(body),
+    )])
+    .await?;
+    let context = replay
+        .context("us-east-1", plan.service_name(), plan.operation_name())
+        .await?;
+    let page = crate::sdk_test_support::invoke(
+        &context,
+        plan.service_name(),
+        plan.operation_name(),
+        value_from_record(&input)?,
+    )
+    .await?;
     Ok(call::DecodedResponse {
-        http_version: http::Version::HTTP_11,
-        record,
-        headers: http::HeaderMap::new(),
+        http_version: page.http_version,
+        record: page.record,
+        headers: page.headers,
     })
 }
 

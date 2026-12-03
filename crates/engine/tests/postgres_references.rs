@@ -4,6 +4,8 @@
 
 #[path = "postgres_references/candidates.rs"]
 mod candidates;
+#[path = "postgres_support/catalog_store.rs"]
+mod catalog_store;
 #[path = "postgres_references/guard.rs"]
 mod guard;
 mod postgres_support;
@@ -102,7 +104,7 @@ async fn dependency_reread_uses_read_committed_even_when_new_connections_default
     .await
 }
 
-async fn concurrent_insertion(store: &PgStore, pool: &PgPool, url: &DatabaseUrl) -> TestResult {
+async fn concurrent_insertion(store: &PgStore, pool: &PgPool, url: &str) -> TestResult {
     collect_target(store, "reread-initial-b", B, "not-the-target").await?;
     let value = arn(B);
     let mut source = page(
@@ -124,7 +126,8 @@ async fn concurrent_insertion(store: &PgStore, pool: &PgPool, url: &DatabaseUrl)
         false,
     )
     .await?;
-    let peer = PgStore::open(url, PgWriteConfig::default()).await?;
+    let peer = crate::postgres_references::catalog_store::open_store(url, PgWriteConfig::default())
+        .await?;
     let mut outbox = pool.begin().await?;
     let publication_pid = pid(&mut outbox).await?;
     sqlx::query("SELECT pg_advisory_xact_lock(14,1)")
@@ -184,13 +187,13 @@ async fn concurrent_insertion(store: &PgStore, pool: &PgPool, url: &DatabaseUrl)
 
 async fn run_with(
     registry: SchemaRegistry,
-    check: impl AsyncFn(&PgStore, &PgPool, &DatabaseUrl) -> TestResult,
+    check: impl AsyncFn(&PgStore, &PgPool, &str) -> TestResult,
 ) -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;
     let url = DatabaseUrl::parse(database.url())?;
     let pool = PgPool::connect(database.url()).await?;
     let store = PgStore::create(&url, registry, PgWriteConfig::default()).await?;
-    let result = check(&store, &pool, &url).await;
+    let result = check(&store, &pool, database.url()).await;
     store.close().await;
     pool.close().await;
     database.finish().await?;

@@ -1,93 +1,39 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "bedrock",
-        "ListModelCopyJobs",
-        "AWS::ApiOnly::BedrockModelCopyJob",
-    ),
-    operation(
-        "bedrock",
-        "ListModelCustomizationJobs",
-        "AWS::ApiOnly::BedrockModelCustomizationJob",
-    ),
-    operation(
-        "bedrock",
-        "ListModelImportJobs",
-        "AWS::ApiOnly::BedrockModelImportJob",
-    ),
-    operation(
-        "bedrock",
-        "ListModelInvocationJobs",
-        "AWS::ApiOnly::BedrockModelInvocationJob",
-    ),
-    operation(
-        "bedrock",
-        "ListProvisionedModelThroughputs",
-        "AWS::ApiOnly::BedrockProvisionedModelThroughput",
-    ),
-    operation("billing", "ListBillingViews", "AWS::Billing::BillingView"),
-    operation(
-        "billingconductor",
-        "ListBillingGroups",
-        "AWS::BillingConductor::BillingGroup",
-    ),
-    operation(
-        "billingconductor",
-        "ListCustomLineItems",
-        "AWS::BillingConductor::CustomLineItem",
-    ),
-    operation(
-        "billingconductor",
-        "ListPricingPlans",
-        "AWS::BillingConductor::PricingPlan",
-    ),
-    operation(
-        "billingconductor",
-        "ListPricingRules",
-        "AWS::BillingConductor::PricingRule",
-    ),
-    operation("budgets", "DescribeBudgets", "AWS::Budgets::Budget"),
-    operation(
-        "chatbot",
-        "DescribeChimeWebhookConfigurations",
-        "AWS::ApiOnly::ChatbotChimeWebhookConfiguration",
-    ),
-    operation(
-        "chatbot",
-        "DescribeSlackChannelConfigurations",
-        "AWS::Chatbot::SlackChannelConfiguration",
-    ),
-    operation("chatbot", "ListCustomActions", "AWS::Chatbot::CustomAction"),
-    operation(
-        "chatbot",
-        "ListMicrosoftTeamsChannelConfigurations",
-        "AWS::Chatbot::MicrosoftTeamsChannelConfiguration",
-    ),
-    operation(
-        "chime-sdk-media-pipelines",
-        "ListMediaInsightsPipelineConfigurations",
-        "AWS::ApiOnly::ChimeSDKMediaPipelinesMediaInsightsPipelineConfiguration",
-    ),
-    operation(
-        "chime-sdk-media-pipelines",
-        "ListMediaPipelineKinesisVideoStreamPools",
-        "AWS::ApiOnly::ChimeSDKMediaPipelinesMediaPipelineKinesisVideoStreamPool",
-    ),
-    operation(
-        "chime-sdk-media-pipelines",
-        "ListMediaPipelines",
-        "AWS::ApiOnly::ChimeSDKMediaPipelinesMediaPipeline",
-    ),
-    operation(
-        "chime-sdk-voice",
-        "GetSipMediaApplication",
-        "AWS::Chime::SipMediaApplication",
-    ),
-    operation(
-        "chime-sdk-voice",
-        "GetSipRule",
-        "AWS::ApiOnly::ChimeSipRule",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "bedrock" => {
+        "ListModelCopyJobs" => "AWS::ApiOnly::BedrockModelCopyJob",
+        "ListModelCustomizationJobs" => "AWS::ApiOnly::BedrockModelCustomizationJob",
+        "ListModelImportJobs" => "AWS::ApiOnly::BedrockModelImportJob",
+        "ListModelInvocationJobs" => "AWS::ApiOnly::BedrockModelInvocationJob",
+        "ListProvisionedModelThroughputs" => "AWS::ApiOnly::BedrockProvisionedModelThroughput",
+    },
+    "billing" => {
+        "ListBillingViews" => "AWS::Billing::BillingView",
+    },
+    "billingconductor" => {
+        "ListBillingGroups" => "AWS::BillingConductor::BillingGroup",
+        "ListCustomLineItems" => "AWS::BillingConductor::CustomLineItem",
+        "ListPricingPlans" => "AWS::BillingConductor::PricingPlan",
+        "ListPricingRules" => "AWS::BillingConductor::PricingRule",
+    },
+    "budgets" => {
+        "DescribeBudgets" => "AWS::Budgets::Budget",
+    },
+    "chatbot" => {
+        "DescribeChimeWebhookConfigurations" => "AWS::ApiOnly::ChatbotChimeWebhookConfiguration",
+        "DescribeSlackChannelConfigurations" => "AWS::Chatbot::SlackChannelConfiguration",
+        "ListCustomActions" => "AWS::Chatbot::CustomAction",
+        "ListMicrosoftTeamsChannelConfigurations" => "AWS::Chatbot::MicrosoftTeamsChannelConfiguration",
+    },
+    "chime-sdk-media-pipelines" => {
+        "ListMediaInsightsPipelineConfigurations" => "AWS::ApiOnly::ChimeSDKMediaPipelinesMediaInsightsPipelineConfiguration",
+        "ListMediaPipelineKinesisVideoStreamPools" => "AWS::ApiOnly::ChimeSDKMediaPipelinesMediaPipelineKinesisVideoStreamPool",
+        "ListMediaPipelines" => "AWS::ApiOnly::ChimeSDKMediaPipelinesMediaPipeline",
+    },
+    "chime-sdk-voice" => {
+        "GetSipMediaApplication" => "AWS::Chime::SipMediaApplication",
+        "GetSipRule" => "AWS::ApiOnly::ChimeSipRule",
+    },
 ];

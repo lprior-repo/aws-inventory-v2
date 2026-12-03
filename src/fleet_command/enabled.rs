@@ -1,6 +1,8 @@
 use super::*;
 use crate::cli::{FleetResume, FleetRunArgs};
-use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry};
+use inventory_engine::inventory::{
+    CompleteCatalog, DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry,
+};
 use inventory_fleet::{PgRunner, RunnerOptions};
 use inventory_sweep::ResumeMode;
 use inventory_writer::{Writer, WriterHandle, WriterOptions};
@@ -19,6 +21,10 @@ pub(super) async fn run(options: FleetRunArgs) -> Result<ExitCode> {
     let result = with_signal(&cancel, execute(options, &cancel, &mut timings)).await?;
     let code = collection_code(&result.report, cancel.is_cancelled());
     write_json(&result.report)?;
+    crate::command_output::write_aws_throttling(
+        &mut std::io::stderr().lock(),
+        &result.report.aws_limits,
+    )?;
     Ok(code)
 }
 
@@ -39,16 +45,33 @@ struct Collected {
     catalog_digest: String,
 }
 
+fn selected_catalog<'a>(
+    bytes: &'a [u8],
+    services: &[String],
+) -> Result<Option<RuntimeCatalog<'a>>> {
+    if services.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(
+        RuntimeCatalog::from_bytes(bytes)?.select_services(services)?,
+    ))
+}
+
 async fn execute(
     options: FleetRunArgs,
     cancel: &CancellationToken,
     timings: &mut CollectionTimings,
 ) -> Result<Collected> {
     let started = std::time::Instant::now();
-    let plan = read_plan(&options.input.plan)?;
+    let plan = read_plan(&options.input.plan, &Host::probe())?;
     let shard = Shard::new(options.input.shard_index, options.input.shard_count)?;
     let bytes = read_catalog(&options.input.catalog)?;
-    let catalog = RuntimeCatalog::from_bytes(&bytes)?.select_services(plan.services())?;
+    let full_catalog = CompleteCatalog::from_bytes(&bytes)?;
+    let selected = selected_catalog(&bytes, plan.services())?;
+    let catalog: &RuntimeCatalog<'_> = match &selected {
+        Some(catalog) => catalog,
+        None => &full_catalog,
+    };
     let accounts = plan
         .selected(shard)
         .map(|target| target.account().to_owned())
@@ -66,7 +89,7 @@ async fn execute(
     let opened = tokio::select! {
         biased;
         () = cancel.cancelled() => anyhow::bail!("fleet cancelled during database initialization"),
-        result = open_store(&url, &catalog, &options) => result,
+        result = open_store(&url, &full_catalog, &options) => result,
     };
     timings.store_open_ms = elapsed_ms(started);
     let store = Arc::new(opened?);
@@ -81,7 +104,10 @@ async fn execute(
     };
     let handle = writer.as_ref().map(Writer::handle);
     let started = std::time::Instant::now();
-    let result = collect(&plan, &catalog, &store, shard, options, handle, cancel).await;
+    let result = match validate_store_catalog(&store, &full_catalog, &options, cancel).await {
+        Ok(()) => collect(&plan, catalog, &store, shard, options, handle, cancel).await,
+        Err(error) => Err(error),
+    };
     timings.collect_ms = elapsed_ms(started);
     let report = settle(result, writer, store, grace, timings).await?;
     Ok(Collected {
@@ -166,7 +192,7 @@ async fn drain_writer(
 
 async fn open_store(
     url: &DatabaseUrl,
-    catalog: &RuntimeCatalog<'_>,
+    catalog: &CompleteCatalog<'_>,
     options: &FleetRunArgs,
 ) -> Result<PgStore> {
     tokio::time::timeout(
@@ -179,28 +205,40 @@ async fn open_store(
 
 async fn open_store_inner(
     url: &DatabaseUrl,
-    catalog: &RuntimeCatalog<'_>,
+    catalog: &CompleteCatalog<'_>,
     options: &FleetRunArgs,
 ) -> Result<PgStore> {
     let mut config = PgWriteConfig::new(options.database_connections)?;
     if let Some(rows) = options.copy_min_rows {
         config = config.with_copy_min_rows(rows);
     }
-    let store = if PgStore::is_ready(url, config).await? {
-        PgStore::open(url, config).await?
+    let store = if let Some(store) = PgStore::is_ready(url, config, catalog).await? {
+        store
     } else {
         ensure!(
             !matches!(options.resume, FleetResume::Required),
             "cannot resume a missing inventory schema"
         );
-        PgStore::create(
-            url,
-            SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?,
-            config,
-        )
-        .await?
+        PgStore::create(url, SchemaRegistry::from_complete(catalog)?, config).await?
     };
     Ok(store)
+}
+
+async fn validate_store_catalog(
+    store: &PgStore,
+    full_catalog: &CompleteCatalog<'_>,
+    options: &FleetRunArgs,
+    cancel: &CancellationToken,
+) -> Result<()> {
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => anyhow::bail!("fleet cancelled during catalog validation"),
+        result = tokio::time::timeout(
+            std::time::Duration::from_millis(options.database_startup_timeout_ms),
+            store.validate_runtime_catalog(full_catalog),
+        ) => { result.context("database catalog validation exceeded startup deadline")??; },
+    }
+    Ok(())
 }
 
 async fn collect(
@@ -212,14 +250,6 @@ async fn collect(
     writer: Option<WriterHandle>,
     cancel: &CancellationToken,
 ) -> Result<inventory_fleet::FleetReport> {
-    tokio::select! {
-        biased;
-        () = cancel.cancelled() => anyhow::bail!("fleet cancelled during catalog validation"),
-        result = tokio::time::timeout(
-            std::time::Duration::from_millis(options.database_startup_timeout_ms),
-            store.validate_runtime_catalog(catalog),
-        ) => { result.context("database catalog validation exceeded startup deadline")??; },
-    }
     let resume = match options.resume {
         FleetResume::Fresh => ResumeMode::Fresh,
         FleetResume::IfPresent => ResumeMode::IfPresent,
@@ -238,7 +268,8 @@ async fn collect(
             writer,
             quota_state_entries: usize::try_from(options.quota_state_entries)?,
         },
-    )?;
+    )
+    .await?;
     let result = inventory_fleet::run_parallel(plan, shard, &runner, cancel.clone()).await;
     let result = match result {
         Ok(mut report) => {
@@ -303,6 +334,7 @@ async fn projection_snapshot(
         }
     }
 }
+
 
 #[cfg(test)]
 mod tests {

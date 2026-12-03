@@ -2,54 +2,40 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "AddTagsToResource",
-            deferred_missing_binding(
-                &["ResourceArn", "TagList"],
-                "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
-            ),
+            &["ResourceArn", "TagList"],
+            "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
         ),
-        (
+        reviewed_missing_binding(
             "CreateHapg",
-            deferred_missing_binding(
-                &["Label"],
-                "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
-            ),
+            &["Label"],
+            "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
         ),
-        (
+        reviewed_missing_binding(
             "CreateHsm",
-            deferred_missing_binding(
-                &["SubnetId", "SshKey", "IamRoleArn", "SubscriptionType"],
-                "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
-            ),
+            &["SubnetId", "SshKey", "IamRoleArn", "SubscriptionType"],
+            "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
         ),
-        (
+        reviewed_missing_binding(
             "CreateLunaClient",
-            deferred_missing_binding(
-                &["Certificate"],
-                "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
-            ),
+            &["Certificate"],
+            "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteHapg",
-            deferred_missing_binding(
-                &["HapgArn"],
-                "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
-            ),
+            &["HapgArn"],
+            "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteHsm",
-            deferred_missing_binding(
-                &["HsmArn"],
-                "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
-            ),
+            &["HsmArn"],
+            "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteLunaClient",
-            deferred_missing_binding(
-                &["ClientArn"],
-                "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
-            ),
+            &["ClientArn"],
+            "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
         ),
         (
             "DescribeHapg",
@@ -65,12 +51,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("HapgArn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("HapgArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "HapgArn", None)?
             },
         ),
         (
@@ -87,21 +68,14 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("HsmArn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("HsmArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "HsmArn", None)?
             },
         ),
         ("DescribeLunaClient", denied(DenyReason::Content)),
-        (
+        reviewed_missing_binding(
             "GetConfig",
-            deferred_missing_binding(
-                &["ClientArn", "ClientVersion", "HapgList"],
-                "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
-            ),
+            &["ClientArn", "ClientVersion", "HapgList"],
+            "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
         ),
         (
             "ListAvailableZones",
@@ -113,24 +87,14 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListHapgs",
             OperationOverlay {
                 queryable: vec![path("$")?],
-                ..read(
-                    "HapgList",
-                    Identity::Arn(path("$")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("HapgList", "$", Some(("NextToken", "NextToken")))?
             },
         ),
         (
             "ListHsms",
             OperationOverlay {
                 queryable: vec![path("$")?],
-                ..read(
-                    "HsmList",
-                    Identity::Arn(path("$")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("HsmList", "$", Some(("NextToken", "NextToken")))?
             },
         ),
     ])
@@ -142,48 +106,33 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListLunaClients",
             OperationOverlay {
                 queryable: vec![path("$")?],
-                ..read(
-                    "ClientList",
-                    Identity::Arn(path("$")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("ClientList", "$", Some(("NextToken", "NextToken")))?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListTagsForResource",
-            deferred_missing_binding(
-                &["ResourceArn"],
-                "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
-            ),
+            &["ResourceArn"],
+            "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
         ),
-        (
+        reviewed_missing_binding(
             "ModifyHapg",
-            deferred_missing_binding(
-                &["HapgArn"],
-                "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
-            ),
+            &["HapgArn"],
+            "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
         ),
-        (
+        reviewed_missing_binding(
             "ModifyHsm",
-            deferred_missing_binding(
-                &["HsmArn"],
-                "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
-            ),
+            &["HsmArn"],
+            "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
         ),
-        (
+        reviewed_missing_binding(
             "ModifyLunaClient",
-            deferred_missing_binding(
-                &["ClientArn", "Certificate"],
-                "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
-            ),
+            &["ClientArn", "Certificate"],
+            "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
         ),
-        (
+        reviewed_missing_binding(
             "RemoveTagsFromResource",
-            deferred_missing_binding(
-                &["ResourceArn", "TagKeyList"],
-                "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
-            ),
+            &["ResourceArn", "TagKeyList"],
+            "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
         ),
     ])
 }

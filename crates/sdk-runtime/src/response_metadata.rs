@@ -1,0 +1,369 @@
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
+
+use aws_smithy_runtime_api::box_error::BoxError;
+use aws_smithy_runtime_api::client::{
+    interceptors::{
+        context::{AfterDeserializationInterceptorContextRef, FinalizerInterceptorContextRef},
+        Intercept,
+    },
+    runtime_components::RuntimeComponents,
+};
+use aws_smithy_types::config_bag::ConfigBag;
+use http::{HeaderMap, HeaderName, HeaderValue, Version};
+
+use inventory_core::record::Record;
+
+use crate::{error::SdkServiceError, page::Page};
+
+#[derive(Clone, Debug, Default)]
+pub struct ResponseBodyEof(Arc<OnceLock<Instant>>);
+
+impl ResponseBodyEof {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn mark_complete(&self) {
+        self.0.get_or_init(Instant::now);
+    }
+
+    pub fn completed_at(&self) -> Option<Instant> {
+        self.0.get().copied()
+    }
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ResponseMetadata {
+    pub headers: HeaderMap,
+    pub http_version: Option<Version>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ResponseCapture {
+    metadata: Arc<Mutex<Option<ResponseMetadata>>>,
+    decode_started: Arc<Mutex<Option<Instant>>>,
+    decode_ns: Arc<Mutex<Option<u64>>>,
+}
+
+impl ResponseCapture {
+    pub fn take(&self) -> Result<ResponseMetadata, SdkServiceError> {
+        let metadata = match self.metadata.lock() {
+            Ok(mut metadata) => metadata.take(),
+            Err(poisoned) => poisoned.into_inner().take(),
+        };
+        metadata.ok_or_else(|| {
+            SdkServiceError::internal("successful SDK response metadata was not captured")
+        })
+    }
+
+    /// Convert the captured SDK output after taking its response metadata.
+    pub fn finish_page(
+        &self,
+        convert: impl FnOnce() -> Result<Record, SdkServiceError>,
+    ) -> Result<Page, SdkServiceError> {
+        let response = self
+            .take()
+            .map_err(|error| error.with_decode_ns(self.decode_ns()))?;
+        let conversion_started = Instant::now();
+        let record_result = convert();
+        let conversion_ns = crate::latency::duration_ns(conversion_started.elapsed());
+        let decode_ns = self
+            .decode_ns()
+            .map(|sdk_ns| sdk_ns.saturating_add(conversion_ns));
+        let record = record_result.map_err(|error| error.with_decode_ns(decode_ns))?;
+        Ok(Page::new(record, response.headers, response.http_version).with_decode_ns(decode_ns))
+    }
+
+    pub fn decode_started(&self) -> Option<Instant> {
+        match self.decode_started.lock() {
+            Ok(started) => *started,
+            Err(poisoned) => *poisoned.into_inner(),
+        }
+    }
+
+    pub fn decode_ns(&self) -> Option<u64> {
+        match self.decode_ns.lock() {
+            Ok(decode_ns) => *decode_ns,
+            Err(poisoned) => *poisoned.into_inner(),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct ResponseCaptureInterceptor {
+    metadata: Arc<Mutex<Option<ResponseMetadata>>>,
+    decode_started: Arc<Mutex<Option<Instant>>>,
+    decode_ns: Arc<Mutex<Option<u64>>>,
+}
+
+pub fn response_capture() -> (ResponseCapture, ResponseCaptureInterceptor) {
+    let metadata = Arc::new(Mutex::new(None));
+    let decode_started = Arc::new(Mutex::new(None));
+    let decode_ns = Arc::new(Mutex::new(None));
+    (
+        ResponseCapture {
+            metadata: Arc::clone(&metadata),
+            decode_started: Arc::clone(&decode_started),
+            decode_ns: Arc::clone(&decode_ns),
+        },
+        ResponseCaptureInterceptor {
+            metadata,
+            decode_started,
+            decode_ns,
+        },
+    )
+}
+impl Intercept for ResponseCaptureInterceptor {
+    fn name(&self) -> &'static str {
+        "inventory-response-metadata-capture"
+    }
+
+    fn read_after_deserialization(
+        &self,
+        context: &AfterDeserializationInterceptorContextRef<'_>,
+        _runtime_components: &RuntimeComponents,
+        _cfg: &mut ConfigBag,
+    ) -> Result<(), BoxError> {
+        let Some(body_eof) = context
+            .response()
+            .extension::<ResponseBodyEof>()
+            .and_then(ResponseBodyEof::completed_at)
+        else {
+            return Ok(());
+        };
+        let decode_started = body_eof;
+        let elapsed = crate::latency::duration_ns(body_eof.elapsed());
+        match self.decode_started.lock() {
+            Ok(mut started) => *started = Some(decode_started),
+            Err(poisoned) => *poisoned.into_inner() = Some(decode_started),
+        }
+        match self.decode_ns.lock() {
+            Ok(mut decode_ns) => *decode_ns = Some(elapsed),
+            Err(poisoned) => *poisoned.into_inner() = Some(elapsed),
+        }
+        Ok(())
+    }
+    fn read_after_execution(
+        &self,
+        context: &FinalizerInterceptorContextRef<'_>,
+        _runtime_components: &RuntimeComponents,
+        _cfg: &mut ConfigBag,
+    ) -> Result<(), BoxError> {
+        if !matches!(context.output_or_error(), Some(Ok(_))) {
+            return Ok(());
+        }
+        let Some(response) = context.response() else {
+            return Ok(());
+        };
+        let captured = ResponseMetadata {
+            headers: capture_headers(response.headers())?,
+            http_version: response.extension::<Version>().copied(),
+        };
+        match self.metadata.lock() {
+            Ok(mut metadata) => *metadata = Some(captured),
+            Err(poisoned) => *poisoned.into_inner() = Some(captured),
+        }
+        Ok(())
+    }
+}
+fn capture_headers(headers: &aws_smithy_runtime_api::http::Headers) -> Result<HeaderMap, BoxError> {
+    headers
+        .iter_bytes()
+        .try_fold(HeaderMap::new(), |mut result, (name, value)| {
+            result.append(
+                HeaderName::from_bytes(name.as_bytes())?,
+                HeaderValue::from_bytes(value)?,
+            );
+            Ok(result)
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use aws_smithy_runtime_api::box_error::BoxError;
+
+    use aws_smithy_runtime_api::client::{
+        interceptors::{
+            context::{
+                AfterDeserializationInterceptorContextRef, FinalizerInterceptorContextRef, Input,
+                InterceptorContext, Output,
+            },
+            Intercept,
+        },
+        runtime_components::RuntimeComponentsBuilder,
+    };
+    use aws_smithy_runtime_api::http::{Response, StatusCode};
+    use aws_smithy_types::{body::SdkBody, config_bag::ConfigBag};
+    use http::{HeaderMap, HeaderValue, Version};
+    use inventory_core::record::{Record, Value};
+
+    use super::{response_capture, ResponseBodyEof, ResponseCapture, ResponseMetadata};
+    use crate::error::SdkServiceError;
+    use std::fmt::Debug;
+    use std::{
+        cell::Cell,
+        sync::{Arc, Mutex},
+    };
+
+    fn ensure_eq<T: Debug + PartialEq>(
+        actual: T,
+        expected: T,
+        message: &str,
+    ) -> Result<(), BoxError> {
+        if actual == expected {
+            Ok(())
+        } else {
+            Err(
+                std::io::Error::other(format!("{message}: expected {expected:?}, got {actual:?}"))
+                    .into(),
+            )
+        }
+    }
+
+    #[test]
+    fn finish_page_retains_headers_version_and_optional_decode_timing() -> Result<(), BoxError> {
+        let record = Record::encode(&Value::Map(Default::default()))?;
+        let mut headers = HeaderMap::new();
+        headers.insert("x-amz-request-id", HeaderValue::from_static("captured-123"));
+        for sdk_ns in [None, Some(u64::MAX)] {
+            let metadata = ResponseMetadata {
+                headers: headers.clone(),
+                http_version: Some(Version::HTTP_2),
+            };
+            let capture = ResponseCapture {
+                metadata: Arc::new(Mutex::new(Some(metadata))),
+                decode_ns: Arc::new(Mutex::new(sdk_ns)),
+                ..ResponseCapture::default()
+            };
+            let page = capture.finish_page(|| {
+                if capture.take().is_ok() {
+                    return Err(SdkServiceError::internal(
+                        "metadata must be taken before conversion",
+                    ));
+                }
+                Ok(record.clone())
+            })?;
+            ensure_eq(&page.record, &record, "record retained")?;
+            ensure_eq(&page.headers, &headers, "headers retained")?;
+            ensure_eq(
+                page.http_version,
+                Some(Version::HTTP_2),
+                "HTTP version retained",
+            )?;
+            ensure_eq(
+                page.decode_ns(),
+                sdk_ns,
+                "unknown or saturated timing retained",
+            )?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn finish_page_reports_missing_metadata_without_converting() -> Result<(), BoxError> {
+        let capture = ResponseCapture {
+            decode_ns: Arc::new(Mutex::new(Some(7))),
+            ..ResponseCapture::default()
+        };
+        let converted = Cell::new(false);
+        let failure = capture.finish_page(|| {
+            converted.set(true);
+            Err(SdkServiceError::internal("converter should not be called"))
+        });
+        let error = failure
+            .err()
+            .ok_or_else(|| std::io::Error::other("missing capture error"))?;
+        ensure_eq(converted.get(), false, "converter not called")?;
+        ensure_eq(
+            error.decode_ns(),
+            Some(7),
+            "capture error preserves SDK-only timing",
+        )?;
+        ensure_eq(
+            error.message.as_str(),
+            "successful SDK response metadata was not captured",
+            "capture error retained",
+        )
+    }
+
+    #[test]
+    fn finish_page_keeps_converter_error_with_saturated_decode_timing() -> Result<(), BoxError> {
+        let capture = ResponseCapture {
+            metadata: Arc::new(Mutex::new(Some(ResponseMetadata {
+                headers: HeaderMap::new(),
+                http_version: None,
+            }))),
+            decode_ns: Arc::new(Mutex::new(Some(u64::MAX))),
+            ..ResponseCapture::default()
+        };
+        let converter_error = SdkServiceError::internal("converter failure");
+        let failure = capture.finish_page(|| Err(converter_error.clone()));
+        ensure_eq(
+            failure,
+            Err(converter_error.with_decode_ns(Some(u64::MAX))),
+            "converter error consumed metadata and retains combined timing",
+        )
+    }
+
+    #[test]
+    fn successful_execution_captures_real_response_headers() -> Result<(), BoxError> {
+        let (capture, interceptor) = response_capture();
+        let mut response = Response::new(StatusCode::try_from(200_u16)?, SdkBody::empty());
+        response
+            .headers_mut()
+            .try_insert("x-amz-request-id", "captured-123")?;
+        response.add_extension(Version::HTTP_2);
+        let mut context = InterceptorContext::new(Input::erase(()));
+        context.set_response(response);
+        context.set_output_or_error(Ok(Output::erase(())));
+        let context = FinalizerInterceptorContextRef::from(&context);
+        let runtime_components = RuntimeComponentsBuilder::for_tests()
+            .build()
+            .map_err(std::io::Error::other)?;
+
+        interceptor.read_after_execution(&context, &runtime_components, &mut ConfigBag::base())?;
+        let metadata = capture.take()?;
+        ensure_eq(
+            metadata
+                .headers
+                .get("x-amz-request-id")
+                .map(|value| value.as_bytes()),
+            Some(b"captured-123".as_slice()),
+            "captured request ID",
+        )?;
+        ensure_eq(metadata.http_version, Some(Version::HTTP_2), "HTTP version")?;
+        Ok(())
+    }
+
+    #[test]
+    fn response_capture_records_sdk_parse_duration_after_body_eof() -> Result<(), BoxError> {
+        let (capture, interceptor) = response_capture();
+        let body_eof = ResponseBodyEof::new();
+        body_eof.mark_complete();
+        let mut response = Response::new(StatusCode::try_from(200_u16)?, SdkBody::empty());
+        response.add_extension(body_eof.clone());
+        let mut context = InterceptorContext::new(Input::erase(()));
+        context.set_response(response);
+        let context = AfterDeserializationInterceptorContextRef::from(&context);
+        let runtime_components = RuntimeComponentsBuilder::for_tests()
+            .build()
+            .map_err(std::io::Error::other)?;
+
+        interceptor.read_after_deserialization(
+            &context,
+            &runtime_components,
+            &mut ConfigBag::base(),
+        )?;
+        ensure_eq(
+            capture.decode_started(),
+            body_eof.completed_at(),
+            "decode start is body EOF",
+        )?;
+        ensure_eq(
+            capture.decode_ns().is_some(),
+            true,
+            "decode duration captured",
+        )?;
+        Ok(())
+    }
+}

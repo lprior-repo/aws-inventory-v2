@@ -4,6 +4,55 @@ use inventory_core::{
     catalog::{Operation, Service},
     record::Value,
 };
+use serde::Deserialize;
+use std::{collections::BTreeMap, sync::LazyLock};
+
+#[derive(Deserialize)]
+struct CloudControlCatalog {
+    resource_types: Vec<CloudControlResource>,
+}
+
+#[derive(Deserialize)]
+struct CloudControlResource {
+    kind: String,
+    service: String,
+}
+
+static CLOUD_CONTROL_OWNER_SERVICES: LazyLock<Result<BTreeMap<String, String>, ()>> =
+    LazyLock::new(|| {
+        toml::from_str::<CloudControlCatalog>(include_str!(
+            "../../../../../catalog/cloudcontrol-resources.toml"
+        ))
+        .map(|catalog| {
+            catalog
+                .resource_types
+                .into_iter()
+                .map(|resource| (resource.kind, resource.service))
+                .collect()
+        })
+        .map_err(|_| ())
+    });
+
+fn owner_service(kind: &str) -> Result<Option<Box<str>>, RuntimeCatalogCompileError> {
+    CLOUD_CONTROL_OWNER_SERVICES
+        .as_ref()
+        .map(|services| {
+            services.get(kind).map(|service| {
+                service
+                    .chars()
+                    .filter(|character| *character != '_')
+                    .collect::<String>()
+                    .into_boxed_str()
+            })
+        })
+        .map_err(|_| RuntimeCatalogCompileError::Path {
+            path: "Cloud Control owner services".to_owned(),
+        })
+}
+
+fn owner_service_value(kind: &str) -> Result<Option<(u32, Value)>, RuntimeCatalogCompileError> {
+    Ok(owner_service(kind)?.map(|service| (7, Value::Text(service.into()))))
+}
 
 pub(super) fn compile(
     service: Service<'_>,
@@ -122,6 +171,7 @@ fn compile_branch(
         services,
     };
     let row_policy = compile_branch_row_policy(&ctx, branch)?;
+    let owner = owner_service_value(name)?;
     encode::map(
         [
             (1, Value::Text(name.clone())),
@@ -131,7 +181,8 @@ fn compile_branch(
         .into_iter()
         .chain(region)
         .chain(emission)
-        .chain(row_policy),
+        .chain(row_policy)
+        .chain(owner),
     )
 }
 

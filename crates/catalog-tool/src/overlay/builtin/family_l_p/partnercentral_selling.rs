@@ -2,12 +2,12 @@ use super::policy::{Group, Id, Input, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AcceptEngagementInvitation",
             "AssignOpportunity",
             "AssociateOpportunity",
@@ -38,51 +38,35 @@ const GROUPS: &[Group] = &[
             "UpdateCustomerAccount",
             "UpdateOpportunity",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["GetAwsOpportunitySummary"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Catalog, RelatedOpportunityIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &["GetAwsOpportunitySummary"],
+        "Expansion requires request context (Catalog, RelatedOpportunityIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetEngagement",
             "GetEngagementInvitation",
             "GetOpportunity",
             "ListEngagementMembers",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Catalog, Identifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetProspectingFromEngagementTask"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Catalog, TaskIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetResourceSnapshot"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Catalog, EngagementIdentifier, ResourceType, ResourceIdentifier, ResourceSnapshotTemplateIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetResourceSnapshotJob"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Catalog, ResourceSnapshotJobIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (Catalog, Identifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetProspectingFromEngagementTask"],
+        "Expansion requires request context (Catalog, TaskIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetResourceSnapshot"],
+        "Expansion requires request context (Catalog, EngagementIdentifier, ResourceType, ResourceIdentifier, ResourceSnapshotTemplateIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetResourceSnapshotJob"],
+        "Expansion requires request context (Catalog, ResourceSnapshotJobIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetSellingSystemSettings",
             "ListEngagementByAcceptingInvitationTasks",
             "ListEngagementFromOpportunityTasks",
@@ -92,34 +76,22 @@ const GROUPS: &[Group] = &[
             "ListProspectingFromEngagementTasks",
             "ListResourceSnapshotJobs",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Catalog); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListEngagementInvitations"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Catalog, ParticipantType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListResourceSnapshots"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Catalog, EngagementIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (Catalog); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListEngagementInvitations"],
+        "Expansion requires request context (Catalog, ParticipantType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListResourceSnapshots"],
+        "Expansion requires request context (Catalog, EngagementIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListTagsForResource"],
+        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetCustomerAccount",
             "GetCustomerAccountBulkJob",
             "GetCustomerAccountBulkJobReportUrl",
@@ -134,11 +106,8 @@ const GROUPS: &[Group] = &[
             "SearchEngagements",
             "SearchOpportunities",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Customer-account or bulk-job data has no reviewed inventory identity and may contain sensitive partner information.",
-        ),
-    },
+        "Customer-account or bulk-job data has no reviewed inventory identity and may contain sensitive partner information.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

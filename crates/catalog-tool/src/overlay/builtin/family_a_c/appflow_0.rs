@@ -6,11 +6,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeConnectorProfiles",
             OperationOverlay {
                 queryable: vec![path("connectorProfileArn")?],
-                ..read(
+                ..super::regional_arn(
                     "connectorProfileDetails",
-                    Identity::Arn(path("connectorProfileArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "connectorProfileArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -35,12 +34,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .collect(),
                 tags: Some(path("tags")?),
                 queryable: vec![path("flowArn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("flowArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "flowArn", None)?
             },
         ),
         (
@@ -66,12 +60,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             OperationOverlay {
                 tags: Some(path("tags")?),
                 queryable: vec![path("flowArn")?],
-                ..read(
-                    "flows",
-                    Identity::Arn(path("flowArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("flows", "flowArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (

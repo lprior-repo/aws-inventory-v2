@@ -1,4 +1,4 @@
-mod availability;
+pub(crate) mod availability;
 pub(crate) mod bootstrap;
 use bootstrap::{bootstrap_account, discover_regions};
 mod collection;
@@ -11,7 +11,6 @@ use slice::SliceBudget;
 pub(crate) mod discovery;
 pub(crate) mod page;
 mod quota;
-mod rate;
 pub use quota::AccountQuotaState;
 mod resolved_endpoints;
 pub(crate) mod routing;
@@ -26,9 +25,9 @@ mod test_transport;
 mod tests;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::io::AsyncReadExt;
 
 use crate::CredentialSource;
-use aws_wire::transport::{Client, Config as TransportConfig};
 use futures_util::{StreamExt, stream};
 use inventory_core::{
     catalog::runtime::{CallablePlan, PlanPurpose, PlanScope, RuntimeCatalog},
@@ -38,23 +37,74 @@ use inventory_engine::{
     inventory::{InventoryStore, ProjectionStore, SweepId, WorkSpec},
     limiter::{ApiExecutor, ExecutorConfig},
 };
+use inventory_sdk_runtime::{
+    Context, ContextOptions, DEFAULT_MAX_CONNECTIONS, HttpClientOptions, IDLE_TIMEOUT_RANGE,
+    SharedHttpClient, Statistics, StatisticsHandle, shared_http_client,
+};
 
 use super::{ScopeOutcomes, SweepConfig, SweepError, SweepSummary, call, input, record};
 
 const LEASE_MARGIN_MS: u64 = 30_000;
-const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(1);
-const DEFAULT_POOL_IDLE_PER_HOST: usize = 8;
+const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+const DEFAULT_POOL_IDLE_PER_HOST: usize = 16;
+const DEFAULT_RESPONSE_BODY_LIMIT: usize = 8_388_608;
+const MAX_RESPONSE_BODY_LIMIT: usize = 64 * 1_048_576;
+/// Validate the field registry and generated SDK coverage before creating clients.
+pub fn validate_sdk_catalog(catalog: &RuntimeCatalog<'_>) -> Result<(), SweepError> {
+    validate_sdk_plans(catalog, catalog.plans())
+}
+
+pub(crate) fn validate_sdk_plans<'plan, 'catalog>(
+    catalog: &RuntimeCatalog<'catalog>,
+    plans: impl IntoIterator<Item = &'plan CallablePlan<'catalog>>,
+) -> Result<(), SweepError>
+where
+    'catalog: 'plan,
+{
+    validate_field_registry(catalog)?;
+    for plan in plans {
+        validate_sdk_operation(plan)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_sdk_plan(
+    catalog: &RuntimeCatalog<'_>,
+    plan: &CallablePlan<'_>,
+) -> Result<(), SweepError> {
+    validate_field_registry(catalog)?;
+    validate_sdk_operation(plan)
+}
+
+fn validate_field_registry(catalog: &RuntimeCatalog<'_>) -> Result<(), SweepError> {
+    if catalog.catalog().field_registry_digest() != inventory_sdk_services::FIELD_REGISTRY_DIGEST {
+        return Err(SweepError::InvalidConfig(
+            "runtime catalog and generated AWS SDK field registries do not match",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_sdk_operation(plan: &CallablePlan<'_>) -> Result<(), SweepError> {
+    if !inventory_sdk_services::supports(plan.service_name(), plan.operation_name()) {
+        return Err(SweepError::InvalidConfig(
+            "runtime catalog operation has no generated AWS SDK client",
+        ));
+    }
+    Ok(())
+}
 
 pub(super) struct BootstrapContext<'a, 'catalog, C: CredentialSource> {
     pub catalog: &'a RuntimeCatalog<'catalog>,
-    pub client: &'a Client,
+    pub client: &'a Context,
     pub executor: &'a ApiExecutor,
-    pub credentials: &'a C,
     pub home: &'a RegionId,
     pub config: &'a SweepConfig,
     pub metrics: &'a crate::metrics::Accumulators,
     pub resolved_endpoints: &'a resolved_endpoints::ResolvedEndpoints,
     pub shutdown_grace: Duration,
+    pub _credential_source: std::marker::PhantomData<&'a C>,
+    pub cooperative_pages: bool,
 }
 
 pub(super) struct RuntimeContext<'a, 'catalog, C: CredentialSource, S: InventoryStore> {
@@ -64,7 +114,7 @@ pub(super) struct RuntimeContext<'a, 'catalog, C: CredentialSource, S: Inventory
     pub lease_ms: i64,
     pub endpoints: discovery::EndpointCache,
     pub consumers: page::consumer_index::ConsumerIndexRef<'a, 'catalog>,
-    pub page_slots: Option<&'a std::sync::Arc<tokio::sync::Semaphore>>,
+    page_slots: Option<&'a shared::PageSlots>,
     pub progress: &'a crate::control::Progress,
 }
 
@@ -75,7 +125,9 @@ pub async fn run<S: InventoryStore + ProjectionStore>(
     credentials: &impl CredentialSource,
     control: crate::SweepControl,
 ) -> Result<SweepSummary, SweepError> {
-    let mut runtime = collection::Resources::new(&config, credentials)?;
+    validate_sdk_catalog(catalog)?;
+    let mut runtime =
+        collection::Resources::new(&config, credentials, control.cancel.clone()).await?;
     runtime.executor = runtime.executor.with_cancellation_parent(&control.cancel);
     runtime.set_shutdown_grace(control.shutdown_grace);
     runtime.set_attempts(control.attempts);
@@ -90,7 +142,8 @@ pub async fn run<S: InventoryStore + ProjectionStore>(
         &runtime,
         &progress,
     ));
-    let summary = supervise(&runtime.executor, collection, control.cancel.cancelled()).await?;
+    let mut summary = supervise(&runtime.executor, collection, control.cancel.cancelled()).await?;
+    summary.aws_limits = runtime.executor.bucket_limits();
     Ok(progress.finish(summary))
 }
 
@@ -100,7 +153,13 @@ pub async fn resolve_account(
     config: &SweepConfig,
     credentials: &impl CredentialSource,
 ) -> Result<AccountId, SweepError> {
-    let runtime = collection::Resources::new(config, credentials)?;
+    validate_sdk_catalog(catalog)?;
+    let runtime = collection::Resources::new(
+        config,
+        credentials,
+        tokio_util::sync::CancellationToken::new(),
+    )
+    .await?;
     bootstrap_account(&runtime.bootstrap(catalog, config, credentials)).await
 }
 
@@ -120,87 +179,138 @@ where
 
 impl SweepConfig {
     pub fn validate_transport_overrides(&self) -> Result<(), SweepError> {
-        let max_connections =
-            descriptors::connection_bound(self.concurrency, descriptors::soft_open_files());
-        pool_settings(self, max_connections, &TransportConfig::default()).map(|_| ())
+        pool_settings(self).map(|_| ())
     }
 }
 
-fn transport_config(
+async fn transport_options(
     config: &SweepConfig,
     limit: Option<descriptors::SoftLimit>,
-) -> Result<TransportConfig, SweepError> {
-    let max_connections = descriptors::connection_bound(config.concurrency, limit);
-    if max_connections < config.concurrency {
-        tracing::warn!(
-            concurrency = config.concurrency,
-            max_connections,
-            "connection bound is below concurrency; check the open-file limit"
-        );
-    }
-    let defaults = TransportConfig::default();
-    let (idle_timeout, pool_idle_per_host) = pool_settings(config, max_connections, &defaults)?;
-    Ok(TransportConfig {
-        max_connections,
+) -> Result<HttpClientOptions, SweepError> {
+    let max_connections = connection_limit(limit);
+    let (idle_timeout, max_idle_per_host) = pool_settings(config)?;
+    http_client_options(
         idle_timeout,
-        pool_idle_per_host,
-        extra_ca_bundle: config.ca_bundle.clone(),
-        allow_plain_http: false,
-        ..defaults
+        max_idle_per_host,
+        max_connections,
+        config.ca_bundle.as_deref(),
+    )
+    .await
+}
+
+pub(super) async fn http_client_options(
+    idle_timeout: Duration,
+    max_idle_per_host: usize,
+    max_connections: usize,
+    ca_bundle: Option<&std::path::Path>,
+) -> Result<HttpClientOptions, SweepError> {
+    let extra_ca_pem = match ca_bundle {
+        Some(path) => {
+            const MAX_CA_BUNDLE_BYTES: u64 = 1024 * 1024;
+            let file = tokio::fs::File::open(path)
+                .await
+                .map_err(|_| SweepError::InvalidConfig("CA bundle could not be read"))?;
+            let mut contents = Vec::new();
+            file.take(MAX_CA_BUNDLE_BYTES + 1)
+                .read_to_end(&mut contents)
+                .await
+                .map_err(|_| SweepError::InvalidConfig("CA bundle could not be read"))?;
+            if u64::try_from(contents.len()).is_ok_and(|length| length > MAX_CA_BUNDLE_BYTES) {
+                return Err(SweepError::InvalidConfig("CA bundle exceeds 1 MiB"));
+            }
+            Some(contents)
+        }
+        None => None,
+    };
+    Ok(HttpClientOptions {
+        pool_idle_timeout: Some(idle_timeout),
+        max_idle_per_host,
+        max_connections,
+        connect_timeout: inventory_sdk_runtime::DEFAULT_CONNECT_TIMEOUT,
+        native_roots: true,
+        extra_ca_pem,
     })
 }
 
-fn pool_settings(
-    config: &SweepConfig,
-    max_connections: usize,
-    defaults: &TransportConfig,
-) -> Result<(Duration, usize), SweepError> {
-    let idle_range = defaults.idle_timeout_range();
+fn connection_limit(limit: Option<descriptors::SoftLimit>) -> usize {
+    let current = raise_nofile_soft_limit(limit);
+    match current {
+        None | Some(descriptors::SoftLimit::Unlimited) => DEFAULT_MAX_CONNECTIONS,
+        Some(descriptors::SoftLimit::Files(files)) => {
+            let available = files.saturating_sub(256);
+            match usize::try_from(available) {
+                Ok(count) => count.clamp(1, DEFAULT_MAX_CONNECTIONS),
+                Err(_) => DEFAULT_MAX_CONNECTIONS,
+            }
+        }
+    }
+}
+
+fn raise_nofile_soft_limit(
+    configured: Option<descriptors::SoftLimit>,
+) -> Option<descriptors::SoftLimit> {
+    use nix::sys::resource::{Resource, getrlimit, setrlimit};
+
+    let (soft, hard) = match getrlimit(Resource::RLIMIT_NOFILE) {
+        Ok(limits) => limits,
+        Err(error) => {
+            tracing::warn!(%error, "could not read NOFILE limits");
+            return configured;
+        }
+    };
+    let after = if soft < hard {
+        match setrlimit(Resource::RLIMIT_NOFILE, hard, hard) {
+            Ok(()) => hard,
+            Err(error) => {
+                tracing::warn!(%error, soft, hard, "could not raise soft NOFILE limit");
+                soft
+            }
+        }
+    } else {
+        soft
+    };
+    tracing::info!(before = soft, hard, after, "NOFILE limits");
+    match configured {
+        Some(descriptors::SoftLimit::Files(files)) if files != soft => {
+            Some(descriptors::SoftLimit::Files(files))
+        }
+        Some(descriptors::SoftLimit::Unlimited) if soft < hard => {
+            Some(descriptors::SoftLimit::Unlimited)
+        }
+        _ => Some(descriptors::SoftLimit::Files(after)),
+    }
+}
+
+fn pool_settings(config: &SweepConfig) -> Result<(Duration, usize), SweepError> {
     let idle_timeout = match config.idle_timeout {
-        Some(idle) if !idle_range.contains(&idle) => {
+        Some(idle) if !IDLE_TIMEOUT_RANGE.contains(&idle) => {
             return Err(SweepError::InvalidIdleTimeout {
                 millis: idle.as_millis(),
-                min_ms: idle_range.start().as_millis(),
-                max_ms: idle_range.end().as_millis(),
+                min_ms: IDLE_TIMEOUT_RANGE.start().as_millis(),
+                max_ms: IDLE_TIMEOUT_RANGE.end().as_millis(),
             });
         }
         Some(idle) => idle,
         None => DEFAULT_IDLE_TIMEOUT,
     };
     let pool_idle_per_host = match config.pool_idle_per_host {
-        Some(given) if !(1..=max_connections).contains(&given) => {
-            return Err(SweepError::InvalidPoolIdlePerHost {
-                given,
-                max: max_connections,
-            });
+        Some(given) if given == 0 => {
+            return Err(SweepError::InvalidPoolIdlePerHost { given, min: 1 });
         }
         Some(given) => given,
-        None => max_connections.min(DEFAULT_POOL_IDLE_PER_HOST),
+        None => DEFAULT_POOL_IDLE_PER_HOST,
     };
     Ok((idle_timeout, pool_idle_per_host))
 }
 
-fn executor_config(
-    concurrency: usize,
-    per_bucket_concurrency: Option<usize>,
-) -> Result<ExecutorConfig, SweepError> {
-    Ok(ExecutorConfig {
-        global_concurrency: concurrency,
-        per_bucket_concurrency: per_bucket_concurrency.unwrap_or(concurrency),
-        ..ExecutorConfig::default()
-    })
+fn executor_config() -> ExecutorConfig {
+    ExecutorConfig::default()
 }
 
 fn lease_budget(settings: ExecutorConfig) -> Result<i64, SweepError> {
-    let calls = u64::try_from(settings.global_concurrency)
-        .ok()
-        .and_then(|pages| pages.checked_mul(2))
-        .ok_or(SweepError::Operation("executor page-call budget overflow"))?;
     let (attempt_time, backoff) = attempt_budget(settings)?;
     let total = attempt_time
         .checked_add(backoff)
-        .and_then(|value| value.checked_mul(calls))
-        .and_then(|value| value.checked_add(inventory_engine::limiter::MAX_RETRY_AFTER_MS))
         .and_then(|value| value.checked_add(LEASE_MARGIN_MS))
         .ok_or(SweepError::Operation("executor lease budget overflow"))?;
     i64::try_from(total)
@@ -258,13 +368,31 @@ async fn sweep_id(
     Ok(pending)
 }
 
-fn endpoint_url<'a>(config: &'a SweepConfig, compiled: &'a str) -> Result<&'a str, SweepError> {
-    Ok(match config.endpoint_override()? {
-        Some(endpoint) => endpoint,
-        None => compiled,
-    })
+fn validate_shared_transport(
+    response_body_limit: usize,
+    idle_timeout: Duration,
+    idle_per_host: usize,
+) -> Result<(), SweepError> {
+    if !(1..=MAX_RESPONSE_BODY_LIMIT).contains(&response_body_limit) {
+        return Err(SweepError::InvalidConfig(
+            "response body limit must be in 1..=64 MiB",
+        ));
+    }
+    if !IDLE_TIMEOUT_RANGE.contains(&idle_timeout) {
+        return Err(SweepError::InvalidIdleTimeout {
+            millis: idle_timeout.as_millis(),
+            min_ms: IDLE_TIMEOUT_RANGE.start().as_millis(),
+            max_ms: IDLE_TIMEOUT_RANGE.end().as_millis(),
+        });
+    }
+    if idle_per_host == 0 {
+        return Err(SweepError::InvalidPoolIdlePerHost {
+            given: idle_per_host,
+            min: 1,
+        });
+    }
+    Ok(())
 }
-
 fn unique_purpose<'borrow, 'catalog>(
     catalog: &'borrow RuntimeCatalog<'catalog>,
     matches: impl Fn(&PlanPurpose) -> bool,

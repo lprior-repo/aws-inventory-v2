@@ -9,7 +9,7 @@ mod runner;
 #[cfg(unix)]
 pub mod service;
 
-pub use admission::{CredentialGate, GateStats};
+pub use admission::CredentialRefreshStats;
 pub use inventory_fleet_core as core;
 pub use orchestration::{AccountRunner, RunFailure, run};
 pub use parallel::{ParallelError, run_parallel};

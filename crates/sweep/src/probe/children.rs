@@ -64,8 +64,7 @@ pub enum ChildProbeOutcome {
 
 pub async fn probe_children<'a, 'catalog>(
     catalog: &'a RuntimeCatalog<'catalog>,
-    credentials: &impl CredentialSource,
-    client: &Client,
+    context: &Context,
     executor: &ApiExecutor,
     scope: ProbeScope<'_>,
     children: ProbeChildren<'a, 'catalog>,
@@ -75,6 +74,7 @@ pub async fn probe_children<'a, 'catalog>(
         mut parents,
         samples,
     } = children;
+    crate::execution::validate_sdk_plans(catalog, plans.iter().copied())?;
     if plans.iter().any(|plan| !belongs(catalog, plan))
         || parents
             .iter()
@@ -90,8 +90,7 @@ pub async fn probe_children<'a, 'catalog>(
         let plan = task.plan;
         let probe = Probe {
             catalog,
-            credentials,
-            client,
+            context,
             executor,
             plan,
             scope,
@@ -174,7 +173,7 @@ impl<'a, 'catalog> Wave<'a, 'catalog, '_> {
         let branch = branch_at(parent, page.branch);
         let branch_name = branch.map(|branch| branch.discriminator.as_str());
         let mut pending = Vec::new();
-        for plan in self.index.binding_candidates_for_branch(
+        for plan in self.index.candidates_for_branch(
             parent.service_name(),
             parent.operation_name(),
             branch_name,
@@ -422,7 +421,7 @@ impl Sample<'_> {
         else {
             return Ok(None);
         };
-        let base = input::merge_input(&child::empty_record()?, &fields)?;
+        let base = input::merge_input(&input::empty_record()?, &fields)?;
         Ok(Some(Bound {
             plan,
             branch: ordinal,
@@ -444,10 +443,7 @@ struct Bound<'a, 'catalog> {
 }
 
 impl Bound<'_, '_> {
-    async fn send(
-        self,
-        probe: Probe<'_, '_, impl CredentialSource>,
-    ) -> Result<ProbeAnswer, SweepError> {
+    async fn send(self, probe: Probe<'_, '_>) -> Result<ProbeAnswer, SweepError> {
         let endpoint = routing::resolve(self.plan, &self.request_region)?;
         probe
             .first_page(

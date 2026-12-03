@@ -3,19 +3,17 @@ use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListManagedThings",
             "Items",
-            policy::arn("Arn")?,
+            "Arn",
             Some(("NextToken", "NextToken")),
-            &["Arn"],
         )?,
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListCredentialLockers",
             "Items",
-            policy::arn("Arn")?,
+            "Arn",
             Some(("NextToken", "NextToken")),
-            &["Arn"],
         )?,
         policy::regional_query(
             "ListCloudConnectors",
@@ -31,12 +29,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             Some(("NextToken", "NextToken")),
             &["Id"],
         )?,
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListProvisioningProfiles",
             "Items",
-            policy::arn("Arn")?,
+            "Arn",
             Some(("NextToken", "NextToken")),
-            &["Arn"],
         )?,
         policy::regional_query(
             "ListAccountAssociations",

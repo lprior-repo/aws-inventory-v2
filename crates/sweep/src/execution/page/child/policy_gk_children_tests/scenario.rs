@@ -1,4 +1,5 @@
 use super::*;
+use crate::sdk_test_support::{ReplayResponse, SdkReplay, value_from_record};
 impl<'a, 'catalog> Scenario<'a, 'catalog> {
     pub(super) async fn new(catalog: &'a RuntimeCatalog<'catalog>) -> TestResult<Self> {
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
@@ -49,7 +50,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         Ok(())
     }
 
-    pub(super) fn request(
+    pub(super) async fn request(
         &self,
         plan: &CallablePlan<'_>,
         lease: &WorkLease,
@@ -70,10 +71,57 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
                 value: Value::Int(i64::from(size.max)),
             });
         }
-        let wire = crate::request::encode(plan, &endpoint.url, &base, &fields)?;
+        let request = input::merge_input(&base, &fields)?;
+        use inventory_core::catalog::runtime::RuntimeProtocol;
+        let body = match (plan.protocol(), plan.operation_name()) {
+            (RuntimeProtocol::RpcV2Cbor, "ListKeyspaces") => {
+                bytes::Bytes::from_static(b"\xa1\x69keyspaces\x80")
+            }
+            (RuntimeProtocol::RpcV2Cbor, "ListTypes") => {
+                bytes::Bytes::from_static(b"\xa1\x65types\x80")
+            }
+            (RuntimeProtocol::RpcV2Cbor, _) => bytes::Bytes::from_static(b"\xa0"),
+            _ => bytes::Bytes::from_static(b"{}"),
+        };
+        let content_type = match plan.protocol() {
+            RuntimeProtocol::AwsJson10 => "application/x-amz-json-1.0",
+            RuntimeProtocol::AwsJson11 => "application/x-amz-json-1.1",
+            RuntimeProtocol::RestJson1 => "application/json",
+            RuntimeProtocol::RestXml => "application/xml",
+            RuntimeProtocol::AwsQuery => "text/xml",
+            RuntimeProtocol::RpcV2Cbor => "application/cbor",
+            _ => return Err("unsupported SDK replay protocol".into()),
+        };
+        let mut headers = http::HeaderMap::new();
+        headers.insert(
+            http::header::CONTENT_TYPE,
+            http::HeaderValue::from_static(content_type),
+        );
+        let replay =
+            SdkReplay::new([ReplayResponse::new(http::StatusCode::OK, headers, body)]).await?;
+        let context = replay
+            .context(region.as_str(), plan.service_name(), plan.operation_name())
+            .await?;
+        crate::sdk_test_support::invoke(
+            &context,
+            plan.service_name(),
+            plan.operation_name(),
+            value_from_record(&request)?,
+        )
+        .await?;
+        let mut requests = replay.captured_requests()?.into_iter();
+        let captured = requests.next().ok_or("SDK issued no child page request")?;
+        if requests.next().is_some() {
+            return Err("SDK retried the child page request".into());
+        }
+        assert_sdk_endpoint(&region, &endpoint, replay.endpoint(), &captured.headers)?;
         Ok((
-            input::merge_input(&base, &fields)?,
-            format!("{} {}", wire.uri(), String::from_utf8_lossy(wire.body())),
+            request,
+            format!(
+                "{} {}",
+                captured.uri,
+                String::from_utf8_lossy(&captured.body)
+            ),
         ))
     }
 
@@ -86,12 +134,9 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         body: Json,
         expected_children: usize,
     ) -> TestResult {
-        let bytes = if plan.protocol() == RuntimeProtocol::RpcV2Cbor {
-            json_to_cbor(&body)?
-        } else {
-            serde_json::to_vec(&body)?
-        };
-        let response = decoder::decode_as_sweep(plan, &bytes)?;
+        let fields = crate::sdk_test_support::production_fields()?;
+        validate_response_fields(&fields, &body)?;
+        let response = crate::sdk_test_support::record_from_json(&fields, &body)?;
         let restored = cursor::Cursor::decode(lease.token())?;
         let next = restored.next(plan.pagination(), &response, &http::HeaderMap::new(), 10)?;
         let branch = routing::execution_branch(plan, lease.scope().branch())?;
@@ -162,4 +207,71 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
     pub(super) async fn reader(&self) -> TestResult<sqlx::PgPool> {
         crate::test_store::reader(&self.database).await
     }
+}
+fn validate_response_fields(
+    fields: &fixture_catalog::smithy::Registry,
+    response: &Json,
+) -> TestResult {
+    let mut pending = vec![response];
+    while let Some(value) = pending.pop() {
+        match value {
+            Json::Object(object) => {
+                for (name, nested) in object {
+                    if fields.id(name).is_none() {
+                        return Err(format!(
+                            "response member {name} is absent from the production catalog"
+                        )
+                        .into());
+                    }
+                    pending.push(nested);
+                }
+            }
+            Json::Array(values) => pending.extend(values),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn assert_sdk_endpoint(
+    region: &RegionId,
+    endpoint: &inventory_core::catalog::runtime::ResolvedEndpoint,
+    replay_endpoint: &str,
+    headers: &http::HeaderMap,
+) -> TestResult {
+    let endpoint_uri = http::Uri::try_from(endpoint.url.as_str())?;
+    let modeled_host = endpoint_uri.host().ok_or("resolved endpoint host absent")?;
+    if endpoint_uri.scheme_str() != Some("https") || modeled_host != "fixture.example.test" {
+        return Err("resolved endpoint differs from the consumer fixture endpoint".into());
+    }
+    let replay_uri = http::Uri::try_from(replay_endpoint)?;
+    let replay_authority = replay_uri
+        .authority()
+        .ok_or("replay endpoint authority absent")?;
+    let replay_host = replay_uri.host().ok_or("replay endpoint host absent")?;
+    if !replay_host.ends_with(".localhost") {
+        return Err("replay endpoint host is not in the local replay domain".into());
+    }
+    let request_host = headers
+        .get(http::header::HOST)
+        .ok_or("SDK request host absent")?
+        .to_str()?;
+    if request_host != replay_authority.as_str() {
+        return Err("SDK request host differs from the replay endpoint".into());
+    }
+    if endpoint.signing_region != region.as_str() {
+        return Err("resolved signing region differs from the routed region".into());
+    }
+    let authorization = headers
+        .get(http::header::AUTHORIZATION)
+        .ok_or("SDK authorization header absent")?
+        .to_str()?;
+    let scope = format!(
+        "/{}/{}/aws4_request",
+        endpoint.signing_region, endpoint.signing_name
+    );
+    if !authorization.contains(&scope) {
+        return Err("SDK signature scope differs from the resolved endpoint".into());
+    }
+    Ok(())
 }

@@ -1,4 +1,4 @@
-use super::support::{arn, inventory, queried, reviewed_with_model_deferrals, token};
+use super::support::{arn, arn_paged, inventory, queried, reviewed_with_model_deferrals};
 use crate::overlay::{NameError, Paginator, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -15,20 +15,20 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["ApplicationArn", "ApplicationName"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "DescribeApplicationVersions",
                     "ApplicationVersions",
-                    arn("ApplicationVersionArn")?,
-                    token("NextToken", "NextToken")?,
+                    "ApplicationVersionArn",
+                    "NextToken",
                 )?,
                 &["ApplicationVersionArn", "ApplicationName", "Status"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "DescribeEnvironments",
                     "Environments",
-                    arn("EnvironmentArn")?,
-                    token("NextToken", "NextToken")?,
+                    "EnvironmentArn",
+                    "NextToken",
                 )?,
                 &[
                     "EnvironmentArn",

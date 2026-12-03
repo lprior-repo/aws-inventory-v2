@@ -1,5 +1,6 @@
-use super::contact_exclusion_support::{ADDRESS, Case, TestResult, assert_contact_dropped};
-use aws_wire::request::Protocol;
+use super::contact_exclusion_support::{ADDRESS, Case, assert_contact_dropped};
+use crate::sdk_test_support::TestResult;
+use inventory_core::catalog::runtime::RuntimeProtocol as Protocol;
 use serde_json::json;
 
 const MEMBER_KEPT: &[&[&str]] = &[&["AccountId"], &["GraphArn"], &["Status"]];

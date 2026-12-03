@@ -1,3 +1,7 @@
+#[path = "postgres_support/catalog_store.rs"]
+mod catalog_store;
+mod postgres_support;
+
 #[path = "authority_support/fixture.rs"]
 #[allow(
     dead_code,

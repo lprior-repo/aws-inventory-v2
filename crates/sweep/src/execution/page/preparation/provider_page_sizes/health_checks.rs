@@ -1,19 +1,20 @@
 use super::*;
+use crate::sdk_test_support::TestResult;
 use inventory_core::record::{Record, ValueRef};
 use std::fmt::Write;
 
 const CHECKS: usize = 101;
 const MAX_PAGE: usize = 50;
 
-#[test]
-fn larger_route53_health_check_pages_keep_rich_rows_and_resume_markers() -> TestResult {
+#[tokio::test]
+async fn larger_route53_health_check_pages_keep_rich_rows_and_resume_markers() -> TestResult {
     let compiled = consumer_fixture::compile("route-53", "2013-04-01", &["ListHealthChecks"])?;
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
     let plan = catalog
         .lookup("route-53", "ListHealthChecks")
         .ok_or("missing health check plan")?;
-    let (baseline, baseline_calls) = harvest(plan, Some(5))?;
-    let (optimized, optimized_calls) = harvest(plan, None)?;
+    let (baseline, baseline_calls) = harvest(plan, Some(5)).await?;
+    let (optimized, optimized_calls) = harvest(plan, None).await?;
     assert_eq!(optimized.len(), CHECKS);
     assert_eq!(optimized, baseline);
     assert_preserved_children(&optimized, &compiled.fields)?;
@@ -43,28 +44,21 @@ fn assert_preserved_children(
     Ok(())
 }
 
-fn harvest(plan: &CallablePlan<'_>, cap: Option<u32>) -> TestResult<(Vec<Record>, usize)> {
+async fn harvest(plan: &CallablePlan<'_>, cap: Option<u32>) -> TestResult<(Vec<Record>, usize)> {
     let base = input::root_bindings(plan, None, None)?;
     let mut cursor = cursor::Cursor::default();
     let mut rows = Vec::new();
     for calls in 1..=CHECKS {
-        let fields = request_fields(&cursor, plan, cap)?;
-        let wire = request::encode(plan, "https://example.test", &base, &fields)?;
-        let query = wire.uri().query().ok_or("missing health check query")?;
+        let wire = request_with_page_limit(plan, &cursor, cap).await?;
+        let query = wire.uri.query().ok_or("missing health check query")?;
         let body = response(query, rows.len())?;
-        let headers = http::HeaderMap::new();
-        let page = aws_wire::response::decode(aws_wire::response::ResponseContext {
-            service: plan.service(),
-            operation: plan.operation(),
-            protocol: aws_wire::request::Protocol::RestXml,
-            body: body.as_bytes(),
-            headers: &headers,
-            status: http::StatusCode::OK,
-            limits: aws_wire::response::DecodeLimits::default()
-                .excluding_members(plan.excluded_members()),
-        })?;
-        rows.extend(crate::record::item_records(&page, plan.items())?);
-        let Some(next) = cursor.next(plan.pagination(), &page, &headers, 200)? else {
+        let fields = request_fields(&cursor, plan, cap)?;
+        let request = input::merge_input(&base, &fields)?;
+        let (page, _) =
+            crate::sdk_test_support::invoke_replay(plan, "us-east-1", &request, body.into_bytes())
+                .await?;
+        rows.extend(crate::record::item_records(&page.record, plan.items())?);
+        let Some(next) = cursor.next(plan.pagination(), &page.record, &page.headers, 200)? else {
             return Ok((rows, calls));
         };
         cursor = cursor::Cursor::decode(Some(next.cursor.as_bytes()))?;

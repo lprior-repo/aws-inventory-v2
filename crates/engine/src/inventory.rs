@@ -15,6 +15,7 @@ mod projection_types;
 pub use projection_identity::ProjectionIdentity;
 mod reference_candidates;
 mod registry;
+pub use registry::CompleteCatalog;
 mod relation_permissions;
 mod store_api;
 mod sweep_history;

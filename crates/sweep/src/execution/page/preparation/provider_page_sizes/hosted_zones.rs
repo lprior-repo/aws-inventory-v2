@@ -1,49 +1,43 @@
 use super::*;
+use crate::sdk_test_support::TestResult;
 use inventory_core::record::Record;
 use std::fmt::Write;
 
 const ZONES: usize = 101;
 const NS: &str = "https://route53.amazonaws.com/doc/2013-04-01/";
 
-#[test]
-fn route_53_maximizes_hosted_zone_pages_without_changing_rows_or_cursors() -> TestResult {
+#[tokio::test]
+async fn route_53_maximizes_hosted_zone_pages_without_changing_rows_or_cursors() -> TestResult {
     let compiled = consumer_fixture::compile("route-53", "2013-04-01", &["ListHostedZones"])?;
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
     let plan = catalog
         .lookup("route-53", "ListHostedZones")
         .ok_or("missing hosted-zone plan")?;
-    let (large, large_calls) = harvest(plan, None)?;
-    let (small, small_calls) = harvest(plan, Some(5))?;
+    let (large, large_calls) = harvest(plan, None).await?;
+    let (small, small_calls) = harvest(plan, Some(5)).await?;
     assert_eq!(large.len(), ZONES);
     assert_eq!(large, small);
     assert_eq!((small_calls, large_calls), (21, 2));
     Ok(())
 }
 
-fn harvest(plan: &CallablePlan<'_>, cap: Option<u32>) -> TestResult<(Vec<Record>, usize)> {
+async fn harvest(plan: &CallablePlan<'_>, cap: Option<u32>) -> TestResult<(Vec<Record>, usize)> {
     let base = input::root_bindings(plan, None, None)?;
     let mut cursor = cursor::Cursor::default();
     let mut rows = Vec::new();
     for count in 1..=ZONES {
-        let fields = request_fields(&cursor, plan, cap)?;
-        let wire = request::encode(plan, "https://example.test", &base, &fields)?;
+        let wire = request_with_page_limit(plan, &cursor, cap).await?;
         let body = simulate(
-            wire.uri().query().ok_or("missing hosted-zone query")?,
+            wire.uri.query().ok_or("missing hosted-zone query")?,
             rows.len(),
         )?;
-        let response = aws_wire::response::decode(aws_wire::response::ResponseContext {
-            service: plan.service(),
-            operation: plan.operation(),
-            protocol: aws_wire::request::Protocol::RestXml,
-            body: body.as_bytes(),
-            headers: &http::HeaderMap::new(),
-            status: http::StatusCode::OK,
-            limits: aws_wire::response::DecodeLimits::default()
-                .excluding_members(plan.excluded_members()),
-        })?;
-        rows.extend(crate::record::item_records(&response, plan.items())?);
-        let Some(next) = cursor.next(plan.pagination(), &response, &http::HeaderMap::new(), 200)?
-        else {
+        let fields = request_fields(&cursor, plan, cap)?;
+        let request = input::merge_input(&base, &fields)?;
+        let (page, _) =
+            crate::sdk_test_support::invoke_replay(plan, "us-east-1", &request, body.into_bytes())
+                .await?;
+        rows.extend(crate::record::item_records(&page.record, plan.items())?);
+        let Some(next) = cursor.next(plan.pagination(), &page.record, &page.headers, 200)? else {
             return Ok((rows, count));
         };
         cursor = cursor::Cursor::decode(Some(next.cursor.as_bytes()))?;

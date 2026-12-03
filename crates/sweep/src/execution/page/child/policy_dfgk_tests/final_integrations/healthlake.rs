@@ -182,10 +182,11 @@ async fn given_both_source_formats_when_empty_profile_and_version_pages_resume_t
         let plan = fixture::plan(&catalog, "healthlake", lease.scope().operation().as_str())?;
         let format = source_format(&lease)?;
         assert!(matches!(format.as_str(), "CCDA" | "CSV"));
-        let (request, wire) = scenario.prepared_request(plan, &lease)?;
+        let (request, wire) = scenario.prepared_request(plan, &lease).await?;
         assert!(
-            wire.uri()
-                .host()
+            wire.headers()
+                .get(http::header::HOST)
+                .and_then(|host| host.to_str().ok())
                 .ok_or("HealthLake endpoint host absent")?
                 .starts_with("datatransformation.")
         );

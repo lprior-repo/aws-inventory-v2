@@ -84,28 +84,22 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListKeys",
-        items: "Keys",
-        id: Id::Arn("KeyArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["KeyArn", "KeyState", "MultiRegionKeyType", "PrimaryRegion"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListAliases",
-        items: "Aliases",
-        id: Id::Key(&["AliasName"]),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["AliasName", "KeyArn"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+    Resource::regional_inventory(
+        "ListKeys",
+        "Keys",
+        Id::Arn("KeyArn"),
+        Some(("NextToken", "NextToken")),
+        &["KeyArn", "KeyState", "MultiRegionKeyType", "PrimaryRegion"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListAliases",
+        "Aliases",
+        Id::Key(&["AliasName"]),
+        Some(("NextToken", "NextToken")),
+        &["AliasName", "KeyArn"],
+        None,
+    ),
     Resource {
         operation: "GetAlias",
         items: "Alias",

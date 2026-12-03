@@ -1,4 +1,5 @@
 use super::*;
+use crate::record;
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_unattached_safe_roots_when_empty_pages_resume_after_store_reopen_then_exact_resources_and_connector_edges_survive_without_forbidden_calls()
@@ -126,7 +127,12 @@ fn given_trusted_root_scope_when_an_arn_is_malformed_or_foreign_then_no_observat
         };
         let plan = catalog
             .lookup(case.service, case.operation)
-            .ok_or("ARN root plan absent")?;
+            .ok_or_else(|| {
+                format!(
+                    "ARN root plan absent for {}.{}",
+                    case.service, case.operation
+                )
+            })?;
         let region = if plan.scope() == PlanScope::Account {
             Region::Global
         } else {

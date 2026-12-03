@@ -1,4 +1,6 @@
-use inventory_fleet_core::{AccountReport, Budget, BudgetSpec, FleetPlan, FleetTotals, Shard};
+use inventory_fleet_core::{
+    AccountReport, Budget, BudgetSpec, FleetPlan, FleetTotals, PageMemory, Shard,
+};
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]
@@ -16,6 +18,8 @@ pub struct FleetReport {
     pub global_projection: Option<ProjectionReport>,
     pub writer: Option<inventory_writer::WriterStats>,
     pub quota: Option<QuotaReport>,
+    #[serde(skip)]
+    pub aws_limits: Vec<inventory_sweep::BucketLimit>,
 }
 
 impl FleetReport {
@@ -33,7 +37,7 @@ impl FleetReport {
             plan_fingerprint: plan.fingerprint_hex(),
             shard,
             selected_accounts: selected,
-            admission: AdmissionReport::new(plan.budget(), selected),
+            admission: AdmissionReport::new(plan.budget()),
             elapsed_ms: elapsed(started),
             complete: totals.is_complete(selected),
             totals,
@@ -42,6 +46,7 @@ impl FleetReport {
             global_projection: None,
             writer: None,
             quota: None,
+            aws_limits: Vec::new(),
         }
     }
 }
@@ -50,33 +55,19 @@ impl FleetReport {
 #[derive(Clone, Debug, Serialize)]
 pub struct AdmissionReport {
     pub configured: BudgetSpec,
-    pub effective_global_calls: u16,
-    pub effective_per_bucket_concurrency: u16,
+    /// Resolved page memory and whether it was configured or probed (and how).
+    pub page_memory: PageMemory,
+    pub effective_page_slots: u64,
     pub effective_account_execution_workers: usize,
-    /// None selects the separate below-one-RPS period policy.
-    pub initial_adaptive_rps: Option<u32>,
 }
 
 impl AdmissionReport {
-    pub(crate) fn new(budget: &Budget, selected_accounts: usize) -> Self {
-        let spec = budget.spec();
-        let initial_adaptive_rps = match spec.max_rps_milli {
-            Some(rate) if rate < 1_000 => None,
-            ceiling => Some(
-                spec.initial_rps
-                    .unwrap_or(10)
-                    .min(ceiling.unwrap_or(100_000_000).saturating_div(1_000)),
-            ),
-        };
+    pub(crate) fn new(budget: &Budget) -> Self {
         Self {
-            configured: spec.clone(),
-            effective_global_calls: budget.effective_global_calls(),
-            effective_per_bucket_concurrency: spec
-                .per_bucket_concurrency
-                .unwrap_or_else(|| spec.calls_per_account.min(8)),
-            effective_account_execution_workers: budget
-                .effective_account_execution_workers(selected_accounts),
-            initial_adaptive_rps,
+            configured: budget.spec().clone(),
+            page_memory: budget.page_memory(),
+            effective_page_slots: budget.effective_page_slots(),
+            effective_account_execution_workers: budget.effective_account_execution_workers(),
         }
     }
 }
@@ -95,23 +86,25 @@ pub struct ProjectionReport {
     pub rebuild_required: bool,
 }
 
-/// These counters belong to the shared pool, so they are reported once for the
-/// fleet. Subtracting overlapping account snapshots would double-count them.
+/// Fleet-wide SDK transport observations, shared by CLI and warm-job reports.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct TransportReport {
-    pub connections_opened: usize,
-    pub connections_open: usize,
-    pub requests_sent: usize,
-    pub requests_reused: usize,
-    pub timeouts: usize,
-    pub http2_requests: usize,
-    pub bytes_read: usize,
+    pub requests_sent: u64,
+    pub bytes_read: u64,
+    pub bytes_written: u64,
+    pub request_errors: u64,
+    pub connections_opened: u64,
+    pub connections_closed: u64,
+    pub connections_open: u64,
+    pub requests_reused: u64,
+    pub http2_requests: u64,
     pub handshake_ns: u64,
     pub handshake_p99_ns: u64,
     pub handshake_max_ns: u64,
-    pub hosts: usize,
-    pub idle_pool_evictions: usize,
+    pub timeouts: u64,
+    pub idle_pool_evictions: u64,
     pub connection_admission_wait_ns: u64,
+    pub hosts: u64,
     pub successful_api_latency: SuccessfulApiLatencyReport,
 }
 
@@ -137,22 +130,27 @@ pub struct ServiceLatencyReport {
     pub max_ns: u64,
 }
 
-impl From<aws_wire::transport::Statistics> for TransportReport {
-    fn from(value: aws_wire::transport::Statistics) -> Self {
+impl From<inventory_sdk_runtime::Statistics> for TransportReport {
+    fn from(value: inventory_sdk_runtime::Statistics) -> Self {
         Self {
-            connections_opened: value.connections_opened,
-            connections_open: value.connections_open,
             requests_sent: value.requests_sent,
-            requests_reused: value.requests_reused,
-            timeouts: value.timeouts,
-            http2_requests: value.http2_requests,
             bytes_read: value.bytes_read,
+            bytes_written: value.bytes_written,
+            request_errors: value.request_errors,
+            connections_opened: value.connections_opened,
+            connections_closed: value.connections_closed,
+            connections_open: value
+                .connections_opened
+                .saturating_sub(value.connections_closed),
+            requests_reused: value.requests_reused,
+            http2_requests: value.http2_requests,
             handshake_ns: value.handshake_ns,
             handshake_p99_ns: value.handshake_p99_ns,
             handshake_max_ns: value.handshake_max_ns,
-            hosts: value.hosts,
+            timeouts: value.timeouts,
             idle_pool_evictions: value.idle_pool_evictions,
             connection_admission_wait_ns: value.connection_admission_wait_ns,
+            hosts: value.hosts,
             successful_api_latency: SuccessfulApiLatencyReport::default(),
         }
     }
@@ -160,14 +158,14 @@ impl From<aws_wire::transport::Statistics> for TransportReport {
 
 impl
     From<(
-        aws_wire::transport::Statistics,
-        aws_wire::transport::ApiLatencySummary,
+        inventory_sdk_runtime::Statistics,
+        inventory_sdk_runtime::ApiLatencySummary,
     )> for TransportReport
 {
     fn from(
         (statistics, latency): (
-            aws_wire::transport::Statistics,
-            aws_wire::transport::ApiLatencySummary,
+            inventory_sdk_runtime::Statistics,
+            inventory_sdk_runtime::ApiLatencySummary,
         ),
     ) -> Self {
         let mut report = Self::from(statistics);
@@ -176,8 +174,8 @@ impl
     }
 }
 
-impl From<aws_wire::transport::ApiLatencySummary> for SuccessfulApiLatencyReport {
-    fn from(value: aws_wire::transport::ApiLatencySummary) -> Self {
+impl From<inventory_sdk_runtime::ApiLatencySummary> for SuccessfulApiLatencyReport {
+    fn from(value: inventory_sdk_runtime::ApiLatencySummary) -> Self {
         Self {
             overall: value.overall.into(),
             top_services_by_max: value
@@ -193,8 +191,8 @@ impl From<aws_wire::transport::ApiLatencySummary> for SuccessfulApiLatencyReport
     }
 }
 
-impl From<aws_wire::transport::LatencySummary> for ApiLatencyPercentiles {
-    fn from(value: aws_wire::transport::LatencySummary) -> Self {
+impl From<inventory_sdk_runtime::LatencySummary> for ApiLatencyPercentiles {
+    fn from(value: inventory_sdk_runtime::LatencySummary) -> Self {
         Self {
             samples: value.samples,
             p50_ns: value.p50_ns,
@@ -212,60 +210,49 @@ pub(crate) fn elapsed(started: std::time::Instant) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use inventory_fleet_core::{
+        FALLBACK_PAGE_MEMORY, Host, HostMemory, MemoryReadings, MemorySource, Parallelism,
+    };
+
+    fn unprobed_host() -> Host {
+        Host {
+            memory: HostMemory::from_readings(MemoryReadings::default()),
+            parallelism: Parallelism::Unavailable,
+        }
+    }
 
     #[test]
-    fn reported_default_start_respects_lower_whole_rate_ceilings()
+    fn admission_report_resolves_unconfigured_memory_and_workers_from_the_host()
     -> Result<(), Box<dyn std::error::Error>> {
-        for (ceiling, expected) in [(None, 10), (Some(3_000), 3), (Some(50_000), 10)] {
-            let budget = Budget::new(BudgetSpec {
-                max_rps_milli: ceiling,
-                ..BudgetSpec::default()
-            })?;
-            let report = AdmissionReport::new(&budget, 1);
-            assert_eq!(report.initial_adaptive_rps, Some(expected));
-            assert_eq!(report.effective_per_bucket_concurrency, 8);
-            assert_eq!(report.effective_account_execution_workers, 1);
-        }
+        let budget = Budget::new(BudgetSpec::default(), &unprobed_host())?;
+        let report = AdmissionReport::new(&budget);
+        assert_eq!(report.configured, BudgetSpec::default());
+        assert_eq!(
+            report.page_memory,
+            PageMemory::Host(HostMemory {
+                bytes: FALLBACK_PAGE_MEMORY,
+                source: MemorySource::Fallback,
+            })
+        );
+        assert_eq!(report.effective_page_slots, 511);
+        assert_eq!(report.effective_account_execution_workers, 1);
         Ok(())
     }
 
     #[test]
-    fn fractional_period_policies_do_not_report_an_adaptive_start()
-    -> Result<(), Box<dyn std::error::Error>> {
-        for rate in [4, 500, 999] {
-            let budget = Budget::new(BudgetSpec {
-                max_rps_milli: Some(rate),
-                calls_per_account: 2,
+    fn configured_budget_overrides_the_host() -> Result<(), Box<dyn std::error::Error>> {
+        let budget = Budget::new(
+            BudgetSpec {
+                account_execution_workers: Some(8),
+                page_memory_bytes: Some(67_239_936),
                 ..BudgetSpec::default()
-            })?;
-            let report = AdmissionReport::new(&budget, 1);
-            assert_eq!(report.initial_adaptive_rps, None);
-            assert_eq!(report.configured.max_rps_milli, Some(rate));
-            assert_eq!(report.effective_per_bucket_concurrency, 2);
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn reports_independent_global_bucket_and_worker_limits()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let budget = Budget::new(BudgetSpec {
-            execution_workers: 8,
-            account_execution_workers: Some(8),
-            active_accounts: 4,
-            calls_per_account: 128,
-            per_bucket_concurrency: Some(64),
-            global_calls: 4,
-            initial_rps: Some(50),
-            max_rps_milli: Some(100_000),
-            ..BudgetSpec::default()
-        })?;
-        let report = AdmissionReport::new(&budget, 4);
-        assert_eq!(report.configured, *budget.spec());
-        assert_eq!(report.effective_global_calls, 4);
-        assert_eq!(report.effective_per_bucket_concurrency, 64);
-        assert_eq!(report.effective_account_execution_workers, 2);
-        assert_eq!(report.initial_adaptive_rps, Some(50));
+            },
+            &unprobed_host(),
+        )?;
+        let report = AdmissionReport::new(&budget);
+        assert_eq!(report.page_memory, PageMemory::Configured(67_239_936));
+        assert_eq!(report.effective_page_slots, 2);
+        assert_eq!(report.effective_account_execution_workers, 8);
         Ok(())
     }
 
@@ -273,8 +260,25 @@ mod tests {
     fn fleet_summary_serializes_latency_percentiles_and_top_services()
     -> Result<(), Box<dyn std::error::Error>> {
         let value = serde_json::to_value(report_with_telemetry()?)?;
-        assert_eq!(report_number(&value, "/transport/handshake_p99_ns")?, 41);
-        assert_eq!(report_number(&value, "/transport/handshake_max_ns")?, 52);
+        for (path, expected) in [
+            ("/transport/requests_sent", 100),
+            ("/transport/request_errors", 3),
+            ("/transport/bytes_written", 8_192),
+            ("/transport/connections_opened", 20),
+            ("/transport/connections_closed", 7),
+            ("/transport/connections_open", 13),
+            ("/transport/requests_reused", 80),
+            ("/transport/http2_requests", 90),
+            ("/transport/handshake_ns", 1_234),
+            ("/transport/handshake_p99_ns", 333),
+            ("/transport/handshake_max_ns", 444),
+            ("/transport/timeouts", 2),
+            ("/transport/idle_pool_evictions", 3),
+            ("/transport/connection_admission_wait_ns", 555),
+            ("/transport/hosts", 2),
+        ] {
+            assert_eq!(report_number(&value, path)?, expected);
+        }
         assert_eq!(
             report_number(&value, "/transport/successful_api_latency/overall/p999_ns")?,
             38
@@ -302,22 +306,34 @@ mod tests {
     }
 
     fn report_with_telemetry() -> Result<FleetReport, Box<dyn std::error::Error>> {
-        let budget = Budget::new(BudgetSpec::default())?;
+        let budget = Budget::new(BudgetSpec::default(), &unprobed_host())?;
         let transport = TransportReport::from((
-            aws_wire::transport::Statistics {
-                handshake_p99_ns: 41,
-                handshake_max_ns: 52,
-                ..Default::default()
+            inventory_sdk_runtime::Statistics {
+                requests_sent: 100,
+                bytes_read: 4_096,
+                bytes_written: 8_192,
+                request_errors: 3,
+                connections_opened: 20,
+                connections_closed: 7,
+                requests_reused: 80,
+                http2_requests: 90,
+                handshake_ns: 1_234,
+                handshake_p99_ns: 333,
+                handshake_max_ns: 444,
+                timeouts: 2,
+                idle_pool_evictions: 3,
+                connection_admission_wait_ns: 555,
+                hosts: 2,
             },
-            aws_wire::transport::ApiLatencySummary {
-                overall: aws_wire::transport::LatencySummary {
+            inventory_sdk_runtime::ApiLatencySummary {
+                overall: inventory_sdk_runtime::LatencySummary {
                     samples: 100,
                     p50_ns: 11,
                     p99_ns: 32,
                     p999_ns: 38,
                     max_ns: 44,
                 },
-                top_services_by_max: vec![aws_wire::transport::ServiceLatencySummary {
+                top_services_by_max: vec![inventory_sdk_runtime::ServiceLatencySummary {
                     service: "s3".into(),
                     samples: 10,
                     max_ns: 44,
@@ -329,7 +345,7 @@ mod tests {
             plan_fingerprint: String::new(),
             shard: Shard::default(),
             selected_accounts: 1,
-            admission: AdmissionReport::new(&budget, 1),
+            admission: AdmissionReport::new(&budget),
             elapsed_ms: 0,
             complete: true,
             totals: FleetTotals::default(),
@@ -338,6 +354,7 @@ mod tests {
             global_projection: None,
             writer: None,
             quota: None,
+            aws_limits: Vec::new(),
         })
     }
 

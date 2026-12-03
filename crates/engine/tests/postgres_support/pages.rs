@@ -11,13 +11,13 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use std::collections::BTreeMap;
 
-pub async fn run(check: impl AsyncFn(&PgStore, &PgPool, &DatabaseUrl) -> TestResult) -> TestResult {
+pub async fn run(check: impl AsyncFn(&PgStore, &PgPool, &str) -> TestResult) -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;
     let url = DatabaseUrl::parse(database.url())?;
     let pool = PgPool::connect(database.url()).await?;
     let (registry, _) = registry(1, None)?;
     let store = PgStore::create(&url, registry, PgWriteConfig::default()).await?;
-    let result = check(&store, &pool, &url).await;
+    let result = check(&store, &pool, database.url()).await;
     store.close().await;
     pool.close().await;
     database.finish().await?;

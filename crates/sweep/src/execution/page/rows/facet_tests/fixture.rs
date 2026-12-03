@@ -3,6 +3,7 @@ use serde_json::json;
 use std::{collections::BTreeMap, fs, path::Path};
 
 pub(super) type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+pub(super) const FIELDS: &str = "browserSettings\nbrowserSettingsArn\ndisplayName\nportal\nportalArn\nportals\nserviceProviderSamlMetadata\nuserSettings\nuserSettingsArn\nzzMetadataBrowserSettingsArn\nedition\n";
 const MODEL: &str = r#"{"smithy":"2.0","shapes":{
 "n#Service":{"type":"service","version":"1","operations":[{"target":"n#ListPortals"},{"target":"n#GetPortal"},{"target":"n#GetPortalServiceProviderMetadata"},{"target":"n#ListBrowserSettings"},{"target":"n#ListUserSettings"}],"traits":{"aws.api#service":{"sdkId":"WorkSpaces Web","endpointPrefix":"workspaces-web","arnNamespace":"workspaces-web"},"aws.auth#sigv4":{"name":"workspaces-web"},"aws.protocols#restJson1":{}}},
 "n#ListPortals":{"type":"operation","input":{"target":"n#Empty"},"output":{"target":"n#ListPortalsOutput"},"traits":{"smithy.api#http":{"method":"GET","uri":"/portals"}}},
@@ -71,9 +72,7 @@ fn compile(candidates: bool, secondary: bool, branched: bool) -> TestResult<Vec<
         &[policies],
         &catalog_tool::classes::DenyList::builtin(),
     )?;
-    let fields = smithy::Registry::parse(
-        "browserSettings\nbrowserSettingsArn\ndisplayName\nportal\nportalArn\nportals\nserviceProviderSamlMetadata\nuserSettings\nuserSettingsArn\nzzMetadataBrowserSettingsArn\nedition\n",
-    )?;
+    let fields = smithy::Registry::parse(FIELDS)?;
     let base = smithy::build_catalog(&source, &fields, "canonical-facet-fixture")?;
     let primary = kind_map::RelationMapping {
         source_kind: "AWS::WorkSpacesWeb::Portal",

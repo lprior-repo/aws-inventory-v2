@@ -1,0 +1,20 @@
+[package]
+name = "inventory-sdk-services-harness-group-45"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+inventory-core.workspace = true
+inventory-sdk-runtime = { path = "../sdk-runtime" }
+aws-smithy-types = "1"
+num-traits = "0.2"
+aws-sdk-route53 = { version = "=1.139.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-route53profiles = { version = "=1.103.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-route53recoverycontrolconfig = { version = "=1.124.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-route53resolver = { version = "=1.135.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-rtbfabric = { version = "=1.43.0", default-features = false, features = ["rt-tokio"] }
+
+[lints]
+workspace = true

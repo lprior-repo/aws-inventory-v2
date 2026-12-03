@@ -1,0 +1,26 @@
+use inventory_core::record::Value;
+use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+
+fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
+
+fn convert_arntype_61726e54797065_7(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("arnType")) } }
+fn convert_rolenametype_726f6c654e616d6554797065_12(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("roleNameType")) } }
+pub(super) fn convert_attach_role_policy() -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
+    let fields = std::collections::BTreeMap::new();
+    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+}
+
+
+pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
+    let client = super::client(context)?;
+    let builder = client.attach_role_policy();
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[19539, 22856])?;
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(19539).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_policy_arn(Some(convert_arntype_61726e54797065_7(field_value)?)), None => return Err(input_value_error("missing required field PolicyArn")), };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(22856).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_role_name(Some(convert_rolenametype_726f6c654e616d6554797065_12(field_value)?)), None => return Err(input_value_error("missing required field RoleName")), };
+    let (capture, interceptor) = inventory_sdk_runtime::response_capture();
+    context.await_sdk(async {
+        builder.customize().interceptor(interceptor).send().await
+            .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
+    }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    capture.finish_page(convert_attach_role_policy)
+}

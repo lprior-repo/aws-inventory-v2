@@ -126,7 +126,15 @@ pub(super) fn reference(id: &str, indexes: &BTreeMap<&str, usize>) -> Result<Val
 }
 
 fn prelude_shape(id: &str) -> Option<&'static str> {
-    match id.strip_prefix("smithy.api#")? {
+    match id {
+        "smithy.api#Document" => Some("document"),
+        "smithy.api#Unit" => Some("unit"),
+        _ => prelude_scalar(id),
+    }
+}
+
+pub(super) fn prelude_scalar(target: &str) -> Option<&'static str> {
+    match target.strip_prefix("smithy.api#")? {
         "Blob" => Some("blob"),
         "Boolean" | "PrimitiveBoolean" => Some("boolean"),
         "String" => Some("string"),
@@ -136,11 +144,9 @@ fn prelude_shape(id: &str) -> Option<&'static str> {
         "Long" | "PrimitiveLong" => Some("long"),
         "Float" | "PrimitiveFloat" => Some("float"),
         "Double" | "PrimitiveDouble" => Some("double"),
+        "Timestamp" => Some("timestamp"),
         "BigInteger" => Some("bigInteger"),
         "BigDecimal" => Some("bigDecimal"),
-        "Timestamp" => Some("timestamp"),
-        "Document" => Some("document"),
-        "Unit" => Some("unit"),
         _ => None,
     }
 }

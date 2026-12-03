@@ -3,7 +3,7 @@ use super::fixture_catalog::{
 };
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
 };
@@ -77,9 +77,27 @@ fn selected_model(service: &str, date: &str, operations: &[&str]) -> TestResult<
     Ok(model)
 }
 
-fn endpoint(service: &str) -> TestResult<endpoints::VerifiedEndpoint> {
+fn sigv4_name(model: &Value) -> TestResult<&str> {
+    model
+        .get("shapes")
+        .and_then(Value::as_object)
+        .and_then(|shapes| {
+            shapes
+                .values()
+                .find(|shape| shape.get("type").and_then(Value::as_str) == Some("service"))
+        })
+        .and_then(|service| service.get("traits"))
+        .and_then(Value::as_object)
+        .and_then(|traits| traits.get("aws.auth#sigv4"))
+        .and_then(|trait_value| trait_value.get("name"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| "service aws.auth#sigv4.name missing".into())
+}
+
+fn endpoint(model: &Value) -> TestResult<endpoints::VerifiedEndpoint> {
+    let name = sigv4_name(model)?;
     let properties =
-        json!({"authSchemes":[{"name":"sigv4","signingName":service,"signingRegion":"us-east-1"}]});
+        json!({"authSchemes":[{"name":"sigv4","signingName":name,"signingRegion":"us-east-1"}]});
     let document = json!({"version":"1.0","parameters":{"Region":{"type":"string"}},"rules":[{"type":"endpoint","conditions":[],"endpoint":{"url":"https://fixture.example.test","properties":properties}}]});
     let rules = endpoints::RuleSet::parse(Path::new("ac-consumer-endpoint.json"), &document)?;
     let cases: Vec<endpoints::Case> = serde_json::from_value(
@@ -87,7 +105,7 @@ fn endpoint(service: &str) -> TestResult<endpoints::VerifiedEndpoint> {
     )?;
     rules
         .run_cases(&cases)?
-        .verified_endpoint(Some(service))
+        .verified_endpoint(Some(name))
         .map_err(|error| format!("fixture endpoint evidence failed: {error:?}").into())
 }
 
@@ -114,20 +132,8 @@ pub(super) fn compile_many_with(
             ))
         })
         .collect::<TestResult<Vec<_>>>()?;
-    let mut names = BTreeSet::new();
-    for (_, _, _, model) in &models {
-        let shapes = model
-            .get("shapes")
-            .and_then(Value::as_object)
-            .ok_or("shapes missing")?;
-        names.extend(
-            shapes
-                .values()
-                .filter_map(|shape| shape.get("members").and_then(Value::as_object))
-                .flat_map(|members| members.keys().cloned()),
-        );
-    }
-    let fields = smithy::Registry::default().extend(names)?;
+    let fields =
+        smithy::Registry::parse(&fs::read_to_string(root().join("catalog/field-ids.txt"))?)?;
     let temporary = tempfile::tempdir()?;
     let mut policies = Vec::new();
     let mut endpoints = BTreeMap::new();
@@ -141,7 +147,7 @@ pub(super) fn compile_many_with(
             serde_json::to_vec(model)?,
         )?;
         policies.push(customize(service, selected_policy(service, operations)?)?);
-        endpoints.insert((*service).to_owned(), endpoint(service)?);
+        endpoints.insert((*service).to_owned(), endpoint(model)?);
     }
     let checked = overlay::check_policies(temporary.path(), &policies, &DenyList::builtin())?;
     let base = smithy::build_catalog(temporary.path(), &fields, "ac-consumer-regression")?;

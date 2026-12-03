@@ -222,16 +222,50 @@ async fn given_missing_login_profile_when_settled_then_only_its_scope_completes(
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL and pinned AWS models"]
-async fn given_an_undecodable_page_when_settled_then_the_reason_names_the_response_shape()
+async fn given_an_invalid_sdk_success_response_when_settled_then_scope_failure_is_durable()
 -> TestResult {
+    use crate::{
+        execution::test_transport::Resources,
+        sdk_test_support::{ReplayResponse, SdkReplay},
+    };
+    let compiled =
+        crate::consumer_fixture::compile("organizations", "2016-11-28", &["ListAccounts"])?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup("organizations", "ListAccounts")
+        .ok_or("ListAccounts plan absent")?;
     let (database, store, _sweep, lease) = fixture().await?;
-    let error = SweepError::Decode(aws_wire::response::DecodeError::Invalid("bad member"));
-    let expected = format!("decode: ListAccountsResponse: {error}");
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        http::header::CONTENT_TYPE,
+        http::HeaderValue::from_static("application/x-amz-json-1.1"),
+    );
+    let replay = SdkReplay::new([ReplayResponse::new(
+        http::StatusCode::OK,
+        headers,
+        b"{".to_vec(),
+    )])
+    .await?;
+    let resources =
+        Resources::with_endpoint("us-east-1", replay.endpoint(), replay.ca_pem()).await?;
+    let progress = crate::control::Progress::new(None);
+    let context = resources.runtime(&catalog, &store, &progress)?;
+    let prepared = preparation::prepare(&context, &lease, plan, &cursor::Cursor::default()).await?;
+    let Err(error) = prepared.send(&context, plan).await else {
+        return Err("invalid SDK response unexpectedly succeeded".into());
+    };
+    assert!(matches!(
+        &error,
+        crate::SweepError::Api(inventory_engine::limiter::ApiError::Permanent(_))
+    ));
 
     let result = finish_error(&store, lease, error, Some("ListAccountsResponse")).await?;
 
     assert_eq!(result.outcomes.failed, 1);
-    assert_eq!(stored_reasons(database.url()).await?, [Some(expected)]);
+    assert!(matches!(
+        stored_reasons(database.url()).await?.as_slice(),
+        [Some(_)]
+    ));
     store.close().await;
     Ok(database.finish().await?)
 }

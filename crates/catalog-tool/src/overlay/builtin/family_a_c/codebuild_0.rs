@@ -80,32 +80,20 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListReportGroups",
             OperationOverlay {
                 queryable: vec![path("$")?],
-                ..read(
-                    "reportGroups",
-                    Identity::Arn(path("$")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("reportGroups", "$", Some(("nextToken", "nextToken")))?
             },
         ),
         (
             "ListReports",
             OperationOverlay {
                 queryable: vec![path("$")?],
-                ..read(
-                    "reports",
-                    Identity::Arn(path("$")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("reports", "$", Some(("nextToken", "nextToken")))?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListReportsForReportGroup",
-            deferred_missing_binding(
-                &["reportGroupArn"],
-                "Returns a list of ARNs for the reports that belong to a ReportGroup .",
-            ),
+            &["reportGroupArn"],
+            "Returns a list of ARNs for the reports that belong to a ReportGroup .",
         ),
         (
             "ListSandboxes",
@@ -135,12 +123,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListSourceCredentials",
             OperationOverlay {
                 queryable: vec![path("arn")?],
-                ..read(
-                    "sourceCredentialsInfos",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("sourceCredentialsInfos", "arn", None)?
             },
         ),
         (

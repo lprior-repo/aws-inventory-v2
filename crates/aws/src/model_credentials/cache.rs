@@ -20,7 +20,6 @@ impl Now {
 
 pub(super) struct Cached {
     pub raw: aws_credential_types::Credentials,
-    pub wire: aws_wire::sign::Credentials,
     refresh_at: Instant,
     wall_refresh_at: Option<SystemTime>,
 }
@@ -31,6 +30,9 @@ impl Cached {
         now: Now,
         options: CredentialCacheOptions,
     ) -> Result<Self, CredentialError> {
+        if !valid_identity(&raw) {
+            return Err(CredentialError::InvalidCredentials);
+        }
         let wall_refresh_at = raw
             .expiry()
             .map(|expiry| {
@@ -52,15 +54,8 @@ impl Cached {
             .monotonic
             .checked_add(ttl)
             .ok_or(CredentialError::Expired)?;
-        let wire = aws_wire::sign::Credentials::new(
-            raw.access_key_id(),
-            raw.secret_access_key(),
-            raw.session_token(),
-        )
-        .map_err(CredentialError::Wire)?;
         Ok(Self {
             raw,
-            wire,
             refresh_at,
             wall_refresh_at,
         })
@@ -69,6 +64,20 @@ impl Cached {
     fn fresh(&self, now: Now) -> bool {
         now.monotonic < self.refresh_at && self.wall_refresh_at.is_none_or(|at| now.wall < at)
     }
+}
+
+fn valid_identity(raw: &aws_credential_types::Credentials) -> bool {
+    let id = raw.access_key_id();
+    visible(id, 128)
+        && id.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        && visible(raw.secret_access_key(), 128)
+        && raw
+            .session_token()
+            .is_none_or(|token| visible(token, 16_384))
+}
+
+fn visible(value: &str, max: usize) -> bool {
+    !value.is_empty() && value.len() <= max && value.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
 #[derive(Default)]

@@ -39,33 +39,8 @@ pub struct ServeArgs {
         help = "Maximum API calls per sweep per profile"
     )]
     pub max_pages: u32,
-    #[arg(long, default_value_t = 16, help = "Concurrency for each sweep")]
-    pub concurrency: usize,
-    #[arg(
-        long,
-        default_value_t = 1,
-        value_parser = clap::value_parser!(u16).range(1..=64),
-        help = "Parallel collectors sharing each account's request and memory limits; cannot exceed concurrency"
-    )]
-    pub account_execution_workers: u16,
-    #[arg(
-        long = "max-rps",
-        value_parser = super::parse_milli_rps,
-        help = "Most requests per second per account/Region quota bucket (service by default; EC2 operation unless the catalog sets a group). Up to three decimal places; fractional rates must be below 1"
-    )]
-    pub max_rps_milli: Option<u32>,
-    #[arg(
-        long,
-        value_parser = clap::value_parser!(u32).range(1..=100_000),
-        help = "Initial adaptive requests/s per quota bucket (default: 10, or a lower max-rps). Must not exceed a whole-number max-rps; throttle feedback and Retry-After remain active"
-    )]
-    pub initial_rps: Option<u32>,
-    #[arg(
-        long,
-        value_parser = clap::value_parser!(u16).range(1..=4_096),
-        help = "Concurrent requests per quota bucket (default: min(concurrency, 8)); cannot exceed concurrency"
-    )]
-    pub per_bucket_concurrency: Option<u16>,
+    #[arg(long)]
+    pub account_execution_workers: Option<usize>,
     #[arg(long, requires = "ca_bundle", help = "Custom endpoint URL")]
     pub endpoint: Option<String>,
     #[arg(
@@ -77,13 +52,13 @@ pub struct ServeArgs {
     #[arg(
         long,
         env = "INVENTORY_SWEEP_IDLE_TIMEOUT_MS",
-        help = "Idle lifetime for pooled connections in milliseconds (default: 1000)"
+        help = "Idle lifetime for pooled connections in milliseconds (default: 90000)"
     )]
     pub idle_timeout_ms: Option<u64>,
     #[arg(
         long,
         env = "INVENTORY_SWEEP_POOL_IDLE_PER_HOST",
-        help = "Idle connections per endpoint (default: the connection limit, up to 8)"
+        help = "Idle connections per endpoint (default: the connection limit, up to 16)"
     )]
     pub pool_idle_per_host: Option<usize>,
 }
@@ -98,11 +73,7 @@ impl std::fmt::Debug for ServeArgs {
             .field("region", &self.region)
             .field("interval", &self.interval)
             .field("max_pages", &self.max_pages)
-            .field("concurrency", &self.concurrency)
             .field("account_execution_workers", &self.account_execution_workers)
-            .field("max_rps_milli", &self.max_rps_milli)
-            .field("initial_rps", &self.initial_rps)
-            .field("per_bucket_concurrency", &self.per_bucket_concurrency)
             .field("endpoint", &self.endpoint)
             .field("ca_bundle", &self.ca_bundle)
             .field("idle_timeout_ms", &self.idle_timeout_ms)

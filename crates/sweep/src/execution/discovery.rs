@@ -65,8 +65,8 @@ pub(super) struct RequestEndpoint {
 }
 
 impl RequestEndpoint {
-    pub(super) fn url(&self) -> &str {
-        self.discovered_url.as_deref().unwrap_or(&self.modeled.url)
+    pub(super) fn discovered_url(&self) -> Option<&str> {
+        self.discovered_url.as_deref()
     }
 }
 
@@ -160,17 +160,15 @@ async fn discovery_call(
     region: inventory_core::inventory::RegionId,
 ) -> Result<call::DecodedResponse, SweepError> {
     let bootstrap = &context.bootstrap;
-    let url = super::endpoint_url(bootstrap.config, &endpoint.url)?;
     let region = inventory_core::inventory::Region::Regional(region);
     let base = input::root_bindings(plan, Some(&context.account), Some(&region))?;
     call::Call {
-        client: bootstrap.client,
+        context: bootstrap.client,
         executor: bootstrap.executor,
-        credentials: bootstrap.credentials,
         plan,
         endpoint,
-        url,
-        emulator_endpoint_override: bootstrap.config.endpoint_override()?.is_some(),
+        endpoint_override: bootstrap.config.endpoint_override()?,
+        endpoint_url: None,
         base: &base,
         fields: &[],
         metrics: bootstrap.metrics,

@@ -23,44 +23,26 @@ fn accelerator_rows() -> Result<Vec<(&'static str, crate::overlay::OperationOver
     Ok(vec![
         (
             "ListAccelerators",
-            policy::query(
-                policy::scope(
-                    policy::enumerate(
-                        "Accelerators",
-                        policy::arn("AcceleratorArn")?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
-                    crate::overlay::Scope::Account,
-                ),
-                &["AcceleratorArn"],
+            account_paginated_query(
+                "Accelerators",
+                policy::arn("AcceleratorArn")?,
+                "AcceleratorArn",
             )?,
         ),
         (
             "ListCrossAccountAttachments",
-            policy::query(
-                policy::scope(
-                    policy::enumerate(
-                        "CrossAccountAttachments",
-                        policy::arn("AttachmentArn")?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
-                    crate::overlay::Scope::Account,
-                ),
-                &["AttachmentArn"],
+            account_paginated_query(
+                "CrossAccountAttachments",
+                policy::arn("AttachmentArn")?,
+                "AttachmentArn",
             )?,
         ),
         (
             "ListCustomRoutingAccelerators",
-            policy::query(
-                policy::scope(
-                    policy::enumerate(
-                        "Accelerators",
-                        policy::arn("AcceleratorArn")?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
-                    crate::overlay::Scope::Account,
-                ),
-                &["AcceleratorArn"],
+            account_paginated_query(
+                "Accelerators",
+                policy::arn("AcceleratorArn")?,
+                "AcceleratorArn",
             )?,
         ),
     ])
@@ -70,16 +52,13 @@ fn detail_rows() -> Result<Vec<(&'static str, crate::overlay::OperationOverlay)>
     Ok(vec![
         (
             "DescribeAccelerator",
-            policy::query(
-                policy::scope(
-                    policy::bind(
-                        policy::enumerate("Accelerator", policy::arn("AcceleratorArn")?, None)?,
-                        "AcceleratorArn",
-                        "ListAccelerators",
-                        "AcceleratorArn",
-                    )?,
-                    crate::overlay::Scope::Account,
-                ),
+            account_query(
+                policy::bind(
+                    policy::enumerate("Accelerator", policy::arn("AcceleratorArn")?, None)?,
+                    "AcceleratorArn",
+                    "ListAccelerators",
+                    "AcceleratorArn",
+                )?,
                 &["AcceleratorArn"],
             )?,
         ),
@@ -121,20 +100,17 @@ fn detail_rows() -> Result<Vec<(&'static str, crate::overlay::OperationOverlay)>
         ),
         (
             "ListCustomRoutingPortMappings",
-            policy::query(
-                policy::scope(
-                    policy::bind(
-                        policy::enumerate(
-                            "PortMappings",
-                            port_mapping_identity()?,
-                            Some(("NextToken", "NextToken")),
-                        )?,
-                        "AcceleratorArn",
-                        "ListCustomRoutingAccelerators",
-                        "AcceleratorArn",
+            account_query(
+                policy::bind(
+                    policy::enumerate(
+                        "PortMappings",
+                        port_mapping_identity()?,
+                        Some(("NextToken", "NextToken")),
                     )?,
-                    Scope::Account,
-                ),
+                    "AcceleratorArn",
+                    "ListCustomRoutingAccelerators",
+                    "AcceleratorArn",
+                )?,
                 &[
                     "AcceleratorPort",
                     "EndpointGroupArn",
@@ -176,17 +152,7 @@ fn tag_byoip_rows() -> Result<Vec<(&'static str, crate::overlay::OperationOverla
         ),
         (
             "ListByoipCidrs",
-            policy::query(
-                policy::scope(
-                    policy::enumerate(
-                        "ByoipCidrs",
-                        policy::key("Cidr")?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
-                    crate::overlay::Scope::Account,
-                ),
-                &["Cidr"],
-            )?,
+            account_paginated_query("ByoipCidrs", policy::key("Cidr")?, "Cidr")?,
         ),
     ])
 }
@@ -199,26 +165,41 @@ fn set_routing(approved: &mut Vec<(&'static str, crate::overlay::OperationOverla
     }
 }
 
+fn account_query(
+    operation: crate::overlay::OperationOverlay,
+    members: &[&str],
+) -> Result<crate::overlay::OperationOverlay, NameError> {
+    policy::query(policy::scope(operation, Scope::Account), members)
+}
+
+fn account_paginated_query(
+    items: &str,
+    identity: Identity,
+    member: &str,
+) -> Result<crate::overlay::OperationOverlay, NameError> {
+    account_query(
+        policy::enumerate(items, identity, Some(("NextToken", "NextToken")))?,
+        &[member],
+    )
+}
+
 fn child(
     items: &str,
     identity: &str,
     input: &str,
     parent: &str,
 ) -> Result<crate::overlay::OperationOverlay, NameError> {
-    policy::query(
-        policy::scope(
-            policy::bind(
-                policy::enumerate(
-                    items,
-                    policy::arn(identity)?,
-                    Some(("NextToken", "NextToken")),
-                )?,
-                input,
-                parent,
-                input,
+    account_query(
+        policy::bind(
+            policy::enumerate(
+                items,
+                policy::arn(identity)?,
+                Some(("NextToken", "NextToken")),
             )?,
-            Scope::Account,
-        ),
+            input,
+            parent,
+            input,
+        )?,
         &[identity],
     )
 }

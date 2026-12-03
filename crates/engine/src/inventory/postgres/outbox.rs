@@ -7,7 +7,8 @@ use inventory_core::inventory::ResourceKey;
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
 use std::collections::BTreeMap;
 
-const INSERT: &str = "WITH input AS (SELECT * FROM UNNEST($1::bytea[],$2::boolean[]) u(key,deleted)), pending AS MATERIALIZED(SELECT count(*) AS count,bool_or(full_rebuild) AS rebuilding FROM projection_outbox), additions AS (SELECT count(*) AS count FROM input i WHERE NOT EXISTS(SELECT 1 FROM projection_outbox p WHERE p.resource_key=i.key)), decision AS MATERIALIZED(SELECT COALESCE(p.rebuilding,false) OR p.count+a.count>$3 AS rebuild FROM pending p CROSS JOIN additions a), cleared AS (DELETE FROM projection_outbox WHERE NOT full_rebuild AND (SELECT rebuild FROM decision)), selected AS (SELECT decode('00','hex') AS key,false AS deleted,true AS full_rebuild WHERE (SELECT rebuild FROM decision) UNION ALL SELECT key,deleted,false FROM input WHERE NOT (SELECT rebuild FROM decision)) INSERT INTO projection_outbox(resource_key,revision,deleted,full_rebuild) SELECT key,nextval('inventory.projection_revision_seq'),deleted,full_rebuild FROM selected WHERE true ON CONFLICT(resource_key) DO UPDATE SET revision=EXCLUDED.revision,deleted=EXCLUDED.deleted,full_rebuild=EXCLUDED.full_rebuild";
+// Rebuild at the queue cap, using a bounded probe instead of counting the full backlog.
+const INSERT: &str = "WITH input AS (SELECT * FROM UNNEST($1::bytea[],$2::boolean[]) u(key,deleted)), pending AS MATERIALIZED(SELECT EXISTS(SELECT 1 FROM projection_outbox WHERE resource_key=decode('00','hex') AND full_rebuild) AS rebuilding), additions AS (SELECT count(*) AS count FROM input i WHERE NOT EXISTS(SELECT 1 FROM projection_outbox p WHERE p.resource_key=i.key)), decision AS MATERIALIZED(SELECT p.rebuilding OR a.count>$3 OR EXISTS(SELECT 1 FROM projection_outbox LIMIT 1 OFFSET GREATEST($3-a.count,0)) AS rebuild FROM pending p CROSS JOIN additions a), cleared AS (DELETE FROM projection_outbox WHERE NOT full_rebuild AND (SELECT rebuild FROM decision)), selected AS (SELECT decode('00','hex') AS key,false AS deleted,true AS full_rebuild WHERE (SELECT rebuild FROM decision) UNION ALL SELECT key,deleted,false FROM input WHERE NOT (SELECT rebuild FROM decision)) INSERT INTO projection_outbox(resource_key,revision,deleted,full_rebuild) SELECT key,nextval('inventory.projection_revision_seq'),deleted,full_rebuild FROM selected WHERE true ON CONFLICT(resource_key) DO UPDATE SET revision=EXCLUDED.revision,deleted=EXCLUDED.deleted,full_rebuild=EXCLUDED.full_rebuild";
 
 /// Transaction-owned latest-state invalidations. Publication takes the global
 /// revision fence only after resource and reference work has finished.
@@ -51,9 +52,7 @@ impl Pending {
             .map(resource_bytes)
             .collect::<Result<Vec<_>, _>>()?;
         let deleted: Vec<_> = self.entries.values().copied().collect();
-        sqlx::query("SELECT pg_advisory_xact_lock(14,1)")
-            .execute(&mut **tx)
-            .await?;
+        lock_revision(tx).await?;
         if self.full_rebuild {
             return reset_outbox(tx).await;
         }
@@ -102,9 +101,7 @@ pub(super) async fn ack(store: &PgStore, ack: ProjectionAck) -> Result<u64, Stor
         None => vec![0],
     };
     let mut tx = store.pool.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(14,1)")
-        .execute(&mut *tx)
-        .await?;
+    lock_revision(&mut tx).await?;
     let affected =
         sqlx::query("DELETE FROM projection_outbox WHERE resource_key=$1 AND revision=$2")
             .bind(key)
@@ -121,18 +118,18 @@ pub(super) async fn ack(store: &PgStore, ack: ProjectionAck) -> Result<u64, Stor
 }
 
 pub(super) async fn request_rebuild(store: &PgStore) -> Result<(), StoreError> {
-    let mut tx = rebuild_transaction(store).await?;
+    let mut tx = store.pool.begin().await?;
+    lock_revision(&mut tx).await?;
     reset_outbox(&mut tx).await?;
     tx.commit().await?;
     Ok(())
 }
 
-async fn rebuild_transaction(store: &PgStore) -> Result<Transaction<'_, Postgres>, StoreError> {
-    let mut tx = store.pool.begin().await?;
+async fn lock_revision(tx: &mut Transaction<'_, Postgres>) -> Result<(), StoreError> {
     sqlx::query("SELECT pg_advisory_xact_lock(14,1)")
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-    Ok(tx)
+    Ok(())
 }
 
 async fn reset_outbox(tx: &mut Transaction<'_, Postgres>) -> Result<(), StoreError> {

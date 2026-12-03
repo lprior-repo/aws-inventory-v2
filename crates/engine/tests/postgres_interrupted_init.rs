@@ -1,7 +1,10 @@
 //! R07: an interrupted PostgreSQL initialization is distinguishable from a ready
 //! schema and `create` resumes it instead of failing forever.
+#[path = "postgres_support/catalog_store.rs"]
+mod catalog_store;
 mod postgres_support;
 
+use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, StoreError};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use postgres_support::{TestResult, registry};
@@ -12,17 +15,19 @@ use sqlx::PgPool;
 async fn given_interrupted_batch_when_created_again_then_initialization_resumes() -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;
     let pool = PgPool::connect(database.url()).await?;
-    let result = check(&pool, &DatabaseUrl::parse(database.url())?).await;
+    let result = check(&pool, database.url()).await;
     pool.close().await;
     database.finish().await?;
     result
 }
 
-async fn check(pool: &PgPool, url: &DatabaseUrl) -> TestResult {
+async fn check(pool: &PgPool, url: &str) -> TestResult {
+    let parsed = DatabaseUrl::parse(url)?;
     let config = PgWriteConfig::default();
     // Fail the last table, the only one in the second 200-table batch, after the
     // first batch has committed.
-    let (registry, _) = registry(201, None)?;
+    let (registry, bytes) = registry(201, None)?;
+    let local_catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let Some(last) = registry.schemas().last() else {
         return Err("registry is empty".into());
     };
@@ -40,12 +45,19 @@ async fn check(pool: &PgPool, url: &DatabaseUrl) -> TestResult {
         .execute(pool)
         .await?;
 
-    assert!(PgStore::create(url, registry, config).await.is_err());
+    assert!(PgStore::create(&parsed, registry, config).await.is_err());
 
-    assert!(!PgStore::is_ready(url, config).await?);
+    assert!(
+        PgStore::is_ready(&parsed, config, &local_catalog)
+            .await?
+            .is_none()
+    );
+    let open_result =
+        crate::postgres_interrupted_init::catalog_store::open_store(url, config).await;
     assert!(matches!(
-        PgStore::open(url, config).await,
-        Err(StoreError::InitializationIncomplete)
+        open_result,
+        Err(error) if error.downcast_ref::<StoreError>()
+            .is_some_and(|error| matches!(error, StoreError::InitializationIncomplete))
     ));
     let created: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.kind_schemas")
         .fetch_one(pool)
@@ -54,7 +66,7 @@ async fn check(pool: &PgPool, url: &DatabaseUrl) -> TestResult {
 
     let (other, _) = registry_with_other_digest()?;
     assert!(matches!(
-        PgStore::create(url, other, config).await,
+        PgStore::create(&parsed, other, config).await,
         Err(StoreError::CatalogMismatch)
     ));
 
@@ -62,15 +74,22 @@ async fn check(pool: &PgPool, url: &DatabaseUrl) -> TestResult {
         .execute(pool)
         .await?;
     let (registry, _) = self::registry(201, None)?;
-    PgStore::create(url, registry, config).await?.close().await;
+    PgStore::create(&parsed, registry, config)
+        .await?
+        .close()
+        .await;
 
-    assert!(PgStore::is_ready(url, config).await?);
-    let reopened = PgStore::open(url, config).await?;
+    assert!(
+        PgStore::is_ready(&parsed, config, &local_catalog)
+            .await?
+            .is_some()
+    );
+    let reopened = crate::postgres_interrupted_init::catalog_store::open_store(url, config).await?;
     assert_eq!(reopened.registry().schemas().len(), 201);
     reopened.close().await;
     let (registry, _) = self::registry(201, None)?;
     assert!(matches!(
-        PgStore::create(url, registry, config).await,
+        PgStore::create(&parsed, registry, config).await,
         Err(StoreError::Invalid("inventory schema already exists"))
     ));
     Ok(())

@@ -8,19 +8,38 @@ async fn given_directory_buckets_when_express_control_xml_pages_resume_then_endp
     scenario
         .seed(fixture::plan(&catalog, "s3", "ListDirectoryBuckets")?)
         .await?;
-    scenario.run(&catalog,2,|plan,lease,wire| {
-        let endpoint=routing::resolve(plan,&RegionId::parse("us-east-1")?)?;
-        assert_eq!(endpoint.signing_region,"us-east-1");
-        assert_eq!(endpoint.signing_name,"s3express");
-        assert_eq!(wire.uri().host(),Some("s3express-control.us-east-1.amazonaws.com"));
-        assert_eq!(wire.uri().path(),"/");
-        let second=lease.token().is_some();
-        assert_eq!(wire.uri().query().is_some_and(|query|query.contains("continuation-token=page-two")),second);
-        let page=if second {"b"} else {"a"};
-        let arn=if second {String::new()} else {"<BucketArn>arn:aws:s3express:us-east-1:123456789012:bucket/owned-a--use1-az4--x-s3</BucketArn>".to_owned()};
-        let token=if second {""} else {"<ContinuationToken>page-two</ContinuationToken>"};
-        Ok(format!("<ListAllMyDirectoryBucketsResult><Buckets><Bucket><Name>owned-{page}--use1-az4--x-s3</Name>{arn}</Bucket></Buckets>{token}</ListAllMyDirectoryBucketsResult>").into_bytes())
-    }).await?;
+    scenario
+        .run(&catalog, 2, |plan, lease, wire| {
+            let endpoint = routing::resolve(plan, &RegionId::parse("us-east-1")?)?;
+            assert_eq!(endpoint.signing_region, "us-east-1");
+            assert_eq!(endpoint.signing_name, "s3express");
+            assert_eq!(
+                http::Uri::try_from(endpoint.url.as_str())?.host(),
+                Some("s3express-control.us-east-1.amazonaws.com")
+            );
+            assert_eq!(wire.method(), http::Method::GET);
+            assert_eq!(wire.body().as_ref(), b"");
+            let second = lease.token().is_some();
+            assert_eq!(
+                wire.uri()
+                    .query()
+                    .is_some_and(|query| query.contains("continuation-token=page-two")),
+                second
+            );
+            let page = if second { "b" } else { "a" };
+            let mut bucket = json!({"Name":format!("owned-{page}--use1-az4--x-s3")});
+            if !second {
+                bucket["BucketArn"] = json!(
+                    "arn:aws:s3express:us-east-1:123456789012:bucket/owned-a--use1-az4--x-s3"
+                );
+            }
+            let mut response = json!({"Buckets":[bucket]});
+            if !second {
+                response["ContinuationToken"] = json!("page-two");
+            }
+            bytes(response)
+        })
+        .await?;
     let saved = scenario.saved().await?;
     assert_eq!(
         saved,
@@ -59,8 +78,10 @@ async fn given_all_owned_snapshot_classes_when_query_markers_resume_then_backup_
         assert_eq!(request.split('&').any(|pair|pair=="Marker=page-two"),second);
         assert!(seen.insert((class.to_owned(),second)));
         let page=if second {"b"} else {"a"};
-        let marker=if second {""} else {"<Marker>page-two</Marker>"};
-        Ok(format!("<DescribeDBSnapshotsResponse><DescribeDBSnapshotsResult><DBSnapshots><DBSnapshot><DBSnapshotIdentifier>{class}-{page}</DBSnapshotIdentifier><DBSnapshotArn>arn:aws:rds:us-east-1:123456789012:snapshot:{class}-{page}</DBSnapshotArn><SnapshotType>{class}</SnapshotType><Status>available</Status></DBSnapshot></DBSnapshots>{marker}</DescribeDBSnapshotsResult></DescribeDBSnapshotsResponse>").into_bytes())
+        let response=json!({"DBSnapshots":[{"DBSnapshotIdentifier":format!("{class}-{page}"),"DBSnapshotArn":format!("arn:aws:rds:us-east-1:123456789012:snapshot:{class}-{page}"),"SnapshotType":class,"Status":"available"}]});
+        let mut response=response;
+        if !second { response["Marker"]=json!("page-two"); }
+        bytes(response)
     }).await?;
     assert_eq!(seen.len(), 6);
     let saved = scenario.saved().await?;
@@ -89,13 +110,13 @@ async fn given_public_and_private_zones_when_one_dnssec_response_per_public_zone
     let mut zones = BTreeSet::new();
     scenario.run(&catalog,4,|plan,_,wire| {
         match plan.operation_name() {
-            "ListHostedZones"=>Ok("<ListHostedZonesResponse><HostedZones><HostedZone><Id>/hostedzone/ZA</Id><Name>a.example.test.</Name><CallerReference>a</CallerReference><Config><PrivateZone>false</PrivateZone></Config></HostedZone><HostedZone><Id>/hostedzone/ZB</Id><Name>b.example.test.</Name><CallerReference>b</CallerReference><Config><PrivateZone>false</PrivateZone></Config></HostedZone><HostedZone><Id>/hostedzone/ZPRIVATE</Id><Name>internal.example.test.</Name><CallerReference>private</CallerReference><Config><PrivateZone>true</PrivateZone></Config></HostedZone></HostedZones><IsTruncated>false</IsTruncated><MaxItems>100</MaxItems></ListHostedZonesResponse>".as_bytes().to_vec()),
-            "ListKeys"=>bytes(json!({"Keys":[{"KeyId":"11111111-2222-3333-4444-555555555555","KeyArn":"arn:aws:kms:us-east-1:123456789012:key/11111111-2222-3333-4444-555555555555"}]})),
+            "ListHostedZones"=>bytes(json!({"HostedZones":[{"Id":"/hostedzone/ZA","Name":"a.example.test.","CallerReference":"a","Config":{"PrivateZone":false}},{"Id":"/hostedzone/ZB","Name":"b.example.test.","CallerReference":"b","Config":{"PrivateZone":false}},{"Id":"/hostedzone/ZPRIVATE","Name":"internal.example.test.","CallerReference":"private","Config":{"PrivateZone":true}}],"IsTruncated":false,"MaxItems":"100"})),
+            "ListKeys"=>bytes(json!({"Keys":[{"KeyId":"11111111-2222-3333-4444-555555555555","KeyArn":"arn:aws:kms:us-east-1:123456789012:key/11111111-2222-3333-4444-555555555555"}],"Truncated":false})),
             "GetDNSSEC"=>{
                 let path=wire.uri().path();
                 assert!(matches!(path,"/2013-04-01/hostedzone/ZA/dnssec"|"/2013-04-01/hostedzone/ZB/dnssec"), "unexpected path: {path}");
                 assert!(zones.insert(path.to_owned()));
-                Ok("<GetDNSSECResponse><Status><ServeSignature>SIGNING</ServeSignature></Status><KeySigningKeys><member><Name>same-key-name</Name><KmsArn>arn:aws:kms:us-east-1:123456789012:key/11111111-2222-3333-4444-555555555555</KmsArn><Status>ACTIVE</Status><PublicKey>PUBLIC-DNSSEC-MATERIAL</PublicKey><DSRecord>PUBLIC-DS</DSRecord><DNSKEYRecord>PUBLIC-DNSKEY</DNSKEYRecord></member></KeySigningKeys></GetDNSSECResponse>".as_bytes().to_vec())
+                bytes(json!({"Status":{"ServeSignature":"SIGNING"},"KeySigningKeys":[{"Name":"same-key-name","KmsArn":"arn:aws:kms:us-east-1:123456789012:key/11111111-2222-3333-4444-555555555555","Status":"ACTIVE","PublicKey":"PUBLIC-DNSSEC-MATERIAL","DSRecord":"PUBLIC-DS","DNSKEYRecord":"PUBLIC-DNSKEY"}]}))
             }
             _=>Err("unreviewed DNSSEC operation".into()),
         }

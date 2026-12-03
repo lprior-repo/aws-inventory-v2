@@ -1,13 +1,8 @@
-use super::{bind, inventory, path, paths, token};
-use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope};
+use super::{bind, inventory, path, paths, regional_arn, token};
+use crate::overlay::{Identity, NameError, OperationOverlay, Scope};
 
 pub(super) fn get_browser_settings() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "browserSettings",
-        Identity::Arn(path("browserSettingsArn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("browserSettings", "browserSettingsArn")?;
     operation.queryable = paths(&["browserSettingsArn", "browserPolicy", "customerManagedKey"])?;
     bind(
         &mut operation,
@@ -19,12 +14,7 @@ pub(super) fn get_browser_settings() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn get_data_protection_settings() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "dataProtectionSettings",
-        Identity::Arn(path("dataProtectionSettingsArn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("dataProtectionSettings", "dataProtectionSettingsArn")?;
     operation.queryable = paths(&[
         "dataProtectionSettingsArn",
         "displayName",
@@ -41,12 +31,7 @@ pub(super) fn get_data_protection_settings() -> Result<OperationOverlay, NameErr
 }
 
 pub(super) fn get_ip_access_settings() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "ipAccessSettings",
-        Identity::Arn(path("ipAccessSettingsArn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("ipAccessSettings", "ipAccessSettingsArn")?;
     operation.queryable = paths(&[
         "ipAccessSettingsArn",
         "displayName",
@@ -63,12 +48,7 @@ pub(super) fn get_ip_access_settings() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn get_network_settings() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "networkSettings",
-        Identity::Arn(path("networkSettingsArn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("networkSettings", "networkSettingsArn")?;
     operation.queryable = paths(&["networkSettingsArn", "vpcId"])?;
     bind(
         &mut operation,
@@ -80,12 +60,7 @@ pub(super) fn get_network_settings() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn get_portal() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "portal",
-        Identity::Arn(path("portalArn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("portal", "portalArn")?;
     operation.queryable = paths(&[
         "portalArn",
         "rendererType",
@@ -113,12 +88,7 @@ pub(super) fn get_portal() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn get_session_logger() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "sessionLogger",
-        Identity::Arn(path("sessionLoggerArn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("sessionLogger", "sessionLoggerArn")?;
     operation.queryable = paths(&["sessionLoggerArn", "customerManagedKey", "displayName"])?;
     bind(
         &mut operation,
@@ -130,12 +100,7 @@ pub(super) fn get_session_logger() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn get_trust_store() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "trustStore",
-        Identity::Arn(path("trustStoreArn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("trustStore", "trustStoreArn")?;
     operation.queryable = paths(&["trustStoreArn"])?;
     bind(
         &mut operation,
@@ -147,12 +112,7 @@ pub(super) fn get_trust_store() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn get_user_access_logging_settings() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "userAccessLoggingSettings",
-        Identity::Arn(path("userAccessLoggingSettingsArn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("userAccessLoggingSettings", "userAccessLoggingSettingsArn")?;
     operation.queryable = paths(&["userAccessLoggingSettingsArn", "kinesisStreamArn"])?;
     bind(
         &mut operation,
@@ -164,12 +124,7 @@ pub(super) fn get_user_access_logging_settings() -> Result<OperationOverlay, Nam
 }
 
 pub(super) fn get_user_settings() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "userSettings",
-        Identity::Arn(path("userSettingsArn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("userSettings", "userSettingsArn")?;
     operation.queryable = paths(&[
         "userSettingsArn",
         "copyAllowed",

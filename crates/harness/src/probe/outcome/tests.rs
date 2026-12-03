@@ -77,6 +77,31 @@ fn given_mixed_sample_outcomes_when_settled_then_hard_failure_precedes_items_and
     Ok(())
 }
 
+#[test]
+fn given_sdk_response_decode_error_when_classified_then_decode_shape_is_reported()
+-> Result<(), Box<dyn std::error::Error>> {
+    let catalog = catalog()?;
+    let plan = catalog
+        .lookup("cognito-identity-provider", "ListIdentityProviders")
+        .ok_or("Cognito ListIdentityProviders plan absent")?;
+    let error = SweepError::Api(ApiError::Permanent(
+        "response decode failure: invalid response".into(),
+    ));
+
+    let output_shape = super::output_shape(plan).ok_or("Cognito output shape absent")?;
+    let expected_detail = format!(
+        "shape={output_shape} API executor error: permanent API failure: response decode failure: invalid response"
+    );
+    match super::failed(plan, &error) {
+        Outcome::Failed { class, detail } => {
+            assert_eq!(class, "decode");
+            assert_eq!(detail, expected_detail);
+        }
+        _ => return Err("SDK response decode errors must remain decode failures".into()),
+    }
+    Ok(())
+}
+
 fn catalog()
 -> Result<RuntimeCatalog<'static>, inventory_core::catalog::runtime::RuntimeCatalogError> {
     RuntimeCatalog::from_bytes(include_bytes!("../../../../../catalog/aws-api.catalog"))
@@ -86,4 +111,23 @@ fn plan<'a>(catalog: &'a RuntimeCatalog<'_>) -> Result<&'a CallablePlan<'a>, &'s
     catalog
         .lookup("organizations", "ListAccounts")
         .ok_or("plan absent")
+}
+
+#[test]
+fn given_sdk_transport_and_credential_errors_when_classified_then_telemetry_is_restored() {
+    assert_eq!(
+        super::class(&SweepError::Api(ApiError::Transient("offline".into()))),
+        "transport"
+    );
+    assert_eq!(
+        super::class(&SweepError::Api(ApiError::EndpointAbsent)),
+        "endpoint_absent"
+    );
+    assert_eq!(super::class(&SweepError::Api(ApiError::Timeout)), "timeout");
+    assert_eq!(
+        super::class(&SweepError::Api(ApiError::InvalidConfig(
+            "credentials".into()
+        ))),
+        "credentials"
+    );
 }

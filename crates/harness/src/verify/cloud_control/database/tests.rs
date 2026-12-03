@@ -1,6 +1,6 @@
 use super::*;
 
-#[path = "../../../../tests/verify_cloud_control/store.rs"]
+#[path = "../../../../tests/integration/verify_cloud_control/store.rs"]
 pub(super) mod store;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;

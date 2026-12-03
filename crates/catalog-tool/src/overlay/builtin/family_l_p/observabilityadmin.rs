@@ -2,12 +2,12 @@ use super::policy::{Group, Id, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreateCentralizationRuleForOrganization",
             "CreateDatasetIntegration",
             "CreateS3TableIntegration",
@@ -40,70 +40,48 @@ const GROUPS: &[Group] = &[
             "UpdateTelemetryRule",
             "UpdateTelemetryRuleForOrganization",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &[
             "GetCentralizationRuleForOrganization",
             "GetTelemetryRule",
             "GetTelemetryRuleForOrganization",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (RuleIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetDatasetIntegration", "GetS3TableIntegration"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Arn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (RuleIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetDatasetIntegration", "GetS3TableIntegration"],
+        "Expansion requires request context (Arn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetTelemetryEnrichmentStatus",
             "GetTelemetryEvaluationStatus",
             "GetTelemetryEvaluationStatusForOrganization",
             "ListResourceTelemetry",
             "ListResourceTelemetryForOrganization",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["GetTelemetryPipeline"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (PipelineIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceARN); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["TestTelemetryPipeline"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Records, Configuration); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ValidateTelemetryPipelineConfiguration"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Configuration); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &["GetTelemetryPipeline"],
+        "Expansion requires request context (PipelineIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListTagsForResource"],
+        "Expansion requires request context (ResourceARN); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["TestTelemetryPipeline"],
+        "Expansion requires request context (Records, Configuration); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ValidateTelemetryPipelineConfiguration"],
+        "Expansion requires request context (Configuration); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetConnector",
             "GetConnectorTelemetryManifest",
             "GetConnectorTelemetrySetup",
@@ -112,11 +90,8 @@ const GROUPS: &[Group] = &[
             "ListResourcesByConnector",
             "ListThirdPartyTelemetryEnrichments",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Connector or third-party enrichment identifiers and response contents are not approved for inventory persistence.",
-        ),
-    },
+        "Connector or third-party enrichment identifiers and response contents are not approved for inventory persistence.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

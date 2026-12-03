@@ -29,3 +29,6 @@ pub struct ExecutionBranch {
     pub scope: Scope,
     pub request_region: Option<String>,
 }
+
+#[cfg(test)]
+mod tests;

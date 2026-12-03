@@ -32,26 +32,6 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
         "ListClusterOperationsV2",
         "AWS::ApiOnly::MSKClusterOperation",
     ),
-    operation(
-        "kafkaconnect",
-        "ListConnectors",
-        "AWS::KafkaConnect::Connector",
-    ),
-    operation(
-        "kafkaconnect",
-        "ListCustomPlugins",
-        "AWS::KafkaConnect::CustomPlugin",
-    ),
-    operation(
-        "kafkaconnect",
-        "ListWorkerConfigurations",
-        "AWS::KafkaConnect::WorkerConfiguration",
-    ),
-    operation(
-        "kafkaconnect",
-        "DescribeCustomPlugin",
-        "AWS::KafkaConnect::CustomPlugin",
-    ),
     operation("kendra", "ListIndices", "AWS::Kendra::Index"),
     operation(
         "kendra-ranking",

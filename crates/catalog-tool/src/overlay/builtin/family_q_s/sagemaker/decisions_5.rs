@@ -2,24 +2,10 @@ use super::super::construction::Decisions;
 use crate::classes::DenyReason;
 
 pub(super) const DECISIONS: Decisions = Decisions {
-    deferred: &[
-        (
-            "RenderUiTemplate",
-            "Required selectors Task, RoleArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members RenderedContent, Errors. Pinned purpose: Renders the UI template so that you can preview the worker's experience.",
-        ),
-        (
-            "RetryPipelineExecution",
-            "Required selectors PipelineExecutionArn, ClientRequestToken are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members PipelineExecutionArn. Pinned purpose: Retry the execution of the pipeline.",
-        ),
-        (
-            "Search",
-            "Required selectors Resource are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Results, NextToken, TotalHits. Pinned purpose: Finds SageMaker resources that match a search query. Matching resources are returned as a list of SearchRecord objects in the response. You can sort the search results by any resource property in a ascending or descending order. You can query against",
-        ),
-        (
-            "SearchTrainingPlanOfferings",
-            "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members TrainingPlanOfferings, TrainingPlanExtensionOfferings. Pinned request/ownership contract: Searches for available training plan offerings based on specified criteria. Users search for available plan offerings based on their requirements (e.g., instance type, count, start time, duration). And then, they create a plan that best matches their needs using the ID of the plan offering they want to use. For more information about how to reserve GPU capacity for your SageMaker training jobs or SageMaker HyperPod clusters using Amazon SageMaker",
-        ),
-    ],
+    deferred: &[(
+        "SearchTrainingPlanOfferings",
+        "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members TrainingPlanOfferings, TrainingPlanExtensionOfferings. Pinned request/ownership contract: Searches for available training plan offerings based on specified criteria. Users search for available plan offerings based on their requirements (e.g., instance type, count, start time, duration). And then, they create a plan that best matches their needs using the ID of the plan offering they want to use. For more information about how to reserve GPU capacity for your SageMaker training jobs or SageMaker HyperPod clusters using Amazon SageMaker",
+    )],
     denied: &[(
         DenyReason::Mutating,
         &[

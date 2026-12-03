@@ -1,5 +1,5 @@
 use super::support::{
-    arn, bound, inventory, key, queried, reviewed_with_model_deferrals, tagged, token,
+    arn, arn_paged, bound, inventory, key, queried, reviewed_with_model_deferrals, tagged, token,
 };
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -31,11 +31,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             queried(
                 tagged(
                     bound(
-                        inventory(
+                        arn_paged(
                             "DescribeAccessPoints",
                             "AccessPoints",
-                            arn("AccessPointArn")?,
-                            token("NextToken", "NextToken")?,
+                            "AccessPointArn",
+                            "NextToken",
                         )?,
                         &[("FileSystemId", "DescribeFileSystems", "FileSystemId")],
                     )?,
@@ -51,11 +51,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "DescribeReplicationConfigurations",
                     "Replications",
-                    arn("SourceFileSystemArn")?,
-                    token("NextToken", "NextToken")?,
+                    "SourceFileSystemArn",
+                    "NextToken",
                 )?,
                 &[
                     "SourceFileSystemArn",

@@ -1,5 +1,5 @@
 use super::support::{
-    arn, bound, correlated, inventory, queried, reviewed_with_model_deferrals, token,
+    arn_paged, bound, correlated, inventory, queried, reviewed_with_model_deferrals, token,
 };
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
@@ -9,39 +9,19 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "elementalinference",
         vec![
             queried(
-                inventory(
-                    "ListDictionaries",
-                    "dictionaries",
-                    arn("arn")?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                arn_paged("ListDictionaries", "dictionaries", "arn", "nextToken")?,
                 &["arn", "id", "name", "status"],
             )?,
             queried(
-                inventory(
-                    "ListFeeds",
-                    "feeds",
-                    arn("arn")?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                arn_paged("ListFeeds", "feeds", "arn", "nextToken")?,
                 &["arn", "id", "name", "status"],
             )?,
             queried(
-                inventory(
-                    "ListFunctions",
-                    "functions",
-                    arn("arn")?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                arn_paged("ListFunctions", "functions", "arn", "nextToken")?,
                 &["arn", "id", "name", "status"],
             )?,
             queried(
-                inventory(
-                    "ListQuestionSets",
-                    "questionSets",
-                    arn("arn")?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                arn_paged("ListQuestionSets", "questionSets", "arn", "nextToken")?,
                 &["arn", "id", "name", "latestVersion"],
             )?,
             queried(

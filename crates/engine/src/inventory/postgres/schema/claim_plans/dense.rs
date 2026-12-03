@@ -44,6 +44,7 @@ async fn inspect(rows: i64, mixed: bool, enforce: bool) -> TestResult {
         })
         .ok_or("missing claim candidate subplan")?;
     let (examined, sorts) = candidate_work(candidate)?;
+    let (total_examined, _) = candidate_work(plan.pointer("/0/Plan").ok_or("missing claim plan")?)?;
     eprintln!(
         "DENSE_CLAIM_PLAN rows={rows} mixed={mixed} examined={examined} sorts={sorts} plan={plan}"
     );
@@ -53,6 +54,10 @@ async fn inspect(rows: i64, mixed: bool, enforce: bool) -> TestResult {
             "claim scanned {examined} candidates: {candidate}"
         );
         assert_eq!(sorts, 0, "claim sorted its candidate queue: {candidate}");
+        assert!(
+            total_examined <= 1_280.0,
+            "claim rescanned the queue after finding candidates: {total_examined} rows: {plan}"
+        );
     }
     Ok(())
 }
@@ -89,6 +94,9 @@ async fn explain(url: &str, count: i64, mixed: bool) -> TestResult<Value> {
         .await?;
     shared::create(&mut tx).await?;
     sqlx::query("SET LOCAL search_path=inventory")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("SET LOCAL plan_cache_mode=force_generic_plan")
         .execute(&mut *tx)
         .await?;
     sqlx::query(

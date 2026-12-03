@@ -3,12 +3,10 @@ use crate::overlay::{ContextSource, IdentityField};
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "CreateServiceLinkedAnalyzer",
-            deferred_missing_binding(
-                &["type"],
-                "Creates a service-linked analyzer managed by an Amazon Web Services service. This operation can only be invoked by authorized Amazon Web Services services. Direct customer invocation returns AccessDeniedException . Service-linked…",
-            ),
+            &["type"],
+            "Creates a service-linked analyzer managed by an Amazon Web Services service. This operation can only be invoked by authorized Amazon Web Services services. Direct customer invocation returns AccessDeniedException . Service-linked…",
         ),
         (
             "GetAnalyzer",
@@ -25,12 +23,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .collect(),
                 tags: Some(path("tags")?),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "analyzer",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("analyzer", "arn", None)?
             },
         ),
         (
@@ -68,24 +61,17 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "GetGeneratedPolicy",
-            deferred_missing_binding(
-                &["jobId"],
-                "Retrieves the policy that was generated using StartPolicyGeneration .",
-            ),
+            &["jobId"],
+            "Retrieves the policy that was generated using StartPolicyGeneration .",
         ),
         (
             "ListAnalyzers",
             OperationOverlay {
                 tags: Some(path("tags")?),
                 queryable: vec![path("arn")?, path("name")?],
-                ..read(
-                    "analyzers",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("analyzers", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (

@@ -3,54 +3,42 @@ use crate::overlay::IdentityField;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "CreateCertificateAuthority",
-            deferred_missing_binding(
-                &[
-                    "CertificateAuthorityConfiguration",
-                    "CertificateAuthorityType",
-                ],
-                "Creates a root or subordinate private certificate authority (CA). You must specify the CA configuration, an optional configuration for Online Certificate Status Protocol (OCSP) and/or a certificate revocation list (CRL), the CA…",
-            ),
+            &[
+                "CertificateAuthorityConfiguration",
+                "CertificateAuthorityType",
+            ],
+            "Creates a root or subordinate private certificate authority (CA). You must specify the CA configuration, an optional configuration for Online Certificate Status Protocol (OCSP) and/or a certificate revocation list (CRL), the CA…",
         ),
-        (
+        reviewed_missing_binding(
             "CreateCertificateAuthorityAuditReport",
-            deferred_missing_binding(
-                &[
-                    "CertificateAuthorityArn",
-                    "S3BucketName",
-                    "AuditReportResponseFormat",
-                ],
-                "Creates an audit report that lists every time that your CA private key is used to issue a certificate. The IssueCertificate and RevokeCertificate actions use the private key. To save the audit report to your designated Amazon S3…",
-            ),
+            &[
+                "CertificateAuthorityArn",
+                "S3BucketName",
+                "AuditReportResponseFormat",
+            ],
+            "Creates an audit report that lists every time that your CA private key is used to issue a certificate. The IssueCertificate and RevokeCertificate actions use the private key. To save the audit report to your designated Amazon S3…",
         ),
-        (
+        reviewed_missing_binding(
             "CreatePermission",
-            deferred_missing_binding(
-                &["CertificateAuthorityArn", "Principal", "Actions"],
-                "Grants one or more permissions on a private CA to the Certificate Manager (ACM) service principal ( acm.amazonaws.com ). These permissions allow ACM to issue and renew ACM certificates that reside in the same Amazon Web Services…",
-            ),
+            &["CertificateAuthorityArn", "Principal", "Actions"],
+            "Grants one or more permissions on a private CA to the Certificate Manager (ACM) service principal ( acm.amazonaws.com ). These permissions allow ACM to issue and renew ACM certificates that reside in the same Amazon Web Services…",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteCertificateAuthority",
-            deferred_missing_binding(
-                &["CertificateAuthorityArn"],
-                "Deletes a private certificate authority (CA). You must provide the Amazon Resource Name (ARN) of the private CA that you want to delete. You can find the ARN by calling the ListCertificateAuthorities action. Deleting a CA will…",
-            ),
+            &["CertificateAuthorityArn"],
+            "Deletes a private certificate authority (CA). You must provide the Amazon Resource Name (ARN) of the private CA that you want to delete. You can find the ARN by calling the ListCertificateAuthorities action. Deleting a CA will…",
         ),
-        (
+        reviewed_missing_binding(
             "DeletePermission",
-            deferred_missing_binding(
-                &["CertificateAuthorityArn", "Principal"],
-                "Revokes permissions on a private CA granted to the Certificate Manager (ACM) service principal (acm.amazonaws.com). These permissions allow ACM to issue and renew ACM certificates that reside in the same Amazon Web Services…",
-            ),
+            &["CertificateAuthorityArn", "Principal"],
+            "Revokes permissions on a private CA granted to the Certificate Manager (ACM) service principal (acm.amazonaws.com). These permissions allow ACM to issue and renew ACM certificates that reside in the same Amazon Web Services…",
         ),
-        (
+        reviewed_missing_binding(
             "DeletePolicy",
-            deferred_missing_binding(
-                &["ResourceArn"],
-                "Deletes the resource-based policy attached to a private CA. Deletion will remove any access that the policy has granted. If there is no policy attached to the private CA, this action will return successful. If you delete a policy…",
-            ),
+            &["ResourceArn"],
+            "Deletes the resource-based policy attached to a private CA. Deletion will remove any access that the policy has granted. If there is no policy attached to the private CA, this action will return successful. If you delete a policy…",
         ),
         (
             "DescribeCertificateAuthority",
@@ -69,67 +57,48 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 exclude_response_members: vec![path(
                     "CertificateAuthority.CertificateAuthorityConfiguration.CsrExtensions.SubjectInformationAccess.AccessLocation.Rfc822Name",
                 )?],
-                ..read(
-                    "CertificateAuthority",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("CertificateAuthority", "Arn", None)?
             },
         ),
-        (
+        reviewed_missing_binding(
             "DescribeCertificateAuthorityAuditReport",
-            deferred_missing_binding(
-                &["CertificateAuthorityArn", "AuditReportId"],
-                "Lists information about a specific audit report created by calling the CreateCertificateAuthorityAuditReport action. Audit information is created every time the certificate authority (CA) private key is used. The private key is…",
-            ),
+            &["CertificateAuthorityArn", "AuditReportId"],
+            "Lists information about a specific audit report created by calling the CreateCertificateAuthorityAuditReport action. Audit information is created every time the certificate authority (CA) private key is used. The private key is…",
         ),
-        (
+        reviewed_missing_binding(
             "GetCertificate",
-            deferred_missing_binding(
-                &["CertificateAuthorityArn", "CertificateArn"],
-                "Retrieves a certificate from your private CA or one that has been shared with you. The ARN of the certificate is returned when you call the IssueCertificate action. You must specify both the ARN of your private CA and the ARN of…",
-            ),
+            &["CertificateAuthorityArn", "CertificateArn"],
+            "Retrieves a certificate from your private CA or one that has been shared with you. The ARN of the certificate is returned when you call the IssueCertificate action. You must specify both the ARN of your private CA and the ARN of…",
         ),
-        (
+        reviewed_missing_binding(
             "GetCertificateAuthorityCertificate",
-            deferred_missing_binding(
-                &["CertificateAuthorityArn"],
-                "Retrieves the certificate and certificate chain for your private certificate authority (CA) or one that has been shared with you. Both the certificate and the chain are base64 PEM-encoded. The chain does not include the CA…",
-            ),
+            &["CertificateAuthorityArn"],
+            "Retrieves the certificate and certificate chain for your private certificate authority (CA) or one that has been shared with you. Both the certificate and the chain are base64 PEM-encoded. The chain does not include the CA…",
         ),
-        (
+        reviewed_missing_binding(
             "GetCertificateAuthorityCsr",
-            deferred_missing_binding(
-                &["CertificateAuthorityArn"],
-                "Retrieves the certificate signing request (CSR) for your private certificate authority (CA). The CSR is created when you call the CreateCertificateAuthority action. Sign the CSR with your Amazon Web Services Private CA-hosted or…",
-            ),
+            &["CertificateAuthorityArn"],
+            "Retrieves the certificate signing request (CSR) for your private certificate authority (CA). The CSR is created when you call the CreateCertificateAuthority action. Sign the CSR with your Amazon Web Services Private CA-hosted or…",
         ),
-        (
+        reviewed_missing_binding(
             "GetPolicy",
-            deferred_missing_binding(
-                &["ResourceArn"],
-                "Retrieves the resource-based policy attached to a private CA. If either the private CA resource or the policy cannot be found, this action returns a ResourceNotFoundException . The policy can be attached or updated with PutPolicy…",
-            ),
+            &["ResourceArn"],
+            "Retrieves the resource-based policy attached to a private CA. If either the private CA resource or the policy cannot be found, this action returns a ResourceNotFoundException . The policy can be attached or updated with PutPolicy…",
         ),
-        (
+        reviewed_missing_binding(
             "ImportCertificateAuthorityCertificate",
-            deferred_missing_binding(
-                &["CertificateAuthorityArn", "Certificate"],
-                "Imports a signed private CA certificate into Amazon Web Services Private CA. This action is used when you are using a chain of trust whose root is located outside Amazon Web Services Private CA. Before you can call this action,…",
-            ),
+            &["CertificateAuthorityArn", "Certificate"],
+            "Imports a signed private CA certificate into Amazon Web Services Private CA. This action is used when you are using a chain of trust whose root is located outside Amazon Web Services Private CA. Before you can call this action,…",
         ),
-        (
+        reviewed_missing_binding(
             "IssueCertificate",
-            deferred_missing_binding(
-                &[
-                    "CertificateAuthorityArn",
-                    "Csr",
-                    "SigningAlgorithm",
-                    "Validity",
-                ],
-                "Uses your private certificate authority (CA), or one that has been shared with you, to issue a client certificate. This action returns the Amazon Resource Name (ARN) of the certificate. You can retrieve the certificate by calling…",
-            ),
+            &[
+                "CertificateAuthorityArn",
+                "Csr",
+                "SigningAlgorithm",
+                "Validity",
+            ],
+            "Uses your private certificate authority (CA), or one that has been shared with you, to issue a client certificate. This action returns the Amazon Resource Name (ARN) of the certificate. You can retrieve the certificate by calling…",
         ),
         (
             "ListCertificateAuthorities",
@@ -138,11 +107,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 exclude_response_members: vec![path(
                     "CertificateAuthorities.CertificateAuthorityConfiguration.CsrExtensions.SubjectInformationAccess.AccessLocation.Rfc822Name",
                 )?],
-                ..read(
+                ..super::regional_arn(
                     "CertificateAuthorities",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "Arn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
@@ -170,58 +138,44 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListTags",
-            deferred_missing_binding(
-                &["CertificateAuthorityArn"],
-                "Lists the tags, if any, that are associated with your private CA or one that has been shared with you. Tags are labels that you can use to identify and organize your CAs. Each tag consists of a key and an optional value. Call the…",
-            ),
+            &["CertificateAuthorityArn"],
+            "Lists the tags, if any, that are associated with your private CA or one that has been shared with you. Tags are labels that you can use to identify and organize your CAs. Each tag consists of a key and an optional value. Call the…",
         ),
-        (
+        reviewed_missing_binding(
             "PutPolicy",
-            deferred_missing_binding(
-                &["ResourceArn", "Policy"],
-                "Attaches a resource-based policy to a private CA. A policy can also be applied by sharing a private CA through Amazon Web Services Resource Access Manager (RAM). For more information, see Attach a Policy for Cross-Account Access…",
-            ),
+            &["ResourceArn", "Policy"],
+            "Attaches a resource-based policy to a private CA. A policy can also be applied by sharing a private CA through Amazon Web Services Resource Access Manager (RAM). For more information, see Attach a Policy for Cross-Account Access…",
         ),
-        (
+        reviewed_missing_binding(
             "RestoreCertificateAuthority",
-            deferred_missing_binding(
-                &["CertificateAuthorityArn"],
-                "Restores a certificate authority (CA) that is in the DELETED state. You can restore a CA during the period that you defined in the PermanentDeletionTimeInDays parameter of the DeleteCertificateAuthority action. Currently, you can…",
-            ),
+            &["CertificateAuthorityArn"],
+            "Restores a certificate authority (CA) that is in the DELETED state. You can restore a CA during the period that you defined in the PermanentDeletionTimeInDays parameter of the DeleteCertificateAuthority action. Currently, you can…",
         ),
-        (
+        reviewed_missing_binding(
             "RevokeCertificate",
-            deferred_missing_binding(
-                &[
-                    "CertificateAuthorityArn",
-                    "CertificateSerial",
-                    "RevocationReason",
-                ],
-                "Revokes a certificate that was issued inside Amazon Web Services Private CA. If you enable a certificate revocation list (CRL) when you create or update your private CA, information about the revoked certificates will be included…",
-            ),
+            &[
+                "CertificateAuthorityArn",
+                "CertificateSerial",
+                "RevocationReason",
+            ],
+            "Revokes a certificate that was issued inside Amazon Web Services Private CA. If you enable a certificate revocation list (CRL) when you create or update your private CA, information about the revoked certificates will be included…",
         ),
-        (
+        reviewed_missing_binding(
             "TagCertificateAuthority",
-            deferred_missing_binding(
-                &["CertificateAuthorityArn", "Tags"],
-                "Adds one or more tags to your private CA. Tags are labels that you can use to identify and organize your Amazon Web Services resources. Each tag consists of a key and an optional value. You specify the private CA on input by its…",
-            ),
+            &["CertificateAuthorityArn", "Tags"],
+            "Adds one or more tags to your private CA. Tags are labels that you can use to identify and organize your Amazon Web Services resources. Each tag consists of a key and an optional value. You specify the private CA on input by its…",
         ),
-        (
+        reviewed_missing_binding(
             "UntagCertificateAuthority",
-            deferred_missing_binding(
-                &["CertificateAuthorityArn", "Tags"],
-                "Remove one or more tags from your private CA. A tag consists of a key-value pair. If you do not specify the value portion of the tag when calling this action, the tag will be removed regardless of value. If you specify a value,…",
-            ),
+            &["CertificateAuthorityArn", "Tags"],
+            "Remove one or more tags from your private CA. A tag consists of a key-value pair. If you do not specify the value portion of the tag when calling this action, the tag will be removed regardless of value. If you specify a value,…",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateCertificateAuthority",
-            deferred_missing_binding(
-                &["CertificateAuthorityArn"],
-                "Updates the status or configuration of a private certificate authority (CA). Your private CA must be in the ACTIVE or DISABLED state before you can update it. You can disable a private CA that is in the ACTIVE state or make a CA…",
-            ),
+            &["CertificateAuthorityArn"],
+            "Updates the status or configuration of a private certificate authority (CA). Your private CA must be in the ACTIVE or DISABLED state before you can update it. You can disable a private CA that is in the ACTIVE state or make a CA…",
         ),
     ])
 }

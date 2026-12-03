@@ -1,7 +1,9 @@
 mod postgres_support;
 
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
-use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, SweepId, WorkSpec};
+use inventory_engine::inventory::{
+    DatabaseUrl, PgStore, PgWriteConfig, SweepId, WorkLease, WorkSpec,
+};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use postgres_support::{TestResult, registry};
 use sqlx::PgPool;
@@ -56,19 +58,29 @@ async fn measure(store: &PgStore, pool: &PgPool, count: u32, mixed: bool) -> Tes
     .fetch_all(pool)
     .await?;
     let mut elapsed = Vec::new();
+    let mut legacy_elapsed = Vec::new();
     let mut expected = None;
     for sample in 0..WARMUP + SAMPLES {
-        // The preceding claim expires at the next sample's logical clock, so
-        // every sample sees the same eligible priority prefix. Live control
-        // leases expire far beyond all sample clocks and remain unavailable.
-        let generation = i64::from(sample).saturating_add(1);
-        let now = generation.saturating_mul(1_000);
+        // Each 1ms lease expires at the next logical timestamp, keeping both
+        // APIs on the same priority prefix without a queue reset.
+        let now = i64::from(sample).saturating_mul(2).saturating_add(1_000);
+        let pending = if mixed {
+            count.saturating_sub(count / 4)
+        } else {
+            count
+        };
         let start = Instant::now();
-        let leases = store.claim_batch(&sweep, now, 1_000, LIMIT).await?;
+        let (first, rest) = legacy_claim(store, &sweep, now, LIMIT).await?;
+        let legacy_ns = start.elapsed().as_nanos();
+        let legacy_scopes = verify_legacy_claim(first, rest, u64::from(pending))?;
+        let next_now = now.saturating_add(1);
+        let start = Instant::now();
+        let leases = store
+            .claim_batch_with_depth(&sweep, next_now, 1, LIMIT)
+            .await?;
         let ns = start.elapsed().as_nanos();
-        assert_eq!(leases.len(), usize::from(LIMIT));
-        assert!(leases.iter().all(|lease| lease.generation() == generation));
-        let scopes: Vec<_> = leases.iter().map(|lease| lease.scope().clone()).collect();
+        let generation = i64::from(sample).saturating_add(1).saturating_mul(2);
+        let scopes = verify_batched_claim(&leases, u64::from(pending), generation, legacy_scopes);
         if let Some(expected) = &expected {
             assert_eq!(
                 &scopes, expected,
@@ -79,15 +91,60 @@ async fn measure(store: &PgStore, pool: &PgPool, count: u32, mixed: bool) -> Tes
         }
         if sample >= WARMUP {
             elapsed.push(ns);
+            legacy_elapsed.push(legacy_ns);
         }
     }
     let writes = write_control(pool, &sweep).await?;
     println!(
         "DENSE_CLAIM_API rows={count} mixed={mixed} limit={LIMIT} warmup={WARMUP} \
-         samples={SAMPLES} seed_ns={seed_ns} claim_ns={elapsed:?} \
+         samples={SAMPLES} seed_ns={seed_ns} batched_claim_ns={elapsed:?} \
+         legacy_two_tx_claim_ns={legacy_elapsed:?} \
          durable_queue_update_ns={writes:?} indexes={index_bytes:?}"
     );
     Ok(())
+}
+async fn legacy_claim(
+    store: &PgStore,
+    sweep: &SweepId,
+    now: i64,
+    limit: u16,
+) -> TestResult<(Option<WorkLease>, Vec<WorkLease>)> {
+    let first = store.claim_with_depth(sweep, now, 1).await?;
+    let rest = store
+        .claim_batch(sweep, now, 1, limit.saturating_sub(1))
+        .await?;
+    Ok((first, rest))
+}
+fn verify_legacy_claim(
+    first: Option<WorkLease>,
+    rest: Vec<WorkLease>,
+    pending: u64,
+) -> TestResult<Vec<ScopeKey>> {
+    let first = first.ok_or_else(|| std::io::Error::other("legacy claim returned no lease"))?;
+    assert_eq!(first.pending_work(), Some(pending));
+    assert_eq!(rest.len(), usize::from(LIMIT.saturating_sub(1)));
+    let mut scopes = Vec::with_capacity(usize::from(LIMIT));
+    scopes.push(first.scope().clone());
+    scopes.extend(rest.iter().map(|lease| lease.scope().clone()));
+    scopes.sort_unstable();
+    Ok(scopes)
+}
+
+fn verify_batched_claim(
+    leases: &[WorkLease],
+    pending: u64,
+    generation: i64,
+    legacy_scopes: Vec<ScopeKey>,
+) -> Vec<ScopeKey> {
+    assert_eq!(
+        leases.first().and_then(|lease| lease.pending_work()),
+        Some(pending)
+    );
+    assert_eq!(leases.len(), usize::from(LIMIT));
+    assert!(leases.iter().all(|lease| lease.generation() == generation));
+    let scopes: Vec<_> = leases.iter().map(|lease| lease.scope().clone()).collect();
+    assert_eq!(legacy_scopes, scopes, "legacy and batched claims diverged");
+    scopes
 }
 
 fn work(sweep: &SweepId, index: u32) -> TestResult<WorkSpec> {

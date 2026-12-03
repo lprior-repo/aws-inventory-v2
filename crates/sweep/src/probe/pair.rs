@@ -15,19 +15,18 @@ pub struct ProbePage {
     continuation: Option<Record>,
 }
 
-pub struct ProbeSession<'a, 'catalog, C> {
-    probe: Probe<'a, 'catalog, C>,
+pub struct ProbeSession<'a, 'catalog> {
+    probe: Probe<'a, 'catalog>,
     parent_branch: Option<&'a ExecutionBranch>,
     child_branch: Option<&'a ExecutionBranch>,
     consumers: ConsumerIndex<'a, 'catalog>,
     sweep: SweepId,
 }
 
-impl<'a, 'catalog, C: CredentialSource> ProbeSession<'a, 'catalog, C> {
+impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
     pub fn new(
         catalog: &'a RuntimeCatalog<'catalog>,
-        credentials: &'a C,
-        client: &'a Client,
+        context: &'a Context,
         executor: &'a ApiExecutor,
         plan: &'a CallablePlan<'catalog>,
         scope: ProbeScope<'a>,
@@ -35,8 +34,7 @@ impl<'a, 'catalog, C: CredentialSource> ProbeSession<'a, 'catalog, C> {
         Ok(Self {
             probe: Probe {
                 catalog,
-                credentials,
-                client,
+                context,
                 executor,
                 plan,
                 scope,
@@ -229,16 +227,12 @@ impl<'a, 'catalog, C: CredentialSource> ProbeSession<'a, 'catalog, C> {
         let fields = super::first_page_fields(plan);
         let metrics = metrics::Accumulators::default();
         call::Call {
-            client: probe.client,
+            context: probe.context,
             executor: probe.executor,
-            credentials: probe.credentials,
             plan,
             endpoint: &endpoint,
-            url: probe
-                .scope
-                .endpoint_override
-                .map_or(endpoint.url.as_str(), |url| url),
-            emulator_endpoint_override: probe.scope.endpoint_override.is_some(),
+            endpoint_override: probe.scope.endpoint_override,
+            endpoint_url: None,
             base,
             fields: &fields,
             metrics: &metrics,
@@ -288,8 +282,8 @@ impl<'a, 'catalog, C: CredentialSource> ProbeSession<'a, 'catalog, C> {
     }
 }
 
-pub async fn probe_pair<'row, 'catalog, C: CredentialSource>(
-    session: &ProbeSession<'_, 'catalog, C>,
+pub async fn probe_pair<'row, 'catalog>(
+    session: &ProbeSession<'_, 'catalog>,
     child: &CallablePlan<'catalog>,
     page: &ProbePage,
     row: &'row Record,

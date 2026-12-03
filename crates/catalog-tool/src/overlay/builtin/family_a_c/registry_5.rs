@@ -1,4 +1,4 @@
-use super::support::{NameError, ServiceOverlay, service};
+use super::support::{NameError, ServiceOverlay, reviewed_service};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
@@ -19,20 +19,11 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             [super::bedrock_data_automation_0::part_0()?],
             super::bedrock_data_automation_0::MODEL_DEFERRALS,
         )?,
-        service(
+        reviewed_service(
             "bedrock-data-automation-runtime",
-            [super::bedrock_data_automation_runtime_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
+            [super::bedrock_data_automation_runtime_0::part_0()?],
         )?,
-        service(
-            "bedrock-runtime",
-            [super::bedrock_runtime_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
+        reviewed_service("bedrock-runtime", [super::bedrock_runtime_0::part_0()?])?,
         super::support::model_deferred_service(
             "billing",
             [super::billing_0::part_0()?],
@@ -51,13 +42,7 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             [super::braket_0::part_0()?],
             super::braket_0::MODEL_DEFERRALS,
         )?,
-        service(
-            "budgets",
-            [super::budgets_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
+        reviewed_service("budgets", [super::budgets_0::part_0()?])?,
         super::support::model_deferred_service(
             "chatbot",
             [super::chatbot_0::part_0()?, super::chatbot_0::part_1()?],

@@ -1,5 +1,5 @@
 use super::{
-    Postgres, ProjectionTagCursor, ProjectionTagPage, ResourceKey, StoreError, Transaction,
+    Postgres, ProjectionTagCursor, ProjectionTagPage, ResourceKey, StoreError, Transaction, page,
     validate_limit,
 };
 use crate::inventory::ProjectionTag;
@@ -21,21 +21,9 @@ pub(super) async fn read(
         .bind(key.account.as_str()).bind(key.region.as_str()).bind(key.kind.as_str()).bind(key.id.as_str())
         .bind(after.as_ref().map(|cursor| cursor.0.as_str())).bind(i64::from(limit).saturating_add(1))
         .bind(key_bound).bind(value_bound).fetch_all(&mut **tx).await?;
-    page(rows, limit)
-}
-
-fn page(rows: Vec<PgRow>, limit: u16) -> Result<ProjectionTagPage, StoreError> {
-    let more = rows.len() > usize::from(limit);
-    let tags = rows
-        .into_iter()
-        .take(usize::from(limit))
-        .map(decode)
-        .collect::<Result<Vec<_>, _>>()?;
-    let next = if more {
-        tags.last().map(|tag| ProjectionTagCursor(tag.key.clone()))
-    } else {
-        None
-    };
+    let (tags, next) = page(rows, limit, decode, |tag| {
+        ProjectionTagCursor(tag.key.clone())
+    })?;
     Ok(ProjectionTagPage { tags, next })
 }
 

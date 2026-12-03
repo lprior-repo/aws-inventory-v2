@@ -1,7 +1,6 @@
 #[path = "graph/path.rs"]
 mod path;
 use crate::ViewError;
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_graph::{GraphBackend, GraphError, falkor::FalkorDb};
 pub use inventory_graph::{ScopedTag, TagAffiliation, TagAffiliations};
 use inventory_read::StoreError;
@@ -53,7 +52,7 @@ impl GraphConnection<FalkorDb> {
         let (result, tags) = self
             .backend
             .neighbors_with_tags(
-                &node_key(node)?,
+                &node.resource_key()?,
                 backend_limits(limits)?,
                 tag_page_limit(tag_limit)?,
             )
@@ -73,7 +72,7 @@ impl<G: GraphBackend> GraphConnection<G> {
         limit: usize,
     ) -> Result<TagAffiliations, ViewError> {
         self.backend
-            .tag_affiliations(&node_key(node)?, tag_page_limit(limit)?)
+            .tag_affiliations(&node.resource_key()?, tag_page_limit(limit)?)
             .await
             .map_err(graph_error)
     }
@@ -86,7 +85,7 @@ impl<G: GraphBackend> GraphConnection<G> {
         let limits = backend_limits(limits)?;
         let result = self
             .backend
-            .neighbors(&node_key(node)?, limits)
+            .neighbors(&node.resource_key()?, limits)
             .await
             .map_err(graph_error)?;
         Ok(neighborhood(result))
@@ -100,7 +99,7 @@ impl<G: GraphBackend> GraphConnection<G> {
         let limits = backend_limits(limits)?;
         let result = self
             .backend
-            .blast_radius(&node_key(node)?, limits)
+            .blast_radius(&node.resource_key()?, limits)
             .await
             .map_err(graph_error)?;
         Ok(neighborhood(result))
@@ -115,7 +114,7 @@ impl<G: GraphBackend> GraphConnection<G> {
         let limits = backend_limits(limits)?;
         let result = self
             .backend
-            .path(&node_key(from)?, &node_key(to)?, limits)
+            .path(&from.resource_key()?, &to.resource_key()?, limits)
             .await;
         path::convert(result)
     }
@@ -130,15 +129,6 @@ fn tag_page_limit(limit: usize) -> Result<u16, ViewError> {
 
 fn backend_limits(limits: GraphLimits) -> Result<inventory_graph::GraphLimits, ViewError> {
     inventory_graph::GraphLimits::new(limits.depth, limits.nodes, limits.edges).map_err(graph_error)
-}
-
-fn node_key(node: &GraphNode) -> Result<ResourceKey, ViewError> {
-    Ok(ResourceKey {
-        account: AccountId::parse(&node.account)?,
-        region: Region::parse(&node.region)?,
-        kind: Kind::parse(&node.kind)?,
-        id: ResourceId::parse(&node.id)?,
-    })
 }
 
 fn graph_error(error: GraphError) -> ViewError {
@@ -159,19 +149,10 @@ fn neighborhood(result: inventory_graph::GraphNeighborhood) -> GraphNeighborhood
     }
 }
 
-fn graph_node(key: ResourceKey) -> GraphNode {
-    GraphNode {
-        account: key.account.as_str().to_owned(),
-        region: key.region.as_str().to_owned(),
-        kind: key.kind.as_str().to_owned(),
-        id: key.id.as_str().to_owned(),
-    }
-}
-
 fn graph_edge(edge: inventory_graph::EdgeRow) -> GraphEdge {
     GraphEdge {
-        from: graph_node(edge.from),
-        to: graph_node(edge.to),
+        from: GraphNode::from(&edge.from),
+        to: GraphNode::from(&edge.to),
         relation: edge.relation.as_str().to_owned(),
         provenance: edge.provenance.as_str().to_owned(),
     }

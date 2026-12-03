@@ -1,8 +1,8 @@
 mod collision;
-use super::{TestResult, compile, cursor::Cursor, decode};
+use super::{TestResult, compile, cursor::Cursor, fixture_record};
 use crate::{
     execution::page::{child, rows},
-    input, record, request,
+    input, record,
 };
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,

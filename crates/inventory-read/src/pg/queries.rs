@@ -3,12 +3,21 @@ use super::*;
 type Query<'q> = sqlx::query::Query<'q, Postgres, sqlx::postgres::PgArguments>;
 
 const FILTER: &str = "($1::text IS NULL OR r.account=$1) AND ($2::text IS NULL OR r.region=$2) AND ($3::text IS NULL OR r.kind=$3) AND ($4::text IS NULL OR (coalesce(r.name,'') || ' ' || r.id || ' ' || r.kind) COLLATE \"C\" ILIKE $4 ESCAPE '!') AND ($5::text IS NULL OR EXISTS(SELECT 1 FROM inventory.tags t WHERE (t.account,t.region,t.kind,t.id)=(r.account,r.region,r.kind,r.id) AND t.tag_key=$5 AND ($6::text IS NULL OR t.tag_value=$6)))";
-pub(super) const METADATA: &str = "SELECT r.account,r.region,r.kind,r.id,r.name,r.content_hash,tags.tag_pairs,o.coverage,o.observed_at,o.last_complete_at FROM inventory.resources r LEFT JOIN LATERAL (SELECT coalesce(array_agg((t.tag_key,t.tag_value) ORDER BY t.tag_key COLLATE \"C\"),ARRAY[]::record[]) AS tag_pairs FROM (SELECT tag_key,tag_value FROM inventory.tags t WHERE (t.account,t.region,t.kind,t.id)=(r.account,r.region,r.kind,r.id) ORDER BY tag_key COLLATE \"C\" LIMIT 1001) t) tags ON true LEFT JOIN inventory.tag_observations o USING(account,region,kind,id)";
-const RESOURCE_CURSOR: &str = " AND ($7::text IS NULL OR (r.account COLLATE \"C\",r.region COLLATE \"C\",r.kind COLLATE \"C\",r.id COLLATE \"C\")>($7,$8,$9,$10)) ORDER BY r.account COLLATE \"C\",r.region COLLATE \"C\",r.kind COLLATE \"C\",r.id COLLATE \"C\" LIMIT $11";
+const METADATA_COLUMNS: &str = "SELECT r.account,r.region,r.kind,r.id,r.name,r.content_hash,tags.tag_pairs,o.coverage,o.observed_at,o.last_complete_at FROM ";
+const RESOURCE_SOURCE: &str = "inventory.resources r";
+const METADATA_JOINS: &str = " LEFT JOIN LATERAL (SELECT coalesce(array_agg((t.tag_key,t.tag_value) ORDER BY t.tag_key COLLATE \"C\"),ARRAY[]::record[]) AS tag_pairs FROM (SELECT tag_key,tag_value FROM inventory.tags t WHERE (t.account,t.region,t.kind,t.id)=(r.account,r.region,r.kind,r.id) ORDER BY tag_key COLLATE \"C\" LIMIT 1001) t) tags ON true LEFT JOIN inventory.tag_observations o USING(account,region,kind,id)";
+const RESOURCE_CURSOR: &str = " AND ($7::text IS NULL OR (r.account COLLATE \"C\",r.region COLLATE \"C\",r.kind COLLATE \"C\",r.id COLLATE \"C\")>($7,$8,$9,$10))";
+const RESOURCE_ORDER: &str = " ORDER BY r.account COLLATE \"C\",r.region COLLATE \"C\",r.kind COLLATE \"C\",r.id COLLATE \"C\"";
 const NODE_EDGES: &str = "((from_account,from_region,from_kind,from_id)=($1,$2,$3,$4) OR (to_account,to_region,to_kind,to_id)=($1,$2,$3,$4))";
 const EDGE_PAGE: &str = " AND ($5::text IS NULL OR (from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\")>($5,$6,$7,$8,$9,$10,$11,$12,$13,$14)) ORDER BY from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\" LIMIT $15";
 
-fn pattern(text: &str) -> String {
+fn metadata_query() -> sqlx::QueryBuilder<Postgres> {
+    let mut query = sqlx::QueryBuilder::new(METADATA_COLUMNS);
+    query.push(RESOURCE_SOURCE).push(METADATA_JOINS);
+    query
+}
+
+pub(super) fn pattern(text: &str) -> String {
     let mut pattern = String::with_capacity(text.len().saturating_mul(2).saturating_add(2));
     pattern.push('%');
     for character in text.chars() {
@@ -52,8 +61,18 @@ pub(super) async fn fetch_page(
     filter: &ResourceFilter,
     request: &PageRequest,
 ) -> Result<(Vec<PgRow>, bool), StoreError> {
-    let mut builder = sqlx::QueryBuilder::<Postgres>::new(METADATA);
-    builder.push(" WHERE ").push(FILTER).push(RESOURCE_CURSOR);
+    // Cap the ordered page before its per-resource tag and observation lookups.
+    let mut builder = sqlx::QueryBuilder::<Postgres>::new(METADATA_COLUMNS);
+    builder
+        .push("(SELECT r.account,r.region,r.kind,r.id,r.name,r.content_hash FROM ")
+        .push(RESOURCE_SOURCE)
+        .push(" WHERE ")
+        .push(FILTER)
+        .push(RESOURCE_CURSOR)
+        .push(RESOURCE_ORDER)
+        .push(" LIMIT $11) AS r")
+        .push(METADATA_JOINS)
+        .push(RESOURCE_ORDER);
     let cursor = request.after.as_ref();
     #[cfg(test)]
     probes::query();
@@ -74,7 +93,7 @@ pub(super) async fn detail(
     tx: &mut Transaction<'_, Postgres>,
     node: &GraphNode,
 ) -> Result<Option<PgRow>, StoreError> {
-    let mut builder = sqlx::QueryBuilder::<Postgres>::new(METADATA);
+    let mut builder = metadata_query();
     builder.push(" WHERE (r.account,r.region,r.kind,r.id)=($1,$2,$3,$4)");
     #[cfg(test)]
     probes::query();
@@ -96,7 +115,7 @@ pub(super) async fn keyed_metadata(
     tx: &mut Transaction<'_, Postgres>,
     keys: &[ResourceKey],
 ) -> Result<Vec<PgRow>, StoreError> {
-    let mut query = sqlx::QueryBuilder::new(METADATA);
+    let mut query = metadata_query();
     key_join(&mut query, keys);
     query.push(" ORDER BY p.ordinal");
     #[cfg(test)]

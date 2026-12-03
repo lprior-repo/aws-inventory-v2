@@ -1,4 +1,4 @@
-use super::super::{empty, name, path};
+use super::super::{empty, lowering::denied, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, Identity, IdentityField, ItemSelector, NameError, OperationOverlay, OverlayClass,
@@ -7,19 +7,13 @@ use crate::overlay::{
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-("GetCapacityManagerMetricDimensions", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
+("GetCapacityManagerMetricDimensions", denied(DenyReason::Content)),
 ("GetCapacityManagerMonitoredTagKeys", OperationOverlay {
         class: Some(OverlayClass::Defer),
         defer_reason: Some("CapacityManagerTagKeys[] contains scalar strings; item identity currently requires structure-member paths and cannot identify a scalar item or account-scoped tag-key setting.".to_owned()),
         ..empty()
     }),
-("GetCapacityManagerSupportabilityScores", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("GetCapacityManagerSupportabilityScores", denied(DenyReason::ReferenceData)),
 ("GetCapacityReservationUsage", OperationOverlay {
         class: Some(OverlayClass::Defer),
         defer_reason: Some("Required CapacityReservationId can bind from DescribeCapacityReservations, but paginated InstanceUsages[] omits the reservation ID; root selection would repeatedly overwrite the same reservation per page.".to_owned()),
@@ -39,14 +33,8 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         defer_reason: Some("Required PoolId can bind from DescribeCoipPools, but CoipAddressUsages[] omits CoipPoolId; needs parent-aware usage identity without losing page data under a root singleton.".to_owned()),
         ..empty()
     }),
-("GetConsoleOutput", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("GetConsoleScreenshot", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
+("GetConsoleOutput", denied(DenyReason::Content)),
+("GetConsoleScreenshot", denied(DenyReason::Content)),
 ("GetDeclarativePoliciesReportSummary", OperationOverlay {
         class: Some(OverlayClass::Expand),
         scope: Some(Scope::Region),
@@ -90,10 +78,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         bind: [(path("CapacityReservationId")?, Binding::From { operation: name("DescribeCapacityReservations")?, path: path("CapacityReservationId")? })].into_iter().collect(),
         ..empty()
     }),
-("GetHostReservationPurchasePreview", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("GetHostReservationPurchasePreview", denied(DenyReason::ReferenceData)),
 ("GetImageAncestry", OperationOverlay {
         class: Some(OverlayClass::Defer),
         defer_reason: Some("Required ImageId can bind from DescribeImages, but ImageAncestryEntries[] can refer to ancestors in SourceImageRegion; needs cross-region lineage identity and edge preservation rather than reclassifying ancestors as locally owned AMIs.".to_owned()),

@@ -1,3 +1,5 @@
+#[path = "../../../engine/tests/postgres_support/catalog_store.rs"]
+mod catalog_store;
 mod contracts;
 mod fences;
 mod ordering;

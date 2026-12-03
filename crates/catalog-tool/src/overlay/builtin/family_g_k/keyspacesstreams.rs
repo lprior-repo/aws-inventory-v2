@@ -2,12 +2,11 @@ use super::policy;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![policy::regional_query(
+    let approved = vec![policy::regional_arn_query(
         "ListStreams",
         "streams",
-        policy::arn("streamArn")?,
+        "streamArn",
         Some(("nextToken", "nextToken")),
-        &["streamArn"],
     )?];
     policy::finish(
         "keyspacesstreams",

@@ -1,12 +1,12 @@
 use super::*;
 mod list_map;
 use inventory_core::{
-    catalog::runtime::RuntimeProtocol,
     inventory::{ResourceId, Tag, TagObservation},
-    record::{Exclusions, Key},
+    record::{Exclusions, Key, Record, Value},
 };
 use inventory_engine::inventory::{PageCommit, SchemaRegistry};
 use serde_json::{Value as Json, json};
+use std::collections::BTreeMap;
 
 struct Source {
     service: &'static str,
@@ -18,26 +18,37 @@ struct Source {
     map: bool,
 }
 
-fn decode(plan: &CallablePlan<'_>, body: &Json) -> TestResult<call::DecodedResponse> {
-    let protocol = match plan.protocol() {
-        RuntimeProtocol::AwsJson10 => aws_wire::request::Protocol::AwsJson10,
-        RuntimeProtocol::AwsJson11 => aws_wire::request::Protocol::AwsJson11,
-        RuntimeProtocol::RestJson1 => aws_wire::request::Protocol::RestJson1,
-        _ => return Err("fixture requires JSON wire protocol".into()),
+fn decode(
+    fields: &catalog_tool::smithy::Registry,
+    body: &Json,
+    map_tags: bool,
+) -> TestResult<call::DecodedResponse> {
+    let record = if map_tags {
+        map_record(fields, body)?
+    } else {
+        crate::sdk_test_support::record_from_json(fields, body)?
     };
-    let body = serde_json::to_vec(body)?;
-    let record = aws_wire::response::decode(aws_wire::response::ResponseContext {
-        service: plan.service(),
-        operation: plan.operation(),
-        protocol,
-        body: &body,
-        headers: &http::HeaderMap::new(),
-        status: http::StatusCode::OK,
-        limits: aws_wire::response::DecodeLimits::default().preserve_field_presence(),
-    })?;
     Ok(call::DecodedResponse {
-        http_version: http::Version::HTTP_11,
+        http_version: None,
         record,
         headers: http::HeaderMap::new(),
     })
+}
+
+fn map_record(fields: &catalog_tool::smithy::Registry, body: &Json) -> TestResult<Record> {
+    let mut root = BTreeMap::new();
+    if let Some(Json::Object(tags)) = body.get("tags") {
+        let values = tags
+            .iter()
+            .map(|(key, value)| match value {
+                Json::String(value) => Ok((Key::Name(key.clone()), Value::Text(value.clone()))),
+                _ => Err("tag map values must be strings".into()),
+            })
+            .collect::<TestResult<BTreeMap<_, _>>>()?;
+        let field = fields.id("tags").ok_or("tags field missing")?;
+        root.insert(Key::Field(field), Value::Map(values));
+    } else if body.get("tags").is_some() {
+        return Err("tags response must be a map".into());
+    }
+    Ok(Record::encode(&Value::Map(root))?)
 }

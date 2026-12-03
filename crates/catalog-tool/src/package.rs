@@ -14,6 +14,8 @@ use sha2::{Digest, Sha256};
 use limits::Limits;
 use selection::{MANIFEST_NAME, slash_path, walk};
 
+use crate::hash::{encode_sha256, sha256_hex};
+
 pub use destination::atomic_write;
 
 const ARCHIVE_PREFIX: &str = "aws-inventory-rs/";
@@ -158,11 +160,6 @@ fn receipt(
     })
 }
 
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 fn hash_archive(file: &mut File) -> io::Result<String> {
     file.rewind()?;
     let mut digest = Sha256::new();
@@ -170,11 +167,7 @@ fn hash_archive(file: &mut File) -> io::Result<String> {
 
     std::iter::from_fn(|| hash_next(file, &mut buffer, &mut digest))
         .try_for_each(std::convert::identity)?;
-    Ok(digest
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
+    Ok(encode_sha256(&digest.finalize().into()))
 }
 
 fn hash_next(file: &mut File, buffer: &mut [u8], digest: &mut Sha256) -> Option<io::Result<()>> {

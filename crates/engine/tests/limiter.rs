@@ -1,179 +1,333 @@
-use std::collections::BTreeMap;
-use std::error::Error;
-use std::future::{Future, pending};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
+use std::{
+    cell::Cell,
+    error::Error,
+    future::pending,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
 
-use futures_util::{StreamExt, TryStreamExt, stream};
+use futures_util::future::join_all;
 use inventory_engine::limiter::{
-    AdaptiveLimits, ApiError, ApiExecutor, BucketLimits, BucketPolicy, ExecutorConfig, MAX_BUCKETS,
-    MAX_RATE_PERIOD_MS, MAX_RETRY_AFTER_MS, PeriodLimits, RetryAfter, RetryKind,
+    ApiError, ApiExecutor, BucketLimit, ExecutorConfig, MAX_BUCKETS, MAX_THROTTLE_RETRIES,
+    RetryAfter, RetryKind,
 };
 use tokio::sync::Barrier;
 use tokio::time::{Instant, sleep, timeout};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-async fn bounded_barrier_case<T>(
-    future: impl Future<Output = Result<T, ApiError>>,
-) -> Result<T, Box<dyn Error>> {
-    timeout(Duration::from_secs(30), future)
-        .await
-        .map_err(|_| "engine limiter barrier test exceeded its 30-second virtual deadline")?
-        .map_err(Into::into)
-}
-
-fn require_error(
-    result: Result<(), ApiError>,
-    expected: fn(&ApiError) -> bool,
-) -> Result<(), ApiError> {
-    match result {
-        Err(error) if expected(&error) => Ok(()),
-        Err(error) => Err(error),
-        Ok(()) => Err(ApiError::Permanent(
-            "expected the exercised API failure".into(),
-        )),
-    }
-}
-
-fn config() -> ExecutorConfig {
+fn config(max_attempts: u32) -> ExecutorConfig {
     ExecutorConfig {
-        global_concurrency: 4,
-        per_bucket_concurrency: 4,
-        requests_per_second: 10,
-        max_attempts: 3,
+        max_attempts,
         attempt_timeout_ms: 5_000,
         max_backoff_ms: 1,
     }
 }
 
-fn record(starts: &Mutex<Vec<Instant>>) -> Result<(), ApiError> {
-    starts
-        .lock()
-        .map_err(|_| ApiError::Permanent("test start recorder poisoned".into()))?
-        .push(Instant::now());
+fn is_bucket<'a>(limits: &'a [BucketLimit], key: &str) -> Option<&'a BucketLimit> {
+    limits.iter().find(|limit| limit.bucket == key)
+}
+
+#[tokio::test]
+async fn never_throttled_bucket_admits_all_concurrent_calls() -> TestResult {
+    let executor = ApiExecutor::new(config(1))?;
+    let count = 24;
+    let barrier = Arc::new(Barrier::new(count + 1));
+    let calls = (0..count).map(|_| {
+        let barrier = Arc::clone(&barrier);
+        executor.execute("bucket", move || {
+            let barrier = Arc::clone(&barrier);
+            async move {
+                barrier.wait().await;
+                Ok(())
+            }
+        })
+    });
+    let (results, _) = timeout(Duration::from_secs(2), async {
+        tokio::join!(join_all(calls), barrier.wait())
+    })
+    .await
+    .map_err(|_| "unlimited bucket start barrier timed out")?;
+    for result in results {
+        result?;
+    }
+    let limits = executor.bucket_limits();
+    let observed = is_bucket(&limits, "bucket").ok_or("bucket observation missing")?;
+    assert_eq!(observed.peak_in_flight, u64::try_from(count)?);
+    assert_eq!(observed.concurrency_target, None);
     Ok(())
 }
 
-fn recorded(starts: &Mutex<Vec<Instant>>) -> Result<Vec<Instant>, ApiError> {
-    Ok(starts
-        .lock()
-        .map_err(|_| ApiError::Permanent("test start recorder poisoned".into()))?
-        .clone())
-}
-
-fn spaced(starts: &[Instant], minimum: Duration) {
-    for (first, second) in starts.iter().zip(starts.iter().skip(1)) {
-        assert!(second.duration_since(*first) >= minimum);
+#[tokio::test]
+async fn throttle_cuts_target_to_seventy_percent_of_in_flight() -> TestResult {
+    let executor = ApiExecutor::new(ExecutorConfig {
+        max_attempts: 1,
+        max_backoff_ms: 30_000,
+        ..config(1)
+    })?;
+    let count = 10;
+    let barrier = Arc::new(Barrier::new(count + 1));
+    let first_throttle = Arc::new(AtomicBool::new(true));
+    let calls = (0..count).map(|index| {
+        let barrier = Arc::clone(&barrier);
+        let first_throttle = Arc::clone(&first_throttle);
+        executor.execute("bucket", move || {
+            let barrier = Arc::clone(&barrier);
+            let first_throttle = Arc::clone(&first_throttle);
+            async move {
+                barrier.wait().await;
+                if index == 0 && first_throttle.swap(false, Ordering::Relaxed) {
+                    Err::<(), _>(ApiError::Throttled("first refusal".into()))
+                } else {
+                    pending().await
+                }
+            }
+        })
+    });
+    let run = join_all(calls);
+    let inspect = async {
+        barrier.wait().await;
+        loop {
+            let limits = executor.bucket_limits();
+            if let Some(observed) = is_bucket(&limits, "bucket")
+                && observed.throttles > 0
+            {
+                assert_eq!(observed.in_flight_at_first_throttle, Some(10));
+                assert_eq!(observed.concurrency_target, Some(7));
+                executor.cancel();
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    let (results, ()) = timeout(Duration::from_secs(2), async { tokio::join!(run, inspect) })
+        .await
+        .map_err(|_| "adaptive throttle barrier timed out")?;
+    for result in results {
+        assert!(matches!(result, Err(ApiError::Cancelled)));
     }
+    Ok(())
 }
 
-fn period_policy(requests: u32, period_ms: u64, concurrency: usize) -> BucketPolicy {
-    BucketPolicy::PerPeriod(PeriodLimits {
-        requests,
-        period_ms,
-        concurrency,
-    })
+#[tokio::test]
+async fn throttles_retry_beyond_max_attempts_until_success() -> TestResult {
+    let executor = ApiExecutor::new(config(1))?;
+    let calls = AtomicUsize::new(0);
+    let result = timeout(
+        Duration::from_secs(3),
+        executor.execute("bucket", || {
+            let count = calls.fetch_add(1, Ordering::Relaxed);
+            async move {
+                if count < 4 {
+                    Err(ApiError::Throttled("retry".into()))
+                } else {
+                    Ok(count)
+                }
+            }
+        }),
+    )
+    .await
+    .map_err(|_| "throttle retry loop did not complete")??;
+    assert_eq!(result, 4);
+    assert_eq!(calls.load(Ordering::Relaxed), 5);
+    Ok(())
 }
 
-fn directed(kind: RetryKind, retry_after: RetryAfter) -> ApiError {
-    ApiError::RetryAfter {
-        kind,
-        message: "fixture server delay".into(),
-        retry_after,
+#[tokio::test]
+async fn always_throttled_call_exhausts_after_max_throttle_retries() -> TestResult {
+    let executor = ApiExecutor::new(config(1))?;
+    let calls = AtomicUsize::new(0);
+    let result = timeout(
+        Duration::from_secs(3),
+        executor.execute("bucket", || {
+            calls.fetch_add(1, Ordering::Relaxed);
+            async { Err::<(), _>(ApiError::Throttled("always".into())) }
+        }),
+    )
+    .await
+    .map_err(|_| "always-throttled loop did not complete")?;
+    assert!(matches!(result, Err(ApiError::Exhausted(_))));
+    assert_eq!(
+        calls.load(Ordering::Relaxed),
+        1 + usize::try_from(MAX_THROTTLE_RETRIES)?
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn throttle_burst_in_one_window_cuts_target_once() -> TestResult {
+    let executor = ApiExecutor::new(config(1))?;
+    let count = 10;
+    let throttled = 8;
+    let barrier = Arc::new(Barrier::new(count + 1));
+    let calls = (0..count).map(|index| {
+        let barrier = Arc::clone(&barrier);
+        let first_attempt = Arc::new(AtomicBool::new(true));
+        executor.execute("bucket", move || {
+            let barrier = Arc::clone(&barrier);
+            let first_attempt = Arc::clone(&first_attempt);
+            async move {
+                if first_attempt.swap(false, Ordering::Relaxed) {
+                    barrier.wait().await;
+                    if index < throttled {
+                        return Err(ApiError::Throttled("refusal".into()));
+                    }
+                }
+                pending::<Result<(), ApiError>>().await
+            }
+        })
+    });
+    let run = join_all(calls);
+    let inspect = async {
+        barrier.wait().await;
+        loop {
+            let limits = executor.bucket_limits();
+            if let Some(observed) = is_bucket(&limits, "bucket")
+                && observed.throttles >= 8
+            {
+                assert_eq!(observed.throttles, 8);
+                assert_eq!(observed.concurrency_target, Some(7));
+                executor.cancel();
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    let (results, ()) = timeout(Duration::from_secs(2), async { tokio::join!(run, inspect) })
+        .await
+        .map_err(|_| "throttle burst barrier timed out")?;
+    for result in results {
+        assert!(matches!(result, Err(ApiError::Cancelled)));
     }
+    Ok(())
 }
 
-#[path = "limiter/accepted_hint_boundary_and_retry_exhaustion_remain_bounded.rs"]
-mod accepted_hint_boundary_and_retry_exhaustion_remain_bounded;
-#[path = "limiter/adaptive_policy.rs"]
-mod adaptive_policy;
-#[path = "limiter/adaptive_recovery_stops_at_the_bucket_policy_ceiling.rs"]
-mod adaptive_recovery_stops_at_the_bucket_policy_ceiling;
-#[path = "limiter/backoff_holds_no_global_permit.rs"]
-mod backoff_holds_no_global_permit;
-#[path = "limiter/bucket_keys_have_a_hard_byte_bound.rs"]
-mod bucket_keys_have_a_hard_byte_bound;
-#[path = "limiter/bucket_keys_pace_independently.rs"]
-mod bucket_keys_pace_independently;
-#[path = "limiter/bucket_policies_validate_limits_and_exact_key_bounds.rs"]
-mod bucket_policies_validate_limits_and_exact_key_bounds;
-#[path = "limiter/bucket_policy_json_rejects_unknown_fields.rs"]
-mod bucket_policy_json_rejects_unknown_fields;
-#[path = "limiter/bucket_policy_map_has_a_hard_entry_bound.rs"]
-mod bucket_policy_map_has_a_hard_entry_bound;
-#[path = "limiter/cancellation_is_observable_before_and_after_the_signal.rs"]
-mod cancellation_is_observable_before_and_after_the_signal;
-#[path = "limiter/cancellation_wakes_active_calls_and_global_waiters.rs"]
-mod cancellation_wakes_active_calls_and_global_waiters;
-#[path = "limiter/cancellation_wakes_backoff_before_another_attempt.rs"]
-mod cancellation_wakes_backoff_before_another_attempt;
-#[path = "limiter/cancellation_wakes_rate_and_local_reservation_waiters.rs"]
-mod cancellation_wakes_rate_and_local_reservation_waiters;
-#[path = "limiter/cancelling_a_server_cooldown_wakes_all_bucket_waiters.rs"]
-mod cancelling_a_server_cooldown_wakes_all_bucket_waiters;
-#[path = "limiter/dropping_a_call_releases_capacity_and_records_cancellation.rs"]
-mod dropping_a_call_releases_capacity_and_records_cancellation;
-#[path = "limiter/every_concurrent_start_obeys_bucket_rate.rs"]
-mod every_concurrent_start_obeys_bucket_rate;
-#[path = "limiter/eviction.rs"]
-mod eviction;
-#[path = "limiter/final_attempt_retry_hint_delays_queued_peers.rs"]
-mod final_attempt_retry_hint_delays_queued_peers;
-#[path = "limiter/fractional_and_sub_one_rps_policies_pace_every_concurrent_start.rs"]
-mod fractional_and_sub_one_rps_policies_pace_every_concurrent_start;
-#[path = "limiter/fractional_rates_round_up_instead_of_exceeding_budget.rs"]
-mod fractional_rates_round_up_instead_of_exceeding_budget;
-#[path = "limiter/fractional_throttle_recovery_never_exceeds_the_original_ceiling.rs"]
-mod fractional_throttle_recovery_never_exceeds_the_original_ceiling;
-#[path = "limiter/global_contention_cannot_release_accumulated_rate_tickets_as_a_burst.rs"]
-mod global_contention_cannot_release_accumulated_rate_tickets_as_a_burst;
-#[path = "limiter/independent_buckets_reach_but_never_exceed_global_concurrency.rs"]
-mod independent_buckets_reach_but_never_exceed_global_concurrency;
-#[path = "limiter/invalid_and_excessive_hints_close_only_the_affected_bucket.rs"]
-mod invalid_and_excessive_hints_close_only_the_affected_bucket;
-#[path = "limiter/local_concurrency_is_independent_of_the_larger_global_limit.rs"]
-mod local_concurrency_is_independent_of_the_larger_global_limit;
-#[path = "limiter/pacing_one_bucket_does_not_occupy_global_capacity.rs"]
-mod pacing_one_bucket_does_not_occupy_global_capacity;
-#[path = "limiter/policies_can_raise_or_lower_local_concurrency_within_global_capacity.rs"]
-mod policies_can_raise_or_lower_local_concurrency_within_global_capacity;
-#[path = "limiter/policies_match_exactly_and_preserve_default_rates.rs"]
-mod policies_match_exactly_and_preserve_default_rates;
-#[path = "limiter/pre_cancelled_executor_never_invokes_the_operation.rs"]
-mod pre_cancelled_executor_never_invokes_the_operation;
-#[path = "limiter/rational_policy_json_preserves_integer_shape_and_rejects_mixed_or_unknown_fields.rs"]
-mod rational_policy_json_preserves_integer_shape_and_rejects_mixed_or_unknown_fields;
-#[path = "limiter/rational_policy_maps_accept_the_boundary_and_never_truncate_overflow.rs"]
-mod rational_policy_maps_accept_the_boundary_and_never_truncate_overflow;
-#[path = "limiter/rational_policy_validates_fractional_floor_ceiling_and_payload_bounds.rs"]
-mod rational_policy_validates_fractional_floor_ceiling_and_payload_bounds;
-#[path = "limiter/rejected_hint_cancels_already_active_same_bucket_operations.rs"]
-mod rejected_hint_cancels_already_active_same_bucket_operations;
-#[path = "limiter/rejected_hint_wakes_a_peer_already_queued_for_global_capacity.rs"]
-mod rejected_hint_wakes_a_peer_already_queued_for_global_capacity;
-#[path = "limiter/rejected_hint_wakes_existing_cooldown_and_local_capacity_waiters.rs"]
-mod rejected_hint_wakes_existing_cooldown_and_local_capacity_waiters;
-#[path = "limiter/retries_consume_the_same_rate_budget_as_initial_calls.rs"]
-mod retries_consume_the_same_rate_budget_as_initial_calls;
-#[path = "limiter/retry_exhaustion_stops_at_the_configured_attempt_count.rs"]
-mod retry_exhaustion_stops_at_the_configured_attempt_count;
-#[path = "limiter/retry_jitter_is_reproducible_and_bounded.rs"]
-mod retry_jitter_is_reproducible_and_bounded;
-#[path = "limiter/server_hint_during_global_wait_is_rechecked_without_holding_a_global_slot.rs"]
-mod server_hint_during_global_wait_is_rechecked_without_holding_a_global_slot;
-#[path = "limiter/shared_cooldown_releases_global_capacity_and_retries_keep_their_budget.rs"]
-mod shared_cooldown_releases_global_capacity_and_retries_keep_their_budget;
-#[path = "limiter/successive_server_hints_extend_but_never_shorten_shared_cooldowns.rs"]
-mod successive_server_hints_extend_but_never_shorten_shared_cooldowns;
-#[path = "limiter/terminal_errors_are_not_retried.rs"]
-mod terminal_errors_are_not_retried;
-#[path = "limiter/throttle_feedback_during_global_wait_rechecks_pacing_without_a_held_permit.rs"]
-mod throttle_feedback_during_global_wait_rechecks_pacing_without_a_held_permit;
-#[path = "limiter/throttling_halves_rate_and_success_recovers_additively.rs"]
-mod throttling_halves_rate_and_success_recovers_additively;
-#[path = "limiter/timed_out_attempts_are_cancelled_retried_and_bounded.rs"]
-mod timed_out_attempts_are_cancelled_retried_and_bounded;
-#[path = "limiter/validates_every_configuration_bound.rs"]
-mod validates_every_configuration_bound;
+#[tokio::test]
+async fn two_timeouts_exhaust_before_max_attempts() -> TestResult {
+    let executor = ApiExecutor::new(ExecutorConfig {
+        attempt_timeout_ms: 1,
+        ..config(5)
+    })?;
+    let calls = AtomicUsize::new(0);
+    let result = executor
+        .execute("bucket", || {
+            calls.fetch_add(1, Ordering::Relaxed);
+            async {
+                sleep(Duration::from_millis(20)).await;
+                Ok::<(), ApiError>(())
+            }
+        })
+        .await;
+    assert!(matches!(result, Err(ApiError::Exhausted(_))));
+    assert_eq!(calls.load(Ordering::Relaxed), 2);
+    assert_eq!(executor.stats().timeouts, 2);
+    Ok(())
+}
+#[tokio::test]
+async fn transient_errors_exhaust_at_max_attempts() -> TestResult {
+    let executor = ApiExecutor::new(config(3))?;
+    let calls = AtomicUsize::new(0);
+    let result = executor
+        .execute("bucket", || {
+            calls.fetch_add(1, Ordering::Relaxed);
+            async { Err::<(), _>(ApiError::Transient("temporary".into())) }
+        })
+        .await;
+    assert!(matches!(result, Err(ApiError::Exhausted(_))));
+    assert_eq!(calls.load(Ordering::Relaxed), 3);
+    Ok(())
+}
+
+#[tokio::test]
+async fn bucket_observations_include_evicted_throttled_buckets() -> TestResult {
+    let executor = ApiExecutor::new(config(1))?;
+    let first_attempt = AtomicBool::new(true);
+    executor
+        .execute("evicted", || {
+            let result = if first_attempt.swap(false, Ordering::Relaxed) {
+                Err(ApiError::Throttled("throttled".into()))
+            } else {
+                Ok(())
+            };
+            async move { result }
+        })
+        .await?;
+    for index in 0..MAX_BUCKETS {
+        let key = format!("bucket-{index}");
+        executor.execute(&key, || async { Ok(()) }).await?;
+    }
+    let limits = executor.bucket_limits();
+    let evicted = is_bucket(&limits, "evicted").ok_or("evicted bucket observation missing")?;
+    assert_eq!(evicted.requests, 2);
+    assert_eq!(evicted.throttles, 1);
+    assert_eq!(evicted.peak_in_flight, 1);
+    assert_eq!(evicted.in_flight_at_first_throttle, Some(1));
+    assert_eq!(evicted.concurrency_target, Some(2));
+    Ok(())
+}
+
+#[tokio::test]
+async fn retry_after_cooldown_and_rejected_hint_path_are_preserved() -> TestResult {
+    let executor = ApiExecutor::new(config(1))?;
+    let start = Instant::now();
+    let result = executor
+        .execute("cooldown", || async {
+            Err::<(), _>(ApiError::RetryAfter {
+                kind: RetryKind::Transient,
+                message: "wait".into(),
+                retry_after: RetryAfter::Delay(Duration::from_millis(20)),
+            })
+        })
+        .await;
+    assert!(matches!(result, Err(ApiError::Exhausted(_))));
+    executor.execute("cooldown", || async { Ok(()) }).await?;
+    assert!(Instant::now().duration_since(start) >= Duration::from_millis(20));
+    let rejected = executor
+        .execute("rejected", || async {
+            Err::<(), _>(ApiError::RetryAfter {
+                kind: RetryKind::Transient,
+                message: "invalid".into(),
+                retry_after: RetryAfter::Invalid,
+            })
+        })
+        .await;
+    assert!(matches!(rejected, Err(ApiError::RetryAfterRejected(_))));
+    assert!(matches!(
+        executor.execute("rejected", || async { Ok(()) }).await,
+        Err(ApiError::RetryAfterRejected(_))
+    ));
+    sleep(Duration::from_millis(1)).await;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn retry_after_cooldown_admits_exactly_at_deadline() -> TestResult {
+    let executor = ApiExecutor::new(config(1))?;
+    let throttled = executor
+        .execute("cooldown", || async {
+            Err::<(), _>(ApiError::RetryAfter {
+                kind: RetryKind::Transient,
+                message: "wait".into(),
+                retry_after: RetryAfter::Delay(Duration::from_millis(20)),
+            })
+        })
+        .await;
+    assert!(matches!(throttled, Err(ApiError::Exhausted(_))));
+    let cooldown_end = Instant::now() + Duration::from_millis(20);
+    let admitted_at = Cell::new(None);
+    let fresh = executor.execute("cooldown", || async {
+        admitted_at.set(Some(Instant::now()));
+        Ok(())
+    });
+    let blocked_before_cooldown = async {
+        sleep(Duration::from_millis(19)).await;
+        assert_eq!(admitted_at.get(), None);
+    };
+    let (fresh, ()) = tokio::join!(fresh, blocked_before_cooldown);
+    fresh?;
+    assert_eq!(admitted_at.get(), Some(cooldown_end));
+    Ok(())
+}

@@ -2,7 +2,7 @@ use super::oracle::optional_value;
 use super::*;
 use crate::inventory_seed::model::{Continuation, PreparedIdentity, PreparedResource, Selector};
 use crate::inventory_seed::{SeedIdentityEvidence, SeedResourceIdentity};
-use inventory_core::record::ListRef;
+use inventory_core::record::{ListRef, MapRef};
 
 pub(super) fn resources(
     state: &SeedState,

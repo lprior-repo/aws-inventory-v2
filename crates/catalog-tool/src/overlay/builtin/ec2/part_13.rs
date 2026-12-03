@@ -1,4 +1,4 @@
-use super::super::{empty, name, path};
+use super::super::{empty, lowering::denied, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, Identity, IdentityField, ItemSelector, NameError, OperationOverlay, OverlayClass,
@@ -78,14 +78,8 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         bind: [(path("VpcId")?, Binding::From { operation: name("DescribeVpcs")?, path: path("VpcId")? })].into_iter().collect(),
         ..empty()
     }),
-("GetVpnConnectionDeviceSampleConfiguration", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Secret)),
-        ..empty()
-    }),
-("GetVpnConnectionDeviceTypes", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("GetVpnConnectionDeviceSampleConfiguration", denied(DenyReason::Secret)),
+("GetVpnConnectionDeviceTypes", denied(DenyReason::ReferenceData)),
 ("GetVpnTunnelReplacementStatus", OperationOverlay {
         class: Some(OverlayClass::Defer),
         defer_reason: Some("Requires VpnConnectionId and VpnTunnelOutsideIpAddress; safe DescribeVpnConnections output now discovers the connection, but TunnelOptions lacks stable tunnel outside-IP identity needed for correlated status lookup.".to_owned()),

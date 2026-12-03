@@ -1,97 +1,35 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "greengrass",
-        "ListDeviceDefinitions",
-        "AWS::Greengrass::DeviceDefinition",
-    ),
-    operation(
-        "greengrass",
-        "ListFunctionDefinitions",
-        "AWS::Greengrass::FunctionDefinition",
-    ),
-    operation(
-        "greengrass",
-        "ListResourceDefinitions",
-        "AWS::Greengrass::ResourceDefinition",
-    ),
-    operation(
-        "greengrass",
-        "ListSubscriptionDefinitions",
-        "AWS::Greengrass::SubscriptionDefinition",
-    ),
-    operation(
-        "greengrass",
-        "ListLoggerDefinitions",
-        "AWS::Greengrass::LoggerDefinition",
-    ),
-    operation(
-        "greengrass",
-        "ListConnectorDefinitions",
-        "AWS::Greengrass::ConnectorDefinition",
-    ),
-    operation(
-        "greengrassv2",
-        "ListComponents",
-        "AWS::ApiOnly::GreengrassComponent",
-    ),
-    operation(
-        "greengrassv2",
-        "ListComponentVersions",
-        "AWS::GreengrassV2::ComponentVersion",
-    ),
-    operation(
-        "greengrassv2",
-        "ListCoreDevices",
-        "AWS::ApiOnly::GreengrassCoreDevice",
-    ),
-    operation(
-        "greengrassv2",
-        "ListDeployments",
-        "AWS::GreengrassV2::Deployment",
-    ),
-    operation(
-        "greengrassv2",
-        "DescribeComponent",
-        "AWS::GreengrassV2::ComponentVersion",
-    ),
-    operation("groundstation", "ListConfigs", "AWS::GroundStation::Config"),
-    operation(
-        "groundstation",
-        "ListDataflowEndpointGroups",
-        "AWS::GroundStation::DataflowEndpointGroup",
-    ),
-    operation(
-        "groundstation",
-        "ListMissionProfiles",
-        "AWS::GroundStation::MissionProfile",
-    ),
-    operation(
-        "groundstation",
-        "ListSatellites",
-        "AWS::ApiOnly::GroundStationSatellite",
-    ),
-    operation(
-        "groundstation",
-        "GetMissionProfile",
-        "AWS::GroundStation::MissionProfile",
-    ),
-    operation("guardduty", "ListDetectors", "AWS::GuardDuty::Detector"),
-    operation(
-        "guardduty",
-        "ListMalwareProtectionPlans",
-        "AWS::GuardDuty::MalwareProtectionPlan",
-    ),
-    operation(
-        "healthlake",
-        "ListFHIRDatastores",
-        "AWS::HealthLake::FHIRDatastore",
-    ),
-    operation(
-        "healthlake",
-        "DescribeFHIRDatastore",
-        "AWS::HealthLake::FHIRDatastore",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "greengrass" => {
+        "ListDeviceDefinitions" => "AWS::Greengrass::DeviceDefinition",
+        "ListFunctionDefinitions" => "AWS::Greengrass::FunctionDefinition",
+        "ListResourceDefinitions" => "AWS::Greengrass::ResourceDefinition",
+        "ListSubscriptionDefinitions" => "AWS::Greengrass::SubscriptionDefinition",
+        "ListLoggerDefinitions" => "AWS::Greengrass::LoggerDefinition",
+        "ListConnectorDefinitions" => "AWS::Greengrass::ConnectorDefinition",
+    },
+    "greengrassv2" => {
+        "ListComponents" => "AWS::ApiOnly::GreengrassComponent",
+        "ListComponentVersions" => "AWS::GreengrassV2::ComponentVersion",
+        "ListCoreDevices" => "AWS::ApiOnly::GreengrassCoreDevice",
+        "ListDeployments" => "AWS::GreengrassV2::Deployment",
+        "DescribeComponent" => "AWS::GreengrassV2::ComponentVersion",
+    },
+    "groundstation" => {
+        "ListConfigs" => "AWS::GroundStation::Config",
+        "ListDataflowEndpointGroups" => "AWS::GroundStation::DataflowEndpointGroup",
+        "ListMissionProfiles" => "AWS::GroundStation::MissionProfile",
+        "ListSatellites" => "AWS::ApiOnly::GroundStationSatellite",
+        "GetMissionProfile" => "AWS::GroundStation::MissionProfile",
+    },
+    "guardduty" => {
+        "ListDetectors" => "AWS::GuardDuty::Detector",
+        "ListMalwareProtectionPlans" => "AWS::GuardDuty::MalwareProtectionPlan",
+    },
+    "healthlake" => {
+        "ListFHIRDatastores" => "AWS::HealthLake::FHIRDatastore",
+        "DescribeFHIRDatastore" => "AWS::HealthLake::FHIRDatastore",
+    },
 ];

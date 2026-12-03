@@ -7,7 +7,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// Collection-only account results. Global graph state belongs to the fleet
 /// coordinator and is intentionally absent from this account-local type.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AccountSweepSummary {
     pub resource_writes: u64,
     pub rows: u64,
@@ -15,6 +15,8 @@ pub struct AccountSweepSummary {
     pub outcomes: crate::ScopeOutcomes,
     pub work_remaining: u64,
     pub metrics: crate::SweepMetrics,
+    /// Observed throttling thresholds; an AWS 429 does not reveal the quota.
+    pub aws_limits: Vec<inventory_engine::limiter::BucketLimit>,
 }
 
 impl From<SweepSummary> for AccountSweepSummary {
@@ -26,6 +28,7 @@ impl From<SweepSummary> for AccountSweepSummary {
             outcomes: value.outcomes,
             work_remaining: value.work_remaining,
             metrics: value.metrics,
+            aws_limits: value.aws_limits,
         }
     }
 }
@@ -51,7 +54,7 @@ pub struct SweepTarget<'a> {
 #[derive(Clone, Debug)]
 pub struct SharedSweepConfig {
     /// Permits cover claim, API calls, decoding, child expansion and DB commit.
-    pub page_slots: u16,
+    pub page_slots: usize,
     pub response_body_limit: usize,
     pub idle_timeout: Duration,
     pub idle_per_host: usize,
@@ -76,33 +79,37 @@ impl Default for SharedSweepConfig {
 pub struct SharedSweep<'a, 'catalog> {
     catalog: &'a RuntimeCatalog<'catalog>,
     pub(super) index: ExecutionIndex<'a, 'catalog>,
-    pub(super) client: Client,
-    pub(super) pages: Arc<Semaphore>,
-    capacity: u16,
+    pub(super) client: SharedHttpClient,
+    statistics: StatisticsHandle,
+    response_body_limit: usize,
+    pub(super) pages: PageSlots,
 }
 
 impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
-    pub fn new(
+    pub async fn new(
         catalog: &'a RuntimeCatalog<'catalog>,
         options: SharedSweepConfig,
     ) -> Result<Self, SweepError> {
-        if !(1..=4096).contains(&options.page_slots) {
+        super::validate_sdk_catalog(catalog)?;
+        if options.page_slots == 0 || options.page_slots > Semaphore::MAX_PERMITS {
             return Err(SweepError::InvalidConfig(
-                "fleet page slots must be 1..=4096",
+                "fleet page slots exceed semaphore capacity",
             ));
         }
-        let connections = descriptors::connection_bound(
-            usize::from(options.page_slots),
-            descriptors::soft_open_files(),
-        );
-        let client = Client::new(TransportConfig {
-            max_connections: connections,
-            response_body_limit: options.response_body_limit,
-            idle_timeout: options.idle_timeout,
-            pool_idle_per_host: options.idle_per_host.min(connections),
-            extra_ca_bundle: options.ca_bundle,
-            ..TransportConfig::default()
-        })?;
+        let connections = super::connection_limit(descriptors::soft_open_files());
+        validate_shared_transport(
+            options.response_body_limit,
+            options.idle_timeout,
+            options.idle_per_host,
+        )?;
+        let http_options = http_client_options(
+            options.idle_timeout,
+            options.idle_per_host,
+            connections,
+            options.ca_bundle.as_deref(),
+        )
+        .await?;
+        let client = shared_http_client(http_options).map_err(SweepError::Api)?;
         let index = ExecutionIndex::build(catalog).map_err(|error| {
             tracing::error!(%error, "fleet execution index construction failed");
             SweepError::Operation("fleet execution index construction failed")
@@ -122,29 +129,31 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
                 "regional fleet roots require an enabled-region bootstrap",
             ));
         }
-        client.register_successful_api_latency_services(
+        let statistics = StatisticsHandle::default();
+        statistics.register_successful_api_latency_services(
             catalog.plans().iter().map(|plan| plan.service_name()),
         );
         Ok(Self {
             catalog,
             index,
             client,
-            pages: Arc::new(Semaphore::new(usize::from(options.page_slots))),
-            capacity: options.page_slots,
+            statistics,
+            response_body_limit: options.response_body_limit,
+            pages: PageSlots::new(options.page_slots),
         })
     }
 
-    pub fn capacity(&self) -> u16 {
-        self.capacity
+    pub fn capacity(&self) -> usize {
+        self.pages.capacity
     }
     pub fn available_pages(&self) -> usize {
-        self.pages.available_permits()
+        self.pages.semaphore.available_permits()
     }
-    pub fn statistics(&self) -> aws_wire::transport::Statistics {
-        self.client.statistics()
+    pub fn statistics(&self) -> Statistics {
+        self.statistics.snapshot()
     }
-    pub fn successful_api_latency(&self) -> aws_wire::transport::ApiLatencySummary {
-        self.client.successful_api_latency()
+    pub fn successful_api_latency(&self) -> inventory_sdk_runtime::ApiLatencySummary {
+        self.statistics.successful_api_latency()
     }
     pub fn execution_index(&self) -> &ExecutionIndex<'a, 'catalog> {
         &self.index
@@ -159,8 +168,19 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
         control: crate::SweepControl,
     ) -> Result<AccountSweepSummary, SweepError> {
         validate_target(&config, target)?;
-        let runtime =
-            collection::Resources::with_client(&config, credentials, self.client.clone())?;
+        let runtime = collection::Resources::with_http_client(
+            &config,
+            credentials,
+            collection::ResourcesOptions {
+                http_client: self.client.clone(),
+                cancellation: control.cancel.clone(),
+                max_body_bytes: self.response_body_limit,
+                statistics: self.statistics.clone(),
+                report_transport_statistics: false,
+                executor: None,
+            },
+        )
+        .await?;
         self.run_resources(store, config, credentials, target, control, runtime)
             .await
     }
@@ -176,14 +196,36 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
         control: crate::SweepControl,
         quota: &AccountQuotaState,
     ) -> Result<AccountSweepSummary, SweepError> {
+        self.run_with_quota_mode(store, config, credentials, target, control, (quota, false))
+            .await
+    }
+
+    /// Account tasks that share a worker must not synchronously join page threads.
+    pub async fn run_with_quota_mode<S: InventoryStore>(
+        &self,
+        store: &S,
+        config: SweepConfig,
+        credentials: &impl CredentialSource,
+        target: SweepTarget<'_>,
+        control: crate::SweepControl,
+        (quota, cooperative_pages): (&AccountQuotaState, bool),
+    ) -> Result<AccountSweepSummary, SweepError> {
         validate_target(&config, target)?;
         let executor = quota.begin(target.account, &config)?;
-        let runtime = collection::Resources::with_client_executor(
+        let mut runtime = collection::Resources::with_http_client(
             &config,
             credentials,
-            self.client.clone(),
-            executor,
-        )?;
+            collection::ResourcesOptions {
+                http_client: self.client.clone(),
+                cancellation: control.cancel.clone(),
+                max_body_bytes: self.response_body_limit,
+                statistics: self.statistics.clone(),
+                report_transport_statistics: false,
+                executor: Some(executor),
+            },
+        )
+        .await?;
+        runtime.cooperative_pages = cooperative_pages;
         self.run_resources(store, config, credentials, target, control, runtime)
             .await
     }
@@ -201,7 +243,7 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
         runtime.set_shutdown_grace(control.shutdown_grace);
         runtime.set_attempts(control.attempts);
         let progress = crate::control::Progress::new(control.progress);
-        let collection = collection::collect_shared(
+        let collection = Box::pin(collection::collect_shared(
             self,
             store,
             &config,
@@ -209,9 +251,10 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
             &runtime,
             target,
             &progress,
-        );
-        let summary =
+        ));
+        let mut summary =
             super::supervise(&runtime.executor, collection, control.cancel.cancelled()).await?;
+        summary.aws_limits = runtime.executor.bucket_limits();
         Ok(progress.finish(summary).into())
     }
 
@@ -237,10 +280,31 @@ fn validate_target(config: &SweepConfig, target: SweepTarget<'_>) -> Result<(), 
     Ok(())
 }
 
+pub(super) struct PageSlots {
+    semaphore: Arc<Semaphore>,
+    capacity: usize,
+}
+
+impl PageSlots {
+    fn new(capacity: usize) -> Self {
+        Self {
+            semaphore: Arc::new(Semaphore::new(capacity)),
+            capacity,
+        }
+    }
+
+    pub(super) fn semaphore(&self) -> &Arc<Semaphore> {
+        &self.semaphore
+    }
+}
+
+const CLAIM_BATCH: u16 = 16;
+const CLAIM_COALESCE: Duration = Duration::from_millis(10);
+
 /// Reserve before claiming durable work, so a loaded fleet does not consume
 /// most of its work-lease lifetime waiting for a page-memory permit.
 pub(super) async fn reserve(
-    slots: Option<&Arc<Semaphore>>,
+    slots: Option<&PageSlots>,
     requested: u16,
     executor: &ApiExecutor,
 ) -> Result<Reservation, SweepError> {
@@ -255,6 +319,8 @@ pub(super) async fn reserve(
             count: requested,
         });
     };
+    let target = usize::from(requested.min(CLAIM_BATCH)).min(slots.capacity);
+    let slots = slots.semaphore();
     let mut permit = tokio::select! {
         biased;
         () = executor.cancelled() => return Err(inventory_engine::limiter::ApiError::Cancelled.into()),
@@ -269,6 +335,23 @@ pub(super) async fn reserve(
         && let Ok(more) = Arc::clone(slots).try_acquire_many_owned(extra)
     {
         permit.merge(more);
+    }
+    // Each claim takes the store's global lease lock. Claiming one scope per
+    // freed slot made that lock the sweep's bottleneck, so a saturated budget
+    // briefly waits for a batch, capped at the fixed fleet capacity.
+    let missing = target.saturating_sub(permit.num_permits());
+    if missing != 0 {
+        let missing = u32::try_from(missing)
+            .map_err(|_| SweepError::Operation("fleet admission count overflow"))?;
+        tokio::select! {
+            biased;
+            () = executor.cancelled() => return Err(inventory_engine::limiter::ApiError::Cancelled.into()),
+            more = tokio::time::timeout(CLAIM_COALESCE, Arc::clone(slots).acquire_many_owned(missing)) => {
+                if let Ok(Ok(more)) = more {
+                    permit.merge(more);
+                }
+            }
+        }
     }
     let count = u16::try_from(permit.num_permits())
         .map_err(|_| SweepError::Operation("fleet permit count overflow"))?;
@@ -293,32 +376,118 @@ impl Reservation {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn cancellation_interrupts_admission_without_taking_a_slot()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let slots = Arc::new(Semaphore::new(1));
-        let held = Arc::clone(&slots).acquire_owned().await?;
-        let executor = ApiExecutor::new(ExecutorConfig::default())?;
-        executor.cancel();
-        assert!(reserve(Some(&slots), 8, &executor).await.is_err());
-        assert_eq!(slots.available_permits(), 0);
-        drop(held);
-        assert_eq!(slots.available_permits(), 1);
+    #[test]
+    fn response_body_limit_enforces_inclusive_bounds() -> Result<(), SweepError> {
+        for limit in [1, MAX_RESPONSE_BODY_LIMIT] {
+            validate_shared_transport(limit, Duration::from_secs(1), 1)?;
+        }
+        for limit in [0, MAX_RESPONSE_BODY_LIMIT + 1] {
+            assert!(matches!(
+                validate_shared_transport(limit, Duration::from_secs(1), 1),
+                Err(SweepError::InvalidConfig(
+                    "response body limit must be in 1..=64 MiB"
+                ))
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn idle_timeout_enforces_inclusive_bounds() -> Result<(), SweepError> {
+        for timeout in [Duration::from_millis(1), Duration::from_secs(90)] {
+            validate_shared_transport(1, timeout, 1)?;
+        }
+        for timeout in [Duration::ZERO, Duration::from_millis(90_001)] {
+            assert!(matches!(
+                validate_shared_transport(1, timeout, 1),
+                Err(SweepError::InvalidIdleTimeout { .. })
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn pool_idle_per_host_only_requires_a_positive_value() -> Result<(), SweepError> {
+        for idle_per_host in [1, 5] {
+            validate_shared_transport(1, Duration::from_secs(1), idle_per_host)?;
+        }
+        assert!(matches!(
+            validate_shared_transport(1, Duration::from_secs(1), 0),
+            Err(SweepError::InvalidPoolIdlePerHost { given: 0, min: 1 })
+        ));
         Ok(())
     }
 
     #[tokio::test]
+    async fn cancellation_interrupts_admission_without_taking_a_slot()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let slots = PageSlots::new(1);
+        let held = Arc::clone(slots.semaphore()).acquire_owned().await?;
+        let executor = ApiExecutor::new(ExecutorConfig::default())?;
+        executor.cancel();
+        assert!(reserve(Some(&slots), 8, &executor).await.is_err());
+        assert_eq!(slots.semaphore().available_permits(), 0);
+        drop(held);
+        assert_eq!(slots.semaphore().available_permits(), 1);
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cancellation_returns_permits_held_during_coalescing()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let slots = PageSlots::new(3);
+        let held = Arc::clone(slots.semaphore()).acquire_many_owned(2).await?;
+        let executor = ApiExecutor::new(ExecutorConfig::default())?;
+        let (reservation, ()) = tokio::join!(reserve(Some(&slots), 64, &executor), async {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+            assert_eq!(slots.semaphore().available_permits(), 0);
+            executor.cancel();
+        });
+        assert!(reservation.is_err());
+        assert_eq!(slots.semaphore().available_permits(), 1);
+        drop(held);
+        assert_eq!(slots.semaphore().available_permits(), 3);
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn unused_and_completed_reservations_return_capacity()
     -> Result<(), Box<dyn std::error::Error>> {
-        let slots = Arc::new(Semaphore::new(3));
+        let slots = PageSlots::new(3);
         let executor = ApiExecutor::new(ExecutorConfig::default())?;
+        let start = tokio::time::Instant::now();
         let mut reservation = reserve(Some(&slots), 8, &executor).await?;
+        assert_eq!(start.elapsed(), Duration::ZERO);
         assert_eq!(reservation.count, 3);
         let page = reservation.split().ok_or("missing page permit")?;
         drop(reservation);
-        assert_eq!(slots.available_permits(), 2);
+        assert_eq!(slots.semaphore().available_permits(), 2);
         drop(page);
-        assert_eq!(slots.available_permits(), 3);
+        assert_eq!(slots.semaphore().available_permits(), 3);
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn saturated_reservation_collects_slots_freed_within_the_window()
+    -> Result<(), Box<dyn std::error::Error>> {
+        for capacity in [3_u16, CLAIM_BATCH] {
+            let slots = PageSlots::new(usize::from(capacity));
+            let held = Arc::clone(slots.semaphore())
+                .acquire_many_owned(u32::from(capacity.saturating_sub(1)))
+                .await?;
+            let executor = ApiExecutor::new(ExecutorConfig::default())?;
+            let start = tokio::time::Instant::now();
+            let (reservation, ()) =
+                tokio::join!(reserve(Some(&slots), 64, &executor), async move {
+                    tokio::time::sleep(Duration::from_millis(2)).await;
+                    drop(held);
+                });
+            let reservation = reservation?;
+            assert_eq!(start.elapsed(), Duration::from_millis(2));
+            assert_eq!(reservation.count, capacity);
+            drop(reservation);
+            assert_eq!(slots.semaphore().available_permits(), usize::from(capacity));
+        }
         Ok(())
     }
 }

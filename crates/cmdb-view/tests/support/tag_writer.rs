@@ -27,17 +27,22 @@ pub struct Fixture {
     database: TestDatabase,
     pub store: PgStore,
     pub pool: PgPool,
+    catalog: Vec<u8>,
 }
 
 impl Fixture {
     pub fn url(&self) -> &str {
         self.database.url()
     }
+    pub fn catalog_bytes(&self) -> &[u8] {
+        &self.catalog
+    }
 
     pub async fn reopen(self) -> TestResult<Self> {
         let url = DatabaseUrl::parse(self.database.url())?;
         self.store.close().await;
-        let store = PgStore::open(&url, PgWriteConfig::default()).await?;
+        let catalog = RuntimeCatalog::from_bytes(&self.catalog)?;
+        let store = PgStore::open(&url, PgWriteConfig::default(), &catalog).await?;
         Ok(Self { store, ..self })
     }
 
@@ -69,6 +74,7 @@ pub async fn fixture() -> TestResult<Fixture> {
         database,
         store,
         pool,
+        catalog: bytes,
     })
 }
 

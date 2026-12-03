@@ -9,7 +9,7 @@ async fn removing_the_last_reference_deletes_the_old_edge_and_republishes_its_ta
     run_with(reference_registry()?, remove_last).await
 }
 
-async fn remove_last(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn remove_last(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     collect_target(store, "remove-target", B, &arn(B)).await?;
     let target_arn = arn(B);
     let mut source = page(
@@ -77,7 +77,7 @@ async fn reference_bearing_changed_page_probe() -> TestResult {
     run_with(reference_registry()?, measure_references).await
 }
 
-async fn measure_references(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn measure_references(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     collect_target(store, "probe-target", B, &arn(B)).await?;
     let target_arn = arn(B);
     let mut lease = page(store, "probe-source", A, Vec::new(), &[&target_arn], false)

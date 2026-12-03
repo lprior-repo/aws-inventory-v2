@@ -1,5 +1,4 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, ServiceOverlay},
@@ -179,50 +178,38 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListDomainNames",
-        items: "DomainNames",
-        id: Id::Key(&["DomainName"]),
-        scope: Scope::Region,
-        tokens: None,
-        query: &["DomainName", "EngineType"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListApplications",
-        items: "ApplicationSummaries",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["arn", "id", "name", "status"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListVpcEndpoints",
-        items: "VpcEndpointSummaryList",
-        id: Id::Key(&["VpcEndpointId"]),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["VpcEndpointId", "DomainArn", "Status"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListDirectQueryDataSources",
-        items: "DirectQueryDataSources",
-        id: Id::Arn("DataSourceArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["DataSourceArn", "DataSourceName"],
-        tags: Some("TagList"),
-        bindings: &[],
-        fixed: &[],
-    },
+    Resource::regional_inventory(
+        "ListDomainNames",
+        "DomainNames",
+        Id::Key(&["DomainName"]),
+        None,
+        &["DomainName", "EngineType"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListApplications",
+        "ApplicationSummaries",
+        Id::Arn("arn"),
+        Some(("nextToken", "nextToken")),
+        &["arn", "id", "name", "status"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListVpcEndpoints",
+        "VpcEndpointSummaryList",
+        Id::Key(&["VpcEndpointId"]),
+        Some(("NextToken", "NextToken")),
+        &["VpcEndpointId", "DomainArn", "Status"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListDirectQueryDataSources",
+        "DirectQueryDataSources",
+        Id::Arn("DataSourceArn"),
+        Some(("NextToken", "NextToken")),
+        &["DataSourceArn", "DataSourceName"],
+        Some("TagList"),
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

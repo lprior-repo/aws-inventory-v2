@@ -59,6 +59,17 @@ impl InventoryStore for PgFleetStore<'_> {
             .claim_batch_guarded(sweep, now_ms, lease_ms, limit, Some(&self.lease))
             .await
     }
+    async fn claim_batch_with_depth(
+        &self,
+        sweep: &SweepId,
+        now_ms: i64,
+        lease_ms: i64,
+        limit: u16,
+    ) -> Result<Vec<WorkLease>, StoreError> {
+        self.store
+            .claim_batch_with_depth_guarded(sweep, now_ms, lease_ms, limit, Some(&self.lease))
+            .await
+    }
 
     async fn claim_with_depth(
         &self,
@@ -95,6 +106,9 @@ impl InventoryStore for PgFleetStore<'_> {
             .await
     }
 
+    async fn renew_lease(&self, lease: &WorkLease, lease_ms: i64) -> Result<(), StoreError> {
+        self.store.renew_lease(lease, lease_ms).await
+    }
     async fn release_lease(&self, lease: WorkLease) -> Result<(), StoreError> {
         self.store.release_lease(lease).await
     }

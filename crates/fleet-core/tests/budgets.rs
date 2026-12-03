@@ -1,150 +1,86 @@
-use inventory_fleet_core::{Budget, BudgetSpec, Shard};
+use std::num::NonZeroUsize;
 
-#[test]
-fn effective_window_never_exceeds_either_memory_or_call_limit()
--> Result<(), Box<dyn std::error::Error>> {
-    let budget = Budget::new(BudgetSpec::default())?;
-    assert!(budget.effective_global_calls() <= budget.spec().global_calls);
-    let reservation = u64::from(budget.effective_global_calls())
-        .checked_mul(budget.page_reservation_bytes())
-        .ok_or("overflow")?;
-    assert!(reservation <= budget.spec().page_memory_bytes);
-    Ok(())
+use inventory_fleet_core::{
+    Budget, BudgetSpec, FALLBACK_PAGE_MEMORY, Host, HostMemory, MemorySource, PageMemory,
+    Parallelism,
+};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn host(memory_bytes: u64, cpus: usize) -> Result<Host, &'static str> {
+    Ok(Host {
+        memory: HostMemory {
+            bytes: memory_bytes,
+            source: MemorySource::MemAvailable,
+        },
+        parallelism: Parallelism::Measured(NonZeroUsize::new(cpus).ok_or("zero CPUs")?),
+    })
 }
 
 #[test]
-fn insufficient_memory_and_invalid_rates_are_rejected() {
+fn page_slots_are_limited_only_by_memory() -> TestResult {
     let spec = BudgetSpec {
-        page_memory_bytes: 65_536,
+        page_memory_bytes: Some(1_000_000_000_000),
         ..BudgetSpec::default()
     };
-    assert!(Budget::new(spec).is_err());
-    for value in [0, 1, 3, 1_001, 50_500, 100_000_001] {
-        assert!(
-            Budget::new(BudgetSpec {
-                max_rps_milli: Some(value),
-                ..BudgetSpec::default()
-            })
-            .is_err()
-        );
-    }
-}
-
-#[test]
-fn omitted_admission_fields_preserve_legacy_serialization() -> Result<(), Box<dyn std::error::Error>>
-{
-    let legacy: BudgetSpec = serde_json::from_str("{}")?;
-    let serialized = serde_json::to_value(legacy)?;
-    for field in [
-        "initial_rps",
-        "per_bucket_concurrency",
-        "account_execution_workers",
-    ] {
-        assert!(serialized.get(field).is_none());
-    }
+    let budget = Budget::new(spec, &host(FALLBACK_PAGE_MEMORY, 4)?)?;
+    assert_eq!(budget.page_reservation_bytes(), 33_619_968);
+    assert_eq!(budget.effective_page_slots(), 29_744);
     Ok(())
 }
 
 #[test]
-fn initial_rate_must_fit_the_ceiling_and_fractional_policy() {
-    for (initial, ceiling) in [
-        (0, None),
-        (100_001, None),
-        (51, Some(50_000)),
-        (1, Some(500)),
-    ] {
-        assert!(
-            Budget::new(BudgetSpec {
-                initial_rps: Some(initial),
-                max_rps_milli: ceiling,
-                ..BudgetSpec::default()
-            })
-            .is_err()
-        );
-    }
-}
-
-#[test]
-fn valid_initial_rate_and_fractional_boundaries_are_accepted()
--> Result<(), Box<dyn std::error::Error>> {
-    for (initial, ceiling) in [
-        (Some(1), Some(1_000)),
-        (Some(50), Some(50_000)),
-        (Some(100_000), None),
-        (None, Some(4)),
-        (None, Some(999)),
-    ] {
-        Budget::new(BudgetSpec {
-            initial_rps: initial,
-            max_rps_milli: ceiling,
-            ..BudgetSpec::default()
-        })?;
-    }
+fn unconfigured_page_memory_comes_from_the_host() -> TestResult {
+    let probed = host(67_239_936, 4)?;
+    let budget = Budget::new(BudgetSpec::default(), &probed)?;
+    assert_eq!(budget.page_memory(), PageMemory::Host(probed.memory));
+    assert_eq!(budget.effective_page_slots(), 2);
     Ok(())
 }
 
 #[test]
-fn per_bucket_concurrency_cannot_exceed_the_account_window() {
-    for concurrency in [0, 17, 4_097] {
-        assert!(
-            Budget::new(BudgetSpec {
-                per_bucket_concurrency: Some(concurrency),
-                ..BudgetSpec::default()
-            })
-            .is_err()
-        );
-    }
-}
-
-#[test]
-fn account_workers_share_the_process_execution_budget() -> Result<(), Box<dyn std::error::Error>> {
-    let budget = Budget::new(BudgetSpec {
-        account_execution_workers: Some(8),
+fn insufficient_memory_is_rejected() -> TestResult {
+    let configured = BudgetSpec {
+        page_memory_bytes: Some(65_536),
         ..BudgetSpec::default()
-    })?;
-    for (selected, expected) in [(1, 8), (2, 4), (3, 2), (4, 2), (8, 1), (10_000, 1)] {
-        assert_eq!(
-            budget.effective_account_execution_workers(selected),
-            expected
-        );
+    };
+    assert!(Budget::new(configured, &host(FALLBACK_PAGE_MEMORY, 4)?).is_err());
+    assert!(Budget::new(BudgetSpec::default(), &host(65_536, 4)?).is_err());
+    Ok(())
+}
+
+#[test]
+fn host_dependent_defaults_are_not_serialized() -> Result<(), Box<dyn std::error::Error>> {
+    let budget: BudgetSpec = serde_json::from_str("{}")?;
+    let serialized = serde_json::to_value(budget)?;
+    for field in ["page_memory_bytes", "account_execution_workers"] {
+        assert!(serialized.get(field).is_none(), "{field} was serialized");
     }
-    for workers in [0, 9, 65] {
-        assert!(
-            Budget::new(BudgetSpec {
-                account_execution_workers: Some(workers),
-                ..BudgetSpec::default()
-            })
-            .is_err()
-        );
-    }
-    assert!(
-        Budget::new(BudgetSpec {
-            account_execution_workers: Some(8),
-            calls_per_account: 4,
-            ..BudgetSpec::default()
-        })
-        .is_err()
+    Ok(())
+}
+
+#[test]
+fn account_workers_default_to_host_parallelism() -> TestResult {
+    let budget = Budget::new(BudgetSpec::default(), &host(FALLBACK_PAGE_MEMORY, 12)?)?;
+    assert_eq!(budget.effective_account_execution_workers(), 12);
+    Ok(())
+}
+
+#[test]
+fn explicit_account_worker_override_must_be_positive() -> TestResult {
+    let probed = host(FALLBACK_PAGE_MEMORY, 12)?;
+    let zero = BudgetSpec {
+        account_execution_workers: Some(0),
+        ..BudgetSpec::default()
+    };
+    assert!(Budget::new(zero, &probed).is_err());
+    let three = BudgetSpec {
+        account_execution_workers: Some(3),
+        ..BudgetSpec::default()
+    };
+    assert_eq!(
+        Budget::new(three, &probed)?.effective_account_execution_workers(),
+        3
     );
     Ok(())
-}
-
-#[test]
-fn source_sts_budget_is_conservatively_divided_across_shards()
--> Result<(), Box<dyn std::error::Error>> {
-    let budget = Budget::new(BudgetSpec::default())?;
-    let shard = Shard::new(2, 3)?;
-    assert_eq!(budget.per_shard_sts_milli_rps(shard)?, 133_333);
-    Ok(())
-}
-
-proptest::proptest! {
-    #[test]
-    fn admitted_reservations_always_fit(memory in 65_536_u64..68_719_476_737, response in 1024_u64..67_108_865, factor in 2_u16..33, calls in 1_u16..4097) {
-        let spec = BudgetSpec { page_memory_bytes: memory, response_bytes: response, response_working_factor: factor, global_calls: calls, ..BudgetSpec::default() };
-        if let Ok(budget) = Budget::new(spec) {
-            let reserved = u64::from(budget.effective_global_calls()).checked_mul(budget.page_reservation_bytes());
-            proptest::prop_assert!(reserved.is_some_and(|value| value <= memory));
-            proptest::prop_assert!(budget.effective_global_calls() <= calls);
-        }
-    }
 }

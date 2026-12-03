@@ -60,33 +60,10 @@ impl KindMap {
             &self.relations,
             &self.bootstraps,
         )?;
-        sort_relations(&mut self.relations);
+        super::construct::sort_relations(&mut self.relations);
         self.source_sha256 = fingerprint::digest(&self);
         Ok(self)
     }
-}
-
-fn sort_relations(relations: &mut [super::ReviewedRelation]) {
-    relations.sort_by(|a, b| {
-        (
-            &a.source_kind,
-            &a.source,
-            a.target_kinds.primary(),
-            &a.target,
-            &a.relation,
-            &a.scope,
-            &a.guard,
-        )
-            .cmp(&(
-                &b.source_kind,
-                &b.source,
-                b.target_kinds.primary(),
-                &b.target,
-                &b.relation,
-                &b.scope,
-                &b.guard,
-            ))
-    });
 }
 
 fn parse(line: &str, index: usize) -> Result<Option<super::ReviewedRelation>, KindMapError> {

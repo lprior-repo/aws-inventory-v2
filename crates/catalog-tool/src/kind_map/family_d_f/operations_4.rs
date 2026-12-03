@@ -1,101 +1,35 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "elastic-beanstalk",
-        "DescribeApplicationVersions",
-        "AWS::ElasticBeanstalk::ApplicationVersion",
-    ),
-    operation(
-        "elastic-beanstalk",
-        "DescribeEnvironments",
-        "AWS::ElasticBeanstalk::Environment",
-    ),
-    operation(
-        "elastic-load-balancing",
-        "DescribeLoadBalancers",
-        "AWS::ElasticLoadBalancing::LoadBalancer",
-    ),
-    operation(
-        "elasticache",
-        "DescribeCacheClusters",
-        "AWS::ElastiCache::CacheCluster",
-    ),
-    operation(
-        "elasticache",
-        "DescribeCacheParameterGroups",
-        "AWS::ElastiCache::ParameterGroup",
-    ),
-    operation(
-        "elasticache",
-        "DescribeCacheSecurityGroups",
-        "AWS::ElastiCache::SecurityGroup",
-    ),
-    operation(
-        "elasticache",
-        "DescribeCacheSubnetGroups",
-        "AWS::ElastiCache::SubnetGroup",
-    ),
-    operation(
-        "elasticache",
-        "DescribeGlobalReplicationGroups",
-        "AWS::ElastiCache::GlobalReplicationGroup",
-    ),
-    operation(
-        "elasticache",
-        "DescribeReplicationGroups",
-        "AWS::ElastiCache::ReplicationGroup",
-    ),
-    operation(
-        "elasticache",
-        "DescribeServerlessCaches",
-        "AWS::ElastiCache::ServerlessCache",
-    ),
-    operation(
-        "elasticache",
-        "DescribeServerlessCacheSnapshots",
-        "AWS::ApiOnly::ElastiCacheServerlessCacheSnapshot",
-    ),
-    operation(
-        "elasticache",
-        "DescribeSnapshots",
-        "AWS::ApiOnly::ElastiCacheSnapshot",
-    ),
-    operation(
-        "elasticache",
-        "DescribeUserGroups",
-        "AWS::ElastiCache::UserGroup",
-    ),
-    operation("elasticache", "DescribeUsers", "AWS::ElastiCache::User"),
-    operation(
-        "elasticsearch-service",
-        "ListDomainNames",
-        "AWS::Elasticsearch::Domain",
-    ),
-    operation(
-        "elasticsearch-service",
-        "ListVpcEndpoints",
-        "AWS::ApiOnly::ElasticsearchVpcEndpoint",
-    ),
-    operation(
-        "elasticsearch-service",
-        "DescribeInboundCrossClusterSearchConnections",
-        "AWS::ApiOnly::ElasticsearchInboundCrossClusterConnection",
-    ),
-    operation(
-        "elasticsearch-service",
-        "DescribeOutboundCrossClusterSearchConnections",
-        "AWS::ApiOnly::ElasticsearchOutboundCrossClusterConnection",
-    ),
-    operation(
-        "elasticsearch-service",
-        "DescribePackages",
-        "AWS::ApiOnly::ElasticsearchPackage",
-    ),
-    operation(
-        "elementalinference",
-        "ListDictionaries",
-        "AWS::ApiOnly::ElementalInferenceDictionary",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "elastic-beanstalk" => {
+        "DescribeApplicationVersions" => "AWS::ElasticBeanstalk::ApplicationVersion",
+        "DescribeEnvironments" => "AWS::ElasticBeanstalk::Environment",
+    },
+    "elastic-load-balancing" => {
+        "DescribeLoadBalancers" => "AWS::ElasticLoadBalancing::LoadBalancer",
+    },
+    "elasticache" => {
+        "DescribeCacheClusters" => "AWS::ElastiCache::CacheCluster",
+        "DescribeCacheParameterGroups" => "AWS::ElastiCache::ParameterGroup",
+        "DescribeCacheSecurityGroups" => "AWS::ElastiCache::SecurityGroup",
+        "DescribeCacheSubnetGroups" => "AWS::ElastiCache::SubnetGroup",
+        "DescribeGlobalReplicationGroups" => "AWS::ElastiCache::GlobalReplicationGroup",
+        "DescribeReplicationGroups" => "AWS::ElastiCache::ReplicationGroup",
+        "DescribeServerlessCaches" => "AWS::ElastiCache::ServerlessCache",
+        "DescribeServerlessCacheSnapshots" => "AWS::ApiOnly::ElastiCacheServerlessCacheSnapshot",
+        "DescribeSnapshots" => "AWS::ApiOnly::ElastiCacheSnapshot",
+        "DescribeUserGroups" => "AWS::ElastiCache::UserGroup",
+        "DescribeUsers" => "AWS::ElastiCache::User",
+    },
+    "elasticsearch-service" => {
+        "ListDomainNames" => "AWS::Elasticsearch::Domain",
+        "ListVpcEndpoints" => "AWS::ApiOnly::ElasticsearchVpcEndpoint",
+        "DescribeInboundCrossClusterSearchConnections" => "AWS::ApiOnly::ElasticsearchInboundCrossClusterConnection",
+        "DescribeOutboundCrossClusterSearchConnections" => "AWS::ApiOnly::ElasticsearchOutboundCrossClusterConnection",
+        "DescribePackages" => "AWS::ApiOnly::ElasticsearchPackage",
+    },
+    "elementalinference" => {
+        "ListDictionaries" => "AWS::ApiOnly::ElementalInferenceDictionary",
+    },
 ];

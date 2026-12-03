@@ -14,9 +14,10 @@ pub(super) async fn advance(
     page: &PageCommit,
     keep_until: Option<i64>,
 ) -> Result<bool, StoreError> {
+    let scope = encode_scope(page.lease.scope())?;
     Ok(sqlx::query_scalar(ADVANCE)
         .bind(page.lease.sweep().as_str())
-        .bind(encode_scope(page.lease.scope())?)
+        .bind(scope)
         .bind(
             page.continuation_digest
                 .as_ref()

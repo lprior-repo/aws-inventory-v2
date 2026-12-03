@@ -55,6 +55,17 @@ impl InventoryStore for BufferedFleetStore<'_> {
     ) -> Result<Vec<WorkLease>, StoreError> {
         self.inner.claim_batch(sweep, now_ms, lease_ms, limit).await
     }
+    async fn claim_batch_with_depth(
+        &self,
+        sweep: &SweepId,
+        now_ms: i64,
+        lease_ms: i64,
+        limit: u16,
+    ) -> Result<Vec<WorkLease>, StoreError> {
+        self.inner
+            .claim_batch_with_depth(sweep, now_ms, lease_ms, limit)
+            .await
+    }
     async fn claim_with_depth(
         &self,
         sweep: &SweepId,
@@ -86,6 +97,11 @@ impl InventoryStore for BufferedFleetStore<'_> {
         self.writer
             .finish_scope(lease, outcome, observed_at_ms, detail)
             .await
+    }
+    async fn renew_lease(&self, lease: &WorkLease, lease_ms: i64) -> Result<(), StoreError> {
+        self.require_account(lease.scope().account())?;
+        self.writer.flush_account(&self.account).await?;
+        self.inner.renew_lease(lease, lease_ms).await
     }
     async fn release_lease(&self, lease: WorkLease) -> Result<(), StoreError> {
         self.require_account(lease.scope().account())?;

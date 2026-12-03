@@ -8,8 +8,8 @@ fn given_real_list_and_detail_responses_when_selected_then_three_views_converge_
             "2018-11-29",
             "GetDomainNames",
             "GetDomainName",
-            json!({"items":[{"domainName":"api.example.test","domainNameArn":"arn:aws:apigateway:us-east-1::/domainnames/api.example.test"}]}),
-            json!({"domainName":"api.example.test","domainNameArn":"arn:aws:apigateway:us-east-1::/domainnames/api.example.test"}),
+            json!({"Items":[{"DomainName":"api.example.test","DomainNameArn":"arn:aws:apigateway:us-east-1::/domainnames/api.example.test"}]}),
+            json!({"DomainName":"api.example.test","DomainNameArn":"arn:aws:apigateway:us-east-1::/domainnames/api.example.test"}),
             "arn:aws:apigateway:us-east-1::/domainnames/api.example.test",
         ),
         (
@@ -38,12 +38,14 @@ fn given_real_list_and_detail_responses_when_selected_then_three_views_converge_
         let detail_plan = catalog
             .lookup(service, detail)
             .ok_or("detail plan missing")?;
-        let list_id = only_id(list_plan, &list_body)?;
-        let detail_id = only_id(detail_plan, &detail_body)?;
+        let list_record = fixture_record(&list_body)?;
+        let detail_record = fixture_record(&detail_body)?;
+        let list_id = only_id(&list_record, list_plan)?;
+        let detail_id = only_id(&detail_record, detail_plan)?;
         assert_eq!(list_id, detail_id, "{service}");
         assert_eq!(list_id.as_str(), expected);
         assert_eq!(list_plan.kind(), detail_plan.kind());
-        let malformed = decode(detail_plan, &json!({}))?;
+        let malformed = fixture_record(&json!({}))?;
         let rows = item_records(&malformed, detail_plan.items())?;
         assert!(
             resource_id(
@@ -57,8 +59,8 @@ fn given_real_list_and_detail_responses_when_selected_then_three_views_converge_
     Ok(())
 }
 
-#[test]
-fn given_child_baselines_and_application_profiles_when_requested_then_the_real_wire_filters_are_complete()
+#[tokio::test]
+async fn given_child_baselines_and_application_profiles_when_requested_then_the_real_wire_filters_are_complete()
 -> TestResult {
     let cases = [
         (
@@ -66,44 +68,49 @@ fn given_child_baselines_and_application_profiles_when_requested_then_the_real_w
             "2018-05-10",
             "ListEnabledBaselines",
             "includeChildren",
+            "includeChildren",
             json!(true),
-            json!({"enabledBaselines":[{"arn":"arn:aws:controltower:us-east-1:123456789012:enabledbaseline/child"}]}),
+            json!({"enabledBaselines":[{"arn":"arn:aws:controltower:us-east-1:123456789012:enabledbaseline/child","baselineIdentifier":"arn:aws:controltower:::baseline/base1","targetIdentifier":"arn:aws:organizations::123456789012:ou/o-example/ou-example"}]}),
             "arn:aws:controltower:us-east-1:123456789012:enabledbaseline/child",
         ),
         (
             "bedrock",
             "2023-04-20",
             "ListInferenceProfiles",
+            "typeEquals",
             "type",
             json!("APPLICATION"),
-            json!({"inferenceProfileSummaries":[{"inferenceProfileArn":"arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/profile1"}]}),
+            json!({"inferenceProfileSummaries":[{"inferenceProfileArn":"arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/profile1","inferenceProfileId":"profile1","inferenceProfileName":"profile-one","models":[],"status":"ACTIVE","type":"APPLICATION"}]}),
             "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/profile1",
         ),
     ];
-    for (service, date, operation, field, expected, response, id) in cases {
+    for (service, date, operation, input_field, wire_field, expected, response, id) in cases {
         let compiled = compile(service, date, &[operation])?;
         let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
         let plan = catalog
             .lookup(service, operation)
             .ok_or("filtered plan missing")?;
         let base = crate::input::root_bindings(plan, None, None)?;
-        let request = crate::request::encode(plan, "https://fixture.example.test", &base, &[])?;
-        let actual: Json = if request.body().is_empty() {
-            let query = request.uri().query().ok_or("fixed query filter absent")?;
+        let request = sdk_request(plan, &base, &response).await?;
+        let actual: Json = if request.body.is_empty() {
+            let query = request.uri.query().ok_or("fixed query filter absent")?;
             let expected_pair = format!(
-                "{field}={}",
+                "{wire_field}={}",
                 expected.as_str().ok_or("query string expected")?
             );
-            assert!(query.split('&').any(|pair| pair == expected_pair));
+            assert!(
+                query.split('&').any(|pair| pair == expected_pair),
+                "{service}.{operation} query was {query:?}"
+            );
             expected.clone()
         } else {
-            serde_json::from_slice::<Json>(request.body())?
-                .get(field)
+            serde_json::from_slice::<Json>(&request.body)?
+                .get(input_field)
                 .ok_or("fixed body filter absent")?
                 .clone()
         };
         assert_eq!(actual, expected);
-        assert_eq!(only_id(plan, &response)?.as_str(), id);
+        assert_eq!(only_id(&request.record, plan)?.as_str(), id);
     }
     Ok(())
 }

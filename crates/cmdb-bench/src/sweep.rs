@@ -129,7 +129,6 @@ impl Session<'_> {
             "collector.success".into(),
             if success { "yes" } else { "no" }.into(),
         ));
-        headers.push(("protocol".into(), table::protocol(&samples)?.into()));
         let publishable = server::publishable(&headers);
         headers.push((
             "publishable".into(),
@@ -286,10 +285,6 @@ impl Session<'_> {
             || "none".into(),
             |spec| format!("latency_ms={},rps={}", spec.latency_ms, spec.rps),
         );
-        let max_rps = self
-            .args
-            .max_rps_milli
-            .map_or_else(|| "adaptive".into(), args::rate_text);
         headers.extend([
             ("profile".into(), self.args.profile.name().into()),
             ("runs".into(), self.args.runs.to_string()),
@@ -304,11 +299,8 @@ impl Session<'_> {
             ("seed_resources_and_edges".into(), counts.0.to_string()),
             ("seed_steps".into(), counts.1.to_string()),
             ("services".into(), self.plan.services.join(",")),
+            ("protocol".into(), "aws-sdk (service-specific)".into()),
             ("proxy".into(), proxy),
-            (
-                "concurrency".into(),
-                args::setting_text(self.args.concurrency),
-            ),
             (
                 "idle_timeout_ms".into(),
                 args::setting_text(self.args.idle_timeout_ms),
@@ -317,7 +309,6 @@ impl Session<'_> {
                 "pool_idle_per_host".into(),
                 args::setting_text(self.args.pool_idle_per_host),
             ),
-            ("max_rps".into(), max_rps),
             (
                 "wal_scope".into(),
                 "server-wide WAL; concurrent database writes may contribute".into(),

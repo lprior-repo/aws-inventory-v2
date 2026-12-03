@@ -1,4 +1,4 @@
-use super::super::{empty, name, path};
+use super::super::{empty, lowering, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, FixedValue, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass,
@@ -91,10 +91,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
         ..empty()
     }),
-("GetMetricDataQueryDefinition", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Secret)),
-        ..empty()
-    }),
+("GetMetricDataQueryDefinition", lowering::denied(DenyReason::Secret)),
 ("ListMetricStreams", OperationOverlay {
         class: Some(OverlayClass::Enumerate),
         scope: Some(Scope::Region),
@@ -161,17 +158,8 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         defer_reason: Some("Tags have no resource ARN in the response. Correct ownership requires request/parent identity inheritance and fanout across alarm, dashboard, metric-stream and Contributor Insights rule parents; the current single-source binding and output-only identity cannot express that complete plan.".to_owned()),
         ..empty()
     }),
-("DescribeAlarmContributors", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("DescribeAlarmHistory", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("GetInsightRuleReport", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    })
+("DescribeAlarmContributors", lowering::denied(DenyReason::Content)),
+("DescribeAlarmHistory", lowering::denied(DenyReason::Content)),
+("GetInsightRuleReport", lowering::denied(DenyReason::Content))
     ])
 }

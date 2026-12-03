@@ -14,7 +14,7 @@ async fn given_workmail_kinds_with_the_same_local_id_when_fromany_children_execu
         let plan = catalog
             .lookup("workmail", lease.scope().operation().as_str())
             .ok_or("collision producer absent")?;
-        let (request, wire) = scenario.request(plan, &lease)?;
+        let (request, wire) = scenario.request(plan, &lease).await?;
         let native: Json = serde_json::from_slice(wire.body())?;
         let response = response(plan, &lease, &native, &mut actual_branches, false)?;
         scenario

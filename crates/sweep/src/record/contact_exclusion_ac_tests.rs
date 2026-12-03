@@ -1,5 +1,6 @@
-use super::contact_exclusion_support::{ADDRESS, Case, PHONE, TestResult, assert_contact_dropped};
-use aws_wire::request::Protocol;
+use super::contact_exclusion_support::{ADDRESS, Case, PHONE, assert_contact_dropped};
+use crate::sdk_test_support::TestResult;
+use inventory_core::catalog::runtime::RuntimeProtocol as Protocol;
 use serde_json::json;
 
 #[test]
@@ -52,7 +53,7 @@ fn given_certificate_authorities_when_stored_then_rfc822_name_is_dropped() -> Te
     assert_contact_dropped(&Case {
         service: "acm-pca",
         date: "2017-08-22",
-        protocol: Protocol::AwsJson11,
+        protocol: Protocol::RpcV2Cbor,
         operation: "ListCertificateAuthorities",
         companions: &[],
         body: json!({"CertificateAuthorities": [{
@@ -65,7 +66,7 @@ fn given_certificate_authorities_when_stored_then_rfc822_name_is_dropped() -> Te
                 "Subject": {"CommonName": "example.test"},
                 "CsrExtensions": {"SubjectInformationAccess": [{
                     "AccessMethod": {"CustomObjectIdentifier": "1.2.3.4"},
-                    "AccessLocation": {"Rfc822Name": ADDRESS, "DnsName": "example.test"}
+                    "AccessLocation": {"Rfc822Name": ADDRESS}
                 }]}
             }
         }]}),
@@ -86,8 +87,8 @@ fn given_certificate_authorities_when_stored_then_rfc822_name_is_dropped() -> Te
                 "CertificateAuthorityConfiguration",
                 "CsrExtensions",
                 "SubjectInformationAccess",
-                "AccessLocation",
-                "DnsName",
+                "AccessMethod",
+                "CustomObjectIdentifier",
             ],
         ],
     })

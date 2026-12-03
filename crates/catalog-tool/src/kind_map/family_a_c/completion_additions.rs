@@ -758,15 +758,13 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
             scope: "account_region",
             guard: None,
         },
-        RelationMapping {
-            source_kind: "AWS::CleanRooms::ConfiguredTableAssociation",
-            source: RelationSource::SelectedOutput(RelationPath::Fields("configuredTableId")),
-            target_kind: "AWS::CleanRooms::ConfiguredTable",
-            target: RelationTarget::SelectedOutput(RelationPath::Fields("id")),
-            relation: "USES_CONFIGURED_TABLE",
-            scope: "account_region",
-            guard: None,
-        },
+        RelationMapping::selected_account_region(
+            "AWS::CleanRooms::ConfiguredTableAssociation",
+            "configuredTableId",
+            "AWS::CleanRooms::ConfiguredTable",
+            "id",
+            "USES_CONFIGURED_TABLE",
+        ),
         RelationMapping {
             source_kind: "AWS::ApiOnly::CleanRoomsConfiguredAudienceModelAssociation",
             source: RelationSource::SelectedOutput(RelationPath::Fields(

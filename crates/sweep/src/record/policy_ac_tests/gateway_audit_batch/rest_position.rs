@@ -50,19 +50,13 @@ async fn given_two_apis_with_empty_first_and_terminal_pages_when_position_cursor
         let cursor = Cursor::decode(lease.token())?;
         let fields = cursor.request_fields(plan.pagination())?;
         let actual = input::merge_input(&base, &fields)?;
-        let wire = request::encode(plan, "https://fixture.example.test", &base, &fields)?;
-        assert_eq!(wire.method(), http::Method::GET);
-        assert!(wire.body().is_empty());
         let mut phase = 0_u8;
         let body = if plan.operation_name() == "GetRestApis" {
-            assert_eq!(wire.uri().path(), "/restapis");
-            assert!(wire.uri().query().is_none());
             json!({"item":[{"id":"api-a"},{"id":"api-b"}]})
         } else {
             assert_eq!(plan.operation_name(), "GetResources");
             let api = text(&actual, &compiled.fields, "restApiId")?;
             assert!(["api-a", "api-b"].contains(&api.as_str()));
-            assert_eq!(wire.uri().path(), format!("/restapis/{api}/resources"));
             let position = match record::path_value(
                 actual.root(),
                 &[compiled
@@ -75,10 +69,6 @@ async fn given_two_apis_with_empty_first_and_terminal_pages_when_position_cursor
                 _ => return Err("position must be a string".into()),
             };
             if let Some(position) = position {
-                assert_eq!(
-                    wire.uri().query(),
-                    Some(format!("position={position}").as_str())
-                );
                 if position == format!("middle-{api}") {
                     phase = 2;
                     middle_pages = middle_pages.checked_add(1).ok_or("middle count overflow")?;
@@ -96,13 +86,40 @@ async fn given_two_apis_with_empty_first_and_terminal_pages_when_position_cursor
                     json!({"item":[]})
                 }
             } else {
-                assert!(wire.uri().query().is_none());
                 phase = 1;
                 first_pages = first_pages.checked_add(1).ok_or("first count overflow")?;
                 json!({"item":[],"position":format!("middle-{api}")})
             }
         };
-        let response = decode(plan, &body)?;
+        let wire = super::super::sdk_request(plan, &actual, &body).await?;
+        assert_eq!(wire.method, http::Method::GET);
+        assert!(wire.body.is_empty());
+        let expected_path = if plan.operation_name() == "GetRestApis" {
+            "/restapis".to_owned()
+        } else {
+            let api = text(&actual, &compiled.fields, "restApiId")?;
+            format!("/restapis/{api}/resources")
+        };
+        assert_eq!(wire.uri.path(), expected_path);
+        if plan.operation_name() == "GetRestApis" {
+            assert!(wire.uri.query().is_none());
+        }
+        let position = record::path_value(
+            actual.root(),
+            &[compiled
+                .fields
+                .id("position")
+                .ok_or("position field absent")?],
+        )?;
+        match position {
+            Some(ValueRef::Text(position)) => {
+                let expected_query = format!("position={position}");
+                assert_eq!(wire.uri.query(), Some(expected_query.as_str()));
+            }
+            None => assert!(wire.uri.query().is_none()),
+            _ => return Err("position must be a string".into()),
+        }
+        let response = &wire.record;
         let context = child::Context::new(plan, &sweep, &account, &home, &consumers);
         let ancestry = DiscoveryContext::decode(lease.context())?;
         let (observations, children) = child::policy_dfgk_tests::project_children(

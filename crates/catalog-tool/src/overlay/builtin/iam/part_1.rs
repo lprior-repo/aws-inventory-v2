@@ -1,148 +1,34 @@
-use super::super::empty;
+use super::super::lowering::denied;
 use crate::classes::DenyReason;
-use crate::overlay::{NameError, OperationOverlay, OverlayClass};
+use crate::overlay::{NameError, OperationOverlay};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "CreateSAMLProvider",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CreateServiceLinkedRole",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("CreateSAMLProvider", denied(DenyReason::Mutating)),
+        ("CreateServiceLinkedRole", denied(DenyReason::Mutating)),
         (
             "CreateServiceSpecificCredential",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
-        (
-            "CreateUser",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CreateVirtualMFADevice",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeactivateMFADevice",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteAccessKey",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteAccountAlias",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteAccountPasswordPolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteGroup",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteGroupPolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteInstanceProfile",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteLoginProfile",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteOpenIDConnectProvider",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeletePolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeletePolicyVersion",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteRole",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("CreateUser", denied(DenyReason::Mutating)),
+        ("CreateVirtualMFADevice", denied(DenyReason::Mutating)),
+        ("DeactivateMFADevice", denied(DenyReason::Mutating)),
+        ("DeleteAccessKey", denied(DenyReason::Mutating)),
+        ("DeleteAccountAlias", denied(DenyReason::Mutating)),
+        ("DeleteAccountPasswordPolicy", denied(DenyReason::Mutating)),
+        ("DeleteGroup", denied(DenyReason::Mutating)),
+        ("DeleteGroupPolicy", denied(DenyReason::Mutating)),
+        ("DeleteInstanceProfile", denied(DenyReason::Mutating)),
+        ("DeleteLoginProfile", denied(DenyReason::Mutating)),
+        ("DeleteOpenIDConnectProvider", denied(DenyReason::Mutating)),
+        ("DeletePolicy", denied(DenyReason::Mutating)),
+        ("DeletePolicyVersion", denied(DenyReason::Mutating)),
+        ("DeleteRole", denied(DenyReason::Mutating)),
         (
             "DeleteRolePermissionsBoundary",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
-        (
-            "DeleteRolePolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteSAMLProvider",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("DeleteRolePolicy", denied(DenyReason::Mutating)),
+        ("DeleteSAMLProvider", denied(DenyReason::Mutating)),
     ])
 }

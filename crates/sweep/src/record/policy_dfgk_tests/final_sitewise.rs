@@ -13,8 +13,11 @@ fn arn(service: &str, resource: &str) -> String {
     format!("arn:aws:{service}:us-east-1:123456789012:{resource}")
 }
 
-fn query<'a>(wire: &'a http::Request<bytes::Bytes>, name: &str) -> TestResult<&'a str> {
-    wire.uri()
+fn query<'a>(
+    wire: &'a crate::sdk_test_support::CapturedRequest,
+    name: &str,
+) -> TestResult<&'a str> {
+    wire.uri
         .query()
         .and_then(|query| {
             query.split('&').find_map(|entry| {
@@ -22,5 +25,5 @@ fn query<'a>(wire: &'a http::Request<bytes::Bytes>, name: &str) -> TestResult<&'
                 (key == name).then_some(value)
             })
         })
-        .ok_or_else(|| format!("wire request omitted query parameter {name}").into())
+        .ok_or_else(|| format!("SDK request omitted query parameter {name}").into())
 }

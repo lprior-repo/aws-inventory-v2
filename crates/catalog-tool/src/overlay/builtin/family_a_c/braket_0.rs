@@ -11,11 +11,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         (
             "SearchSpendingLimits",
             OperationOverlay {
-                ..read(
+                ..super::regional_arn(
                     "spendingLimits",
-                    Identity::Arn(path("spendingLimitArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "spendingLimitArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),

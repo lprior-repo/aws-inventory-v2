@@ -1,4 +1,5 @@
 use super::*;
+use crate::sdk_test_support::{ReplayResponse, SdkReplay, value_from_record};
 impl<'a, 'c> Scenario<'a, 'c> {
     pub(super) async fn new(
         catalog: &'a RuntimeCatalog<'c>,
@@ -71,7 +72,7 @@ impl<'a, 'c> Scenario<'a, 'c> {
                     .map(|binding| match &binding.source {
                         BindingSource::Fixed(value) => Ok(input::InputField {
                             path: binding.path.clone(),
-                            value: crate::request::fixed_input::value(value)?,
+                            value: crate::input::fixed_input::value(value)?,
                         }),
                         _ => Err("unexpected nonfixed branch input".into()),
                     })
@@ -89,7 +90,7 @@ impl<'a, 'c> Scenario<'a, 'c> {
         Ok(())
     }
 
-    pub(super) fn request(
+    pub(super) async fn request(
         &self,
         plan: &CallablePlan<'_>,
         lease: &WorkLease,
@@ -110,8 +111,45 @@ impl<'a, 'c> Scenario<'a, 'c> {
                 value: Value::Int(i64::from(size.max)),
             });
         }
-        let wire = crate::request::encode(plan, &endpoint.url, &base, &fields)?;
-        Ok((input::merge_input(&base, &fields)?, wire))
+        let request = input::merge_input(&base, &fields)?;
+        let mut replay = SdkReplay::new([ReplayResponse::new(
+            http::StatusCode::OK,
+            sdk_response_headers(plan)?,
+            sdk_response_body(plan)?,
+        )])
+        .await?;
+        let context = replay
+            .context(
+                &endpoint.signing_region,
+                plan.service_name(),
+                plan.operation_name(),
+            )
+            .await?;
+        if let Err(error) = crate::sdk_test_support::invoke(
+            &context,
+            plan.service_name(),
+            plan.operation_name(),
+            value_from_record(&request)?,
+        )
+        .await
+        {
+            let replay_error = replay.finish().await.err();
+            return Err(format!(
+                "SDK invocation failed: {error:?}; replay error: {replay_error:?}"
+            )
+            .into());
+        }
+        let mut requests = replay.captured_requests()?.into_iter();
+        let captured = requests.next().ok_or("SDK issued no native page request")?;
+        if requests.next().is_some() {
+            return Err("SDK retried the native page request".into());
+        }
+        assert_sdk_endpoint(&region, &endpoint, replay.endpoint(), &captured.headers)?;
+        let mut wire = Wire::new(captured.body);
+        *wire.method_mut() = captured.method;
+        *wire.uri_mut() = captured.uri;
+        *wire.headers_mut() = captured.headers;
+        Ok((request, wire))
     }
 
     pub(super) async fn step(
@@ -138,10 +176,13 @@ impl<'a, 'c> Scenario<'a, 'c> {
             lease.scope().service().as_str(),
             lease.scope().operation().as_str(),
         )?;
-        let (request, wire) = self.request(plan, &lease)?;
+        let (request, wire) = self.request(plan, &lease).await?;
+        let body = respond(plan, &lease, &wire)?;
+        let body: Json = serde_json::from_slice(&body)?;
+        let fields = crate::sdk_test_support::production_fields()?;
         let response = crate::call::DecodedResponse {
-            http_version: http::Version::HTTP_11,
-            record: fixture::decode(plan, &respond(plan, &lease, &wire)?)?,
+            http_version: None,
+            record: crate::sdk_test_support::record_from_json(&fields, &body)?,
             headers: http::HeaderMap::new(),
         };
         let ancestry = crate::execution::page::preparation::ancestry(
@@ -226,4 +267,92 @@ impl<'a, 'c> Scenario<'a, 'c> {
         let edges = sqlx::query_as("SELECT from_kind,from_id,to_kind,to_id,relation FROM inventory.edges ORDER BY from_kind,from_id,to_kind,to_id,relation").fetch_all(&reader).await?;
         Ok(edges)
     }
+}
+
+fn assert_sdk_endpoint(
+    region: &RegionId,
+    endpoint: &inventory_core::catalog::runtime::ResolvedEndpoint,
+    replay_endpoint: &str,
+    headers: &http::HeaderMap,
+) -> TestResult {
+    let endpoint_uri = http::Uri::try_from(endpoint.url.as_str())?;
+    if endpoint_uri.scheme_str() != Some("https") || endpoint_uri.authority().is_none() {
+        return Err("resolved endpoint is not a trusted HTTPS origin".into());
+    }
+    let replay_uri = http::Uri::try_from(replay_endpoint)?;
+    let replay_authority = replay_uri
+        .authority()
+        .ok_or("replay endpoint authority absent")?;
+    let request_host = headers
+        .get(http::header::HOST)
+        .ok_or("SDK request host absent")?
+        .to_str()?;
+    if request_host != replay_authority.as_str() {
+        return Err("SDK request host differs from the replay endpoint".into());
+    }
+    if endpoint.class == inventory_core::catalog::runtime::EndpointClass::Regional
+        && endpoint.signing_region != region.as_str()
+    {
+        return Err("resolved signing region differs from the routed region".into());
+    }
+    let authorization = headers
+        .get(http::header::AUTHORIZATION)
+        .ok_or("SDK authorization header absent")?
+        .to_str()?;
+    let scope = format!(
+        "/{}/{}/aws4_request",
+        endpoint.signing_region, endpoint.signing_name
+    );
+    if !authorization.contains(&scope) {
+        return Err(format!(
+            "SDK signature scope differs from the resolved endpoint: expected {scope}; authorization: {authorization}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn sdk_response_body(plan: &CallablePlan<'_>) -> TestResult<bytes::Bytes> {
+    let body = match plan.operation_name() {
+        "DescribeDBSnapshots" => {
+            "<DescribeDBSnapshotsResponse xmlns='http://rds.amazonaws.com/doc/2014-10-31/'><DescribeDBSnapshotsResult><DBSnapshots/></DescribeDBSnapshotsResult><ResponseMetadata><RequestId>fixture</RequestId></ResponseMetadata></DescribeDBSnapshotsResponse>"
+        }
+        "GetDNSSEC" => {
+            "<GetDNSSECResponse xmlns='https://route53.amazonaws.com/doc/2013-04-01/'><Status/><KeySigningKeys/></GetDNSSECResponse>"
+        }
+        "ListHostedZones" => {
+            "<ListHostedZonesResponse xmlns='https://route53.amazonaws.com/doc/2013-04-01/'><HostedZones/><IsTruncated>false</IsTruncated><MaxItems>100</MaxItems></ListHostedZonesResponse>"
+        }
+        "ListPortfolios" => {
+            return Ok(bytes::Bytes::from_static(b"\xa1\x70PortfolioDetails\x80"));
+        }
+        "ListPrincipalsForPortfolio" => {
+            return Ok(bytes::Bytes::from_static(b"\xa1\x6aPrincipals\x80"));
+        }
+        "ListConstraintsForPortfolio" => {
+            return Ok(bytes::Bytes::from_static(b"\xa1\x71ConstraintDetails\x80"));
+        }
+        "ListDirectoryBuckets" => {
+            "<ListDirectoryBucketsOutput xmlns='http://s3.amazonaws.com/doc/2006-03-01/'><Buckets/></ListDirectoryBucketsOutput>"
+        }
+        _ => "{}",
+    };
+    Ok(bytes::Bytes::from(body))
+}
+fn sdk_response_headers(plan: &CallablePlan<'_>) -> TestResult<http::HeaderMap> {
+    use inventory_core::catalog::runtime::RuntimeProtocol;
+    let content_type = match plan.protocol() {
+        RuntimeProtocol::AwsJson10 => "application/x-amz-json-1.0",
+        RuntimeProtocol::AwsJson11 => "application/x-amz-json-1.1",
+        RuntimeProtocol::RestJson1 => "application/json",
+        RuntimeProtocol::RestXml => "application/xml",
+        RuntimeProtocol::AwsQuery | RuntimeProtocol::Ec2Query => "text/xml",
+        RuntimeProtocol::RpcV2Cbor => "application/cbor",
+    };
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        http::header::CONTENT_TYPE,
+        http::HeaderValue::from_static(content_type),
+    );
+    Ok(headers)
 }

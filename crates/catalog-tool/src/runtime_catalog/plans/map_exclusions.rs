@@ -40,15 +40,7 @@ pub(super) fn encode(
         .iter()
         .map(|mask| {
             encode::map([
-                (
-                    1,
-                    Value::List(
-                        mask.path()
-                            .iter()
-                            .map(|id| Value::Int(i64::from(id.value())))
-                            .collect(),
-                    ),
-                ),
+                (1, encode::field_path(mask.path())),
                 (2, Value::Text(mask.key().to_owned())),
             ])
         })

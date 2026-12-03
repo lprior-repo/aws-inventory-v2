@@ -1,0 +1,47 @@
+use inventory_core::record::Value;
+use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+
+fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
+
+fn convert_blueprintarn_426c75657072696e7441726e_12(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("BlueprintArn")) } }
+fn convert_blueprintstagefilter_426c75657072696e74537461676546696c746572_20(value: &inventory_core::record::Value) -> Result<aws_sdk_bedrockdataautomation::types::BlueprintStageFilter, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_bedrockdataautomation::types::BlueprintStageFilter::from(value.as_str())), _ => Err(input_value_error("BlueprintStageFilter")) } }
+fn convert_dataautomationprojectfilter_446174614175746f6d6174696f6e50726f6a65637446696c746572_27(value: &inventory_core::record::Value) -> Result<aws_sdk_bedrockdataautomation::types::DataAutomationProjectFilter, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(members) => { let allowed_ids: &[u32] = &[43015, 43039]; if members.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("structure contains an unknown member")); } let builder = aws_sdk_bedrockdataautomation::types::DataAutomationProjectFilter::builder(); let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(43015).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_project_arn(Some(convert_dataautomationprojectarn_446174614175746f6d6174696f6e50726f6a65637441726e_24(field_value)?)), None => return Err(input_value_error("missing required field projectArn")), };
+let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(43039).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_project_stage(Some(convert_dataautomationprojectstage_446174614175746f6d6174696f6e50726f6a6563745374616765_26(field_value)?)), None => builder, }; builder.build().map_err(|error| input_value_error(error.to_string())) }, _ => Err(input_value_error("DataAutomationProjectFilter")) } }
+fn convert_dataautomationprojectarn_446174614175746f6d6174696f6e50726f6a65637441726e_24(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("DataAutomationProjectArn")) } }
+fn convert_dataautomationprojectstage_446174614175746f6d6174696f6e50726f6a6563745374616765_26(value: &inventory_core::record::Value) -> Result<aws_sdk_bedrockdataautomation::types::DataAutomationProjectStage, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_bedrockdataautomation::types::DataAutomationProjectStage::from(value.as_str())), _ => Err(input_value_error("DataAutomationProjectStage")) } }
+fn convert_maxresults_4d6178526573756c7473_10(value: &inventory_core::record::Value) -> Result<i32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i32>::try_from(*value).map_err(|_| input_value_error("MaxResults")), _ => Err(input_value_error("MaxResults")) } }
+fn convert_nexttoken_4e657874546f6b656e_9(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("NextToken")) } }
+fn convert_resourceowner_5265736f757263654f776e6572_13(value: &inventory_core::record::Value) -> Result<aws_sdk_bedrockdataautomation::types::ResourceOwner, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_bedrockdataautomation::types::ResourceOwner::from(value.as_str())), _ => Err(input_value_error("ResourceOwner")) } }
+pub(super) fn convert_list_blueprints(output: &aws_sdk_bedrockdataautomation::operation::list_blueprints::ListBlueprintsOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
+    let excluded_fields: &[u32] = &[];
+    let mut fields = std::collections::BTreeMap::new();
+    let field_id = inventory_core::record::FieldId::new(32821).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
+    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
+        let member = &output.blueprints;
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_000::convert_shape_0002(member, 0, exclusions, excluded_fields)?)));
+    }
+    let field_id = inventory_core::record::FieldId::new(41342).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
+    if let Some(member) = output.next_token.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
+    }
+    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+}
+
+
+pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
+    let client = super::client(context)?;
+    let builder = client.list_blueprints();
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[32813, 32819, 40582, 41342, 43021, 44308])?;
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32813).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_blueprint_arn(Some(convert_blueprintarn_426c75657072696e7441726e_12(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32819).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_blueprint_stage_filter(Some(convert_blueprintstagefilter_426c75657072696e74537461676546696c746572_20(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40582).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_max_results(Some(convert_maxresults_4d6178526573756c7473_10(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(41342).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_next_token(Some(convert_nexttoken_4e657874546f6b656e_9(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(43021).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_project_filter(Some(convert_dataautomationprojectfilter_446174614175746f6d6174696f6e50726f6a65637446696c746572_27(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(44308).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_resource_owner(Some(convert_resourceowner_5265736f757263654f776e6572_13(field_value)?)), None => builder, };
+    let (capture, interceptor) = inventory_sdk_runtime::response_capture();
+    let output = context.await_sdk(async {
+        builder.customize().interceptor(interceptor).send().await
+            .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
+    }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    capture.finish_page(|| convert_list_blueprints(&output, &context.exclusions()))
+}

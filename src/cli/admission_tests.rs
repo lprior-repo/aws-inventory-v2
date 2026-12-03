@@ -1,61 +1,95 @@
 use super::{Cli, Command};
-use clap::Parser;
+use clap::{Parser, error::ErrorKind};
 
 #[test]
-fn sweep_and_serve_accept_explicit_admission_and_worker_options()
--> Result<(), Box<dyn std::error::Error>> {
+fn sweep_and_serve_accept_account_worker_overrides() -> Result<(), Box<dyn std::error::Error>> {
     for command in ["sweep", "serve"] {
         let parsed = Cli::try_parse_from([
             "inventory",
             command,
             "--database",
             "fixture",
-            "--concurrency",
-            "64",
-            "--initial-rps",
-            "50",
-            "--max-rps",
-            "100",
-            "--per-bucket-concurrency",
-            "32",
             "--account-execution-workers",
             "4",
         ])?;
-        let (initial, bucket, workers) = match parsed.command {
-            Command::Sweep(options) => (
-                options.initial_rps,
-                options.per_bucket_concurrency,
-                options.account_execution_workers,
-            ),
-            Command::Serve(options) => (
-                options.initial_rps,
-                options.per_bucket_concurrency,
-                options.account_execution_workers,
-            ),
+        let workers = match parsed.command {
+            Command::Sweep(options) => options.account_execution_workers,
+            Command::Serve(options) => options.account_execution_workers,
             _ => return Err("unexpected command".into()),
         };
-        assert_eq!((initial, bucket, workers), (Some(50), Some(32), 4));
+        assert_eq!(workers, Some(4));
     }
     Ok(())
 }
 
 #[test]
-fn cli_rejects_out_of_range_admission_options() {
+fn sweep_rejects_one_database_connection_when_graph_delivery_is_enabled()
+-> Result<(), Box<dyn std::error::Error>> {
+    let without_graph = Cli::try_parse_from([
+        "inventory",
+        "sweep",
+        "--database",
+        "fixture",
+        "--database-max-connections",
+        "1",
+    ])?;
+    let with_one_connection = Cli::try_parse_from([
+        "inventory",
+        "sweep",
+        "--database",
+        "fixture",
+        "--database-max-connections",
+        "1",
+        "--graph-url",
+        "http://graph",
+    ])?;
+    let with_two_connections = Cli::try_parse_from([
+        "inventory",
+        "sweep",
+        "--database",
+        "fixture",
+        "--database-max-connections",
+        "2",
+        "--graph-url",
+        "http://graph",
+    ])?;
+    assert!(matches!(
+        without_graph.command,
+        Command::Sweep(options) if options.validate().is_ok()
+    ));
+    assert!(matches!(
+        with_one_connection.command,
+        Command::Sweep(options) if options.validate().is_err()
+    ));
+    assert!(matches!(
+        with_two_connections.command,
+        Command::Sweep(options) if options.validate().is_ok()
+    ));
+    Ok(())
+}
+
+#[test]
+fn removed_rate_and_concurrency_flags_are_rejected() -> Result<(), Box<dyn std::error::Error>> {
     for command in ["sweep", "serve"] {
-        for (option, value) in [
-            ("--initial-rps", "0"),
-            ("--initial-rps", "100001"),
-            ("--per-bucket-concurrency", "0"),
-            ("--per-bucket-concurrency", "4097"),
-            ("--account-execution-workers", "0"),
-            ("--account-execution-workers", "65"),
+        for option in [
+            "--concurrency",
+            "--max-rps",
+            "--initial-rps",
+            "--per-bucket-concurrency",
         ] {
-            assert!(
-                Cli::try_parse_from(
-                    ["inventory", command, "--database", "fixture", option, value,]
-                )
-                .is_err()
-            );
+            let error = match Cli::try_parse_from([
+                "inventory",
+                command,
+                "--database",
+                "fixture",
+                option,
+                "1",
+            ]) {
+                Ok(_) => return Err(format!("{option} remained available").into()),
+                Err(error) => error,
+            };
+            assert_eq!(error.kind(), ErrorKind::UnknownArgument, "{option}");
         }
     }
+    Ok(())
 }

@@ -3,7 +3,7 @@ mod budget;
 use crate::{execution::now_ms, record::policy_dfgk_tests::fixture};
 use inventory_core::{
     inventory::{OperationId, Region, ScopeKey, ServiceId},
-    record::{Record, Value},
+    record::{Key, Record, Time, Value},
 };
 use inventory_engine::{
     inventory::{DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec},
@@ -69,16 +69,37 @@ impl Scenario {
     }
 
     fn response(&self, count: usize) -> TestResult<call::DecodedResponse> {
-        let plan = fixture::plan(&self.catalog, "iottwinmaker", "ListWorkspaces")?;
-        let rows = (0..count).map(|ordinal| serde_json::json!({
-            "workspaceId":format!("workspace-{ordinal}"),
-            "arn":format!("arn:aws:iottwinmaker:us-east-1:123456789012:workspace/workspace-{ordinal}"),
-            "creationDateTime":0,"updateDateTime":0,
-        })).collect::<Vec<_>>();
-        let bytes = serde_json::to_vec(&serde_json::json!({"workspaceSummaries":rows}))?;
+        let fields = crate::sdk_test_support::production_fields()?;
+        let mut rows = Vec::with_capacity(count);
+        for ordinal in 0..count {
+            rows.push(Value::Map(BTreeMap::from([
+                (
+                    production_key(&fields, "workspaceId")?,
+                    Value::Text(format!("workspace-{ordinal}")),
+                ),
+                (
+                    production_key(&fields, "arn")?,
+                    Value::Text(format!(
+                        "arn:aws:iottwinmaker:us-east-1:123456789012:workspace/workspace-{ordinal}"
+                    )),
+                ),
+                (
+                    production_key(&fields, "creationDateTime")?,
+                    Value::Time(Time::new(0, 0)?),
+                ),
+                (
+                    production_key(&fields, "updateDateTime")?,
+                    Value::Time(Time::new(0, 0)?),
+                ),
+            ])));
+        }
+        let record = Record::encode(&Value::Map(BTreeMap::from([(
+            production_key(&fields, "workspaceSummaries")?,
+            Value::List(rows),
+        )])))?;
         Ok(call::DecodedResponse {
-            http_version: http::Version::HTTP_11,
-            record: fixture::decode(plan, &bytes)?,
+            http_version: None,
+            record,
             headers: http::HeaderMap::new(),
         })
     }
@@ -99,6 +120,13 @@ impl Scenario {
         assert_eq!(self.store.sweep_summary(&self.sweep).await?, before);
         Ok(())
     }
+}
+
+fn production_key(fields: &catalog_tool::smithy::Registry, name: &str) -> TestResult<Key> {
+    fields
+        .id(name)
+        .map(Key::Field)
+        .ok_or_else(|| format!("production field {name} absent").into())
 }
 
 #[tokio::test]

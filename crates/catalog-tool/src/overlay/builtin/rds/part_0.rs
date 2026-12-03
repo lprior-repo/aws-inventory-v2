@@ -1,148 +1,40 @@
-use super::super::empty;
+use super::super::lowering::denied;
 use crate::classes::DenyReason;
-use crate::overlay::{NameError, OperationOverlay, OverlayClass};
+use crate::overlay::{NameError, OperationOverlay};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "AddRoleToDBCluster",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "AddRoleToDBInstance",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("AddRoleToDBCluster", denied(DenyReason::Mutating)),
+        ("AddRoleToDBInstance", denied(DenyReason::Mutating)),
         (
             "AddSourceIdentifierToSubscription",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
-        (
-            "AddTagsToResource",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("AddTagsToResource", denied(DenyReason::Mutating)),
         (
             "ApplyPendingMaintenanceAction",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
         (
             "AuthorizeDBSecurityGroupIngress",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
-        (
-            "BacktrackDBCluster",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CancelDBCapacityReservation",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CancelExportTask",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CopyDBClusterParameterGroup",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CopyDBClusterSnapshot",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CopyDBParameterGroup",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CopyDBSnapshot",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CopyOptionGroup",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CreateBlueGreenDeployment",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CreateCustomDBEngineVersion",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CreateDBCapacityReservation",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CreateDBCluster",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "CreateDBClusterEndpoint",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("BacktrackDBCluster", denied(DenyReason::Mutating)),
+        ("CancelDBCapacityReservation", denied(DenyReason::Mutating)),
+        ("CancelExportTask", denied(DenyReason::Mutating)),
+        ("CopyDBClusterParameterGroup", denied(DenyReason::Mutating)),
+        ("CopyDBClusterSnapshot", denied(DenyReason::Mutating)),
+        ("CopyDBParameterGroup", denied(DenyReason::Mutating)),
+        ("CopyDBSnapshot", denied(DenyReason::Mutating)),
+        ("CopyOptionGroup", denied(DenyReason::Mutating)),
+        ("CreateBlueGreenDeployment", denied(DenyReason::Mutating)),
+        ("CreateCustomDBEngineVersion", denied(DenyReason::Mutating)),
+        ("CreateDBCapacityReservation", denied(DenyReason::Mutating)),
+        ("CreateDBCluster", denied(DenyReason::Mutating)),
+        ("CreateDBClusterEndpoint", denied(DenyReason::Mutating)),
         (
             "CreateDBClusterParameterGroup",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
     ])
 }

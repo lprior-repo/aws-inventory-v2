@@ -1,0 +1,20 @@
+[package]
+name = "inventory-sdk-services-group-09"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+inventory-core.workspace = true
+inventory-sdk-runtime = { path = "../sdk-runtime" }
+aws-smithy-types = "1"
+num-traits = "0.2"
+aws-sdk-bedrockruntime = { version = "=1.158.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-billing = { version = "=1.84.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-billingconductor = { version = "=1.129.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-braket = { version = "=1.130.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-budgets = { version = "=1.134.0", default-features = false, features = ["rt-tokio"] }
+
+[lints]
+workspace = true

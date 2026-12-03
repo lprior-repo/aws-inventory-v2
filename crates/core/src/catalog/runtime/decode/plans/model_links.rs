@@ -213,29 +213,20 @@ fn column_link(
 }
 
 fn emits_resource(plan: &CallablePlan<'_>) -> bool {
-    !matches!(
-        plan.purpose(),
-        PlanPurpose::TagEndpoint(_) | PlanPurpose::EndpointDiscovery
-    ) && if plan.branches().is_empty() {
-        plan.emission() == Emission::EmitMetadata
-    } else {
-        plan.branches()
-            .iter()
-            .any(|branch| plan.effective_emission(Some(branch)) == Emission::EmitMetadata)
-    }
+    has_model_emission(plan, |emission| emission == Emission::EmitMetadata)
 }
 
 fn validates_model_paths(plan: &CallablePlan<'_>) -> bool {
+    has_model_emission(plan, |emission| emission != Emission::DiscoveryOnly)
+}
+
+fn has_model_emission(plan: &CallablePlan<'_>, predicate: impl Fn(Emission) -> bool) -> bool {
     !matches!(
         plan.purpose(),
         PlanPurpose::TagEndpoint(_) | PlanPurpose::EndpointDiscovery
-    ) && if plan.branches().is_empty() {
-        plan.emission() != Emission::DiscoveryOnly
-    } else {
-        plan.branches()
-            .iter()
-            .any(|branch| plan.effective_emission(Some(branch)) != Emission::DiscoveryOnly)
-    }
+    ) && plan
+        .execution_scopes()
+        .any(|branch| predicate(plan.effective_emission(branch)))
 }
 
 fn emitters<'p, 'a>(

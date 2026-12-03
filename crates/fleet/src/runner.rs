@@ -4,7 +4,10 @@ mod quota;
 #[cfg(test)]
 mod tests;
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
@@ -20,7 +23,10 @@ use inventory_sweep::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::{AccountRunner, CredentialGate, GateStats, RunFailure, TransportReport};
+use crate::{
+    AccountRunner, CredentialRefreshStats, RunFailure, TransportReport,
+    admission::CredentialRefreshTracker,
+};
 
 #[derive(Clone, Debug)]
 pub struct RunnerOptions {
@@ -60,13 +66,14 @@ pub struct PgRunner<'a, 'catalog> {
     owner: FleetOwner,
     catalog_hash: [u8; 32],
     credentials: credentials::Sources,
-    gate: CredentialGate,
+    credential_refresh: std::sync::Arc<CredentialRefreshTracker>,
     quotas: quota::States,
     account_execution_workers: usize,
+    aws_limits: Mutex<Vec<inventory_sweep::BucketLimit>>,
 }
 
 impl<'a, 'catalog> PgRunner<'a, 'catalog> {
-    pub fn new(
+    pub async fn new(
         plan: &'a FleetPlan,
         catalog: &'a RuntimeCatalog<'catalog>,
         store: &'a PgStore,
@@ -84,7 +91,8 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
         let shared = SharedSweep::new(
             catalog,
             SharedSweepConfig {
-                page_slots: budget.effective_global_calls(),
+                page_slots: usize::try_from(budget.effective_page_slots())
+                    .map_err(|_| RunFailure::failed("page_slots_overflow"))?,
                 response_body_limit: usize::try_from(spec.response_bytes)
                     .map_err(|_| RunFailure::failed("response_size_overflow"))?,
                 idle_timeout: Duration::from_secs(u64::from(spec.max_connection_idle_seconds)),
@@ -92,16 +100,12 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
                 ca_bundle: options.ca_bundle.clone(),
             },
         )
+        .await
         .map_err(|error| {
             tracing::error!(%error, "shared fleet initialization failed");
             RunFailure::failed("fleet_initialization")
         })?;
-        let gate = CredentialGate::new(
-            spec.credential_resolutions,
-            budget
-                .per_shard_sts_milli_rps(options.shard)
-                .map_err(|_| RunFailure::failed("shard_sts_budget"))?,
-        )?;
+        let credential_refresh = std::sync::Arc::new(CredentialRefreshTracker::new());
         let owner = FleetOwner::parse(&uuid::Uuid::new_v4().to_string()).map_err(store_failure)?;
         let catalog_hash = *catalog.source_digest();
         let credentials = credentials::Sources::new(
@@ -109,8 +113,7 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
             options.retain_target_credentials.min(plan.targets().len()),
         )?;
         let quotas = quota::States::new(plan.targets().len(), options.quota_state_entries)?;
-        let account_execution_workers =
-            budget.effective_account_execution_workers(plan.selected_count(options.shard));
+        let account_execution_workers = budget.effective_account_execution_workers();
         Ok(Self {
             plan,
             store,
@@ -119,9 +122,10 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
             owner,
             catalog_hash,
             credentials,
-            gate,
+            credential_refresh,
             quotas,
             account_execution_workers,
+            aws_limits: Mutex::new(Vec::new()),
         })
     }
 
@@ -132,8 +136,8 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
         )
             .into()
     }
-    pub fn credential_statistics(&self) -> GateStats {
-        self.gate.statistics()
+    pub fn credential_refresh_statistics(&self) -> CredentialRefreshStats {
+        self.credential_refresh.statistics()
     }
 
     pub fn quota_statistics(&self) -> crate::QuotaReport {
@@ -165,13 +169,20 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
     async fn collect(
         &self,
         target: &Target,
+        account: &AccountId,
         store: &impl InventoryStore,
-        cancel: CancellationToken,
+        control: SweepControl,
+        multiplexed: bool,
     ) -> Result<AccountReport, RunFailure> {
         let started = Instant::now();
-        let credentials = self.credentials.target(target, &self.gate, &cancel).await?;
-        let account = AccountId::parse(target.account())
-            .map_err(|_| RunFailure::failed("account_identity"))?;
+        let credentials = self
+            .credentials
+            .target(
+                target,
+                std::sync::Arc::clone(&self.credential_refresh),
+                &control.cancel,
+            )
+            .await?;
         let regions = target
             .regions()
             .map(|values| {
@@ -183,23 +194,22 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
             .transpose()
             .map_err(|_| RunFailure::failed("region_identity"))?;
         let scope = SweepTarget {
-            account: &account,
+            account,
             regions: regions.as_deref(),
             resume: self.options.resume,
         };
-        let control = SweepControl {
-            cancel,
-            progress: None,
-            attempts: None,
-            shutdown_grace: Some(Duration::from_secs(u64::from(
-                self.plan.budget().spec().shutdown_grace_seconds,
-            ))),
-        };
         let config = self.sweep_config();
-        let quota = self.quotas.target(target, &account, &config).await?;
+        let quota = self.quotas.target(target, account, &config).await?;
         let summary = self
             .shared
-            .run_with_quota(store, config, &credentials, scope, control, quota)
+            .run_with_quota_mode(
+                store,
+                config,
+                &credentials,
+                scope,
+                control,
+                (quota, multiplexed),
+            )
             .await
             .map_err(|error| {
                 tracing::warn!(account = target.account(), %error, "account sweep failed");
@@ -223,6 +233,14 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
                     }
                 }
             })?;
+        let mut limits = self
+            .aws_limits
+            .lock()
+            .map_err(|_| RunFailure::failed("aws_limits_lock"))?;
+        limits
+            .try_reserve(summary.aws_limits.len())
+            .map_err(|_| RunFailure::failed("aws_limits_capacity"))?;
+        limits.extend(summary.aws_limits.iter().cloned());
         report(target, summary, started)
     }
 
@@ -231,7 +249,6 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
         SweepConfig {
             region: None,
             max_pages: budget.max_pages,
-            concurrency: usize::from(budget.calls_per_account),
             account_execution_workers: self.account_execution_workers,
             resume: false,
             endpoint: self.options.endpoint.clone(),
@@ -239,16 +256,9 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
             idle_timeout: None,
             pool_idle_per_host: None,
             slice_timeout_secs: None,
-            max_rps: budget
-                .max_rps_milli
-                .filter(|value| value.is_multiple_of(1000))
-                .map(|value| value / 1000),
-            max_rps_milli: budget
-                .max_rps_milli
-                .filter(|value| !value.is_multiple_of(1000)),
             max_page_size: budget.max_page_size,
-            initial_rps: budget.initial_rps,
-            per_bucket_concurrency: budget.per_bucket_concurrency.map(usize::from),
+            catalog_loaded_ms: 0,
+            phase_origin: None,
         }
     }
 }
@@ -257,10 +267,36 @@ impl AccountRunner for PgRunner<'_, '_> {
     fn transport_report(&self) -> Option<TransportReport> {
         Some(self.transport())
     }
+
+    fn aws_limits_report(&self) -> Vec<inventory_sweep::BucketLimit> {
+        match self.aws_limits.lock() {
+            Ok(limits) => limits.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        }
+    }
     async fn run(
         &self,
         target: &Target,
         cancel: CancellationToken,
+    ) -> Result<AccountReport, RunFailure> {
+        self.run_account(target, cancel, false).await
+    }
+
+    async fn run_multiplexed(
+        &self,
+        target: &Target,
+        cancel: CancellationToken,
+    ) -> Result<AccountReport, RunFailure> {
+        self.run_account(target, cancel, true).await
+    }
+}
+
+impl PgRunner<'_, '_> {
+    async fn run_account(
+        &self,
+        target: &Target,
+        cancel: CancellationToken,
+        multiplexed: bool,
     ) -> Result<AccountReport, RunFailure> {
         if self
             .plan
@@ -288,16 +324,23 @@ impl AccountRunner for PgRunner<'_, '_> {
                 outcome: Outcome::Busy,
                 code: "account_owned_by_another_worker",
             })?;
-        let work_cancel = cancel.clone();
+        let grace =
+            Duration::from_secs(u64::from(self.plan.budget().spec().shutdown_grace_seconds));
+        let control = SweepControl {
+            cancel: cancel.clone(),
+            shutdown_grace: Some(grace),
+            progress: None,
+            attempts: None,
+        };
         let work = async {
             let result = match &self.options.writer {
                 Some(writer) => {
                     let store = writer.fleet_store(&lease);
-                    Box::pin(self.collect(target, &store, work_cancel.clone())).await
+                    Box::pin(self.collect(target, &account, &store, control, multiplexed)).await
                 }
                 None => {
                     let store = self.store.fleet_store(&lease);
-                    Box::pin(self.collect(target, &store, work_cancel.clone())).await
+                    Box::pin(self.collect(target, &account, &store, control, multiplexed)).await
                 }
             };
             // An accepted page outlives a cancelled ticket. Settle the lane
@@ -313,8 +356,6 @@ impl AccountRunner for PgRunner<'_, '_> {
         };
         // The collector/renewal frame is large. One allocation per admitted
         // account keeps it out of the scheduler's inline future storage.
-        let grace =
-            Duration::from_secs(u64::from(self.plan.budget().spec().shutdown_grace_seconds));
         if self.account_execution_workers > 1 {
             Box::pin(lease::maintain_scoped(
                 self.store, &lease, lease_ms, work, cancel, grace,

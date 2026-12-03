@@ -1,104 +1,44 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "network-security-manager",
-        "ListDeployments",
-        "AWS::NetworkSecurityManager::Deployment",
-    ),
-    operation(
-        "network-security-manager",
-        "GetDeployment",
-        "AWS::NetworkSecurityManager::Deployment",
-    ),
-    operation(
-        "network-security-manager",
-        "GetPolicy",
-        "AWS::NetworkSecurityManager::Policy",
-    ),
-    operation(
-        "networkflowmonitor",
-        "ListMonitors",
-        "AWS::NetworkFlowMonitor::Monitor",
-    ),
-    operation(
-        "networkflowmonitor",
-        "ListScopes",
-        "AWS::NetworkFlowMonitor::Scope",
-    ),
-    operation(
-        "networkmanager",
-        "DescribeGlobalNetworks",
-        "AWS::NetworkManager::GlobalNetwork",
-    ),
-    operation(
-        "networkmanager",
-        "ListAttachments",
-        "AWS::ApiOnly::NetworkManagerAttachment",
-    ),
-    operation(
-        "networkmanager",
-        "ListConnectPeers",
-        "AWS::NetworkManager::ConnectPeer",
-    ),
-    operation(
-        "networkmanager",
-        "ListCoreNetworks",
-        "AWS::NetworkManager::CoreNetwork",
-    ),
-    operation(
-        "networkmanager",
-        "ListPeerings",
-        "AWS::ApiOnly::NetworkManagerPeering",
-    ),
-    operation("networkmanager", "GetSites", "AWS::NetworkManager::Site"),
-    operation(
-        "networkmanager",
-        "GetDevices",
-        "AWS::NetworkManager::Device",
-    ),
-    operation("networkmanager", "GetLinks", "AWS::NetworkManager::Link"),
-    operation(
-        "networkmanager",
-        "GetConnections",
-        "AWS::ApiOnly::NetworkManagerConnection",
-    ),
-    operation(
-        "networkmonitor",
-        "ListMonitors",
-        "AWS::NetworkMonitor::Monitor",
-    ),
-    operation(
-        "notifications",
-        "ListNotificationConfigurations",
-        "AWS::Notifications::NotificationConfiguration",
-    ),
-    operation(
-        "notifications",
-        "ListManagedNotificationConfigurations",
-        "AWS::ApiOnly::ManagedNotificationConfiguration",
-    ),
-    operation(
-        "notifications",
-        "ListNotificationHubs",
-        "AWS::Notifications::NotificationHub",
-    ),
-    operation(
-        "notifications",
-        "ListManagedNotificationChannelAssociations",
-        "AWS::ApiOnly::ManagedNotificationChannelAssociation",
-    ),
-    operation(
-        "notificationscontacts",
-        "ListEmailContacts",
-        "AWS::NotificationsContacts::EmailContact",
-    ),
-    operation(
-        "nova-act",
-        "ListWorkflowDefinitions",
-        "AWS::NovaAct::WorkflowDefinition",
-    ),
-    operation("oam", "ListLinks", "AWS::Oam::Link"),
-    operation("oam", "ListSinks", "AWS::Oam::Sink"),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "network-security-manager" => {
+        "ListDeployments" => "AWS::NetworkSecurityManager::Deployment",
+        "GetDeployment" => "AWS::NetworkSecurityManager::Deployment",
+        "GetPolicy" => "AWS::NetworkSecurityManager::Policy",
+    },
+    "networkflowmonitor" => {
+        "ListMonitors" => "AWS::NetworkFlowMonitor::Monitor",
+        "ListScopes" => "AWS::NetworkFlowMonitor::Scope",
+    },
+    "networkmanager" => {
+        "DescribeGlobalNetworks" => "AWS::NetworkManager::GlobalNetwork",
+        "ListAttachments" => "AWS::ApiOnly::NetworkManagerAttachment",
+        "ListConnectPeers" => "AWS::NetworkManager::ConnectPeer",
+        "ListCoreNetworks" => "AWS::NetworkManager::CoreNetwork",
+        "ListPeerings" => "AWS::ApiOnly::NetworkManagerPeering",
+        "GetSites" => "AWS::NetworkManager::Site",
+        "GetDevices" => "AWS::NetworkManager::Device",
+        "GetLinks" => "AWS::NetworkManager::Link",
+        "GetConnections" => "AWS::ApiOnly::NetworkManagerConnection",
+    },
+    "networkmonitor" => {
+        "ListMonitors" => "AWS::NetworkMonitor::Monitor",
+    },
+    "notifications" => {
+        "ListNotificationConfigurations" => "AWS::Notifications::NotificationConfiguration",
+        "ListManagedNotificationConfigurations" => "AWS::ApiOnly::ManagedNotificationConfiguration",
+        "ListNotificationHubs" => "AWS::Notifications::NotificationHub",
+        "ListManagedNotificationChannelAssociations" => "AWS::ApiOnly::ManagedNotificationChannelAssociation",
+    },
+    "notificationscontacts" => {
+        "ListEmailContacts" => "AWS::NotificationsContacts::EmailContact",
+    },
+    "nova-act" => {
+        "ListWorkflowDefinitions" => "AWS::NovaAct::WorkflowDefinition",
+    },
+    "oam" => {
+        "ListLinks" => "AWS::Oam::Link",
+        "ListSinks" => "AWS::Oam::Sink",
+    },
 ];

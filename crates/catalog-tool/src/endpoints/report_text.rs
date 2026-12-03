@@ -64,22 +64,27 @@ fn service_line(text: &mut String, service: &Service) -> Result<(), std::fmt::Er
             text,
             "service {name} {class} {url_template} {signing_name} {signing_region}"
         ),
-        DerivedEndpoint::NeedsOverlayRouting { .. } => routing_line(text, service),
-        other => unresolved_line(text, name, other),
-    }
-}
-
-fn unresolved_line(
-    text: &mut String,
-    name: &str,
-    endpoint: &DerivedEndpoint,
-) -> Result<(), std::fmt::Error> {
-    match endpoint {
+        DerivedEndpoint::NeedsOverlayRouting {
+            url_template,
+            signing_name,
+            signing_region,
+            matches,
+            ..
+        } => {
+            let reason = if *matches == 0 {
+                "regional template not confirmed by any published case"
+            } else {
+                "regional template contradicted by more published cases than it matches"
+            };
+            writeln!(
+                text,
+                "service {name} needs-overlay {url_template} {signing_name} {signing_region} reason:{reason:?}"
+            )
+        }
         DerivedEndpoint::NeedsOverlay { need } => overlay_line(text, name, need),
         DerivedEndpoint::Unsupported { reason } => {
             writeln!(text, "service {name} unsupported - - - {reason:?}")
         }
-        _ => Err(std::fmt::Error),
     }
 }
 
@@ -96,29 +101,6 @@ fn overlay_line(text: &mut String, name: &str, need: &OverlayNeed) -> Result<(),
             "service {name} needs-overlay - - - unsupported-function:{function}"
         ),
     }
-}
-
-fn routing_line(text: &mut String, service: &Service) -> Result<(), std::fmt::Error> {
-    let DerivedEndpoint::NeedsOverlayRouting {
-        url_template,
-        signing_name,
-        signing_region,
-        matches,
-        ..
-    } = &service.endpoint
-    else {
-        return Err(std::fmt::Error);
-    };
-    let reason = if *matches == 0 {
-        "regional template not confirmed by any published case"
-    } else {
-        "regional template contradicted by more published cases than it matches"
-    };
-    let name = &service.name;
-    writeln!(
-        text,
-        "service {name} needs-overlay {url_template} {signing_name} {signing_region} reason:{reason:?}"
-    )
 }
 
 fn count_lines(text: &mut String, counts: &CaseCounts) -> Result<(), std::fmt::Error> {

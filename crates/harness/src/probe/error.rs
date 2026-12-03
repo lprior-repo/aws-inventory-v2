@@ -19,12 +19,8 @@ pub enum ProbeError {
     Catalog(#[from] inventory_core::catalog::runtime::RuntimeCatalogError),
     #[error("probe region is invalid: {0}")]
     Region(#[from] inventory_core::inventory::InventoryError),
-    #[error("probe credentials are invalid: {0}")]
-    Credentials(#[from] aws_wire::sign::Error),
-    #[error("probe transport setup failed: {0}")]
-    Transport(#[from] aws_wire::transport::TransportError),
-    #[error("probe executor setup failed: {0}")]
-    Executor(#[from] inventory_engine::limiter::ApiError),
+    #[error("probe SDK or executor setup failed: {0}")]
+    Setup(#[from] inventory_engine::limiter::ApiError),
     #[error("probe setup task failed: {0}")]
     Task(#[from] tokio::task::JoinError),
     #[error("probe report exceeds its bounded size")]

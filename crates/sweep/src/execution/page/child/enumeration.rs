@@ -1,4 +1,5 @@
 use super::*;
+use crate::input::empty_record;
 
 pub(super) fn child_for_row(
     context: &Context<'_, '_>,
@@ -133,8 +134,4 @@ fn scope_for_row(
             .discriminator()
             .map_err(|_| SweepError::Operation("discovery context digest failed"))?,
     ))
-}
-
-pub(crate) fn empty_record() -> Result<Record, SweepError> {
-    Record::encode(&Value::Map(std::collections::BTreeMap::new())).map_err(SweepError::from)
 }

@@ -152,31 +152,58 @@ async fn persist_operations(
     tx: &mut Transaction<'_, Postgres>,
     registry: &SchemaRegistry,
 ) -> Result<(), StoreError> {
-    stream::iter(registry.operations().iter().map(Ok))
-        .try_fold(tx, |tx, (service, operation)| async move {
-            sqlx::query(
-                "INSERT INTO inventory.catalog_operations(service,operation) VALUES($1,$2)",
-            )
-            .bind(service)
-            .bind(operation)
-            .execute(&mut **tx)
-            .await?;
-            Ok::<_, StoreError>(tx)
-        })
+    let (services, operations): (Vec<_>, Vec<_>) = registry
+        .operations()
+        .iter()
+        .map(|(service, operation)| (service.as_str(), operation.as_str()))
+        .unzip();
+    sqlx::query("INSERT INTO inventory.catalog_operations(service,operation) SELECT * FROM UNNEST($1::text[],$2::text[])")
+        .bind(services)
+        .bind(operations)
+        .execute(&mut **tx)
         .await?;
     Ok(())
 }
 
-pub async fn load_registry(pool: &PgPool) -> Result<SchemaRegistry, StoreError> {
+pub async fn load_registry(
+    pool: &PgPool,
+    local_catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
+) -> Result<SchemaRegistry, StoreError> {
+    let stored_digest = metadata(pool, "catalog_digest").await?;
+    if stored_digest.as_slice() == local_catalog.source_digest() {
+        if !reviewed_catalog_matches(pool, &stored_digest).await? {
+            return Err(StoreError::CatalogMismatch);
+        }
+        return SchemaRegistry::from_runtime(local_catalog, load_schemas(pool).await?);
+    }
+    let schemas = load_schemas(pool).await?;
     let catalog = metadata(pool, "reviewed_catalog").await?;
     if catalog.len() > super::super::MAX_CATALOG_BYTES {
         return Err(StoreError::Invalid("stored catalog exceeds bounds"));
     }
-    let registry = SchemaRegistry::new(&catalog, load_schemas(pool).await?)?;
-    if registry.digest().as_slice() != metadata(pool, "catalog_digest").await? {
+    let registry = SchemaRegistry::new(&catalog, schemas)?;
+    if registry.digest().as_slice() != stored_digest {
         return Err(StoreError::CatalogMismatch);
     }
     Ok(registry)
+}
+
+async fn reviewed_catalog_matches(pool: &PgPool, digest: &[u8]) -> Result<bool, StoreError> {
+    let max_bytes = i64::try_from(super::super::MAX_CATALOG_BYTES)
+        .map_err(|_| StoreError::Invalid("catalog size bound overflow"))?;
+    sqlx::query_scalar(
+        "SELECT EXISTS(\
+            SELECT 1 FROM inventory.metadata \
+            WHERE key='reviewed_catalog' \
+              AND octet_length(value)<=$1 \
+              AND sha256(value)=$2\
+        )",
+    )
+    .bind(max_bytes)
+    .bind(digest)
+    .fetch_one(pool)
+    .await
+    .map_err(StoreError::from)
 }
 
 async fn load_schemas(pool: &PgPool) -> Result<Vec<Arc<KindSchema>>, StoreError> {

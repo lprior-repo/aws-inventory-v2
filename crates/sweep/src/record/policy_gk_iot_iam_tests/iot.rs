@@ -161,7 +161,7 @@ async fn given_empty_iot_first_pages_when_real_cursors_resume_then_every_safe_ro
         let mut scenario = Scenario::new(&catalog, case.operation).await?;
         scenario.seed(plan).await?;
         let first = scenario.claim(case.operation).await?;
-        let (request, _) = scenario.request(plan, &first)?;
+        let request = scenario.request(plan, &first)?;
         let empty = json!({(case.items):[],(case.token):"resume2"});
         scenario
             .apply(
@@ -175,15 +175,7 @@ async fn given_empty_iot_first_pages_when_real_cursors_resume_then_every_safe_ro
         scenario = scenario.reopen().await?;
         assert!(scenario.assert_nodes(case.kind, 0).await?.is_empty());
         let second = scenario.claim(case.operation).await?;
-        let (request, wire) = scenario.request(plan, &second)?;
-        request_contains(
-            &wire,
-            if case.token == "nextMarker" {
-                "marker=resume2"
-            } else {
-                "nextToken=resume2"
-            },
-        )?;
+        let request = scenario.request(plan, &second)?;
         let id = if case.identity == "packageName" {
             "visible".to_owned()
         } else {
@@ -193,7 +185,7 @@ async fn given_empty_iot_first_pages_when_real_cursors_resume_then_every_safe_ro
         row.as_object_mut()
             .ok_or("summary not an object")?
             .insert(case.identity.to_owned(), json!(id));
-        scenario
+        let wire = scenario
             .apply(
                 &catalog,
                 plan,
@@ -202,6 +194,14 @@ async fn given_empty_iot_first_pages_when_real_cursors_resume_then_every_safe_ro
                 &serde_json::to_vec(&json!({(case.items):[row]}))?,
             )
             .await?;
+        request_contains(
+            &wire,
+            if case.token == "nextMarker" {
+                "marker=resume2"
+            } else {
+                "nextToken=resume2"
+            },
+        )?;
         let nodes = scenario.assert_nodes(case.kind, 1).await?;
         assert_eq!(nodes.first().ok_or("page-two root absent")?.2, id);
         assert_eq!(nodes.first().ok_or("page-two root absent")?.1, "us-east-1");
@@ -213,7 +213,7 @@ async fn given_empty_iot_first_pages_when_real_cursors_resume_then_every_safe_ro
             };
             let child = fixture::plan(&catalog, "iot", operation)?;
             let lease = scenario.claim(operation).await?;
-            let (request, _) = scenario.request(child, &lease)?;
+            let request = scenario.request(child, &lease)?;
             scenario
                 .apply(
                     &catalog,

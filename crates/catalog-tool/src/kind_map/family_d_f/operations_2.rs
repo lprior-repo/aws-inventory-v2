@@ -1,109 +1,43 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "devops-guru",
-        "ListNotificationChannels",
-        "AWS::DevOpsGuru::NotificationChannel",
-    ),
-    operation(
-        "direct-connect",
-        "DescribeConnections",
-        "AWS::DirectConnect::Connection",
-    ),
-    operation(
-        "direct-connect",
-        "DescribeDirectConnectGateways",
-        "AWS::DirectConnect::DirectConnectGateway",
-    ),
-    operation(
-        "direct-connect",
-        "DescribeInterconnects",
-        "AWS::ApiOnly::DirectConnectInterconnect",
-    ),
-    operation("direct-connect", "DescribeLags", "AWS::DirectConnect::Lag"),
-    operation(
-        "direct-connect",
-        "ListResiliencyGroups",
-        "AWS::ApiOnly::DirectConnectResiliencyGroup",
-    ),
-    operation(
-        "directory-service",
-        "DescribeSnapshots",
-        "AWS::ApiOnly::DirectoryServiceSnapshot",
-    ),
-    operation(
-        "directory-service",
-        "DescribeTrusts",
-        "AWS::ApiOnly::DirectoryServiceTrust",
-    ),
-    operation(
-        "directory-service",
-        "ListADAssessments",
-        "AWS::ApiOnly::DirectoryServiceAssessment",
-    ),
-    operation(
-        "directory-service",
-        "ListLogSubscriptions",
-        "AWS::ApiOnly::DirectoryServiceLogSubscription",
-    ),
-    operation("dlm", "GetLifecyclePolicies", "AWS::DLM::LifecyclePolicy"),
-    operation(
-        "docdb-elastic",
-        "ListClusters",
-        "AWS::DocDBElastic::Cluster",
-    ),
-    operation(
-        "docdb-elastic",
-        "ListClusterSnapshots",
-        "AWS::ApiOnly::DocDBElasticClusterSnapshot",
-    ),
-    operation(
-        "docdb-elastic",
-        "ListPendingMaintenanceActions",
-        "AWS::ApiOnly::DocDBElasticPendingMaintenanceAction",
-    ),
-    operation(
-        "docdb",
-        "DescribeDBClusterParameterGroups",
-        "AWS::DocDB::DBClusterParameterGroup",
-    ),
-    operation(
-        "docdb",
-        "DescribeDBClusterParameters",
-        "AWS::ApiOnly::DocDBClusterParameter",
-    ),
-    operation(
-        "docdb",
-        "DescribeDBClusterSnapshots",
-        "AWS::ApiOnly::DocDBDBClusterSnapshot",
-    ),
-    operation("docdb", "DescribeDBClusters", "AWS::DocDB::DBCluster"),
-    operation(
-        "docdb",
-        "DescribeDBInstances",
-        "AWS::ApiOnly::DocDBDBInstance",
-    ),
-    operation(
-        "docdb",
-        "DescribeDBSubnetGroups",
-        "AWS::DocDB::DBSubnetGroup",
-    ),
-    operation(
-        "docdb",
-        "DescribeEventSubscriptions",
-        "AWS::DocDB::EventSubscription",
-    ),
-    operation(
-        "docdb",
-        "DescribeGlobalClusters",
-        "AWS::DocDB::GlobalCluster",
-    ),
-    operation(
-        "docdb",
-        "DescribePendingMaintenanceActions",
-        "AWS::ApiOnly::DocDBPendingMaintenanceAction",
-    ),
-    operation("drs", "DescribeJobs", "AWS::ApiOnly::DRSJob"),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "devops-guru" => {
+        "ListNotificationChannels" => "AWS::DevOpsGuru::NotificationChannel",
+    },
+    "direct-connect" => {
+        "DescribeConnections" => "AWS::DirectConnect::Connection",
+        "DescribeDirectConnectGateways" => "AWS::DirectConnect::DirectConnectGateway",
+        "DescribeInterconnects" => "AWS::ApiOnly::DirectConnectInterconnect",
+        "DescribeLags" => "AWS::DirectConnect::Lag",
+        "ListResiliencyGroups" => "AWS::ApiOnly::DirectConnectResiliencyGroup",
+    },
+    "directory-service" => {
+        "DescribeSnapshots" => "AWS::ApiOnly::DirectoryServiceSnapshot",
+        "DescribeTrusts" => "AWS::ApiOnly::DirectoryServiceTrust",
+        "ListADAssessments" => "AWS::ApiOnly::DirectoryServiceAssessment",
+        "ListLogSubscriptions" => "AWS::ApiOnly::DirectoryServiceLogSubscription",
+    },
+    "dlm" => {
+        "GetLifecyclePolicies" => "AWS::DLM::LifecyclePolicy",
+    },
+    "docdb-elastic" => {
+        "ListClusters" => "AWS::DocDBElastic::Cluster",
+        "ListClusterSnapshots" => "AWS::ApiOnly::DocDBElasticClusterSnapshot",
+        "ListPendingMaintenanceActions" => "AWS::ApiOnly::DocDBElasticPendingMaintenanceAction",
+    },
+    "docdb" => {
+        "DescribeDBClusterParameterGroups" => "AWS::DocDB::DBClusterParameterGroup",
+        "DescribeDBClusterParameters" => "AWS::ApiOnly::DocDBClusterParameter",
+        "DescribeDBClusterSnapshots" => "AWS::ApiOnly::DocDBDBClusterSnapshot",
+        "DescribeDBClusters" => "AWS::DocDB::DBCluster",
+        "DescribeDBInstances" => "AWS::ApiOnly::DocDBDBInstance",
+        "DescribeDBSubnetGroups" => "AWS::DocDB::DBSubnetGroup",
+        "DescribeEventSubscriptions" => "AWS::DocDB::EventSubscription",
+        "DescribeGlobalClusters" => "AWS::DocDB::GlobalCluster",
+        "DescribePendingMaintenanceActions" => "AWS::ApiOnly::DocDBPendingMaintenanceAction",
+    },
+    "drs" => {
+        "DescribeJobs" => "AWS::ApiOnly::DRSJob",
+    },
 ];

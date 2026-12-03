@@ -20,10 +20,6 @@ pub(super) const DECISIONS: Decisions = Decisions {
             "Unique tag-key vocabulary is tag metadata, not independently owned AWS resource inventory.",
         ),
         (
-            "GetTagValues",
-            "Required selectors Key are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members PaginationToken, TagValues. Pinned purpose: Returns all tag values for the specified key that are used in the specified Amazon Web Services Region for the calling account. This operation supports pagination, where the response can be sent in multiple pages. You should check the PaginationToken",
-        ),
-        (
             "ListRequiredTags",
             "Required-tag policy aggregates span organization targets and report output; not an account-owned resource root with a stable ARN.",
         ),

@@ -77,7 +77,7 @@ mod tests {
     #[tokio::test]
     async fn actual_process_exit_and_both_output_streams_are_observed() -> Result<(), String> {
         let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
-        let valid = "resource_writes_scope=invocation resource_writes=1 rows=1 scopes=1 complete=1 partial=0 inaccessible=0 unsupported=0 failed=0 unobserved=0 graph_pending=0 work_remaining=0\nmetrics bootstrap_ms=1 seed_ms=1 drain_ms=1 api_attempts=1 api_retries=0 api_throttles=0 connections_opened=1 requests_sent=1 requests_reused=0 http2_requests=0 bytes_read=1 handshake_ns=1 hosts=1 pages=1 decode_ns=1 store_commit_ns=1 store_commits=1 claims=1 progress_dropped=0 child_requests_skipped=0 cpu_user_ms=1 cpu_system_ms=1 peak_rss_kb=1 process_metrics=available";
+        let valid = "resource_writes_scope=invocation resource_writes=1 rows=1 scopes=1 complete=1 partial=0 inaccessible=0 unsupported=0 failed=0 unobserved=0 graph_pending=0 work_remaining=0\nmetrics bootstrap_ms=1 seed_ms=1 drain_ms=1 api_attempts=1 api_retries=0 api_throttles=0 connections_opened=1 requests_sent=1 requests_reused=0 http2_requests=0 bytes_read=1 handshake_ns=0 hosts=1 request_errors=0 pages=1 decode_ns=0 store_commit_ns=1 store_commits=1 claims=1 progress_dropped=0 child_requests_skipped=0 cpu_user_ms=1 cpu_system_ms=1 peak_rss_kb=1 process_metrics=available";
         let mut command = Command::new("/bin/sh");
         let incomplete = valid
             .replace("scopes=1 complete=1", "scopes=2 complete=1")

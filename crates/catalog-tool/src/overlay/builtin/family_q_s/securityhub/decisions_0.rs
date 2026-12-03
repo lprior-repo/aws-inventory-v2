@@ -4,32 +4,12 @@ use crate::classes::DenyReason;
 pub(super) const DECISIONS: Decisions = Decisions {
     deferred: &[
         (
-            "BatchGetAutomationRules",
-            "Required selectors AutomationRulesArns are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Rules, UnprocessedAutomationRules. Pinned purpose: Retrieves a list of details for automation rules based on rule Amazon Resource Names (ARNs).",
-        ),
-        (
-            "BatchGetConfigurationPolicyAssociations",
-            "Required selectors ConfigurationPolicyAssociationIdentifiers are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members ConfigurationPolicyAssociations, UnprocessedConfigurationPolicyAssociations. Pinned purpose: Returns associations between an Security Hub CSPM configuration and a batch of target accounts, organizational units, or the root. Only the Security Hub CSPM delegated administrator can invoke this operation from the home Region. A configuration can ",
-        ),
-        (
-            "BatchGetSecurityControls",
-            "Required selectors SecurityControlIds are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members SecurityControls, UnprocessedIds. Pinned purpose: Provides details about a batch of security controls for the current Amazon Web Services account and Amazon Web Services Region.",
-        ),
-        (
-            "BatchGetStandardsControlAssociations",
-            "Required selectors StandardsControlAssociationIds are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members StandardsControlAssociationDetails, UnprocessedAssociations. Pinned purpose: For a batch of security controls and standards, identifies whether each control is currently enabled or disabled in a standard. Calls to this operation return a RESOURCE_NOT_FOUND_EXCEPTION error when the standard subscription for the association has",
-        ),
-        (
             "DescribeOrganizationConfiguration",
             "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members AutoEnable, MemberAccountLimitReached, AutoEnableStandards, OrganizationConfiguration. Pinned request/ownership contract: Returns information about the way your organization is configured in Security Hub CSPM. Only the Security Hub CSPM administrator account can invoke this operation.",
         ),
         (
             "DescribeSecurityHubV2",
             "The optional-input response does not establish an immutable locally scoped owned-resource identity. Response members HubV2Arn, SubscribedAt, Features. Pinned request/ownership contract: Returns details about the service resource in your account.",
-        ),
-        (
-            "DescribeStandardsControls",
-            "Required selectors StandardsSubscriptionArn are not caller account/Region context. Must bind the exact documented owning parent and preserve fan-out before enabling; no guessed identifier or partial filtered request is permitted. Response members Controls, NextToken. Pinned purpose: Returns a list of security standards controls. For each control, the results include information about whether it is currently enabled, the severity, and a link to remediation information. This operation returns an empty list for standard subscriptio",
         ),
     ],
     denied: &[

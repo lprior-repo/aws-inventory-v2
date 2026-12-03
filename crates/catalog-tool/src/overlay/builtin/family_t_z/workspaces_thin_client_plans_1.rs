@@ -1,13 +1,8 @@
-use super::{bind, inventory, path, paths, token};
-use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope};
+use super::{bind, inventory, path, paths, regional_arn, token};
+use crate::overlay::{Identity, NameError, OperationOverlay, Scope};
 
 pub(super) fn get_device() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "device",
-        Identity::Arn(path("arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("device", "arn")?;
     operation.queryable = paths(&[
         "id",
         "serialNumber",
@@ -57,12 +52,7 @@ pub(super) fn list_devices() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn get_environment() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "environment",
-        Identity::Arn(path("arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("environment", "arn")?;
     operation.queryable = paths(&["id", "name", "desktopArn", "desktopType", "arn"])?;
     operation.exclude_response_members = vec![path("environment.activationCode")?];
     bind(&mut operation, "id", "ListEnvironments", "id")?;

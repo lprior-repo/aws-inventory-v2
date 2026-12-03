@@ -2,7 +2,10 @@
 mod support;
 
 use cmdb_view::{Database, ViewError};
-use inventory_core::inventory::{Observation, TagCoverage};
+use inventory_core::{
+    catalog::runtime::RuntimeCatalog,
+    inventory::{Observation, TagCoverage},
+};
 use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, StoreError};
 use inventory_read::model::{
     PageCursor, ResourceFilter, ResourceTag, StoredResource, StoredTagObservation,
@@ -384,6 +387,7 @@ async fn given_schema_version_other_than_fourteen_when_reader_or_writer_opens_th
             100,
         )
         .await?;
+        let catalog = RuntimeCatalog::from_bytes(fixture.catalog_bytes())?;
         for found in [13_i64, 15] {
             fixture
                 .set_schema_version(found.to_string().as_bytes())
@@ -395,7 +399,12 @@ async fn given_schema_version_other_than_fourteen_when_reader_or_writer_opens_th
                 ))
             ));
             assert!(matches!(
-                PgStore::open(&DatabaseUrl::parse(fixture.url())?, PgWriteConfig::default()).await,
+                PgStore::open(
+                    &DatabaseUrl::parse(fixture.url())?,
+                    PgWriteConfig::default(),
+                    &catalog,
+                )
+                .await,
                 Err(StoreError::SchemaVersion { found: rejected }) if rejected == found
             ));
         }

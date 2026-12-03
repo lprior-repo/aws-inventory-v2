@@ -27,6 +27,24 @@ pub(super) fn inventory(
     ))
 }
 
+pub(super) fn arn_paged(
+    operation: &'static str,
+    items: &str,
+    member: &str,
+    cursor: &str,
+) -> Result<Entry, NameError> {
+    inventory(operation, items, arn(member)?, token(cursor, cursor)?)
+}
+
+pub(super) fn key_paged(
+    operation: &'static str,
+    items: &str,
+    members: &[&str],
+    cursor: &str,
+) -> Result<Entry, NameError> {
+    inventory(operation, items, key(members)?, token(cursor, cursor)?)
+}
+
 pub(super) fn describe(
     operation: &'static str,
     items: &str,

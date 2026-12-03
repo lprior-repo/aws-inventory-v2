@@ -1,13 +1,7 @@
-use super::item_records;
-use crate::execution::test_catalog;
-use aws_wire::{
-    request::Protocol,
-    response::{DecodeLimits, ResponseContext, decode},
-};
+use crate::record::contact_exclusion_support::{sdk_rows, source_has};
 use catalog_tool::smithy::Registry;
-use http::{HeaderMap, StatusCode};
 use inventory_core::{
-    catalog::runtime::RuntimeCatalog,
+    catalog::runtime::RuntimeProtocol,
     record::{Record, ValueRef},
 };
 use serde_json::{Value, json};
@@ -21,41 +15,23 @@ const ADDRESS: &str = "owner@example.test";
 
 struct Stored {
     filtered: Vec<Record>,
-    unfiltered: Vec<Record>,
     fields: Registry,
+    source: Value,
 }
 
 fn stored(operation: &str, companions: &[&str], body: &Value) -> TestResult<Stored> {
-    let mut operations = vec![operation];
-    operations.extend_from_slice(companions);
-    let bytes = test_catalog::compile(SERVICE, DATE, &operations, None, |_, _| Ok(()))?;
-    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let plan = catalog
-        .lookup(SERVICE, operation)
-        .ok_or("Organizations plan absent")?;
-    let payload = serde_json::to_vec(body)?;
-    let rows = |limits: DecodeLimits| -> TestResult<Vec<Record>> {
-        let response = decode(ResponseContext {
-            service: plan.service(),
-            operation: plan.operation(),
-            protocol: Protocol::AwsJson11,
-            body: &payload,
-            headers: &HeaderMap::new(),
-            status: StatusCode::OK,
-            limits,
-        })?;
-        Ok(item_records(&response, plan.items())?)
-    };
-    let filtered = rows(DecodeLimits::default().excluding_members(plan.excluded_members()))?;
-    let unfiltered = rows(DecodeLimits::default())?;
-    let fields = Registry::parse(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../catalog/field-ids.txt"
-    )))?;
+    let projected = sdk_rows(
+        SERVICE,
+        DATE,
+        RuntimeProtocol::AwsJson11,
+        operation,
+        companions,
+        body,
+    )?;
     Ok(Stored {
-        filtered,
-        unfiltered,
-        fields,
+        filtered: projected.rows,
+        fields: projected.fields,
+        source: body.clone(),
     })
 }
 
@@ -82,14 +58,8 @@ fn assert_email_dropped(
     kept: &[Path],
 ) -> TestResult {
     assert_eq!(stored.filtered.len(), rows);
-    assert_eq!(stored.unfiltered.len(), rows);
-    for row in &stored.unfiltered {
-        for path in removed.iter().chain(kept) {
-            assert!(
-                present(row, &stored.fields, path)?,
-                "fixture lacks {path:?}"
-            );
-        }
+    for path in removed.iter().chain(kept) {
+        assert!(source_has(&stored.source, path), "fixture lacks {path:?}");
     }
     for row in &stored.filtered {
         for path in removed {

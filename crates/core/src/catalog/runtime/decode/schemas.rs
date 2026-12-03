@@ -1,4 +1,4 @@
-use super::{RuntimeCatalogError, list_value, map, metadata};
+use super::{RuntimeCatalogError, map, metadata};
 use crate::inventory::{Column, Kind, KindSchema, ScalarType, SqlName};
 use crate::record::{ListRef, ValueRef};
 use std::{collections::BTreeSet, sync::Arc};
@@ -43,7 +43,7 @@ fn schema(value: ValueRef<'_>) -> Result<SchemaEntry, RuntimeCatalogError> {
     let kind = Kind::parse(&metadata::text(fields, 1)?)?;
     let table = SqlName::parse(&metadata::text(fields, 2)?)?;
     let columns = metadata::bounded(metadata::list(fields, 3)?, column, metadata::MAX_COLUMNS)?;
-    let name_path = optional_path(fields)?;
+    let name_path = metadata::optional_id_path(fields, 4)?;
     if name_path
         .as_ref()
         .is_some_and(|path| !columns.iter().any(|column| column.path() == path.as_ref()))
@@ -54,19 +54,9 @@ fn schema(value: ValueRef<'_>) -> Result<SchemaEntry, RuntimeCatalogError> {
     Ok((KindSchema::new(kind, table, columns)?, name_path))
 }
 
-fn optional_path(
-    fields: crate::record::MapRef<'_>,
-) -> Result<Option<Box<[crate::record::FieldId]>>, RuntimeCatalogError> {
-    match fields.get_field(crate::record::FieldId::new(4)?)? {
-        Some(ValueRef::List(path)) => Ok(Some(metadata::id_path(path)?)),
-        Some(ValueRef::Null) | None => Ok(None),
-        _ => Err(RuntimeCatalogError::Capability),
-    }
-}
-
 fn column(value: ValueRef<'_>) -> Result<Column, RuntimeCatalogError> {
     let fields = map(value)?;
-    let path = metadata::selected_path(list_value(metadata::field(fields, 1)?)?)?;
+    let path = metadata::selected_path(metadata::list(fields, 1)?)?;
     let scalar = scalar(metadata::integer(fields, 2)?)?;
     metadata::only_fields(fields, &[1, 2])?;
     if path.is_empty() {

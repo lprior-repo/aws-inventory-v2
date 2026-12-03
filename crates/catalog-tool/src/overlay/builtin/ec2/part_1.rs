@@ -1,4 +1,4 @@
-use super::super::{empty, path};
+use super::super::{empty, lowering::denied, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator, Scope, TokenPair,
@@ -20,10 +20,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
         ..empty()
     }),
-("DescribeAvailabilityZones", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("DescribeAvailabilityZones", denied(DenyReason::ReferenceData)),
 ("DescribeAwsNetworkPerformanceMetricSubscriptions", OperationOverlay {
         class: Some(OverlayClass::Defer),
         defer_reason: Some("Subscriptions[] requires Source, Destination, Metric, Statistic and Period identity; Metric/Statistic/Period are enum shapes rejected by current identity validation.".to_owned()),
@@ -55,14 +52,8 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         defer_reason: Some("CapacityBlockExtensions[] is extension history identified by reservation/offering and CapacityBlockExtensionPurchaseDate; identity validation rejects timestamp keys and no unique extension ID is returned.".to_owned()),
         ..empty()
     }),
-("DescribeCapacityBlockExtensionOfferings", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
-("DescribeCapacityBlockOfferings", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("DescribeCapacityBlockExtensionOfferings", denied(DenyReason::ReferenceData)),
+("DescribeCapacityBlockOfferings", denied(DenyReason::ReferenceData)),
 ("DescribeCapacityBlockStatus", OperationOverlay {
         class: Some(OverlayClass::Enumerate),
         scope: Some(Scope::Region),

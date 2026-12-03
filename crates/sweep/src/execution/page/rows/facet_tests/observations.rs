@@ -1,3 +1,5 @@
+use inventory_core::record::{Key, Record};
+
 use super::*;
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
@@ -190,17 +192,27 @@ fn given_named_kind_when_owned_row_is_assembled_then_nonempty_name_matches_legac
 }
 
 fn named_portal_rows(plan: &CallablePlan<'_>) -> TestResult<Vec<Record>> {
-    let body = serde_json::to_vec(&json!({"portals":[{
-        "portalArn":PORTAL, "displayName":"owned portal"
-    }]}))?;
-    let response = aws_wire::response::decode(aws_wire::response::ResponseContext {
-        service: plan.service(),
-        operation: plan.operation(),
-        protocol: aws_wire::request::Protocol::RestJson1,
-        body: &body,
-        headers: &http::HeaderMap::new(),
-        status: http::StatusCode::OK,
-        limits: aws_wire::response::DecodeLimits::default(),
-    })?;
+    let fields = catalog_tool::smithy::Registry::parse(fixture::FIELDS)?;
+    let portal = Value::Map(BTreeMap::from([
+        (
+            fixture_key(&fields, "portalArn")?,
+            Value::Text(PORTAL.to_owned()),
+        ),
+        (
+            fixture_key(&fields, "displayName")?,
+            Value::Text("owned portal".to_owned()),
+        ),
+    ]));
+    let response = Record::encode(&Value::Map(BTreeMap::from([(
+        fixture_key(&fields, "portals")?,
+        Value::List(vec![portal]),
+    )])))?;
     Ok(record::item_records(&response, plan.items())?)
+}
+
+fn fixture_key(fields: &catalog_tool::smithy::Registry, name: &str) -> TestResult<Key> {
+    fields
+        .id(name)
+        .map(Key::Field)
+        .ok_or_else(|| format!("catalog field {name} absent").into())
 }

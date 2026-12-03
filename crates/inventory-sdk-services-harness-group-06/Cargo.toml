@@ -1,0 +1,20 @@
+[package]
+name = "inventory-sdk-services-harness-group-06"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+inventory-core.workspace = true
+inventory-sdk-runtime = { path = "../sdk-runtime" }
+aws-smithy-types = "1"
+num-traits = "0.2"
+aws-sdk-bcmdashboards = { version = "=1.43.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-bcmdataexports = { version = "=1.124.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-bcmpricingcalculator = { version = "=1.82.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-bedrock = { version = "=1.171.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-bedrockagent = { version = "=1.161.0", default-features = false, features = ["rt-tokio"] }
+
+[lints]
+workspace = true

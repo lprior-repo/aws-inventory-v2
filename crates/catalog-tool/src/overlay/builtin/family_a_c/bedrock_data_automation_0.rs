@@ -12,11 +12,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("blueprintArn")?],
-                ..read(
+                ..super::regional_arn(
                     "blueprints",
-                    Identity::Arn(path("blueprintArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "blueprintArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -24,12 +23,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListDataAutomationLibraries",
             OperationOverlay {
                 queryable: vec![path("libraryArn")?],
-                ..read(
-                    "libraries",
-                    Identity::Arn(path("libraryArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("libraries", "libraryArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -42,12 +36,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("projectArn")?],
-                ..read(
-                    "projects",
-                    Identity::Arn(path("projectArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("projects", "projectArn", Some(("nextToken", "nextToken")))?
             },
         ),
     ])

@@ -1,4 +1,4 @@
-use super::support::{NameError, ServiceOverlay, service};
+use super::support::{NameError, ServiceOverlay, reviewed_service};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
@@ -28,13 +28,7 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             ],
             super::codebuild_0::MODEL_DEFERRALS,
         )?,
-        service(
-            "codecatalyst",
-            [super::codecatalyst_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
+        reviewed_service("codecatalyst", [super::codecatalyst_0::part_0()?])?,
         super::support::model_deferred_service(
             "codecommit",
             [
@@ -60,20 +54,8 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             ],
             super::codedeploy_0::MODEL_DEFERRALS,
         )?,
-        service(
-            "codeguru-reviewer",
-            [super::codeguru_reviewer_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
-        service(
-            "codeguru-security",
-            [super::codeguru_security_0::part_0()?]
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
+        reviewed_service("codeguru-reviewer", [super::codeguru_reviewer_0::part_0()?])?,
+        reviewed_service("codeguru-security", [super::codeguru_security_0::part_0()?])?,
         super::support::model_deferred_service(
             "codeguruprofiler",
             [super::codeguruprofiler_0::part_0()?],

@@ -1,4 +1,5 @@
 use super::*;
+use crate::input::empty_record;
 use inventory_core::record::scalar_record;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;

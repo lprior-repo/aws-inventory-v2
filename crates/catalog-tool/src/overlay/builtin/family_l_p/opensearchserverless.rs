@@ -2,12 +2,12 @@ use super::policy::{Group, Id, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "BatchGetCollection",
             "BatchGetCollectionGroup",
             "BatchGetEffectiveLifecyclePolicy",
@@ -45,65 +45,40 @@ const GROUPS: &[Group] = &[
             "UpdateSecurityPolicy",
             "UpdateVpcEndpoint",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["GetAccessPolicy", "GetSecurityPolicy"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (type, name); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetAccountSettings", "GetPoliciesStats"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["GetIndex"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (id, indexName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetIngestionJob"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (collectionId, ingestionJobId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetIngestionStream"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (collectionId, ingestionStreamId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetSecurityConfig"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListIngestionJobs", "ListIngestionStreams"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (collectionId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &["GetAccessPolicy", "GetSecurityPolicy"],
+        "Expansion requires request context (type, name); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetAccountSettings", "GetPoliciesStats"],
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &["GetIndex"],
+        "Expansion requires request context (id, indexName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetIngestionJob"],
+        "Expansion requires request context (collectionId, ingestionJobId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetIngestionStream"],
+        "Expansion requires request context (collectionId, ingestionStreamId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetSecurityConfig"],
+        "Expansion requires request context (id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListIngestionJobs", "ListIngestionStreams"],
+        "Expansion requires request context (collectionId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListTagsForResource"],
+        "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

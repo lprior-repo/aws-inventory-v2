@@ -10,13 +10,13 @@ use crate::catalog::{read_bounded, read_catalog};
 use crate::cli::{FleetCommand, FleetValidateArgs};
 use anyhow::{Context, Result, ensure};
 use inventory_core::catalog::runtime::{ExecutionIndex, PlanScope, RuntimeCatalog};
-use inventory_fleet_core::{FleetPlan, Shard};
+use inventory_fleet_core::{FleetPlan, Host, Shard};
 use std::{io::Write, path::Path, process::ExitCode};
 
 pub(super) async fn run(command: FleetCommand) -> Result<ExitCode> {
     match command {
         FleetCommand::Plan(options) => {
-            write_json(&planning::build(options)?.spec())?;
+            write_json(&planning::build(options, &Host::probe())?.spec())?;
             Ok(ExitCode::SUCCESS)
         }
         FleetCommand::Validate(options) => validate(options),
@@ -68,10 +68,12 @@ pub(super) async fn run(command: FleetCommand) -> Result<ExitCode> {
 }
 
 fn validate(options: FleetValidateArgs) -> Result<ExitCode> {
-    let plan = read_plan(&options.plan)?;
+    let plan = read_plan(&options.plan, &Host::probe())?;
     let shard = Shard::new(options.shard_index, options.shard_count)?;
     let bytes = read_catalog(&options.catalog)?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?.select_services(plan.services())?;
+    #[cfg(feature = "fleet")]
+    inventory_sweep::validate_sdk_catalog(&catalog)?;
     let index = ExecutionIndex::build(&catalog)?;
     ensure!(
         index.bootstrap().account_identity.is_some(),
@@ -115,26 +117,23 @@ fn validate(options: FleetValidateArgs) -> Result<ExitCode> {
             "root_scope_formula": "account + home_region + regional * enabled_region_count; excludes pagination, bootstrap and parent-derived work",
             "region_discovery_needed": index.requires_region_discovery() },
         "admission": { "execution_workers": budget.spec().execution_workers,
-            "requested_account_execution_workers": budget.spec().account_execution_workers.unwrap_or(1),
-            "effective_account_execution_workers": budget.effective_account_execution_workers(plan.selected_count(shard)),
-            "initial_rps": budget.spec().initial_rps,
-            "max_rps_milli": budget.spec().max_rps_milli,
-            "effective_per_bucket_concurrency": budget.spec().per_bucket_concurrency.unwrap_or_else(|| budget.spec().calls_per_account.min(8)),
-            "active_accounts": budget.spec().active_accounts, "effective_page_slots": budget.effective_global_calls(),
+            "requested_account_execution_workers": budget.spec().account_execution_workers,
+            "effective_account_execution_workers": budget.effective_account_execution_workers(),
+            "active_accounts": budget.spec().active_accounts, "effective_page_slots": budget.effective_page_slots(),
             "reserved_bytes_per_page": budget.page_reservation_bytes(),
-            "reservation_budget_bytes": budget.spec().page_memory_bytes,
+            "reservation_budget_bytes": budget.page_memory().bytes(),
+            "reservation_budget_source": budget.page_memory(),
             "response_body_limit_bytes": budget.spec().response_bytes,
-            "sts_milli_admissions_per_second_per_shard": budget.per_shard_sts_milli_rps(shard)?,
             "memory_model": "response limit times working factor plus 64KiB; excludes catalog, driver, root work and PostgreSQL memory" }
     }))?;
     Ok(ExitCode::SUCCESS)
 }
 
-fn read_plan(path: &Path) -> Result<FleetPlan> {
-    Ok(FleetPlan::from_json(&read_bounded(
-        path,
-        inventory_fleet_core::MAX_PLAN_BYTES,
-    )?)?)
+fn read_plan(path: &Path, host: &Host) -> Result<FleetPlan> {
+    Ok(FleetPlan::from_json(
+        &read_bounded(path, inventory_fleet_core::MAX_PLAN_BYTES)?,
+        host,
+    )?)
 }
 
 fn write_json(value: &impl serde::Serialize) -> Result<()> {

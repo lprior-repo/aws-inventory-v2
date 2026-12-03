@@ -34,15 +34,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListGeneratedTemplates",
-            OperationOverlay {
-                queryable: vec![path("GeneratedTemplateId")?],
-                ..read(
-                    "Summaries",
-                    Identity::Key(vec![path("GeneratedTemplateId")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
+            list_keyed_items("GeneratedTemplateId", "Summaries")?,
         ),
         (
             "ListHookResults",
@@ -52,15 +44,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListResourceScans",
-            OperationOverlay {
-                queryable: vec![path("ResourceScanId")?],
-                ..read(
-                    "ResourceScanSummaries",
-                    Identity::Key(vec![path("ResourceScanId")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
+            list_keyed_items("ResourceScanId", "ResourceScanSummaries")?,
         ),
         (
             "ListStackRefactors",
@@ -102,15 +86,19 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListStackSets",
-            OperationOverlay {
-                queryable: vec![path("StackSetId")?],
-                ..read(
-                    "Summaries",
-                    Identity::Key(vec![path("StackSetId")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
+            list_keyed_items("StackSetId", "Summaries")?,
         ),
     ])
+}
+
+fn list_keyed_items(key: &str, items: &str) -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        queryable: vec![path(key)?],
+        ..read(
+            items,
+            Identity::Key(vec![path(key)?]),
+            Scope::Region,
+            token("NextToken", "NextToken")?,
+        )?
+    })
 }

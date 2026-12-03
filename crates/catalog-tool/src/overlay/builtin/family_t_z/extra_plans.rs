@@ -1,13 +1,8 @@
-use super::{bind, inventory, path, paths};
+use super::{bind, inventory, paths, regional_arn};
 use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope};
 
 pub(super) fn describe_domain() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "Domain",
-        Identity::Arn(path("Arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("Domain", "Arn")?;
     operation.queryable = paths(&[
         "DomainId",
         "Arn",
@@ -47,12 +42,7 @@ pub(super) fn get_account_link() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn get_portal_service_provider_metadata() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "$",
-        Identity::Arn(path("portalArn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("$", "portalArn")?;
     operation.queryable = paths(&["portalArn", "serviceProviderSamlMetadata"])?;
     bind(&mut operation, "portalArn", "ListPortals", "portalArn")?;
     Ok(operation)

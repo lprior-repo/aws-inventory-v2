@@ -12,48 +12,122 @@ pub(super) type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 pub(super) struct Resources {
     home: RegionId,
-    client: Client,
+    client: Context,
     executor: ApiExecutor,
-    credentials: TestCredentials,
     config: SweepConfig,
     metrics: crate::metrics::Accumulators,
     resolved: resolved_endpoints::ResolvedEndpoints,
+    /// Holds the replay CA file that `config.ca_bundle` names for this value's lifetime.
+    _ca_bundle: Option<tempfile::NamedTempFile>,
+}
+#[tokio::test]
+async fn http_endpoint_override_is_rejected_before_any_request() -> TestResult {
+    let config = SweepConfig {
+        region: Some("us-east-1".to_owned()),
+        max_pages: 1,
+        account_execution_workers: 1,
+        resume: false,
+        endpoint: Some("http://127.0.0.1:1".to_owned()),
+        ca_bundle: Some(std::path::PathBuf::from("unused-ca.pem")),
+        idle_timeout: None,
+        pool_idle_per_host: None,
+        slice_timeout_secs: None,
+        max_page_size: None,
+        catalog_loaded_ms: 0,
+        phase_origin: None,
+    };
+    let credentials = TestCredentials::new("us-east-1");
+    let result = collection::Resources::with_http_client(
+        &config,
+        &credentials,
+        collection::ResourcesOptions {
+            http_client: shared_http_client(HttpClientOptions::default())?,
+            cancellation: tokio_util::sync::CancellationToken::new(),
+            max_body_bytes: DEFAULT_RESPONSE_BODY_LIMIT,
+            statistics: StatisticsHandle::default(),
+            report_transport_statistics: false,
+            executor: None,
+        },
+    )
+    .await;
+    assert!(matches!(
+        result,
+        Err(SweepError::InvalidConfig(
+            "endpoint override must be HTTPS on a loopback host"
+        ))
+    ));
+    Ok(())
 }
 
 impl Resources {
-    pub(super) fn new(home: &str) -> TestResult<Self> {
+    pub(super) async fn new(home: &str) -> TestResult<Self> {
+        Self::with_endpoint_options(home, None, None).await
+    }
+
+    pub(super) async fn with_endpoint(
+        home: &str,
+        endpoint: &str,
+        ca_pem: &str,
+    ) -> TestResult<Self> {
+        Self::with_endpoint_options(home, Some(endpoint), Some(ca_pem)).await
+    }
+
+    async fn with_endpoint_options(
+        home: &str,
+        endpoint: Option<&str>,
+        ca_pem: Option<&str>,
+    ) -> TestResult<Self> {
+        let credentials = TestCredentials::new("us-east-1");
+        let ca_bundle = ca_pem
+            .map(|pem| {
+                let mut file = tempfile::NamedTempFile::new()?;
+                std::io::Write::write_all(&mut file, pem.as_bytes())?;
+                Ok::<_, std::io::Error>(file)
+            })
+            .transpose()?;
+        let http_client = shared_http_client(HttpClientOptions {
+            extra_ca_pem: ca_pem.map(|pem| pem.as_bytes().to_vec()),
+            ..HttpClientOptions::default()
+        })?;
+        let client = Context::new(
+            ContextOptions {
+                region: aws_types::region::Region::new("us-east-1"),
+                endpoint_url: endpoint.map(str::to_owned),
+                credentials_provider: credentials.credentials_provider(),
+                credential_scope: "inventory-sweep-test".to_owned(),
+                timeout: Duration::from_secs(3),
+                max_body_bytes: DEFAULT_RESPONSE_BODY_LIMIT,
+                cancellation: tokio_util::sync::CancellationToken::new(),
+                statistics: None,
+                http_client: Some(http_client),
+            },
+            credentials.sdk_config(),
+        )
+        .await?;
         Ok(Self {
             home: RegionId::parse(home)?,
-            client: Client::new(TransportConfig {
-                allow_plain_http: true,
-                request_deadline: Duration::from_secs(3),
-                connect_timeout: Duration::from_secs(1),
-                ..TransportConfig::default()
-            })?,
+            client,
             executor: ApiExecutor::new(ExecutorConfig {
                 max_attempts: 1,
                 ..ExecutorConfig::default()
             })?,
-            credentials: TestCredentials::new("us-east-1"),
             config: SweepConfig {
                 region: Some("us-east-1".to_owned()),
                 max_pages: 10,
-                concurrency: 1,
                 account_execution_workers: 1,
                 resume: false,
-                endpoint: None,
-                ca_bundle: None,
+                endpoint: endpoint.map(str::to_owned),
+                ca_bundle: ca_bundle.as_ref().map(|file| file.path().to_path_buf()),
                 idle_timeout: None,
                 pool_idle_per_host: None,
                 slice_timeout_secs: None,
-                max_rps: None,
-                max_rps_milli: None,
-                initial_rps: None,
-                per_bucket_concurrency: None,
                 max_page_size: None,
+                catalog_loaded_ms: 0,
+                phase_origin: None,
             },
             metrics: Default::default(),
             resolved: Default::default(),
+            _ca_bundle: ca_bundle,
         })
     }
 
@@ -65,12 +139,13 @@ impl Resources {
             catalog,
             client: &self.client,
             executor: &self.executor,
-            credentials: &self.credentials,
             home: &self.home,
             config: &self.config,
             metrics: &self.metrics,
             resolved_endpoints: &self.resolved,
             shutdown_grace: std::time::Duration::from_secs(30),
+            _credential_source: std::marker::PhantomData,
+            cooperative_pages: false,
         }
     }
 

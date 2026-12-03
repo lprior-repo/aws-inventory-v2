@@ -35,7 +35,16 @@ pub(super) async fn drain_work(
 ) -> Result<SweepSummary, SweepError> {
     let executor = context.bootstrap.executor;
     let slice_exhausted = std::sync::atomic::AtomicBool::new(false);
-    let mut summary = if context.bootstrap.config.account_execution_workers == 1 {
+    let machine_bound = super::descriptors::machine_bound(
+        super::descriptors::soft_open_files(),
+        super::descriptors::local_port_range(),
+    );
+    let workers = context
+        .bootstrap
+        .config
+        .account_execution_workers
+        .min(machine_bound);
+    let mut summary = if workers == 1 {
         let owned = admission::Owned::default();
         run_worker(
             context,
@@ -45,13 +54,21 @@ pub(super) async fn drain_work(
             Worker {
                 ledger: &owned,
                 all: std::slice::from_ref(&owned),
-                concurrency: context.bootstrap.config.concurrency,
+                concurrency: machine_bound,
                 activity: None,
             },
         )
         .await?
     } else {
-        parallel::run(context, sweep, budget, &slice_exhausted).await?
+        parallel::run(
+            context,
+            sweep,
+            budget,
+            &slice_exhausted,
+            machine_bound,
+            workers,
+        )
+        .await?
     };
     if executor.is_cancelled() {
         return Err(inventory_engine::limiter::ApiError::Cancelled.into());
@@ -79,27 +96,48 @@ async fn run_worker(
     let executor = context.bootstrap.executor;
     let owned = worker.ledger;
     let activity = worker.activity;
+    let store = context.store;
+    let lease_ms = context.lease_ms;
+    let delay_ms = u64::try_from(lease_ms / 3)
+        .map_err(|_| SweepError::Operation("invalid lease heartbeat interval"))?
+        .max(1);
+    let heartbeat = Duration::from_millis(delay_ms);
     let work = scheduler::run(
         worker.concurrency,
         || may_claim(executor, budget, slice_exhausted),
         |limit| claim(context, sweep, owned, worker.all, limit),
         |admitted: Admitted| async move {
-            let _permit = admitted.permit;
+            let permit = admitted.permit;
             let lease = admitted.lease;
             let id = admitted.id;
             owned
                 .settle(
-                    id,
-                    lease,
+                    admission::SettleRequest {
+                        id,
+                        lease,
+                        heartbeat,
+                        permit,
+                        page_slots: context.page_slots.map(|slots| slots.semaphore().clone()),
+                    },
                     || may_claim(executor, budget, slice_exhausted),
-                    |lease, keep| async move {
-                        let result = page::process(context, lease, keep).await;
+                    |lease, keep| page::stage_page(context, lease, keep),
+                    |stage, lease| async move {
+                        let result = page::commit_stage(context, stage, lease).await;
+                        if let Ok(paged) = &result {
+                            context.progress.scope(&paged.summary);
+                        }
                         if let Some(activity) = activity
                             && result.as_ref().is_ok_and(|page| page.work_available)
                         {
                             activity.page_committed();
                         }
                         result
+                    },
+                    |lease| async move {
+                        store
+                            .renew_lease(&lease, lease_ms)
+                            .await
+                            .map_err(SweepError::Store)
                     },
                 )
                 .await

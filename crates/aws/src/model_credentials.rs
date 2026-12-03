@@ -107,14 +107,14 @@ impl ProfileCredentials {
             .build()
     }
 
-    pub fn try_cached(&self) -> Result<Option<aws_wire::sign::Credentials>, CredentialError> {
+    pub fn try_cached(&self) -> Result<Option<aws_credential_types::Credentials>, CredentialError> {
         self.inner
             .cache
-            .read(cache::Now::capture(), |value| value.wire.clone())
+            .read(cache::Now::capture(), |value| value.raw.clone())
     }
 
     #[tracing::instrument(level = "trace", skip_all, name = "credentials.resolve")]
-    pub async fn resolve(&self) -> Result<aws_wire::sign::Credentials, CredentialError> {
+    pub async fn resolve(&self) -> Result<aws_credential_types::Credentials, CredentialError> {
         if let Some(credentials) = self.try_cached()? {
             return Ok(credentials);
         }
@@ -122,13 +122,13 @@ impl ProfileCredentials {
         self.try_cached()?.ok_or(CredentialError::Expired)
     }
 
+    pub fn credentials_provider(&self) -> SharedCredentialsProvider {
+        SharedCredentialsProvider::new(self.clone())
+    }
+
     #[tracing::instrument(level = "trace", skip_all, name = "credentials.resolve_source")]
     async fn resolve_raw(&self) -> Result<aws_credential_types::Credentials, CredentialError> {
-        if let Some(credentials) = self.cached_raw()? {
-            return Ok(credentials);
-        }
-        self.refresh().await?;
-        self.cached_raw()?.ok_or(CredentialError::Expired)
+        self.resolve().await
     }
 
     fn cached_raw(&self) -> Result<Option<aws_credential_types::Credentials>, CredentialError> {
@@ -210,18 +210,12 @@ impl inventory_sweep::CredentialSource for ProfileCredentials {
         self.region()
     }
 
-    async fn resolve(
-        &self,
-    ) -> Result<aws_wire::sign::Credentials, inventory_sweep::CredentialFailure> {
-        self.resolve().await.map_err(credential_failure)
+    fn credentials_provider(&self) -> SharedCredentialsProvider {
+        self.credentials_provider()
     }
-}
 
-#[cfg(feature = "sweep-credentials")]
-fn credential_failure(error: CredentialError) -> inventory_sweep::CredentialFailure {
-    inventory_sweep::CredentialFailure {
-        retryable: error.is_retryable(),
-        message: error.to_string(),
+    fn sdk_config(&self) -> SdkConfig {
+        self.source_config()
     }
 }
 

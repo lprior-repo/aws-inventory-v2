@@ -1,13 +1,11 @@
 pub use makepad_widgets;
 
+use cmdb_ui::{dag, data, frame_harness};
 use makepad_widgets::*;
 
 mod app;
 mod chrome;
 mod cli;
-mod dag;
-mod data;
-use cmdb_ui::frame_harness;
 mod frame_time;
 mod graph_view;
 mod table;

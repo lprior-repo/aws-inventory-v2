@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-use crate::HarnessError;
+pub(super) use crate::catalog::schema::{optional_pointers, pointers, sorted_pointers};
 
 pub use build::build_resources;
 
@@ -43,56 +43,6 @@ pub(super) fn permissions(schema: &Value, operation: &str) -> Vec<String> {
         }
     }
     values.into_iter().collect()
-}
-
-pub(super) fn pointers(schema: &Value, field: &str) -> Result<Vec<String>, HarnessError> {
-    let values = schema
-        .get(field)
-        .and_then(Value::as_array)
-        .ok_or_else(|| HarnessError::invalid(format!("schema lacks {field}")))?;
-    values
-        .iter()
-        .map(|value| {
-            let text = value
-                .as_str()
-                .ok_or_else(|| HarnessError::invalid(format!("non-string {field} pointer")))?;
-            crate::catalog::schema::pointer(text)
-        })
-        .collect()
-}
-
-pub(super) fn optional_pointers(
-    schema: &Value,
-    field: &str,
-) -> Result<BTreeSet<String>, HarnessError> {
-    match schema.get(field).and_then(Value::as_array) {
-        Some(array) => array
-            .iter()
-            .map(|value| {
-                let text = value
-                    .as_str()
-                    .ok_or_else(|| HarnessError::invalid(format!("non-string {field} pointer")))?;
-                crate::catalog::schema::pointer(text)
-            })
-            .collect(),
-        None => Ok(BTreeSet::new()),
-    }
-}
-
-pub(super) fn sorted_pointers(schema: &Value, field: &str) -> Result<Vec<String>, HarnessError> {
-    let values: BTreeSet<String> = match schema.get(field).and_then(Value::as_array) {
-        Some(array) => array
-            .iter()
-            .map(|value| {
-                let text = value
-                    .as_str()
-                    .ok_or_else(|| HarnessError::invalid(format!("non-string {field} pointer")))?;
-                crate::catalog::schema::pointer(text)
-            })
-            .collect::<Result<BTreeSet<_>, _>>()?,
-        None => BTreeSet::new(),
-    };
-    Ok(values.into_iter().collect())
 }
 
 pub(super) fn truthy(value: &Value) -> bool {

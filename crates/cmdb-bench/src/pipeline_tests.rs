@@ -3,6 +3,7 @@ use super::{
     pipeline::{self, BenchDatabase, BenchResult, Workload},
     pipeline_fixture, pipeline_oracle,
 };
+use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, ProjectionStore};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use sqlx::{AssertSqlSafe, PgPool};
@@ -21,7 +22,14 @@ fn workload(directory: &std::path::Path, url: &str, rows: usize) -> BenchResult<
 }
 
 async fn open_store(url: &str) -> BenchResult<PgStore> {
-    Ok(PgStore::open(&DatabaseUrl::parse(url)?, PgWriteConfig::default()).await?)
+    let bytes = super::pipeline_test_catalog::bytes()?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    Ok(PgStore::open(
+        &DatabaseUrl::parse(url)?,
+        PgWriteConfig::default(),
+        &catalog,
+    )
+    .await?)
 }
 
 async fn resource_count(url: &str) -> BenchResult<i64> {

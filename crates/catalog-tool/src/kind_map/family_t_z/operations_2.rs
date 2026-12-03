@@ -1,86 +1,40 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "waf-regional",
-        "ListGeoMatchSets",
-        "AWS::WAFRegional::GeoMatchSet",
-    ),
-    operation("waf-regional", "ListIPSets", "AWS::WAFRegional::IPSet"),
-    operation(
-        "waf-regional",
-        "ListRateBasedRules",
-        "AWS::WAFRegional::RateBasedRule",
-    ),
-    operation(
-        "waf-regional",
-        "ListRegexMatchSets",
-        "AWS::ApiOnly::WAFRegionalRegexMatchSet",
-    ),
-    operation(
-        "waf-regional",
-        "ListRegexPatternSets",
-        "AWS::WAFRegional::RegexPatternSet",
-    ),
-    operation(
-        "waf-regional",
-        "ListRuleGroups",
-        "AWS::ApiOnly::WAFRegionalRuleGroup",
-    ),
-    operation("waf-regional", "ListRules", "AWS::WAFRegional::Rule"),
-    operation(
-        "waf-regional",
-        "ListSizeConstraintSets",
-        "AWS::WAFRegional::SizeConstraintSet",
-    ),
-    operation(
-        "waf-regional",
-        "ListSqlInjectionMatchSets",
-        "AWS::WAFRegional::SqlInjectionMatchSet",
-    ),
-    operation("waf-regional", "ListWebACLs", "AWS::WAFRegional::WebACL"),
-    operation(
-        "waf-regional",
-        "ListXssMatchSets",
-        "AWS::WAFRegional::XssMatchSet",
-    ),
-    operation(
-        "wellarchitected",
-        "ListProfiles",
-        "AWS::WellArchitected::Profile",
-    ),
-    operation(
-        "wellarchitected",
-        "ListReviewTemplates",
-        "AWS::WellArchitected::ReviewTemplate",
-    ),
-    operation(
-        "wellarchitected",
-        "ListWorkloads",
-        "AWS::WellArchitected::Workload",
-    ),
-    operation("wickr", "ListNetworks", "AWS::Wickr::Network"),
-    operation("wisdom", "ListAssistants", "AWS::Wisdom::Assistant"),
-    operation("wisdom", "ListKnowledgeBases", "AWS::Wisdom::KnowledgeBase"),
-    operation(
-        "workmail",
-        "ListOrganizations",
-        "AWS::ApiOnly::WorkMailOrganization",
-    ),
-    operation(
-        "workspaces-instances",
-        "ListWorkspaceInstances",
-        "AWS::WorkspacesInstances::WorkspaceInstance",
-    ),
-    operation(
-        "workspaces-thin-client",
-        "ListDevices",
-        "AWS::ApiOnly::WorkSpacesThinClientDevice",
-    ),
-    operation(
-        "workspaces-thin-client",
-        "ListEnvironments",
-        "AWS::ApiOnly::WorkSpacesThinClientEnvironment",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "waf-regional" => {
+        "ListGeoMatchSets" => "AWS::WAFRegional::GeoMatchSet",
+        "ListIPSets" => "AWS::WAFRegional::IPSet",
+        "ListRateBasedRules" => "AWS::WAFRegional::RateBasedRule",
+        "ListRegexMatchSets" => "AWS::ApiOnly::WAFRegionalRegexMatchSet",
+        "ListRegexPatternSets" => "AWS::WAFRegional::RegexPatternSet",
+        "ListRuleGroups" => "AWS::ApiOnly::WAFRegionalRuleGroup",
+        "ListRules" => "AWS::WAFRegional::Rule",
+        "ListSizeConstraintSets" => "AWS::WAFRegional::SizeConstraintSet",
+        "ListSqlInjectionMatchSets" => "AWS::WAFRegional::SqlInjectionMatchSet",
+        "ListWebACLs" => "AWS::WAFRegional::WebACL",
+        "ListXssMatchSets" => "AWS::WAFRegional::XssMatchSet",
+    },
+    "wellarchitected" => {
+        "ListProfiles" => "AWS::WellArchitected::Profile",
+        "ListReviewTemplates" => "AWS::WellArchitected::ReviewTemplate",
+        "ListWorkloads" => "AWS::WellArchitected::Workload",
+    },
+    "wickr" => {
+        "ListNetworks" => "AWS::Wickr::Network",
+    },
+    "wisdom" => {
+        "ListAssistants" => "AWS::Wisdom::Assistant",
+        "ListKnowledgeBases" => "AWS::Wisdom::KnowledgeBase",
+    },
+    "workmail" => {
+        "ListOrganizations" => "AWS::ApiOnly::WorkMailOrganization",
+    },
+    "workspaces-instances" => {
+        "ListWorkspaceInstances" => "AWS::WorkspacesInstances::WorkspaceInstance",
+    },
+    "workspaces-thin-client" => {
+        "ListDevices" => "AWS::ApiOnly::WorkSpacesThinClientDevice",
+        "ListEnvironments" => "AWS::ApiOnly::WorkSpacesThinClientEnvironment",
+    },
 ];

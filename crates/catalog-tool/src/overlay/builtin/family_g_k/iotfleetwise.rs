@@ -4,12 +4,11 @@ use crate::overlay::{NameError, ServiceOverlay};
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
         ("ListFleets", metadata("fleetSummaries")?),
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListSignalCatalogs",
             "summaries",
-            policy::arn("arn")?,
+            "arn",
             Some(("nextToken", "nextToken")),
-            &["arn"],
         )?,
         ("ListModelManifests", metadata("summaries")?),
         ("ListDecoderManifests", metadata("summaries")?),

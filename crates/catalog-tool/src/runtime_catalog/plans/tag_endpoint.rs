@@ -56,7 +56,7 @@ fn parent_value(
             let (ids, target) = model_path::resolve(service, operation.input()?, input.as_str())?;
             model_path::string_target(service, target)?;
             encode::map([
-                (1, path_value(ids)),
+                (1, encode::field_path(&ids)),
                 (2, Value::List(Vec::new())),
                 (3, Value::Int(2)),
             ])?
@@ -81,7 +81,7 @@ fn parent_value(
                 _ => 0,
             };
             encode::map([
-                (1, path_value(ids)),
+                (1, encode::field_path(&ids)),
                 (2, source_ids),
                 (3, Value::Int(origin)),
             ])?
@@ -164,7 +164,7 @@ fn map_selector(
                 path: path.to_owned(),
             })?,
     )?;
-    encode::map([(1, Value::Int(1)), (2, path_value(ids))])
+    encode::map([(1, Value::Int(1)), (2, encode::field_path(&ids))])
 }
 
 fn list_selector(
@@ -186,7 +186,7 @@ fn list_selector(
     match (key.as_slice(), value.as_slice()) {
         ([key], [value]) if key != value => encode::map([
             (1, Value::Int(0)),
-            (2, path_value(ids)),
+            (2, encode::field_path(&ids)),
             (3, Value::Int(i64::from(key.value()))),
             (4, Value::Int(i64::from(value.value()))),
         ]),
@@ -194,11 +194,4 @@ fn list_selector(
             path: path.to_owned(),
         }),
     }
-}
-fn path_value(ids: Vec<FieldId>) -> Value {
-    Value::List(
-        ids.into_iter()
-            .map(|field| Value::Int(i64::from(field.value())))
-            .collect(),
-    )
 }

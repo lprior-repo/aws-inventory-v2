@@ -1,13 +1,8 @@
-use super::{bind, inventory, path, paths, token};
-use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope};
+use super::{bind, inventory, path, paths, regional_arn, token};
+use crate::overlay::{Identity, NameError, OperationOverlay, Scope};
 
 pub(super) fn get_group() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "Group",
-        Identity::Arn(path("GroupARN")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("Group", "GroupARN")?;
     operation.queryable = paths(&["GroupName", "GroupARN", "FilterExpression"])?;
     bind(&mut operation, "GroupARN", "GetGroups", "GroupARN")?;
     Ok(operation)
