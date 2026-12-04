@@ -8,6 +8,7 @@ use crate::inventory::{
 };
 use inventory_core::inventory::{AccountId, ScopeOutcome};
 use sqlx::{Postgres, Row, Transaction};
+use tokio_util::sync::CancellationToken;
 
 const TRACE_ITEMS: usize = 100_000;
 const TRACE_BYTES: usize = 536_870_912;
@@ -57,39 +58,76 @@ impl PgStore {
     /// Experimental complete-only shadow publication for an account with no
     /// persisted inventory history. The normal durable writer is unchanged.
     /// This replays existing per-page COPY/merge effects, not a bulk loader.
-    /// The current trace lacks admission timestamps, so manifest start and
-    /// explicit regional exclusions use the earliest observed work time.
+    /// Manifest start and explicit regional exclusions use the captured
+    /// volatile sweep start timestamp.
     /// A transport failure at COMMIT is ambiguous; do not auto-replay.
     pub async fn publish_memory_shadow(
         &self,
+        trace: MemoryTrace,
+    ) -> Result<ChangeStats, StoreError> {
+        self.publish_memory_shadow_with_cancel(trace, &CancellationToken::new())
+            .await
+    }
+
+    /// Replay a complete volatile trace. Cancellation is honored until the
+    /// final COMMIT starts; once COMMIT is in flight, await it and report its
+    /// outcome because dropping that future would make the result ambiguous.
+    pub async fn publish_memory_shadow_with_cancel(
+        &self,
         mut trace: MemoryTrace,
+        cancellation: &CancellationToken,
     ) -> Result<ChangeStats, StoreError> {
         let (first, last) = self.validate_shadow(&trace)?;
-        let mut tx = self
-            .pool
-            .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED")
+        let prepare = async {
+            if sqlx::query_scalar::<_, String>("SHOW fsync")
+                .fetch_one(&self.pool)
+                .await?
+                != "on"
+            {
+                return Err(StoreError::Invalid(
+                    "memory shadow durable publication requires fsync=on",
+                ));
+            }
+            let mut tx = self
+                .pool
+                .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED")
+                .await?;
+            // Same lock order as the normal commit plan. Its account-wide
+            // retirement is safe only under the exclusive reference fence.
+            lease::references(&mut tx, true).await?;
+            lease::lock(&mut tx).await?;
+            sqlx::query("SET LOCAL synchronous_commit=on")
+                .execute(&mut *tx)
+                .await?;
+            admit(&mut tx, &trace.account, &trace.sweep, first).await?;
+            let mut pending = outbox::Pending::default();
+            let mut stats = self
+                .replay_shadow(&mut tx, &mut trace, &mut pending, first)
+                .await?;
+            let completed = completion::drain(
+                self,
+                &mut tx,
+                &trace.sweep,
+                &trace.account,
+                last,
+                &mut pending,
+            )
             .await?;
-        // Same lock order as the normal commit plan. Its account-wide
-        // retirement is safe only under the exclusive reference fence.
-        lease::references(&mut tx, true).await?;
-        lease::lock(&mut tx).await?;
-        admit(&mut tx, &trace.account, &trace.sweep, first).await?;
-        let mut pending = outbox::Pending::default();
-        let mut stats = self
-            .replay_shadow(&mut tx, &mut trace, &mut pending, first)
-            .await?;
-        let completed = completion::drain(
-            self,
-            &mut tx,
-            &trace.sweep,
-            &trace.account,
-            last,
-            &mut pending,
-        )
-        .await?;
-        completion::add(&mut stats, completed)?;
-        verify(&mut tx, &trace).await?;
-        pending.flush(&mut tx).await?;
+            completion::add(&mut stats, completed)?;
+            verify(&mut tx, &trace).await?;
+            pending.flush(&mut tx).await?;
+            Ok::<_, StoreError>((tx, stats))
+        };
+        let (tx, stats) = tokio::select! {
+            biased;
+            () = cancellation.cancelled() => return Err(StoreError::Cancelled),
+            result = prepare => result?,
+        };
+        if cancellation.is_cancelled() {
+            return Err(StoreError::Cancelled);
+        }
+        // Never race cancellation with COMMIT: cancellation during COMMIT
+        // cannot establish whether PostgreSQL committed. Await its result.
         tx.commit().await?;
         Ok(stats)
     }
@@ -99,9 +137,16 @@ impl PgStore {
             return Err(StoreError::CatalogMismatch);
         }
         let summary = &trace.summary;
-        if trace.work.is_empty()
-            || trace.seeds.is_empty()
-            || summary.complete_scopes == 0
+        let excluded_only = trace.work.is_empty()
+            && !trace.seeds.is_empty()
+            && trace
+                .seeds
+                .iter()
+                .flat_map(|event| &event.work)
+                .all(WorkSpec::is_region_unavailable);
+        if trace.seeds.is_empty()
+            || (trace.work.is_empty() && !excluded_only)
+            || (summary.complete_scopes == 0 && !excluded_only)
             || [
                 summary.partial_scopes,
                 summary.failed_scopes,
@@ -152,8 +197,8 @@ impl PgStore {
                 }
             }
         }
-        let mut first = i64::MAX;
-        let mut last = 0;
+        let mut first = trace.started_at_ms;
+        let mut last = trace.started_at_ms;
         for item in &trace.work {
             BatchCounts::default().try_add_work(item)?;
             bytes = add_bound(bytes, item.payload_bytes()?, TRACE_BYTES)?;

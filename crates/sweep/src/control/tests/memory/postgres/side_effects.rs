@@ -4,6 +4,7 @@ use super::{
     TestResult, collect, loopback_admin, peer,
 };
 use sqlx::Connection;
+use tokio_util::sync::CancellationToken;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires a loopback PostgreSQL 18+ INVENTORY_POSTGRES_URL"]
@@ -81,6 +82,93 @@ async fn memory_shadow_rejects_partial_and_existing_account_without_changing_pub
     Ok(())
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a loopback PostgreSQL 18+ INVENTORY_POSTGRES_URL"]
+async fn cancellation_during_blocked_shadow_publication_rolls_back_and_releases_connections()
+-> TestResult {
+    let admin = loopback_admin()?;
+    let (_, trace, registry) = collect(peer::Mode::Normal, false, 1).await?;
+    let database = TestDatabase::create(&admin).await?;
+    let result = async {
+        let url = database.url();
+        let store = PgStore::create(
+            &DatabaseUrl::parse(url)?,
+            registry,
+            PgWriteConfig::default(),
+        )
+        .await?;
+        let mut blocker = PgConnection::connect(url).await?;
+        sqlx::query(
+            "CREATE FUNCTION inventory.wait_for_shadow_test() RETURNS trigger
+             LANGUAGE plpgsql AS $$ BEGIN
+               PERFORM pg_advisory_xact_lock(935172, 432291);
+               RETURN NEW;
+             END $$",
+        )
+        .execute(&mut blocker)
+        .await?;
+        sqlx::query(
+            "CREATE TRIGGER wait_for_shadow_test BEFORE INSERT ON inventory.sweeps
+             FOR EACH ROW EXECUTE FUNCTION inventory.wait_for_shadow_test()",
+        )
+        .execute(&mut blocker)
+        .await?;
+        sqlx::query("SELECT pg_advisory_lock(935172, 432291)")
+            .execute(&mut blocker)
+            .await?;
+
+        let cancellation = CancellationToken::new();
+        let publication = store.publish_memory_shadow_with_cancel(trace, &cancellation);
+        tokio::pin!(publication);
+        let blocked = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let blocked: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                     WHERE datname=current_database() AND wait_event_type='Lock'
+                       AND query ILIKE '%INSERT INTO inventory.sweeps%')",
+                )
+                .fetch_one(&mut blocker)
+                .await?;
+                if blocked {
+                    return Ok::<_, sqlx::Error>(());
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+        tokio::select! {
+            _ = &mut publication => {
+                let _ = sqlx::query("SELECT pg_advisory_unlock(935172, 432291)")
+                    .execute(&mut blocker)
+                    .await;
+                return Err(StoreError::Invalid("shadow publication bypassed its blocked marker insert").into());
+            }
+            result = blocked => {
+                result
+                    .map_err(|_| StoreError::Invalid("shadow publication did not block at marker insert"))??;
+            }
+        }
+
+        cancellation.cancel();
+        let interrupted = tokio::time::timeout(Duration::from_secs(5), &mut publication)
+            .await
+            .map_err(|_| StoreError::Invalid("cancelled shadow publication did not return"))?;
+        assert!(matches!(interrupted, Err(StoreError::Cancelled)));
+        let unlocked: bool = sqlx::query_scalar("SELECT pg_advisory_unlock(935172, 432291)")
+            .fetch_one(&mut blocker)
+            .await?;
+        assert!(unlocked);
+        blocker.close().await?;
+        store.close().await;
+        super::assert_no_publication(url).await?;
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+    }
+    .await;
+    let cleanup = database.finish().await;
+    result?;
+    cleanup?;
+    Ok(())
+}
+
 type SnapshotRow = (String, String, String);
 
 async fn snapshot(url: &str, account: &str) -> TestResult<Vec<SnapshotRow>> {
@@ -109,10 +197,10 @@ fn assert_published(rows: &[SnapshotRow], sweep: &str) {
         keys,
         [
             ("marker", sweep),
-            ("resource", "item/one"),
-            ("resource", "item/two"),
-            ("scope", "item/one"),
-            ("scope", "item/two"),
+            ("resource", "arn:aws:sqs:us-east-1:123456789012:queue-one"),
+            ("resource", "arn:aws:sqs:us-east-1:123456789012:queue-two"),
+            ("scope", "arn:aws:sqs:us-east-1:123456789012:queue-one"),
+            ("scope", "arn:aws:sqs:us-east-1:123456789012:queue-two"),
         ]
     );
 }

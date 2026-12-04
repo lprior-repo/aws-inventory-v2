@@ -39,6 +39,7 @@ pub struct MemorySweep {
 
 struct Active {
     sweep: SweepId,
+    started_at_ms: i64,
     queue: Queue,
     stage: StagedWork,
     seeds: Vec<MemorySeed>,
@@ -58,6 +59,7 @@ pub struct MemorySeed {
 pub struct MemoryTrace {
     pub(in crate::inventory) account: AccountId,
     pub(in crate::inventory) sweep: SweepId,
+    pub(in crate::inventory) started_at_ms: i64,
     pub(in crate::inventory) catalog_digest: [u8; 32],
     pub(in crate::inventory) seeds: Vec<MemorySeed>,
     pub(in crate::inventory) work: Vec<WorkCommit>,
@@ -71,6 +73,10 @@ impl MemoryTrace {
 
     pub fn sweep(&self) -> &SweepId {
         &self.sweep
+    }
+
+    pub fn started_at_ms(&self) -> i64 {
+        self.started_at_ms
     }
 
     pub fn catalog_digest(&self) -> &[u8; 32] {
@@ -126,6 +132,7 @@ impl MemorySweep {
         Ok(MemoryTrace {
             account: self.account,
             sweep: active.sweep,
+            started_at_ms: active.started_at_ms,
             catalog_digest: *self.registry.digest(),
             seeds: active.seeds,
             work,

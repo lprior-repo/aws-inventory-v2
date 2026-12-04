@@ -272,6 +272,20 @@ pub(super) struct Fixture {
 }
 
 impl Fixture {
+    pub(super) async fn initialize_schema(&self) -> Result<()> {
+        let bytes = std::fs::read(&self.catalog)?;
+        let runtime = RuntimeCatalog::from_bytes(&bytes)?;
+        let registry = SchemaRegistry::new(&bytes, runtime.schemas().to_vec())?;
+        let store = PgStore::create(
+            &inventory_engine::inventory::DatabaseUrl::parse(self.database.url())?,
+            registry,
+            PgWriteConfig::default(),
+        )
+        .await?;
+        store.close().await;
+        Ok(())
+    }
+
     pub(super) async fn create() -> Result<Self> {
         let root = tempfile::tempdir()?;
         let source = root.path().join("source");

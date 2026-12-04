@@ -117,7 +117,7 @@ async fn collect_memory_shadow(
         limits,
         control.cancel.clone(),
     );
-    let summary = crate::sweep_command::control::run_fresh_memory(
+    let run = crate::sweep_command::control::run_fresh_memory(
         catalog,
         &memory,
         config,
@@ -125,10 +125,16 @@ async fn collect_memory_shadow(
         control,
     )
     .await?;
+    if run.cancellation.is_cancelled() {
+        run.finish().await?;
+        anyhow::bail!("memory shadow cancelled before durable publication");
+    }
+    let mut summary = run.summary.clone();
     if !summary
         .outcomes
         .is_collection_complete(summary.work_remaining)
     {
+        run.finish().await?;
         eprintln!("memory_shadow_collection=incomplete durable_publication=not_started");
         return super::report(
             options,
@@ -141,11 +147,30 @@ async fn collect_memory_shadow(
         );
     }
 
-    eprintln!("memory_shadow_collection=volatile_complete durable_publication=pending");
-    let trace = memory.freeze()?;
+    let volatile_final_commit_ms = summary
+        .metrics
+        .phase_timing
+        .and_then(|timing| timing.final_commit_ms);
+    eprintln!(
+        "memory_shadow_collection=volatile_complete volatile_final_commit_ms={} durable_publication=pending",
+        volatile_final_commit_ms
+            .map_or_else(|| "unavailable".to_owned(), |value| value.to_string())
+    );
+    let trace = match memory.freeze() {
+        Ok(trace) => trace,
+        Err(error) => {
+            run.finish().await?;
+            return Err(error.into());
+        }
+    };
     let rows = trace.summary().resources_observed;
     let publish_started = std::time::Instant::now();
-    let stats = store.publish_memory_shadow(trace).await?;
+    let publication = store
+        .publish_memory_shadow_with_cancel(trace, &run.cancellation)
+        .await;
+    let interrupt_pending_at_ack = run.cancellation.is_cancelled();
+    run.finish().await?;
+    let stats = publication?;
     let resource_writes = stats
         .resources_inserted
         .checked_add(stats.resources_changed)
@@ -153,8 +178,14 @@ async fn collect_memory_shadow(
         .ok_or_else(|| anyhow::anyhow!("memory shadow resource write count overflow"))?;
     let publish_ms = u64::try_from(publish_started.elapsed().as_millis())
         .map_err(|_| anyhow::anyhow!("memory shadow publication duration overflow"))?;
-    eprintln!("memory_shadow_publication=durable_complete publish_ms={publish_ms}");
-    let mut summary = summary;
+    if let Some(timing) = summary.metrics.phase_timing.as_mut() {
+        let final_commit_ms = elapsed_millis(phase_origin);
+        timing.final_commit_ms = Some(final_commit_ms);
+        timing.exit_ms = final_commit_ms;
+    }
+    eprintln!(
+        "memory_shadow_publication=durable_complete publish_ms={publish_ms} interrupt_pending_at_ack={interrupt_pending_at_ack}"
+    );
     summary.rows = rows;
     summary.resource_writes = resource_writes;
     finish(store, options, summary).await
