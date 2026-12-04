@@ -402,9 +402,23 @@ fn emit_operation(operation: &OperationModel, plan: &HelperPlan) -> Result<Strin
             &mut field_source,
         )?;
         if has_wire_presence {
+            let wire_name = if operation.completion_flag_field.as_ref() == Some(&field.name) {
+                operation
+                    .completion_wire_field
+                    .as_deref()
+                    .unwrap_or(&field.name)
+            } else {
+                operation
+                    .snapshot_source_fields
+                    .iter()
+                    .position(|name| name == &field.name)
+                    .and_then(|index| operation.snapshot_wire_fields.get(index))
+                    .map(String::as_str)
+                    .unwrap_or(&field.name)
+            };
             source.push_str(&format!(
                 "    if presence.contains({:?}) {{\n{field_source}    }}\n",
-                field.name
+                wire_name
             ));
         } else {
             source.push_str(&field_source);

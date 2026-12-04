@@ -16,6 +16,9 @@ fn field(id: u32, name: &str, sdk_name: &str, shape: ShapeRef, required: bool) -
     FieldModel {
         id,
         name: name.to_owned(),
+        json_name: None,
+        xml_name: None,
+        http_payload: false,
         sdk_name: Some(sdk_name.to_owned()),
         sdk_field_name: name.to_owned(),
         sdk_field_optional: !required,
@@ -644,6 +647,9 @@ fn recursive_shapes_emit_one_converter_without_recursive_codegen() -> TestResult
         fields: vec![FieldModel {
             id: 71,
             name: "Node".to_owned(),
+            json_name: None,
+            xml_name: None,
+            http_payload: false,
             sdk_name: Some("node".to_owned()),
             sdk_field_name: "Node".to_owned(),
             sdk_field_optional: true,
@@ -666,6 +672,9 @@ fn recursive_shapes_emit_one_converter_without_recursive_codegen() -> TestResult
         members: vec![FieldModel {
             id: 72,
             name: "Child".to_owned(),
+            json_name: None,
+            xml_name: None,
+            http_payload: false,
             sdk_name: Some("child".to_owned()),
             sdk_field_name: "Child".to_owned(),
             sdk_field_optional: true,

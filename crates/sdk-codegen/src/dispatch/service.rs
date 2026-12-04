@@ -304,8 +304,8 @@ fn operation_converter_callback(operation: &OperationModel) -> String {
 }
 
 fn presence_setup(operation: &OperationModel) -> Result<String, CodegenError> {
-    let mut members = operation.snapshot_source_fields.clone();
-    if let Some(completion) = operation.completion_flag_field.as_ref()
+    let mut members = operation.snapshot_wire_fields.clone();
+    if let Some(completion) = operation.completion_wire_field.as_ref()
         && !members.contains(completion)
     {
         members.push(completion.clone());
@@ -428,8 +428,10 @@ mod tests {
                 fields: Vec::new(),
                 deprecated: false,
             },
+            snapshot_wire_fields: Vec::new(),
             snapshot_source_fields: Vec::new(),
             completion_flag_field: None,
+            completion_wire_field: None,
             wire_protocol: None,
         }
     }
@@ -450,6 +452,9 @@ mod tests {
         FieldModel {
             id,
             name: name.to_owned(),
+            json_name: None,
+            xml_name: None,
+            http_payload: false,
             sdk_name: None,
             sdk_field_name: sdk_field_name.to_owned(),
             sdk_field_optional: true,
@@ -471,6 +476,9 @@ mod tests {
         FieldModel {
             id,
             name: name.to_owned(),
+            json_name: None,
+            xml_name: None,
+            http_payload: false,
             sdk_name: None,
             sdk_field_name: sdk_field_name.to_owned(),
             sdk_field_optional: false,
@@ -507,19 +515,23 @@ mod tests {
             deprecated: false,
         });
         let mut operation = operation();
+        let mut tags = optional_string_field(1, "Tags", "tags");
+        tags.xml_name = Some("tags-wire".to_owned());
         operation.output.fields = vec![
-            optional_string_field(1, "Tags", "tags"),
+            tags,
             optional_string_field(2, "NextToken", "next_token"),
             required_bool_field(3, "IsTruncated", "is_truncated"),
         ];
         operation.snapshot_source_fields = vec!["Tags".to_owned()];
+        operation.snapshot_wire_fields = vec!["tags-wire".to_owned()];
         operation.completion_flag_field = Some("IsTruncated".to_owned());
+        operation.completion_wire_field = Some("IsTruncated".to_owned());
         operation.wire_protocol = Some("QueryXml".to_owned());
         service.operations = vec![operation.clone()];
         let conversion = crate::outputs::emit_output_conversion(&service, &operation)?;
         let source = operation_source(&service, &operation)?.source;
         assert!(conversion.contains("presence: &inventory_sdk_runtime::WirePresence"));
-        assert!(conversion.contains("if presence.contains(\"Tags\")"));
+        assert!(conversion.contains("if presence.contains(\"tags-wire\")"));
         assert!(conversion.contains("if presence.contains(\"IsTruncated\")"));
         assert!(source.contains("WireProtocol::QueryXml"));
         assert!(!source.contains("output.next_token.is_some()"));

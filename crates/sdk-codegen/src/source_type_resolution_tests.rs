@@ -6,6 +6,9 @@ fn response_member() -> crate::model::FieldModel {
     crate::model::FieldModel {
         id: 1,
         name: "analyzer".to_owned(),
+        json_name: None,
+        xml_name: None,
+        http_payload: false,
         sdk_name: None,
         sdk_field_name: "analyzer".to_owned(),
         sdk_field_optional: false,
