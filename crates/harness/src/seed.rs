@@ -1,4 +1,8 @@
+use crate::inventory_seed::SeedConfig;
+use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
+use inventory_sdk_runtime::{HttpClientOptions, shared_http_client};
 use serde_json::{Value, json};
+use std::path::Path;
 
 use crate::HarnessError;
 
@@ -78,10 +82,13 @@ fn topic_report(
 
 pub async fn cloud_control_topics(prefix: &str, count: usize) -> Result<Value, HarnessError> {
     require_seed(prefix, count)?;
-    let shared = aws_config::defaults(aws_config::BehaviorVersion::latest())
-        .load()
-        .await;
-    let client = aws_sdk_cloudcontrol::Client::new(&shared);
+    let config = local_seed_config_from_environment()?;
+    let shared = shared_config(&config)?;
+    let client = aws_sdk_cloudcontrol::Client::from_conf(
+        aws_sdk_cloudcontrol::config::Builder::from(&shared)
+            .endpoint_url(config.endpoint())
+            .build(),
+    );
     let mut topics = Vec::with_capacity(count);
     for index in 0..count {
         let name = format!("{prefix}-{index}");
@@ -145,15 +152,14 @@ async fn wait_until_available(
     ))
 }
 
-async fn s3_client() -> aws_sdk_s3::Client {
-    let shared = aws_config::defaults(aws_config::BehaviorVersion::latest())
-        .load()
-        .await;
-    aws_sdk_s3::Client::from_conf(
+fn s3_client(config: &SeedConfig) -> Result<aws_sdk_s3::Client, HarnessError> {
+    let shared = shared_config(config)?;
+    Ok(aws_sdk_s3::Client::from_conf(
         aws_sdk_s3::config::Builder::from(&shared)
+            .endpoint_url(config.endpoint())
             .force_path_style(true)
             .build(),
-    )
+    ))
 }
 
 fn require_bucket(name: &str, buckets: &[&str]) -> Result<(), HarnessError> {
@@ -166,7 +172,8 @@ fn require_bucket(name: &str, buckets: &[&str]) -> Result<(), HarnessError> {
 }
 
 pub async fn s3_bucket(name: &str) -> Result<Value, HarnessError> {
-    let client = s3_client().await;
+    let config = local_seed_config_from_environment()?;
+    let client = s3_client(&config)?;
     client
         .create_bucket()
         .bucket(name)
@@ -181,6 +188,56 @@ pub async fn s3_bucket(name: &str) -> Result<Value, HarnessError> {
         .collect();
     require_bucket(name, &buckets)?;
     Ok(json!({"bucket": name, "buckets": buckets}))
+}
+
+fn local_seed_config_from_environment() -> Result<SeedConfig, HarnessError> {
+    let endpoint = std::env::var("AWS_ENDPOINT_URL").ok();
+    let ca_bundle = std::env::var("AWS_CA_BUNDLE")
+        .or_else(|_| std::env::var("SSL_CERT_FILE"))
+        .ok();
+    let region = std::env::var("AWS_REGION")
+        .or_else(|_| std::env::var("AWS_DEFAULT_REGION"))
+        .ok();
+    local_seed_config(endpoint.as_deref(), ca_bundle.as_deref(), region.as_deref())
+}
+
+fn local_seed_config(
+    endpoint: Option<&str>,
+    ca_bundle: Option<&str>,
+    region: Option<&str>,
+) -> Result<SeedConfig, HarnessError> {
+    let endpoint = endpoint.ok_or_else(|| {
+        HarnessError::invalid("seed requires loopback AWS_ENDPOINT_URL from the emulator")
+    })?;
+    let ca_bundle = ca_bundle.ok_or_else(|| {
+        HarnessError::invalid(
+            "seed requires emulator TLS CA through AWS_CA_BUNDLE or SSL_CERT_FILE",
+        )
+    })?;
+    let region = region.ok_or_else(|| HarnessError::invalid("seed requires AWS_REGION"))?;
+    SeedConfig::new(endpoint, Path::new(ca_bundle), region)
+        .map_err(|error| HarnessError::invalid(error.to_string()))
+}
+
+fn shared_config(config: &SeedConfig) -> Result<aws_types::SdkConfig, HarnessError> {
+    let http = shared_http_client(HttpClientOptions {
+        extra_ca_pem: Some(config.ca_bundle().to_vec()),
+        ..HttpClientOptions::default()
+    })
+    .map_err(|error| HarnessError::invalid(error.to_string()))?;
+    let region = aws_types::region::Region::new(config.region().as_str().to_owned());
+    let credentials = SharedCredentialsProvider::new(Credentials::new(
+        "TEST_ACCESS_KEY",
+        "TEST_SECRET_KEY",
+        None,
+        None,
+        "inventory-harness-local-seed",
+    ));
+    Ok(aws_types::SdkConfig::builder()
+        .region(region)
+        .credentials_provider(credentials)
+        .http_client(http)
+        .build())
 }
 
 fn sdk(error: impl std::fmt::Display) -> HarnessError {

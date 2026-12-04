@@ -2,11 +2,52 @@ use aws_sdk_cloudcontrol::types::{HandlerErrorCode, OperationStatus, ProgressEve
 
 use super::{HarnessError, SeededTopic, completed_identifier, topic_report};
 use serde_json::json;
+use std::path::Path;
 
 const PREFIX: &str = "inventory-page-topic";
 const NAME: &str = "inventory-page-topic-0";
 const IDENTIFIER: &str = "arn:aws:sns:us-east-1:000000000000:inventory-page-topic-0";
 type TestResult = Result<(), HarnessError>;
+
+#[test]
+fn legacy_seed_requires_a_loopback_endpoint_and_emulator_ca_before_client_setup() -> TestResult {
+    let directory =
+        tempfile::tempdir().map_err(|error| HarnessError::invalid(error.to_string()))?;
+    let ca = directory.path().join("ca.pem");
+    std::fs::write(
+        &ca,
+        b"-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----\n",
+    )
+    .map_err(|error| HarnessError::invalid(error.to_string()))?;
+    let ca = ca
+        .to_str()
+        .ok_or_else(|| HarnessError::invalid("fixture CA path is not UTF-8"))?;
+    let absent = super::local_seed_config(None, Some(ca), Some("us-east-1"))
+        .err()
+        .map(|error| error.to_string());
+    assert_eq!(
+        absent.as_deref(),
+        Some("seed requires loopback AWS_ENDPOINT_URL from the emulator")
+    );
+    let remote = super::local_seed_config(
+        Some("https://s3.us-east-1.amazonaws.com:443"),
+        Some(ca),
+        Some("us-east-1"),
+    )
+    .err()
+    .map(|error| error.to_string());
+    assert!(remote.is_some_and(|error| error.contains("seed endpoint must be loopback")));
+    let local =
+        super::local_seed_config(Some("https://127.0.0.1:12345"), Some(ca), Some("us-east-1"))?;
+    assert_eq!(local.endpoint(), "https://127.0.0.1:12345");
+    assert_eq!(
+        local.ca_bundle().len(),
+        std::fs::read(Path::new(ca))
+            .map_err(|error| HarnessError::invalid(error.to_string()))?
+            .len()
+    );
+    Ok(())
+}
 
 #[test]
 fn given_provider_id_differs_when_listed_then_requested_name_is_retained() -> TestResult {
