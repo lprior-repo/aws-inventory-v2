@@ -138,6 +138,7 @@ async fn collect_memory_shadow(
                 pending: 0,
                 rebuild_required: false,
             },
+            None,
         );
     }
 
