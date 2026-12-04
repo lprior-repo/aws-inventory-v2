@@ -81,6 +81,7 @@ async fn serve(
             retain_target_credentials: retained,
             writer: handle,
             quota_state_entries,
+            collect_aws_limits: false,
         },
         abort.clone(),
     )
