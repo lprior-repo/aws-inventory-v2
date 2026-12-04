@@ -99,6 +99,14 @@ store, SigV4 with the caller's credentials (`AWS_ACCESS_KEY_ID`,
 Measured from one desktop against one account in us-east-1. No run below had a
 transport error.
 
+This command samples a fixed number of successful responses per connection.
+If a paginated response has no continuation and samples remain, the next
+request starts the listing again. The JSON report labels this as
+`sampling_mode: fixed_responses` and `unique_coverage_verified: false`.
+`rows` counts returned rows, including repeats. `first_page_attempts`
+counts paginated requests prepared without a continuation, including starts,
+restarts and retries. Neither the row count nor the digest proves coverage.
+
 STS `GetCallerIdentity`, unpaced:
 
 | connections | req/s | p50 | p99 | client CPU per request |
@@ -112,17 +120,17 @@ STS `GetCallerIdentity`, unpaced:
 
 The 32- and 64-connection rows are one run of 50 requests per connection each; the others are ranges over repeated runs.
 
-Resource Explorer, one connection paced under its 5 requests/s account quota:
+Resource Explorer, historical paced samples on one connection (not complete listings):
 
-| call | pages | rows | p50 |
+| call | responses | returned rows, including repeats | p50 |
 |---|---|---|---|
 | ListViews | | | 54–57 ms |
 | ListResources, 100 per page | 20 | 1,958 | 126–137 ms |
 | ListResources, 1000 per page | 5 | 2,930 | 155–186 ms |
 
 * **The round trip is the cost.** A request takes about 43 ms of waiting and 9–16 µs of client CPU, so throughput is connections ÷ round trip. It grew linearly up to 64 connections, the most measured here, with the round trip unchanged.
-* **The account's quota is the ceiling, not the client.** Resource Explorer returned 429s at 4 requests/s. One account cannot go faster; more accounts in parallel can.
-* **Ask for the largest page.** 1000-item pages returned 4–5× the rows per second of 100-item pages on the same connection.
+* AWS documents [5 requests/s for Search and 3 requests/s for non-Search Resource Explorer operations](https://docs.aws.amazon.com/resource-explorer/latest/userguide/quotas.html). These samples are ListViews and ListResources, not Search. The observed 429s at 4 requests/s were one workload observation, not a measured general limit.
+* [ListResources does not return a continuation at `MaxResults=1000`](https://docs.aws.amazon.com/resource-explorer/latest/apireference/API_ListResources.html). Those five responses can repeat the same first page. Do not use the returned-row comparison as unique resources per second. A coverage benchmark must stop at the first terminal response and compare the same independently verified distinct ARN set, view, and filters.
 * **STS closes every connection after 300 requests** (`Connection: close` on the 300th response). The transport reconnects: about 0.09 s per 300 requests, under 1% of the time.
 * An io_uring transport was measured against the same endpoint (8 connections: 174–179 req/s, against 176–179 for tokio, at about 5% more CPU per request) and removed. Its last commit is `b0d597fa2`.
 * Not measured: more than 64 connections, more than one account, or a run long enough to see idle connections dropped.
