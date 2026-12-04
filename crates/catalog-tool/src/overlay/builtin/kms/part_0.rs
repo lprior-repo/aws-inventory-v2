@@ -11,7 +11,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         class: Some(OverlayClass::Enumerate),
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("Keys")?),
-        page_size: Some(1),
+        page_size: Some(100),
         identity: Some(Identity::Arn(path("KeyArn")?)),
         paginator: Some(Paginator::Tokens { pairs: vec![TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false }], truncated: Some(path("Truncated")?) }),
         ..empty()
@@ -20,7 +20,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         class: Some(OverlayClass::Enumerate),
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("Aliases")?),
-        page_size: Some(1),
+        page_size: Some(50),
         identity: Some(Identity::Arn(path("AliasArn")?)),
         paginator: Some(Paginator::Tokens { pairs: vec![TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false }], truncated: Some(path("Truncated")?) }),
         ..empty()
@@ -29,7 +29,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         class: Some(OverlayClass::Enumerate),
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("CustomKeyStores")?),
-        page_size: Some(1),
+        page_size: Some(50),
         identity: Some(Identity::Key(vec![path("CustomKeyStoreId")?])),
         paginator: Some(Paginator::Tokens { pairs: vec![TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false }], truncated: Some(path("Truncated")?) }),
         ..empty()
@@ -38,7 +38,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         class: Some(OverlayClass::Expand),
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("Grants")?),
-        page_size: Some(1),
+        page_size: Some(50),
         identity: Some(Identity::Key(vec![path("KeyId")?, path("GrantId")?])),
         bind: [(path("KeyId")?, Binding::From { operation: name("ListKeys")?, path: path("KeyArn")? })].into_iter().collect(),
         paginator: Some(Paginator::Tokens { pairs: vec![TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false }], truncated: Some(path("Truncated")?) }),
@@ -97,4 +97,29 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
 ("CreateGrant", lowering::denied(DenyReason::Mutating)),
 ("CreateKey", lowering::denied(DenyReason::Mutating))
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::operations;
+    use crate::overlay::NameError;
+
+    #[test]
+    fn kms_page_sizes_match_documented_operation_defaults() -> Result<(), NameError> {
+        let operations = operations()?;
+        for (operation, size) in [
+            ("ListKeys", 100),
+            ("ListAliases", 50),
+            ("DescribeCustomKeyStores", 50),
+            ("ListGrants", 50),
+        ] {
+            assert!(
+                operations
+                    .iter()
+                    .any(|(name, overlay)| *name == operation && overlay.page_size == Some(size)),
+                "{operation} must use modeled default page size {size}"
+            );
+        }
+        Ok(())
+    }
 }
