@@ -54,7 +54,8 @@ impl Drop for ClientFlightGuard {
     }
 }
 
-enum ClientFlight {
+enum ClientFlight<T> {
+    Cached(T),
     Leader(ClientFlightGuard),
     Waiter(tokio::sync::watch::Receiver<bool>),
 }
@@ -258,30 +259,29 @@ impl Context {
         clients.insert(key, Box::new(client.clone()));
         Ok(client)
     }
-    fn cached_discovery_client<T>(&self, key: &ClientCacheKey) -> Result<Option<T>, SdkServiceError>
+    fn claim_discovery_flight<T>(
+        &self,
+        key: &ClientCacheKey,
+    ) -> Result<ClientFlight<T>, SdkServiceError>
     where
         T: Clone + 'static,
     {
+        // Hold the client cache guard through the flight lookup. Without this
+        // shared critical section, a caller could miss the cache, observe the
+        // previous leader remove its flight, and start duplicate setup. Cache
+        // hits return before taking the flight lock.
         let clients = self
             .shared
             .sdk_clients
             .lock()
             .map_err(|_| SdkServiceError::internal("SDK client cache is unavailable"))?;
-        clients
-            .get(key)
-            .map(|client| {
-                client
-                    .downcast_ref::<T>()
-                    .cloned()
-                    .ok_or_else(|| SdkServiceError::internal("SDK client cache type mismatch"))
-            })
-            .transpose()
-    }
-
-    fn claim_discovery_flight(
-        &self,
-        key: &ClientCacheKey,
-    ) -> Result<ClientFlight, SdkServiceError> {
+        if let Some(client) = clients.get(key) {
+            return client
+                .downcast_ref::<T>()
+                .cloned()
+                .map(ClientFlight::Cached)
+                .ok_or_else(|| SdkServiceError::internal("SDK client cache type mismatch"));
+        }
         let mut flights = self
             .shared
             .sdk_client_flights
@@ -359,10 +359,8 @@ impl Context {
         };
         let mut build = Some(build);
         loop {
-            if let Some(client) = self.cached_discovery_client(&key)? {
-                return Ok(client);
-            }
-            match self.claim_discovery_flight(&key)? {
+            match self.claim_discovery_flight::<T>(&key)? {
+                ClientFlight::Cached(client) => return Ok(client),
                 ClientFlight::Waiter(mut ready) => ready
                     .changed()
                     .await
@@ -587,7 +585,7 @@ mod tests {
     use inventory_core::record::{FieldId, MemberExclusions};
     use tokio_util::sync::CancellationToken;
 
-    use super::{Context, ContextOptions};
+    use super::{ClientCacheKey, ClientFlight, Context, ContextOptions};
     use std::fmt::Debug;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -920,6 +918,31 @@ mod tests {
         ensure_eq(first?, 1, "first single-flight client")?;
         ensure_eq(second?, 1, "second single-flight client")?;
         ensure_eq(setup_count.load(Ordering::SeqCst), 1, "setup count")?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn discovery_claim_after_leader_completion_uses_cached_client() -> TestResult {
+        let context = create_context(options(credentials("discovery-claim-race"), 64)?).await?;
+        let key = ClientCacheKey {
+            service: "race-service",
+            client_type: std::any::TypeId::of::<u8>(),
+            region: Arc::from(context.region().as_ref()),
+            endpoint_url: None,
+            max_body_bytes: 64,
+        };
+        let leader = context.claim_discovery_flight::<u8>(&key)?;
+        let guard = match leader {
+            ClientFlight::Leader(guard) => guard,
+            _ => return Err(std::io::Error::other("expected discovery leader").into()),
+        };
+        context.cache_discovered_client(key.clone(), 9_u8)?;
+        drop(guard);
+
+        match context.claim_discovery_flight::<u8>(&key)? {
+            ClientFlight::Cached(client) => ensure_eq(client, 9, "cached discovery client")?,
+            _ => return Err(std::io::Error::other("late claim missed the cached client").into()),
+        }
         Ok(())
     }
 

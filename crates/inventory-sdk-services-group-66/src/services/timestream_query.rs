@@ -7,7 +7,7 @@ mod op_list_scheduled_queries;
 mod op_list_tags_for_resource;
 
 fn client_without_discovery(context: &Context) -> Result<aws_sdk_timestreamquery::Client, SdkServiceError> {
-    context.sdk_client::<aws_sdk_timestreamquery::Client>("aws_sdk_timestreamquery", context.max_body_bytes(), || {
+    context.sdk_client::<aws_sdk_timestreamquery::Client>("aws_sdk_timestreamquery:without-endpoint-discovery", context.max_body_bytes(), || {
         let config = aws_sdk_timestreamquery::config::Builder::from(context.sdk_config())
             .region(context.region().clone());
         let config = match context.endpoint_url() {

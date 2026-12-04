@@ -12,7 +12,7 @@ mod op_list_tables;
 mod op_list_tags_for_resource;
 
 fn client_without_discovery(context: &Context) -> Result<aws_sdk_timestreamwrite::Client, SdkServiceError> {
-    context.sdk_client::<aws_sdk_timestreamwrite::Client>("aws_sdk_timestreamwrite", context.max_body_bytes(), || {
+    context.sdk_client::<aws_sdk_timestreamwrite::Client>("aws_sdk_timestreamwrite:without-endpoint-discovery", context.max_body_bytes(), || {
         let config = aws_sdk_timestreamwrite::config::Builder::from(context.sdk_config())
             .region(context.region().clone());
         let config = match context.endpoint_url() {
