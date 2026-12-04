@@ -1,0 +1,33 @@
+{
+  "smithy": "2.0",
+  "shapes": {
+    "synth#SynthJson": {"type": "service", "version": "2020-01-01",
+      "operations": [], "resources": [],
+      "traits": {"aws.protocols#awsJson1_1": {}, "aws.auth#sigv4": {"name": "synthjson"},
+        "aws.api#service": {"sdkId": "SynthJson", "endpointPrefix": "synthjson"}}},
+    "synth#ListThings": {"type": "operation",
+      "input": {"target": "synth#ListThingsInput"}, "output": {"target": "synth#ListThingsOutput"},
+      "traits": {"smithy.api#paginated": {"inputToken": "NextToken", "outputToken": "Page.NextToken", "items": "Page.Things", "pageSize": "MaxResults"}}},
+    "synth#ListThingsInput": {"type": "structure", "members": {
+      "NextToken": {"target": "smithy.api#String"},
+      "MaxResults": {"target": "smithy.api#Integer", "traits": {"smithy.api#range": {"min": 1, "max": 50}}},
+      "Owners": {"target": "synth#OwnerList"},
+      "Scope": {"target": "smithy.api#String"}}},
+    "synth#OwnerList": {"type": "list", "member": {"target": "smithy.api#String"}},
+    "synth#ListThingsOutput": {"type": "structure", "members": {"Page": {"target": "synth#Page"}}},
+    "synth#Page": {"type": "structure", "members": {
+      "Things": {"target": "synth#ThingList"}, "NextToken": {"target": "smithy.api#String"}}},
+    "synth#ThingList": {"type": "list", "member": {"target": "synth#Thing"}},
+    "synth#Thing": {"type": "structure", "members": {
+      "Id": {"target": "smithy.api#String"}, "Count": {"target": "smithy.api#Long"},
+      "Ratio": {"target": "smithy.api#Double"}, "When": {"target": "smithy.api#Timestamp"},
+      "Detail": {"target": "synth#Detail"}}},
+    "synth#Detail": {"type": "structure", "members": {"Note": {"target": "smithy.api#String"}}},
+    "synth#ListNames": {"type": "operation", "output": {"target": "synth#ListNamesOutput"}, "traits": {}},
+    "synth#ListNamesOutput": {"type": "structure", "members": {"Names": {"target": "synth#NameList"}}},
+    "synth#NameList": {"type": "list", "member": {"target": "smithy.api#String"}},
+    "synth#GetOne": {"type": "operation", "output": {"target": "synth#GetOneOutput"}, "traits": {}},
+    "synth#GetOneOutput": {"type": "structure", "members": {
+      "Count": {"target": "smithy.api#Integer"}, "Label": {"target": "smithy.api#String"}}}
+  }
+}

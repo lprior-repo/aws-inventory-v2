@@ -1,0 +1,30 @@
+{
+  "smithy": "2.0",
+  "shapes": {
+    "synthq#SynthQuery": {"type": "service", "version": "2020-01-01",
+      "operations": [], "resources": [],
+      "traits": {"aws.protocols#awsQuery": {}, "aws.auth#sigv4": {"name": "synthquery"},
+        "aws.api#service": {"sdkId": "SynthQuery", "endpointPrefix": "synthquery"}}},
+    "synthq#ListThingsQ": {"type": "operation",
+      "input": {"target": "synthq#ListThingsQInput"}, "output": {"target": "synthq#ListThingsQOutput"},
+      "traits": {"smithy.api#paginated": {"inputToken": "Marker", "outputToken": "Page.NextMarker", "items": "Page.Things", "pageSize": "MaxItems"}}},
+    "synthq#ListThingsQInput": {"type": "structure", "members": {
+      "Marker": {"target": "smithy.api#String"},
+      "MaxItems": {"target": "smithy.api#Integer", "traits": {"smithy.api#range": {"min": 1, "max": 100}}},
+      "Owners": {"target": "synthq#OwnerList"}}},
+    "synthq#OwnerList": {"type": "list", "member": {"target": "smithy.api#String"}},
+    "synthq#ListThingsQOutput": {"type": "structure", "members": {"Page": {"target": "synthq#Page"}}},
+    "synthq#Page": {"type": "structure", "members": {
+      "Things": {"target": "synthq#ThingList"}, "NextMarker": {"target": "smithy.api#String"}}},
+    "synthq#ThingList": {"type": "list", "member": {"target": "synthq#Thing"}},
+    "synthq#Thing": {"type": "structure", "members": {
+      "Id": {"target": "smithy.api#String"}, "Count": {"target": "smithy.api#Integer"},
+      "When": {"target": "smithy.api#Timestamp"}}},
+    "synthq#ListNamesQ": {"type": "operation", "output": {"target": "synthq#ListNamesQOutput"}, "traits": {}},
+    "synthq#ListNamesQOutput": {"type": "structure", "members": {"Names": {"target": "synthq#NameList"}}},
+    "synthq#NameList": {"type": "list", "member": {"target": "smithy.api#String"}},
+    "synthq#GetOneQ": {"type": "operation", "output": {"target": "synthq#GetOneQOutput"}, "traits": {}},
+    "synthq#GetOneQOutput": {"type": "structure", "members": {
+      "Count": {"target": "smithy.api#Integer"}, "Label": {"target": "smithy.api#String"}}}
+  }
+}

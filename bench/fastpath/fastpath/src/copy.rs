@@ -52,6 +52,16 @@ impl CopyBuf {
         self.rows += 1;
     }
 
+    /// Start a row of `fields` data columns preceded by the prefix columns:
+    /// writes the field count (`fields` + 2) and the pre-encoded prefix bytes.
+    #[inline(always)]
+    pub fn begin_prefixed_row(&mut self, prefix: &[u8], fields: i16) {
+        self.buf
+            .extend_from_slice(&(fields + PREFIX_FIELDS).to_be_bytes());
+        self.buf.extend_from_slice(prefix);
+        self.rows += 1;
+    }
+
     #[inline(always)]
     pub fn null(&mut self) {
         self.buf.extend_from_slice(&(-1i32).to_be_bytes());
@@ -179,6 +189,15 @@ impl CopyBuf {
         self.buf.extend_from_slice(&8i32.to_be_bytes());
         self.buf.extend_from_slice(&v.to_bits().to_be_bytes());
         Ok(())
+    }
+
+    /// Text that may arrive as a JSON number (bigInteger/bigDecimal): copied as written.
+    #[inline(always)]
+    pub fn text_any(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
+        match s.kind {
+            Kind::Num => self.field(None, src, s.start as usize, s.end as usize),
+            _ => self.text(src, s),
+        }
     }
 
     #[inline(always)]
@@ -323,14 +342,29 @@ impl CopyBuf {
         Ok(())
     }
 
+    /// XML/query timestamps are ISO-8601 by default.
     #[inline(always)]
-    pub fn xml_timestamptz(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
+    pub fn xml_timestamptz_rfc3339(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
+        self.xml_timestamp(src, s, rfc3339_to_pg_us)
+    }
+
+    /// XML timestamps with `timestampFormat "epoch-seconds"`.
+    #[inline(always)]
+    pub fn xml_timestamptz_epoch(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
+        self.xml_timestamp(src, s, epoch_to_pg_us)
+    }
+
+    #[inline(always)]
+    fn xml_timestamp(
+        &mut self,
+        src: &[u8],
+        s: Span,
+        parse: fn(&[u8]) -> Option<i64>,
+    ) -> Result<(), DecodeError> {
         match Self::xml_scalar(src, s) {
             None => self.null(),
             Some(v) => {
-                let us = rfc3339_to_pg_us(v)
-                    .or_else(|| epoch_to_pg_us(v))
-                    .ok_or(DecodeError::Timestamp(s.start as usize))?;
+                let us = parse(v).ok_or(DecodeError::Timestamp(s.start as usize))?;
                 self.timestamptz_us(us);
             }
         }
@@ -348,6 +382,23 @@ impl CopyBuf {
             _ => self.field(Some(1), scratch, s.start as usize, s.end as usize),
         }
     }
+}
+
+/// Number of prefix columns (`sweep_id`, `region`).
+pub const PREFIX_FIELDS: i16 = 2;
+
+/// PGCOPY bytes for the prefix columns `sweep_id int8, region text`, to be
+/// passed to every decoder of one chain. Regions longer than i32::MAX bytes
+/// are truncated (AWS region names are short).
+pub fn row_prefix(sweep_id: i64, region: &str) -> Vec<u8> {
+    let bytes = region.as_bytes();
+    let len = bytes.len().min(i32::MAX as usize);
+    let mut out = Vec::with_capacity(8 + 4 + len + 2);
+    out.extend_from_slice(&8i32.to_be_bytes());
+    out.extend_from_slice(&sweep_id.to_be_bytes());
+    out.extend_from_slice(&(len as i32).to_be_bytes());
+    out.extend_from_slice(&bytes[..len]);
+    out
 }
 
 #[inline(always)]

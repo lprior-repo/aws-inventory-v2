@@ -2,13 +2,14 @@
 //! the same PGCOPY bytes, continuation tokens and row counts as the portable
 //! scanner, for every fixture page of every generated operation.
 
-use fastpath::copy::CopyBuf;
+use fastpath::copy::{CopyBuf, row_prefix};
 use fastpath::{Page, ec2, iam, resource_explorer_2 as rx};
 
 type Decode =
-    fn(&[u8], &mut CopyBuf, &mut Vec<u8>, bool) -> Result<Page, fastpath::json::DecodeError>;
+    fn(&[u8], &mut CopyBuf, &mut Vec<u8>, &[u8], bool) -> Result<Page, fastpath::json::DecodeError>;
 
 fn run(op: &str, decode: Decode, body: impl Fn(usize, usize) -> String) -> usize {
+    let prefix = row_prefix(7, "us-east-1");
     let mut checked = 0;
     for items in [1usize, 16, 100, 1000] {
         for page in 0..fixtures::PAGES {
@@ -16,9 +17,9 @@ fn run(op: &str, decode: Decode, body: impl Fn(usize, usize) -> String) -> usize
             let mut a = CopyBuf::with_capacity(1 << 20);
             let mut b = CopyBuf::with_capacity(1 << 20);
             let (mut ta, mut tb) = (Vec::new(), Vec::new());
-            let pa = decode(body.as_bytes(), &mut a, &mut ta, true)
+            let pa = decode(body.as_bytes(), &mut a, &mut ta, &prefix, true)
                 .unwrap_or_else(|e| panic!("{op} simd {items}/{page}: {e}"));
-            let pb = decode(body.as_bytes(), &mut b, &mut tb, false)
+            let pb = decode(body.as_bytes(), &mut b, &mut tb, &prefix, false)
                 .unwrap_or_else(|e| panic!("{op} portable {items}/{page}: {e}"));
             assert_eq!(pa, pb, "{op} {items}/{page}: page summary");
             assert_eq!(ta, tb, "{op} {items}/{page}: continuation token");

@@ -16,6 +16,12 @@ const GET_CALLER_IDENTITY: fastpath::OpMeta = fastpath::OpMeta {
     path: "/",
     target: None,
     content_type: "application/x-www-form-urlencoded",
+    service_endpoint_prefix: "sts",
+    signing_name: "sts",
+    protocol: "awsQuery",
+    paginated: false,
+    max_page_size: None,
+    table: "sts_get_caller_identity",
 };
 
 #[derive(Clone, Copy)]
@@ -215,7 +221,13 @@ impl Worker {
             return arn.is_some();
         };
         let before = self.fast.copy.buf.len();
-        let page = Fast::try_decode(op, body, &mut self.fast.copy, &mut self.fast.token);
+        let page = Fast::try_decode(
+            op,
+            body,
+            &mut self.fast.copy,
+            &mut self.fast.token,
+            &self.fast.prefix,
+        );
         if let Some(page) = &page {
             self.rows += u64::from(page.rows);
             self.digest = fnv(self.digest, &self.fast.copy.buf[before..]);

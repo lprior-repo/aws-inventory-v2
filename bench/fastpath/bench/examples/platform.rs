@@ -8,7 +8,7 @@ use fastpath::{Page, ec2, iam, resource_explorer_2 as rx};
 use std::time::Instant;
 
 type Decode =
-    fn(&[u8], &mut CopyBuf, &mut Vec<u8>, bool) -> Result<Page, fastpath::json::DecodeError>;
+    fn(&[u8], &mut CopyBuf, &mut Vec<u8>, &[u8], bool) -> Result<Page, fastpath::json::DecodeError>;
 
 fn best<F: FnMut()>(iters: usize, mut f: F) -> f64 {
     for _ in 0..iters / 5 + 1 {
@@ -72,6 +72,7 @@ fn main() {
             100,
         ),
     ];
+    let prefix = fastpath::copy::row_prefix(1, "us-east-1");
     for (op, decode, body, items) in cases {
         let body = body(items, 1).into_bytes();
         let iters = (20_000_000 / body.len()).clamp(20, 200_000);
@@ -81,7 +82,9 @@ fn main() {
         for (k, simd) in [(0, true), (1, false)] {
             ns[k] = best(iters, || {
                 out.reset();
-                std::hint::black_box(decode(&body, &mut out, &mut tok, simd).expect("decode"));
+                std::hint::black_box(
+                    decode(&body, &mut out, &mut tok, &prefix, simd).expect("decode"),
+                );
             });
         }
         println!(

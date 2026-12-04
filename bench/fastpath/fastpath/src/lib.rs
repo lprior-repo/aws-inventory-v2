@@ -58,10 +58,48 @@ pub struct Page {
 #[derive(Clone, Copy, Debug)]
 pub struct OpMeta {
     pub operation: &'static str,
+    pub service_endpoint_prefix: &'static str,
+    pub signing_name: &'static str,
+    /// Smithy protocol name, e.g. `awsQuery`.
+    pub protocol: &'static str,
     pub method: &'static str,
     pub path: &'static str,
     pub target: Option<&'static str>,
     pub content_type: &'static str,
+    pub paginated: bool,
+    /// Page size the request defaults to (the model's range maximum).
+    pub max_page_size: Option<i64>,
+    /// Default table name, `<service>_<operation>` in snake case.
+    pub table: &'static str,
+}
+
+/// One encoded request, without signing: `write_request` adds the headers
+/// and the signature. Buffers are reused across calls.
+#[derive(Debug, Default)]
+pub struct RequestParts {
+    pub method: &'static str,
+    /// Path and query string.
+    pub path: Vec<u8>,
+    pub target: Option<&'static str>,
+    pub content_type: &'static str,
+    pub body: Vec<u8>,
+}
+
+pub type DecodePage =
+    fn(&[u8], &mut copy::CopyBuf, &mut Vec<u8>, &[u8]) -> Result<Page, json::DecodeError>;
+pub type DecodePageWith =
+    fn(&[u8], &mut copy::CopyBuf, &mut Vec<u8>, &[u8], bool) -> Result<Page, json::DecodeError>;
+
+/// Runtime view of one generated operation, so a sweep can drive any
+/// operation without naming its module.
+pub struct OpEntry {
+    pub meta: OpMeta,
+    pub columns: &'static [(&'static str, &'static str)],
+    pub create_table: fn(&str) -> String,
+    /// `input_token` is the continuation token from the previous page.
+    pub encode_request: fn(Option<&[u8]>, &mut RequestParts),
+    pub decode_page: DecodePage,
+    pub decode_page_with: DecodePageWith,
 }
 
 include!(concat!(env!("OUT_DIR"), "/generated.rs"));

@@ -210,6 +210,7 @@ struct Fast {
     body: Vec<u8>,
     token: Vec<u8>,
     copy: CopyBuf,
+    prefix: Vec<u8>,
     flush: bool,
 }
 
@@ -232,6 +233,7 @@ impl Fast {
             body: Vec::with_capacity(1024),
             token: Vec::with_capacity(512),
             copy: CopyBuf::with_capacity(FLUSH_BYTES + (4 << 20)),
+            prefix: fastpath::copy::row_prefix(1, "us-east-1"),
             flush,
         }
     }
@@ -275,10 +277,16 @@ impl Fast {
     }
 
     #[inline]
-    fn decode(op: Op, body: &[u8], copy: &mut CopyBuf, token: &mut Vec<u8>) -> fastpath::Page {
+    fn decode(
+        op: Op,
+        body: &[u8],
+        copy: &mut CopyBuf,
+        token: &mut Vec<u8>,
+        prefix: &[u8],
+    ) -> fastpath::Page {
         match op {
-            Op::Roles => lr::decode_page(body, copy, token),
-            Op::Instances => di::decode_page(body, copy, token),
+            Op::Roles => lr::decode_page(body, copy, token, prefix),
+            Op::Instances => di::decode_page(body, copy, token, prefix),
         }
         .expect("decode")
     }
@@ -288,7 +296,7 @@ impl Fast {
         self.prepare(op, items, &mut conn.wbuf);
         let (status, body) = conn.roundtrip().await.expect("roundtrip");
         assert_eq!(status, 200);
-        let page = Self::decode(op, body, &mut self.copy, &mut self.token);
+        let page = Self::decode(op, body, &mut self.copy, &mut self.token, &self.prefix);
         self.conn = Some(conn);
         if !page.has_token {
             self.token.clear();
@@ -304,6 +312,7 @@ struct Sdk {
     client: SdkClient,
     token: Option<String>,
     copy: CopyBuf,
+    prefix: Vec<u8>,
     /// Verification projection (only filled when `check` is set).
     check: Option<CopyBuf>,
     flush: bool,
@@ -315,6 +324,7 @@ impl Sdk {
             client,
             token: None,
             copy: CopyBuf::with_capacity(FLUSH_BYTES + (4 << 20)),
+            prefix: fastpath::copy::row_prefix(1, "us-east-1"),
             check: check.then(|| CopyBuf::with_capacity(1 << 20)),
             flush,
         }
@@ -333,7 +343,7 @@ impl Sdk {
                     .expect("sdk ListRoles");
                 for r in out.roles() {
                     let o = &mut self.copy;
-                    o.begin_row(13);
+                    o.begin_prefixed_row(&self.prefix, 13);
                     text(o, Some(r.path()));
                     text(o, Some(r.role_name()));
                     text(o, Some(r.role_id()));
@@ -347,7 +357,7 @@ impl Sdk {
                         o.null(); // nested columns: free pass
                     }
                     if let Some(k) = &mut self.check {
-                        k.begin_row(13);
+                        k.begin_prefixed_row(&self.prefix, 13);
                         text(k, Some(r.path()));
                         text(k, Some(r.role_name()));
                         text(k, Some(r.role_id()));
@@ -394,7 +404,7 @@ impl Sdk {
                     .expect("sdk DescribeInstances");
                 for r in out.reservations() {
                     let o = &mut self.copy;
-                    o.begin_row(5);
+                    o.begin_prefixed_row(&self.prefix, 5);
                     text(o, r.reservation_id());
                     text(o, r.owner_id());
                     text(o, r.requester_id());
@@ -402,7 +412,7 @@ impl Sdk {
                     o.null(); // instances: free pass
                     if let Some(k) = &mut self.check {
                         for i in r.instances() {
-                            k.begin_row(25);
+                            k.begin_prefixed_row(&self.prefix, 25);
                             text(k, r.reservation_id());
                             text(k, r.owner_id());
                             text(k, r.requester_id());
@@ -665,7 +675,7 @@ async fn cpu(client: &str, op: Op, items: i64, iters: u64) {
         for _ in 0..iters {
             w.prepare(op, items, &mut wbuf);
             std::hint::black_box(&wbuf);
-            let p = Fast::decode(op, &bodies[page], &mut w.copy, &mut w.token);
+            let p = Fast::decode(op, &bodies[page], &mut w.copy, &mut w.token, &w.prefix);
             rows += u64::from(p.rows);
             page = if p.has_token { page + 1 } else { 0 };
             if !p.has_token {
