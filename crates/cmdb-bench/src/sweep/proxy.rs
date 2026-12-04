@@ -7,7 +7,7 @@ use super::{
     collector::{self, Finished},
 };
 use futures_util::{StreamExt, TryStreamExt, stream};
-use inventory_harness::proxy::Config;
+use inventory_harness::proxy::{Config, Proxy, ScopeFilter};
 use std::{
     path::{Path, PathBuf},
     time::Duration,

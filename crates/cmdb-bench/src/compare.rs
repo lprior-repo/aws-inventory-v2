@@ -227,6 +227,13 @@ fn settings(table: &Table) -> BTreeSet<(&str, &str)> {
         .map(|(key, value)| (key.as_str(), value.as_str()))
         .collect()
 }
+fn proxy_measurement(table: &Table) -> Option<&str> {
+    table
+        .headers
+        .iter()
+        .find_map(|(key, value)| (key == "proxy_measurement_semantics").then_some(value.as_str()))
+}
+
 pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Result<Report, String> {
     for (label, table) in [("before", before), ("after", after)] {
         if let Some((_, status)) = table
@@ -236,6 +243,9 @@ pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Resul
         {
             return Err(format!("{label} collector.success={status}; expected yes"));
         }
+    }
+    if proxy_measurement(before) != proxy_measurement(after) {
+        return Err("proxy measurement semantics differ between reports".into());
     }
     let mut report = Report::default();
     if settings(before) != settings(after) {
@@ -296,6 +306,25 @@ mod tests {
             name: name.into(),
             range: Some(Range { min, median, max }),
         }
+    }
+    #[test]
+    fn different_proxy_quota_definitions_cannot_be_compared() -> Result<(), String> {
+        let receipt = "measurement\tmin\tmedian\tmax\nproxy.rate\t1\t1\t1\n";
+        let legacy = parse_table(receipt)?;
+        let mut current = parse_table(receipt)?;
+        current.headers.push((
+            "proxy_measurement_semantics".into(),
+            "shared_decisions_v1".into(),
+        ));
+        for allow_different_server in [false, true] {
+            let options = Options {
+                allow_different_server,
+                ..Options::default()
+            };
+            assert!(compare(&legacy, &current, &options).is_err());
+            assert!(compare(&current, &current, &options).is_ok());
+        }
+        Ok(())
     }
     #[test]
     fn failed_collector_tables_are_not_regression_evidence() -> Result<(), String> {
