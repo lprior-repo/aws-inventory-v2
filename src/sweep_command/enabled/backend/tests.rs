@@ -163,7 +163,7 @@ async fn given_full_catalog_when_native_cli_store_is_created_and_resumed_then_sc
 async fn native_contract(url: &str) -> Result<()> {
     let mut options = options(url)?;
     let bytes = read_catalog(&options.catalog)?;
-    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let catalog = CompleteCatalog::from_bytes(&bytes)?;
     options.resume = true;
     let error = open_postgres(&options, &catalog)
         .await
@@ -179,7 +179,7 @@ async fn native_contract(url: &str) -> Result<()> {
     reopen_native(&options, &catalog).await
 }
 
-async fn create_native(options: &SweepArgs, catalog: &RuntimeCatalog<'_>) -> Result<()> {
+async fn create_native(options: &SweepArgs, catalog: &CompleteCatalog<'_>) -> Result<()> {
     let started = Instant::now();
     let store = open_postgres(options, catalog).await?;
     eprintln!(
@@ -192,7 +192,7 @@ async fn create_native(options: &SweepArgs, catalog: &RuntimeCatalog<'_>) -> Res
     result
 }
 
-async fn reopen_native(options: &SweepArgs, catalog: &RuntimeCatalog<'_>) -> Result<()> {
+async fn reopen_native(options: &SweepArgs, catalog: &CompleteCatalog<'_>) -> Result<()> {
     let started = Instant::now();
     let store = open_postgres(options, catalog).await?;
     assert_eq!(store.registry().schemas().len(), catalog.schemas().len());

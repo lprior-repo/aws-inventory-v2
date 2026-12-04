@@ -25,7 +25,7 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
             }
         }
     };
-    let catalog = match &selected {
+    let catalog: &RuntimeCatalog<'_> = match &selected {
         Some(catalog) => catalog,
         None => &full_catalog,
     };
@@ -89,7 +89,7 @@ async fn probe_postgres(
     Ok(PgStore::is_ready(&url, config, catalog).await?)
 }
 
-async fn create_postgres(options: &SweepArgs, catalog: &RuntimeCatalog<'_>) -> Result<PgStore> {
+async fn create_postgres(options: &SweepArgs, catalog: &CompleteCatalog<'_>) -> Result<PgStore> {
     let url = DatabaseUrl::parse(&options.database)?;
     let config = write_sweep_config_from_env(options.database_max_connections)?;
     ensure!(!options.resume, "cannot resume a missing inventory schema");
@@ -98,7 +98,7 @@ async fn create_postgres(options: &SweepArgs, catalog: &RuntimeCatalog<'_>) -> R
 }
 
 #[cfg(test)]
-async fn open_postgres(options: &SweepArgs, catalog: &RuntimeCatalog<'_>) -> Result<PgStore> {
+async fn open_postgres(options: &SweepArgs, catalog: &CompleteCatalog<'_>) -> Result<PgStore> {
     match probe_postgres(options, catalog).await? {
         Some(store) => open_current(store, catalog).await,
         None => create_postgres(options, catalog).await,
