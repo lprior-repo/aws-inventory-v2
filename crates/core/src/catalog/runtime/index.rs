@@ -1,7 +1,7 @@
 use super::{CallablePlan, KindNamePath, RelationshipPlan, RuntimeCatalogError};
 use crate::inventory::Kind;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Index {
     plans: Box<[usize]>,
     name_paths: Box<[usize]>,
