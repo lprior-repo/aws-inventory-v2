@@ -17,7 +17,7 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
     let selected = if options.services.is_empty() {
         None
     } else {
-        match RuntimeCatalog::from_bytes(&bytes)?.select_services(&options.services) {
+        match full_catalog.clone().select_services(&options.services) {
             Ok(catalog) => Some(catalog),
             Err(error) => {
                 eprintln!("invalid --service: {error}");
