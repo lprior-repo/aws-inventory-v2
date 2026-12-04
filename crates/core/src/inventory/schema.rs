@@ -24,7 +24,7 @@ impl ScalarType {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Eq, PartialEq)]
 pub struct Column {
     name: String,
     path: Box<[FieldId]>,
@@ -66,7 +66,7 @@ impl Column {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Eq, PartialEq)]
 pub struct KindSchema {
     kind: Kind,
     table: SqlName,

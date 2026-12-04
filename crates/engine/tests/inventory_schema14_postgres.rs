@@ -2,13 +2,38 @@ mod postgres_support;
 
 use inventory_core::{
     catalog::runtime::{RuntimeCatalog, RuntimeCatalogError},
-    inventory::InventoryError,
+    inventory::{Column, InventoryError, KindSchema, ScalarType},
 };
-use inventory_engine::inventory::{SchemaRegistry, postgres::schema};
+use inventory_engine::inventory::{SchemaRegistry, StoreError, postgres::schema};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use postgres_support::{TestResult, registry};
 use sqlx::{PgPool, Row};
-use std::time::Instant;
+use std::{sync::Arc, time::Instant};
+
+#[test]
+fn registry_accepts_reordered_schemas_and_rejects_changed_columns() -> TestResult {
+    let (expected, bytes) = registry(12, None)?;
+    let mut schemas = expected.schemas().to_vec();
+    schemas.reverse();
+    assert_registry(&SchemaRegistry::new(&bytes, schemas.clone())?, &expected);
+
+    let first = schemas.first_mut().ok_or("missing fixture schema")?;
+    let columns = first
+        .columns()
+        .iter()
+        .map(|column| Column::new(column.path().to_vec(), ScalarType::Text))
+        .collect::<Result<_, _>>()?;
+    *first = Arc::new(KindSchema::new(
+        first.kind().clone(),
+        first.table().clone(),
+        columns,
+    )?);
+    match SchemaRegistry::new(&bytes, schemas) {
+        Err(StoreError::Invalid("kind schemas differ from checked runtime catalog")) => Ok(()),
+        Err(error) => Err(error.into()),
+        Ok(_) => Err("changed columns passed catalog validation".into()),
+    }
+}
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
@@ -87,25 +112,7 @@ async fn record_budget(pool: &PgPool, create_ms: u128, reopen_ms: u128) -> TestR
 
 fn assert_registry(loaded: &SchemaRegistry, expected: &SchemaRegistry) {
     assert_eq!(loaded.digest(), expected.digest());
-    assert_eq!(loaded.schemas().len(), expected.schemas().len());
-    assert!(
-        loaded
-            .schemas()
-            .iter()
-            .zip(expected.schemas())
-            .all(|(left, right)| {
-                left.kind() == right.kind()
-                    && left.table() == right.table()
-                    && left.columns().len() == right.columns().len()
-                    && left
-                        .columns()
-                        .iter()
-                        .zip(right.columns())
-                        .all(|(left, right)| {
-                            left.path() == right.path() && left.scalar() == right.scalar()
-                        })
-            })
-    );
+    assert_eq!(loaded.schemas(), expected.schemas());
 }
 
 async fn round_trip_scalars(pool: &PgPool) -> TestResult {
