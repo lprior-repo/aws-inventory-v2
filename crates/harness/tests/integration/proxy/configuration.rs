@@ -118,5 +118,9 @@ fn invalid_rates(server: &Server, configs: &mut InvalidCases) {
             requests_per_second: rate,
         });
         configs.push((config, "duration or rate"));
+        configs.push((
+            server.config().with_shared_rate_limit(rate),
+            "duration or rate",
+        ));
     }
 }

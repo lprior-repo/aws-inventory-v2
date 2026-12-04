@@ -325,17 +325,24 @@ impl Session<'_> {
 fn append_proxy_headers(headers: &mut Vec<(String, String)>) {
     headers.push(("proxy_seed".into(), proxy::seed_header()));
     headers.push((
+        "proxy_measurement_semantics".into(),
+        "shared_decisions_v1".into(),
+    ));
+    headers.push((
         "proxy_measurement_phase".into(),
         "cold; warm proxy extras discarded".into(),
     ));
     headers.push((
         "proxy_throughput_scope".into(),
-        "admitted responses excluding throttles; per second, rounded down".into(),
+        "aggregate admitted request decisions excluding throttles; per second, rounded down".into(),
     ));
     headers.push((
         "proxy_ramp_scope".into(),
-        "aggregate admitted responses against one per-scope quota; not proof of scope saturation"
-            .into(),
+        "aggregate request decisions against one explicitly shared benchmark quota".into(),
+    ));
+    headers.push((
+        "proxy_throttle_scope".into(),
+        "aggregate throttles divided by aggregate request decisions after 30 seconds".into(),
     ));
 }
 fn unavailable_headers(runs: &[Run]) -> Vec<(String, String)> {
@@ -343,7 +350,7 @@ fn unavailable_headers(runs: &[Run]) -> Vec<(String, String)> {
         let missing = runs.iter().filter(|run| {
             run.extras.iter().find(|(key, _)| key == name).is_none_or(|(_, value)| value.is_none())
         }).count();
-        (missing != 0).then(|| (format!("unavailable.{name}"), format!("{missing} runs: insufficient window, no responses, or threshold not reached")))
+        (missing != 0).then(|| (format!("unavailable.{name}"), format!("{missing} runs: insufficient window, no request decisions, or threshold not reached")))
     }).collect()
 }
 fn extra_rows(runs: &[Run]) -> Result<Vec<Row>, String> {

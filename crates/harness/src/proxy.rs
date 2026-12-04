@@ -17,7 +17,7 @@ mod validated;
 pub use config::{BodyStyle, Config, RateLimit, Rule, Schedule, ScopeFilter};
 pub use lifecycle::{DrainReport, Proxy};
 pub use plan::{Decision, Fault, Probability, Scope, ScopeName};
-pub use state::{Counters, DecisionEntry, Snapshot};
+pub use state::{Counters, DecisionEntry, ScopeCounters, Snapshot};
 
 use std::time::Duration;
 
