@@ -1,4 +1,5 @@
 use inventory_control::{Contract, ControlStore, Id, Options, OptionsSpec, ServiceName};
+use sqlx::{postgres::PgConnectOptions, postgres::PgPoolOptions};
 
 pub type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -47,6 +48,68 @@ impl Fixture {
             .execute(&self.pool)
             .await?;
         self.pool.close().await;
+        Ok(())
+    }
+}
+
+pub struct IsolatedDatabase {
+    pub pool: sqlx::PgPool,
+    pub url: String,
+    name: String,
+    admin: sqlx::PgPool,
+}
+
+impl IsolatedDatabase {
+    pub async fn new() -> TestResult<Self> {
+        let base_url = std::env::var("INVENTORY_POSTGRES_URL")?;
+        let base = base_url.parse::<PgConnectOptions>()?;
+        let name = format!("control_{}", Id::new().as_str().replace('-', ""));
+        let admin = PgPoolOptions::new()
+            .max_connections(1)
+            .connect_with(base.clone())
+            .await?;
+        // The database name is generated from a canonical UUID and contains only
+        // ASCII letters, digits, and underscores.
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
+            .execute(&admin)
+            .await?;
+        let database_options = base.database(&name);
+        // Preserve TLS/query parameters from the harness URL. PgConnectOptions' lossy
+        // URL rendering omits some TLS settings used by the local fixture.
+        let (authority_and_path, query) = base_url
+            .split_once('?')
+            .map_or((base_url.as_str(), None), |(left, right)| {
+                (left, Some(right))
+            });
+        let path_start = authority_and_path
+            .rfind('/')
+            .ok_or("PostgreSQL URL is missing its database path")?;
+        let mut url = format!("{}/{name}", &authority_and_path[..path_start]);
+        if let Some(query) = query {
+            url.push('?');
+            url.push_str(query);
+        }
+        let pool = PgPoolOptions::new()
+            .max_connections(4)
+            .connect_with(database_options)
+            .await?;
+        Ok(Self {
+            pool,
+            url,
+            name,
+            admin,
+        })
+    }
+
+    pub async fn finish(self) -> TestResult {
+        self.pool.close().await;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP DATABASE IF EXISTS {} WITH (FORCE)",
+            self.name
+        )))
+        .execute(&self.admin)
+        .await?;
+        self.admin.close().await;
         Ok(())
     }
 }

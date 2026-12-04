@@ -4,7 +4,7 @@ mod reads;
 mod rows;
 
 use sqlx::{
-    PgPool,
+    Connection, PgPool,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
 use std::time::Duration;
@@ -109,35 +109,97 @@ impl ControlStore {
     }
 
     async fn initialize(&self) -> Result<()> {
-        let mut tx = self.pool.begin().await?;
-        sqlx::query("SELECT pg_advisory_xact_lock(21413,1)")
-            .execute(&mut *tx)
+        // A session lock serializes schema upgrades, including the concurrent index build
+        // below, which PostgreSQL forbids inside the schema transaction.
+        let mut lock_connection = self.pool.acquire().await?;
+        // If initialization is cancelled while the session lock is held, discard this
+        // connection rather than returning a lock-bearing session to the pool.
+        lock_connection.close_on_drop();
+        // Do not wait inside pg_advisory_lock: the waiting SQL statement itself
+        // would hold a virtual transaction and make CREATE INDEX CONCURRENTLY wait
+        // for the very opener that is blocked behind this lock.
+        loop {
+            let acquired: bool =
+                sqlx::query_scalar("SELECT pg_try_advisory_lock(21413,1)")
+                    .fetch_one(&mut *lock_connection)
+                    .await?;
+            if acquired {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let initialized = async {
+            // schema.sql commits atomically, so its event-service index proves initial installation.
+            // Do not replay the full DDL on an existing database: it can queue locks on live
+            // job/event tables and deadlock with transactions that read then update a job.
+            let installed: bool = sqlx::query_scalar(
+                "SELECT to_regclass('inventory.fleet_control_event_service') IS NOT NULL",
+            )
+            .fetch_one(&mut *lock_connection)
             .await?;
-        // schema.sql commits atomically, so its last object proves the whole schema exists.
-        // Re-running it would queue ShareLock/AccessExclusiveLock DDL on live job tables and
-        // deadlock with running services that read then update a job in one transaction.
-        let installed: bool = sqlx::query_scalar(
-            "SELECT to_regclass('inventory.fleet_control_event_service') IS NOT NULL",
+            if !installed {
+                let mut tx = (&mut *lock_connection).begin().await?;
+                sqlx::raw_sql(include_str!("store/schema.sql"))
+                    .execute(&mut *tx)
+                    .await?;
+                tx.commit().await?;
+            }
+            self.ensure_event_job_index(&mut lock_connection).await?;
+
+            let mut tx = (&mut *lock_connection).begin().await?;
+            sqlx::query("INSERT INTO inventory.fleet_control_services(name,contract) VALUES($1,$2) ON CONFLICT(name) DO NOTHING")
+                .bind(self.name.as_str()).bind(self.contract.bytes().as_slice()).execute(&mut *tx).await?;
+            let found: Vec<u8> = sqlx::query_scalar(
+                "SELECT contract FROM inventory.fleet_control_services WHERE name=$1",
+            )
+            .bind(self.name.as_str())
+            .fetch_one(&mut *tx)
+            .await?;
+            if found.as_slice() != self.contract.bytes() {
+                return Err(Error::ContractMismatch);
+            }
+            tx.commit().await?;
+            Ok(())
+        }
+        .await;
+        let unlocked = sqlx::query_scalar::<_, bool>("SELECT pg_advisory_unlock(21413,1)")
+            .fetch_one(&mut *lock_connection)
+            .await;
+        match (initialized, unlocked) {
+            (Err(error), _) => Err(error),
+            (Ok(()), Err(error)) => Err(error.into()),
+            (Ok(()), Ok(true)) => Ok(()),
+            (Ok(()), Ok(false)) => Err(Error::Invalid("control schema lock was not held")),
+        }
+    }
+
+    async fn ensure_event_job_index(
+        &self,
+        connection: &mut sqlx::pool::PoolConnection<sqlx::Postgres>,
+    ) -> Result<()> {
+        let valid: bool = sqlx::query_scalar(
+            "SELECT COALESCE((SELECT indisvalid FROM pg_index WHERE indexrelid=to_regclass('inventory.fleet_control_event_job')),false)",
         )
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **connection)
         .await?;
-        if !installed {
-            sqlx::raw_sql(include_str!("store/schema.sql"))
-                .execute(&mut *tx)
+        if valid {
+            return Ok(());
+        }
+        let exists: bool = sqlx::query_scalar(
+            "SELECT to_regclass('inventory.fleet_control_event_job') IS NOT NULL",
+        )
+        .fetch_one(&mut **connection)
+        .await?;
+        if exists {
+            sqlx::raw_sql("DROP INDEX CONCURRENTLY IF EXISTS inventory.fleet_control_event_job")
+                .execute(&mut **connection)
                 .await?;
         }
-        sqlx::query("INSERT INTO inventory.fleet_control_services(name,contract) VALUES($1,$2) ON CONFLICT(name) DO NOTHING")
-            .bind(self.name.as_str()).bind(self.contract.bytes().as_slice()).execute(&mut *tx).await?;
-        let found: Vec<u8> = sqlx::query_scalar(
-            "SELECT contract FROM inventory.fleet_control_services WHERE name=$1",
+        sqlx::raw_sql(
+            "CREATE INDEX CONCURRENTLY IF NOT EXISTS fleet_control_event_job ON inventory.fleet_control_events(service,job)",
         )
-        .bind(self.name.as_str())
-        .fetch_one(&mut *tx)
+        .execute(&mut **connection)
         .await?;
-        if found.as_slice() != self.contract.bytes() {
-            return Err(Error::ContractMismatch);
-        }
-        tx.commit().await?;
         Ok(())
     }
 }
