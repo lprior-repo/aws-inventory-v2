@@ -21,6 +21,7 @@ use tokio_util::sync::CancellationToken;
 
 struct Session<'a> {
     args: &'a SweepArgs,
+    collector_sha256: &'a str,
     stack: &'a Stack,
     plan: plan::Plan,
     work: &'a Path,
@@ -35,6 +36,7 @@ struct Run {
 
 pub(crate) async fn run(mut args: SweepArgs) -> Result<bool, String> {
     args.collector = args.collector.canonicalize().map_err(text)?;
+    let collector_sha256 = machine::sha256_file(&args.collector)?;
     args.catalog = args.catalog.canonicalize().map_err(text)?;
     let admin = admin_url().map_err(text)?;
     let temporary = if args.work.is_none() {
@@ -57,7 +59,7 @@ pub(crate) async fn run(mut args: SweepArgs) -> Result<bool, String> {
                 .await
                 .map_err(text)?
                 .map_err(text)?;
-            let outcome = drive(&args, &stack, work, &admin, &cancel).await;
+            let outcome = drive(&args, &collector_sha256, &stack, work, &admin, &cancel).await;
             let cleanup = tokio::task::spawn_blocking(move || stack.finish())
                 .await
                 .map_err(text)
@@ -78,6 +80,7 @@ fn temporary_work() -> Result<tempfile::TempDir, String> {
 }
 async fn drive(
     args: &SweepArgs,
+    collector_sha256: &str,
     stack: &Stack,
     work: &Path,
     admin: &str,
@@ -95,6 +98,7 @@ async fn drive(
     };
     Session {
         args,
+        collector_sha256,
         stack,
         plan,
         work,
@@ -145,7 +149,13 @@ impl Session<'_> {
                 .filter(|(key, _)| {
                     matches!(
                         key.as_str(),
-                        "collector.success" | "commit_state" | "server.fsync" | "os"
+                        "collector.success"
+                            | "commit_state"
+                            | "server.fsync"
+                            | "server.synchronous_commit"
+                            | "seed_fixture_parity"
+                            | "collector.sha256"
+                            | "os"
                     )
                 })
                 .map(|(key, value)| format!("{key}={value}"))
@@ -280,6 +290,11 @@ impl Session<'_> {
         counts: (usize, usize),
     ) -> Result<Vec<(String, String)>, String> {
         let catalog = tokio::fs::read(&self.args.catalog).await.map_err(text)?;
+        let writer_sync_commit = settings
+            .iter()
+            .find(|(key, _)| key == "server.synchronous_commit")
+            .map(|(_, value)| value.clone())
+            .ok_or("PostgreSQL synchronous_commit setting is missing")?;
         let mut headers = machine::headers(&e2e::workspace_root());
         let proxy = self.args.proxy.map_or_else(
             || "none".into(),
@@ -291,6 +306,21 @@ impl Session<'_> {
             ("server_kind".into(), self.args.server.clone()),
             ("volume".into(), self.args.volume.clone()),
             ("build".into(), self.args.build.clone()),
+            (
+                "collector.binary".into(),
+                self.args.collector.display().to_string(),
+            ),
+            ("collector.sha256".into(), self.collector_sha256.to_owned()),
+            ("collector.synchronous_commit".into(), writer_sync_commit),
+            (
+                "collector.synchronous_commit_source".into(),
+                "same database URL; PgStore connection hook does not override this setting".into(),
+            ),
+            (
+                "seed_fixture_parity".into(),
+                "unverified: seeded oracle keys are not compared with persisted inventory rows"
+                    .into(),
+            ),
             ("catalog_sha256".into(), machine::sha256_hex(&catalog)),
             (
                 "emulator_version".into(),

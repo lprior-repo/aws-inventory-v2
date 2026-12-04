@@ -154,10 +154,17 @@ enum Worse {
     Neither,
 }
 fn direction(name: &str) -> Worse {
-    match name.split('.').next() {
-        Some("P1" | "P2" | "P3" | "P6" | "P7" | "P8") => Worse::Higher,
-        Some("P5" | "P9") => Worse::Lower,
-        _ => Worse::Neither,
+    match name {
+        "P9.cold_store_commits"
+        | "P4.cold_sdk_request_errors"
+        | "proxy.throttle_ppm_after_30s"
+        | "proxy.ms_to_90_percent_of_limit" => Worse::Higher,
+        "P9.cold_writer_rows_per_second" | "proxy.steady_requests_per_second" => Worse::Lower,
+        _ => match name.split('.').next() {
+            Some("P1" | "P2" | "P3" | "P6" | "P7" | "P8") => Worse::Higher,
+            Some("P5") => Worse::Lower,
+            _ => Worse::Neither,
+        },
     }
 }
 fn regressed(before: &Row, after: &Row, options: &Options) -> bool {
@@ -204,6 +211,7 @@ fn settings(table: &Table) -> BTreeSet<(&str, &str)> {
                     key.as_str(),
                     "profile"
                         | "proxy"
+                        | "proxy_measurement_semantics"
                         | "server_kind"
                         | "volume"
                         | "services"
@@ -248,6 +256,16 @@ pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Resul
         return Err("proxy measurement semantics differ between reports".into());
     }
     let mut report = Report::default();
+    if [before, after].iter().any(|table| {
+        table.headers.iter().any(|(key, value)| {
+            key == "seed_fixture_parity" && value != "verified"
+                || key == "publishable" && value != "yes"
+        })
+    }) {
+        report.lines.push(
+            "note: timing comparison only; seeded fixture parity is unverified, so these results are not publishable".into(),
+        );
+    }
     if settings(before) != settings(after) {
         if !options.allow_different_server {
             return Err(
@@ -377,18 +395,51 @@ mod tests {
                 assert!(!regressed(&before, &row(name, 105, 105, 105), &fixed));
                 assert!(regressed(&before, &row(name, 106, 106, 106), &fixed));
             });
-        ["P5", "P9"].iter().for_each(|name| {
+        [
+            "P5",
+            "P9.cold_writer_rows_per_second",
+            "proxy.steady_requests_per_second",
+        ]
+        .iter()
+        .for_each(|name| {
             assert!(regressed(
                 &row(name, 100, 100, 100),
                 &row(name, 94, 94, 94),
                 &Options::default()
             ))
         });
-        assert!(!regressed(
-            &row("P4", 1, 1, 1),
-            &row("P4", 9, 9, 9),
-            &Options::default()
-        ));
+        [
+            "P9.cold_store_commits",
+            "proxy.throttle_ppm_after_30s",
+            "proxy.ms_to_90_percent_of_limit",
+            "P4.cold_sdk_request_errors",
+        ]
+        .iter()
+        .for_each(|name| {
+            assert!(regressed(
+                &row(name, 100, 100, 100),
+                &row(name, 106, 106, 106),
+                &Options::default()
+            ))
+        });
+    }
+    #[test]
+    fn unverified_seed_parity_keeps_timing_comparison_informational() -> Result<(), String> {
+        let before = parse_table(
+            "# collector.success\tyes\n# seed_fixture_parity\tunverified: no row reconciliation\n# publishable\tnot publishable\nmeasurement\tmin\tmedian\tmax\nP1.ms\t100\t100\t100\n",
+        )?;
+        let after = parse_table(
+            "# collector.success\tyes\n# seed_fixture_parity\tunverified: no row reconciliation\n# publishable\tnot publishable\nmeasurement\tmin\tmedian\tmax\nP1.ms\t200\t200\t200\n",
+        )?;
+        let report = compare(&before, &after, &Options::default())?;
+        assert!(report.regressed);
+        assert!(
+            report
+                .lines
+                .iter()
+                .any(|line| line.contains("timing comparison only"))
+        );
+        Ok(())
     }
     #[test]
     fn settings_and_missing_measurements_are_refused() -> Result<(), String> {

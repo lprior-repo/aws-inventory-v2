@@ -47,8 +47,11 @@ pub(crate) async fn settings(
 pub(crate) fn publishable(settings: &[(String, String)]) -> bool {
     [
         ("server.fsync", "on"),
+        ("server.synchronous_commit", "on"),
+        ("collector.synchronous_commit", "on"),
         ("commit_state", "clean"),
         ("collector.success", "yes"),
+        ("seed_fixture_parity", "verified"),
     ]
     .iter()
     .all(|(key, expected)| {
@@ -58,6 +61,11 @@ pub(crate) fn publishable(settings: &[(String, String)]) -> bool {
     }) && settings
         .iter()
         .any(|(key, value)| key == "os" && value.starts_with("Linux "))
+        && settings.iter().any(|(key, value)| {
+            key == "collector.sha256"
+                && value.len() == 64
+                && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
 }
 pub(crate) async fn database_bytes(connection: &mut PgConnection) -> Result<u64, String> {
     let size: i64 = sqlx::query_scalar("SELECT pg_database_size(current_database())")
@@ -134,14 +142,54 @@ mod tests {
         reader.close().await.map_err(|error| error.to_string())
     }
     #[test]
-    fn fsync_is_required_and_counter_resets_are_rejected() {
+    fn publication_requires_durable_and_verified_fixture_evidence() {
         assert!(!publishable(&[("server.fsync".into(), "off".into())]));
-        assert!(publishable(&[
+        assert!(!publishable(&[
             ("server.fsync".into(), "on".into()),
+            ("server.synchronous_commit".into(), "on".into()),
+            ("collector.synchronous_commit".into(), "on".into()),
             ("commit_state".into(), "clean".into()),
             ("collector.success".into(), "yes".into()),
+            ("seed_fixture_parity".into(), "unverified".into()),
+            ("collector.sha256".into(), "a".repeat(64)),
             ("os".into(), "Linux fixture".into())
         ]));
+        assert!(publishable(&[
+            ("server.fsync".into(), "on".into()),
+            ("server.synchronous_commit".into(), "on".into()),
+            ("collector.synchronous_commit".into(), "on".into()),
+            ("commit_state".into(), "clean".into()),
+            ("collector.success".into(), "yes".into()),
+            ("seed_fixture_parity".into(), "verified".into()),
+            ("collector.sha256".into(), "a".repeat(64)),
+            ("os".into(), "Linux fixture".into())
+        ]));
+    }
+
+    #[test]
+    fn missing_binary_identity_or_unlogged_commit_setting_blocks_publication() {
+        let mut headers = vec![
+            ("server.fsync".into(), "on".into()),
+            ("server.synchronous_commit".into(), "on".into()),
+            ("collector.synchronous_commit".into(), "on".into()),
+            ("commit_state".into(), "clean".into()),
+            ("collector.success".into(), "yes".into()),
+            ("seed_fixture_parity".into(), "verified".into()),
+            ("collector.sha256".into(), "a".repeat(64)),
+            ("os".into(), "Linux fixture".into()),
+        ];
+        headers.retain(|(key, _)| key != "collector.sha256");
+        assert!(!publishable(&headers));
+        headers.push(("collector.sha256".into(), "a".repeat(64)));
+        headers
+            .iter_mut()
+            .filter(|(key, _)| key == "collector.synchronous_commit")
+            .for_each(|(_, value)| *value = "off".into());
+        assert!(!publishable(&headers));
+    }
+
+    #[test]
+    fn counter_resets_are_rejected() {
         assert!(
             Counters::default()
                 .since(Counters {
@@ -155,8 +203,12 @@ mod tests {
     fn failed_or_dirty_runs_are_not_publishable() {
         let clean = vec![
             ("server.fsync".into(), "on".into()),
+            ("server.synchronous_commit".into(), "on".into()),
+            ("collector.synchronous_commit".into(), "on".into()),
             ("commit_state".into(), "clean".into()),
             ("collector.success".into(), "yes".into()),
+            ("seed_fixture_parity".into(), "verified".into()),
+            ("collector.sha256".into(), "a".repeat(64)),
             ("os".into(), "Linux fixture".into()),
         ];
         assert!(publishable(&clean));
