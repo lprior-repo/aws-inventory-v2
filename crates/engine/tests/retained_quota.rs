@@ -50,3 +50,67 @@ async fn retained_budget_rejects_new_bucket_without_dispatch() -> TestResult {
     assert_eq!(executor.stats().attempts, 1);
     Ok(())
 }
+
+#[tokio::test(start_paused = true)]
+async fn rejected_retry_after_releases_retained_quota_after_job_idle_expiry() -> TestResult {
+    let budget = QuotaBudget::new(1)?;
+    let first = ExecutorQuotaState::new(config(), budget.clone())?;
+    let second = ExecutorQuotaState::new(config(), budget.clone())?;
+    let executor = first.begin_job()?;
+    let rejected = executor
+        .execute("old", || async {
+            Err::<(), _>(ApiError::RetryAfter {
+                kind: RetryKind::Throttled,
+                message: "malformed retry hint".into(),
+                retry_after: RetryAfter::Invalid,
+            })
+        })
+        .await;
+    assert!(matches!(rejected, Err(ApiError::RetryAfterRejected(_))));
+    assert!(matches!(
+        executor.execute("old", || async { Ok(()) }).await,
+        Err(ApiError::RetryAfterRejected(_))
+    ));
+    assert!(matches!(
+        executor.execute("new", || async { Ok(()) }).await,
+        Err(ApiError::Exhausted(_))
+    ));
+    drop(executor);
+    assert_eq!(budget.retained_entries(), 1);
+
+    tokio::time::advance(Duration::from_secs(301)).await;
+    let executor = second.begin_job()?;
+    executor.execute("new", || async { Ok(()) }).await?;
+    assert_eq!(budget.retained_entries(), 1);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn valid_retry_after_retains_quota_until_its_cooldown_expires() -> TestResult {
+    let budget = QuotaBudget::new(1)?;
+    let first = ExecutorQuotaState::new(config(), budget.clone())?;
+    let second = ExecutorQuotaState::new(config(), budget.clone())?;
+    let executor = first.begin_job()?;
+    let result = executor
+        .execute("old", || async {
+            Err::<(), _>(ApiError::RetryAfter {
+                kind: RetryKind::Transient,
+                message: "valid retry hint".into(),
+                retry_after: RetryAfter::Delay(Duration::from_secs(300)),
+            })
+        })
+        .await;
+    assert!(matches!(result, Err(ApiError::Exhausted(_))));
+    drop(executor);
+
+    tokio::time::advance(Duration::from_secs(299)).await;
+    let executor = second.begin_job()?;
+    assert!(matches!(
+        executor.execute("new", || async { Ok(()) }).await,
+        Err(ApiError::Exhausted(_))
+    ));
+    tokio::time::advance(Duration::from_secs(1)).await;
+    executor.execute("new", || async { Ok(()) }).await?;
+    assert_eq!(budget.retained_entries(), 1);
+    Ok(())
+}
