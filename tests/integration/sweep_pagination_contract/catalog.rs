@@ -387,6 +387,14 @@ impl Fixture {
         resume: bool,
         memory_shadow: bool,
     ) -> Result<Child> {
+        let database_url = if memory_shadow {
+            format!(
+                "{}?options=-c%20synchronous_commit%3Doff",
+                self.database.url()
+            )
+        } else {
+            self.database.url().to_owned()
+        };
         let mut command = Command::new(env!("CARGO_BIN_EXE_aws-inventory"));
         command
             .env_clear()
@@ -395,7 +403,7 @@ impl Fixture {
             .env("AWS_SHARED_CREDENTIALS_FILE", &self.credentials)
             .env("AWS_EC2_METADATA_DISABLED", "true")
             .args(["sweep", "--database"])
-            .arg(self.database.url())
+            .arg(database_url)
             .arg("--catalog")
             .arg(&self.catalog)
             .args(["--profile", "pagination", "--region", REGION, "--endpoint"])
