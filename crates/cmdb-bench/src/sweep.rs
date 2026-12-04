@@ -22,6 +22,7 @@ use tokio_util::sync::CancellationToken;
 struct Session<'a> {
     args: &'a SweepArgs,
     collector_sha256: &'a str,
+    catalog_sha256: &'a str,
     stack: &'a Stack,
     plan: plan::Plan,
     coverage: &'a e2e::verify::Coverage,
@@ -53,6 +54,8 @@ pub(crate) async fn run(mut args: SweepArgs) -> Result<bool, String> {
         .or_else(|| temporary.as_ref().map(tempfile::TempDir::path))
         .ok_or("missing work directory")?;
     e2e::prepare_work(work).map_err(text)?;
+    let (catalog_snapshot, catalog_sha256) = snapshot_catalog(&args.catalog, work)?;
+    args.catalog = catalog_snapshot;
     let mut shutdown = signals::Shutdown::new()?;
     let cancel = shutdown.token();
     shutdown
@@ -62,7 +65,16 @@ pub(crate) async fn run(mut args: SweepArgs) -> Result<bool, String> {
                 .await
                 .map_err(text)?
                 .map_err(text)?;
-            let outcome = drive(&args, &collector_sha256, &stack, work, &admin, &cancel).await;
+            let outcome = drive(
+                &args,
+                &collector_sha256,
+                &catalog_sha256,
+                &stack,
+                work,
+                &admin,
+                &cancel,
+            )
+            .await;
             let cleanup = tokio::task::spawn_blocking(move || stack.finish())
                 .await
                 .map_err(text)
@@ -81,9 +93,35 @@ fn temporary_work() -> Result<tempfile::TempDir, String> {
         .tempdir_in(cache)
         .map_err(text)
 }
+
+fn snapshot_catalog(source: &Path, work: &Path) -> Result<(PathBuf, String), String> {
+    use std::io::{Read, Write};
+
+    let destination = work.join("catalog.snapshot");
+    let mut input = std::fs::File::open(source).map_err(text)?;
+    let mut output = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&destination)
+        .map_err(text)?;
+    let limit = u64::try_from(inventory_core::catalog::MAX_CATALOG_BYTES)
+        .map_err(|error| error.to_string())?
+        .saturating_add(1);
+    let copied = std::io::copy(&mut input.by_ref().take(limit), &mut output).map_err(text)?;
+    if copied == 0 || copied >= limit {
+        let _ = std::fs::remove_file(&destination);
+        return Err("catalog snapshot is empty or exceeds the size limit".into());
+    }
+    output.flush().map_err(text)?;
+    drop(output);
+    let digest = machine::sha256_file(&destination)?;
+    Ok((destination, digest))
+}
+
 async fn drive(
     args: &SweepArgs,
     collector_sha256: &str,
+    catalog_sha256: &str,
     stack: &Stack,
     work: &Path,
     admin: &str,
@@ -105,6 +143,7 @@ async fn drive(
     Session {
         args,
         collector_sha256,
+        catalog_sha256,
         stack,
         plan,
         coverage: &coverage,
@@ -210,6 +249,9 @@ impl Session<'_> {
         if machine::sha256_file(&self.args.collector)? != self.collector_sha256 {
             return Err("collector binary changed during benchmark".into());
         }
+        if machine::sha256_file(&self.args.catalog)? != self.catalog_sha256 {
+            return Err("catalog snapshot changed during benchmark".into());
+        }
         table::publish(&Table { headers, rows }, self.args.out.as_deref()).await?;
         Ok(success)
     }
@@ -240,15 +282,16 @@ impl Session<'_> {
         let settings = server::settings(connection).await?;
         let before = server::counters(connection).await?;
         let (cold, extras) = self.collect(database, index, "cold").await?;
-        let cold_sweep = self.verify_sweep(database, None).await;
-        let after = server::counters(connection).await?;
+        let after_cold = server::counters(connection).await?;
         let cold_database_bytes = server::database_bytes(connection).await?;
+        let cold_sweep = self.verify_sweep(database, None).await;
+        let before_warm = server::counters(connection).await?;
         let (warm, _) = self.collect(database, index, "warm").await?;
+        let warm_counters = server::counters(connection).await?.since(before_warm)?;
         let warm_seed_parity = match cold_sweep.as_ref() {
             Ok(cold_sweep) => self.verify_sweep(database, Some(cold_sweep)).await,
             Err(_) => Err("cold sweep evidence could not be verified".into()),
         };
-        let warm_counters = server::counters(connection).await?.since(after)?;
         let success = cold.code == 0 && warm.code == 0;
         let writer_sync_commit = matching_writer_setting(
             cold.lines.writer_synchronous_commit.as_deref(),
@@ -275,7 +318,7 @@ impl Session<'_> {
             cold: cold.lines,
             warm: warm.lines,
             cold_database_bytes,
-            cold_wal_bytes: after.since(before)?.wal,
+            cold_wal_bytes: after_cold.since(before)?.wal,
             warm_wal_bytes: warm_counters.wal,
             warm_rows_logged: warm_counters.logged,
             warm_rows_unlogged: warm_counters.unlogged,
@@ -357,7 +400,6 @@ impl Session<'_> {
         counts: (usize, usize),
         seed_parity: &str,
     ) -> Result<Vec<(String, String)>, String> {
-        let catalog = tokio::fs::read(&self.args.catalog).await.map_err(text)?;
         let mut headers = machine::headers(&e2e::workspace_root());
         let proxy = self.args.proxy.map_or_else(
             || "none".into(),
@@ -379,7 +421,7 @@ impl Session<'_> {
                 "seed_observation_semantics".into(),
                 "per_sweep_immediate_check_v2; each invocation must create a distinct completed sweep; latest-seen markers are verified before the next sweep".into(),
             ),
-            ("catalog_sha256".into(), machine::sha256_hex(&catalog)),
+            ("catalog_sha256".into(), self.catalog_sha256.to_owned()),
             (
                 "emulator_version".into(),
                 inventory_harness::emulator::PINNED_VERSION.into(),
@@ -476,6 +518,33 @@ fn collector_command(
         command.args(["--service", service]);
     });
     command
+}
+
+#[cfg(test)]
+mod snapshot_tests {
+    use super::snapshot_catalog;
+
+    #[test]
+    fn the_digest_and_later_inputs_use_the_same_catalog_snapshot() -> Result<(), String> {
+        let directory = tempfile::tempdir().map_err(text)?;
+        let source = directory.path().join("source.catalog");
+        let work = directory.path().join("work");
+        std::fs::create_dir(&work).map_err(text)?;
+        std::fs::write(&source, b"catalog bytes").map_err(text)?;
+
+        let (snapshot, digest) = snapshot_catalog(&source, &work)?;
+        assert_eq!(std::fs::read(&snapshot).map_err(text)?, b"catalog bytes");
+        assert_eq!(digest, super::machine::sha256_hex(b"catalog bytes"));
+
+        std::fs::write(&source, b"replacement bytes").map_err(text)?;
+        assert_eq!(std::fs::read(&snapshot).map_err(text)?, b"catalog bytes");
+        assert_eq!(super::machine::sha256_file(&snapshot)?, digest);
+        Ok(())
+    }
+
+    fn text(error: impl std::fmt::Display) -> String {
+        error.to_string()
+    }
 }
 
 fn append_proxy_headers(headers: &mut Vec<(String, String)>) {
