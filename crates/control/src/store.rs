@@ -125,7 +125,7 @@ impl ControlStore {
             )
             .fetch_one(&mut *lock_connection)
             .await?;
-            let mut tx = (&mut *lock_connection).begin().await?;
+            let mut tx = (*lock_connection).begin().await?;
             if !installed {
                 sqlx::raw_sql(include_str!("store/schema.sql"))
                     .execute(&mut *tx)
@@ -149,7 +149,7 @@ impl ControlStore {
         let schema_unlocked = release_advisory_lock(&mut lock_connection, 1).await;
         match (schema_initialized, schema_unlocked) {
             (Err(error), _) => Err(error),
-            (Ok(()), Err(error)) => Err(error.into()),
+            (Ok(()), Err(error)) => Err(error),
             (Ok(()), Ok(true)) => {
                 // Index builds must not retain the legacy schema lock: old daemons
                 // wait on that key inside transactions, and CREATE INDEX CONCURRENTLY
@@ -160,7 +160,7 @@ impl ControlStore {
                 let index_unlocked = release_advisory_lock(&mut lock_connection, 2).await;
                 match (indexed, index_unlocked) {
                     (Err(error), _) => Err(error),
-                    (Ok(()), Err(error)) => Err(error.into()),
+                    (Ok(()), Err(error)) => Err(error),
                     (Ok(()), Ok(true)) => Ok(()),
                     (Ok(()), Ok(false)) => Err(Error::Invalid("control index lock was not held")),
                 }
