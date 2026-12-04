@@ -92,6 +92,8 @@ impl<'a, 'catalog> Page<'a, 'catalog> {
     ) -> Result<(PageParts, usize), SweepError> {
         let mut collected = Collection::new(self.ancestry, total_rows)?;
         let child_context = self.child_context();
+        let mut context_projection = None;
+        let cache_context_projection = total_rows > 1;
         loop {
             checkpoint(self.context.executor).await?;
             let chunk = selection::select(self, selected, collected.offset)?;
@@ -102,7 +104,13 @@ impl<'a, 'catalog> Page<'a, 'catalog> {
             if chunk.items.is_empty() {
                 continue;
             }
-            let next = self.parts(&child_context, chunk, &mut collected.budget)?;
+            let next = self.parts(
+                &child_context,
+                chunk,
+                &mut collected.budget,
+                &mut context_projection,
+                cache_context_projection,
+            )?;
             append(&mut collected.parts, next, &mut collected.tag_pairs)?;
         }
         collected.parts.skipped_child_requests = collected.budget.skipped_requests();
