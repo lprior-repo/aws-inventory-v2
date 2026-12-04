@@ -153,6 +153,116 @@ async fn resume(store: &PgStore, _: &PgPool, _: &str) -> TestResult {
     Ok(())
 }
 
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_work_given_resume_then_pending_claim_is_fenced() -> TestResult {
+    run(resume_pending_claim).await
+}
+
+async fn resume_pending_claim(store: &PgStore, pool: &PgPool, url: &str) -> TestResult {
+    let account = AccountId::parse("123456789012")?;
+    let sweep = SweepId::new("resume-race".to_owned())?;
+    store
+        .create_sweep_manifest(&sweep, account.as_str())
+        .await?;
+    store
+        .seed_works(&[
+            work("resume-race", "us-east-1")?,
+            work("resume-race", "us-west-2")?,
+        ])
+        .await?;
+    let first = claim(store, "resume-race", 100).await?;
+    let second = claim(store, "resume-race", 100).await?;
+    let (pending, _expiring) = if first.scope() < second.scope() {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    store.release_lease(pending).await?;
+
+    // Keep the later leased row locked so the public resume operation pauses
+    // after it has acquired earlier rows in scope-key order. A concurrent
+    // unguarded claim must skip the earlier pending row locked by resume.
+    let mut blocker = pool.begin().await?;
+    let locked: (i64, i64) = sqlx::query_as(
+        "SELECT state,lease_until FROM inventory.work_queue WHERE sweep_id=$1 ORDER BY scope_key DESC LIMIT 1 FOR UPDATE",
+    )
+    .bind(sweep.as_str())
+    .fetch_one(&mut *blocker)
+    .await?;
+    assert_eq!(locked, (1, 120));
+    let resumer =
+        crate::postgres_work::catalog_store::open_store(url, PgWriteConfig::default()).await?;
+    let resume_account = account.clone();
+    let resume_sweep = sweep.clone();
+    let resume = tokio::spawn(async move {
+        let result = resumer.resume_sweep(&resume_sweep, &resume_account).await;
+        resumer.close().await;
+        result
+    });
+    if !wait_for_lock_wait(
+        pool,
+        &resume,
+        "SELECT %generation,lease_until FROM work_queue%",
+    )
+    .await?
+    {
+        blocker.rollback().await?;
+        let _ = resume.await;
+        return Err("resume did not block on the deliberately locked expired lease".into());
+    }
+
+    let during_resume = store.claim(&sweep, 100, 100).await?;
+    if during_resume.is_some() {
+        blocker.rollback().await?;
+        let _ = resume.await;
+        return Err("pending claim acquired a row while resume held its all-row lock".into());
+    }
+
+    blocker.commit().await?;
+    resume.await??;
+    let now = i64::try_from(std::time::UNIX_EPOCH.elapsed()?.as_millis())?;
+    let current = store
+        .claim(&sweep, now, 60_000)
+        .await?
+        .ok_or("pending claim returned no lease after resume")?;
+    store
+        .finish_scope(
+            current,
+            ScopeOutcome::Partial,
+            now.checked_add(1).ok_or("time overflow")?,
+            None,
+        )
+        .await?;
+    Ok(())
+}
+
+async fn wait_for_lock_wait<T>(
+    pool: &PgPool,
+    task: &tokio::task::JoinHandle<T>,
+    query_pattern: &str,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        if task.is_finished() {
+            return Ok(false);
+        }
+        let waiting: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND state='active' AND wait_event_type='Lock' AND query LIKE $1)",
+        )
+        .bind(query_pattern)
+        .fetch_one(pool)
+        .await?;
+        if waiting {
+            return Ok(true);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Ok(false);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
 async fn check_manifest(store: &PgStore, sweep: &SweepId, account: &AccountId) -> TestResult {
     assert!(matches!(
         store.resume_sweep(sweep, account).await,
