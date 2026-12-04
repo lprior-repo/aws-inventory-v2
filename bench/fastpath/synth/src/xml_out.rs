@@ -223,7 +223,8 @@ pub(crate) fn body(
                     let target = target_of(payload)?;
                     if let Some((_, v)) = fields.iter().find(|(n, _)| n == payload_name) {
                         // Root element name: the member's xmlName, else the target's xmlName,
-                        // else the target shape name.
+                        // else the target shape name. Real services sometimes differ, so
+                        // decoders must not validate the root name.
                         let root = str_trait(payload, "smithy.api#xmlName")
                             .map_or_else(|| shape_xml_name(model, target), str::to_owned);
                         w.element(&root, target, Some(payload), v, &attrs)?;

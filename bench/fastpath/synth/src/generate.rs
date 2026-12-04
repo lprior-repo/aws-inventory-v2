@@ -219,12 +219,21 @@ fn bound_safe(member: &Json, v: V) -> V {
     if trait_of(member, "smithy.api#httpPrefixHeaders").is_some()
         && let V::Map(entries) = v
     {
+        // Keys become header-name suffixes, so they must be tokens. Keys that collide after
+        // sanitizing keep only their first entry, so the header list has no duplicates.
+        let mut seen = std::collections::BTreeSet::new();
         return V::Map(
             entries
                 .into_iter()
-                .map(|(k, item)| match item {
-                    V::Str(s) => (k, V::Str(header_safe(&s))),
-                    other => (k, other),
+                .filter_map(|(k, item)| {
+                    let k = token_safe(&k);
+                    if !seen.insert(k.clone()) {
+                        return None;
+                    }
+                    Some(match item {
+                        V::Str(s) => (k, V::Str(header_safe(&s))),
+                        other => (k, other),
+                    })
                 })
                 .collect(),
         );
@@ -239,7 +248,8 @@ pub(crate) fn header_safe(s: &str) -> String {
         .collect()
 }
 
-/// Replaces characters outside the XML 1.0 `Char` production with `?`.
+/// Replaces characters outside the XML 1.0 `Char` production with `?`. Carriage return is
+/// replaced too: XML parsers normalize a raw `\r` to `\n`, so it cannot survive a round trip.
 pub(crate) fn xml_safe(s: &str) -> String {
     s.chars()
         .map(|c| if is_xml_char(c) { c } else { '?' })
@@ -249,8 +259,18 @@ pub(crate) fn xml_safe(s: &str) -> String {
 fn is_xml_char(c: char) -> bool {
     matches!(
         c,
-        '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}'
+        '\t' | '\n' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}'
     )
+}
+
+/// Makes a prefix-header map key an HTTP token: characters outside the token set become `_`,
+/// and an empty key becomes `_`.
+pub(crate) fn token_safe(s: &str) -> String {
+    let token = |c: char| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c);
+    if s.is_empty() {
+        return "_".to_owned();
+    }
+    s.chars().map(|c| if token(c) { c } else { '_' }).collect()
 }
 
 fn hard_string(rng: &mut Rng) -> String {
@@ -317,6 +337,9 @@ mod tests {
     #[test]
     fn xml_and_header_sanitizers_keep_only_legal_characters() {
         assert_eq!(xml_safe("a\u{1}b\tc\nd\u{1F600}"), "a?b\tc\nd\u{1F600}");
+        assert_eq!(xml_safe("a\rb"), "a?b");
+        assert_eq!(token_safe("X-Key:1 é"), "X-Key_1__");
+        assert_eq!(token_safe(""), "_");
         assert!(xml_safe(HARD_STRINGS[0]).chars().all(is_xml_char));
         assert_eq!(header_safe("caf\u{e9} x\ty"), "caf_ x_y");
         assert!(

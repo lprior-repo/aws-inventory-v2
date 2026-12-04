@@ -656,6 +656,7 @@ impl<'r> Reader<'r> {
                     Node::Elem(e) => typed_text(kind, &e.text)?,
                     Node::Text(s) => typed_text(kind, s)?,
                 };
+                check_enum(self.model, shape, kind, &expected_from_json(kind, &v)?)?;
                 Ok(v)
             }
         }
@@ -672,17 +673,19 @@ impl<'r> Reader<'r> {
 
     /// A map read from XML entry elements, each holding a `key` and a `value` child.
     fn xml_map(&self, shape: &str, entries: Vec<Node<'_>>) -> Result<Value> {
-        let (_, value) = self.model.map_members(shape)?;
+        let (key_member, value) = self.model.map_members(shape)?;
+        let key_name = str_trait(key_member, "smithy.api#xmlName").unwrap_or("key");
+        let value_name = str_trait(value, "smithy.api#xmlName").unwrap_or("value");
         let value_target = target_of(value)?;
         let mut obj = Map::new();
         for entry in entries {
             let key = entry
-                .field("key")
+                .field(key_name)
                 .ok_or_else(|| wire_err("map entry without a key"))?
                 .text()?
                 .unwrap_or_default();
             let val = entry
-                .field("value")
+                .field(value_name)
                 .ok_or_else(|| wire_err("map entry without a value"))?;
             obj.insert(key, self.typed(value_target, val)?);
         }
