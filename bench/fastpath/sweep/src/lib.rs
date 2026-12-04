@@ -9,6 +9,7 @@ pub mod chain;
 pub mod config;
 pub mod creds;
 pub mod endpoints;
+pub mod limits;
 pub mod pg;
 pub mod report;
 pub mod retry;

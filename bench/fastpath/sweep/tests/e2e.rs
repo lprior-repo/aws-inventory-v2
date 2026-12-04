@@ -28,6 +28,9 @@ const PG_PORT: u16 = 55432;
 const RESOURCES: &str = "2000";
 /// Region the mock disables in the fourth scenario.
 const DISABLED: &str = "ap-south-1";
+/// The opt-in operation. Sweeps leave it out unless `--include list_resources` names it, so
+/// the clean sweep includes it and later sweeps keep its clean rows.
+const OPT_IN: &str = "resource_explorer_2_list_resources";
 
 /// A PostgreSQL cluster that listens on a unix socket only. Stopped and removed on drop.
 struct Postgres {
@@ -406,9 +409,15 @@ fn e2e_single_account_all_regions() {
     let db_url = pg.url();
     let denied_table = "ec2_describe_volumes";
 
-    // 1. Clean sweep: every table, region and outcome matches the mock's promise.
+    // 1. Clean sweep, with the opt-in operation: every table, region and outcome matches the mock's promise.
     let (mock_a, exp_a) = start_mock(&work, "clean", &["--seed", "1"]);
-    let a = run_sweep(&work, "clean", &mock_a, &db_url, &[]);
+    let a = run_sweep(
+        &work,
+        "clean",
+        &mock_a,
+        &db_url,
+        &["--include", "list_resources"],
+    );
     assert!(a.status.success(), "clean sweep failed:\n{}", a.stderr);
     assert_eq!(a.report["status"], "complete");
     assert_eq!(a.report["totals"]["failed"], 0);
@@ -436,6 +445,8 @@ fn e2e_single_account_all_regions() {
     let (mock_b, exp_b) = start_mock(&work, "throttle", &["--seed", "2", "--throttle", "0.2"]);
     let b = run_sweep(&work, "throttle", &mock_b, &db_url, &[]);
     assert!(b.status.success(), "throttled sweep failed:\n{}", b.stderr);
+    // The opt-in table is not part of this sweep, so it keeps sweep A's rows.
+    let exp_b = exp_b.keeping_table(OPT_IN, &exp_a);
     assert!(
         b.report["totals"]["retries"].as_i64().unwrap_or(0) > 0,
         "throttling produced no retries"
@@ -471,7 +482,9 @@ fn e2e_single_account_all_regions() {
         "a partial sweep exits 3:\n{}",
         c.stderr
     );
-    let want_c = exp_c.keeping_table(denied_table, &exp_b);
+    let want_c = exp_c
+        .keeping_table(denied_table, &exp_b)
+        .keeping_table(OPT_IN, &exp_a);
     let c_id = block_on(async {
         let db = pg.client().await;
         assert_rows(&db, &want_c, "deny").await;
@@ -479,7 +492,10 @@ fn e2e_single_account_all_regions() {
         assert_eq!(sweep_status(&db, id).await, "partial");
         assert_eq!(
             sweep_column(&db, id, "resources").await,
-            exp_c.without_table(denied_table).total(),
+            exp_c
+                .without_table(denied_table)
+                .without_table(OPT_IN)
+                .total(),
             "resources, deny"
         );
         let outs = outcomes(&db, id).await;
@@ -520,11 +536,13 @@ fn e2e_single_account_all_regions() {
         "a partial sweep exits 3:\n{}",
         d.stderr
     );
-    let mut want_d = exp_d.clone();
+    let mut want_d = exp_d.keeping_table(OPT_IN, &exp_a);
     for (table, regions) in want_d.0.iter_mut() {
         if let Some(n) = regions.get_mut(DISABLED) {
             *n = if table == denied_table {
                 exp_b.0[table][DISABLED]
+            } else if table == OPT_IN {
+                exp_a.0[table][DISABLED]
             } else {
                 exp_c.0[table][DISABLED]
             };
@@ -545,7 +563,7 @@ fn e2e_single_account_all_regions() {
         assert!(outs.iter().filter(|o| o.2 != DISABLED).all(|o| o.3 == "ok"));
         assert_eq!(
             sweep_column(&db, id, "resources").await,
-            exp_d.without_region(DISABLED).total(),
+            exp_d.without_region(DISABLED).without_table(OPT_IN).total(),
             "resources, disabled"
         );
         id

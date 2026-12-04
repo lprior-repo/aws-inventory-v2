@@ -1,17 +1,23 @@
-//! One sweep from start to commit: credentials, TLS roots, the database
-//! transaction, collection, and the final COMMIT.
+//! One sweep from start to commit.
 //!
-//! A sweep is `complete` when every chain finished OK, and `partial` when any
-//! chain did not (including the deadline). Only a fatal error is `failed`, and
-//! then the transaction is rolled back. Rows from chains that did not finish OK
-//! never become current: see `pg::finalize`.
+//! Timeline. The database is opened (connect, sweep lock, sweep id reserved) at the same
+//! time as credentials and TLS roots are loaded. Once those are ready, the chains start,
+//! and the schema setup and the writers run beside them. Writers wait for setup and
+//! buffer nothing themselves: chains fill the bounded channel until they start.
+//!
+//! A sweep is `complete` when every scope finished OK (or its service is unavailable),
+//! and `partial` otherwise (including the deadline). A fatal error is `failed`, and its
+//! rows are deleted where possible. Rows of chains that did not finish OK never become
+//! current: see `pg::finalize`.
 
-use crate::chain::{Batch, BufferPool, DnsCache, Shared, Status, Stop};
+use crate::chain::{Batch, BufferPool, DnsCache, Shared, Stop};
 use crate::config::Config;
 use crate::creds;
-use crate::pg::{self, SslChoice};
+use crate::pg::writer::{self, Queue, Setup};
+use crate::pg::{self, Finish, SslChoice, Writers};
 use crate::report::{self, Header, Report, Timeline};
-use crate::{Error, Result, schedule};
+use crate::schedule::{self, Selection};
+use crate::{Error, Result};
 use rustls::RootCertStore;
 use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject;
@@ -19,10 +25,11 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::{Semaphore, mpsc, watch};
+use tokio::sync::{Mutex, Semaphore, mpsc, watch};
 use tokio::task::JoinHandle;
+use tokio_postgres::Client;
 
-/// Batches queued for the writer. Chains wait when it is full.
+/// Batches queued for the writers. Chains wait when it is full.
 const CHANNEL_CAPACITY: usize = 64;
 const MAX_CA_FILE: u64 = 1 << 20;
 /// Time allowed after the deadline for the final COMMIT and cleanup. Past this,
@@ -59,60 +66,135 @@ pub async fn run(cfg: Config) -> Result<Report> {
     if let Err(error) = &result {
         // Anything still running stops now and releases its writer sender.
         let _ = stop_tx.send(Stop::Aborted);
-        fail_slot(&slot, error).await;
+        fail_slot(&mut slot, error).await;
     }
     timer.abort();
     result
 }
 
 /// Rolls back and marks the sweep failed, if the sweep has a database.
-async fn fail_slot(slot: &Option<Db>, error: &Error) {
-    if let Some(db) = slot {
+async fn fail_slot(slot: &mut Option<Db>, error: &Error) {
+    if let Some(db) = slot.as_mut() {
         db.fail(error).await;
     }
 }
 
-/// The control connection and the transaction's connection of one sweep.
+/// The control connection of one sweep, which holds its lock, and the sweep's id.
 struct Db {
-    /// Autocommit connection: setup and the failure path.
-    control: tokio_postgres::Client,
-    /// Holds the sweep lock for the whole sweep, and runs the COPYs inside the
-    /// open transaction.
-    writer: Arc<tokio_postgres::Client>,
+    control: Arc<Client>,
     sweep_id: i64,
+    /// How writer connections are opened.
+    writers: Writers,
+    /// Schema setup, while it runs. The failure path waits for it first.
+    setup: Option<JoinHandle<Result<()>>>,
 }
 
 impl Db {
-    async fn open(
-        config: &tokio_postgres::Config,
-        choice: SslChoice,
-        tls: Option<Arc<rustls::ClientConfig>>,
-    ) -> Result<Self> {
-        let writer = Arc::new(pg::connect(config, choice, tls.clone()).await?);
-        // The lock comes first: no DDL or sweep row before this sweep owns the database.
-        pg::lock_sweep(&writer).await?;
-        let control = pg::connect(config, choice, tls).await?;
-        let sweep_id = pg::setup(&control, fastpath::ops::ALL).await?;
-        if let Err(e) = pg::begin(&writer).await {
-            let _ = pg::mark_failed(&control, sweep_id, &e.to_string()).await;
-            return Err(e);
+    /// Connects, takes the sweep lock and reserves the sweep id. The schema is brought up
+    /// to date later, by [`prepare_schema`], while collection runs.
+    async fn open(url: &str, pg_ca: Option<&Path>, writers: usize) -> Result<Self> {
+        let (config, choice) = pg::parse_url(url)?;
+        if choice == SslChoice::Require {
+            eprintln!(
+                "fastsweep: warning: sslmode=require encrypts the database connection \
+                 but does not verify the server certificate; use sslmode=verify-full to verify it"
+            );
         }
+        let tls = pg::tls_for(choice, pg_ca).await?;
+        let control = pg::open_control(&config, choice, tls.clone()).await?;
+        let sweep_id = pg::reserve(&control).await?;
         Ok(Self {
-            control,
-            writer,
+            control: Arc::new(control),
             sweep_id,
+            writers: Writers {
+                config,
+                choice,
+                tls,
+                count: writers,
+            },
+            setup: None,
         })
     }
 
-    /// Rolls back and marks the sweep failed. Each step is bounded, and errors are
-    /// dropped: the original error is what the user needs to see.
-    async fn fail(&self, error: &Error) {
-        let _ = tokio::time::timeout(FAIL_STEP, pg::rollback(&self.writer)).await;
+    /// Rolls back and marks the sweep failed, then deletes what it wrote. Each step is
+    /// bounded, and errors are dropped: the original error is what the user needs to see.
+    async fn fail(&mut self, error: &Error) {
+        if let Some(task) = self.setup.take() {
+            let _ = tokio::time::timeout(FAIL_STEP, task).await;
+        }
+        let _ = tokio::time::timeout(FAIL_STEP, pg::rollback(&self.control)).await;
         let _ = tokio::time::timeout(
             FAIL_STEP,
             pg::mark_failed(&self.control, self.sweep_id, &error.to_string()),
         )
         .await;
+        let _ = tokio::time::timeout(
+            FAIL_STEP * 2,
+            pg::delete_sweep_rows(&self.control, fastpath::ops::ALL, self.sweep_id),
+        )
+        .await;
+    }
+}
+
+/// Setup that runs beside collection. Writers start only when it reports Ready.
+async fn prepare_schema(
+    control: Arc<Client>,
+    sweep_id: i64,
+    ready: watch::Sender<Setup>,
+    stop: watch::Sender<Stop>,
+) -> Result<()> {
+    match pg::prepare(&control, fastpath::ops::ALL, sweep_id).await {
+        Ok(()) => {
+            let _ = ready.send(Setup::Ready);
+            Ok(())
+        }
+        Err(e) => {
+            let _ = ready.send(Setup::Failed);
+            let _ = stop.send(Stop::Aborted);
+            Err(e)
+        }
+    }
+}
+
+async fn load_credentials(profile: Option<String>) -> Result<(creds::Loaded, Duration)> {
+    let started = Instant::now();
+    let loaded = tokio::task::spawn_blocking(move || creds::load(profile.as_deref()))
+        .await
+        .map_err(|_| Error::Credentials("credential loading panicked".into()))??;
+    Ok((loaded, started.elapsed()))
+}
+
+async fn load_tls(
+    ca_file: Option<std::path::PathBuf>,
+) -> Result<Option<Arc<rustls::ClientConfig>>> {
+    tokio::task::spawn_blocking(move || tls_config(ca_file.as_deref()))
+        .await
+        .map_err(|_| Error::Usage("TLS setup panicked".into()))?
+}
+
+async fn open_database(cfg: &Config) -> Result<(Option<Db>, Duration)> {
+    let started = Instant::now();
+    let db = match &cfg.database_url {
+        Some(url) => Some(Db::open(url, cfg.pg_ca_file.as_deref(), cfg.writers).await?),
+        None => None,
+    };
+    Ok((db, started.elapsed()))
+}
+
+fn warn_if_expiring(loaded: &creds::Loaded, deadline: Duration) {
+    let Some(expires) = loaded.expires_at else {
+        return;
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+    let left = expires.saturating_sub(now);
+    if left < i64::try_from(deadline.as_secs()).unwrap_or(i64::MAX) {
+        eprintln!(
+            "fastsweep: warning: credentials expire in {left} seconds, before the {} second deadline; \
+             chains that run after expiry fail with ExpiredCredentials",
+            deadline.as_secs()
+        );
     }
 }
 
@@ -123,135 +205,117 @@ async fn sweep(
     stop_rx: watch::Receiver<Stop>,
     slot: &mut Option<Db>,
 ) -> Result<Report> {
-    let profile = cfg.profile.clone();
-    let loaded = tokio::task::spawn_blocking(move || creds::load(profile.as_deref()))
-        .await
-        .map_err(|_| Error::Credentials("credential loading panicked".into()))??;
-    let credentials_time = t0.elapsed();
-    if let Some(expires) = loaded.expires_at {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-        let left = expires.saturating_sub(now);
-        if left < i64::try_from(cfg.deadline.as_secs()).unwrap_or(i64::MAX) {
-            eprintln!(
-                "fastsweep: warning: credentials expire in {left} seconds, before the {} second deadline; \
-                 chains that run after expiry fail with ExpiredCredentials",
-                cfg.deadline.as_secs()
-            );
-        }
-    }
-    let ca_file = cfg.ca_file.clone();
-    let tls = tokio::task::spawn_blocking(move || tls_config(ca_file.as_deref()))
-        .await
-        .map_err(|_| Error::Usage("TLS setup panicked".into()))??;
-
-    let setup_started = Instant::now();
-    if let Some(url) = &cfg.database_url {
-        let (config, choice) = pg::parse_url(url)?;
-        if choice == SslChoice::Require {
-            eprintln!(
-                "fastsweep: warning: sslmode=require encrypts the database connection \
-                 but does not verify the server certificate; use sslmode=verify-full to verify it"
-            );
-        }
-        let pg_tls = pg::tls_for(choice, cfg.pg_ca_file.as_deref()).await?;
-        *slot = Some(Db::open(&config, choice, pg_tls).await?);
-    }
-    let db = slot.as_ref();
-    let setup_time = setup_started.elapsed();
+    // Credentials, TLS roots and the database open run together.
+    let (opened, loaded, tls) = tokio::join!(
+        open_database(cfg),
+        load_credentials(cfg.profile.clone()),
+        load_tls(cfg.ca_file.clone()),
+    );
+    let (db, setup_time) = opened?;
+    *slot = db;
+    let (loaded, credentials_time) = loaded?;
+    let tls = tls?;
+    warn_if_expiring(&loaded, cfg.deadline);
+    let ops = fastpath::ops::ALL;
 
     let pool = Arc::new(BufferPool::default());
-    let (sink, writer_task) = match db {
-        Some(db) => {
-            let (tx, rx) = mpsc::channel::<Batch>(CHANNEL_CAPACITY);
-            let writer = db.writer.clone();
-            let stop = stop_tx.clone();
-            let writer_pool = pool.clone();
-            let task: JoinHandle<Result<u64>> = tokio::spawn(async move {
-                let result = pg::write(writer, rx, writer_pool).await;
-                if result.is_err() {
-                    // Stop the chains now, so they do not collect rows nobody will store.
-                    let _ = stop.send(Stop::Aborted);
-                }
-                result
-            });
-            (Some(tx), Some(task))
-        }
-        None => (None, None),
-    };
+    let mut writer_tasks: Vec<JoinHandle<Result<u64>>> = Vec::new();
+    let mut sink = None;
+    if let Some(db) = slot.as_mut() {
+        let (tx, rx) = mpsc::channel::<Batch>(CHANNEL_CAPACITY);
+        let (ready_tx, ready_rx) = watch::channel(Setup::Pending);
+        let queue: Queue = Arc::new(Mutex::new(rx));
+        writer_tasks = writer::spawn(&db.writers, queue, ready_rx, pool.clone());
+        db.setup = Some(tokio::spawn(prepare_schema(
+            db.control.clone(),
+            db.sweep_id,
+            ready_tx,
+            stop_tx.clone(),
+        )));
+        sink = Some(tx);
+    }
     // Budget permits are KiB, so the budget bounds the memory of batches in flight.
     let budget_units = (cfg.max_buffer_bytes / 1024).max(1);
     let shared = Shared {
-        sweep_id: db.map_or(0, |d| d.sweep_id),
+        sweep_id: slot.as_ref().map_or(0, |d| d.sweep_id),
         t0,
         credentials: Arc::new(loaded.credentials),
         tls,
         over: cfg.endpoint_override.clone(),
         request_timeout: cfg.request_timeout,
+        chain_budget: cfg.chain_budget,
         permits: Arc::new(Semaphore::new(cfg.max_connections)),
         stop: stop_rx,
         sink,
         budget: Arc::new(Semaphore::new(budget_units)),
         budget_units,
-        pool,
+        pool: pool.clone(),
         dns: Arc::new(DnsCache::default()),
     };
 
+    let selection = Selection {
+        services: cfg.services.clone(),
+        include_list_resources: cfg.include_list_resources,
+    };
     let collection_started = Instant::now();
+    // `collect` drops every batch sender, on success and on error alike, so the writers finish.
     let collected = schedule::collect(
         shared,
-        fastpath::ops::ALL,
-        cfg.services.as_deref(),
+        ops,
+        &selection,
         cfg.regions.clone(),
         &cfg.home_region,
     )
     .await;
-    // The writer ends once every sender is gone. `collect` drops all of them,
-    // on success and on error alike.
-    let written = match writer_task {
+    let setup_result = match slot.as_mut().and_then(|d| d.setup.take()) {
         Some(task) => task
             .await
-            .map_err(|_| Error::Sweep("writer task panicked".into()))
+            .map_err(|_| Error::Sweep("schema setup panicked".into()))
             .and_then(|r| r),
-        None => Ok(0),
+        None => Ok(()),
     };
+    let written = join_writers(writer_tasks).await;
     let collection_time = collection_started.elapsed();
-    let collected = match (collected, written) {
-        (Ok(collected), Ok(_)) => collected,
-        (Err(e), _) | (Ok(_), Err(e)) => return Err(e),
-    };
+    setup_result?;
+    written?;
+    let collected = collected?;
 
-    let partial = collected.results.iter().any(|r| r.status != Status::Ok);
+    let partial = collected.results.iter().any(|r| !r.status.scope_complete());
     let status = if partial { "partial" } else { "complete" };
-    let timeline = |commit| Timeline {
-        credentials: credentials_time,
-        setup: setup_time,
-        identity: collected.identity,
-        discovery: collected.discovery,
-        collection: collection_time,
-        commit,
-        total: t0.elapsed(),
-    };
+    if slot.is_some() && collected.account.is_none() {
+        return Err(Error::Sweep(
+            "GetCallerIdentity returned no account, so the rows cannot be scoped to one; nothing was made current"
+                .into(),
+        ));
+    }
     let header = |commit, error| Header {
         status,
-        sweep_id: db.map(|d| d.sweep_id),
+        sweep_id: slot.as_ref().map(|d| d.sweep_id),
         account: collected.account.clone(),
         credentials_source: loaded.source.to_string(),
         regions: collected.regions.clone(),
-        timeline: timeline(commit),
+        timeline: Timeline {
+            credentials: credentials_time,
+            setup: setup_time,
+            identity: collected.identity,
+            discovery: collected.discovery,
+            collection: collection_time,
+            commit,
+            total: t0.elapsed(),
+        },
         cpu: report::cpu_time(),
         error,
     };
 
     let commit_started = Instant::now();
-    if let Some(db) = db {
+    if let Some(db) = slot.as_ref() {
+        let account = collected.account.clone().unwrap_or_default();
         // The stored report carries the timings known before the commit.
         let stored = Report::build(header(Duration::ZERO, None), &collected.results);
-        let finish = pg::Finish {
+        let finish = Finish {
             sweep_id: db.sweep_id,
             status,
-            account: collected.account.as_deref(),
+            account: &account,
             regions: &collected.regions,
             resources: count(stored.rows),
             requests: count(stored.requests),
@@ -259,13 +323,50 @@ async fn sweep(
             wall_ms: count(u64::try_from(stored.timeline.total.as_millis()).unwrap_or(u64::MAX)),
             report: stored.to_json(),
             outcomes: &collected.results,
-            keep: i64::from(cfg.keep),
         };
-        pg::finalize(&db.writer, &finish).await?;
-        pg::commit(&db.writer).await?;
+        pg::finalize(&db.control, &finish).await?;
+        // Retention runs after the commit. Its failure does not fail the sweep.
+        let tables: Vec<&str> = ops.iter().map(|e| e.meta.table).collect();
+        let forget = cfg
+            .forget_scopes_older_than_days
+            .and_then(|d| i32::try_from(d).ok());
+        if let Err(e) = pg::prune(
+            &db.control,
+            &tables,
+            db.sweep_id,
+            i64::from(cfg.keep),
+            forget,
+        )
+        .await
+        {
+            eprintln!(
+                "fastsweep: warning: retention failed after the commit; the sweep stands: {e}"
+            );
+        }
     }
     let commit_time = commit_started.elapsed();
     Ok(Report::build(header(commit_time, None), &collected.results))
+}
+
+/// Waits for every writer and returns the rows they stored. The first error wins.
+async fn join_writers(tasks: Vec<JoinHandle<Result<u64>>>) -> Result<u64> {
+    let mut stored = 0_u64;
+    let mut first_error = None;
+    for task in tasks {
+        match task.await {
+            Ok(Ok(rows)) => stored += rows,
+            Ok(Err(e)) => {
+                first_error.get_or_insert(e);
+            }
+            Err(_) => {
+                first_error.get_or_insert(Error::Database("writer task panicked".into()));
+            }
+        }
+    }
+    match first_error {
+        Some(e) => Err(e),
+        None => Ok(stored),
+    }
 }
 
 fn count(v: u64) -> i64 {
@@ -374,7 +475,7 @@ mod tests {
         let mut slot: Option<Db> = None;
         // Opens the sweep, then never finishes: the timeout drops this future, as the grace bound does.
         let stuck = async {
-            slot = Some(Db::open(&cfg, choice, tls.clone()).await.expect("open"));
+            slot = Some(Db::open(&url, None, 1).await.expect("open"));
             std::future::pending::<()>().await;
         };
         let _ = tokio::time::timeout(Duration::from_secs(60), stuck).await;
@@ -382,7 +483,7 @@ mod tests {
             .as_ref()
             .expect("the handle survives the timeout")
             .sweep_id;
-        fail_slot(&slot, &Error::Sweep("grace period exceeded".into())).await;
+        fail_slot(&mut slot, &Error::Sweep("grace period exceeded".into())).await;
 
         let check = pg::connect(&cfg, choice, tls).await.expect("check");
         let row = check

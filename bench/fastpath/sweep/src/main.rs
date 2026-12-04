@@ -7,13 +7,17 @@ use sweep::config::{Cli, Config};
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let json_path = cli.json_report.clone();
-    let cfg = match Config::from_cli(cli) {
+    let fd_soft = sweep::limits::raise_open_file_limit();
+    let cfg = match Config::from_cli(cli, fd_soft) {
         Ok(cfg) => cfg,
         Err(e) => {
             eprintln!("fastsweep: {e}");
             return ExitCode::from(2);
         }
     };
+    for warning in &cfg.warnings {
+        eprintln!("fastsweep: warning: {warning}");
+    }
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

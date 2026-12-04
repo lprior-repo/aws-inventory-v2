@@ -77,8 +77,40 @@ pub fn module_of(entry: &OpEntry) -> String {
         .to_owned()
 }
 
-fn selected(entry: &OpEntry, services: Option<&[String]>) -> bool {
-    services.is_none_or(|list| list.contains(&normalise_module(&module_of(entry))))
+/// Which operations a sweep runs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Selection {
+    /// Normalised module names, or `None` for every module.
+    pub services: Option<Vec<String>>,
+    /// Whether the opt-in operations join the default set.
+    pub include_list_resources: bool,
+}
+
+impl Selection {
+    /// Whether `entry` runs. Opt-in operations run when their module is named explicitly,
+    /// or when `--include` adds them to the module selection.
+    pub fn selects(&self, entry: &OpEntry) -> bool {
+        let module = normalise_module(&module_of(entry));
+        let listed = self
+            .services
+            .as_ref()
+            .is_none_or(|list| list.contains(&module));
+        if !is_opt_in(entry) {
+            return listed;
+        }
+        let named = self
+            .services
+            .as_ref()
+            .is_some_and(|list| list.contains(&module));
+        named || (self.include_list_resources && listed)
+    }
+}
+
+/// Operations left out of the default set: resource-explorer-2 ListResources returns
+/// every resource of every view and is slow and costly on large accounts.
+pub fn is_opt_in(entry: &OpEntry) -> bool {
+    entry.meta.service_endpoint_prefix == "resource-explorer-2"
+        && entry.meta.operation == "ListResources"
 }
 
 fn is_discovery(entry: &OpEntry) -> bool {
@@ -102,11 +134,12 @@ impl Drop for AbortOnDrop {
 }
 
 /// Runs every selected chain. Discovery and identity always run; their rows are
-/// recorded only when their operation is selected.
+/// recorded only when their operation is selected. Global chains and the home
+/// region's chains start at once. The other regions start when discovery answers.
 pub async fn collect(
     shared: Shared,
     ops: &[&'static OpEntry],
-    services: Option<&[String]>,
+    selection: &Selection,
     explicit_regions: Option<Vec<String>>,
     home_region: &str,
 ) -> Result<Collected> {
@@ -125,13 +158,13 @@ pub async fn collect(
         entry: discovery_entry,
         route: home_route,
         capture: Capture::RegionNames,
-        record: selected(discovery_entry, services),
+        record: selection.selects(discovery_entry),
     };
     let identity = ChainSpec {
         entry: identity_entry,
         route: endpoints::identity_route(&identity_entry.meta),
         capture: Capture::Account,
-        record: selected(identity_entry, services),
+        record: selection.selects(identity_entry),
     };
     let mut discovery_task = tokio::spawn(chain::run(shared.clone(), discovery));
     let mut identity_task = tokio::spawn(chain::run(shared.clone(), identity));
@@ -144,7 +177,7 @@ pub async fn collect(
     let plain: Vec<&'static OpEntry> = ops
         .iter()
         .copied()
-        .filter(|e| !is_discovery(e) && !is_identity(e) && selected(e, services))
+        .filter(|e| !is_discovery(e) && !is_identity(e) && selection.selects(e))
         .collect();
     for entry in plain
         .iter()
@@ -158,16 +191,17 @@ pub async fn collect(
         );
     }
 
+    let home = vec![home_region.to_owned()];
+    let started_now = explicit_regions.clone().unwrap_or_else(|| home.clone());
+    spawn_regional(&mut set, &shared, &plain, &started_now);
+
     let mut results = Vec::new();
-    if let Some(list) = &explicit_regions {
-        spawn_regional(&mut set, &shared, &plain, list);
-    }
     let found = (&mut discovery_task).await.map_err(join_error)?;
     let discovery_time = found.elapsed();
     let regions = match explicit_regions {
         Some(list) => list,
         None => {
-            let names = if found.status == Status::Ok {
+            let mut names = if found.status == Status::Ok {
                 region_names(&found.captured)
             } else {
                 Vec::new()
@@ -179,10 +213,17 @@ pub async fn collect(
                     (found.status, found.error_code.clone())
                 };
                 results.extend(unknown_regions(&plain, status, code, found.end));
+                home
             } else {
+                // The home region already runs; start the rest.
+                names.retain(|r| r != home_region);
                 spawn_regional(&mut set, &shared, &plain, &names);
+                let mut all = names;
+                all.push(home_region.to_owned());
+                all.sort();
+                all.dedup();
+                all
             }
-            names
         }
     };
     results.push(found);
@@ -333,23 +374,66 @@ mod tests {
         assert_eq!(before, keys.len());
     }
 
+    fn op(operation: &str) -> &'static OpEntry {
+        fastpath::ops::ALL
+            .iter()
+            .find(|e| e.meta.operation == operation)
+            .expect("registry operation")
+    }
+
     #[test]
     fn service_filter_selects_by_normalised_module() {
-        let ec2 = fastpath::ops::ALL
-            .iter()
-            .find(|e| e.meta.operation == "DescribeInstances")
-            .expect("ec2 op");
-        let names = vec!["ec2".to_owned()];
-        assert!(selected(ec2, Some(&names)));
-        let other = vec!["iam".to_owned()];
-        assert!(!selected(ec2, Some(&other)));
-        assert!(selected(ec2, None));
-        let elb = fastpath::ops::ALL
-            .iter()
-            .find(|e| e.meta.operation == "DescribeLoadBalancers")
-            .expect("elb op");
+        let ec2 = op("DescribeInstances");
+        let only_ec2 = Selection {
+            services: Some(vec!["ec2".to_owned()]),
+            include_list_resources: false,
+        };
+        assert!(only_ec2.selects(ec2));
+        let only_iam = Selection {
+            services: Some(vec!["iam".to_owned()]),
+            include_list_resources: false,
+        };
+        assert!(!only_iam.selects(ec2));
+        assert!(Selection::default().selects(ec2));
+        let elb = op("DescribeLoadBalancers");
         assert_eq!(module_of(elb), "elastic_load_balancing_v2");
-        assert!(selected(elb, Some(&["elasticloadbalancingv2".to_owned()])));
+        let named = Selection {
+            services: Some(vec!["elasticloadbalancingv2".to_owned()]),
+            include_list_resources: false,
+        };
+        assert!(named.selects(elb));
+    }
+
+    #[test]
+    fn list_resources_is_left_out_unless_opted_in() {
+        let list = op("ListResources");
+        let views = op("ListViews");
+        assert!(is_opt_in(list));
+        assert!(!is_opt_in(views));
+        assert!(
+            !Selection::default().selects(list),
+            "default set excludes it"
+        );
+        assert!(Selection::default().selects(views));
+        let include = Selection {
+            services: None,
+            include_list_resources: true,
+        };
+        assert!(include.selects(list));
+        let module_only = Selection {
+            services: Some(vec!["resourceexplorer2".to_owned()]),
+            include_list_resources: false,
+        };
+        assert!(module_only.selects(list), "naming the module opts in");
+        assert!(module_only.selects(views));
+        let other_module = Selection {
+            services: Some(vec!["ec2".to_owned()]),
+            include_list_resources: true,
+        };
+        assert!(
+            !other_module.selects(list),
+            "--include does not override --services"
+        );
     }
 
     #[test]
@@ -415,6 +499,7 @@ mod tests {
                 authority: addr.to_string(),
             }),
             request_timeout: Duration::from_secs(5),
+            chain_budget: Duration::from_secs(60),
             permits: Arc::new(Semaphore::new(64)),
             stop: stop_rx,
             sink: None,
@@ -423,11 +508,21 @@ mod tests {
             pool: Arc::new(BufferPool::default()),
             dns: Arc::new(DnsCache::default()),
         };
-        let collected = collect(shared, fastpath::ops::ALL, None, None, "us-east-1")
-            .await
-            .expect("a silent discovery is partial, not an error");
+        let collected = collect(
+            shared,
+            fastpath::ops::ALL,
+            &Selection::default(),
+            None,
+            "us-east-1",
+        )
+        .await
+        .expect("a silent discovery is partial, not an error");
         stopper.await.expect("stopper");
-        assert!(collected.regions.is_empty());
+        assert_eq!(
+            collected.regions,
+            ["us-east-1"],
+            "the home region still ran"
+        );
         assert!(collected.results.iter().all(|r| r.status != Status::Ok));
         assert!(collected.results.iter().any(|r| r.region == UNKNOWN_REGION));
         assert!(

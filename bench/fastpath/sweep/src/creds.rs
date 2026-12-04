@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+mod remote;
+
 /// Shared config files larger than this are refused.
 const MAX_FILE: u64 = 1 << 20;
 /// How long a `credential_process` may run before the sweep gives up on it.
@@ -24,6 +26,10 @@ const READER_JOIN_TIMEOUT: Duration = Duration::from_secs(2);
 pub enum Source {
     Environment,
     Profile(String),
+    /// ECS or EKS Pod Identity container endpoint.
+    Container,
+    /// EC2 instance metadata (IMDSv2).
+    InstanceMetadata,
 }
 
 impl std::fmt::Display for Source {
@@ -31,6 +37,8 @@ impl std::fmt::Display for Source {
         match self {
             Source::Environment => write!(f, "environment"),
             Source::Profile(p) => write!(f, "profile {p}"),
+            Source::Container => write!(f, "container credentials"),
+            Source::InstanceMetadata => write!(f, "instance metadata"),
         }
     }
 }
@@ -117,8 +125,39 @@ fn load_unchecked(
             expires_at: None,
         });
     }
-    let name = get("AWS_PROFILE").unwrap_or_else(|| "default".to_owned());
-    from_profile(&name, paths, run)
+    // As in the AWS SDK default chain: a profile named by AWS_PROFILE (or a
+    // `default` profile that exists) comes next. Only then the container
+    // endpoint and instance metadata, which are tried in that order.
+    let (name, named) = match get("AWS_PROFILE") {
+        Some(name) => (name, true),
+        None => ("default".to_owned(), false),
+    };
+    if named || profile_defined(&name, paths)? {
+        return from_profile(&name, paths, run);
+    }
+    if let Some(loaded) = remote::container_credentials(get)? {
+        return Ok(loaded);
+    }
+    if let Some(loaded) = remote::instance_credentials(get)? {
+        return Ok(loaded);
+    }
+    Err(Error::Credentials(
+        "no credentials found: set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, pass --profile, \
+         define a profile in ~/.aws/config, or run where a container or instance role provides them"
+            .into(),
+    ))
+}
+
+/// Whether the shared files define the profile at all, with any keys.
+fn profile_defined(name: &str, paths: &Paths) -> Result<bool> {
+    let creds_ini = read_ini(paths.credentials.as_deref())?;
+    let config_ini = read_ini(paths.config.as_deref())?;
+    let config_section = if name == "default" {
+        "default".to_owned()
+    } else {
+        format!("profile {name}")
+    };
+    Ok(creds_ini.has_section(name) || config_ini.has_section(&config_section))
 }
 
 fn env_keys(get: &impl Fn(&str) -> Option<String>) -> Result<Option<Credentials>> {
@@ -205,6 +244,10 @@ pub struct Ini {
 impl Ini {
     pub fn get(&self, section: &str, key: &str) -> Option<&str> {
         self.sections.get(section)?.get(key).map(String::as_str)
+    }
+
+    pub fn has_section(&self, section: &str) -> bool {
+        self.sections.contains_key(section)
     }
 }
 

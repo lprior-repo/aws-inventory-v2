@@ -66,6 +66,19 @@ pub fn identity_route(meta: &OpMeta) -> Route {
     }
 }
 
+/// Refuses regions outside the `aws` partition. Their endpoints, credentials and
+/// signing differ, and this tool only builds `*.amazonaws.com` hosts.
+pub fn check_partition(region: &str) -> Result<()> {
+    const OTHER: [&str; 4] = ["cn-", "us-gov-", "us-iso", "eusc-"];
+    if OTHER.iter().any(|prefix| region.starts_with(prefix)) {
+        return Err(Error::Usage(format!(
+            "{region} is not in the aws partition; China (cn-), GovCloud (us-gov-), \
+             us-iso/us-isob and European Sovereign Cloud (eusc-) regions are not supported"
+        )));
+    }
+    Ok(())
+}
+
 /// A region name that is safe to put in a host name: lower-case letters,
 /// digits and hyphens, with at least one hyphen (`eu-west-1`).
 pub fn valid_region(name: &str) -> bool {

@@ -75,6 +75,8 @@ pub struct Report {
     pub bytes: u64,
     pub rows: u64,
     pub timed_out: u64,
+    /// Chains whose service is not offered in their region. Not counted as failed.
+    pub unavailable: u64,
     pub failed: u64,
     pub operations: Vec<OperationLine>,
     pub failures: Vec<FailureLine>,
@@ -106,13 +108,16 @@ impl Report {
         let mut failures = Vec::new();
         let mut timed: Vec<SlowLine> = Vec::new();
         let (mut requests, mut retries, mut bytes, mut rows) = (0_u64, 0_u64, 0_u64, 0_u64);
-        let (mut timed_out, mut failed, mut chains) = (0_u64, 0_u64, 0_u64);
+        let (mut timed_out, mut unavailable, mut failed, mut chains) = (0_u64, 0_u64, 0_u64, 0_u64);
         for r in results {
             requests += u64::from(r.requests);
             retries += u64::from(r.retries);
             bytes += r.bytes;
             if r.status == Status::Timeout {
                 timed_out += 1;
+            }
+            if r.status == Status::Unavailable {
+                unavailable += 1;
             }
             if !r.record {
                 continue;
@@ -140,7 +145,7 @@ impl Report {
             line.retries += u64::from(r.retries);
             line.bytes += r.bytes;
             rows += r.rows;
-            if r.status != Status::Ok {
+            if !r.status.scope_complete() {
                 failed += 1;
                 line.failed += 1;
                 failures.push(FailureLine {
@@ -188,6 +193,7 @@ impl Report {
             bytes,
             rows,
             timed_out,
+            unavailable,
             failed,
             operations: ops.into_values().collect(),
             failures,
@@ -339,6 +345,7 @@ impl Report {
             "totals": {
                 "chains": self.chains, "requests": self.requests, "retries": self.retries,
                 "bytes": self.bytes, "rows": self.rows, "failed": self.failed, "timed_out": self.timed_out,
+                "unavailable": self.unavailable,
             },
             "cpu_ms": self.cpu.map(|(u, s)| json!({ "user": ms(u), "system": ms(s) })),
             "operations": self.operations.iter().map(|op| json!({

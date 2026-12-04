@@ -11,7 +11,7 @@ pub struct Cli {
     #[arg(long)]
     pub profile: Option<String>,
 
-    /// Region for DescribeRegions discovery and GetCallerIdentity.
+    /// Region for DescribeRegions discovery and GetCallerIdentity. Its chains start at once.
     #[arg(long, default_value = "us-east-1")]
     pub home_region: String,
 
@@ -19,9 +19,17 @@ pub struct Cli {
     #[arg(long, value_delimiter = ',')]
     pub regions: Vec<String>,
 
-    /// Sweep only these modules (comma separated, e.g. ec2,iam). Default: all.
+    /// Sweep only these modules (comma separated, e.g. ec2,iam). Default: all
+    /// modules except opt-in operations. Naming `resource_explorer_2` also selects its
+    /// opt-in ListResources operation.
     #[arg(long, value_delimiter = ',')]
     pub services: Vec<String>,
+
+    /// Opt-in operations to add to the default set (comma separated). Only
+    /// `list_resources` exists: resource-explorer-2 ListResources returns every
+    /// resource in every indexed view and is slow and costly on large accounts.
+    #[arg(long, value_delimiter = ',')]
+    pub include: Vec<String>,
 
     /// Send every connection to this URL (http:// or https://) instead of AWS.
     /// The Host header, TLS server name and signature keep the real AWS host.
@@ -32,7 +40,7 @@ pub struct Cli {
     #[arg(long, value_name = "PEM")]
     pub ca_file: Option<PathBuf>,
 
-    /// Most chains (and so connections) open at once.
+    /// Most chains (and so connections) open at once. Clamped to the open-file limit minus 64.
     #[arg(long, default_value_t = 1024)]
     pub max_connections: usize,
 
@@ -41,8 +49,13 @@ pub struct Cli {
     pub deadline_secs: u64,
 
     /// Per-request timeout in seconds. TCP and TLS connects have their own fixed 5 s cap.
-    #[arg(long, default_value_t = 30)]
+    #[arg(long, default_value_t = 15)]
     pub request_timeout_secs: u64,
+
+    /// Wall-clock budget of one chain (one operation in one region), including retries.
+    /// A chain past its budget is recorded as `timeout` with code ChainBudget.
+    #[arg(long, default_value_t = 60)]
+    pub chain_budget_secs: u64,
 
     /// Also write the report as JSON to this file.
     #[arg(long, value_name = "FILE")]
@@ -59,9 +72,18 @@ pub struct Cli {
     #[arg(long, env = "FASTSWEEP_DATABASE_URL", hide_env_values = true)]
     pub database_url: Option<String>,
 
-    /// Complete sweeps to keep per scope (table and region) in the database.
+    /// Connections that load batches into PostgreSQL, each in its own short COPY transaction.
+    #[arg(long, default_value_t = 4)]
+    pub writers: usize,
+
+    /// Complete sweeps to keep per scope (account, table and region) in the database.
     #[arg(long, default_value_t = 2)]
     pub keep: u32,
+
+    /// Delete scopes (account, table and region) whose last OK sweep is older than this many
+    /// days, with their rows. Off by default.
+    #[arg(long, value_name = "DAYS")]
+    pub forget_scopes_older_than_days: Option<u32>,
 
     /// Memory budget for row batches in flight, in MiB. Chains reserve it in 256 KiB
     /// steps before a page is decoded. Connection read buffers (256 KiB per open
@@ -82,18 +104,25 @@ impl std::fmt::Debug for Cli {
             .field("home_region", &self.home_region)
             .field("regions", &self.regions)
             .field("services", &self.services)
+            .field("include", &self.include)
             .field("endpoint_override", &self.endpoint_override)
             .field("ca_file", &self.ca_file)
             .field("max_connections", &self.max_connections)
             .field("deadline_secs", &self.deadline_secs)
             .field("request_timeout_secs", &self.request_timeout_secs)
+            .field("chain_budget_secs", &self.chain_budget_secs)
             .field("json_report", &self.json_report)
             .field("no_db", &self.no_db)
             .field(
                 "database_url",
                 &self.database_url.as_ref().map(|_| "<redacted>"),
             )
+            .field("writers", &self.writers)
             .field("keep", &self.keep)
+            .field(
+                "forget_scopes_older_than_days",
+                &self.forget_scopes_older_than_days,
+            )
             .field("max_buffer_mb", &self.max_buffer_mb)
             .field("pg_ca_file", &self.pg_ca_file)
             .finish()

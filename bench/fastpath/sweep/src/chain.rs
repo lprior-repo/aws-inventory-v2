@@ -11,6 +11,8 @@ use fastpath::{OpEntry, RequestParts};
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::SocketAddr;
+#[cfg(test)]
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -32,6 +34,13 @@ const POOL_MAX: usize = 64;
 /// Budget accounting unit: budget permits are KiB.
 const BUDGET_UNIT: usize = 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// One name lookup, including its own retries, is bounded by this.
+const DNS_TIMEOUT: Duration = Duration::from_secs(5);
+/// Failure code of a chain whose host name does not exist: the service is not offered there.
+/// Its outcome is `unavailable`, which counts as a complete scope with no rows.
+pub const NOT_OFFERED: &str = "DnsNotFound";
+/// Error code of a chain stopped by its wall-clock budget.
+pub const CHAIN_BUDGET: &str = "ChainBudget";
 /// Pages per chain. Stops a server that keeps returning tokens from looping forever.
 const MAX_PAGES: u32 = 50_000;
 /// Discovered names kept from one response.
@@ -72,6 +81,9 @@ pub enum Status {
     Error,
     Timeout,
     Aborted,
+    /// The service is not offered in this region (the endpoint does not exist).
+    /// Not a failure: the scope is complete and has no rows.
+    Unavailable,
 }
 
 impl Status {
@@ -82,7 +94,13 @@ impl Status {
             Status::Error => "error",
             Status::Timeout => "timeout",
             Status::Aborted => "aborted",
+            Status::Unavailable => "unavailable",
         }
+    }
+
+    /// Whether the chain's scope is complete: its rows (possibly none) are current.
+    pub fn scope_complete(self) -> bool {
+        matches!(self, Status::Ok | Status::Unavailable)
     }
 }
 
@@ -124,28 +142,32 @@ enum Resolved {
     Addr(SocketAddr),
     /// The resolver confirmed the name does not exist.
     Absent,
+    /// The final attempt failed for a reason that may pass. It is cached like the
+    /// other answers, so the chains of this host do not repeat the attempts.
+    Failed(io::ErrorKind),
 }
 
-/// A failed name resolution. Only `NotFound` is a final answer.
+/// Why a chain could not resolve its host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DnsError {
     NotFound,
-    /// Resolver trouble that may pass. Not cached: the next caller looks again.
+    /// Resolver trouble that survived every attempt (SERVFAIL, EAI_AGAIN, a timeout).
     Transient(io::ErrorKind),
 }
 
-/// Resolved addresses for each authority, looked up once per sweep. Successes and
-/// confirmed absences are cached. Transient errors are not, and concurrent callers
-/// for the same name wait for one lookup.
+/// Resolved addresses for each authority, looked up once per sweep. A transient
+/// failure is retried up to [`retry::DNS_ATTEMPTS`] times inside the lookup; the
+/// final result, success or failure, is cached for the sweep. Concurrent callers for
+/// one name wait for a single lookup.
 #[derive(Default)]
 pub struct DnsCache {
     cells: Mutex<HashMap<String, Arc<OnceCell<Resolved>>>>,
     /// Test hook: the next lookups fail transiently.
     #[cfg(test)]
-    fail_next: std::sync::atomic::AtomicUsize,
+    fail_next: AtomicUsize,
     /// Test hook: lookups performed.
     #[cfg(test)]
-    lookups: std::sync::atomic::AtomicUsize,
+    lookups: AtomicUsize,
 }
 
 impl DnsCache {
@@ -156,15 +178,30 @@ impl DnsCache {
             .or_default()
             .clone();
         let resolved = cell
-            .get_or_try_init(|| async {
-                self.lookup_hook()?;
-                lookup(authority).await
-            })
+            .get_or_init(|| self.lookup_with_retries(authority))
             .await;
-        match resolved {
-            Ok(Resolved::Addr(addr)) => Ok(*addr),
-            Ok(Resolved::Absent) => Err(DnsError::NotFound),
-            Err(kind) => Err(DnsError::Transient(kind)),
+        match *resolved {
+            Resolved::Addr(addr) => Ok(addr),
+            Resolved::Absent => Err(DnsError::NotFound),
+            Resolved::Failed(kind) => Err(DnsError::Transient(kind)),
+        }
+    }
+
+    async fn lookup_with_retries(&self, authority: &str) -> Resolved {
+        let mut attempt = 1_u32;
+        loop {
+            let result = match self.lookup_hook() {
+                Ok(()) => lookup(authority).await,
+                Err(kind) => Err(kind),
+            };
+            match result {
+                Ok(resolved) => return resolved,
+                Err(kind) if attempt >= retry::DNS_ATTEMPTS => return Resolved::Failed(kind),
+                Err(_) => {
+                    tokio::time::sleep(retry::backoff_ceiling(attempt)).await;
+                    attempt += 1;
+                }
+            }
         }
     }
 
@@ -181,21 +218,20 @@ impl DnsCache {
     }
 }
 
-/// One lookup. `Err` means transient: the caller does not cache it.
+/// One lookup. `Err` means transient: the caller may try again.
 async fn lookup(authority: &str) -> Result<Resolved, io::ErrorKind> {
-    match tokio::net::lookup_host(authority).await {
-        Ok(addrs) => {
-            let addrs: Vec<SocketAddr> = addrs.collect();
-            let preferred = addrs
-                .iter()
-                .find(|a| a.is_ipv4())
-                .or(addrs.first())
-                .copied();
-            Ok(preferred.map_or(Resolved::Absent, Resolved::Addr))
-        }
-        Err(e) if is_not_found(&e) => Ok(Resolved::Absent),
-        Err(e) => Err(e.kind()),
-    }
+    let addrs = match tokio::time::timeout(DNS_TIMEOUT, tokio::net::lookup_host(authority)).await {
+        Err(_) => return Err(io::ErrorKind::TimedOut),
+        Ok(Ok(addrs)) => addrs.collect::<Vec<SocketAddr>>(),
+        Ok(Err(e)) if is_not_found(&e) => return Ok(Resolved::Absent),
+        Ok(Err(e)) => return Err(e.kind()),
+    };
+    let preferred = addrs
+        .iter()
+        .find(|a| a.is_ipv4())
+        .or(addrs.first())
+        .copied();
+    Ok(preferred.map_or(Resolved::Absent, Resolved::Addr))
 }
 
 /// Resolver errors that mean the name does not exist (getaddrinfo wording on
@@ -226,6 +262,8 @@ pub struct Shared {
     pub tls: Option<Arc<rustls::ClientConfig>>,
     pub over: Option<Override>,
     pub request_timeout: Duration,
+    /// Wall-clock budget of each chain, retries included.
+    pub chain_budget: Duration,
     pub permits: Arc<Semaphore>,
     pub stop: watch::Receiver<Stop>,
     /// Batches for the writer. `None` discards rows (`--no-db`).
@@ -305,18 +343,31 @@ pub async fn run(shared: Shared, spec: ChainSpec) -> ChainResult {
     };
     let started = Instant::now();
     let mut chain = Run::new(&shared, spec);
+    let budget = tokio::time::sleep(shared.chain_budget);
+    tokio::pin!(budget);
     let outcome = tokio::select! {
         biased;
-        s = stopped(&mut stop) => Err(s),
+        s = stopped(&mut stop) => Err(Interrupt::Stopped(s)),
+        _ = &mut budget => Err(Interrupt::Budget),
         result = chain.pages() => Ok(result),
     };
     match outcome {
         Ok(result) => chain.set_result(result),
-        Err(s) => chain.status = stop_status(s),
+        Err(Interrupt::Stopped(s)) => chain.status = stop_status(s),
+        Err(Interrupt::Budget) => {
+            chain.status = Status::Timeout;
+            chain.error_code = Some(CHAIN_BUDGET.to_owned());
+        }
     }
     chain.close().await;
     drop(permit);
     chain.finish(shared.t0, started, Instant::now())
+}
+
+/// Why a chain's work was cut short.
+enum Interrupt {
+    Stopped(Stop),
+    Budget,
 }
 
 fn stop_status(s: Stop) -> Status {
@@ -338,9 +389,13 @@ pub async fn stopped(rx: &mut watch::Receiver<Stop>) -> Stop {
 #[derive(Debug)]
 enum Failure {
     /// Connection or transport problem; the connection is discarded.
-    Transport(io::ErrorKind),
+    Transport,
     /// A reused keep-alive connection failed at once. Reconnecting is free.
-    Stale(io::ErrorKind),
+    Stale,
+    /// The TCP or TLS connect did not finish within its fixed cap.
+    ConnectTimeout,
+    /// No response within `--request-timeout-secs`.
+    ReadTimeout,
     Http {
         status: u16,
         code: String,
@@ -349,8 +404,10 @@ enum Failure {
     Malformed,
     /// TLS handshake or certificate failure.
     Tls,
-    /// The host name does not resolve.
+    /// The host name does not exist: the service is not offered in this region.
     Dns,
+    /// The resolver failed on every attempt.
+    DnsFailed,
     /// The server returned a next-page token already seen in this chain.
     Repeated,
     /// A limit of this chain or the sweep, with the code to record.
@@ -370,7 +427,8 @@ impl Failure {
     fn from_io(e: io::Error) -> Self {
         match e.kind() {
             io::ErrorKind::InvalidData => Failure::Malformed,
-            kind => Failure::Transport(kind),
+            io::ErrorKind::TimedOut => Failure::ReadTimeout,
+            _ => Failure::Transport,
         }
     }
 
@@ -378,18 +436,24 @@ impl Failure {
     fn from_connect(e: io::Error) -> Self {
         match e.kind() {
             io::ErrorKind::InvalidData => Failure::Tls,
-            kind => Failure::Transport(kind),
+            io::ErrorKind::TimedOut => Failure::ConnectTimeout,
+            _ => Failure::Transport,
         }
+    }
+
+    fn is_timeout(&self) -> bool {
+        matches!(self, Failure::ConnectTimeout | Failure::ReadTimeout)
     }
 
     fn retryable(&self) -> bool {
         match self {
-            Failure::Transport(_) => true,
+            Failure::Transport | Failure::ConnectTimeout | Failure::ReadTimeout => true,
             Failure::Http { status, code } => retry::classify(*status, code) == Verdict::Retry,
-            Failure::Stale(_)
+            Failure::Stale
             | Failure::Malformed
             | Failure::Tls
             | Failure::Dns
+            | Failure::DnsFailed
             | Failure::Repeated
             | Failure::Local(_) => false,
         }
@@ -397,12 +461,14 @@ impl Failure {
 
     fn code(&self) -> String {
         match self {
-            Failure::Transport(io::ErrorKind::TimedOut) => "RequestTimeout".to_owned(),
-            Failure::Transport(_) | Failure::Stale(_) => "ConnectionError".to_owned(),
+            Failure::ConnectTimeout => "ConnectTimeout".to_owned(),
+            Failure::ReadTimeout => "ReadTimeout".to_owned(),
+            Failure::Transport | Failure::Stale => "ConnectionError".to_owned(),
             Failure::Http { code, .. } => code.clone(),
             Failure::Malformed => "MalformedResponse".to_owned(),
             Failure::Tls => "TlsError".to_owned(),
-            Failure::Dns => "DnsNotFound".to_owned(),
+            Failure::Dns => NOT_OFFERED.to_owned(),
+            Failure::DnsFailed => "DnsError".to_owned(),
             Failure::Repeated => "RepeatedToken".to_owned(),
             Failure::Local(code) => code.clone(),
         }
@@ -532,6 +598,10 @@ impl Run {
         match result {
             Ok(()) => self.status = Status::Ok,
             Err(code) if code == STOPPED => self.status = stop_status(*self.stop.borrow()),
+            Err(code) if code == NOT_OFFERED => {
+                self.status = Status::Unavailable;
+                self.error_code = Some(code);
+            }
             Err(code) => {
                 self.status = Status::Error;
                 self.error_code = Some(code);
@@ -542,24 +612,31 @@ impl Run {
     /// One page with retries. `Ok(true)` when another page follows.
     async fn fetch_page(&mut self) -> Result<bool, Failure> {
         let mut retries = 0_u32;
+        let mut timeouts = 0_u32;
         let mut stale_retried = false;
         loop {
             let failure = match self.attempt().await {
                 Ok(more) => return Ok(more),
-                Err(Failure::Stale(_)) if !stale_retried => {
+                Err(Failure::Stale) if !stale_retried => {
                     // Reconnect once, at once. This is not a retry and does not back off.
                     stale_retried = true;
                     continue;
                 }
-                Err(Failure::Stale(kind)) => Failure::Transport(kind),
+                Err(Failure::Stale) => Failure::Transport,
                 Err(failure) => failure,
             };
-            let attempts_left = retries + 1 < MAX_ATTEMPTS;
+            // Connect and read timeouts have a lower cap than other retryable failures.
+            let timeout = failure.is_timeout();
+            let attempts_left =
+                retries + 1 < MAX_ATTEMPTS && (!timeout || timeouts < retry::TIMEOUT_RETRIES);
             if !failure.retryable() || !attempts_left {
                 return Err(failure);
             }
             retries += 1;
             self.retries += 1;
+            if timeout {
+                timeouts += 1;
+            }
             let ceiling = retry::backoff_ceiling(retries);
             tokio::time::sleep(retry::jittered(ceiling, self.rng.next_u64())).await;
         }
@@ -591,7 +668,7 @@ impl Run {
                 }
             }
             Ok((status, body)) => self.handle(status, body),
-            Err(e) if reused && is_stale(e.kind()) => Err(Failure::Stale(e.kind())),
+            Err(e) if reused && is_stale(e.kind()) => Err(Failure::Stale),
             Err(e) => Err(Failure::from_io(e)),
         };
         // Keep the connection only when the exchange left it in a known state.
@@ -670,11 +747,10 @@ impl Run {
         let authority = endpoints::connect_authority(&self.route, self.over.as_ref());
         let use_tls = self.over.as_ref().is_none_or(|o| o.tls);
         let timeout = self.request_timeout;
-        let addr = match tokio::time::timeout(CONNECT_TIMEOUT, self.dns.resolve(&authority)).await {
-            Ok(Ok(addr)) => addr,
-            Ok(Err(DnsError::NotFound)) => return Err(Failure::Dns),
-            Ok(Err(DnsError::Transient(kind))) => return Err(Failure::Transport(kind)),
-            Err(_) => return Err(Failure::Transport(io::ErrorKind::TimedOut)),
+        let addr = match self.dns.resolve(&authority).await {
+            Ok(addr) => addr,
+            Err(DnsError::NotFound) => return Err(Failure::Dns),
+            Err(DnsError::Transient(_)) => return Err(Failure::DnsFailed),
         };
         let connect = async {
             if use_tls {
@@ -692,7 +768,7 @@ impl Run {
         match tokio::time::timeout(CONNECT_TIMEOUT, connect).await {
             Ok(Ok(conn)) => Ok(conn),
             Ok(Err(e)) => Err(Failure::from_connect(e)),
-            Err(_) => Err(Failure::Transport(io::ErrorKind::TimedOut)),
+            Err(_) => Err(Failure::ConnectTimeout),
         }
     }
 
@@ -945,6 +1021,7 @@ mod tests {
                 authority: addr.to_string(),
             }),
             request_timeout: Duration::from_secs(5),
+            chain_budget: Duration::from_secs(60),
             permits: Arc::new(Semaphore::new(4)),
             stop,
             sink,
@@ -1106,6 +1183,7 @@ mod tests {
             authority: "no such host name.invalid:80".into(),
         });
         let result = run(sh, spec(ecr_describe())).await;
+        assert_eq!(result.status, Status::Unavailable);
         assert_eq!(result.error_code.as_deref(), Some("DnsNotFound"));
         assert_eq!(result.requests, 1);
         assert_eq!(result.retries, 0);
@@ -1147,15 +1225,35 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_transient_resolver_failure_is_not_cached_but_an_absence_is() {
+    async fn a_transient_resolver_failure_is_retried_twice_then_cached() {
         let cache = DnsCache::default();
+        // One failure is absorbed by the retries inside the lookup.
         cache.fail_next.store(1, Ordering::SeqCst);
-        let first = cache.resolve("localhost:80").await;
-        assert_eq!(first, Err(DnsError::Transient(io::ErrorKind::TimedOut)));
-        let second = cache.resolve("localhost:80").await;
-        assert!(second.is_ok(), "the next lookup must run again: {second:?}");
+        let recovered = cache.resolve("localhost:80").await;
+        assert!(recovered.is_ok(), "{recovered:?}");
         assert_eq!(cache.lookups.load(Ordering::SeqCst), 2);
 
+        // Failing every attempt: three lookups in all, and the final failure is cached.
+        let failing = DnsCache::default();
+        failing.fail_next.store(10, Ordering::SeqCst);
+        let first = failing.resolve("example.invalid:80").await;
+        assert_eq!(first, Err(DnsError::Transient(io::ErrorKind::TimedOut)));
+        assert_eq!(
+            failing.lookups.load(Ordering::SeqCst),
+            retry::DNS_ATTEMPTS as usize
+        );
+        let second = failing.resolve("example.invalid:80").await;
+        assert_eq!(second, first, "the final result is shared by other chains");
+        assert_eq!(
+            failing.lookups.load(Ordering::SeqCst),
+            retry::DNS_ATTEMPTS as usize,
+            "no further lookups for a cached failure"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_confirmed_absence_is_cached() {
+        let cache = DnsCache::default();
         let absent = "nonexistent.invalid:80";
         assert_eq!(cache.resolve(absent).await, Err(DnsError::NotFound));
         let after_first = cache.lookups.load(Ordering::SeqCst);
