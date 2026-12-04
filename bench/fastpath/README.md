@@ -181,3 +181,115 @@ movemask instruction.
 * Responses must carry `Content-Length` (chunked is rejected, not mishandled).
 * The tables under Results are from a loopback mock. Against real endpoints each request costs 40–200 ms of round trip (see Real AWS), so per-request CPU is not what limits a single-account sweep; it sets how many requests one core can keep in flight.
 * A connection that dies before its response arrives fails that request; the caller retries. Retrying once on a fresh connection inside the transport is the next step.
+
+## fastsweep: one account, all regions
+
+`fastsweep` inventories one AWS account in every enabled region and loads each
+resource into PostgreSQL in one transaction (`sweep/`, binary `fastsweep`). This
+section measures it against the synth-driven mock (`mockserver synth`).
+
+**What the numbers do and do not prove.** The mock is loopback. Its latency is
+simulated: each response sleeps 50 ms +/- 20 ms uniformly, and no real network
+or AWS throttling is involved. It serves synthesized bodies, so decode and
+commit work are realistic, but the data is not a real account. The sweep and
+the mock share two vCPUs with PostgreSQL. The mock is pinned to CPU 1. The sweep
+and PostgreSQL are not pinned. So the CPU column is the sweep's own CPU only, and
+wall time includes CPU contention that a real AWS run would not have.
+The benchmark checks the pipeline end to end, not AWS-side limits, quotas, or
+the latency of a real account.
+
+### Host
+
+- CPU: Intel(R) Xeon(R) Processor @ 2.30GHz, 2 vCPU (`nproc` 2)
+- RAM: 8023 MiB, kernel Linux 6.18.44-fc-v1252
+- PostgreSQL 16, private cluster on a unix socket, `sslmode=disable`
+
+### Results (release build, 10,000 resources, 17 regions, 50 +/- 20 ms, TLS)
+
+Median of 5 full sweeps that commit to PostgreSQL, from `scripts/sweep_bench.sh`:
+
+| metric | median of 5 |
+|---|---|
+| wall | 1492 ms |
+| collection | 1450 ms |
+| final commit | 54 ms |
+| requests | 695 |
+| retries | 0 |
+| rows | 10018 (10000 resources + 17 DescribeRegions + 1 identity) |
+| CPU (user + system) | 0.43 s |
+| slowest chain | 1.1 to 1.4 s (ec2 DescribeRouteTables, cloudwatch_logs DescribeLogGroups, rds DescribeDBInstances, ec2 DescribeVolumes among them, per run) |
+
+Per run: wall 1480, 1492, 1315, 1605, 1567 ms; all five `complete`, no failures.
+
+One `--no-db` run (collect and decode only): wall 1368 ms, 695 requests,
+10018 rows, CPU 0.36 s.
+
+The slowest chains take about 1.1 s although a single simulated response is
+50 ms. That gap is not explained by this data. The likely cause is that all 673
+chains start together on two cores, so connections and decoding queue behind
+each other and behind the mock's synthesis. This was not measured separately.
+
+Sample of the human report (run 1, abridged):
+
+```
+fastsweep: complete (sweep 1)
+account 123456789012  credentials environment
+regions 17: ap-northeast-1, ap-northeast-2, ... us-west-2
+wall 1480 ms = credentials 0 + setup 231 + collection 1231 + commit 17
+requests 695  retries 0  bytes 15.6 MiB  rows 10018  chains 673  failed 0  timed out 0
+cpu user 290 ms, system 130 ms
+slowest chains:
+     1125 ms  ec2.DescribeRouteTables in us-west-1 (ok)
+```
+
+### Reproduce
+
+```sh
+cd bench/fastpath
+FASTPATH_MODELS=/path/to/api-models-aws/models ./scripts/sweep_bench.sh
+# knobs: RUNS=5 RESOURCES=10000 REGIONS=17 LATENCY_MS=50 JITTER_MS=20 MOCK_CPU=1 OUT=dir
+```
+
+The script builds `sweep` and `mockserver` in release, starts a private
+PostgreSQL 16 on a unix socket (as `nobody` when run as root), starts the mock
+with TLS and `--stats`, runs five database sweeps and one `--no-db` sweep, and
+prints the table. JSON reports go to `$OUT/run<N>.json` and `$OUT/nodb.json`.
+
+The end-to-end check runs on the same machinery:
+
+```sh
+FASTPATH_MODELS=/path/to/models cargo test -p sweep --test e2e -- --ignored
+```
+
+It runs four sweeps (clean, throttled, one denied operation, one disabled
+region) and checks the rows, outcomes, and statuses against the mock's own
+expectation.
+
+### Against real AWS
+
+No mock flags: leave out `--endpoint-override` and `--ca-file`.
+
+```sh
+export FASTSWEEP_DATABASE_URL='postgres://sweep@db.example.internal:5432/inventory?sslmode=verify-full'
+# Static keys in the environment, or a profile:
+fastsweep --profile inventory --home-region us-east-1 --json-report sweep.json
+```
+
+Credentials are read in this order: `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY` from the environment, then `--profile` (or `AWS_PROFILE`)
+from `~/.aws/credentials` and `~/.aws/config`, including `credential_process`.
+For SSO users, add to the profile:
+
+```ini
+[profile inventory]
+credential_process = aws configure export-credentials --profile inventory --format process
+```
+
+Pass `--database-url` only if you accept it appearing in the process list;
+the environment variable is preferred. Exit status is 0 for a `complete`
+sweep, 3 for `partial`, and 1 when the sweep itself fails with an error.
+
+Example of the JSON report fields the benchmark reads: `status`,
+`timeline_ms` (credentials, setup, identity, discovery, collection, commit,
+total), `totals` (requests, retries, rows, failed, timed_out), `cpu_ms`,
+`operations`, `failures`, and `slowest` (the ten slowest chains).

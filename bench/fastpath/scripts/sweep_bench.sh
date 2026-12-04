@@ -20,13 +20,11 @@ PGBIN=${PGBIN:-/usr/lib/postgresql/16/bin}
 PG_PORT=${PG_PORT:-55433}
 MOCK_PORT=${MOCK_PORT:-18443}
 OUT=${OUT:-$(mktemp -d /tmp/fastsweep-results.XXXXXX)}
+mkdir -p "$OUT"
 WORK=$(mktemp -d /tmp/fastsweep-bench.XXXXXX)
 SOCK=$WORK/sock
 AS=()
-if [ "$(id -u)" = 0 ]; then
-  AS=(runuser -u nobody --)
-  chown -R nobody:nogroup "$WORK"
-fi
+if [ "$(id -u)" = 0 ]; then AS=(runuser -u nobody --); fi
 PIN=()
 if [ -n "$MOCK_CPU" ] && command -v taskset >/dev/null; then PIN=(taskset -c "$MOCK_CPU"); fi
 
@@ -44,6 +42,7 @@ trap cleanup EXIT
 
 # Private cluster: unix socket only, trust auth, started as nobody when we are root.
 mkdir -p "$SOCK" "$WORK/pg"
+if [ "$(id -u)" = 0 ]; then chown -R nobody:nogroup "$WORK"; fi
 "${AS[@]}" "$PGBIN/initdb" -D "$WORK/pg/data" -U postgres --auth=trust -E UTF8 --locale=C >/dev/null
 cat >> "$WORK/pg/data/postgresql.conf" <<CONF
 listen_addresses = ''
