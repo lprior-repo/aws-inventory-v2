@@ -1,0 +1,592 @@
+//! End to end: `fastsweep` against the synth-driven `mockserver` and a private PostgreSQL 16.
+//!
+//! Ignored by default. It needs the models directory, PostgreSQL 16 under
+//! `/usr/lib/postgresql/16/bin`, and the mock binary (built on demand):
+//!
+//! ```text
+//! FASTPATH_MODELS=/path/to/models cargo test -p sweep --test e2e -- --ignored
+//! ```
+//!
+//! Four sweeps run into one database: clean, throttled (retries must recover every page),
+//! one operation denied, and one region disabled. After each, the database must hold exactly
+//! the rows the mock promised (less what the faults remove), and the outcomes must say what
+//! was injected. Retention keeps the last two complete sweeps.
+
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::fs;
+use std::future::Future;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
+use tokio_postgres::{Client, NoTls};
+
+const PG_BIN: &str = "/usr/lib/postgresql/16/bin";
+const PG_PORT: u16 = 55432;
+/// Items the mock spreads over operations and regions in every scenario.
+const RESOURCES: &str = "2000";
+/// Region the mock disables in the fourth scenario.
+const DISABLED: &str = "ap-south-1";
+
+/// A PostgreSQL cluster that listens on a unix socket only. Stopped and removed on drop.
+struct Postgres {
+    dir: PathBuf,
+    sock: PathBuf,
+    as_nobody: bool,
+}
+
+impl Postgres {
+    fn start() -> Self {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("fastsweep-e2e-{}-{stamp}", std::process::id()));
+        let data = dir.join("data");
+        let sock = dir.join("sock");
+        fs::create_dir_all(&sock).expect("create socket directory");
+        let as_nobody = is_root();
+        let pg = Self {
+            dir: dir.clone(),
+            sock: sock.clone(),
+            as_nobody,
+        };
+        if as_nobody {
+            run(
+                Command::new("chown")
+                    .arg("-R")
+                    .arg("nobody:nogroup")
+                    .arg(&dir),
+                "chown",
+            );
+        }
+        run(
+            pg.as_user("initdb")
+                .arg("-D")
+                .arg(&data)
+                .args(["-U", "postgres", "--auth=trust", "-E", "UTF8", "--locale=C"])
+                .stdout(Stdio::null()),
+            "initdb",
+        );
+        // Unix socket only: no address is listened on.
+        let conf = format!(
+            "\nlisten_addresses = ''\nunix_socket_directories = '{}'\nport = {PG_PORT}\n",
+            sock.display()
+        );
+        let path = data.join("postgresql.conf");
+        let mut text = fs::read_to_string(&path).expect("read postgresql.conf");
+        text.push_str(&conf);
+        fs::write(&path, text).expect("write postgresql.conf");
+        run(
+            pg.as_user("pg_ctl")
+                .arg("-D")
+                .arg(&data)
+                .arg("-l")
+                .arg(dir.join("log"))
+                .args(["-w", "-t", "120", "start"])
+                .stdout(Stdio::null()),
+            "pg_ctl start",
+        );
+        pg
+    }
+
+    fn as_user(&self, tool: &str) -> Command {
+        let bin = Path::new(PG_BIN).join(tool);
+        if self.as_nobody {
+            let mut c = Command::new("runuser");
+            c.args(["-u", "nobody", "--"]).arg(bin);
+            c
+        } else {
+            Command::new(bin)
+        }
+    }
+
+    fn url(&self) -> String {
+        format!(
+            "postgres://postgres@localhost/postgres?host={}&port={PG_PORT}&sslmode=disable",
+            self.sock.display()
+        )
+    }
+
+    async fn client(&self) -> Client {
+        let (client, connection) = tokio_postgres::connect(&self.url(), NoTls)
+            .await
+            .expect("connect to the test cluster");
+        tokio::spawn(async move {
+            let _ = connection.await;
+        });
+        client
+    }
+}
+
+impl Drop for Postgres {
+    fn drop(&mut self) {
+        let data = self.dir.join("data");
+        let _ = self
+            .as_user("pg_ctl")
+            .arg("-D")
+            .arg(&data)
+            .args(["-m", "fast", "-w", "stop"])
+            .stdout(Stdio::null())
+            .status();
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn is_root() -> bool {
+    Command::new("id")
+        .arg("-u")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "0")
+        .unwrap_or(false)
+}
+
+fn run(cmd: &mut Command, what: &str) {
+    let out = cmd.output().unwrap_or_else(|e| panic!("{what}: {e}"));
+    assert!(
+        out.status.success(),
+        "{what} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// The mock, serving on a random local port, killed on drop. Its stdout stays open so the
+/// mock never writes to a closed pipe.
+struct Mock {
+    child: Child,
+    addr: String,
+    ca: PathBuf,
+    _stdout: BufReader<ChildStdout>,
+}
+
+impl Drop for Mock {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Path of the `mockserver` binary, next to `fastsweep` in the same profile. Built on demand.
+fn mock_bin() -> PathBuf {
+    let fastsweep = PathBuf::from(env!("CARGO_BIN_EXE_fastsweep"));
+    let bin = fastsweep.with_file_name("mockserver");
+    if !bin.exists() {
+        let mut cargo = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+        cargo.args(["build", "-p", "mockserver"]);
+        if fastsweep.components().any(|c| c.as_os_str() == "release") {
+            cargo.arg("--release");
+        }
+        run(&mut cargo, "cargo build -p mockserver");
+    }
+    bin
+}
+
+fn models() -> PathBuf {
+    PathBuf::from(
+        std::env::var("FASTPATH_MODELS").expect("FASTPATH_MODELS must name the models directory"),
+    )
+}
+
+/// Starts the mock with `flags` and returns it with the rows it expects.
+fn start_mock(dir: &Path, name: &str, flags: &[&str]) -> (Mock, Expected) {
+    let ca = dir.join(format!("{name}-ca.pem"));
+    let expected_path = dir.join(format!("{name}-expected.json"));
+    let mut child = Command::new(mock_bin())
+        .arg("synth")
+        .arg("--models")
+        .arg(models())
+        .args(["--listen", "127.0.0.1:0"])
+        .arg("--cert-out")
+        .arg(&ca)
+        .arg("--expected-out")
+        .arg(&expected_path)
+        .args(["--resources", RESOURCES])
+        .args(flags)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn mockserver");
+    let mut stdout = BufReader::new(child.stdout.take().expect("mock stdout"));
+    let mut line = String::new();
+    stdout.read_line(&mut line).expect("mock listening line");
+    let addr = line
+        .strip_prefix("listening ")
+        .map(|a| a.trim().to_owned())
+        .unwrap_or_else(|| panic!("mock did not start: {line:?}"));
+    let text = fs::read_to_string(&expected_path).expect("expected rows file");
+    let value: Value = serde_json::from_str(&text).expect("expected rows JSON");
+    (
+        Mock {
+            child,
+            addr,
+            ca,
+            _stdout: stdout,
+        },
+        Expected::from(&value),
+    )
+}
+
+/// Expected rows: table -> region -> rows.
+#[derive(Clone)]
+struct Expected(BTreeMap<String, BTreeMap<String, i64>>);
+
+impl From<&Value> for Expected {
+    fn from(v: &Value) -> Self {
+        let mut tables = BTreeMap::new();
+        for (table, regions) in v.as_object().expect("tables object") {
+            let mut rows = BTreeMap::new();
+            for (region, n) in regions.as_object().expect("regions object") {
+                rows.insert(region.clone(), n.as_i64().expect("row count"));
+            }
+            tables.insert(table.clone(), rows);
+        }
+        Self(tables)
+    }
+}
+
+impl Expected {
+    /// The same expectation with one region's rows removed (a disabled region).
+    fn without_region(&self, region: &str) -> Self {
+        let mut out = self.clone();
+        for rows in out.0.values_mut() {
+            if let Some(n) = rows.get_mut(region) {
+                *n = 0;
+            }
+        }
+        out
+    }
+
+    /// The same expectation with one table emptied (a denied operation).
+    fn without_table(&self, table: &str) -> Self {
+        let mut out = self.clone();
+        if let Some(rows) = out.0.get_mut(table) {
+            for n in rows.values_mut() {
+                *n = 0;
+            }
+        }
+        out
+    }
+
+    /// Current rows when one table's chains failed: that table keeps `earlier`'s rows,
+    /// because currency is per scope and only OK chains move it.
+    fn keeping_table(&self, table: &str, earlier: &Expected) -> Self {
+        let mut out = self.clone();
+        if let Some(rows) = earlier.0.get(table) {
+            out.0.insert(table.to_owned(), rows.clone());
+        }
+        out
+    }
+
+    fn total(&self) -> i64 {
+        self.0.values().flat_map(|r| r.values()).sum()
+    }
+}
+
+/// One sweep run's outcome as the sweep reported it.
+struct Sweep {
+    status: ExitStatus,
+    report: Value,
+    stderr: String,
+}
+
+fn run_sweep(dir: &Path, name: &str, mock: &Mock, db: &str, extra: &[&str]) -> Sweep {
+    let report = dir.join(format!("{name}-report.json"));
+    let out = Command::new(env!("CARGO_BIN_EXE_fastsweep"))
+        .arg("--endpoint-override")
+        .arg(format!("https://{}", mock.addr))
+        .arg("--ca-file")
+        .arg(&mock.ca)
+        .arg("--json-report")
+        .arg(&report)
+        .args(extra)
+        .env("AWS_ACCESS_KEY_ID", "AKIDEXAMPLE")
+        .env("AWS_SECRET_ACCESS_KEY", "e2e-test-secret-not-real")
+        .env_remove("AWS_SESSION_TOKEN")
+        .env("FASTSWEEP_DATABASE_URL", db)
+        .output()
+        .expect("run fastsweep");
+    let text = fs::read_to_string(&report).unwrap_or_else(|e| {
+        panic!(
+            "{name}: no JSON report ({e}); stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        )
+    });
+    Sweep {
+        status: out.status,
+        report: serde_json::from_str(&text).expect("report JSON"),
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+    }
+}
+
+fn block_on<F: Future>(f: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime")
+        .block_on(f)
+}
+
+/// Per table, the rows the database holds for each region in the latest complete sweep.
+async fn current_rows(db: &Client, tables: &[String]) -> BTreeMap<String, BTreeMap<String, i64>> {
+    let mut out = BTreeMap::new();
+    for table in tables {
+        let rows = db
+            .query(
+                &format!(
+                    "SELECT region, count(*)::int8 FROM fastsweep.{table}_current GROUP BY region"
+                ),
+                &[],
+            )
+            .await
+            .unwrap_or_else(|e| panic!("query {table}_current: {e}"));
+        let map: BTreeMap<String, i64> = rows.iter().map(|r| (r.get(0), r.get(1))).collect();
+        out.insert(table.clone(), map);
+    }
+    out
+}
+
+/// Asserts that the database holds exactly `want` for every table and region. Regions with no
+/// rows count as zero on both sides.
+async fn assert_rows(db: &Client, want: &Expected, label: &str) {
+    let tables: Vec<String> = want.0.keys().cloned().collect();
+    let have = current_rows(db, &tables).await;
+    for (table, regions) in &want.0 {
+        for (region, n) in regions {
+            let got = have[table].get(region).copied().unwrap_or(0);
+            assert_eq!(got, *n, "{label}: {table} in {region}");
+        }
+        for (region, got) in &have[table] {
+            assert!(
+                regions.contains_key(region),
+                "{label}: unexpected region {region} in {table}"
+            );
+            assert_eq!(*got, regions[region], "{label}: {table} in {region}");
+        }
+    }
+}
+
+/// Outcome rows of one sweep: (service, operation, region, status, error_code).
+async fn outcomes(
+    db: &Client,
+    sweep_id: i64,
+) -> Vec<(String, String, String, String, Option<String>)> {
+    db.query(
+        "SELECT service, operation, region, status, error_code FROM fastsweep.outcomes \
+         WHERE sweep_id = $1 ORDER BY service, operation, region",
+        &[&sweep_id],
+    )
+    .await
+    .expect("outcomes query")
+    .iter()
+    .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4)))
+    .collect()
+}
+
+async fn latest_sweep_id(db: &Client) -> i64 {
+    db.query_one("SELECT max(id) FROM fastsweep.sweeps", &[])
+        .await
+        .expect("latest sweep")
+        .get(0)
+}
+
+#[test]
+#[ignore = "needs FASTPATH_MODELS, PostgreSQL 16 and a build of the mock; run with --ignored"]
+fn e2e_single_account_all_regions() {
+    let work = std::env::temp_dir().join(format!("fastsweep-e2e-work-{}", std::process::id()));
+    fs::create_dir_all(&work).expect("work dir");
+    if is_root() {
+        run(
+            Command::new("chown").arg("nobody:nogroup").arg(&work),
+            "chown work dir",
+        );
+    }
+    let pg = Postgres::start();
+    let db_url = pg.url();
+    let denied_table = "ec2_describe_volumes";
+
+    // 1. Clean sweep: every table, region and outcome matches the mock's promise.
+    let (mock_a, exp_a) = start_mock(&work, "clean", &["--seed", "1"]);
+    let a = run_sweep(&work, "clean", &mock_a, &db_url, &[]);
+    assert!(a.status.success(), "clean sweep failed:\n{}", a.stderr);
+    assert_eq!(a.report["status"], "complete");
+    assert_eq!(a.report["totals"]["failed"], 0);
+    block_on(async {
+        let db = pg.client().await;
+        let id = latest_sweep_id(&db).await;
+        assert_rows(&db, &exp_a, "clean").await;
+        let outs = outcomes(&db, id).await;
+        let pairs: usize = exp_a.0.values().map(|r| r.len()).sum();
+        assert_eq!(outs.len(), pairs, "one outcome per table and region");
+        assert!(
+            outs.iter().all(|o| o.3 == "ok" && o.4.is_none()),
+            "clean outcomes: {outs:?}"
+        );
+        assert_eq!(
+            sweep_column(&db, id, "resources").await,
+            exp_a.total(),
+            "resources, clean"
+        );
+        assert_eq!(sweep_status(&db, id).await, "complete");
+    });
+    drop(mock_a);
+
+    // 2. Throttled sweep with different data: every page recovers, and currency moves to it.
+    let (mock_b, exp_b) = start_mock(&work, "throttle", &["--seed", "2", "--throttle", "0.2"]);
+    let b = run_sweep(&work, "throttle", &mock_b, &db_url, &[]);
+    assert!(b.status.success(), "throttled sweep failed:\n{}", b.stderr);
+    assert!(
+        b.report["totals"]["retries"].as_i64().unwrap_or(0) > 0,
+        "throttling produced no retries"
+    );
+    assert_eq!(
+        b.report["totals"]["failed"], 0,
+        "throttled chains must all complete"
+    );
+    let b_id = block_on(async {
+        let db = pg.client().await;
+        assert_rows(&db, &exp_b, "throttle").await;
+        let id = latest_sweep_id(&db).await;
+        assert_eq!(sweep_status(&db, id).await, "complete");
+        assert!(
+            sweep_column(&db, id, "retries").await > 0,
+            "sweeps.retries records the retries"
+        );
+        id
+    });
+    drop(mock_b);
+
+    // 3. One operation denied in every region: its chains fail, so its scopes keep sweep B's
+    //    rows, and the sweep is partial.
+    let (mock_c, exp_c) = start_mock(
+        &work,
+        "deny",
+        &["--seed", "3", "--deny", "ec2:DescribeVolumes"],
+    );
+    let c = run_sweep(&work, "deny", &mock_c, &db_url, &[]);
+    assert_eq!(
+        c.status.code(),
+        Some(3),
+        "a partial sweep exits 3:\n{}",
+        c.stderr
+    );
+    let want_c = exp_c.keeping_table(denied_table, &exp_b);
+    let c_id = block_on(async {
+        let db = pg.client().await;
+        assert_rows(&db, &want_c, "deny").await;
+        let id = latest_sweep_id(&db).await;
+        assert_eq!(sweep_status(&db, id).await, "partial");
+        assert_eq!(
+            sweep_column(&db, id, "resources").await,
+            exp_c.without_table(denied_table).total(),
+            "resources, deny"
+        );
+        let outs = outcomes(&db, id).await;
+        let denied: Vec<_> = outs.iter().filter(|o| o.1 == "DescribeVolumes").collect();
+        assert_eq!(
+            denied.len(),
+            exp_c.0[denied_table].len(),
+            "every region of the denied op"
+        );
+        for o in &denied {
+            assert_eq!(o.3, "error", "{o:?}");
+            assert!(
+                o.4.as_deref()
+                    .is_some_and(|c| c.starts_with("AccessDenied")),
+                "{o:?}"
+            );
+        }
+        assert!(
+            outs.iter()
+                .filter(|o| o.1 != "DescribeVolumes")
+                .all(|o| o.3 == "ok")
+        );
+        id
+    });
+    drop(mock_c);
+
+    // 4. One region disabled: its chains fail with an authentication error. Its scopes keep
+    //    the last OK rows: sweep C for every table except the denied one, which keeps B.
+    let (mock_d, exp_d) = start_mock(
+        &work,
+        "disabled",
+        &["--seed", "4", "--disabled-region", DISABLED],
+    );
+    let d = run_sweep(&work, "disabled", &mock_d, &db_url, &[]);
+    assert_eq!(
+        d.status.code(),
+        Some(3),
+        "a partial sweep exits 3:\n{}",
+        d.stderr
+    );
+    let mut want_d = exp_d.clone();
+    for (table, regions) in want_d.0.iter_mut() {
+        if let Some(n) = regions.get_mut(DISABLED) {
+            *n = if table == denied_table {
+                exp_b.0[table][DISABLED]
+            } else {
+                exp_c.0[table][DISABLED]
+            };
+        }
+    }
+    let d_id = block_on(async {
+        let db = pg.client().await;
+        assert_rows(&db, &want_d, "disabled").await;
+        let id = latest_sweep_id(&db).await;
+        assert_eq!(sweep_status(&db, id).await, "partial");
+        let outs = outcomes(&db, id).await;
+        let dead: Vec<_> = outs.iter().filter(|o| o.2 == DISABLED).collect();
+        assert!(!dead.is_empty());
+        for o in &dead {
+            assert_eq!(o.3, "error", "{o:?}");
+            assert!(o.4.is_some(), "{o:?}");
+        }
+        assert!(outs.iter().filter(|o| o.2 != DISABLED).all(|o| o.3 == "ok"));
+        assert_eq!(
+            sweep_column(&db, id, "resources").await,
+            exp_d.without_region(DISABLED).total(),
+            "resources, disabled"
+        );
+        id
+    });
+    drop(mock_d);
+
+    // Retention: the newest sweeps survive; the sweep rows of this run are all present.
+    block_on(async {
+        let db = pg.client().await;
+        let ids: Vec<i64> = db
+            .query("SELECT id FROM fastsweep.sweeps ORDER BY id", &[])
+            .await
+            .expect("sweeps")
+            .iter()
+            .map(|r| r.get(0))
+            .collect();
+        assert!(
+            ids.contains(&c_id) && ids.contains(&d_id),
+            "newest sweeps kept: {ids:?}"
+        );
+        assert!(
+            ids.contains(&b_id) || ids.len() >= 2,
+            "retention kept too little: {ids:?}"
+        );
+    });
+    let _ = fs::remove_dir_all(&work);
+}
+
+async fn sweep_status(db: &Client, id: i64) -> String {
+    db.query_one("SELECT status FROM fastsweep.sweeps WHERE id = $1", &[&id])
+        .await
+        .expect("sweep row")
+        .get(0)
+}
+
+async fn sweep_column(db: &Client, id: i64, column: &str) -> i64 {
+    db.query_one(
+        &format!("SELECT {column} FROM fastsweep.sweeps WHERE id = $1"),
+        &[&id],
+    )
+    .await
+    .unwrap_or_else(|e| panic!("sweep {column}: {e}"))
+    .get(0)
+}

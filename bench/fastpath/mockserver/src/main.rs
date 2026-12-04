@@ -2,6 +2,12 @@
 //! keyed by operation, MaxResults and the NextToken page index, over
 //! keep-alive HTTP/1.1. Kept as cheap as possible so the client is measured.
 
+mod catalog;
+mod faults;
+mod reply;
+mod request;
+mod synth_mode;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -113,7 +119,21 @@ async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
     }
 }
 
+/// `mockserver synth ...` serves synthesized responses for the registry operations. Any
+/// other arguments keep the fixed-fixture mode the bench scripts use.
 fn main() -> std::io::Result<()> {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.first().map(String::as_str) == Some("synth") {
+        if let Err(e) = synth_mode::run(&argv[1..]) {
+            eprintln!("mockserver: {e}");
+            std::process::exit(2);
+        }
+        return Ok(());
+    }
+    legacy_main()
+}
+
+fn legacy_main() -> std::io::Result<()> {
     let mut args = std::env::args().skip(1);
     let addr = args.next().unwrap_or_else(|| "127.0.0.1:18080".into());
     let threads: usize = args.next().and_then(|t| t.parse().ok()).unwrap_or(1);
