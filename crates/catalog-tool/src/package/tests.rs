@@ -292,7 +292,36 @@ fn checkout_package_rejects_a_tracked_file_through_an_external_symlinked_parent(
     let error = package(&root, &fixture.path().join("bundle.zip"))
         .err()
         .ok_or("external symlink target was packaged")?;
-    assert!(error.to_string().contains("resolves outside its root"));
+    assert!(error.to_string().contains("symlinked path"));
+    Ok(())
+}
+
+#[test]
+fn checkout_package_rejects_a_tracked_file_through_an_in_root_symlinked_parent() -> TestResult {
+    use std::process::Command;
+
+    let fixture = tempfile::tempdir()?;
+    let root = fixture.path().join("source");
+    fs::create_dir_all(root.join("docs"))?;
+    fs::create_dir_all(root.join("local"))?;
+    fs::write(root.join("docs/payload.txt"), "tracked content\n")?;
+    fs::write(root.join("local/payload.txt"), "untracked local content\n")?;
+    let git = |args: &[&str]| -> TestResult {
+        let result = Command::new("git").args(args).current_dir(&root).output()?;
+        if !result.status.success() {
+            return Err(std::io::Error::other(String::from_utf8_lossy(&result.stderr)).into());
+        }
+        Ok(())
+    };
+    git(&["init", "-q"])?;
+    git(&["add", "docs/payload.txt"])?;
+    fs::remove_dir_all(root.join("docs"))?;
+    std::os::unix::fs::symlink("local", root.join("docs"))?;
+
+    let error = package(&root, &fixture.path().join("bundle.zip"))
+        .err()
+        .ok_or("in-root untracked sibling was packaged as a tracked file")?;
+    assert!(error.to_string().contains("symlinked path"));
     Ok(())
 }
 
@@ -392,8 +421,8 @@ fn executable_modes_survive_packaging_and_manifest_guided_repack() -> TestResult
     let mut archive = ZipArchive::new(File::open(&destination)?)?;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
-        let name = entry
-            .name()
+        let full_name = entry.name()?.into_owned();
+        let name = full_name
             .strip_prefix(PREFIX)
             .ok_or("unexpected package prefix")?;
         let path = extracted.join(name);

@@ -84,6 +84,9 @@ fn tracked_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf
         .output();
     let top = match top {
         Ok(top) => top,
+        Err(error) if error.kind() == io::ErrorKind::NotFound && has_git_metadata(root) => {
+            return Err(io::Error::other("Git is required to package this checkout"));
+        }
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
@@ -222,7 +225,15 @@ fn manifest_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBu
         .lines()
         .filter(|line| !line.starts_with('#') && !line.is_empty())
         .collect();
-    if lines.first().is_some_and(|line| !valid_manifest_line(line)) {
+    if let Some(first) = lines.first()
+        && !valid_manifest_line(first)
+    {
+        if manifest_entry_shape(first) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid package manifest path",
+            ));
+        }
         return Ok(None);
     }
     for line in lines {
@@ -280,6 +291,13 @@ fn valid_manifest_line(line: &str) -> bool {
             .all(|component| matches!(component, std::path::Component::Normal(_)))
 }
 
+fn manifest_entry_shape(line: &str) -> bool {
+    let Some((digest, _name)) = line.split_once("  ") else {
+        return false;
+    };
+    digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
 fn add_checkout_file(
     root: &Path,
     canonical_root: &Path,
@@ -314,9 +332,9 @@ fn add_checkout_file(
     };
     if metadata.file_type().is_file() && included(relative) {
         let canonical_file = fs::canonicalize(&absolute)?;
-        if !canonical_file.starts_with(&canonical_root) {
+        if canonical_file != canonical_root.join(relative) {
             return Err(io::Error::other(format!(
-                "selected package file resolves outside its root: {}",
+                "selected package file is reached through a symlinked path: {}",
                 absolute.display()
             )));
         }
