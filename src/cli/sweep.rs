@@ -85,7 +85,7 @@ pub struct SweepArgs {
     #[cfg(feature = "memory-shadow")]
     #[arg(
         long,
-        default_value_t = 100_000,
+        default_value_t = 50_000,
         help = "Logical work item ceiling per queue, seed, and staged section for --memory-shadow (up to 50000 per section)"
     )]
     pub memory_shadow_max_items: usize,

@@ -51,18 +51,29 @@ fn page(lease: WorkLease, at: i64, continuation: Option<u8>) -> PageCommit {
 }
 
 fn check_expiry_index(queue: &Queue) {
-    assert_eq!(queue.leased.len(), queue.by_expiry.len() + queue.expired.len());
+    assert_eq!(
+        queue.leased.len(),
+        queue.by_expiry.len() + queue.expired.len()
+    );
+    assert!(queue.leased.iter().all(|(key, deadline)| {
+        queue.by_expiry.contains(&(*deadline, Arc::clone(key)))
+            || queue
+                .expired
+                .iter()
+                .any(|(_, expired_key)| expired_key == key)
+    }));
     assert!(
         queue
-            .leased
+            .expired
             .iter()
-            .all(|(key, deadline)| {
-                queue.by_expiry.contains(&(*deadline, Arc::clone(key)))
-                    || queue.expired.contains(key)
-            })
+            .all(|(_, key)| { !queue.ready.iter().any(|(_, ready)| ready == key) })
     );
-    assert!(queue.expired.iter().all(|key| !queue.ready.contains(key)));
-    assert!(queue.expired.iter().all(|key| queue.leased.contains_key(key)));
+    assert!(
+        queue
+            .expired
+            .iter()
+            .all(|(_, key)| queue.leased.contains_key(key))
+    );
 }
 
 #[test]
@@ -75,7 +86,7 @@ fn claim_uses_canonical_selection_then_typed_order_and_excludes_unavailable() ->
     unavailable.mark_region_unavailable();
     queue.seed(&[aa, unavailable, z, duplicate])?;
     let lease = claim_one(&mut queue, 1)?;
-    assert_eq!(lease.scope().operation().as_str(), "Z"); // Encoded length before text.
+    assert_eq!(lease.scope().operation().as_str(), "Z"); // MD5 priority precedes scope bytes.
     assert_eq!(lease.token(), Some([1].as_slice()));
     assert_eq!(lease.pending_work(), Some(2));
     let both = queue.claim(&queue.sweep.clone(), 21, 20, 2, false)?;
@@ -96,6 +107,32 @@ fn claim_uses_canonical_selection_then_typed_order_and_excludes_unavailable() ->
     let summary = queue.summary(&queue.sweep)?;
     assert_eq!(summary.unobserved_scopes, 0);
     assert_eq!(summary.work_pending, 2);
+    Ok(())
+}
+
+#[test]
+fn claim_matches_postgres_md5_priority_and_returns_typed_batch_order() -> TestResult {
+    let mut queue = fixture(4, 10, 8_192)?;
+    queue.seed(&[
+        work(&queue, "A", None)?,
+        work(&queue, "B", None)?,
+        work(&queue, "C", None)?,
+    ])?;
+    let selected = claim_one(&mut queue, 1)?;
+    assert_eq!(selected.scope().operation().as_str(), "B");
+
+    let mut queue = fixture(4, 10, 8_192)?;
+    queue.seed(&[
+        work(&queue, "A", None)?,
+        work(&queue, "B", None)?,
+        work(&queue, "C", None)?,
+    ])?;
+    let batch = queue.claim(&queue.sweep.clone(), 1, 20, 3, false)?;
+    let returned: Vec<_> = batch
+        .iter()
+        .map(|lease| lease.scope().operation().as_str())
+        .collect();
+    assert_eq!(returned, ["A", "B", "C"]);
     Ok(())
 }
 
@@ -197,7 +234,7 @@ fn due_work_competes_with_ready_work_without_selecting_future_leases() -> TestRe
     check_expiry_index(&queue);
 
     let c = claim_one(&mut queue, 19)?;
-    assert_eq!(c.scope().operation().as_str(), "C");
+    assert_eq!(c.scope().operation().as_str(), "A");
     assert_eq!(c.pending_work(), Some(3));
     check_expiry_index(&queue);
     assert!(
@@ -210,6 +247,38 @@ fn due_work_competes_with_ready_work_without_selecting_future_leases() -> TestRe
     let b_again = claim_one(&mut queue, 19)?;
     assert_eq!(b_again.scope(), b.scope());
     assert!(b_again.generation() > b.generation());
+    check_expiry_index(&queue);
+    Ok(())
+}
+
+#[test]
+fn a_backward_clock_step_does_not_reclaim_promoted_future_expiry() -> TestResult {
+    let mut queue = fixture(3, 10, 8_192)?;
+    queue.seed(&[
+        work(&queue, "A", None)?,
+        work(&queue, "B", None)?,
+        work(&queue, "C", None)?,
+    ])?;
+    let initial = queue.claim(&queue.sweep.clone(), 0, 20, 2, false)?;
+    assert_eq!(
+        initial
+            .iter()
+            .map(|lease| lease.scope().operation().as_str())
+            .collect::<Vec<_>>(),
+        ["B", "C"]
+    );
+    let due = queue.claim(&queue.sweep.clone(), 20, 20, 1, false)?;
+    assert_eq!(
+        due.first().map(|lease| lease.scope().operation().as_str()),
+        Some("B")
+    );
+    let after_clock_step = queue.claim(&queue.sweep.clone(), 19, 20, 1, false)?;
+    assert_eq!(
+        after_clock_step
+            .first()
+            .map(|lease| lease.scope().operation().as_str()),
+        Some("A")
+    );
     check_expiry_index(&queue);
     Ok(())
 }
@@ -270,10 +339,18 @@ fn renewal_uses_the_authoritative_deadline_and_cursor_fence() -> TestResult {
         return Err(StoreError::Invalid("fixture failed to keep renewed lease"));
     };
     assert_eq!(kept.lease_until_ms, 41);
-    assert!(matches!(queue.renew(&old, 22, 20), Err(StoreError::StaleLease)));
-    assert!(matches!(queue.advance(&page(old, 22, None), None), Err(StoreError::StaleLease)));
+    assert!(matches!(
+        queue.renew(&old, 22, 20),
+        Err(StoreError::StaleLease)
+    ));
+    assert!(matches!(
+        queue.advance(&page(old, 22, None), None),
+        Err(StoreError::StaleLease)
+    ));
     let (false, None) = queue.advance(&page(kept, 31, None), None)? else {
-        return Err(StoreError::Invalid("fixture failed to complete renewed cursor"));
+        return Err(StoreError::Invalid(
+            "fixture failed to complete renewed cursor",
+        ));
     };
     check_expiry_index(&queue);
     Ok(())
@@ -292,16 +369,23 @@ fn expired_backlog_is_promoted_once_then_claimed_by_scope_priority() -> TestResu
     check_expiry_index(&queue);
     let first_key = queue
         .entries
-        .keys()
-        .next()
-        .cloned()
+        .iter()
+        .min_by(|(left_key, left), (right_key, right)| {
+            left.priority
+                .cmp(&right.priority)
+                .then_with(|| left_key.cmp(right_key))
+        })
+        .map(|(key, _)| Arc::clone(key))
         .ok_or(StoreError::Invalid("fixture queue was empty"))?;
     let first = queue.claim(&queue.sweep.clone(), 20, 20, 1, false)?;
     assert_eq!(first.len(), 1);
     let claimed = first
         .first()
         .ok_or(StoreError::Invalid("fixture claim was empty"))?;
-    assert_eq!(encode_scope(claimed.scope())?.as_slice(), first_key.as_ref());
+    assert_eq!(
+        encode_scope(claimed.scope())?.as_slice(),
+        first_key.as_ref()
+    );
     assert_eq!(queue.expired.len(), 7);
     let by_expiry_len = queue.by_expiry.len();
     let second = queue.claim(&queue.sweep.clone(), 20, 20, 1, false)?;

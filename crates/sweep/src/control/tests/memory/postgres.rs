@@ -122,8 +122,18 @@ async fn verify_publication(
     assert_eq!(
         ids,
         [
-            (ACCOUNT, REGION, "item/one", sweep_id.as_str()),
-            (ACCOUNT, REGION, "item/two", sweep_id.as_str()),
+            (
+                ACCOUNT,
+                REGION,
+                "arn:aws:sqs:us-east-1:123456789012:queue-one",
+                sweep_id.as_str(),
+            ),
+            (
+                ACCOUNT,
+                REGION,
+                "arn:aws:sqs:us-east-1:123456789012:queue-two",
+                sweep_id.as_str(),
+            ),
         ],
     );
     reader.close().await?;

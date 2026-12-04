@@ -17,23 +17,60 @@ const REGION: &str = "us-east-1";
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn memory_collection_consumes_and_stages_the_exact_continuation() -> TestResult {
     let (summary, trace, _) = collect(peer::Mode::Normal, false, 1).await?;
-    assert_success(&summary, &trace, 2, 1, 2);
-    let [WorkCommit::Page(first), WorkCommit::Page(second)] = trace.work() else {
-        return Err("expected exactly two staged pages".into());
-    };
-    assert_eq!(first.page.lease.scope(), second.page.lease.scope());
+    assert_success(&summary, &trace, 2, 3, 4);
+    let listing: Vec<_> = trace
+        .work()
+        .iter()
+        .filter_map(|commit| match commit {
+            WorkCommit::Page(page)
+                if page.page.lease.scope().operation().as_str() == "ListQueues" =>
+            {
+                Some(page)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(listing.len(), 2);
+    let first = listing
+        .iter()
+        .find(|page| page.page.lease.token().is_none())
+        .ok_or("first ListQueues page absent")?;
+    let second = listing
+        .iter()
+        .find(|page| page.page.lease.token().is_some())
+        .ok_or("continuation ListQueues page absent")?;
     assert!(!first.page.done);
-    assert!(first.page.lease.token().is_none());
+    assert_eq!(first.page.children.len(), 1);
     let token = first
         .page
         .next_token
         .as_deref()
-        .ok_or("first page did not stage a continuation")?;
+        .ok_or("first ListQueues page did not stage a continuation")?;
     assert_eq!(second.page.lease.token(), Some(token));
+    assert_eq!(second.page.children.len(), 1);
     assert!(second.page.done);
     assert!(second.page.next_token.is_none());
-    assert_eq!(ids(&first.page), ["item/one"]);
-    assert_eq!(ids(&second.page), ["item/two"]);
+    let mut attributes: Vec<_> = trace
+        .work()
+        .iter()
+        .filter_map(|commit| match commit {
+            WorkCommit::Page(page)
+                if page.page.lease.scope().operation().as_str() == "GetQueueAttributes" =>
+            {
+                Some(page)
+            }
+            _ => None,
+        })
+        .flat_map(|page| ids(&page.page))
+        .collect();
+    attributes.sort_unstable();
+    assert_eq!(
+        attributes,
+        [
+            "arn:aws:sqs:us-east-1:123456789012:queue-one",
+            "arn:aws:sqs:us-east-1:123456789012:queue-two",
+        ]
+    );
     Ok(())
 }
 
@@ -43,43 +80,55 @@ async fn memory_collection_stages_exactly_one_bound_child_per_parent() -> TestRe
     state.release.cancel();
     let (summary, trace, _) = collect(peer::Mode::Fanout(Arc::clone(&state)), true, 4).await?;
     tokio::time::timeout(Duration::from_secs(1), state.all_children()).await??;
-    assert_success(&summary, &trace, 8, 5, 5);
+    assert_success(&summary, &trace, 4, 5, 5);
 
-    let [WorkCommit::Page(parent), children @ ..] = trace.work() else {
+    let parent = trace
+        .work()
+        .iter()
+        .find_map(|commit| match commit {
+            WorkCommit::Page(page)
+                if page.page.lease.scope().operation().as_str() == "ListQueues" =>
+            {
+                Some(page)
+            }
+            _ => None,
+        })
+        .ok_or("missing staged ListQueues parent")?;
+    if parent.page.children.len() != 4 {
         return Err("missing staged fanout parent".into());
-    };
-    assert_eq!(parent.page.lease.scope().operation().as_str(), "ListItems");
-    assert_eq!(ids(&parent.page), ["p1", "p2", "p3", "p4"]);
-    assert_eq!(parent.page.children.len(), 4);
+    }
+    assert!(ids(&parent.page).is_empty());
     let mut observed = BTreeSet::new();
-    for child in children {
+    for child in trace.work() {
         let WorkCommit::Page(child) = child else {
-            return Err("expected staged child page, not a terminal failure".into());
+            continue;
         };
+        if child.page.lease.scope().operation().as_str() != "GetQueueAttributes" {
+            continue;
+        }
         let page = &child.page;
         let scope = page.lease.scope();
-        assert_eq!(scope.operation().as_str(), "ListUnused");
-        assert!(
-            parent
-                .page
-                .children
-                .iter()
-                .any(|spec| spec.scope() == scope)
-        );
+        let spec = parent
+            .page
+            .children
+            .iter()
+            .find(|spec| spec.scope() == scope)
+            .ok_or("child page scope was not admitted by ListQueues")?;
+        assert_eq!(spec.bindings(), page.lease.bindings());
         assert!(page.done);
-        let parent_id = scope
-            .parent()
-            .ok_or("child lost its binding parent")?
-            .id
-            .as_str();
         let [observation] = page.observations.as_slice() else {
             return Err("child should stage exactly one observation".into());
         };
-        observed.insert((parent_id, observation.key().id.as_str()));
+        observed.insert(observation.key().id.as_str());
     }
     assert_eq!(
         observed,
-        BTreeSet::from([("p1", "c1"), ("p2", "c2"), ("p3", "c3"), ("p4", "c4")])
+        BTreeSet::from([
+            "arn:aws:sqs:us-east-1:123456789012:p1",
+            "arn:aws:sqs:us-east-1:123456789012:p2",
+            "arn:aws:sqs:us-east-1:123456789012:p3",
+            "arn:aws:sqs:us-east-1:123456789012:p4",
+        ])
     );
     Ok(())
 }
@@ -127,6 +176,7 @@ async fn collect_with_page_limit(
             &store,
             SweepConfig {
                 max_pages,
+                account_execution_workers: workers,
                 ..config(&peer, workers)
             },
             &TestCredentials::new(REGION),
@@ -146,7 +196,6 @@ fn config(peer: &peer::Peer, workers: usize) -> SweepConfig {
     SweepConfig {
         region: Some(REGION.to_owned()),
         max_pages: 10,
-        concurrency: workers,
         account_execution_workers: workers,
         resume: false,
         endpoint: Some(peer.endpoint.clone()),
@@ -154,11 +203,9 @@ fn config(peer: &peer::Peer, workers: usize) -> SweepConfig {
         idle_timeout: None,
         pool_idle_per_host: None,
         slice_timeout_secs: None,
-        max_rps: None,
-        max_rps_milli: None,
-        initial_rps: None,
-        per_bucket_concurrency: None,
         max_page_size: None,
+        catalog_loaded_ms: 0,
+        phase_origin: None,
     }
 }
 
@@ -205,7 +252,7 @@ fn assert_success(
             .any(|spec| {
                 spec.sweep() == trace.sweep()
                     && spec.scope().account() == trace.account()
-                    && spec.scope().operation().as_str() == "ListItems"
+                    && spec.scope().operation().as_str() == "ListQueues"
             })
     );
     assert!(trace.work().iter().all(|commit| {

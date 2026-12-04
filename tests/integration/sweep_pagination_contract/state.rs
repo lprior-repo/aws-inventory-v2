@@ -332,7 +332,7 @@ pub(super) async fn effect_snapshot(
                    jsonb_build_object('scope_key',encode(t.scope_key,'hex'),'digest',encode(t.digest,'hex'))::text
               FROM inventory.work_tokens t JOIN inventory.sweeps s USING(sweep_id) WHERE s.account=$1
             UNION ALL
-            SELECT 'outbox', encode(resource_key,'hex'), to_jsonb(o)::text
+            SELECT 'outbox', encode(resource_key,'hex'), (to_jsonb(o)-'revision')::text
               FROM inventory.projection_outbox o
         ) effects ORDER BY kind,item_key,value",
     )

@@ -169,6 +169,12 @@ impl InventoryStore for MemorySweep {
                 Some(self.account.clone()),
             ));
         }
+        let started_at_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| StoreError::Invalid("system clock precedes the Unix epoch"))?
+            .as_millis();
+        let started_at_ms = i64::try_from(started_at_ms)
+            .map_err(|_| StoreError::Invalid("system clock exceeds lease range"))?;
         let mut state = self.lock()?;
         if let Some(active) = state.as_ref() {
             return if &active.sweep == sweep {
@@ -186,6 +192,7 @@ impl InventoryStore for MemorySweep {
         )?;
         *state = Some(Active {
             sweep: sweep.clone(),
+            started_at_ms,
             queue,
             stage: StagedWork::new(self.account.clone(), sweep.clone(), self.limits.stage),
             seeds: Vec::new(),

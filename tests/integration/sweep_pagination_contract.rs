@@ -20,10 +20,12 @@ use inventory_core::{
     catalog::runtime::{PlanPurpose, RuntimeCatalog},
     record::{FieldId, ValueRef},
 };
+use inventory_engine::inventory::{PgStore, PgWriteConfig, SchemaRegistry};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair};
 use rustls_pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 use serde_json::json;
+use sqlx::{Connection, PgConnection};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -383,6 +385,81 @@ async fn memory_shadow_keeps_interrupted_scan_volatile_then_durable_sweep_publis
     )
     .await?;
     assert_queue(&fixture.database, 0, &[("complete", 1)], 3).await?;
+    peer.stop().await?;
+    fixture.database.finish().await.map_err(Into::into)
+}
+
+#[cfg(feature = "memory-shadow")]
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; signed local TLS endpoint"]
+async fn ctrl_c_during_blocked_memory_publication_aborts_before_commit_and_cleans_up() -> Result<()>
+{
+    let fixture = Fixture::create().await?;
+    fixture.initialize_schema().await?;
+    let peer = Peer::start(fixture.root.path(), Pages::Advancing, None).await?;
+    let mut blocker = PgConnection::connect(fixture.database.url()).await?;
+    sqlx::query(
+        "CREATE FUNCTION inventory.wait_for_shadow_cli_test() RETURNS trigger
+         LANGUAGE plpgsql AS $$ BEGIN
+           PERFORM pg_advisory_xact_lock(935173, 432292);
+           RETURN NEW;
+         END $$",
+    )
+    .execute(&mut blocker)
+    .await?;
+    sqlx::query(
+        "CREATE TRIGGER wait_for_shadow_cli_test BEFORE INSERT ON inventory.sweeps
+         FOR EACH ROW EXECUTE FUNCTION inventory.wait_for_shadow_cli_test()",
+    )
+    .execute(&mut blocker)
+    .await?;
+    sqlx::query("SELECT pg_advisory_lock(935173, 432292)")
+        .execute(&mut blocker)
+        .await?;
+
+    let child = fixture.spawn_mode(&peer, false, true)?;
+    tokio::time::timeout(DEADLINE, async {
+        loop {
+            let blocked: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                 WHERE datname=current_database() AND wait_event_type='Lock'
+                   AND query ILIKE '%INSERT INTO inventory.sweeps%')",
+            )
+            .fetch_one(&mut blocker)
+            .await?;
+            if blocked {
+                return Ok::<_, sqlx::Error>(());
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await??;
+
+    let pid = child
+        .id()
+        .ok_or_else(|| anyhow::anyhow!("memory shadow process exited before publication"))?;
+    let signal = Command::new("kill")
+        .args(["-INT", &pid.to_string()])
+        .status()
+        .await?;
+    ensure!(signal.success(), "sending SIGINT to memory shadow failed");
+    let output = tokio::time::timeout(DEADLINE, child.wait_with_output()).await??;
+    ensure!(
+        !output.status.success(),
+        "cancelled memory shadow reported success"
+    );
+    ensure!(
+        !String::from_utf8_lossy(&output.stderr)
+            .contains("memory_shadow_publication=durable_complete"),
+        "cancelled publication was acknowledged as durable"
+    );
+
+    let unlocked: bool = sqlx::query_scalar("SELECT pg_advisory_unlock(935173, 432292)")
+        .fetch_one(&mut blocker)
+        .await?;
+    assert!(unlocked);
+    blocker.close().await?;
+    state::assert_no_publication(&fixture.database).await?;
     peer.stop().await?;
     fixture.database.finish().await.map_err(Into::into)
 }

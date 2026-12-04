@@ -3,12 +3,18 @@
 use super::work::{keep_interval, kept_until_from, transitions::encode_scope};
 use super::{MAX_TOKEN_BYTES, PageCommit, StoreError, SweepId, SweepSummary, WorkLease, WorkSpec};
 use inventory_core::inventory::{AccountId, ScopeOutcome};
+use md5::{Digest, Md5};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
 
 type Key = Arc<[u8]>;
+type OrderKey = ([u8; 16], Key);
+
+fn scope_priority(scope: &[u8]) -> [u8; 16] {
+    Md5::digest(scope).into()
+}
 
 pub(super) struct Queue {
     sweep: SweepId,
@@ -19,14 +25,16 @@ pub(super) struct Queue {
     bytes: usize,
     tokens: usize,
     entries: BTreeMap<Key, Entry>,
-    ready: BTreeSet<Key>,
+    ready: BTreeSet<OrderKey>,
     leased: BTreeMap<Key, i64>,
-    expired: BTreeSet<Key>,
+    expired: BTreeSet<OrderKey>,
     by_expiry: BTreeSet<(i64, Key)>,
+    high_water_now: i64,
 }
 
 struct Entry {
     work: WorkSpec,
+    priority: [u8; 16],
     generation: i64,
     history: BTreeSet<[u8; 32]>,
     outcome: Option<ScopeOutcome>,
@@ -56,6 +64,7 @@ impl Queue {
             leased: BTreeMap::new(),
             expired: BTreeSet::new(),
             by_expiry: BTreeSet::new(),
+            high_water_now: 0,
         })
     }
 
@@ -97,10 +106,12 @@ impl Queue {
             ]
             .into_iter()
             .try_fold(bytes, |total, count| self.add_bytes(total, count))?;
+            let priority = scope_priority(&encoded);
             staged.insert(
                 Key::from(encoded),
                 Entry {
                     work: work.clone(),
+                    priority,
                     generation: 0,
                     history: BTreeSet::new(),
                     outcome: None,
@@ -113,15 +124,15 @@ impl Queue {
     fn insert_seeds(&mut self, items: BTreeMap<Key, Entry>) {
         for (key, entry) in items {
             if !entry.work.is_region_unavailable() {
-                self.ready.insert(Arc::clone(&key));
+                self.ready.insert((entry.priority, Arc::clone(&key)));
             }
             self.entries.insert(key, entry);
         }
     }
 
-    // The durable queue prioritizes (last_complete, encoded scope); every live
-    // scope in a fresh run has the same last_complete. Expired leases compete
-    // with ready work in encoded order, then returned leases use typed order.
+    // The durable queue prioritizes (last_complete, md5(scope_key)::uuid,
+    // scope_key). Fresh work has the same last_complete; due leases and ready
+    // work compete by that same stable digest order, then return typed order.
     pub(super) fn claim(
         &mut self,
         sweep: &SweepId,
@@ -141,6 +152,8 @@ impl Queue {
             .checked_add(keep_interval(lease_ms)?)
             .ok_or(StoreError::Invalid("lease interval overflow"))?;
         let limit = usize::from(limit);
+        let clock_regressed = now < self.high_water_now;
+        self.high_water_now = self.high_water_now.max(now);
         while self
             .by_expiry
             .first()
@@ -150,11 +163,29 @@ impl Queue {
                 .by_expiry
                 .pop_first()
                 .ok_or(StoreError::Invalid("memory expiry index drift"))?;
-            self.expired.insert(key);
+            let entry = self
+                .entries
+                .get(&key)
+                .ok_or(StoreError::Invalid("memory queue index drift"))?;
+            self.expired.insert((entry.priority, key));
         }
         let mut chosen: BTreeSet<_> = self.ready.iter().take(limit).cloned().collect();
-        for key in self.expired.iter().take(limit) {
-            chosen.insert(Arc::clone(key));
+        let expired: Vec<_> = if clock_regressed {
+            self.expired
+                .iter()
+                .filter(|(_, key)| {
+                    self.leased
+                        .get(key)
+                        .is_some_and(|deadline| *deadline <= now)
+                })
+                .take(limit)
+                .cloned()
+                .collect()
+        } else {
+            self.expired.iter().take(limit).cloned().collect()
+        };
+        for order_key in &expired {
+            chosen.insert(order_key.clone());
             if chosen.len() > limit {
                 chosen.pop_last();
             }
@@ -165,7 +196,7 @@ impl Queue {
             None
         };
         let mut lease_plan = Vec::with_capacity(chosen.len());
-        for key in chosen {
+        for (_, key) in chosen {
             let entry = self
                 .entries
                 .get(&key)
@@ -189,13 +220,18 @@ impl Queue {
             ));
         }
         for (key, lease) in &lease_plan {
+            let priority = self
+                .entries
+                .get(key)
+                .ok_or(StoreError::Invalid("memory queue index drift"))?
+                .priority;
             let entry = self
                 .entries
                 .get_mut(key)
                 .ok_or(StoreError::Invalid("memory queue index drift"))?;
             entry.generation = lease.generation;
-            self.ready.remove(key);
-            self.expired.remove(key);
+            self.ready.remove(&(priority, Arc::clone(key)));
+            self.expired.remove(&(priority, Arc::clone(key)));
             self.set_lease(key, until);
         }
         let mut leases: Vec<_> = lease_plan.into_iter().map(|(_, lease)| lease).collect();
@@ -269,7 +305,11 @@ impl Queue {
             Some(page.lease.clone().continued(next, until))
         } else {
             self.clear_lease(&key);
-            self.ready.insert(key);
+            let priority = self
+                .entries
+                .get(&key)
+                .map_or([0; 16], |entry| entry.priority);
+            self.ready.insert((priority, key));
             None
         };
         self.insert_seeds(children);
@@ -303,12 +343,17 @@ impl Queue {
             .checked_add(1)
             .ok_or(StoreError::LeaseGenerationOverflow)?;
         let (key, _) = self.live(lease, None)?;
+        let priority = self
+            .entries
+            .get(&key)
+            .ok_or(StoreError::StaleLease)?
+            .priority;
         self.entries
             .get_mut(&key)
             .ok_or(StoreError::StaleLease)?
             .generation = generation;
         self.clear_lease(&key);
-        self.ready.insert(key);
+        self.ready.insert((priority, key));
         Ok(())
     }
 
@@ -407,7 +452,11 @@ impl Queue {
     // Keep one deadline entry for each fence. Replacing a keep/reclaim
     // cannot leave historical entries in the expiry index.
     fn set_lease(&mut self, key: &Key, deadline: i64) {
-        self.expired.remove(key);
+        let priority = self
+            .entries
+            .get(key)
+            .map_or([0; 16], |entry| entry.priority);
+        self.expired.remove(&(priority, Arc::clone(key)));
         if let Some(old) = self.leased.insert(Arc::clone(key), deadline) {
             self.by_expiry.remove(&(old, Arc::clone(key)));
         }
@@ -415,7 +464,11 @@ impl Queue {
     }
 
     fn clear_lease(&mut self, key: &Key) {
-        self.expired.remove(key);
+        let priority = self
+            .entries
+            .get(key)
+            .map_or([0; 16], |entry| entry.priority);
+        self.expired.remove(&(priority, Arc::clone(key)));
         if let Some(deadline) = self.leased.remove(key) {
             self.by_expiry.remove(&(deadline, Arc::clone(key)));
         }

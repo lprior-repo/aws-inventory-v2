@@ -15,6 +15,15 @@ fn options(database: &str) -> Result<SweepArgs> {
     Ok(Options::try_parse_from(["test", "--database", database])?.sweep)
 }
 
+#[cfg(feature = "memory-shadow")]
+#[test]
+fn given_memory_shadow_without_bounds_when_parsed_then_defaults_are_valid() -> Result<()> {
+    let parsed = Options::try_parse_from(["test", "--database", "unused", "--memory-shadow"])?;
+    assert_eq!(parsed.sweep.memory_shadow_max_items, 50_000);
+    assert!(parsed.sweep.validate().is_ok());
+    Ok(())
+}
+
 #[test]
 fn given_repeated_service_selectors_when_parsed_then_order_and_qualification_are_preserved()
 -> Result<()> {

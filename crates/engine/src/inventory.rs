@@ -12,7 +12,7 @@ mod memory_sweep;
 mod page_admission;
 #[cfg(feature = "memory-shadow")]
 pub use memory_sweep::{MemorySeed, MemorySweep, MemorySweepLimits, MemoryTrace};
-mod postgres;
+pub mod postgres;
 pub use postgres::{
     DatabaseUrl, FleetLease, FleetOwner, PgFleetRenewal, PgFleetStore, PgStore, PgWriteConfig,
 };
@@ -85,6 +85,9 @@ pub enum StoreError {
     CatalogMismatch,
     #[error("stale or invalid work lease")]
     StaleLease,
+    #[cfg(feature = "memory-shadow")]
+    #[error("operation cancelled before durable publication")]
+    Cancelled,
     #[error("fleet coordinator lease was lost or expired")]
     FleetLeaseLost,
     #[error("fleet scan contract does not match its coordinator or unfinished account work")]
