@@ -202,7 +202,9 @@ const LOCAL: &[(&str, &str, &[OpSpec])] = &[
     ),
 ];
 
-/// The newest `service/<date>/*.json` of one model directory.
+/// The service model of one directory: `<dir>/service/<version>/<dir>-<version>.json`.
+/// The newest version directory (sorted by name) is used. Exactly one `<dir>-*.json` must
+/// exist in it; zero or several is a build error, so the choice never depends on read order.
 fn model_file(models: &Path, dir: &str) -> PathBuf {
     let service = models.join(dir).join("service");
     let mut versions: Vec<PathBuf> = std::fs::read_dir(&service)
@@ -214,11 +216,24 @@ fn model_file(models: &Path, dir: &str) -> PathBuf {
     let latest = versions
         .pop()
         .unwrap_or_else(|| panic!("{} has no version directory", service.display()));
-    std::fs::read_dir(&latest)
+    let prefix = format!("{dir}-");
+    let mut found: Vec<PathBuf> = std::fs::read_dir(&latest)
         .unwrap_or_else(|e| panic!("read {}: {e}", latest.display()))
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .find(|p| p.extension().is_some_and(|x| x == "json"))
-        .unwrap_or_else(|| panic!("{} has no model file", latest.display()))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".json"))
+        })
+        .collect();
+    found.sort();
+    match found.len() {
+        1 => found.remove(0),
+        n => panic!(
+            "{}: expected one {prefix}*.json model file, found {n}",
+            latest.display()
+        ),
+    }
 }
 
 fn main() {
@@ -247,7 +262,8 @@ fn main() {
             .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
         code.push_str(&generate(&json, module, ops).unwrap_or_else(|e| panic!("{file}: {e}")));
     }
-    code.push_str("pub mod ops {\n    /// Every generated operation, for drivers that do not name the module.\n    pub static ALL: &[&crate::OpEntry] = &[\n");
+    code.push_str(&format!("pub mod ops {{\n    /// Number of generated operations, equal to the length of `ALL`.\n    pub const COUNT: usize = {};\n", registry.len()));
+    code.push_str("    /// Every generated operation, for drivers that do not name the module.\n    pub static ALL: &[&crate::OpEntry] = &[\n");
     for entry in &registry {
         code.push_str(&format!(
             "        {},\n",

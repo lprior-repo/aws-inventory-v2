@@ -96,6 +96,8 @@ pub struct OpEntry {
     pub meta: OpMeta,
     pub columns: &'static [(&'static str, &'static str)],
     pub create_table: fn(&str) -> String,
+    /// `COPY <table> (<quoted columns>) FROM STDIN BINARY`, matching the row layout.
+    pub copy_statement: fn(&str) -> String,
     /// `input_token` is the continuation token from the previous page.
     pub encode_request: fn(Option<&[u8]>, &mut RequestParts),
     pub decode_page: DecodePage,

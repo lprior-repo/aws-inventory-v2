@@ -151,3 +151,74 @@ fn fixed_members_and_page_size_default_are_encoded_on_every_request() {
     assert!(!form.contains("Marker="), "{form}");
     assert_eq!(parts.target, None);
 }
+
+#[test]
+fn map_members_become_json_objects_and_reject_a_key_without_value() {
+    let mut token = Vec::new();
+    let mut out = CopyBuf::with_capacity(256);
+    let body = b"<GetOneQResponse><GetOneQResult><Count>1</Count><Label>x</Label><Tags><entry><key>a</key><value>1</value></entry><entry><key>b</key><value>2</value></entry></Tags></GetOneQResult></GetOneQResponse>";
+    synth_query::get_one_q::decode_page(body, &mut out, &mut token, &row_prefix(1, "r"))
+        .expect("decode");
+    let jsonb = read_copy(&out.buf)[0][4].clone().expect("tags");
+    assert_eq!(jsonb[0], 1, "jsonb version byte");
+    let value: serde_json::Value = serde_json::from_slice(&jsonb[1..]).expect("JSON text");
+    assert_eq!(value, serde_json::json!({"a": "1", "b": "2"}));
+
+    for bad in [
+        // key with no value before the entry closes
+        "<Tags><entry><key>a</key></entry></Tags>",
+        // value before its key
+        "<Tags><entry><value>1</value><key>a</key></entry></Tags>",
+        // two keys before a value
+        "<Tags><entry><key>a</key><key>b</key><value>1</value></entry></Tags>",
+    ] {
+        let doc = format!(
+            "<GetOneQResponse><GetOneQResult><Count>1</Count><Label>x</Label>{bad}</GetOneQResult></GetOneQResponse>"
+        );
+        let mut out = CopyBuf::with_capacity(256);
+        assert!(
+            synth_query::get_one_q::decode_page(
+                doc.as_bytes(),
+                &mut out,
+                &mut token,
+                &row_prefix(1, "r")
+            )
+            .is_err(),
+            "accepted {bad}"
+        );
+    }
+}
+
+#[test]
+fn empty_token_means_no_token_in_json_and_xml() {
+    let mut token = Vec::new();
+    let mut out = CopyBuf::with_capacity(256);
+    let page = synth_json::list_things::decode_page(
+        br#"{"Page":{"Things":[],"NextToken":""}}"#,
+        &mut out,
+        &mut token,
+        &row_prefix(1, "r"),
+    )
+    .expect("decode");
+    assert!(!page.has_token);
+    assert!(token.is_empty());
+
+    let page = synth_json::list_things::decode_page(
+        br#"{"Page":{"Things":[],"NextToken":"abc"}}"#,
+        &mut out,
+        &mut token,
+        &row_prefix(1, "r"),
+    )
+    .expect("decode");
+    assert!(page.has_token);
+    assert_eq!(token, b"abc");
+
+    let page = synth_query::list_things_q::decode_page(
+        b"<ListThingsQResponse><ListThingsQResult><Page><NextMarker></NextMarker></Page></ListThingsQResult></ListThingsQResponse>",
+        &mut out,
+        &mut token,
+        &row_prefix(1, "r"),
+    )
+    .expect("decode");
+    assert!(!page.has_token);
+}

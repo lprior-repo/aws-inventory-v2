@@ -401,6 +401,7 @@ pub fn row_prefix(sweep_id: i64, region: &str) -> Vec<u8> {
     out
 }
 
+/// Optionally signed decimal integer. Accumulates negatively so `i64::MIN` parses.
 #[inline(always)]
 fn parse_i64(b: &[u8]) -> Option<i64> {
     let (neg, digits) = match b.first()? {
@@ -415,9 +416,9 @@ fn parse_i64(b: &[u8]) -> Option<i64> {
         if !d.is_ascii_digit() {
             return None;
         }
-        v = v.checked_mul(10)?.checked_add((d - b'0') as i64)?;
+        v = v.checked_mul(10)?.checked_sub((d - b'0') as i64)?;
     }
-    Some(if neg { -v } else { v })
+    if neg { Some(v) } else { v.checked_neg() }
 }
 
 #[inline(always)]
@@ -502,23 +503,34 @@ pub fn rfc3339_to_pg_us(b: &[u8]) -> Option<i64> {
 }
 
 /// Epoch seconds with optional fraction -> microseconds since 2000-01-01 UTC.
+/// `None` on malformed text or when the result does not fit in `i64`.
 #[inline(always)]
 pub fn epoch_to_pg_us(b: &[u8]) -> Option<i64> {
     if b.iter().any(|&c| c == b'e' || c == b'E') {
         let v: f64 = std::str::from_utf8(b).ok()?.parse().ok()?;
-        return Some(((v - PG_EPOCH_UNIX as f64) * 1e6) as i64);
+        let us = (v - PG_EPOCH_UNIX as f64) * 1e6;
+        if !us.is_finite() || us < i64::MIN as f64 || us >= i64::MAX as f64 {
+            return None;
+        }
+        return Some(us as i64);
     }
     let (neg, b) = match b.first()? {
         b'-' => (true, &b[1..]),
         _ => (false, b),
     };
     let dot = b.iter().position(|&c| c == b'.');
-    let whole = parse_i64(&b[..dot.unwrap_or(b.len())])?;
+    let int = &b[..dot.unwrap_or(b.len())];
+    if int.is_empty() || !int.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let mut whole: i64 = 0;
+    for &c in int {
+        whole = whole.checked_mul(10)?.checked_add((c - b'0') as i64)?;
+    }
     let mut frac = 0i64;
     if let Some(d) = dot {
-        let f = &b[d + 1..];
         let mut n = 0;
-        for &c in f {
+        for &c in &b[d + 1..] {
             if !c.is_ascii_digit() {
                 return None;
             }
@@ -531,9 +543,9 @@ pub fn epoch_to_pg_us(b: &[u8]) -> Option<i64> {
             frac *= 10;
         }
     }
-    let us = whole * 1_000_000 + frac;
-    let us = if neg { -us } else { us };
-    Some(us - PG_EPOCH_UNIX * 1_000_000)
+    let us = whole.checked_mul(1_000_000)?.checked_add(frac)?;
+    let us = if neg { us.checked_neg()? } else { us };
+    us.checked_sub(PG_EPOCH_UNIX.checked_mul(1_000_000)?)
 }
 
 #[cfg(test)]
@@ -556,5 +568,24 @@ mod tests {
     fn epoch_seconds() {
         assert_eq!(epoch_to_pg_us(b"946684800"), Some(0));
         assert_eq!(epoch_to_pg_us(b"946684801.25"), Some(1_250_000));
+    }
+
+    #[test]
+    fn integers_parse_including_i64_min() {
+        assert_eq!(parse_i64(b"-9223372036854775808"), Some(i64::MIN));
+        assert_eq!(parse_i64(b"9223372036854775807"), Some(i64::MAX));
+        assert_eq!(parse_i64(b"9223372036854775808"), None);
+        assert_eq!(parse_i64(b"-9223372036854775809"), None);
+        assert_eq!(parse_i64(b"-"), None);
+        assert_eq!(parse_i64(b"1-2"), None);
+    }
+
+    #[test]
+    fn epoch_overflow_is_none_not_wrapped() {
+        assert_eq!(epoch_to_pg_us(b"9223372036854775807"), None);
+        assert_eq!(epoch_to_pg_us(b"-9223372036854775808"), None);
+        assert_eq!(epoch_to_pg_us(b"1e300"), None);
+        assert_eq!(epoch_to_pg_us(b"--5"), None);
+        assert_eq!(epoch_to_pg_us(b"5."), Some((5 - PG_EPOCH_UNIX) * 1_000_000));
     }
 }

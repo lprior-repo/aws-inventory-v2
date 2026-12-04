@@ -6,7 +6,10 @@ use crate::rng::Rng;
 use serde_json::{Value as Json, json};
 
 /// Structures, lists and maps at this depth are emitted empty (bounds recursive shapes).
-pub(crate) const MAX_DEPTH: usize = 4;
+/// The deepest container nesting in the oracle's operations is 9 (EC2 DescribeInstances,
+/// counted from the output structure); 10 emits all of it. At the old value of 4 most rows'
+/// nested members were never generated, so the oracle could not see their wire names.
+pub(crate) const MAX_DEPTH: usize = 10;
 
 /// Strings that exercise escaping, Unicode and empty values. The control characters are
 /// valid in JSON only; XML values are passed through [`xml_safe`].

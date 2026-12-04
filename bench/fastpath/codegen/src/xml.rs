@@ -78,12 +78,16 @@ impl<'m, 'a> Gen<'m, 'a> {
 
     fn member(&mut self, name: &str, v: &Value) -> Result<Member, String> {
         let target = target_of(v);
+        let ctx = |e: String| format!("member {name}: {e}");
         Ok(Member {
-            elem: self.m.wire_name(name, v),
+            elem: self.m.output_element(name, v),
             json: name.to_owned(),
             column: snake(name),
-            val: self.val(target)?,
-            col: self.m.scalar_col(target, v.get("traits"), true)?,
+            val: self.val(target).map_err(ctx)?,
+            col: self
+                .m
+                .scalar_col(target, v.get("traits"), true)
+                .map_err(ctx)?,
             flattened: crate::has_trait(v, "smithy.api#xmlFlattened"),
         })
     }
@@ -239,7 +243,7 @@ fn flattened_code(m: &Member, item: Val, out: &str, st: &str) -> String {
 /// Column kinds in a row, for the writer and the DDL.
 pub(crate) fn emit(m: &Model<'_>, plan: &Plan, out: &mut String) -> Result<(), String> {
     let mut g = Gen::new(m);
-    let (row, items_scalar_col): (Vec<Member>, Option<Col>) = if plan.item_is_struct {
+    let row: Vec<Member> = if plan.item_is_struct {
         let shape = m
             .shapes
             .get(&plan.item_target)
@@ -248,7 +252,7 @@ pub(crate) fn emit(m: &Model<'_>, plan: &Plan, out: &mut String) -> Result<(), S
         for (n, v) in members(shape) {
             row.push(g.member(&n, v)?);
         }
-        (row, None)
+        row
     } else {
         let col = m.scalar_col(&plan.item_target, None, true)?;
         if matches!(col, Col::Json) {
@@ -257,17 +261,14 @@ pub(crate) fn emit(m: &Model<'_>, plan: &Plan, out: &mut String) -> Result<(), S
                 plan.name
             ));
         }
-        (
-            vec![Member {
-                elem: String::new(),
-                json: "value".to_owned(),
-                column: "value".to_owned(),
-                val: Val::Str,
-                col,
-                flattened: false,
-            }],
-            Some(col),
-        )
+        vec![Member {
+            elem: String::new(),
+            json: "value".to_owned(),
+            column: "value".to_owned(),
+            val: Val::Str,
+            col,
+            flattened: false,
+        }]
     };
     let n = row.len();
     if n == 0 {
@@ -291,7 +292,6 @@ pub(crate) fn emit(m: &Model<'_>, plan: &Plan, out: &mut String) -> Result<(), S
     let cols: Vec<(String, Col)> = row.iter().map(|r| (r.column.clone(), r.col)).collect();
     emit_columns(w, &cols)?;
     emit_row_const(w, n);
-    let _ = items_scalar_col;
     emit_input_struct(w, plan);
     emit_encode_query(w, plan, m);
     emit_encode_request(w, plan);
@@ -338,7 +338,7 @@ fn emit_ctx_and_entry(w: &mut String) {
     writeln!(w, "            prefix: &'a [u8],").ok();
     writeln!(w, "            token: &'a mut Vec<u8>,").ok();
     writeln!(w, "            page: crate::Page,").ok();
-    writeln!(w, "            scratch: Vec<u8>,").ok();
+    writeln!(w, "            scratch: &'a mut Vec<u8>,").ok();
     writeln!(w, "            st: St,").ok();
     writeln!(w, "        }}").ok();
     for line in [
@@ -586,18 +586,18 @@ fn emit_transcoder(
             )
             .ok();
             writeln!(w, "                if e.empty {{ continue; }}").ok();
-            writeln!(w, "                let mut keyed = false;").ok();
+            writeln!(w, "                let mut pending = false;").ok();
             writeln!(w, "                loop {{").ok();
             writeln!(w, "                    let lt = c.lt()?;").ok();
             writeln!(
                 w,
-                "                    if c.is_close(lt) {{ c.close(lt)?; break; }}"
+                "                    if c.is_close(lt) {{ if pending {{ return Err(DecodeError::Type(lt)); }} c.close(lt)?; break; }}"
             )
             .ok();
             writeln!(w, "                    let t = c.open(lt)?;").ok();
             writeln!(w, "                    match c.name(t) {{").ok();
-            writeln!(w, "                        b{key:?} => {{ let s = c.text(t)?; if !first {{ out.push(b','); }} first = false; crate::xml::json_str(out, c.bytes(), s)?; out.push(b':'); keyed = true; }}").ok();
-            writeln!(w, "                        b{value:?} => {{ if !keyed {{ return Err(DecodeError::Type(lt)); }} {} }}", value_code(*val, "t", "out", "st")).ok();
+            writeln!(w, "                        b{key:?} => {{ if pending {{ return Err(DecodeError::Type(lt)); }} let s = c.text(t)?; if !first {{ out.push(b','); }} first = false; crate::xml::json_str(out, c.bytes(), s)?; out.push(b':'); pending = true; }}").ok();
+            writeln!(w, "                        b{value:?} => {{ if !pending {{ return Err(DecodeError::Type(lt)); }} pending = false; {} }}", value_code(*val, "t", "out", "st")).ok();
             writeln!(w, "                        _ => c.skip(t)?,").ok();
             writeln!(w, "                    }}").ok();
             writeln!(w, "                }}").ok();
@@ -641,7 +641,11 @@ fn emit_item_fn(
     }
     writeln!(w, "        {attr} #[inline] fn item(c: &mut XmlCursor<'_, {simd}>, t: Tag, x: &mut Ctx<'_>) -> Result<(), DecodeError> {{").ok();
     writeln!(w, "            let mut s = [Span::MISSING; {n}];").ok();
-    writeln!(w, "            let scratch: &mut Vec<u8> = &mut x.scratch;").ok();
+    writeln!(
+        w,
+        "            let scratch: &mut Vec<u8> = &mut *x.scratch;"
+    )
+    .ok();
     writeln!(w, "            let st: &mut St = &mut x.st;").ok();
     writeln!(w, "            scratch.clear();").ok();
     writeln!(w, "            if !t.empty {{").ok();
@@ -662,7 +666,7 @@ fn emit_item_fn(
                     value_code(mm.val, "t", "scratch", "st")
                 };
                 format!(
-                    "let a = scratch.len(); {body} s[{i}] = Span {{ start: a as u32, end: scratch.len() as u32, kind: Kind::Container }};"
+                    "let a = scratch.len(); {body} s[{i}] = crate::xml::scratch_span(a, scratch.len())?;"
                 )
             }
             _ => format!("s[{i}] = c.text(t)?;"),
@@ -774,7 +778,12 @@ fn emit_decode_fn(w: &mut String, plan: &Plan, simd: bool, attr: &str) {
     )
     .ok();
     writeln!(w, "            next_token.clear();").ok();
-    writeln!(w, "            let mut x = Ctx {{ out, prefix, token: next_token, page: crate::Page::default(), scratch: Vec::with_capacity(body.len().min(1 << 20)), st: St::NEW }};").ok();
+    writeln!(
+        w,
+        "            let mut scratch = crate::xml::Scratch::take();"
+    )
+    .ok();
+    writeln!(w, "            let mut x = Ctx {{ out, prefix, token: next_token, page: crate::Page::default(), scratch: scratch.buf(), st: St::NEW }};").ok();
     writeln!(w, "            let root = c.root()?;").ok();
     writeln!(w, "            if root.empty {{ return Ok(x.page); }}").ok();
     match plan.protocol {

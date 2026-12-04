@@ -58,7 +58,24 @@ pub(crate) fn emit_columns(w: &mut String, cols: &[(String, Col)]) -> Result<(),
     writeln!(w, "        pub fn create_table(table: &str) -> String {{").ok();
     writeln!(
         w,
-        "            format!(\"CREATE TABLE {{table}} ({{}})\", DDL)"
+        "            format!(\"CREATE TABLE IF NOT EXISTS {{table}} ({{}})\", DDL)"
+    )
+    .ok();
+    writeln!(w, "        }}").ok();
+    let quoted: Vec<String> = all
+        .iter()
+        .map(|(name, _, _)| format!("\"{}\"", name.replace('"', "\"\"")))
+        .collect();
+    writeln!(
+        w,
+        "        const COPY_COLUMNS: &str = {:?};",
+        quoted.join(", ")
+    )
+    .ok();
+    writeln!(w, "        pub fn copy_statement(table: &str) -> String {{").ok();
+    writeln!(
+        w,
+        "            format!(\"COPY {{table}} ({{COPY_COLUMNS}}) FROM STDIN BINARY\")"
     )
     .ok();
     writeln!(w, "        }}").ok();
@@ -196,6 +213,7 @@ pub(crate) fn emit_meta(w: &mut String, plan: &Plan, protocol: &str) {
     writeln!(w, "            meta: META,").ok();
     writeln!(w, "            columns: COLUMNS,").ok();
     writeln!(w, "            create_table,").ok();
+    writeln!(w, "            copy_statement,").ok();
     writeln!(w, "            encode_request,").ok();
     writeln!(w, "            decode_page,").ok();
     writeln!(w, "            decode_page_with,").ok();

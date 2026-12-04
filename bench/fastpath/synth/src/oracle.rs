@@ -9,7 +9,7 @@
 //! * Structures, lists and maps nested inside a row are returned as JSON keyed by model
 //!   member names. Timestamps inside them keep their wire form: a JSON number for JSON
 //!   protocols, an ISO 8601 string for XML. This is the jsonb contract of the decoder.
-//! * Depth cutoff: the generator stops at depth 4 (structures, lists and maps come back empty
+//! * Depth cutoff: the generator stops at depth 10 (structures, lists and maps come back empty
 //!   below it). The oracle accepts XML nested up to 64 elements and fails beyond that.
 //! * Unions: the generator emits exactly one member. The oracle reads whichever members are
 //!   present.

@@ -451,30 +451,141 @@ pub fn json_str(out: &mut Vec<u8>, src: &[u8], s: Span) -> Result<(), DecodeErro
     Ok(())
 }
 
-/// XML numeric text -> JSON number (validated; empty -> null).
+/// XML numeric text -> JSON number (validated; empty -> null). Smithy's non-finite doubles
+/// (`NaN`, `Infinity`, `-Infinity`) stay strings, as the model's JSON form requires.
 #[inline(always)]
 pub fn json_num(out: &mut Vec<u8>, src: &[u8], s: Span) -> Result<(), DecodeError> {
-    let raw = &src[s.start as usize..s.end as usize];
-    let raw = trim(raw);
+    let raw = trim(&src[s.start as usize..s.end as usize]);
     if raw.is_empty() {
         out.extend_from_slice(b"null");
         return Ok(());
     }
-    if !raw
-        .iter()
-        .all(|&c| matches!(c, b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E'))
-    {
-        // Smithy XML encodes non-finite doubles as NaN/Infinity: keep them as strings.
-        return match raw {
-            b"NaN" | b"Infinity" | b"-Infinity" => {
-                write_string(out, raw);
-                Ok(())
-            }
-            _ => Err(DecodeError::Number(s.start as usize)),
-        };
+    match raw {
+        b"NaN" | b"Infinity" | b"-Infinity" => {
+            write_string(out, raw);
+            Ok(())
+        }
+        _ => write_json_number(out, raw).ok_or(DecodeError::Number(s.start as usize)),
     }
-    out.extend_from_slice(raw);
-    Ok(())
+}
+
+/// Writes `raw` as a JSON number. Accepts an optional sign (a leading `+` is dropped) and
+/// leading zeros (dropped), then the fraction and exponent of the JSON grammar. Anything
+/// else, including `1-2`, `+`, `e5`, `1.` and `01.5e`, returns `None` and writes nothing.
+fn write_json_number(out: &mut Vec<u8>, raw: &[u8]) -> Option<()> {
+    let mut i = 0;
+    let neg = match raw.first()? {
+        b'-' => {
+            i = 1;
+            true
+        }
+        b'+' => {
+            i = 1;
+            false
+        }
+        _ => false,
+    };
+    let int_start = i;
+    while raw.get(i).is_some_and(u8::is_ascii_digit) {
+        i += 1;
+    }
+    let int = &raw[int_start..i];
+    if int.is_empty() {
+        return None;
+    }
+    let int = match int.iter().position(|&c| c != b'0') {
+        Some(p) => &int[p..],
+        None => b"0",
+    };
+    let mut frac: &[u8] = &[];
+    if raw.get(i) == Some(&b'.') {
+        i += 1;
+        let fs = i;
+        while raw.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        if i == fs {
+            return None;
+        }
+        frac = &raw[fs..i];
+    }
+    let mut exp: &[u8] = &[];
+    if matches!(raw.get(i), Some(b'e' | b'E')) {
+        i += 1;
+        let es = i;
+        if matches!(raw.get(i), Some(b'+' | b'-')) {
+            i += 1;
+        }
+        let ds = i;
+        while raw.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        if i == ds {
+            return None;
+        }
+        exp = &raw[es..i];
+    }
+    if i != raw.len() {
+        return None;
+    }
+    if neg {
+        out.push(b'-');
+    }
+    out.extend_from_slice(int);
+    if !frac.is_empty() {
+        out.push(b'.');
+        out.extend_from_slice(frac);
+    }
+    if !exp.is_empty() {
+        out.push(b'e');
+        out.extend_from_slice(exp);
+    }
+    Some(())
+}
+
+/// Span of `scratch[start..end]` for a nested value. Offsets are u32 in `Span`, so a
+/// scratch buffer that reaches `u32::MAX` bytes is rejected rather than wrapped.
+#[inline(always)]
+pub fn scratch_span(start: usize, end: usize) -> Result<Span, DecodeError> {
+    match (u32::try_from(start), u32::try_from(end)) {
+        (Ok(a), Ok(b)) if b < u32::MAX => Ok(Span {
+            start: a,
+            end: b,
+            kind: Kind::Container,
+        }),
+        _ => Err(DecodeError::TooLarge),
+    }
+}
+
+thread_local! {
+    static SCRATCH: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
+}
+
+/// Largest scratch buffer kept for the next page. Larger ones are freed on drop so one big
+/// page does not pin its memory on the thread.
+const SCRATCH_KEEP: usize = 1 << 20;
+
+/// Per-thread scratch for nested values. Taken at the start of a page and returned on drop,
+/// so steady-state pages reuse one allocation instead of allocating per page.
+pub struct Scratch(Vec<u8>);
+
+impl Scratch {
+    pub fn take() -> Self {
+        Scratch(SCRATCH.try_with(std::cell::Cell::take).unwrap_or_default())
+    }
+
+    pub fn buf(&mut self) -> &mut Vec<u8> {
+        &mut self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let v = std::mem::take(&mut self.0);
+        if v.capacity() <= SCRATCH_KEEP {
+            let _ = SCRATCH.try_with(|c| c.set(v));
+        }
+    }
 }
 
 #[inline(always)]
@@ -614,5 +725,69 @@ mod tests {
         let mut q = Vec::new();
         write_query_value(&mut q, b"a+b/c= d~");
         assert_eq!(q, b"a%2Bb%2Fc%3D%20d~");
+    }
+}
+
+#[cfg(test)]
+mod value_tests {
+    use super::*;
+
+    fn num(raw: &str) -> Result<String, DecodeError> {
+        let src = raw.as_bytes();
+        let s = Span {
+            start: 0,
+            end: src.len() as u32,
+            kind: Kind::Num,
+        };
+        let mut out = Vec::new();
+        json_num(&mut out, src, s).map(|()| String::from_utf8(out).unwrap())
+    }
+
+    #[test]
+    fn xml_numbers_become_valid_json_numbers() {
+        assert_eq!(num("42").unwrap(), "42");
+        assert_eq!(num("-0.5e+10").unwrap(), "-0.5e+10");
+        assert_eq!(num("+7").unwrap(), "7");
+        assert_eq!(num("007").unwrap(), "7");
+        assert_eq!(num(" 12 ").unwrap(), "12");
+        assert_eq!(num("").unwrap(), "null");
+        assert_eq!(num("NaN").unwrap(), "\"NaN\"");
+        assert_eq!(num("-Infinity").unwrap(), "\"-Infinity\"");
+    }
+
+    #[test]
+    fn malformed_xml_numbers_are_rejected() {
+        for bad in [
+            "1-2", "+", "-", "e5", "1.", ".5", "1e", "1e+", "--1", "1.2.3", "0x1f", "1 2", "5e5e5",
+        ] {
+            assert!(
+                matches!(num(bad), Err(DecodeError::Number(0))),
+                "accepted {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn scratch_offsets_stop_before_u32_max() {
+        assert_eq!(scratch_span(0, 10).unwrap().end, 10);
+        assert!(matches!(
+            scratch_span(0, u32::MAX as usize),
+            Err(DecodeError::TooLarge)
+        ));
+        assert!(matches!(
+            scratch_span(0, u32::MAX as usize + 1),
+            Err(DecodeError::TooLarge)
+        ));
+    }
+
+    #[test]
+    fn scratch_buffer_is_kept_for_the_next_page() {
+        let capacity = {
+            let mut s = Scratch::take();
+            s.buf().extend_from_slice(&[0u8; 4096]);
+            s.buf().capacity()
+        };
+        let again = Scratch::take();
+        assert!(again.0.capacity() >= capacity);
     }
 }

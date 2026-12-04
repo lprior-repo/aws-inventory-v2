@@ -41,7 +41,14 @@ fn every_operation_encodes_and_decodes_an_empty_page() {
             "{}",
             meta.table
         );
-        assert!((entry.create_table)("t").starts_with("CREATE TABLE t ("));
+        assert!((entry.create_table)("t").starts_with("CREATE TABLE IF NOT EXISTS t ("));
+        let copy = (entry.copy_statement)("t");
+        assert!(
+            copy.starts_with("COPY t (\"sweep_id\", \"region\", "),
+            "{copy}"
+        );
+        assert!(copy.ends_with(") FROM STDIN BINARY"), "{copy}");
+        assert_eq!(copy.matches('"').count(), 2 * entry.columns.len(), "{copy}");
 
         let mut first = RequestParts::default();
         (entry.encode_request)(None, &mut first);
@@ -169,4 +176,67 @@ fn awsjson_scalar_list_decodes_two_values_into_value_column() {
     assert_eq!(rows[0].len(), 3);
     assert_eq!(text(&rows[0], 2), "orders");
     assert_eq!(text(&rows[1], 2), "users");
+}
+
+fn find(name: &str) -> &'static OpEntry {
+    ops::ALL
+        .iter()
+        .copied()
+        .find(|e| e.meta.operation == name)
+        .unwrap_or_else(|| panic!("{name} is not in the registry"))
+}
+
+/// The jsonb value of a column (version byte 1, then JSON text).
+fn jsonb(row: &pgcopy::Row, idx: usize) -> serde_json::Value {
+    let bytes = row[idx].as_ref().expect("jsonb is not NULL");
+    assert_eq!(bytes[0], 1, "jsonb version byte");
+    serde_json::from_slice(&bytes[1..]).expect("JSON text")
+}
+
+#[test]
+fn registry_holds_every_generated_operation() {
+    assert_eq!(ops::ALL.len(), ops::COUNT);
+    // A1 generates 42 operations.
+    assert_eq!(ops::COUNT, 42);
+}
+
+#[test]
+fn non_paginated_operation_ignores_a_token_looking_key() {
+    let entry = find("GetCallerIdentity");
+    assert!(!entry.meta.paginated);
+    let mut out = CopyBuf::with_capacity(256);
+    let mut token = Vec::new();
+    let page = (entry.decode_page)(
+        b"<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123</Account><NextToken>zz</NextToken></GetCallerIdentityResult></GetCallerIdentityResponse>",
+        &mut out,
+        &mut token,
+        &row_prefix(1, "us-east-1"),
+    )
+    .expect("decode");
+    assert!(!page.has_token);
+    assert!(token.is_empty());
+    assert_eq!(page.rows, 1);
+}
+
+#[test]
+fn ec2_nested_members_use_lower_cased_element_names() {
+    // EbsBlockDevice.AvailabilityZoneId has no xmlName, so ec2Query sends it as
+    // `availabilityZoneId`; the member is found under that element and keyed by its
+    // model name in the jsonb.
+    let entry = find("DescribeImages");
+    let body = b"<DescribeImagesResponse xmlns=\"http://ec2.amazonaws.com/doc/2016-11-15/\"><requestId>r</requestId><imagesSet><item><imageId>ami-1</imageId><blockDeviceMapping><item><deviceName>/dev/xvda</deviceName><ebs><availabilityZoneId>usw2-az1</availabilityZoneId><volumeSize>8</volumeSize></ebs></item></blockDeviceMapping></item></imagesSet></DescribeImagesResponse>";
+    let mut out = CopyBuf::with_capacity(1024);
+    let mut token = Vec::new();
+    let page = (entry.decode_page)(body, &mut out, &mut token, &row_prefix(1, "us-east-1"))
+        .expect("decode");
+    assert_eq!(page.rows, 1);
+    let rows = read_copy(&out.buf);
+    let mappings = jsonb(&rows[0], column(entry, "block_device_mappings"));
+    assert_eq!(
+        mappings,
+        serde_json::json!([{
+            "DeviceName": "/dev/xvda",
+            "Ebs": {"AvailabilityZoneId": "usw2-az1", "VolumeSize": 8}
+        }])
+    );
 }

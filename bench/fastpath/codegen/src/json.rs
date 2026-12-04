@@ -24,7 +24,9 @@ fn row_columns(m: &Model<'_>, plan: &Plan) -> Result<Vec<(String, Col, String)>,
     members(shape)
         .into_iter()
         .map(|(n, v)| {
-            let col = m.scalar_col(target_of(v), v.get("traits"), false)?;
+            let col = m
+                .scalar_col(target_of(v), v.get("traits"), false)
+                .map_err(|e| format!("member {n}: {e}"))?;
             Ok((snake(&n), col, m.wire_name(&n, v)))
         })
         .collect()
@@ -35,6 +37,14 @@ pub(crate) fn emit(m: &Model<'_>, plan: &Plan, out: &mut String) -> Result<(), S
     let cols = row_columns(m, plan)?;
     if cols.is_empty() {
         return Err(format!("{}: item has no members", plan.name));
+    }
+    // The learned-order table stores member indices in u8 with N as the end marker.
+    if cols.len() >= 255 {
+        return Err(format!(
+            "{}: {} item members exceed the 254-member learned-order limit",
+            plan.name,
+            cols.len()
+        ));
     }
     writeln!(
         w,
@@ -329,7 +339,7 @@ fn gen_object(w: &mut String, tree: &Tree, next_id: &mut usize) -> usize {
             }
             EntryKind::Leaf(Leaf::Token) => {
                 arms.push_str(&format!(
-                    "                        {key} => {{ x.page.has_token = c.string_into(x.token)?; }}\n"
+                    "                        {key} => {{ x.page.has_token = c.string_into(x.token)? && !x.token.is_empty(); }}\n"
                 ));
             }
             EntryKind::Object(child) => {
