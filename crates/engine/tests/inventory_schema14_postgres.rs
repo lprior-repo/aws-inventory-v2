@@ -159,7 +159,7 @@ async fn verify_reviewed_catalog_guard(
     let oversized_size = inventory_core::catalog::MAX_CATALOG_BYTES
         .checked_add(1)
         .ok_or("catalog bound overflow")?;
-    let oversized = vec![0; oversized_size];
+    let oversized = vec![0_u8; oversized_size];
     sqlx::query("UPDATE inventory.metadata SET value=$1 WHERE key='reviewed_catalog'")
         .bind(oversized)
         .execute(pool)
