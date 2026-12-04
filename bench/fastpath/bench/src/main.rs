@@ -367,13 +367,15 @@ async fn run(client: &str, op: Op, items: i64, concurrency: usize, requests: u64
     let warm = (requests / 4).max(concurrency as u64 * 8);
     let sdk = (client == "sdk").then(|| ep.sdk());
     let tls = ep.tls.then(Endpoint::tls_config);
-    let barrier = Arc::new(tokio::sync::Barrier::new(concurrency + 1));
+    let ready = Arc::new(tokio::sync::Barrier::new(concurrency + 1));
+    let start = Arc::new(tokio::sync::Barrier::new(concurrency + 1));
     let warm_left = Arc::new(AtomicU64::new(warm));
     let left = Arc::new(AtomicU64::new(requests));
     let mut tasks = Vec::with_capacity(concurrency);
     for _ in 0..concurrency {
-        let (barrier, warm_left, left, sdk, tls, ep) = (
-            barrier.clone(),
+        let (ready, start, warm_left, left, sdk, tls, ep) = (
+            ready.clone(),
+            start.clone(),
             warm_left.clone(),
             left.clone(),
             sdk.clone(),
@@ -394,7 +396,8 @@ async fn run(client: &str, op: Op, items: i64, concurrency: usize, requests: u64
             {
                 w.step(op, items).await;
             }
-            barrier.wait().await;
+            ready.wait().await;
+            start.wait().await;
             let mut lat = Vec::with_capacity((requests as usize / concurrency) + 64);
             let mut rows = 0u64;
             while left
@@ -408,9 +411,10 @@ async fn run(client: &str, op: Op, items: i64, concurrency: usize, requests: u64
             (lat, rows)
         }));
     }
-    barrier.wait().await;
+    ready.wait().await;
     let (u0, s0) = cpu_time();
     let t0 = Instant::now();
+    start.wait().await;
     let mut lat = Vec::with_capacity(requests as usize);
     let mut rows = 0;
     for t in tasks {
