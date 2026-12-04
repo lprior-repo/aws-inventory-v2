@@ -1,6 +1,6 @@
 use super::*;
 use inventory_core::inventory::{
-    AccountId, Edge, EdgeSource, ReferenceTarget, Relation, ResourceId, UnresolvedReference,
+    AccountId, Relation, ResourceId, UnresolvedReference,
 };
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
