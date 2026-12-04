@@ -250,6 +250,21 @@ impl Session<'_> {
         };
         let warm_counters = server::counters(connection).await?.since(after)?;
         let success = cold.code == 0 && warm.code == 0;
+        let writer_sync_commit = matching_writer_setting(
+            cold.lines.writer_synchronous_commit.as_deref(),
+            warm.lines.writer_synchronous_commit.as_deref(),
+        );
+        let writer_sync_commit_source = if writer_sync_commit == "unverified" {
+            "collector did not provide matching writer-pool SHOW results for cold and warm phases"
+        } else {
+            "supported collector writer-pool SHOW after each sweep; one report query per phase is included in collector wall time"
+        };
+        let mut settings = settings;
+        settings.push(("collector.synchronous_commit".into(), writer_sync_commit));
+        settings.push((
+            "collector.synchronous_commit_source".into(),
+            writer_sync_commit_source.into(),
+        ));
         let seed_parity = cold_sweep
             .map(|_| ())
             .and(warm_seed_parity.map(|_| ()))
@@ -359,11 +374,6 @@ impl Session<'_> {
                 self.args.collector.display().to_string(),
             ),
             ("collector.sha256".into(), self.collector_sha256.to_owned()),
-            ("collector.synchronous_commit".into(), "unverified".into()),
-            (
-                "collector.synchronous_commit_source".into(),
-                "database default is configured; external writer session setting is not observed".into(),
-            ),
             ("seed_fixture_parity".into(), seed_parity.into()),
             (
                 "seed_observation_semantics".into(),
@@ -401,6 +411,29 @@ impl Session<'_> {
     }
 }
 
+fn matching_writer_setting(cold: Option<&str>, warm: Option<&str>) -> String {
+    match (cold, warm) {
+        (Some(cold), Some(warm)) if cold == warm => cold.to_owned(),
+        _ => "unverified".into(),
+    }
+}
+
+#[cfg(test)]
+mod writer_setting_tests {
+    use super::matching_writer_setting;
+
+    #[test]
+    fn only_matching_cold_and_warm_collector_reports_are_verified() {
+        assert_eq!(matching_writer_setting(Some("on"), Some("on")), "on");
+        assert_eq!(
+            matching_writer_setting(Some("on"), Some("off")),
+            "unverified"
+        );
+        assert_eq!(matching_writer_setting(Some("on"), None), "unverified");
+        assert_eq!(matching_writer_setting(None, Some("on")), "unverified");
+    }
+}
+
 fn collector_command(
     args: &SweepArgs,
     plan: &plan::Plan,
@@ -417,6 +450,7 @@ fn collector_command(
     command
         .arg("sweep")
         .env("INVENTORY_SWEEP_DATABASE", database.url())
+        .env("INVENTORY_BENCH_REPORT_WRITER_SYNC_COMMIT", "1")
         .arg("--catalog")
         .arg(&args.catalog)
         .args([
