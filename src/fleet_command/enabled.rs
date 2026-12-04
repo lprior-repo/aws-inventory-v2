@@ -46,15 +46,13 @@ struct Collected {
 }
 
 fn selected_catalog<'a>(
-    bytes: &'a [u8],
+    catalog: &RuntimeCatalog<'a>,
     services: &[String],
 ) -> Result<Option<RuntimeCatalog<'a>>> {
     if services.is_empty() {
         return Ok(None);
     }
-    Ok(Some(
-        RuntimeCatalog::from_bytes(bytes)?.select_services(services)?,
-    ))
+    Ok(Some(catalog.clone().select_services(services)?))
 }
 
 async fn execute(
@@ -67,7 +65,7 @@ async fn execute(
     let shard = Shard::new(options.input.shard_index, options.input.shard_count)?;
     let bytes = read_catalog(&options.input.catalog)?;
     let full_catalog = CompleteCatalog::from_bytes(&bytes)?;
-    let selected = selected_catalog(&bytes, plan.services())?;
+    let selected = selected_catalog(&full_catalog, plan.services())?;
     let catalog: &RuntimeCatalog<'_> = match &selected {
         Some(catalog) => catalog,
         None => &full_catalog,
@@ -334,7 +332,6 @@ async fn projection_snapshot(
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests {
