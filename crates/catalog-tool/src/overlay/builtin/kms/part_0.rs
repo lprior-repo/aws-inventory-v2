@@ -105,7 +105,7 @@ mod tests {
     use crate::overlay::NameError;
 
     #[test]
-    fn kms_page_sizes_match_documented_operation_defaults() -> Result<(), NameError> {
+    fn kms_page_sizes_use_reviewed_operation_limits() -> Result<(), NameError> {
         let operations = operations()?;
         for (operation, size) in [
             ("ListKeys", 100),
@@ -117,7 +117,7 @@ mod tests {
                 operations
                     .iter()
                     .any(|(name, overlay)| *name == operation && overlay.page_size == Some(size)),
-                "{operation} must use modeled default page size {size}"
+                "{operation} must use reviewed page size {size}"
             );
         }
         Ok(())
