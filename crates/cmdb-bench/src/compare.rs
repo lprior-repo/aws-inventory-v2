@@ -256,12 +256,24 @@ pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Resul
         return Err("proxy measurement semantics differ between reports".into());
     }
     let mut report = Report::default();
-    if [before, after].iter().any(|table| {
-        table.headers.iter().any(|(key, value)| {
-            key == "seed_fixture_parity" && value != "verified"
-                || key == "publishable" && value != "yes"
-        })
-    }) {
+    let sweep_evidence_verified = [before, after].iter().all(|table| {
+        let is_sweep = table.rows.iter().any(|row| {
+            matches!(
+                row.name.as_str(),
+                "P1.cold_wall_ms" | "P9.cold_store_commits"
+            )
+        });
+        !is_sweep
+            || (table
+                .headers
+                .iter()
+                .any(|(key, value)| key == "seed_fixture_parity" && value == "verified")
+                && table
+                    .headers
+                    .iter()
+                    .any(|(key, value)| key == "publishable" && value == "yes"))
+    });
+    if !sweep_evidence_verified {
         report.lines.push(
             "note: timing comparison only; seeded fixture parity is unverified, so these results are not publishable".into(),
         );
@@ -300,10 +312,15 @@ pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Resul
         let measured = found
             .range
             .ok_or_else(|| format!("measurement {} unavailable in after", row.name))?;
-        let verdict = match (direction(&row.name), regressed(row, found, options)) {
-            (Worse::Neither, _) => "info",
-            (_, true) => "regressed",
-            (_, false) => "ok",
+        let verdict = match (
+            sweep_evidence_verified,
+            direction(&row.name),
+            regressed(row, found, options),
+        ) {
+            (false, _, _) => "info",
+            (_, Worse::Neither, _) => "info",
+            (_, _, true) => "regressed",
+            (_, _, false) => "ok",
         };
         report.regressed |= verdict == "regressed";
         report.lines.push(format!(
@@ -426,13 +443,13 @@ mod tests {
     #[test]
     fn unverified_seed_parity_keeps_timing_comparison_informational() -> Result<(), String> {
         let before = parse_table(
-            "# collector.success\tyes\n# seed_fixture_parity\tunverified: no row reconciliation\n# publishable\tnot publishable\nmeasurement\tmin\tmedian\tmax\nP1.ms\t100\t100\t100\n",
+            "# collector.success\tyes\n# seed_fixture_parity\tunverified: no row reconciliation\n# publishable\tnot publishable\nmeasurement\tmin\tmedian\tmax\nP1.cold_wall_ms\t100\t100\t100\n",
         )?;
         let after = parse_table(
-            "# collector.success\tyes\n# seed_fixture_parity\tunverified: no row reconciliation\n# publishable\tnot publishable\nmeasurement\tmin\tmedian\tmax\nP1.ms\t200\t200\t200\n",
+            "# collector.success\tyes\n# seed_fixture_parity\tunverified: no row reconciliation\n# publishable\tnot publishable\nmeasurement\tmin\tmedian\tmax\nP1.cold_wall_ms\t200\t200\t200\n",
         )?;
         let report = compare(&before, &after, &Options::default())?;
-        assert!(report.regressed);
+        assert!(!report.regressed);
         assert!(
             report
                 .lines
