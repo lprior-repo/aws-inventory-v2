@@ -342,8 +342,31 @@ async fn postgres_given_empty_or_malformed_history_when_reading_then_contract_is
     }
     let tied = reader.scope_freshness(100, 1).await?;
     assert_eq!(tied.total_scopes, 1);
-    assert_eq!(tied.scopes[0].sweep_id, "zz");
-    assert_eq!(tied.scopes[0].outcome, ScopeOutcome::Partial);
+    let latest_scope = tied.scopes.first().ok_or("expected tied scope")?;
+    assert_eq!(latest_scope.sweep_id, "zz");
+    assert_eq!(latest_scope.outcome, ScopeOutcome::Partial);
+
+    let distinct_tie = Attempt {
+        sweep: "sweep-west",
+        account: "111111111111",
+        region: "us-west-2",
+        service: "example",
+        operation: "ListThings",
+        parent: false,
+        outcome: ScopeOutcome::Complete,
+        at: 10,
+    };
+    sqlx::query("INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES($1,$2,$3,$4)")
+        .bind(distinct_tie.sweep)
+        .bind(raw_scope_key(&distinct_tie)?)
+        .bind("complete")
+        .bind(distinct_tie.at)
+        .execute(&pool)
+        .await?;
+    let boundary = reader.scope_freshness(100, 1).await?;
+    assert_eq!(boundary.total_scopes, 2);
+    let first = boundary.scopes.first().ok_or("expected boundary scope")?;
+    assert_eq!(first.region, "us-east-1");
 
     sqlx::query("DELETE FROM inventory.scope_outcomes")
         .execute(&pool)
