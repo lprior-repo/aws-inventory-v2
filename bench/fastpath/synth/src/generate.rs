@@ -8,8 +8,11 @@ use serde_json::{Value as Json, json};
 /// Structures, lists and maps at this depth are emitted empty (bounds recursive shapes).
 pub(crate) const MAX_DEPTH: usize = 4;
 
-/// Strings that exercise escaping, Unicode and empty values.
+/// Strings that exercise escaping, Unicode and empty values. The control characters are
+/// valid in JSON only; XML values are passed through [`xml_safe`].
 const HARD_STRINGS: &[&str] = &[
+    "bell\u{7}",
+    "ctl\u{1}x",
     "plain text",
     "a&b",
     "<tag>",
@@ -57,16 +60,26 @@ impl Gen<'_> {
         let kind = self.model.kind(shape)?;
         let mut rng = Rng::at(self.seed, key);
         Ok(match kind {
-            Kind::String => V::Str(hard_string(&mut rng)),
+            Kind::String => {
+                let s = hard_string(&mut rng);
+                V::Str(if self.model.protocol().is_xml() {
+                    xml_safe(&s)
+                } else {
+                    s
+                })
+            }
             Kind::Enum => {
                 let values = self.model.enum_values(shape)?;
                 let pick = rng.below(values.len() as u64) as usize;
                 V::Str(values[pick].clone())
             }
             Kind::Boolean => V::Bool(rng.next_u64() & 1 == 1),
-            Kind::Byte | Kind::Short | Kind::Integer | Kind::Long | Kind::IntEnum => {
-                V::Int(int_in(kind, &mut rng))
+            Kind::IntEnum => {
+                let values = self.model.int_enum_values(shape)?;
+                let pick = rng.below(values.len() as u64) as usize;
+                V::Int(values[pick])
             }
+            Kind::Byte | Kind::Short | Kind::Integer | Kind::Long => V::Int(int_in(kind, &mut rng)),
             Kind::Float | Kind::Double => V::Float(float_value(&mut rng)),
             // Big numbers travel as text in this crate's bodies.
             Kind::BigInteger => V::Str(int_in(Kind::Long, &mut rng).to_string()),
@@ -103,10 +116,8 @@ impl Gen<'_> {
             if !required && Rng::at(self.seed, &format!("{child}?")).below(4) == 0 {
                 continue;
             }
-            fields.push((
-                name.to_owned(),
-                self.value(target_of(member)?, &child, depth + 1)?,
-            ));
+            let v = self.value(target_of(member)?, &child, depth + 1)?;
+            fields.push((name.to_owned(), bound_safe(member, v)));
         }
         Ok(V::Struct(fields))
     }
@@ -197,6 +208,51 @@ pub(crate) fn get_member<'a>(root: &'a V, path: &[&str]) -> Option<&'a V> {
     Some(cur)
 }
 
+/// Header values must be visible ASCII. Header-bound members (and prefix-header maps) are
+/// restricted to that set, everything else keeps the full string set.
+fn bound_safe(member: &Json, v: V) -> V {
+    if trait_of(member, "smithy.api#httpHeader").is_some()
+        && let V::Str(s) = &v
+    {
+        return V::Str(header_safe(s));
+    }
+    if trait_of(member, "smithy.api#httpPrefixHeaders").is_some()
+        && let V::Map(entries) = v
+    {
+        return V::Map(
+            entries
+                .into_iter()
+                .map(|(k, item)| match item {
+                    V::Str(s) => (k, V::Str(header_safe(&s))),
+                    other => (k, other),
+                })
+                .collect(),
+        );
+    }
+    v
+}
+
+/// Replaces every character that is not visible ASCII or space with `_`.
+pub(crate) fn header_safe(s: &str) -> String {
+    s.chars()
+        .map(|c| if (' '..='~').contains(&c) { c } else { '_' })
+        .collect()
+}
+
+/// Replaces characters outside the XML 1.0 `Char` production with `?`.
+pub(crate) fn xml_safe(s: &str) -> String {
+    s.chars()
+        .map(|c| if is_xml_char(c) { c } else { '?' })
+        .collect()
+}
+
+fn is_xml_char(c: char) -> bool {
+    matches!(
+        c,
+        '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}'
+    )
+}
+
 fn hard_string(rng: &mut Rng) -> String {
     if rng.below(3) == 0 {
         return format!("res-{:06x}", rng.next_u64() & 0xff_ffff);
@@ -256,6 +312,18 @@ mod tests {
         remove_member(&mut root, &["B", "C"]);
         assert_eq!(get_member(&root, &["B", "C"]), None);
         assert_eq!(get_member(&root, &["A"]), Some(&V::Int(1)));
+    }
+
+    #[test]
+    fn xml_and_header_sanitizers_keep_only_legal_characters() {
+        assert_eq!(xml_safe("a\u{1}b\tc\nd\u{1F600}"), "a?b\tc\nd\u{1F600}");
+        assert!(xml_safe(HARD_STRINGS[0]).chars().all(is_xml_char));
+        assert_eq!(header_safe("caf\u{e9} x\ty"), "caf_ x_y");
+        assert!(
+            header_safe("\u{1F600}")
+                .chars()
+                .all(|c| (' '..='~').contains(&c))
+        );
     }
 
     #[test]

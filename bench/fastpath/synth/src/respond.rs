@@ -4,20 +4,26 @@ use crate::base64;
 use crate::error::{Error, Result, model_err, wire_err};
 use crate::generate::{Gen, V, remove_member, set_member};
 use crate::json_out;
-use crate::model::{Model, Protocol, str_trait, target_of, trait_of};
+use crate::model::{Model, Operation, Protocol, str_trait, target_of, trait_of};
 use crate::rng::Rng;
-use crate::time::format_imf;
+use crate::support::check_operation;
+use crate::time::{format_imf, format_iso};
 use crate::wire::{TsFormat, token_for, ts_format};
 use crate::xml_out;
+
+/// Largest item count one page may hold.
+pub(crate) const MAX_ITEMS: usize = 100_000;
+/// Largest page count one sequence may have.
+pub(crate) const MAX_PAGES: usize = 10_000;
 
 /// Parameters for one synthesized response page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SynthParams<'a> {
-    /// Items on this page.
+    /// Items on this page (at most 100,000).
     pub items: usize,
     /// Zero-based index of this page.
     pub page: usize,
-    /// Total pages. A token is returned while `page + 1 < pages`.
+    /// Total pages (at most 10,000). A token is returned while `page + 1 < pages`.
     pub pages: usize,
     /// Seed for every generated value.
     pub seed: u64,
@@ -36,10 +42,38 @@ pub struct Response {
     pub next_token: Option<String>,
 }
 
-/// Builds the response for `op` under `p`.
-pub fn respond(model: &Model, op: &str, p: &SynthParams<'_>) -> Result<Response> {
+/// The generated output tree of one page, before it is encoded.
+pub(crate) struct Built {
+    pub(crate) out: V,
+    pub(crate) out_shape: Option<String>,
+    /// Items path in effect, if any (`Some("")` means the output is one row). Read by tests.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) items_path: Option<String>,
+    pub(crate) next_token: Option<String>,
+}
+
+/// Builds the output tree for `op` under `p`, placing items and the token.
+pub(crate) fn build_output(model: &Model, op: &str, p: &SynthParams<'_>) -> Result<Built> {
+    if p.items > MAX_ITEMS {
+        return Err(model_err(format!(
+            "{} items exceeds the cap of {MAX_ITEMS}",
+            p.items
+        )));
+    }
+    if p.pages > MAX_PAGES {
+        return Err(model_err(format!(
+            "{} pages exceeds the cap of {MAX_PAGES}",
+            p.pages
+        )));
+    }
+    if p.page >= p.pages {
+        return Err(model_err(format!(
+            "page {} is not below {}",
+            p.page, p.pages
+        )));
+    }
     let operation = model.operation(op)?;
-    let protocol = model.protocol();
+    check_operation(model, operation)?;
     let out_shape = model.output_shape(operation)?;
     let paged = model.paginated(operation)?;
     let generator = Gen {
@@ -53,8 +87,9 @@ pub fn respond(model: &Model, op: &str, p: &SynthParams<'_>) -> Result<Response>
 
     let items_path = p
         .items_path_override
-        .or(paged.as_ref().and_then(|x| x.items.as_deref()));
-    match items_path {
+        .or(paged.as_ref().and_then(|x| x.items.as_deref()))
+        .map(str::to_owned);
+    match items_path.as_deref() {
         Some("") => {}
         Some(path) => {
             let out_id = out_shape
@@ -63,8 +98,9 @@ pub fn respond(model: &Model, op: &str, p: &SynthParams<'_>) -> Result<Response>
             let segs: Vec<&str> = path.split('.').collect();
             let list_shape = member_target(model, out_id, &segs)?;
             let item_shape = target_of(model.list_member(&list_shape)?)?;
+            // The page index is part of each item's key, so pages differ.
             let items = (0..p.items)
-                .map(|i| generator.item(item_shape, &format!("{path}[{i}]")))
+                .map(|i| generator.item(item_shape, &format!("{path}#p{}[{i}]", p.page)))
                 .collect::<Result<Vec<_>>>()?;
             set_member(&mut out, &segs, V::List(items))?;
         }
@@ -79,26 +115,40 @@ pub fn respond(model: &Model, op: &str, p: &SynthParams<'_>) -> Result<Response>
     let mut next_token = None;
     if let Some(token_path) = paged.as_ref().and_then(|x| x.output_token.as_deref()) {
         let segs: Vec<&str> = token_path.split('.').collect();
-        let next_page = p.page.checked_add(1).filter(|next| *next < p.pages);
-        if let Some(next) = next_page {
-            let token = token_for(next);
-            set_member(&mut out, &segs, V::Str(token.clone()))?;
-            next_token = Some(token);
-        } else {
-            remove_member(&mut out, &segs);
+        match p.page.checked_add(1).filter(|next| *next < p.pages) {
+            Some(next) => {
+                let token = token_for(next);
+                set_member(&mut out, &segs, V::Str(token.clone()))?;
+                next_token = Some(token);
+            }
+            None => remove_member(&mut out, &segs),
         }
     }
+    Ok(Built {
+        out,
+        out_shape,
+        items_path,
+        next_token,
+    })
+}
 
-    let status_code = operation.http.as_ref().map_or(200, |h| h.code);
-    if let Some(shape) = out_shape.as_deref() {
+/// Builds the response for `op` under `p`.
+pub fn respond(model: &Model, op: &str, p: &SynthParams<'_>) -> Result<Response> {
+    let operation = model.operation(op)?;
+    let built = build_output(model, op, p)?;
+    let protocol = model.protocol();
+    let request_id = request_id(p.seed);
+    let status_code = status_default(operation);
+    let out_shape = built.out_shape.as_deref();
+    let mut out = built.out;
+    if let Some(shape) = out_shape {
         for (name, member) in model.members(shape)? {
             if trait_of(member, "smithy.api#httpResponseCode").is_some() {
-                set_member(&mut out, &[name], V::Int(i64::from(status_code)))?;
+                crate::generate::set_member(&mut out, &[name], V::Int(i64::from(status_code)))?;
             }
         }
     }
 
-    let request_id = request_id(p.seed);
     let mut headers = vec![("Content-Type".to_owned(), content_type(protocol).to_owned())];
     match protocol {
         Protocol::AwsJson10 | Protocol::AwsJson11 | Protocol::RestJson1 => {
@@ -107,19 +157,23 @@ pub fn respond(model: &Model, op: &str, p: &SynthParams<'_>) -> Result<Response>
         Protocol::RestXml => headers.push(("x-amz-request-id".to_owned(), request_id.clone())),
         Protocol::AwsQuery | Protocol::Ec2Query => {}
     }
-    let (bound, status) = bound_values(model, out_shape.as_deref(), &out)?;
+    let (bound, status) = bound_values(model, out_shape, &out)?;
     headers.extend(bound);
     let body = if protocol.is_xml() {
-        xml_out::body(model, protocol, op, out_shape.as_deref(), &out, &request_id)?
+        xml_out::body(model, protocol, op, out_shape, &out, &request_id)?
     } else {
-        json_out::body(model, protocol, out_shape.as_deref(), &out)?
+        json_out::body(model, protocol, out_shape, &out)?
     };
     Ok(Response {
         status: status.unwrap_or(status_code),
         headers,
         body,
-        next_token,
+        next_token: built.next_token,
     })
+}
+
+fn status_default(operation: &Operation) -> u16 {
+    operation.http.as_ref().map_or(200, |h| h.code)
 }
 
 /// Shape id of the member at a dotted path from `shape`.
@@ -159,18 +213,18 @@ fn bound_values(model: &Model, out_shape: Option<&str>, out: &V) -> Result<Bound
             let V::Int(code) = v else {
                 return Err(wire_err(format!("{name} is not an integer")));
             };
-            status = Some(
-                u16::try_from(*code)
-                    .ok()
-                    .filter(|c| (100..=599).contains(c))
-                    .ok_or_else(|| wire_err(format!("status {code} out of range")))?,
-            );
+            let valid = u16::try_from(*code)
+                .ok()
+                .filter(|c| (100..=599).contains(c))
+                .ok_or_else(|| wire_err(format!("status {code} out of range")))?;
+            status = Some(valid);
         }
     }
     Ok((headers, status))
 }
 
-/// Text of a value bound to a header.
+/// Text of a value bound to a header. Timestamps use the member's `timestampFormat`, with
+/// IMF-fixdate as the default.
 fn header_text(model: &Model, member: &serde_json::Value, v: &V) -> Result<String> {
     Ok(match v {
         V::Str(s) => s.clone(),
@@ -180,7 +234,8 @@ fn header_text(model: &Model, member: &serde_json::Value, v: &V) -> Result<Strin
         V::Ts(micros) => {
             let target = target_of(member).ok().and_then(|t| model.shape_opt(t));
             match ts_format(TsFormat::HttpDate, Some(member), target) {
-                TsFormat::HttpDate | TsFormat::DateTime => format_imf(*micros),
+                TsFormat::HttpDate => format_imf(*micros),
+                TsFormat::DateTime => format_iso(*micros),
                 TsFormat::Epoch => (micros / 1_000_000).to_string(),
             }
         }

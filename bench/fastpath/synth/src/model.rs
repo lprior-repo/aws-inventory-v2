@@ -421,6 +421,19 @@ impl Model {
         Ok(values)
     }
 
+    /// Integer wire values of an `intEnum` shape, from its `enumValue` traits.
+    pub(crate) fn int_enum_values(&self, id: &str) -> Result<Vec<i64>> {
+        let values: Vec<i64> = self
+            .members(id)?
+            .into_iter()
+            .filter_map(|(_, m)| trait_of(m, "smithy.api#enumValue").and_then(Value::as_i64))
+            .collect();
+        if values.is_empty() {
+            return Err(model_err(format!("intEnum {id} has no integer values")));
+        }
+        Ok(values)
+    }
+
     /// The member bound with `smithy.api#httpPayload`, if any.
     pub(crate) fn payload_member(&self, id: &str) -> Result<Option<(&str, &Value)>> {
         Ok(self

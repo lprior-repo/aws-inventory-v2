@@ -29,6 +29,24 @@ struct XmlWriter<'a> {
     out: String,
 }
 
+/// Names and targets of a map's key and value members.
+struct MapParts<'a> {
+    key: &'a Value,
+    value: &'a Value,
+    key_name: &'a str,
+    value_name: &'a str,
+}
+
+fn map_parts<'a>(model: &'a Model, shape: &str) -> Result<MapParts<'a>> {
+    let (key, value) = model.map_members(shape)?;
+    Ok(MapParts {
+        key,
+        value,
+        key_name: str_trait(key, "smithy.api#xmlName").unwrap_or("key"),
+        value_name: str_trait(value, "smithy.api#xmlName").unwrap_or("value"),
+    })
+}
+
 impl XmlWriter<'_> {
     fn element(
         &mut self,
@@ -77,14 +95,18 @@ impl XmlWriter<'_> {
                 }
             }
             V::Map(entries) => {
-                let (key_m, value_m) = self.model.map_members(shape)?;
-                let key_name = str_trait(key_m, "smithy.api#xmlName").unwrap_or("key");
-                let value_name = str_trait(value_m, "smithy.api#xmlName").unwrap_or("value");
-                let (key_t, value_t) = (target_of(key_m)?, target_of(value_m)?);
+                let parts = map_parts(self.model, shape)?;
+                let (key_t, value_t) = (target_of(parts.key)?, target_of(parts.value)?);
                 for (k, val) in entries {
                     self.out.push_str("<entry>");
-                    self.element(key_name, key_t, Some(key_m), &V::Str(k.clone()), "")?;
-                    self.element(value_name, value_t, Some(value_m), val, "")?;
+                    self.element(
+                        parts.key_name,
+                        key_t,
+                        Some(parts.key),
+                        &V::Str(k.clone()),
+                        "",
+                    )?;
+                    self.element(parts.value_name, value_t, Some(parts.value), val, "")?;
                     self.out.push_str("</entry>");
                 }
             }
@@ -108,6 +130,27 @@ impl XmlWriter<'_> {
                         self.element(&wire, item_target, Some(lm), item, "")?;
                     }
                 }
+                V::Map(entries) if is_flattened(member) => {
+                    // Each entry is its own element named after the member.
+                    let parts = map_parts(self.model, target)?;
+                    let (key_t, value_t) = (target_of(parts.key)?, target_of(parts.value)?);
+                    for (k, val) in entries {
+                        self.out.push('<');
+                        self.out.push_str(&wire);
+                        self.out.push('>');
+                        self.element(
+                            parts.key_name,
+                            key_t,
+                            Some(parts.key),
+                            &V::Str(k.clone()),
+                            "",
+                        )?;
+                        self.element(parts.value_name, value_t, Some(parts.value), val, "")?;
+                        self.out.push_str("</");
+                        self.out.push_str(&wire);
+                        self.out.push('>');
+                    }
+                }
                 _ => self.element(&wire, target, Some(member), v, "")?,
             }
         }
@@ -115,7 +158,8 @@ impl XmlWriter<'_> {
     }
 }
 
-/// The XML document of a response. `out` is the output structure of `out_shape`.
+/// The XML document of a response. `out_shape` and `out` are `None`/empty for an operation
+/// without output.
 pub(crate) fn body(
     model: &Model,
     proto: Protocol,
@@ -140,12 +184,15 @@ pub(crate) fn body(
                 model.endpoint_prefix(),
                 model.version()
             );
+            w.out
+                .push_str(&format!("<{op_name}Response xmlns=\"{ns}\">"));
+            if out_shape.is_some() {
+                w.out.push_str(&format!("<{op_name}Result>"));
+                w.fields(shape, fields)?;
+                w.out.push_str(&format!("</{op_name}Result>"));
+            }
             w.out.push_str(&format!(
-                "<{op_name}Response xmlns=\"{ns}\"><{op_name}Result>"
-            ));
-            w.fields(shape, fields)?;
-            w.out.push_str(&format!(
-                "</{op_name}Result><ResponseMetadata><RequestId>{request_id}</RequestId></ResponseMetadata></{op_name}Response>"
+                "<ResponseMetadata><RequestId>{request_id}</RequestId></ResponseMetadata></{op_name}Response>"
             ));
         }
         Protocol::Ec2Query => {
@@ -157,6 +204,10 @@ pub(crate) fn body(
             w.out.push_str(&format!("</{op_name}Response>"));
         }
         Protocol::RestXml => {
+            let Some(out_id) = out_shape else {
+                // restXml sends an empty body for an operation without output.
+                return Ok(Vec::new());
+            };
             w.out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
             let attrs = model
                 .xml_namespace()
@@ -167,26 +218,24 @@ pub(crate) fn body(
                     a
                 })
                 .unwrap_or_default();
-            match model.payload_member(shape)? {
+            match model.payload_member(out_id)? {
                 Some((payload_name, payload)) => {
                     let target = target_of(payload)?;
                     if let Some((_, v)) = fields.iter().find(|(n, _)| n == payload_name) {
-                        let root = shape_xml_name(model, target);
+                        // Root element name: the member's xmlName, else the target's xmlName,
+                        // else the target shape name.
+                        let root = str_trait(payload, "smithy.api#xmlName")
+                            .map_or_else(|| shape_xml_name(model, target), str::to_owned);
                         w.element(&root, target, Some(payload), v, &attrs)?;
                     }
                 }
                 None => {
-                    let root = shape_xml_name(model, shape);
-                    let root = if out_shape.is_some() {
-                        root
-                    } else {
-                        op_name.to_owned()
-                    };
+                    let root = shape_xml_name(model, out_id);
                     w.out.push('<');
                     w.out.push_str(&root);
                     w.out.push_str(&attrs);
                     w.out.push('>');
-                    w.fields(shape, fields)?;
+                    w.fields(out_id, fields)?;
                     w.out.push_str("</");
                     w.out.push_str(&root);
                     w.out.push('>');
@@ -203,7 +252,7 @@ fn shape_xml_name(model: &Model, id: &str) -> String {
     model
         .shape_opt(id)
         .and_then(|s| trait_of(s, "smithy.api#xmlName"))
-        .and_then(|v| v.as_str())
+        .and_then(Value::as_str)
         .map_or_else(|| crate::model::shape_name(id).to_owned(), str::to_owned)
 }
 

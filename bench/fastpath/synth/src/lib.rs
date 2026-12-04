@@ -13,6 +13,7 @@ mod model;
 mod oracle;
 mod respond;
 mod rng;
+mod support;
 mod time;
 mod wire;
 mod xml_out;
@@ -22,3 +23,6 @@ pub use model::{HttpBinding, Kind, Model, Operation, Paginated, Protocol};
 pub use oracle::{Expected, Row, expected_rows, expected_token, snake};
 pub use respond::{Response, SynthParams, respond};
 pub use wire::{parse_token, token_for};
+
+#[cfg(test)]
+mod table_check;

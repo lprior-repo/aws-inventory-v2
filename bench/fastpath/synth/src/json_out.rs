@@ -62,7 +62,12 @@ pub(crate) fn body(
     out: &V,
 ) -> Result<Vec<u8>> {
     let Some(shape) = out_shape else {
-        return Ok(b"{}".to_vec());
+        // restJson1 sends an empty body for an operation without output.
+        return Ok(if proto == Protocol::RestJson1 {
+            Vec::new()
+        } else {
+            b"{}".to_vec()
+        });
     };
     let V::Struct(fields) = out else {
         return Err(wire_err("output is not a structure"));

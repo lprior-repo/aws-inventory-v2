@@ -25,15 +25,6 @@ pub(crate) fn xml_name(proto: Protocol, name: &str, member: &Value) -> String {
     name.to_owned()
 }
 
-/// Name a member is found under in a body of this protocol.
-pub(crate) fn member_wire(proto: Protocol, name: &str, member: &Value) -> String {
-    if proto.is_xml() {
-        xml_name(proto, name, member)
-    } else {
-        json_key(proto, name, member)
-    }
-}
-
 /// Element name of each item of a list in an XML body (`item` for ec2Query, else `member`).
 pub(crate) fn xml_list_item(proto: Protocol, list_member: &Value) -> String {
     str_trait(list_member, "smithy.api#xmlName").map_or_else(
