@@ -38,7 +38,7 @@ checking or regenerating the dispatch code. This step does not compile the SDKs:
 
 ```bash
 cargo tree --locked -p inventory-harness --edges normal >/dev/null
-scripts/regenerate-sdk.sh --models .local/aws-models/models --offline --check
+scripts/regenerate-sdk.sh --models .local/aws-models/models --release --offline --check
 ```
 
 Omit `--check` to regenerate the dispatch sources before building the collector.
