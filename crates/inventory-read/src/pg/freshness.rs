@@ -1,10 +1,24 @@
 use super::*;
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeOutcome, ServiceId};
 
-const LATEST: &str = "WITH RECURSIVE latest AS (SELECT DISTINCT ON(scope_key) scope_key,sweep_id,outcome,observed_at FROM inventory.scope_outcomes ORDER BY scope_key,observed_at DESC,sweep_id COLLATE \"C\" DESC) ";
-const ORDERED: &str = r#",
-decoded AS (
-    SELECT l.*,0 AS field,1 AS position,ARRAY[]::text[] COLLATE "C" AS names FROM latest l
+const FRESHNESS: &str = r#"WITH RECURSIVE latest AS MATERIALIZED (
+    SELECT DISTINCT ON(scope_key) scope_key,sweep_id,outcome,observed_at
+    FROM inventory.scope_outcomes
+    ORDER BY scope_key,observed_at DESC,sweep_id COLLATE "C" DESC
+), counts AS (
+    SELECT count(*) AS total_scopes,
+           count(*) FILTER (WHERE outcome='complete') AS complete,
+           count(*) FILTER (WHERE outcome='partial') AS partial,
+           count(*) FILTER (WHERE outcome='inaccessible') AS inaccessible,
+           count(*) FILTER (WHERE outcome='unsupported') AS unsupported,
+           count(*) FILTER (WHERE outcome='failed') AS failed,
+           count(*) FILTER (WHERE outcome='unobserved') AS unobserved
+    FROM latest
+), candidates AS (
+    SELECT * FROM latest ORDER BY observed_at
+    FETCH FIRST $1 ROWS WITH TIES
+), decoded AS (
+    SELECT l.*,0 AS field,1 AS position,ARRAY[]::text[] COLLATE "C" AS names FROM candidates l
     UNION ALL
     SELECT d.scope_key,d.sweep_id,d.outcome,d.observed_at,d.field+1,
            CASE WHEN n.size<=octet_length(d.scope_key)-d.position-3
@@ -19,11 +33,17 @@ decoded AS (
                        + get_byte(d.scope_key,d.position+1)::bigint*256
                        + get_byte(d.scope_key,d.position+2)::bigint END AS size
     ) n WHERE d.field<4
+), page AS (
+    SELECT d.scope_key,d.sweep_id,d.outcome,d.observed_at,d.names,
+           (SELECT max(observed_at) FROM inventory.scope_outcomes o WHERE o.scope_key=d.scope_key AND o.outcome='complete') AS last_complete_at
+    FROM decoded d WHERE field=4
+    ORDER BY observed_at,names COLLATE "C",scope_key
+    LIMIT $1
 )
-SELECT d.scope_key,d.sweep_id,d.outcome,d.observed_at,
-       (SELECT max(observed_at) FROM inventory.scope_outcomes o WHERE o.scope_key=d.scope_key AND o.outcome='complete') AS last_complete_at
-FROM decoded d WHERE field=4
-ORDER BY observed_at,names COLLATE "C",scope_key LIMIT "#;
+SELECT p.scope_key,p.sweep_id,p.outcome,p.observed_at,p.last_complete_at,
+       c.total_scopes,c.complete,c.partial,c.inaccessible,c.unsupported,c.failed,c.unobserved
+FROM counts c LEFT JOIN page p ON true
+ORDER BY p.observed_at,p.names COLLATE "C",p.scope_key"#;
 
 impl Snapshot {
     pub async fn scope_freshness(
@@ -32,41 +52,49 @@ impl Snapshot {
         limit: usize,
     ) -> Result<ScopeFreshnessReport, StoreError> {
         validate_page_limit(limit)?;
-        let mut builder = sqlx::QueryBuilder::<Postgres>::new(LATEST);
-        builder.push("SELECT outcome,count(*) AS scopes FROM latest GROUP BY outcome");
-        let grouped = builder.build().fetch_all(&mut *self.tx).await?;
-        let (counts, total_scopes) = grouped.into_iter().try_fold(
-            (ScopeOutcomeCounts::default(), 0_u64),
-            |(mut counts, total), row| {
-                let scopes = queries::unsigned(&row, "scopes")?;
-                let slot = match outcome(row.try_get("outcome")?)? {
-                    ScopeOutcome::Complete => &mut counts.complete,
-                    ScopeOutcome::Partial => &mut counts.partial,
-                    ScopeOutcome::Inaccessible => &mut counts.inaccessible,
-                    ScopeOutcome::Unsupported => &mut counts.unsupported,
-                    ScopeOutcome::Failed => &mut counts.failed,
-                    ScopeOutcome::Unobserved => &mut counts.unobserved,
+        let limit = i64::try_from(limit).map_err(|_| StoreError::PageLimit)?;
+        let rows = sqlx::query(FRESHNESS)
+            .bind(limit)
+            .fetch_all(&mut *self.tx)
+            .await?;
+        let mut scopes = Vec::with_capacity(rows.len());
+        let mut counts = ScopeOutcomeCounts::default();
+        let mut total_scopes = None;
+        for row in rows {
+            if total_scopes.is_none() {
+                total_scopes = Some(queries::unsigned(&row, "total_scopes")?);
+                counts = ScopeOutcomeCounts {
+                    complete: queries::unsigned(&row, "complete")?,
+                    partial: queries::unsigned(&row, "partial")?,
+                    inaccessible: queries::unsigned(&row, "inaccessible")?,
+                    unsupported: queries::unsigned(&row, "unsupported")?,
+                    failed: queries::unsigned(&row, "failed")?,
+                    unobserved: queries::unsigned(&row, "unobserved")?,
                 };
-                *slot = scopes;
-                Ok::<_, StoreError>((
-                    counts,
-                    total.checked_add(scopes).ok_or(StoreError::StoredRow)?,
-                ))
-            },
-        )?;
-        let mut builder = sqlx::QueryBuilder::<Postgres>::new(LATEST);
-        builder
-            .push(ORDERED)
-            .push_bind(i64::try_from(limit).map_err(|_| StoreError::PageLimit)?);
-        let rows = builder.build().fetch_all(&mut *self.tx).await?;
-        let scopes = rows
-            .into_iter()
-            .map(|row| decode(row, now_ms))
-            .collect::<Result<Vec<_>, _>>()?;
+            }
+            if row.try_get::<Option<i64>, _>("observed_at")?.is_some() {
+                scopes.push(decode(row, now_ms)?);
+            }
+        }
+        let known_outcomes = [
+            counts.complete,
+            counts.partial,
+            counts.inaccessible,
+            counts.unsupported,
+            counts.failed,
+            counts.unobserved,
+        ]
+        .into_iter()
+        .try_fold(0_u64, |sum, count| {
+            sum.checked_add(count).ok_or(StoreError::StoredRow)
+        })?;
+        if Some(known_outcomes) != total_scopes {
+            return Err(StoreError::StoredRow);
+        }
         Ok(ScopeFreshnessReport {
             now_ms,
             scopes,
-            total_scopes,
+            total_scopes: total_scopes.ok_or(StoreError::StoredRow)?,
             counts,
         })
     }
