@@ -1,11 +1,6 @@
 use super::*;
 
-type PageSources<'a> = (
-    &'a Record,
-    &'a Record,
-    &'a DiscoveryContext,
-    &'a ScopeKey,
-);
+type PageSources<'a> = (&'a Record, &'a Record, &'a DiscoveryContext, &'a ScopeKey);
 
 #[cfg(test)]
 pub(in crate::execution::page) fn contexts(
@@ -58,6 +53,7 @@ pub(in crate::execution::page) fn contexts_from(
     )
 }
 
+#[cfg(test)]
 pub(in crate::execution::page) fn contexts_at<'row>(
     plan: &CallablePlan<'_>,
     rows: impl ExactSizeIterator<Item = (usize, &'row Record)>,
@@ -96,7 +92,7 @@ pub(in crate::execution::page) fn contexts_at_projected<'row>(
         } else {
             let ordinal_u32 = u32::try_from(ordinal)
                 .map_err(|_| SweepError::Operation("discovery item ordinal exceeds bound"))?;
-            if let Some(cached) = projection.as_ref() {
+            let frame = if let Some(cached) = projection.as_ref() {
                 DiscoveryFrame::project_with(
                     (source.0.clone(), source.1.clone(), source.2),
                     ordinal_u32,
@@ -116,9 +112,9 @@ pub(in crate::execution::page) fn contexts_at_projected<'row>(
                 .map_err(|_| SweepError::Operation("reviewed discovery projection failed"))?;
                 *projection = Some(cached);
                 Ok(frame)
-            }
-        }
-        .map_err(|_| SweepError::Operation("reviewed discovery projection failed"))?;
+            };
+            frame.map_err(|_| SweepError::Operation("reviewed discovery projection failed"))?
+        };
         let bytes = ancestry
             .pushed_encoded_len(&frame)
             .map_err(|_| SweepError::Operation("discovery ancestry exceeds bounds"))?;

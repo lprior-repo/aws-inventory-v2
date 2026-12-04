@@ -41,21 +41,19 @@ fn cached_page_projection_matches_individual_frames() -> TestResult {
             )
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let [(_, first_row), (_, second_row)] = rows else {
+        unreachable!()
+    };
     let (first, cache) = DiscoveryFrame::project_first(
         (service.clone(), operation.clone(), None),
         0,
         &plan,
-        rows[0].1,
+        first_row,
         &response,
         &request,
     )?;
-    let second = DiscoveryFrame::project_with(
-        (service, operation, None),
-        1,
-        &plan,
-        rows[1].1,
-        &cache,
-    )?;
+    let second =
+        DiscoveryFrame::project_with((service, operation, None), 1, &plan, second_row, &cache)?;
     let actual = vec![first, second];
     assert_eq!(actual, expected);
     Ok(())
