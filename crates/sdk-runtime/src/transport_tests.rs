@@ -5,7 +5,7 @@ use aws_smithy_types::body::SdkBody;
 use bytes::Bytes;
 use http_body_util::{BodyExt, StreamBody};
 
-use super::{BodyLimitError, bounded_response};
+use super::{BodyLimitError, bounded_response, prepare_response};
 use crate::stats::SharedStatistics;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -321,6 +321,96 @@ async fn gzip_response_is_decoded_with_both_size_limits() -> TestResult {
         .map_err(std::io::Error::other)?
         .to_bytes();
     ensure(body.as_ref() == vec![b'a'; 1024], "gzip body should decode")?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn concatenated_gzip_members_are_all_decoded_and_bounded() -> TestResult {
+    use std::io::Write;
+
+    use flate2::{Compression, write::GzEncoder};
+    use http::header::CONTENT_ENCODING;
+
+    let mut first = GzEncoder::new(Vec::new(), Compression::default());
+    first.write_all(b"abc")?;
+    let mut second = GzEncoder::new(Vec::new(), Compression::default());
+    second.write_all(b"def")?;
+    let mut concatenated = first.finish()?;
+    concatenated.extend(second.finish()?);
+
+    let mut valid = response(SdkBody::from(Bytes::from(concatenated.clone())))?;
+    valid.headers_mut().try_insert(CONTENT_ENCODING, "gzip")?;
+    let decoded = super::decode_gzip_response(valid, 6)
+        .await
+        .map_err(std::io::Error::other)?
+        .take_body()
+        .collect()
+        .await
+        .map_err(std::io::Error::other)?
+        .to_bytes();
+    ensure(
+        decoded.as_ref() == b"abcdef",
+        "both gzip members must be decoded",
+    )?;
+
+    let mut too_large = response(SdkBody::from(Bytes::from(concatenated.clone())))?;
+    too_large
+        .headers_mut()
+        .try_insert(CONTENT_ENCODING, "gzip")?;
+    ensure(
+        matches!(
+            super::decode_gzip_response(too_large, 5).await,
+            Err(error) if error
+                .downcast_ref::<BodyLimitError>()
+                .is_some_and(|limit| matches!(limit, BodyLimitError::TooLarge { limit: 5 }))
+        ),
+        "the aggregate decompressed size must be capped across members",
+    )?;
+
+    let last = concatenated
+        .last_mut()
+        .ok_or_else(|| std::io::Error::other("gzip fixture is empty"))?;
+    *last ^= 1;
+    let mut corrupt = response(SdkBody::from(Bytes::from(concatenated)))?;
+    corrupt.headers_mut().try_insert(CONTENT_ENCODING, "gzip")?;
+    ensure(
+        super::decode_gzip_response(corrupt, 6).await.is_err(),
+        "a corrupt CRC in the second member must fail decoding",
+    )?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn eager_gzip_body_limit_is_counted_once_by_connector_error_path() -> TestResult {
+    use http::header::CONTENT_ENCODING;
+
+    let body = SdkBody::from_body_1_x(StreamBody::new(futures_util::stream::iter([Ok::<
+        _,
+        std::convert::Infallible,
+    >(
+        http_body::Frame::data(Bytes::from_static(b"oversized")),
+    )])));
+    let mut response = response(body)?;
+    response
+        .headers_mut()
+        .try_insert(CONTENT_ENCODING, "gzip")?;
+    let stats = SharedStatistics::default();
+    ensure(
+        prepare_response(response, 3, stats.clone(), false, None)
+            .await
+            .is_err(),
+        "gzip compressed body beyond the streaming cap must fail",
+    )?;
+    ensure(
+        stats.snapshot().request_errors == 0,
+        "eager gzip preparation leaves returned-error accounting to its caller",
+    )?;
+    // This is the transport's returned-error branch for successful HTTP status.
+    stats.request_error();
+    ensure(
+        stats.snapshot().request_errors == 1,
+        "the connector path counts the failure exactly once",
+    )?;
     Ok(())
 }
 

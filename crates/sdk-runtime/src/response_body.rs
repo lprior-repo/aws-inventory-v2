@@ -91,7 +91,17 @@ pub(crate) async fn prepare_response(
     http_error: bool,
     activity: Option<Arc<RequestActivity>>,
 ) -> Result<HttpResponse, BoxError> {
-    let mut response = bounded_response(response, limit, stats, http_error, activity)?;
+    let is_gzip = response
+        .headers()
+        .get(CONTENT_ENCODING)
+        .is_some_and(|value| {
+            value
+                .split(',')
+                .any(|encoding| encoding.trim().eq_ignore_ascii_case("gzip"))
+        });
+    // Gzip is collected eagerly, so leave body-read accounting to the connector's
+    // returned-error path. Streaming plain bodies keep their per-frame accounting.
+    let mut response = bounded_response(response, limit, stats, http_error || is_gzip, activity)?;
     if http_error {
         let body = response.take_body().collect().await?.to_bytes();
         *response.body_mut() = SdkBody::from(body);
@@ -115,7 +125,7 @@ pub(crate) async fn decode_gzip_response(
         return Ok(response);
     }
     let compressed = response.take_body().collect().await?.to_bytes();
-    let decoder = flate2::read::GzDecoder::new(compressed.as_ref());
+    let decoder = flate2::read::MultiGzDecoder::new(compressed.as_ref());
     let mut decoded = Vec::new();
     decoder
         .take(u64_or_max(limit).saturating_add(1))
