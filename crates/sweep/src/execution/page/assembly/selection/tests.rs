@@ -1,3 +1,5 @@
+use crate::sdk_test_support::production_fields;
+
 use super::*;
 use crate::record::policy_dfgk_tests::fixture;
 use inventory_core::{
@@ -54,16 +56,11 @@ fn select_row(catalog: &RuntimeCatalog<'_>, lease: &WorkLease) -> TestResult<(Re
         consumers: &consumers,
         max_pages: 10,
     };
-    let record = fixture::decode_as_sweep(
-        plan,
-        br#"{"workspaceSummaries":[{
-        "workspaceId":"abc", "arn":"arn:aws:iottwinmaker:us-east-1:123456789012:workspace/abc",
-        "creationDateTime":0, "updateDateTime":1}]}"#,
-    )?;
+    let record = workspace_response()?;
     let response = call::DecodedResponse {
         record,
         headers: http::HeaderMap::new(),
-        http_version: http::Version::HTTP_11,
+        http_version: None,
     };
     let raw = record::item_records(&response.record, plan.items())?
         .into_iter()
@@ -89,6 +86,39 @@ fn select_row(catalog: &RuntimeCatalog<'_>, lease: &WorkLease) -> TestResult<(Re
         assert_eq!(selected.as_bytes().as_ptr(), pointer);
     }
     Ok((baseline, selected))
+}
+fn workspace_response() -> TestResult<Record> {
+    let fields = production_fields()?;
+    let row = Value::Map(BTreeMap::from([
+        (
+            production_key(&fields, "workspaceId")?,
+            Value::Text("abc".to_owned()),
+        ),
+        (
+            production_key(&fields, "arn")?,
+            Value::Text("arn:aws:iottwinmaker:us-east-1:123456789012:workspace/abc".to_owned()),
+        ),
+        (
+            production_key(&fields, "creationDateTime")?,
+            Value::Time(inventory_core::record::Time::new(0, 0)?),
+        ),
+        (
+            production_key(&fields, "updateDateTime")?,
+            Value::Time(inventory_core::record::Time::new(1, 0)?),
+        ),
+    ]));
+    Record::encode(&Value::Map(BTreeMap::from([(
+        production_key(&fields, "workspaceSummaries")?,
+        Value::List(vec![row]),
+    )])))
+    .map_err(Into::into)
+}
+
+fn production_key(fields: &catalog_tool::smithy::Registry, name: &str) -> TestResult<Key> {
+    fields
+        .id(name)
+        .map(Key::Field)
+        .ok_or_else(|| format!("catalog field {name} absent").into())
 }
 
 #[tokio::test]

@@ -282,10 +282,10 @@ fn given_selected_request_response_policies_when_compiled_then_native_loader_ret
 -> TestResult {
     let owned = absent(ContextSource::SelectedItem, "Id")?;
     let assertion = equality()?;
-    let response = absent(ContextSource::Response, "ResponseId")?;
+    let response = absent(ContextSource::Response, "Id")?;
     let child = overlay::ChildEligibility {
         operation: overlay::OperationName::new("ListParents0")?,
-        predicate: absent(ContextSource::Response, "ResponseId")?,
+        predicate: absent(ContextSource::Response, "Id")?,
     };
     let bytes = compiled(1, |plan| {
         plan.row_policy.owned = Some(owned);
@@ -479,7 +479,7 @@ fn given_child_response_eligibility_when_its_producer_projection_is_removed_then
 -> TestResult {
     let eligibility = overlay::ChildEligibility {
         operation: overlay::OperationName::new("ListParents0")?,
-        predicate: absent(ContextSource::Response, "ResponseId")?,
+        predicate: absent(ContextSource::Response, "Id")?,
     };
     let bytes = compiled(1, |plan| plan.row_policy.child = Some(eligibility))?;
     RuntimeCatalog::from_bytes(&bytes)?;
@@ -534,7 +534,7 @@ fn given_modeled_structure_absence_when_compiled_then_the_native_operand_retains
 fn given_additive_stage_policy_when_compiled_then_native_loader_preserves_base_and_branch_rules_and_rejects_branch_codec_tampering()
 -> TestResult {
     let base = absent(ContextSource::SelectedItem, "Id")?;
-    let owned = absent(ContextSource::Response, "ResponseId")?;
+    let owned = absent(ContextSource::Response, "Id")?;
     let assertion = equality()?;
     let bytes = compiled(1, |plan| {
         plan.row_policy.owned = Some(base);

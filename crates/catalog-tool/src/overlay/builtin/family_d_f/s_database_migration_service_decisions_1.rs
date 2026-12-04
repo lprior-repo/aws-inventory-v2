@@ -1,3 +1,6 @@
+pub(super) const FLEET_ADVISOR_RETIRED: &str = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: End of support notice: On May 20, 2026, Amazon Web Services will end support for Amazon Web Services DMS Fleet Advisor;.";
+pub(super) const SCHEMA_EXPORT_URL_NOT_SECRET_FREE: &str = "Whole SchemaConversionRequest output includes ExportSqlDetails.ObjectURL for exported DDL archives; the model does not guarantee a secret-free URL. Selected-field projection cannot authorize the whole response.";
+
 pub(super) const ENTRIES: &[(&str, &str)] = &[
     (
         "DescribeEndpointTypes",
@@ -17,56 +20,44 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "DescribeExtensionPackAssociations",
-        "Whole SchemaConversionRequest output includes ExportSqlDetails.ObjectURL for exported DDL archives; the model does not guarantee a secret-free URL. Selected-field projection cannot authorize the whole response.",
+        SCHEMA_EXPORT_URL_NOT_SECRET_FREE,
     ),
-    (
-        "DescribeFleetAdvisorLsaAnalysis",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: End of support notice: On May 20, 2026, Amazon Web Services will end support for Amazon Web Services DMS Fleet Advisor;.",
-    ),
+    ("DescribeFleetAdvisorLsaAnalysis", FLEET_ADVISOR_RETIRED),
     (
         "DescribeFleetAdvisorSchemaObjectSummary",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: End of support notice: On May 20, 2026, Amazon Web Services will end support for Amazon Web Services DMS Fleet Advisor;.",
+        FLEET_ADVISOR_RETIRED,
     ),
-    (
-        "DescribeFleetAdvisorSchemas",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: End of support notice: On May 20, 2026, Amazon Web Services will end support for Amazon Web Services DMS Fleet Advisor;.",
-    ),
+    ("DescribeFleetAdvisorSchemas", FLEET_ADVISOR_RETIRED),
     (
         "DescribeMetadataModelAssessments",
-        "Whole SchemaConversionRequest output includes ExportSqlDetails.ObjectURL for exported DDL archives; the model does not guarantee a secret-free URL. Selected-field projection cannot authorize the whole response.",
+        SCHEMA_EXPORT_URL_NOT_SECRET_FREE,
     ),
     (
         "DescribeMetadataModelConversions",
-        "Whole SchemaConversionRequest output includes ExportSqlDetails.ObjectURL for exported DDL archives; the model does not guarantee a secret-free URL. Selected-field projection cannot authorize the whole response.",
+        SCHEMA_EXPORT_URL_NOT_SECRET_FREE,
     ),
     (
         "DescribeMetadataModelCreations",
-        "Whole SchemaConversionRequest output includes ExportSqlDetails.ObjectURL for exported DDL archives; the model does not guarantee a secret-free URL. Selected-field projection cannot authorize the whole response.",
+        SCHEMA_EXPORT_URL_NOT_SECRET_FREE,
     ),
     (
         "DescribeMetadataModelExportsAsScript",
-        "Whole SchemaConversionRequest output includes ExportSqlDetails.ObjectURL for exported DDL archives; the model does not guarantee a secret-free URL. Selected-field projection cannot authorize the whole response.",
+        SCHEMA_EXPORT_URL_NOT_SECRET_FREE,
     ),
     (
         "DescribeMetadataModelExportsToTarget",
-        "Whole SchemaConversionRequest output includes ExportSqlDetails.ObjectURL for exported DDL archives; the model does not guarantee a secret-free URL. Selected-field projection cannot authorize the whole response.",
+        SCHEMA_EXPORT_URL_NOT_SECRET_FREE,
     ),
     (
         "DescribeMetadataModelImports",
-        "Whole SchemaConversionRequest output includes ExportSqlDetails.ObjectURL for exported DDL archives; the model does not guarantee a secret-free URL. Selected-field projection cannot authorize the whole response.",
+        SCHEMA_EXPORT_URL_NOT_SECRET_FREE,
     ),
     (
         "DescribeOrderableReplicationInstances",
         "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns information about the replication instance types that can be created in the specified region.",
     ),
-    (
-        "DescribeRecommendationLimitations",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: End of support notice: On May 20, 2026, Amazon Web Services will end support for Amazon Web Services DMS Fleet Advisor;.",
-    ),
-    (
-        "DescribeRecommendations",
-        "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: End of support notice: On May 20, 2026, Amazon Web Services will end support for Amazon Web Services DMS Fleet Advisor;.",
-    ),
+    ("DescribeRecommendationLimitations", FLEET_ADVISOR_RETIRED),
+    ("DescribeRecommendations", FLEET_ADVISOR_RETIRED),
     (
         "DescribeReplicationTaskAssessmentResults",
         "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns the task assessment results from the Amazon S3 bucket that DMS creates in your Amazon Web Services account.",

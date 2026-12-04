@@ -1,4 +1,4 @@
-use super::support::{arn, inventory, queried, reviewed_with_model_deferrals, tagged, token};
+use super::support::{arn_paged, queried, reviewed_with_model_deferrals, tagged};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -8,23 +8,18 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         vec![
             queried(
                 tagged(
-                    inventory(
-                        "ListVirtualClusters",
-                        "virtualClusters",
-                        arn("arn")?,
-                        token("nextToken", "nextToken")?,
-                    )?,
+                    arn_paged("ListVirtualClusters", "virtualClusters", "arn", "nextToken")?,
                     "tags",
                 )?,
                 &["arn", "id", "name", "state", "securityConfigurationId"],
             )?,
             queried(
                 tagged(
-                    inventory(
+                    arn_paged(
                         "ListSecurityConfigurations",
                         "securityConfigurations",
-                        arn("arn")?,
-                        token("nextToken", "nextToken")?,
+                        "arn",
+                        "nextToken",
                     )?,
                     "tags",
                 )?,

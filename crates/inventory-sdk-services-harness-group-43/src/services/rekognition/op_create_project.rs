@@ -1,0 +1,37 @@
+use inventory_core::record::Value;
+use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+
+fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
+
+fn convert_customizationfeature_437573746f6d697a6174696f6e46656174757265_20(value: &inventory_core::record::Value) -> Result<aws_sdk_rekognition::types::CustomizationFeature, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_rekognition::types::CustomizationFeature::from(value.as_str())), _ => Err(input_value_error("CustomizationFeature")) } }
+fn convert_projectautoupdate_50726f6a6563744175746f557064617465_17(value: &inventory_core::record::Value) -> Result<aws_sdk_rekognition::types::ProjectAutoUpdate, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_rekognition::types::ProjectAutoUpdate::from(value.as_str())), _ => Err(input_value_error("ProjectAutoUpdate")) } }
+fn convert_projectname_50726f6a6563744e616d65_11(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("ProjectName")) } }
+fn convert_tagmap_5461674d6170_6(value: &inventory_core::record::Value) -> Result<std::collections::HashMap<String, String>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(values) => values.iter().map(|(key, value)| { let key_value = match key { inventory_core::record::Key::Name(name) => inventory_core::record::Value::Text(name.clone()), inventory_core::record::Key::Field(_) => return Err(input_value_error("TagMap")), }; Ok((convert_tagkey_5461674b6579_6(&key_value)?, convert_tagvalue_54616756616c7565_8(value)?)) }).collect::<Result<std::collections::HashMap<String, String>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("TagMap")) } }
+fn convert_tagkey_5461674b6579_6(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("TagKey")) } }
+fn convert_tagvalue_54616756616c7565_8(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("TagValue")) } }
+pub(super) fn convert_create_project(output: &aws_sdk_rekognition::operation::create_project::CreateProjectOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
+    let excluded_fields: &[u32] = &[];
+    let mut fields = std::collections::BTreeMap::new();
+    let field_id = inventory_core::record::FieldId::new(20288).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
+    if let Some(member) = output.project_arn.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
+    }
+    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+}
+
+
+pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
+    let client = super::client(context)?;
+    let builder = client.create_project();
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[2337, 10363, 20295, 27120])?;
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2337).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_auto_update(Some(convert_projectautoupdate_50726f6a6563744175746f557064617465_17(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(10363).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_feature(Some(convert_customizationfeature_437573746f6d697a6174696f6e46656174757265_20(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(20295).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_project_name(Some(convert_projectname_50726f6a6563744e616d65_11(field_value)?)), None => return Err(input_value_error("missing required field ProjectName")), };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(27120).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_tags(Some(convert_tagmap_5461674d6170_6(field_value)?)), None => builder, };
+    let (capture, interceptor) = inventory_sdk_runtime::response_capture();
+    let output = context.await_sdk(async {
+        builder.customize().interceptor(interceptor).send().await
+            .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
+    }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    capture.finish_page(|| convert_create_project(&output, &context.exclusions()))
+}

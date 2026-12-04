@@ -1,148 +1,52 @@
-use super::super::empty;
+use super::super::lowering::denied;
 use crate::classes::DenyReason;
-use crate::overlay::{NameError, OperationOverlay, OverlayClass};
+use crate::overlay::{NameError, OperationOverlay};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "DeleteSSHPublicKey",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteServerCertificate",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteServiceLinkedRole",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("DeleteSSHPublicKey", denied(DenyReason::Mutating)),
+        ("DeleteServerCertificate", denied(DenyReason::Mutating)),
+        ("DeleteServiceLinkedRole", denied(DenyReason::Mutating)),
         (
             "DeleteServiceSpecificCredential",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
-        (
-            "DeleteSigningCertificate",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteUser",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("DeleteSigningCertificate", denied(DenyReason::Mutating)),
+        ("DeleteUser", denied(DenyReason::Mutating)),
         (
             "DeleteUserPermissionsBoundary",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
-        (
-            "DeleteUserPolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DeleteVirtualMFADevice",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DetachGroupPolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DetachRolePolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "DetachUserPolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("DeleteUserPolicy", denied(DenyReason::Mutating)),
+        ("DeleteVirtualMFADevice", denied(DenyReason::Mutating)),
+        ("DetachGroupPolicy", denied(DenyReason::Mutating)),
+        ("DetachRolePolicy", denied(DenyReason::Mutating)),
+        ("DetachUserPolicy", denied(DenyReason::Mutating)),
         (
             "DisableOrganizationsRootCredentialsManagement",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
         (
             "DisableOrganizationsRootSessions",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
         (
             "DisableOutboundWebIdentityFederation",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
-        (
-            "EnableMFADevice",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("EnableMFADevice", denied(DenyReason::Mutating)),
         (
             "EnableOrganizationsRootCredentialsManagement",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
         (
             "EnableOrganizationsRootSessions",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
         (
             "EnableOutboundWebIdentityFederation",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
-        (
-            "GenerateCredentialReport",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("GenerateCredentialReport", denied(DenyReason::Mutating)),
     ])
 }

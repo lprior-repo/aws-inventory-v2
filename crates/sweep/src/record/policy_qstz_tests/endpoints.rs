@@ -3,6 +3,7 @@ use super::*;
 use inventory_core::inventory::{
     DiscoveryContext, DiscoveryFrame, OperationId, Region, ScopeKey, ServiceId,
 };
+use inventory_core::record::Record;
 
 #[test]
 fn given_regional_and_cloudfront_waf_branches_when_requested_then_scope_region_cursors_and_detail_pairs_stay_distinct()
@@ -44,21 +45,28 @@ fn given_regional_and_cloudfront_waf_branches_when_requested_then_scope_region_c
         assert_eq!(region.as_str(), expected_region);
         let base = routing::branch_bindings(list, branch, &account, &scope)?;
         let endpoint = routing::resolve(list, &region)?;
-        let first = super::super::super::request::encode(list, &endpoint.url, &base, &[])?;
-        let body: serde_json::Value = serde_json::from_slice(first.body())?;
+        assert_eq!(
+            endpoint.url.parse::<http::Uri>()?.host(),
+            Some(format!("wafv2.{expected_region}.amazonaws.com").as_str())
+        );
+        let (_, first) = run_sdk_in_region(list, expected_region, &base, empty_response(list)?)?;
+        let body: serde_json::Value = serde_json::from_slice(&first.body)?;
         assert_eq!(
             body.get("Scope").and_then(serde_json::Value::as_str),
             Some(branch_name)
         );
-        assert_eq!(
-            first.uri().host(),
-            Some(format!("wafv2.{expected_region}.amazonaws.com").as_str())
-        );
+        let authorization = first
+            .headers
+            .get(http::header::AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .ok_or("WAF SDK request was not SigV4 signed")?;
+        assert!(authorization.contains(&format!("/{expected_region}/")));
         let arn = format!(
             "arn:aws:wafv2:{expected_region}:123456789012:{resource_scope}/webacl/shared/same-id"
         );
-        let response = decode(
+        let response = decode_with(
             list,
+            &base,
             &serde_json::to_vec(
                 &serde_json::json!({ "WebACLs": [{ "Name": "shared", "Id": "same-id", "ARN": arn }], "NextMarker": "page-two" }),
             )?,
@@ -71,16 +79,14 @@ fn given_regional_and_cloudfront_waf_branches_when_requested_then_scope_region_c
         let value = path_value(response.root(), &token.response_path)?
             .ok_or("WAF next marker absent")?
             .to_value()?;
-        let second = super::super::super::request::encode(
-            list,
-            &endpoint.url,
-            &base,
-            &[input::InputField {
-                path: token.request_path.clone(),
-                value,
-            }],
-        )?;
-        let body: serde_json::Value = serde_json::from_slice(second.body())?;
+        let next_fields = [input::InputField {
+            path: token.request_path.clone(),
+            value,
+        }];
+        let next_input = input::merge_input(&base, &next_fields)?;
+        let (_, second) =
+            run_sdk_in_region(list, expected_region, &next_input, empty_response(list)?)?;
+        let body: serde_json::Value = serde_json::from_slice(&second.body)?;
         assert_eq!(
             body.get("Scope").and_then(serde_json::Value::as_str),
             Some(branch_name)
@@ -112,9 +118,7 @@ fn given_regional_and_cloudfront_waf_branches_when_requested_then_scope_region_c
             None,
         )?
         .with_branch(branch_name.to_owned())?;
-        let encoded = super::super::super::request::encode(
-            detail,
-            &endpoint.url,
+        let detail_input = input::merge_input(
             &base,
             &branched_child_fields(
                 &catalog,
@@ -125,7 +129,13 @@ fn given_regional_and_cloudfront_waf_branches_when_requested_then_scope_region_c
                 (&base, &response),
             )?,
         )?;
-        let body: serde_json::Value = serde_json::from_slice(encoded.body())?;
+        let (_, encoded) = run_sdk_in_region(
+            detail,
+            expected_region,
+            &detail_input,
+            empty_response(detail)?,
+        )?;
+        let body: serde_json::Value = serde_json::from_slice(&encoded.body)?;
         assert_eq!(
             body.get("Scope").and_then(serde_json::Value::as_str),
             Some(branch_name)
@@ -139,7 +149,7 @@ fn given_regional_and_cloudfront_waf_branches_when_requested_then_scope_region_c
             Some("same-id")
         );
         let tag_region = routing::request_region(tags, &scope, &home, Some(branch_name))?;
-        assert_eq!(tag_region, region);
+        assert_eq!(tag_region.as_str(), expected_region);
         assert!(
             tags.branches()
                 .iter()
@@ -178,22 +188,48 @@ async fn given_real_timestream_discovery_wire_when_lease_is_applied_then_query_a
         let discovery = catalog.lookup(service, "DescribeEndpoints").ok_or("Timestream discovery absent")?;
         let RequestRouting::Discovered { endpoints_path, address_path, cache_minutes_path, trusted_dns_suffix, .. } = plan.routing() else { return Err("Timestream did not require discovered routing".into()); };
         let wire = serde_json::to_vec(&serde_json::json!({ "Endpoints": [{ "Address": host, "CachePeriodInMinutes": 1 }] }))?;
-        let response_lease = decode(discovery, &wire)?;
+        let discovery_input = request_bindings(discovery, &[])?;
+        let response_lease = decode_async(discovery, &discovery_input, &wire).await?;
         let (url, ttl) = super::super::super::execution::discovery::lease(&response_lease, endpoints_path, address_path, cache_minutes_path, &trusted_dns_suffix.replace("{region}", "us-east-1"))?;
         assert_eq!(url, format!("https://{host}"));
+        assert_eq!(
+            http::Uri::try_from(url.as_str())?.host(),
+            Some(host)
+        );
         assert_eq!(ttl, std::time::Duration::from_secs(60));
         let account = AccountId::parse("123456789012")?;
         let scope = Region::Regional(RegionId::parse("us-east-1")?);
         let base = input::root_bindings(plan, Some(&account), Some(&scope))?;
-        let encoded = super::super::super::request::encode(plan, &url, &base, &[])?;
-        assert_eq!(encoded.uri().host(), Some(host));
-        let decoded = decode(plan, response)?;
+        let (_, wire) = crate::sdk_test_support::invoke_replay(
+            plan,
+            "us-east-1",
+            &base,
+            empty_response(plan)?,
+        )
+        .await?;
+        assert_eq!(wire.method, http::Method::POST);
+        let authorization = wire
+            .headers
+            .get(http::header::AUTHORIZATION)
+            .ok_or("Timestream request was not SigV4 signed")?
+            .to_str()?;
+        assert!(authorization.contains("/us-east-1/timestream/aws4_request,"));
+        let decoded = decode_async(plan, &base, response).await?;
         let observations = observations_with_request(plan, item_records(&decoded, plan.items())?, &base)?;
         let (persisted, _) = persist(plan, vec![(plan, None, base, observations)]).await?;
         assert_eq!(persisted.len(), 1);
         assert_eq!(persisted.first().ok_or("Timestream resource absent")?.0, plan.kind().as_str());
     }
     Ok(())
+}
+async fn decode_async(
+    plan: &CallablePlan<'_>,
+    bindings: &Record,
+    body: &[u8],
+) -> TestResult<Record> {
+    let (page, _) =
+        crate::sdk_test_support::invoke_replay(plan, "us-east-1", bindings, body.to_vec()).await?;
+    Ok(page.record)
 }
 
 fn branched_child_fields<'catalog>(

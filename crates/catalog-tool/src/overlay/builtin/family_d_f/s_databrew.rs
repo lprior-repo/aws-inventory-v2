@@ -1,4 +1,4 @@
-use super::support::{inventory, key, queried, reviewed_with_model_deferrals, tagged, token};
+use super::support::{key_paged, queried, reviewed_with_model_deferrals, tagged};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -8,12 +8,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         vec![
             queried(
                 tagged(
-                    inventory(
-                        "ListJobs",
-                        "Jobs",
-                        key(&["Name"])?,
-                        token("NextToken", "NextToken")?,
-                    )?,
+                    key_paged("ListJobs", "Jobs", &["Name"], "NextToken")?,
                     "Tags",
                 )?,
                 &[
@@ -29,12 +24,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 tagged(
-                    inventory(
-                        "ListProjects",
-                        "Projects",
-                        key(&["Name"])?,
-                        token("NextToken", "NextToken")?,
-                    )?,
+                    key_paged("ListProjects", "Projects", &["Name"], "NextToken")?,
                     "Tags",
                 )?,
                 &[
@@ -48,24 +38,14 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 tagged(
-                    inventory(
-                        "ListRulesets",
-                        "Rulesets",
-                        key(&["Name"])?,
-                        token("NextToken", "NextToken")?,
-                    )?,
+                    key_paged("ListRulesets", "Rulesets", &["Name"], "NextToken")?,
                     "Tags",
                 )?,
                 &["ResourceArn", "AccountId", "Name"],
             )?,
             queried(
                 tagged(
-                    inventory(
-                        "ListSchedules",
-                        "Schedules",
-                        key(&["Name"])?,
-                        token("NextToken", "NextToken")?,
-                    )?,
+                    key_paged("ListSchedules", "Schedules", &["Name"], "NextToken")?,
                     "Tags",
                 )?,
                 &["ResourceArn", "AccountId", "Name"],

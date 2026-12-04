@@ -1,5 +1,6 @@
 use super::support::{
-    arn, bound, correlated, inventory, key, queried, reviewed_with_model_deferrals, scoped, token,
+    arn_paged, bound, correlated, inventory, key_paged, queried, reviewed_with_model_deferrals,
+    scoped, token,
 };
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, Scope, ServiceOverlay};
@@ -10,11 +11,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         vec![
             queried(
                 scoped(
-                    inventory(
+                    arn_paged(
                         "DescribeRegistries",
                         "registries",
-                        arn("registryArn")?,
-                        token("nextToken", "nextToken")?,
+                        "registryArn",
+                        "nextToken",
                     )?,
                     Scope::Account,
                 ),
@@ -22,11 +23,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 scoped(
-                    inventory(
+                    arn_paged(
                         "DescribeRepositories",
                         "repositories",
-                        arn("repositoryArn")?,
-                        token("nextToken", "nextToken")?,
+                        "repositoryArn",
+                        "nextToken",
                     )?,
                     Scope::Account,
                 ),
@@ -35,11 +36,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             queried(
                 scoped(
                     bound(
-                        inventory(
+                        key_paged(
                             "DescribeImages",
                             "imageDetails",
-                            key(&["registryId", "repositoryName", "imageDigest"])?,
-                            token("nextToken", "nextToken")?,
+                            &["registryId", "repositoryName", "imageDigest"],
+                            "nextToken",
                         )?,
                         &[("repositoryName", "DescribeRepositories", "repositoryName")],
                     )?,

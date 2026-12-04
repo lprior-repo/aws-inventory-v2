@@ -1,7 +1,7 @@
 use super::{TestResult, pages};
-use inventory_core::inventory::{Tag, TagCoverage, TagObservation};
+use inventory_core::inventory::{ScopeOutcome, Tag, TagCoverage, TagObservation};
 use inventory_core::record::Exclusions;
-use inventory_engine::inventory::{DatabaseUrl, PageCommit, PgStore, StoreError, WorkLease};
+use inventory_engine::inventory::{PageCommit, PgStore, StoreError, WorkLease};
 use sqlx::PgPool;
 
 #[tokio::test]
@@ -11,7 +11,7 @@ async fn given_late_queue_failure_when_page_commits_then_every_page_write_rolls_
     pages::run(rollback).await
 }
 
-async fn rollback(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn rollback(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let lease = pages::seed(store, "rollback").await?;
     sqlx::query(
         "ALTER TABLE inventory.work_queue ADD CONSTRAINT reject_page_token CHECK(token IS NULL)",
@@ -55,11 +55,107 @@ async fn check_rollback(pool: &PgPool) -> TestResult {
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn repeated_members_on_one_page_are_upserted_once_without_losing_distinct_members()
+-> TestResult {
+    pages::run(async |store, pool, _| {
+        let lease = pages::seed(store, "members").await?;
+        let mut page = pages::page(lease, Vec::new(), 1, 2);
+        for id in ["a", "b", "a"] {
+            let mut child = pages::work("members", Some(pages::key("parent")?))?;
+            child.mark_scope_member(pages::key(id)?.id);
+            page.children.push(child);
+        }
+        store.commit_page(page).await?;
+        let members: Vec<(String, String, i64)> = sqlx::query_as(
+            "SELECT member_id,observed_sweep,missing_complete FROM inventory.scope_members ORDER BY member_id",
+        )
+        .fetch_all(pool)
+        .await?;
+        assert_eq!(
+            members,
+            [("a".into(), "members".into(), 0), ("b".into(), "members".into(), 0)]
+        );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn retiring_members_keeps_a_child_with_a_live_member() -> TestResult {
+    pages::run(async |store, pool, _| {
+        list_members(
+            store,
+            "initial",
+            10,
+            &[("a", "old"), ("a", "live"), ("b", "gone")],
+        )
+        .await?;
+        for _ in 0..2 {
+            let lease = pages::claim(store, "initial", 12).await?;
+            let parent = lease.scope().parent().ok_or("expected child scope")?;
+            let id = format!("child-{}", parent.id);
+            let row = pages::observation(&id, [], Exclusions::none())?;
+            store
+                .commit_page(pages::terminal_page(lease, vec![row], 13))
+                .await?;
+        }
+        for (sweep, at, expected) in [
+            ("first-miss", 20, &["child-a", "child-b"][..]),
+            ("second-miss", 30, &["child-a"][..]),
+        ] {
+            list_members(store, sweep, at, &[("a", "live")]).await?;
+            // An incomplete child listing cannot independently retire either resource.
+            let lease = pages::claim(store, sweep, at + 2).await?;
+            store
+                .finish_scope(lease, ScopeOutcome::Partial, at + 3, None)
+                .await?;
+            let children: Vec<String> = sqlx::query_scalar(
+                "SELECT id FROM inventory.resources WHERE id LIKE 'child-%' ORDER BY id",
+            )
+            .fetch_all(pool)
+            .await?;
+            assert_eq!(children, expected);
+        }
+        let members: Vec<String> =
+            sqlx::query_scalar("SELECT member_id FROM inventory.scope_members")
+                .fetch_all(pool)
+                .await?;
+        assert_eq!(members, ["live"]);
+        Ok(())
+    })
+    .await
+}
+
+async fn list_members(
+    store: &PgStore,
+    sweep: &str,
+    at: i64,
+    members: &[(&str, &str)],
+) -> TestResult {
+    store.seed_works(&[pages::work(sweep, None)?]).await?;
+    let lease = pages::claim(store, sweep, at).await?;
+    let parents = ["a", "b"]
+        .into_iter()
+        .map(|id| pages::observation(id, [], Exclusions::none()))
+        .collect::<TestResult<Vec<_>>>()?;
+    let mut page = pages::terminal_page(lease, parents, at + 1);
+    for &(parent, member) in members {
+        let mut child = pages::work(sweep, Some(pages::key(parent)?))?;
+        child.mark_scope_member(pages::key(member)?.id);
+        page.children.push(child);
+    }
+    store.commit_page(page).await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_repeated_digest_when_page_commits_then_scope_is_partial_and_stops() -> TestResult {
     pages::run(repeated).await
 }
 
-async fn repeated(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn repeated(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let lease = pages::seed(store, "repeated").await?;
     let observation = pages::observation("same", [], Exclusions::none())?;
     store
@@ -92,7 +188,7 @@ async fn given_expired_generation_when_page_commits_then_stale_writer_cannot_mut
     pages::run(stale).await
 }
 
-async fn stale(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn stale(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let expired = pages::seed(store, "stale").await?;
     let current = pages::claim(store, "stale", 10_002).await?;
     let observation = pages::observation("stale", [], Exclusions::none())?;

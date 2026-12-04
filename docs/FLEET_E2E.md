@@ -29,12 +29,14 @@ mkdir -p .local/runs
 work="$(mktemp -d "$PWD/.local/runs/live.XXXXXXXX")"
 bin=./target/release/aws-inventory
 printf '["%s"]\n' "$TARGET_ACCOUNT_ID" > "$work/accounts.json"
-printf '{"max_rps_milli":10000}\n' > "$work/budget.json"
+printf '{}\n' > "$work/budget.json"
 ```
 
 ### PostgreSQL on this machine
 
 Use a dedicated PostgreSQL 18 or newer database. For a remote server, set `INVENTORY_DATABASE_URL` through your usual secret mechanism to a dedicated database owner's URL with `sslmode=verify-full` and the correct CA. Keep credentials out of command arguments, shell history and reports. Skip the local setup if using that server.
+
+When upgrading collectors that share a database, finish or stop the old writers before starting a new sweep. Use one collector version throughout a sweep: older writers do not honor the precedence of a dedicated tag read over inline tags.
 
 For a private local PostgreSQL instance on Linux, run as a non-root user with `initdb`, `pg_ctl` and `createdb` on `PATH`. Trust authentication is confined to the owner-only Unix socket directory; there is no TCP listener. The database and its log stay under `$work` for inspection.
 
@@ -81,20 +83,16 @@ export INVENTORY_DATABASE_URL="postgresql://inventory@localhost/inventory_full?h
 ```sh
 "$bin" fleet plan --accounts "$work/accounts.json" \
   --home-region "$AWS_INVENTORY_HOME_REGION" --source-profile "$AWS_INVENTORY_PROFILE" \
-  --budget "$work/budget.json" > "$work/full-plan.json"
+  > "$work/full-plan.json"
 "$bin" fleet validate --plan "$work/full-plan.json"
 "$bin" fleet e2e --plan "$work/full-plan.json" --output-dir "$work/full-001"
 ```
 
 Omitting `--service` selects all reviewed callable operations, not every AWS API or resource type. Omitting `--region` selects all enabled Regions for regional work. The profile or target role must cover the selected operations; see the [read-only role guidance](../README.md#deploy-the-read-only-role) before interpreting permission failures.
 
-Both examples retain the default account limit of 16 in-flight calls and cap
-admission at 10 requests per second per quota bucket, not across all AWS
-services combined. Before using a different `fleet plan --budget`, check applied
-quotas and host memory, then inspect the `admission` section of `fleet validate`
-for effective page slots and response-memory reservation. Leave memory for
-the rest of the collector, PostgreSQL, and the OS. A concurrency limit is not
-a throughput guarantee: pagination, latency, quotas and retries still apply.
+Fleet admission has no configured requests-per-second target, page-concurrency cap, or separate per-bucket concurrency cap. Page reservations use probed host memory by default; set `page_memory_bytes` explicitly when the host-derived budget does not leave enough headroom for the collector, PostgreSQL, and the OS. AWS throttling and `Retry-After` are observed and delay the affected quota bucket without imposing artificial request ceilings. Remove legacy `calls_per_account`, `global_calls`, `max_rps_milli`, `initial_rps`, `per_bucket_concurrency`, `credential_resolutions`, and `sts_milli_requests_per_second` fields from saved plans before reusing them.
+
+`fleet validate` reports `effective_page_slots`, the reservation budget, and its source. These are memory-based ceilings, not requests per second. Pagination tokens, endpoint latency, and retries still constrain throughput. Fleet reports include AWS SDK request counts, bytes, errors, successful API latency percentiles, connection opens and reuse, TLS handshake time, HTTP/2 request counts, and unique endpoint hosts.
 
 Verify `full-001/checksums.sha256` and inspect `full-001/e2e.json` as in the smoke test. Retries use the same plan, database and catalog with a new output directory. The default `--resume if-present` resumes eligible work or starts the next sweep; `--resume fresh` requests a new sweep under the store's active-work rules.
 
@@ -117,3 +115,46 @@ on the same workload, `fleet e2e --writer-options` can change the batch ceiling
 from the default of 32 items to, for example, 200. Despite their names,
 `max_batch_pages` and `queue_pages_per_lane` count both pages and scope
 completions. Byte and row limits can force smaller batches.
+
+### Local scan-to-SQL benchmark
+
+The ignored `fleet_throughput_probe` test uses synthetic accounts, a loopback
+TLS peer and a fresh database per invocation on dedicated PostgreSQL 18+.
+Use a local test administrator URL in `INVENTORY_POSTGRES_URL`; never use a
+production database. The fixture runs an initial scan and an unchanged rescan
+in separate CLI processes. Neither run issues live AWS requests.
+
+```sh
+INVENTORY_FLEET_PROBE_ACCOUNTS=1 INVENTORY_FLEET_PROBE_ROOTS=8 \
+INVENTORY_FLEET_PROBE_PAGES=4 INVENTORY_FLEET_PROBE_ROWS=64 \
+cargo test --locked --features fleet --test integration \
+  fleet_e2e::fleet_throughput_probe -- --exact --ignored --nocapture --test-threads=1
+```
+
+Retain the final `fleet_cli_local_tls_pg` JSON line. The four wall stages split
+start-to-SQL-cardinality-verification without double-counting overlapping
+work:
+
+1. Start to the first request parsed by the fixture.
+2. First request parsed to last fixture reply ready to write. This is the
+   active scan window, not pure AWS/SDK time: collection and writes overlap.
+3. Last reply ready to CLI completion and report read. This includes the final
+   response transfer and decode, remaining commits and report finalization.
+4. CLI completion through durable cardinality and exact heterogeneous resource-ID verification. This checks account/kind counts and every expected ID, not production read-page latency or export time.
+
+The early commit observation is a separate lower bound for initial visibility,
+not a complete or correct scan. Do not add aggregate writer or transport
+durations to these wall stages. Request identities and pagination are checked
+separately for each run; verify exact record and deletion semantics with
+`fleet_e2e::lifecycle::warm_lifecycle_retries_changes_and_deletes_only_after_two_complete_scans`.
+The throughput probe's cardinality and independently generated exact-ID checks do not replace that lifecycle oracle.
+
+For a candidate comparison, prebuild both binaries with the same release
+profile/toolchain and pass each path through
+`INVENTORY_FLEET_PROBE_BINARY` to the same test harness. Alternate baseline and
+candidate order on the same host with identical fixture, writer and budget
+settings and database durability enabled. Vary one dimension at a time (root
+fan-out, response delay, rows per page, or account count), with the default
+zero artificial delay as a control. Record both revisions, PostgreSQL version,
+host configuration, raw observations and paired distributions rather than
+only the fastest run. This fixture is not a live AWS coverage or latency claim.

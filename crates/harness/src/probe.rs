@@ -7,16 +7,16 @@ mod report;
 pub use command::command;
 pub use error::ProbeError;
 
-use aws_wire::transport::Client;
 use futures_util::{StreamExt, stream};
 use inventory_core::{
     catalog::runtime::{CallablePlan, PlanPurpose, RuntimeCatalog},
     inventory::{AccountId, RegionId},
 };
 use inventory_engine::limiter::ApiExecutor;
+use inventory_sdk_runtime::Context;
 use inventory_sweep::{
-    ChildProbeSamples, CredentialSource, ProbeAnswer, ProbeChildren, ProbeScope, SweepError,
-    call_once, probe_children,
+    ChildProbeSamples, ProbeAnswer, ProbeChildren, ProbeScope, SweepError, call_once,
+    probe_children,
 };
 use report::{Outcome, Row};
 use std::time::{Duration, Instant};
@@ -37,8 +37,7 @@ struct ProbeReport {
 
 pub async fn run(
     catalog: &RuntimeCatalog<'_>,
-    credentials: &impl CredentialSource,
-    client: &Client,
+    context: &Context,
     executor: &ApiExecutor,
     region: &RegionId,
     endpoint: &str,
@@ -46,8 +45,7 @@ pub async fn run(
 ) -> Result<String, ProbeError> {
     let report = Probe {
         catalog,
-        credentials,
-        client,
+        context,
         executor,
         region,
         endpoint,
@@ -61,17 +59,16 @@ pub async fn run(
     Ok(report.text)
 }
 
-struct Probe<'a, 'catalog, C> {
+struct Probe<'a, 'catalog> {
     catalog: &'a RuntimeCatalog<'catalog>,
-    credentials: &'a C,
-    client: &'a Client,
+    context: &'a Context,
     executor: &'a ApiExecutor,
     region: &'a RegionId,
     endpoint: &'a str,
     services: &'a [String],
 }
 
-impl<'a, 'catalog, C: CredentialSource> Probe<'a, 'catalog, C> {
+impl<'a, 'catalog> Probe<'a, 'catalog> {
     async fn run(&self, child_samples: ChildProbeSamples) -> Result<ProbeReport, ProbeError> {
         validate_services(self.catalog, self.services)?;
         let started = Instant::now();
@@ -91,8 +88,7 @@ impl<'a, 'catalog, C: CredentialSource> Probe<'a, 'catalog, C> {
         let parents = self.parent_pages(roots, &mut rows)?;
         let children = probe_children(
             self.catalog,
-            self.credentials,
-            self.client,
+            self.context,
             self.executor,
             self.scope(account.as_ref()),
             ProbeChildren::new(&plans, parents, child_samples),
@@ -168,8 +164,7 @@ impl<'a, 'catalog, C: CredentialSource> Probe<'a, 'catalog, C> {
     ) -> Result<ProbeAnswer, SweepError> {
         call_once(
             self.catalog,
-            self.credentials,
-            self.client,
+            self.context,
             self.executor,
             plan,
             self.scope(account),

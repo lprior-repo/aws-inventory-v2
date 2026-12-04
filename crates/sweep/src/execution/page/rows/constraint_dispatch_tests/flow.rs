@@ -3,55 +3,33 @@ use super::super::super::{
 };
 use super::{cbor, *};
 use crate::{
-    call,
     execution::{draining, now_ms, routing},
-    input, request,
+    input,
+    sdk_test_support::{ReplayResponse, SdkReplay, value_from_record},
 };
 use inventory_engine::inventory::{PgStore, WorkLease};
 use inventory_harness::postgres::TestDatabase;
 
-fn protocol(plan: &CallablePlan<'_>) -> TestResult<aws_wire::request::Protocol> {
-    use aws_wire::request::Protocol;
-    use inventory_core::catalog::runtime::RuntimeProtocol;
-    match plan.protocol() {
-        RuntimeProtocol::RpcV2Cbor => Ok(Protocol::RpcV2Cbor),
-        RuntimeProtocol::AwsJson11 => Ok(Protocol::AwsJson11),
-        _ => Err("unexpected service-catalog fixture protocol".into()),
-    }
-}
-
 pub(super) fn decode(
-    plan: &CallablePlan<'_>,
+    _plan: &CallablePlan<'_>,
     body: serde_json::Value,
-) -> TestResult<call::DecodedResponse> {
-    let protocol = protocol(plan)?;
-    let bytes = match protocol {
-        aws_wire::request::Protocol::RpcV2Cbor => cbor::from_json(&body)?,
-        _ => serde_json::to_vec(&body)?,
-    };
-    Ok(call::DecodedResponse {
-        http_version: http::Version::HTTP_11,
-        record: aws_wire::response::decode(aws_wire::response::ResponseContext {
-            service: plan.service(),
-            operation: plan.operation(),
-            protocol,
-            body: &bytes,
-            headers: &http::HeaderMap::new(),
-            status: http::StatusCode::OK,
-            limits: aws_wire::response::DecodeLimits::default(),
-        })?,
+) -> TestResult<crate::call::DecodedResponse> {
+    let fields = crate::sdk_test_support::production_fields()?;
+    Ok(crate::call::DecodedResponse {
+        http_version: None,
+        record: crate::sdk_test_support::record_from_json(&fields, &body)?,
         headers: http::HeaderMap::new(),
     })
 }
 
-fn wire_request(
+async fn wire_request(
     plan: &CallablePlan<'_>,
     lease: &WorkLease,
 ) -> TestResult<(PageRequest, serde_json::Value)> {
+    use inventory_core::catalog::runtime::RuntimeProtocol;
     let home = RegionId::parse("us-east-1")?;
     let region =
         routing::request_region(plan, lease.scope().region(), &home, lease.scope().branch())?;
-    let endpoint = routing::resolve(plan, &region)?;
     let base = Record::from_bytes(lease.bindings().to_vec())?;
     let mut fields = cursor::Cursor::decode(lease.token())?.request_fields(plan.pagination())?;
     if let Some(size) = plan.pagination().page_size.as_ref() {
@@ -60,19 +38,50 @@ fn wire_request(
             value: size.value(),
         });
     }
-    let native = request::encode(plan, &endpoint.url, &base, &fields)?;
-    let wire = match protocol(plan)? {
-        aws_wire::request::Protocol::RpcV2Cbor if native.body().is_empty() => serde_json::json!({}),
-        aws_wire::request::Protocol::RpcV2Cbor => cbor::to_json(native.body())?,
-        _ => serde_json::from_slice(native.body())?,
+    let request = PageRequest {
+        record: input::merge_input(&base, &fields)?,
+        region: region.clone(),
     };
-    Ok((
-        PageRequest {
-            record: input::merge_input(&base, &fields)?,
-            region,
-        },
-        wire,
-    ))
+    let content_type = match plan.protocol() {
+        RuntimeProtocol::AwsJson10 => "application/x-amz-json-1.0",
+        RuntimeProtocol::AwsJson11 => "application/x-amz-json-1.1",
+        RuntimeProtocol::RestJson1 => "application/json",
+        RuntimeProtocol::RestXml => "application/xml",
+        RuntimeProtocol::AwsQuery => "text/xml",
+        RuntimeProtocol::RpcV2Cbor => "application/cbor",
+        _ => return Err("unsupported SDK replay protocol".into()),
+    };
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        http::header::CONTENT_TYPE,
+        http::HeaderValue::from_static(content_type),
+    );
+    let body = match plan.protocol() {
+        RuntimeProtocol::RpcV2Cbor => bytes::Bytes::from_static(&[0xa0]),
+        _ => bytes::Bytes::from(serde_json::to_vec(&serde_json::json!({}))?),
+    };
+    let replay = SdkReplay::new([ReplayResponse::new(http::StatusCode::OK, headers, body)]).await?;
+    let context = replay
+        .context(region.as_str(), plan.service_name(), plan.operation_name())
+        .await?;
+    crate::sdk_test_support::invoke(
+        &context,
+        plan.service_name(),
+        plan.operation_name(),
+        value_from_record(&request.record)?,
+    )
+    .await?;
+    let mut requests = replay.captured_requests()?.into_iter();
+    let captured = requests.next().ok_or("SDK issued no constraint request")?;
+    if requests.next().is_some() {
+        return Err("SDK retried the constraint request".into());
+    }
+    let wire = match plan.protocol() {
+        RuntimeProtocol::RpcV2Cbor if captured.body.is_empty() => serde_json::json!({}),
+        RuntimeProtocol::RpcV2Cbor => cbor::to_json(&captured.body)?,
+        _ => serde_json::from_slice(&captured.body)?,
+    };
+    Ok((request, wire))
 }
 
 pub(super) async fn prepare(
@@ -86,7 +95,7 @@ pub(super) async fn prepare(
             lease.scope().operation().as_str(),
         )
         .ok_or("claimed production plan absent")?;
-    let (request, wire) = wire_request(plan, lease)?;
+    let (request, wire) = wire_request(plan, lease).await?;
     let ancestry = preparation::ancestry(lease.context(), lease.scope().context())?;
     if plan.operation_name() == OPERATION {
         assert_eq!(
@@ -126,12 +135,18 @@ pub(super) async fn prepare(
         consumers: &consumers,
         max_pages: 10,
     };
+    let fields = crate::sdk_test_support::production_fields()?;
+    let response = crate::call::DecodedResponse {
+        http_version: None,
+        record: crate::sdk_test_support::record_from_json(&fields, &body)?,
+        headers: http::HeaderMap::new(),
+    };
     Ok(assembly::prepare(
         &context,
         lease,
         plan,
         cursor::Cursor::decode(lease.token())?,
-        decode(plan, body)?,
+        response,
         &request,
         &ancestry,
     )

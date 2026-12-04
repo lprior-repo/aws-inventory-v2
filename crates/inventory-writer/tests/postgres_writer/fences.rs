@@ -130,11 +130,9 @@ async fn wrapper_rejects_foreign_account_before_queueing_or_cleanup() -> TestRes
 #[ignore = "requires INVENTORY_POSTGRES_URL; isolated PostgreSQL database"]
 async fn handle_identifies_exact_pool_owner_and_debug_redacts_database_url() -> TestResult {
     run(async |fixture| {
-        let other = PgStore::open(
-            &DatabaseUrl::parse(fixture.database.url())?,
-            PgWriteConfig::new(2)?,
-        )
-        .await?;
+        let other =
+            super::catalog_store::open_store(fixture.database.url(), PgWriteConfig::new(2)?)
+                .await?;
         let writer = fixture.writer(1)?;
         let handle = writer.handle();
         assert!(handle.uses_store(fixture.store.as_ref()));

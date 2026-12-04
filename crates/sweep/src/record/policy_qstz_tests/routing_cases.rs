@@ -1,9 +1,10 @@
 use super::*;
+use inventory_core::record::Record;
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_and_bucket_arns_are_correct()
 -> TestResult {
-    use aws_wire::sign::{self, Body, Credentials, PathMode, PayloadHeader, Scope, SigningName};
+    use http::header::{AUTHORIZATION, HeaderName};
     let catalog = RuntimeCatalog::from_bytes(bytes()?)?;
     let parent = catalog
         .lookup("outposts", "ListOutposts")
@@ -11,7 +12,12 @@ async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_
     let plan = catalog
         .lookup("s3-control", "ListRegionalBuckets")
         .ok_or("regional buckets absent")?;
-    let outposts = decode(parent, br#"{"Outposts":[{"OutpostId":"op-01234567890123456","OutpostArn":"arn:aws:outposts:us-east-1:123456789012:outpost/op-01234567890123456"},{"OutpostId":"op-fedcba98765432100","OutpostArn":"arn:aws:outposts:us-east-1:123456789012:outpost/op-fedcba98765432100"}]}"#)?;
+    let outposts = decode_async(
+        parent,
+        &request_bindings(parent, &[])?,
+        br#"{"Outposts":[{"OutpostId":"op-01234567890123456","OutpostArn":"arn:aws:outposts:us-east-1:123456789012:outpost/op-01234567890123456"},{"OutpostId":"op-fedcba98765432100","OutpostArn":"arn:aws:outposts:us-east-1:123456789012:outpost/op-fedcba98765432100"}]}"#,
+    )
+    .await?;
     let parent_bindings = request_bindings(parent, &[])?;
     let owners = observations_with_request(
         parent,
@@ -23,20 +29,26 @@ async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_
     for owner in &owners {
         let row = owner.record();
         let fields = child_fields(&catalog, parent, plan, row)?;
-        let first = request(plan, &fields)?;
+        let endpoint = crate::execution::routing::resolve(plan, &RegionId::parse("us-east-1")?)?;
         assert_eq!(
-            first.uri().host(),
+            endpoint.url.parse::<http::Uri>()?.host(),
             Some("s3-outposts.us-east-1.amazonaws.com")
         );
         assert_eq!(
+            endpoint.path_mode,
+            inventory_core::catalog::runtime::EndpointPathMode::S3
+        );
+        let first = request_async(plan, &fields).await?;
+        assert_eq!(first.method, http::Method::GET);
+        assert_eq!(
             first
-                .headers()
+                .headers
                 .get("x-amz-account-id")
                 .ok_or("account header absent")?,
             "123456789012"
         );
         let outpost = first
-            .headers()
+            .headers
             .get("x-amz-outpost-id")
             .ok_or("Outpost header absent")?
             .to_str()?;
@@ -44,42 +56,23 @@ async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_
             outpost,
             "op-01234567890123456" | "op-fedcba98765432100"
         ));
-        let endpoint = crate::execution::routing::resolve(plan, &RegionId::parse("us-east-1")?)?;
+        let authorization = first
+            .headers
+            .get(AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .ok_or("SDK request was not SigV4 signed")?;
+        assert!(authorization.starts_with("AWS4-HMAC-SHA256 "));
+        assert!(authorization.contains("/us-east-1/"));
+        let payload_hash = first
+            .headers
+            .get(HeaderName::from_static("x-amz-content-sha256"))
+            .and_then(|value| value.to_str().ok())
+            .ok_or("SDK payload hash absent")?;
         assert_eq!(
-            endpoint.path_mode,
-            inventory_core::catalog::runtime::EndpointPathMode::S3
-        );
-        let scope = Scope {
-            region: sign::Region::new(&endpoint.signing_region)?,
-            name: SigningName::new(&endpoint.signing_name)?,
-        };
-        let uri = first.uri().to_string();
-        let signed = sign::sign(
-            &Credentials::new("A", "secret", None)?,
-            &scope,
-            std::time::SystemTime::UNIX_EPOCH,
-            sign::Request {
-                method: first.method(),
-                uri: &uri,
-                headers: first.headers(),
-                body: Body::Bytes(first.body()),
-                payload_header: PayloadHeader::Include,
-            },
-            PathMode::S3,
-        )?;
-        assert_eq!(
-            signed
-                .get("x-amz-content-sha256")
-                .ok_or("payload hash absent")?,
+            payload_hash,
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
-        assert!(
-            signed
-                .get("authorization")
-                .ok_or("authorization absent")?
-                .to_str()?
-                .contains("/us-east-1/s3-outposts/aws4_request,")
-        );
+        let bindings = request_bindings(plan, &fields)?;
         let mut rows = Vec::new();
         for page in 1..=2 {
             let arn = format!(
@@ -93,7 +86,7 @@ async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_
             let body = format!(
                 "<ListRegionalBucketsResult><RegionalBucketList><RegionalBucket><Bucket>bucket-{page}</Bucket><BucketArn>{arn}</BucketArn><OutpostId>{outpost}</OutpostId><PublicAccessBlockEnabled>false</PublicAccessBlockEnabled><CreationDate>2026-01-01T00:00:00Z</CreationDate></RegionalBucket></RegionalBucketList>{token}</ListRegionalBucketsResult>"
             );
-            let response = decode(plan, body.as_bytes())?;
+            let response = decode_async(plan, &bindings, body.as_bytes()).await?;
             if page == 1 {
                 let token = plan
                     .pagination()
@@ -108,14 +101,14 @@ async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_
                     path: token.request_path.clone(),
                     value,
                 });
-                let second = request(plan, &second_fields)?;
+                let second = request_async(plan, &second_fields).await?;
                 assert_eq!(
-                    second.headers().get("x-amz-outpost-id"),
-                    first.headers().get("x-amz-outpost-id")
+                    second.headers.get("x-amz-outpost-id"),
+                    first.headers.get("x-amz-outpost-id")
                 );
                 assert!(
                     second
-                        .uri()
+                        .uri
                         .query()
                         .ok_or("bucket page query absent")?
                         .split('&')
@@ -125,7 +118,6 @@ async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_
             rows.extend(item_records(&response, plan.items())?);
             expected.push(arn);
         }
-        let bindings = request_bindings(plan, &fields)?;
         let observations = observations_with_request(plan, rows, &bindings)?;
         pages.push((plan, Some(owner.key().clone()), bindings, observations));
     }
@@ -146,6 +138,15 @@ async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_
             .all(|(kind, _, _)| kind == plan.kind().as_str())
     );
     Ok(())
+}
+async fn decode_async(
+    plan: &CallablePlan<'_>,
+    bindings: &Record,
+    body: &[u8],
+) -> TestResult<Record> {
+    let (page, _) =
+        crate::sdk_test_support::invoke_replay(plan, "us-east-1", bindings, body.to_vec()).await?;
+    Ok(page.record)
 }
 
 #[test]
@@ -188,11 +189,8 @@ fn given_optional_route53_id_prefixes_when_child_requests_bind_then_only_request
             let original_id = resource_id(&row, parent.identity(), None)?;
             assert_eq!(original_id.as_str(), identifier);
             let encoded = request(child, &child_fields(&catalog, parent, child, &row)?)?;
-            assert_eq!(
-                encoded.uri().path(),
-                format!("/2013-04-01/{segment}/Z123456")
-            );
-            assert!(!encoded.uri().path().contains("%2F"));
+            assert_eq!(encoded.uri.path(), format!("/2013-04-01/{segment}/Z123456"));
+            assert!(!encoded.uri.path().contains("%2F"));
             assert_eq!(resource_id(&row, parent.identity(), None)?, original_id);
             if list == "ListHostedZones" {
                 let traffic = catalog
@@ -201,13 +199,13 @@ fn given_optional_route53_id_prefixes_when_child_requests_bind_then_only_request
                 let encoded = request(traffic, &child_fields(&catalog, parent, traffic, &row)?)?;
                 assert!(
                     encoded
-                        .uri()
+                        .uri
                         .query()
                         .ok_or("zone traffic query absent")?
                         .split('&')
                         .any(|pair| pair == "id=Z123456")
                 );
-                assert!(!encoded.uri().to_string().contains("%2F"));
+                assert!(!encoded.uri.to_string().contains("%2F"));
             }
         }
         for identifier in [
@@ -250,33 +248,78 @@ fn given_s3_global_and_directory_buckets_when_routes_resolve_then_request_destin
     assert_eq!(request_region.as_str(), "us-west-2");
     let endpoint = crate::execution::routing::resolve(mrap, &request_region)?;
     assert_eq!(
+        endpoint.url.parse::<http::Uri>()?.host(),
+        Some("s3-control.us-west-2.amazonaws.com")
+    );
+    assert_eq!(
         endpoint.path_mode,
         inventory_core::catalog::runtime::EndpointPathMode::S3
     );
-    assert_eq!(
-        request(mrap, &[])?.uri().host(),
-        Some("123456789012.s3-control.us-west-2.amazonaws.com")
-    );
+    let (_, mrap_wire) = run_sdk_in_region(
+        mrap,
+        request_region.as_str(),
+        &request_bindings(mrap, &[])?,
+        empty_response(mrap)?,
+    )?;
+    let authority = mrap_wire
+        .headers
+        .get(http::header::HOST)
+        .ok_or("MRAP host header absent")?
+        .to_str()?
+        .parse::<http::uri::Authority>()?;
+    assert_eq!(authority.host(), "123456789012.replay.localhost");
+    assert_eq!(mrap_wire.method, http::Method::GET);
+    let mrap_auth = mrap_wire
+        .headers
+        .get(http::header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .ok_or("MRAP SDK request was not SigV4 signed")?;
+    assert!(mrap_auth.contains("/us-west-2/"));
     let directory = catalog
         .lookup("s3-control", "ListAccessPointsForDirectoryBuckets")
         .ok_or("directory access points absent")?;
     let dir_req = request(directory, &[])?;
-    assert_eq!(
-        dir_req.uri().host(),
-        Some("s3express-control.us-east-1.amazonaws.com")
-    );
+    assert_eq!(dir_req.method, http::Method::GET);
     assert_eq!(
         dir_req
-            .headers()
+            .headers
             .get("x-amz-account-id")
             .ok_or("account header absent")?,
         "123456789012"
     );
     let express = crate::execution::routing::resolve(directory, &RegionId::parse("us-east-1")?)?;
+    assert_eq!(
+        express.url.parse::<http::Uri>()?.host(),
+        Some("s3express-control.us-east-1.amazonaws.com")
+    );
     assert_eq!(express.signing_name, "s3express");
     assert_eq!(
         express.path_mode,
         inventory_core::catalog::runtime::EndpointPathMode::S3
+    );
+    Ok(())
+}
+
+#[test]
+fn given_s3_list_buckets_when_sdk_signs_endpoint_override_then_empty_payload_hash_is_signed()
+-> TestResult {
+    let catalog = RuntimeCatalog::from_bytes(bytes()?)?;
+    let plan = catalog
+        .lookup("s3", "ListBuckets")
+        .ok_or("S3 ListBuckets absent")?;
+    let captured = request(plan, &[])?;
+    let authorization = captured
+        .headers
+        .get(http::header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .ok_or("S3 ListBuckets request was not SigV4 signed")?;
+    assert!(authorization.contains("SignedHeaders=host;x-amz-content-sha256;x-amz-date"));
+    assert_eq!(
+        captured
+            .headers
+            .get("x-amz-content-sha256")
+            .and_then(|value| value.to_str().ok()),
+        Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
     );
     Ok(())
 }

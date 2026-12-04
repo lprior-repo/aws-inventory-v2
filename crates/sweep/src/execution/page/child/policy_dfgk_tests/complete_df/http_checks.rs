@@ -49,7 +49,7 @@ pub(super) fn assert_get(
         wire.headers().get("x-amz-target").is_none(),
         "GET should not have x-amz-target for {service}.{operation}"
     );
-    let query = wire.uri().query().unwrap_or_default();
+    let query = wire.uri().query().map_or("", |query| query);
     if (service, operation) == ("fis", "ListExperimentTargetAccountConfigurations") {
         let expected = if second {
             "nextToken=same-next-token"
@@ -64,7 +64,11 @@ pub(super) fn assert_get(
         } else {
             format!("maxResults={size}")
         };
-        assert_eq!(query, expected, "GET query for {service}.{operation}");
+        let mut actual = query.split('&').collect::<Vec<_>>();
+        actual.sort_unstable();
+        let mut expected = expected.split('&').collect::<Vec<_>>();
+        expected.sort_unstable();
+        assert_eq!(actual, expected, "GET query for {service}.{operation}");
     }
     Ok(())
 }

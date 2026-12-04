@@ -5,6 +5,7 @@ mod final_integrations;
 mod firehose_names;
 mod iot_names;
 mod scenario;
+mod schemas_registries;
 
 use super::super::{consumer_index::ConsumerIndex, cursor, rows as page_rows};
 use super::*;

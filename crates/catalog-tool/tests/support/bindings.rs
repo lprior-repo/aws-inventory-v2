@@ -60,7 +60,7 @@ fn model_shapes(operations: &[&str]) -> serde_json::Map<String, serde_json::Valu
         ),
         (
             "n#Output".to_owned(),
-            json!({"type":"structure","members":{"Items":{"target":"n#Items"},"NextToken":{"target":"smithy.api#String"},"ResponseId":{"target":"smithy.api#String"}}}),
+            json!({"type":"structure","members":{"Items":{"target":"n#Items"},"NextToken":{"target":"smithy.api#String"},"Id":{"target":"smithy.api#String"}}}),
         ),
         (
             "n#Regions".to_owned(),
@@ -123,9 +123,7 @@ fn compile_source(
     policy: overlay::ServiceOverlay,
 ) -> TestResult<Vec<u8>> {
     let checked = overlay::check_policies(source, &[policy], &DenyList::builtin())?;
-    let fields = smithy::Registry::parse(
-        "Count\nEntityId\nId\nItems\nNextToken\nOrganizationId\nRegions\nResponseId\n",
-    )?;
+    let fields = smithy::Registry::parse(include_str!("../../../../catalog/field-ids.txt"))?;
     let base = smithy::build_catalog(source, &fields, "typed-binding-fixture")?;
     let kinds = kinds(operations)?;
     let endpoints = BTreeMap::from([("bindings".to_owned(), endpoint()?)]);

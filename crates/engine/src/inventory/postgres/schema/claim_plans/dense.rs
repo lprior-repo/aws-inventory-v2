@@ -44,6 +44,7 @@ async fn inspect(rows: i64, mixed: bool, enforce: bool) -> TestResult {
         })
         .ok_or("missing claim candidate subplan")?;
     let (examined, sorts) = candidate_work(candidate)?;
+    let (total_examined, _) = candidate_work(plan.pointer("/0/Plan").ok_or("missing claim plan")?)?;
     eprintln!(
         "DENSE_CLAIM_PLAN rows={rows} mixed={mixed} examined={examined} sorts={sorts} plan={plan}"
     );
@@ -53,6 +54,10 @@ async fn inspect(rows: i64, mixed: bool, enforce: bool) -> TestResult {
             "claim scanned {examined} candidates: {candidate}"
         );
         assert_eq!(sorts, 0, "claim sorted its candidate queue: {candidate}");
+        assert!(
+            total_examined <= 1_280.0,
+            "claim rescanned the queue after finding candidates: {total_examined} rows: {plan}"
+        );
     }
     Ok(())
 }
@@ -91,6 +96,9 @@ async fn explain(url: &str, count: i64, mixed: bool) -> TestResult<Value> {
     sqlx::query("SET LOCAL search_path=inventory")
         .execute(&mut *tx)
         .await?;
+    sqlx::query("SET LOCAL plan_cache_mode=force_generic_plan")
+        .execute(&mut *tx)
+        .await?;
     sqlx::query(
         "INSERT INTO work_queue(sweep_id,scope_key,bindings,state,generation,lease_until,last_complete) \
          SELECT 'dense-claim',convert_to(lpad(i::text,8,'0'),'UTF8'),''::bytea,\
@@ -102,7 +110,7 @@ async fn explain(url: &str, count: i64, mixed: bool) -> TestResult<Value> {
     sqlx::query("ANALYZE work_queue").execute(&mut *tx).await?;
     let mut expected: Vec<Vec<u8>> = sqlx::query_scalar(
         "SELECT scope_key FROM work_queue WHERE sweep_id='dense-claim' \
-         AND (state=0 OR (state=1 AND lease_until<=1000)) ORDER BY last_complete,scope_key LIMIT $1",
+         AND (state=0 OR (state=1 AND lease_until<=1000)) ORDER BY last_complete,md5(scope_key)::uuid,scope_key LIMIT $1",
     ).bind(LIMIT).fetch_all(&mut *tx).await?;
     let row = sqlx::query(AssertSqlSafe(format!(
         "EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) {CLAIM}"

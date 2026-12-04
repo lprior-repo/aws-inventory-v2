@@ -1,3 +1,7 @@
+#[path = "postgres_support/catalog_store.rs"]
+mod catalog_store;
+mod postgres_support;
+
 #[path = "authority_support/fixture.rs"]
 #[allow(
     dead_code,
@@ -26,6 +30,8 @@ mod constructors;
 mod lifecycle;
 #[path = "inventory_tags/scopes.rs"]
 mod scopes;
+#[path = "inventory_tags/source_order.rs"]
+mod source_order;
 #[path = "inventory_tags/state.rs"]
 mod state;
 

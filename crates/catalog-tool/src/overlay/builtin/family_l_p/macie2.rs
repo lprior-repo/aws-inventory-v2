@@ -1,14 +1,14 @@
-use super::super::exclude_members;
+use super::super::{exclude_members, name};
 use super::policy::{Group, Id, Input, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AcceptInvitation",
             "BatchGetCustomDataIdentifiers",
             "BatchUpdateAutomatedDiscoveryAccounts",
@@ -49,11 +49,10 @@ const GROUPS: &[Group] = &[
             "UpdateRevealConfiguration",
             "UpdateSensitivityInspectionTemplate",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &[
             "DescribeBuckets",
             "DescribeOrganizationConfiguration",
             "GetAdministratorAccount",
@@ -74,20 +73,14 @@ const GROUPS: &[Group] = &[
             "ListOrganizationAdminAccounts",
             "SearchResources",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["DescribeClassificationJob"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (jobId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &["DescribeClassificationJob"],
+        "Expansion requires request context (jobId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "GetAllowList",
             "GetClassificationScope",
             "GetCustomDataIdentifier",
@@ -95,54 +88,40 @@ const GROUPS: &[Group] = &[
             "GetMember",
             "GetSensitivityInspectionTemplate",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetFindingStatistics"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (groupBy); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetFindings", "GetSensitiveDataOccurrences"],
-        class: OverlayClass::Deny(DenyReason::Content),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        "Expansion requires request context (id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetFindingStatistics"],
+        "Expansion requires request context (groupBy); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::deny(
+        &["GetFindings", "GetSensitiveDataOccurrences"],
+        DenyReason::Content,
+    ),
+    Group::defer(
+        &[
             "GetResourceProfile",
             "ListResourceProfileArtifacts",
             "ListResourceProfileDetections",
             "ListTagsForResource",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetSensitiveDataOccurrencesAvailability"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (findingId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["TestCustomDataIdentifier"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (regex, sampleText); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetSensitiveDataOccurrencesAvailability"],
+        "Expansion requires request context (findingId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["TestCustomDataIdentifier"],
+        "Expansion requires request context (regex, sampleText); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
 ];
+
+const LIST_ALLOW_LISTS: &str = "ListAllowLists";
 
 const RESOURCES: &[Resource] = &[
     Resource {
-        operation: "ListAllowLists",
+        operation: LIST_ALLOW_LISTS,
         items: "allowLists",
         id: Id::Arn("arn"),
         scope: Scope::Region,
@@ -222,6 +201,13 @@ const RESOURCES: &[Resource] = &[
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let mut service = compile("macie2", GROUPS, RESOURCES)?;
+    service
+        .operations
+        .get_mut(&name(LIST_ALLOW_LISTS)?)
+        .ok_or_else(|| NameError {
+            value: LIST_ALLOW_LISTS.to_owned(),
+        })?
+        .page_size = Some(10);
     exclude_members(&mut service, "ListMembers", &["members.email"])?;
     Ok(service)
 }

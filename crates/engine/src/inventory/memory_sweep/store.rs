@@ -94,6 +94,7 @@ impl InventoryStore for MemorySweep {
         }
         let sweep = lease.sweep().clone();
         self.active(&sweep, |active| {
+            let lease = active.queue.current_lease(&lease, observed_at_ms)?;
             active.queue.check_fence(&lease, observed_at_ms)?;
             let staged = active
                 .stage
@@ -118,6 +119,17 @@ impl InventoryStore for MemorySweep {
             )?;
             staged.commit();
             Ok(ChangeStats::default())
+        })
+    }
+
+    async fn renew_lease(&self, lease: &WorkLease, lease_ms: i64) -> Result<(), StoreError> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| StoreError::Invalid("system clock precedes the Unix epoch"))?;
+        let now_ms = i64::try_from(now.as_millis())
+            .map_err(|_| StoreError::Invalid("system clock exceeds lease range"))?;
+        self.active(lease.sweep(), |active| {
+            active.queue.renew(lease, now_ms, lease_ms)
         })
     }
 

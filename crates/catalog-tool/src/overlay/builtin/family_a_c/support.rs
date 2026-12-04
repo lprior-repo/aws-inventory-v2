@@ -20,6 +20,13 @@ pub(super) fn token(input: &str, output: &str) -> Result<Paginator, NameError> {
     lowering::token(path, input, output)
 }
 
+pub(super) fn reviewed_service<const N: usize>(
+    name: &str,
+    reviewed: [Vec<(&str, OperationOverlay)>; N],
+) -> Result<ServiceOverlay, NameError> {
+    service(name, reviewed.into_iter().flatten().collect())
+}
+
 pub(super) fn model_deferred_service<const N: usize>(
     name: &str,
     reviewed: [Vec<(&str, OperationOverlay)>; N],
@@ -54,6 +61,14 @@ impl MissingBinding<'_> {
 
 pub(super) fn deferred_missing_binding(requires: &[&str], model: &str) -> OperationOverlay {
     deferred(&MissingBinding { requires, model }.render())
+}
+
+pub(super) fn reviewed_missing_binding(
+    name: &'static str,
+    requires: &[&str],
+    model: &str,
+) -> (&'static str, OperationOverlay) {
+    (name, deferred_missing_binding(requires, model))
 }
 
 #[cfg(test)]

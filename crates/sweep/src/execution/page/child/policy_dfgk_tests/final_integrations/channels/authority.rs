@@ -3,6 +3,7 @@ use super::*;
 fn given_partition_scoped_summary_arns_when_identity_is_derived_then_foreign_scope_and_malformed_arns_fail_closed()
 -> TestResult {
     let catalog = catalog()?;
+    let fields = crate::sdk_test_support::production_fields()?;
     let account = AccountId::parse("123456789012")?;
     for (service, operation, items, field, resource) in [
         (
@@ -44,7 +45,7 @@ fn given_partition_scoped_summary_arns_when_identity_is_derived_then_foreign_sco
                 region.as_str()
             );
             let body = page(items, vec![json!({(field):valid})], None, "nextToken");
-            let response = fixture::decode(plan, &serde_json::to_vec(&body)?)?;
+            let response = crate::sdk_test_support::record_from_json(&fields, &body)?;
             let selected = record::item_records(&response, plan.items())?;
             let row = selected.first().ok_or("summary row absent")?;
             let identity = record::resource_id(
@@ -68,15 +69,8 @@ fn given_partition_scoped_summary_arns_when_identity_is_derived_then_foreign_sco
                 ),
                 "not-an-arn".to_owned(),
             ] {
-                let response = fixture::decode(
-                    plan,
-                    &serde_json::to_vec(&page(
-                        items,
-                        vec![json!({(field):hostile})],
-                        None,
-                        "nextToken",
-                    ))?,
-                )?;
+                let body = page(items, vec![json!({(field):hostile})], None, "nextToken");
+                let response = crate::sdk_test_support::record_from_json(&fields, &body)?;
                 let selected = record::item_records(&response, plan.items())?;
                 let row = selected.first().ok_or("hostile row absent")?;
                 let error = record::resource_id(
@@ -110,7 +104,7 @@ async fn given_stream_key_summary_when_request_parent_is_forged_then_foreign_sco
         .claim(&scenario.sweep, 1001, 10000)
         .await?
         .ok_or("channel lease absent")?;
-    let (request, _) = scenario.prepared_request(root, &lease)?;
+    let (request, _) = scenario.prepared_request(root, &lease).await?;
     scenario
         .apply(
             &catalog,
@@ -126,14 +120,13 @@ async fn given_stream_key_summary_when_request_parent_is_forged_then_foreign_sco
         .await?
         .ok_or("stream-key child absent")?;
     assert_eq!(lease.scope().operation().as_str(), "ListStreamKeys");
-    let (request, _) = scenario.prepared_request(child, &lease)?;
-    let response = fixture::decode(
-        child,
-        &serde_json::to_vec(&json!({"streamKeys":[{
-            "arn":"arn:aws:ivs:us-east-1:123456789012:stream-key/metadata",
-            "channelArn":channel
-        }]}))?,
-    )?;
+    let (request, _) = scenario.prepared_request(child, &lease).await?;
+    let fields = crate::sdk_test_support::production_fields()?;
+    let body = json!({"streamKeys":[{
+        "arn":"arn:aws:ivs:us-east-1:123456789012:stream-key/metadata",
+        "channelArn":channel
+    }]});
+    let response = crate::sdk_test_support::record_from_json(&fields, &body)?;
     let ancestry = DiscoveryContext::decode(lease.context())?;
     let context = Context::new(
         child,

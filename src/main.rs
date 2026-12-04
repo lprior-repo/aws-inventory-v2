@@ -7,7 +7,6 @@ mod command_output;
 use command_output::{CommandOutput, execute, output};
 mod fleet_command;
 mod graph_rebuild;
-mod models_catalog;
 mod postgres_store_config;
 mod read_command;
 mod serve_command;
@@ -16,12 +15,14 @@ mod serve_tests;
 mod signal_watcher;
 mod sql_command;
 mod sweep_command;
-mod tag_sources;
 
 use anyhow::Result;
 use clap::Parser;
 use cli::Command;
 use std::process::ExitCode;
+
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> ExitCode {
     match dispatch(cli::Cli::parse().command).map(output) {
@@ -46,8 +47,8 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
         Command::Serve(options) => native(serve_command::run(options)),
         Command::Catalog {
             tag_sources: true, ..
-        } => tag_sources::report().map(CommandOutput::Json),
-        Command::Catalog { .. } => models_catalog::render().map(CommandOutput::Text),
+        } => catalog::tag_source_report().map(CommandOutput::Json),
+        Command::Catalog { .. } => catalog::render_models().map(CommandOutput::Text),
         Command::RebuildGraph {
             database,
             catalog,

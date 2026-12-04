@@ -66,7 +66,7 @@ async fn oam_page_in_sweep(
     } else {
         serde_json::json!({"Items":[{"Arn":sink,"Id":"00000000-0000-0000-0000-000000000001"}]})
     };
-    let rows = oam_fixture::rows(plan, body)?;
+    let rows = oam_fixture::invoke_rows(plan, serde_json::json!({}), body).await?;
     let home = RegionId::parse(home)?;
     let account = AccountId::parse(account)?;
     let request = Record::encode(&Value::Map(BTreeMap::new()))?;

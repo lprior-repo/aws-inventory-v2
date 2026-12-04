@@ -1,101 +1,35 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "comprehend",
-        "ListDominantLanguageDetectionJobs",
-        "AWS::ApiOnly::ComprehendDominantLanguageDetectionJob",
-    ),
-    operation(
-        "comprehend",
-        "ListEndpoints",
-        "AWS::ApiOnly::ComprehendEndpoint",
-    ),
-    operation(
-        "comprehend",
-        "ListEntitiesDetectionJobs",
-        "AWS::ApiOnly::ComprehendEntitiesDetectionJob",
-    ),
-    operation(
-        "comprehend",
-        "ListEntityRecognizers",
-        "AWS::Comprehend::EntityRecognizer",
-    ),
-    operation(
-        "comprehend",
-        "ListEventsDetectionJobs",
-        "AWS::ApiOnly::ComprehendEventsDetectionJob",
-    ),
-    operation("comprehend", "ListFlywheels", "AWS::Comprehend::Flywheel"),
-    operation(
-        "comprehend",
-        "ListKeyPhrasesDetectionJobs",
-        "AWS::ApiOnly::ComprehendKeyPhrasesDetectionJob",
-    ),
-    operation(
-        "comprehend",
-        "ListPiiEntitiesDetectionJobs",
-        "AWS::ApiOnly::ComprehendPiiEntitiesDetectionJob",
-    ),
-    operation(
-        "comprehend",
-        "ListSentimentDetectionJobs",
-        "AWS::ApiOnly::ComprehendSentimentDetectionJob",
-    ),
-    operation(
-        "comprehend",
-        "ListTargetedSentimentDetectionJobs",
-        "AWS::ApiOnly::ComprehendTargetedSentimentDetectionJob",
-    ),
-    operation(
-        "comprehend",
-        "ListTopicsDetectionJobs",
-        "AWS::ApiOnly::ComprehendTopicsDetectionJob",
-    ),
-    operation(
-        "comprehendmedical",
-        "ListEntitiesDetectionV2Jobs",
-        "AWS::ApiOnly::ComprehendMedicalEntitiesDetectionJob",
-    ),
-    operation(
-        "comprehendmedical",
-        "ListICD10CMInferenceJobs",
-        "AWS::ApiOnly::ComprehendMedicalICD10CMInferenceJob",
-    ),
-    operation(
-        "comprehendmedical",
-        "ListPHIDetectionJobs",
-        "AWS::ApiOnly::ComprehendMedicalPHIDetectionJob",
-    ),
-    operation(
-        "comprehendmedical",
-        "ListRxNormInferenceJobs",
-        "AWS::ApiOnly::ComprehendMedicalRxNormInferenceJob",
-    ),
-    operation(
-        "comprehendmedical",
-        "ListSNOMEDCTInferenceJobs",
-        "AWS::ApiOnly::ComprehendMedicalSNOMEDCTInferenceJob",
-    ),
-    operation(
-        "compute-optimizer-automation",
-        "ListAutomationEvents",
-        "AWS::ApiOnly::ComputeOptimizerAutomationAutomationEvent",
-    ),
-    operation(
-        "compute-optimizer-automation",
-        "ListAutomationRules",
-        "AWS::ApiOnly::ComputeOptimizerAutomationAutomationRule",
-    ),
-    operation(
-        "compute-optimizer",
-        "DescribeRecommendationExportJobs",
-        "AWS::ApiOnly::ComputeOptimizerRecommendationExportJob",
-    ),
-    operation(
-        "config-service",
-        "DescribeAggregationAuthorizations",
-        "AWS::Config::AggregationAuthorization",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "comprehend" => {
+        "ListDominantLanguageDetectionJobs" => "AWS::ApiOnly::ComprehendDominantLanguageDetectionJob",
+        "ListEndpoints" => "AWS::ApiOnly::ComprehendEndpoint",
+        "ListEntitiesDetectionJobs" => "AWS::ApiOnly::ComprehendEntitiesDetectionJob",
+        "ListEntityRecognizers" => "AWS::Comprehend::EntityRecognizer",
+        "ListEventsDetectionJobs" => "AWS::ApiOnly::ComprehendEventsDetectionJob",
+        "ListFlywheels" => "AWS::Comprehend::Flywheel",
+        "ListKeyPhrasesDetectionJobs" => "AWS::ApiOnly::ComprehendKeyPhrasesDetectionJob",
+        "ListPiiEntitiesDetectionJobs" => "AWS::ApiOnly::ComprehendPiiEntitiesDetectionJob",
+        "ListSentimentDetectionJobs" => "AWS::ApiOnly::ComprehendSentimentDetectionJob",
+        "ListTargetedSentimentDetectionJobs" => "AWS::ApiOnly::ComprehendTargetedSentimentDetectionJob",
+        "ListTopicsDetectionJobs" => "AWS::ApiOnly::ComprehendTopicsDetectionJob",
+    },
+    "comprehendmedical" => {
+        "ListEntitiesDetectionV2Jobs" => "AWS::ApiOnly::ComprehendMedicalEntitiesDetectionJob",
+        "ListICD10CMInferenceJobs" => "AWS::ApiOnly::ComprehendMedicalICD10CMInferenceJob",
+        "ListPHIDetectionJobs" => "AWS::ApiOnly::ComprehendMedicalPHIDetectionJob",
+        "ListRxNormInferenceJobs" => "AWS::ApiOnly::ComprehendMedicalRxNormInferenceJob",
+        "ListSNOMEDCTInferenceJobs" => "AWS::ApiOnly::ComprehendMedicalSNOMEDCTInferenceJob",
+    },
+    "compute-optimizer-automation" => {
+        "ListAutomationEvents" => "AWS::ApiOnly::ComputeOptimizerAutomationAutomationEvent",
+        "ListAutomationRules" => "AWS::ApiOnly::ComputeOptimizerAutomationAutomationRule",
+    },
+    "compute-optimizer" => {
+        "DescribeRecommendationExportJobs" => "AWS::ApiOnly::ComputeOptimizerRecommendationExportJob",
+    },
+    "config-service" => {
+        "DescribeAggregationAuthorizations" => "AWS::Config::AggregationAuthorization",
+    },
 ];

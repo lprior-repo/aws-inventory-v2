@@ -7,7 +7,7 @@ mod model;
 mod report;
 mod runner;
 mod scenario;
-mod wire;
+mod sdk;
 
 const MAX_VALUE_BYTES: usize = 1_048_576;
 

@@ -30,7 +30,7 @@ async fn given_owned_safe_summaries_when_pages_resume_after_empty_and_nonempty_p
                     .await?
                     .ok_or("root continuation absent")?;
                 assert_eq!(lease.scope().operation().as_str(), case.operation);
-                let (request, wire) = scenario.prepared_request(plan, &lease)?;
+                let (request, wire) = scenario.prepared_request(plan, &lease).await?;
                 assert_wire_token(
                     &wire,
                     if ordinal == 0 {
@@ -131,7 +131,7 @@ async fn given_two_named_destinations_sharing_delivery_target_when_notification_
             "iot-managed-integrations",
             lease.scope().operation().as_str(),
         )?;
-        let (request, _) = scenario.prepared_request(plan, &lease)?;
+        let (request, _) = scenario.prepared_request(plan, &lease).await?;
         let response = if plan.operation_name() == "ListDestinations" {
             json!({"DestinationList":[{"Name":"first","DeliveryDestinationArn":"arn:aws:kinesis:us-east-1:123456789012:stream/shared"},{"Name":"second","DeliveryDestinationArn":"arn:aws:kinesis:us-east-1:123456789012:stream/shared"}]})
         } else {

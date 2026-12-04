@@ -1,90 +1,44 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "verifiedpermissions",
-        "GetPolicyStore",
-        "AWS::VerifiedPermissions::PolicyStore",
-    ),
-    operation(
-        "verifiedpermissions",
-        "GetPolicyStoreAlias",
-        "AWS::VerifiedPermissions::PolicyStoreAlias",
-    ),
-    operation(
-        "verifiedpermissions",
-        "GetIdentitySource",
-        "AWS::VerifiedPermissions::IdentitySource",
-    ),
-    operation("wickr", "GetNetwork", "AWS::Wickr::Network"),
-    operation("wisdom", "GetAssistant", "AWS::Wisdom::Assistant"),
-    operation("wisdom", "GetKnowledgeBase", "AWS::Wisdom::KnowledgeBase"),
-    operation(
-        "workspaces-instances",
-        "GetWorkspaceInstance",
-        "AWS::WorkspacesInstances::WorkspaceInstance",
-    ),
-    operation(
-        "workspaces-thin-client",
-        "GetDevice",
-        "AWS::ApiOnly::WorkSpacesThinClientDevice",
-    ),
-    operation(
-        "workspaces-thin-client",
-        "GetEnvironment",
-        "AWS::ApiOnly::WorkSpacesThinClientEnvironment",
-    ),
-    operation(
-        "workspaces-web",
-        "GetBrowserSettings",
-        "AWS::WorkSpacesWeb::BrowserSettings",
-    ),
-    operation(
-        "workspaces-web",
-        "GetDataProtectionSettings",
-        "AWS::WorkSpacesWeb::DataProtectionSettings",
-    ),
-    operation(
-        "workspaces-web",
-        "GetIpAccessSettings",
-        "AWS::WorkSpacesWeb::IpAccessSettings",
-    ),
-    operation(
-        "workspaces-web",
-        "GetNetworkSettings",
-        "AWS::WorkSpacesWeb::NetworkSettings",
-    ),
-    operation("workspaces-web", "GetPortal", "AWS::WorkSpacesWeb::Portal"),
-    operation(
-        "workspaces-web",
-        "GetSessionLogger",
-        "AWS::WorkSpacesWeb::SessionLogger",
-    ),
-    operation(
-        "workspaces-web",
-        "GetTrustStore",
-        "AWS::WorkSpacesWeb::TrustStore",
-    ),
-    operation(
-        "workspaces-web",
-        "GetUserAccessLoggingSettings",
-        "AWS::WorkSpacesWeb::UserAccessLoggingSettings",
-    ),
-    operation(
-        "workspaces-web",
-        "GetUserSettings",
-        "AWS::WorkSpacesWeb::UserSettings",
-    ),
-    operation(
-        "workmail",
-        "DescribeOrganization",
-        "AWS::ApiOnly::WorkMailOrganization",
-    ),
-    operation("xray", "GetGroup", "AWS::XRay::Group"),
-    operation(
-        "wisdom",
-        "GetAssistantAssociation",
-        "AWS::Wisdom::AssistantAssociation",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "verifiedpermissions" => {
+        "GetPolicyStore" => "AWS::VerifiedPermissions::PolicyStore",
+        "GetPolicyStoreAlias" => "AWS::VerifiedPermissions::PolicyStoreAlias",
+        "GetIdentitySource" => "AWS::VerifiedPermissions::IdentitySource",
+    },
+    "wickr" => {
+        "GetNetwork" => "AWS::Wickr::Network",
+    },
+    "wisdom" => {
+        "GetAssistant" => "AWS::Wisdom::Assistant",
+        "GetKnowledgeBase" => "AWS::Wisdom::KnowledgeBase",
+    },
+    "workspaces-instances" => {
+        "GetWorkspaceInstance" => "AWS::WorkspacesInstances::WorkspaceInstance",
+    },
+    "workspaces-thin-client" => {
+        "GetDevice" => "AWS::ApiOnly::WorkSpacesThinClientDevice",
+        "GetEnvironment" => "AWS::ApiOnly::WorkSpacesThinClientEnvironment",
+    },
+    "workspaces-web" => {
+        "GetBrowserSettings" => "AWS::WorkSpacesWeb::BrowserSettings",
+        "GetDataProtectionSettings" => "AWS::WorkSpacesWeb::DataProtectionSettings",
+        "GetIpAccessSettings" => "AWS::WorkSpacesWeb::IpAccessSettings",
+        "GetNetworkSettings" => "AWS::WorkSpacesWeb::NetworkSettings",
+        "GetPortal" => "AWS::WorkSpacesWeb::Portal",
+        "GetSessionLogger" => "AWS::WorkSpacesWeb::SessionLogger",
+        "GetTrustStore" => "AWS::WorkSpacesWeb::TrustStore",
+        "GetUserAccessLoggingSettings" => "AWS::WorkSpacesWeb::UserAccessLoggingSettings",
+        "GetUserSettings" => "AWS::WorkSpacesWeb::UserSettings",
+    },
+    "workmail" => {
+        "DescribeOrganization" => "AWS::ApiOnly::WorkMailOrganization",
+    },
+    "xray" => {
+        "GetGroup" => "AWS::XRay::Group",
+    },
+    "wisdom" => {
+        "GetAssistantAssociation" => "AWS::Wisdom::AssistantAssociation",
+    },
 ];

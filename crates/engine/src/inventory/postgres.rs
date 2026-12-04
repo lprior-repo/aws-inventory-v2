@@ -38,13 +38,37 @@ pub struct PgStore {
 }
 
 impl PgStore {
-    /// True only when a fully initialized schema exists. An interrupted
-    /// initialization reports false so callers `create` (which resumes it).
-    pub async fn is_ready(url: &DatabaseUrl, config: PgWriteConfig) -> Result<bool, StoreError> {
+    /// Returns the open store for a fully initialized schema. An interrupted
+    /// initialization returns `None` so callers `create` (which resumes it).
+    pub async fn is_ready(
+        url: &DatabaseUrl,
+        config: PgWriteConfig,
+        local_catalog: &RuntimeCatalog<'_>,
+    ) -> Result<Option<Self>, StoreError> {
         let pool = connection::connect(url, config).await?;
-        let result = schema::state(&pool).await;
-        pool.close().await;
-        Ok(result? == schema::SchemaState::Ready)
+        let state = match schema::state(&pool).await {
+            Ok(state) => state,
+            Err(error) => {
+                pool.close().await;
+                return Err(error);
+            }
+        };
+        if state != schema::SchemaState::Ready {
+            pool.close().await;
+            return Ok(None);
+        }
+        let registry = match reopen(&pool, local_catalog).await {
+            Ok(registry) => registry,
+            Err(error) => {
+                pool.close().await;
+                return Err(error);
+            }
+        };
+        Ok(Some(Self {
+            pool,
+            registry,
+            config,
+        }))
     }
 
     pub async fn create(
@@ -87,12 +111,16 @@ impl PgStore {
 
     /// Open a writer and update account-discovery, coordinator, and claim-index
     /// support in older schema-14 databases. Installing extensions needs DDL
-    /// rights. Replacing the legacy pending-work index takes an ACCESS EXCLUSIVE
-    /// lock on work_queue, pausing queue reads and writes until the transaction
-    /// commits. Existing extensions are checked without DDL.
-    pub async fn open(url: &DatabaseUrl, config: PgWriteConfig) -> Result<Self, StoreError> {
+    /// rights. Installing the dispersed claim index fails if it cannot
+    /// immediately take a SHARE lock on work_queue. Retry after writers drain.
+    /// Existing extensions are checked without DDL.
+    pub async fn open(
+        url: &DatabaseUrl,
+        config: PgWriteConfig,
+        local_catalog: &RuntimeCatalog<'_>,
+    ) -> Result<Self, StoreError> {
         let pool = connection::connect(url, config).await?;
-        let registry = match reopen(&pool).await {
+        let registry = match reopen(&pool, local_catalog).await {
             Ok(registry) => registry,
             Err(error) => {
                 pool.close().await;
@@ -125,8 +153,6 @@ impl PgStore {
         std::future::ready(result)
     }
 
-    /// Reuse the digest bound to a checked catalog instead of hashing its bytes
-    /// for every account. RuntimeCatalog already enforces the input size bound.
     pub fn validate_runtime_catalog(
         &self,
         catalog: &RuntimeCatalog<'_>,
@@ -165,9 +191,12 @@ impl PgStore {
     }
 }
 
-async fn reopen(pool: &PgPool) -> Result<SchemaRegistry, StoreError> {
+async fn reopen(
+    pool: &PgPool,
+    local_catalog: &RuntimeCatalog<'_>,
+) -> Result<SchemaRegistry, StoreError> {
     connection::check_version(pool).await?;
-    let registry = schema::load_registry(pool).await?;
+    let registry = schema::load_registry(pool, local_catalog).await?;
     schema::ensure_extensions(pool).await?;
     Ok(registry)
 }

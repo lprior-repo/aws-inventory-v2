@@ -71,16 +71,14 @@ async fn execute(
         context.resolved_endpoints,
     )
     .await?;
-    let url = endpoint_url(context.config, &endpoint.url)?;
     let base = input::root_bindings(plan, account, Some(&region))?;
     call::Call {
-        client: context.client,
+        context: context.client,
         executor: context.executor,
-        credentials: context.credentials,
         plan,
         endpoint: &endpoint,
-        url,
-        emulator_endpoint_override: context.config.endpoint_override()?.is_some(),
+        endpoint_override: context.config.endpoint_override()?,
+        endpoint_url: None,
         base: &base,
         fields: &[],
         metrics: context.metrics,

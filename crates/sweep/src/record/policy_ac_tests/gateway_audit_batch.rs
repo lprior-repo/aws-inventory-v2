@@ -9,10 +9,10 @@ use wire::assert_wire;
 use native_fixture::{child_body, page_keys};
 use owned_roots::filtered_roots;
 
-use super::{TestResult, compile, cursor::Cursor, decode, resource_key};
+use super::{TestResult, compile, cursor::Cursor, fixture_record, resource_key};
 use crate::{
     execution::page::{child, consumer_index::ConsumerIndex},
-    input, record, request,
+    input, record,
 };
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
@@ -67,7 +67,7 @@ async fn given_overlapping_rest_api_children_when_later_pages_resume_then_parent
         service: "api-gateway",
         date: "2015-07-09",
         root: "GetRestApis",
-        root_items: "item",
+        root_items: "items",
         root_key: "id",
         input_key: "restApiId",
         token: "position",
@@ -103,8 +103,8 @@ async fn given_overlapping_v2_api_children_when_later_pages_resume_then_routes_a
         service: "apigatewayv2",
         date: "2018-11-29",
         root: "GetApis",
-        root_items: "items",
-        root_key: "apiId",
+        root_items: "Items",
+        root_key: "ApiId",
         input_key: "ApiId",
         token: "nextToken",
         children: &[

@@ -1,16 +1,17 @@
 use super::*;
+use catalog_tool::smithy::Registry;
 mod resume;
-use crate::{
-    execution::{draining, now_ms, routing},
-    input, request,
+use crate::execution::{draining, now_ms, routing};
+use crate::input;
+use inventory_core::{
+    inventory::Region,
+    record::{Key, Record, Time, Value, ValueRef},
 };
-use inventory_core::{inventory::Region, record::Record};
 use inventory_engine::inventory::{
     DatabaseUrl, InventoryStore, PageCommit, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec,
 };
 use inventory_harness::postgres::admin_url;
-use serde_json::{Value as Json, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const TEMPLATE_KIND: &str = "AWS::Proton::ServiceTemplate";
@@ -54,14 +55,38 @@ fn root_work(
     Ok(work)
 }
 
+fn fixture_fields() -> TestResult<Registry> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let source = std::fs::read_to_string(root.join("catalog/field-ids.txt"))?;
+    Ok(Registry::parse(&source)?)
+}
+
+fn production_key(fields: &Registry, name: &str) -> TestResult<Key> {
+    fields
+        .id(name)
+        .map(Key::Field)
+        .ok_or_else(|| format!("fixture field {name} absent").into())
+}
+
+fn field_text<'a>(record: &'a Record, name: &str) -> TestResult<Option<&'a str>> {
+    let fields = fixture_fields()?;
+    let field = fields
+        .id(name)
+        .ok_or_else(|| format!("fixture field {name} absent"))?;
+    Ok(match record.root().get_field(field)? {
+        Some(ValueRef::Text(value)) => Some(value),
+        None | Some(ValueRef::Null) => None,
+        _ => return Err(format!("request field {name} is not text").into()),
+    })
+}
+
 fn wire_request(
     plan: &CallablePlan<'_>,
     lease: &WorkLease,
     home: &RegionId,
-) -> TestResult<(PageRequest, Json)> {
+) -> TestResult<PageRequest> {
     let region =
         routing::request_region(plan, lease.scope().region(), home, lease.scope().branch())?;
-    let endpoint = routing::resolve(plan, &region)?;
     let base = Record::from_bytes(lease.bindings().to_vec())?;
     let mut fields = cursor::Cursor::decode(lease.token())?.request_fields(plan.pagination())?;
     if let Some(size) = plan.pagination().page_size.as_ref() {
@@ -70,37 +95,49 @@ fn wire_request(
             value: size.value(),
         });
     }
-    let wire = request::encode(plan, &endpoint.url, &base, &fields)?;
-    let body: Json = serde_json::from_slice(wire.body())?;
+    let record = input::merge_input(&base, &fields)?;
     assert_eq!(
-        body.get("nextToken").and_then(Json::as_str),
+        field_text(&record, "nextToken")?,
         lease.token().is_some().then_some(NEXT)
     );
-    Ok((
-        PageRequest {
-            record: input::merge_input(&base, &fields)?,
-            region,
-        },
-        body,
-    ))
+    Ok(PageRequest { record, region })
 }
 
-fn native_page(plan: &CallablePlan<'_>, lease: &WorkLease, wire: &Json) -> TestResult<Json> {
+fn native_page(plan: &CallablePlan<'_>, lease: &WorkLease, request: &Record) -> TestResult<Record> {
+    let fields = fixture_fields()?;
     let second = lease.token().is_some();
-    let mut body = if plan.operation_name() == "ListServiceTemplates" {
+    let mut root = BTreeMap::new();
+    if plan.operation_name() == "ListServiceTemplates" {
         assert_eq!(lease.scope().branch(), None);
         let name = if second { "two" } else { "one" };
-        json!({"templates":[{"name":name,"arn":template_arn(name),"createdAt":1,"lastModifiedAt":1}]})
+        root.insert(
+            production_key(&fields, "templates")?,
+            Value::List(vec![Value::Map(BTreeMap::from([
+                (
+                    production_key(&fields, "name")?,
+                    Value::Text(name.to_owned()),
+                ),
+                (
+                    production_key(&fields, "arn")?,
+                    Value::Text(template_arn(name)),
+                ),
+                (
+                    production_key(&fields, "createdAt")?,
+                    Value::Time(Time::new(1, 0)?),
+                ),
+                (
+                    production_key(&fields, "lastModifiedAt")?,
+                    Value::Time(Time::new(1, 0)?),
+                ),
+            ]))]),
+        );
     } else {
-        let name = wire
-            .get("templateName")
-            .and_then(Json::as_str)
-            .ok_or("template request binding absent")?;
+        let name = field_text(request, "templateName")?.ok_or("template request binding absent")?;
         let stage = lease.scope().branch().ok_or("version stage absent")?;
         let (major, minor, selected_name) = match stage {
             "majors" => {
                 assert!(
-                    wire.get("majorVersion").is_none(),
+                    field_text(request, "majorVersion")?.is_none(),
                     "major discovery accidentally became a minor request"
                 );
                 (
@@ -110,9 +147,7 @@ fn native_page(plan: &CallablePlan<'_>, lease: &WorkLease, wire: &Json) -> TestR
                 )
             }
             "minors" => (
-                wire.get("majorVersion")
-                    .and_then(Json::as_str)
-                    .ok_or("minor request major absent")?,
+                field_text(request, "majorVersion")?.ok_or("minor request major absent")?,
                 if second { "2" } else { "1" },
                 name,
             ),
@@ -127,16 +162,47 @@ fn native_page(plan: &CallablePlan<'_>, lease: &WorkLease, wire: &Json) -> TestR
                 .as_str(),
             template_arn(name)
         );
-        json!({"templateVersions":[{"templateName":selected_name,"majorVersion":major,"minorVersion":minor,
-            "status":"PUBLISHED","createdAt":1,"lastModifiedAt":1,
-            "arn":format!("{}:{major}.{minor}",template_arn(name))}]})
-    };
-    if !second {
-        body.as_object_mut()
-            .ok_or("response object absent")?
-            .insert("nextToken".into(), json!(NEXT));
+        root.insert(
+            production_key(&fields, "templateVersions")?,
+            Value::List(vec![Value::Map(BTreeMap::from([
+                (
+                    production_key(&fields, "templateName")?,
+                    Value::Text(selected_name.to_owned()),
+                ),
+                (
+                    production_key(&fields, "majorVersion")?,
+                    Value::Text(major.to_owned()),
+                ),
+                (
+                    production_key(&fields, "minorVersion")?,
+                    Value::Text(minor.to_owned()),
+                ),
+                (
+                    production_key(&fields, "status")?,
+                    Value::Text("PUBLISHED".to_owned()),
+                ),
+                (
+                    production_key(&fields, "createdAt")?,
+                    Value::Time(Time::new(1, 0)?),
+                ),
+                (
+                    production_key(&fields, "lastModifiedAt")?,
+                    Value::Time(Time::new(1, 0)?),
+                ),
+                (
+                    production_key(&fields, "arn")?,
+                    Value::Text(format!("{}:{major}.{minor}", template_arn(name))),
+                ),
+            ]))]),
+        );
     }
-    Ok(body)
+    if !second {
+        root.insert(
+            production_key(&fields, "nextToken")?,
+            Value::Text(NEXT.to_owned()),
+        );
+    }
+    Ok(Record::encode(&Value::Map(root))?)
 }
 
 async fn apply_page<S: InventoryStore>(
@@ -145,14 +211,11 @@ async fn apply_page<S: InventoryStore>(
     plan: &CallablePlan<'_>,
     lease: WorkLease,
     request: PageRequest,
-    body: Json,
+    response: Record,
 ) -> TestResult {
     let response = call::DecodedResponse {
-        http_version: http::Version::HTTP_11,
-        record: crate::record::policy_dfgk_tests::fixture::decode(
-            plan,
-            &serde_json::to_vec(&body)?,
-        )?,
+        http_version: None,
+        record: response,
         headers: http::HeaderMap::new(),
     };
     let ancestry = super::super::preparation::ancestry(lease.context(), lease.scope().context())?;

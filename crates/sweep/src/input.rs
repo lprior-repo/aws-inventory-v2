@@ -2,6 +2,10 @@ use inventory_core::record::{FieldId, Key, Record, Value};
 
 use super::SweepError;
 
+pub(crate) mod fixed_input;
+#[cfg(test)]
+mod fixed_input_enum_tests;
+
 const MAX_PATH_FIELDS: usize = 8;
 
 pub(super) struct InputField {
@@ -74,7 +78,7 @@ pub(crate) fn root_bindings_branch(
     merge_input(&empty_record()?, &fields)
 }
 
-fn empty_record() -> Result<Record, SweepError> {
+pub(crate) fn empty_record() -> Result<Record, SweepError> {
     Record::encode(&Value::Map(std::collections::BTreeMap::new())).map_err(SweepError::from)
 }
 
@@ -88,7 +92,7 @@ fn binding_value(
         BindingSource::Account => account_value(account),
         BindingSource::Region => region_value(region),
         BindingSource::RegionList => region_list(region),
-        BindingSource::Fixed(value) => super::request::fixed_input::value(value).map(Some),
+        BindingSource::Fixed(value) => fixed_input::value(value).map(Some),
         BindingSource::ParentIdentity { .. }
         | BindingSource::Operation { .. }
         | BindingSource::OperationArn { .. }
@@ -165,7 +169,12 @@ pub(crate) fn transform_value(
     }
     Ok(Value::Text(text))
 }
+
 pub(super) fn merge_input(base: &Record, fields: &[InputField]) -> Result<Record, SweepError> {
+    Record::encode(&merge_input_value(base, fields)?).map_err(SweepError::from)
+}
+
+pub(super) fn merge_input_value(base: &Record, fields: &[InputField]) -> Result<Value, SweepError> {
     let mut root = std::collections::BTreeMap::new();
     for entry in base.root().iter()? {
         let (key, value) = entry?;
@@ -174,7 +183,7 @@ pub(super) fn merge_input(base: &Record, fields: &[InputField]) -> Result<Record
     fields
         .iter()
         .try_for_each(|field| insert_path(&mut root, field))?;
-    Ok(Record::encode(&Value::Map(root))?)
+    Ok(Value::Map(root))
 }
 
 fn insert_path(
@@ -193,7 +202,7 @@ fn insert_path(
         .last()
         .copied()
         .ok_or(SweepError::Operation("input binding path is empty"))?;
-    let _ = target.insert(Key::Field(leaf), field.value.clone());
+    target.insert(Key::Field(leaf), field.value.clone());
     Ok(())
 }
 

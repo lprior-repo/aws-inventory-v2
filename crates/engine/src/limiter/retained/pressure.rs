@@ -51,8 +51,6 @@ impl Budget {
 
 impl State {
     fn expire_quiescent(&self, now: Instant) {
-        // A borrower owns its registry outside this slot. Try-lock prevents
-        // pressure on one account from blocking another account's admission.
         let Ok(mut slot) = self.slot.try_lock() else {
             return;
         };
@@ -66,9 +64,7 @@ impl State {
         let Some(registry) = &mut slot.registry else {
             return;
         };
-        if let Err(error) =
-            registry.expire_quiescent(now, learned_expired, self.default_limits, &self.policies)
-        {
+        if let Err(error) = registry.expire_quiescent(now, learned_expired) {
             slot.failed = true;
             tracing::error!(%error, "retained quota expiry failed");
         }

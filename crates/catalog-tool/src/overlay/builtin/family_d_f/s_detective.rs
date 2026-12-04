@@ -1,5 +1,5 @@
 use super::support::{
-    arn, bound, excluded, inventory, key, queried, reviewed_with_model_deferrals, token,
+    arn_paged, bound, excluded, key_paged, queried, reviewed_with_model_deferrals,
 };
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -8,43 +8,38 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "detective",
         vec![
             queried(
-                inventory(
-                    "ListGraphs",
-                    "GraphList",
-                    arn("Arn")?,
-                    token("NextToken", "NextToken")?,
-                )?,
+                arn_paged("ListGraphs", "GraphList", "Arn", "NextToken")?,
                 &["Arn"],
             )?,
             queried(
                 excluded(
-                    inventory(
+                    key_paged(
                         "ListInvitations",
                         "Invitations",
-                        key(&["GraphArn", "AccountId"])?,
-                        token("NextToken", "NextToken")?,
+                        &["GraphArn", "AccountId"],
+                        "NextToken",
                     )?,
                     &["Invitations.EmailAddress"],
                 )?,
                 &["GraphArn", "AccountId", "Status"],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "ListOrganizationAdminAccounts",
                     "Administrators",
-                    key(&["AccountId"])?,
-                    token("NextToken", "NextToken")?,
+                    &["AccountId"],
+                    "NextToken",
                 )?,
                 &["AccountId", "GraphArn"],
             )?,
             queried(
                 excluded(
                     bound(
-                        inventory(
+                        key_paged(
                             "ListMembers",
                             "MemberDetails",
-                            key(&["GraphArn", "AccountId"])?,
-                            token("NextToken", "NextToken")?,
+                            &["GraphArn", "AccountId"],
+                            "NextToken",
                         )?,
                         &[("GraphArn", "ListGraphs", "Arn")],
                     )?,

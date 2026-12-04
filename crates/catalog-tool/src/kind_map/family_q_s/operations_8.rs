@@ -1,119 +1,37 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation(
-        "sagemaker",
-        "ListResourceCatalogs",
-        "AWS::ApiOnly::SageMakerResourceCatalog",
-    ),
-    operation(
-        "sagemaker",
-        "ListStudioLifecycleConfigs",
-        "AWS::SageMaker::StudioLifecycleConfig",
-    ),
-    operation(
-        "sagemaker",
-        "ListTrainingJobs",
-        "AWS::ApiOnly::SageMakerTrainingJob",
-    ),
-    operation(
-        "sagemaker",
-        "ListTrainingPlans",
-        "AWS::ApiOnly::SageMakerTrainingPlan",
-    ),
-    operation(
-        "sagemaker",
-        "ListTrainingSessions",
-        "AWS::ApiOnly::SageMakerTrainingSession",
-    ),
-    operation(
-        "sagemaker",
-        "ListTransformJobs",
-        "AWS::ApiOnly::SageMakerTransformJob",
-    ),
-    operation(
-        "sagemaker",
-        "ListTrialComponents",
-        "AWS::ApiOnly::SageMakerTrialComponent",
-    ),
-    operation("sagemaker", "ListWorkforces", "AWS::SageMaker::Workforce"),
-    operation("sagemaker", "ListWorkteams", "AWS::SageMaker::Workteam"),
-    operation(
-        "sagemaker",
-        "ListActions",
-        "AWS::ApiOnly::SageMakerLineageAction",
-    ),
-    operation(
-        "sagemaker",
-        "ListArtifacts",
-        "AWS::ApiOnly::SageMakerLineageArtifact",
-    ),
-    operation(
-        "sagemaker",
-        "ListContexts",
-        "AWS::ApiOnly::SageMakerLineageContext",
-    ),
-    operation(
-        "sagemaker",
-        "ListAIBenchmarkJobs",
-        "AWS::ApiOnly::SageMakerAIBenchmarkJob",
-    ),
-    operation(
-        "sagemaker",
-        "ListAIRecommendationJobs",
-        "AWS::ApiOnly::SageMakerAIRecommendationJob",
-    ),
-    operation(
-        "sagemaker",
-        "ListAIWorkloadConfigs",
-        "AWS::ApiOnly::SageMakerAIWorkloadConfig",
-    ),
-    operation(
-        "sagemaker",
-        "ListAssociations",
-        "AWS::ApiOnly::SageMakerLineageAssociation",
-    ),
-    operation(
-        "sagemaker",
-        "ListCodeRepositories",
-        "AWS::SageMaker::CodeRepository",
-    ),
-    operation(
-        "sagemaker",
-        "ListInferenceRecommendationsJobs",
-        "AWS::ApiOnly::SageMakerInferenceRecommendationJob",
-    ),
-    operation(
-        "sagemaker-geospatial",
-        "ListEarthObservationJobs",
-        "AWS::ApiOnly::SageMakerEarthObservationJob",
-    ),
-    operation(
-        "sagemaker-geospatial",
-        "ListVectorEnrichmentJobs",
-        "AWS::ApiOnly::SageMakerVectorEnrichmentJob",
-    ),
-    operation(
-        "sagemaker",
-        "DescribeTrainingPlanExtensionHistory",
-        "AWS::ApiOnly::SageMakerTrainingPlanExtension",
-    ),
-    operation("sagemaker", "ListAliases", "AWS::ApiOnly::SageMakerAlias"),
-    operation("sagemaker", "ListApps", "AWS::ApiOnly::SageMakerApp"),
-    operation(
-        "sagemaker",
-        "ListCandidatesForAutoMLJob",
-        "AWS::ApiOnly::SageMakerAutoMLCandidate",
-    ),
-    operation(
-        "sagemaker",
-        "ListClusterEvents",
-        "AWS::ApiOnly::SageMakerClusterEvent",
-    ),
-    operation(
-        "sagemaker",
-        "ListClusterExtensions",
-        "AWS::ApiOnly::SageMakerClusterExtension",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "sagemaker" => {
+        "ListResourceCatalogs" => "AWS::ApiOnly::SageMakerResourceCatalog",
+        "ListStudioLifecycleConfigs" => "AWS::SageMaker::StudioLifecycleConfig",
+        "ListTrainingJobs" => "AWS::ApiOnly::SageMakerTrainingJob",
+        "ListTrainingPlans" => "AWS::ApiOnly::SageMakerTrainingPlan",
+        "ListTrainingSessions" => "AWS::ApiOnly::SageMakerTrainingSession",
+        "ListTransformJobs" => "AWS::ApiOnly::SageMakerTransformJob",
+        "ListTrialComponents" => "AWS::ApiOnly::SageMakerTrialComponent",
+        "ListWorkforces" => "AWS::SageMaker::Workforce",
+        "ListWorkteams" => "AWS::SageMaker::Workteam",
+        "ListActions" => "AWS::ApiOnly::SageMakerLineageAction",
+        "ListArtifacts" => "AWS::ApiOnly::SageMakerLineageArtifact",
+        "ListContexts" => "AWS::ApiOnly::SageMakerLineageContext",
+        "ListAIBenchmarkJobs" => "AWS::ApiOnly::SageMakerAIBenchmarkJob",
+        "ListAIRecommendationJobs" => "AWS::ApiOnly::SageMakerAIRecommendationJob",
+        "ListAIWorkloadConfigs" => "AWS::ApiOnly::SageMakerAIWorkloadConfig",
+        "ListAssociations" => "AWS::ApiOnly::SageMakerLineageAssociation",
+        "ListCodeRepositories" => "AWS::SageMaker::CodeRepository",
+        "ListInferenceRecommendationsJobs" => "AWS::ApiOnly::SageMakerInferenceRecommendationJob",
+    },
+    "sagemaker-geospatial" => {
+        "ListEarthObservationJobs" => "AWS::ApiOnly::SageMakerEarthObservationJob",
+        "ListVectorEnrichmentJobs" => "AWS::ApiOnly::SageMakerVectorEnrichmentJob",
+    },
+    "sagemaker" => {
+        "DescribeTrainingPlanExtensionHistory" => "AWS::ApiOnly::SageMakerTrainingPlanExtension",
+        "ListAliases" => "AWS::ApiOnly::SageMakerAlias",
+        "ListApps" => "AWS::ApiOnly::SageMakerApp",
+        "ListCandidatesForAutoMLJob" => "AWS::ApiOnly::SageMakerAutoMLCandidate",
+        "ListClusterEvents" => "AWS::ApiOnly::SageMakerClusterEvent",
+        "ListClusterExtensions" => "AWS::ApiOnly::SageMakerClusterExtension",
+    },
 ];

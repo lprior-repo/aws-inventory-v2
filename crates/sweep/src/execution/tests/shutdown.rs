@@ -25,7 +25,7 @@ async fn given_admitted_sql_page_when_cancellation_arrives_then_supervisor_waits
     let fixture = Fixture::new("cancel-admitted-commit").await?;
     let lease = fixture.seed().await?;
     let owned = vec![lease.clone()];
-    let executor = ApiExecutor::new(executor_config(4, None)?)?;
+    let executor = ApiExecutor::new(executor_config())?;
     let committed = AtomicBool::new(false);
     let (admitted_tx, admitted_rx) = oneshot::channel();
     let (release_tx, release_rx) = oneshot::channel();
@@ -74,7 +74,7 @@ async fn given_stalled_admitted_page_when_cancel_drain_deadline_expires_then_own
     let fixture = Fixture::new("cancel-drain-deadline").await?;
     let lease = fixture.seed().await?;
     let owned = vec![lease.clone()];
-    let executor = ApiExecutor::new(executor_config(4, None)?)?;
+    let executor = ApiExecutor::new(executor_config())?;
     let dropped = Arc::new(AtomicBool::new(false));
     let mark = dropped.clone();
     let (admitted_tx, admitted_rx) = oneshot::channel();

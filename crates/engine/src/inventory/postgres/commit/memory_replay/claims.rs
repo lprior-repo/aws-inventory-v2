@@ -13,12 +13,12 @@ const CLAIM: &str = "WITH input AS (\
     UPDATE inventory.work_queue w SET state=1,\
     generation=w.generation+CASE WHEN w.state=0 THEN 1 ELSE 0 END,\
     authority_generation=w.generation+CASE WHEN w.state=0 THEN 1 ELSE 0 END,\
-    lease_until=CASE WHEN w.state=0 THEN i.new_deadline ELSE w.lease_until END,\
+    lease_until=CASE WHEN w.state=0 THEN i.new_deadline ELSE GREATEST(w.lease_until,i.new_deadline) END,\
     authority_complete=CASE WHEN w.state=0 AND (w.token IS NULL OR w.authority_complete=1) THEN 1 ELSE w.authority_complete END \
     FROM input i WHERE w.sweep_id=$1 AND w.scope_key=i.scope AND w.token IS NOT DISTINCT FROM i.token \
     AND w.bindings=i.bindings AND w.context=i.context AND \
     ((w.state=0 AND w.generation<9223372036854775807) OR \
-     (w.state=1 AND w.authority_generation=w.generation AND w.lease_until>i.observed_at AND w.lease_until=i.new_deadline)) \
+     (w.state=1 AND w.authority_generation=w.generation AND w.lease_until>i.observed_at AND i.new_deadline>=w.lease_until)) \
     RETURNING i.ordinal,w.scope_key,w.generation,w.lease_until\
 ) SELECT ordinal,scope_key,generation,lease_until FROM claimed ORDER BY ordinal";
 
@@ -54,8 +54,9 @@ pub(super) fn window_len(available: &[WorkCommit]) -> Result<usize, StoreError> 
 }
 
 /// RAM release/expiry/reclaim is not represented in the trace. A retained
-/// scope must therefore carry the original expected lease into its next event.
-/// This is checked before PostgreSQL admission; the PG generation is still SQL-owned.
+/// scope must carry its generation and next token into its next event. The
+/// deadline may extend through renewal, but may not shorten. PostgreSQL still
+/// owns generation and expiry admission.
 pub(super) fn validate_continuity(work: &[WorkCommit]) -> Result<(), StoreError> {
     let mut kept = BTreeMap::new();
     for item in work {
@@ -66,7 +67,7 @@ pub(super) fn validate_continuity(work: &[WorkCommit]) -> Result<(), StoreError>
         }
         if let Some((generation, deadline, token)) = kept.remove(lease.scope())
             && (generation != lease.generation()
-                || deadline != lease.lease_until_ms
+                || deadline > lease.lease_until_ms
                 || token != lease.token())
         {
             return Err(StoreError::Invalid(

@@ -71,28 +71,22 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListConnectors",
-        items: "Connectors",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "CertificateAuthorityArn", "DirectoryId", "Status"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListDirectoryRegistrations",
-        items: "DirectoryRegistrations",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "DirectoryId", "Status"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+    Resource::regional_inventory(
+        "ListConnectors",
+        "Connectors",
+        Id::Arn("Arn"),
+        Some(("NextToken", "NextToken")),
+        &["Arn", "CertificateAuthorityArn", "DirectoryId", "Status"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListDirectoryRegistrations",
+        "DirectoryRegistrations",
+        Id::Arn("Arn"),
+        Some(("NextToken", "NextToken")),
+        &["Arn", "DirectoryId", "Status"],
+        None,
+    ),
     Resource {
         operation: "ListTemplates",
         items: "Templates",

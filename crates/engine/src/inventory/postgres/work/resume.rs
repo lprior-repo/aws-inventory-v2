@@ -44,6 +44,9 @@ async fn check_leases(
     sweep: &SweepId,
     now: i64,
 ) -> Result<(), StoreError> {
+    // Lock every queue row across the validation and reset statements. Plain
+    // claims do not take the fleet advisory lock, so locking only current
+    // leases leaves a pending row claimable between these statements.
     let mut rows = sqlx::query("SELECT state,generation,lease_until FROM work_queue WHERE sweep_id=$1 ORDER BY scope_key FOR UPDATE")
         .bind(sweep.as_str()).fetch(&mut **tx);
     let mut live = false;

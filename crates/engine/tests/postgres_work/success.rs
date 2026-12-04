@@ -1,7 +1,7 @@
+use super::postgres_support::TestResult;
 use super::{claim, run, work};
-use crate::postgres_support::TestResult;
 use inventory_core::inventory::ScopeOutcome;
-use inventory_engine::inventory::{DatabaseUrl, PgStore, SweepId};
+use inventory_engine::inventory::{PgStore, SweepId};
 use sqlx::PgPool;
 
 const ACCOUNT: &str = "123456789012";
@@ -13,7 +13,7 @@ async fn postgres_work_given_all_scopes_complete_when_drained_then_freshness_is_
     run(complete_sweep).await
 }
 
-async fn complete_sweep(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn complete_sweep(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     manifest(store, "s", &["us-east-1"]).await?;
     let lease = claim(store, "s", 100).await?;
     store
@@ -36,7 +36,7 @@ async fn postgres_work_given_reverse_commit_order_when_drained_then_latest_obser
     run(reverse_order).await
 }
 
-async fn reverse_order(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn reverse_order(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     manifest(store, "s", &["us-east-1", "us-west-2"]).await?;
     let first = claim(store, "s", 100).await?;
     let second = claim(store, "s", 100).await?;
@@ -57,7 +57,7 @@ async fn postgres_work_given_partial_scope_when_drained_then_freshness_is_not_re
     run(partial_sweep).await
 }
 
-async fn partial_sweep(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn partial_sweep(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     manifest(store, "s", &["us-east-1"]).await?;
     let lease = claim(store, "s", 100).await?;
     store
@@ -74,7 +74,7 @@ async fn postgres_work_given_inflight_and_failed_scopes_when_drained_then_not_fr
     run(mixed_sweep).await
 }
 
-async fn mixed_sweep(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn mixed_sweep(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     manifest(store, "s", &["us-east-1", "us-west-2"]).await?;
     let first = claim(store, "s", 100).await?;
     let second = claim(store, "s", 100).await?;

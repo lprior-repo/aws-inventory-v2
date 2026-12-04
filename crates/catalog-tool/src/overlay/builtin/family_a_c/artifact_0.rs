@@ -2,19 +2,15 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "CreateComplianceInquiry",
-            deferred_missing_binding(
-                &["name", "inquiryContent"],
-                "Create a new compliance inquiry.",
-            ),
+            &["name", "inquiryContent"],
+            "Create a new compliance inquiry.",
         ),
-        (
+        reviewed_missing_binding(
             "ExportComplianceInquiry",
-            deferred_missing_binding(
-                &["complianceInquiryId"],
-                "Export a compliance inquiry report.",
-            ),
+            &["complianceInquiryId"],
+            "Export a compliance inquiry report.",
         ),
         (
             "GetAccountSettings",
@@ -22,30 +18,24 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is accountSettings; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Get the account settings for Artifact.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "GetComplianceInquiryMetadata",
-            deferred_missing_binding(
-                &["complianceInquiryId"],
-                "Get the metadata for a single compliance inquiry.",
-            ),
+            &["complianceInquiryId"],
+            "Get the metadata for a single compliance inquiry.",
         ),
-        (
+        reviewed_missing_binding(
             "GetReport",
-            deferred_missing_binding(
-                &["reportId", "termToken"],
-                "Get the content for a single report.",
-            ),
+            &["reportId", "termToken"],
+            "Get the content for a single report.",
         ),
         (
             "GetReportMetadata",
             deferred_missing_binding(&["reportId"], "Get the metadata for a single report."),
         ),
-        (
+        reviewed_missing_binding(
             "GetTermForReport",
-            deferred_missing_binding(
-                &["reportId"],
-                "Get the Term content associated with a single report.",
-            ),
+            &["reportId"],
+            "Get the Term content associated with a single report.",
         ),
         (
             "ListComplianceInquiries",
@@ -53,12 +43,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is complianceInquiries; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: List available compliance inquiries.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "ListComplianceInquiryQueries",
-            deferred_missing_binding(
-                &["complianceInquiryId"],
-                "List queries within a compliance inquiry.",
-            ),
+            &["complianceInquiryId"],
+            "List queries within a compliance inquiry.",
         ),
         (
             "ListCustomerAgreements",
@@ -66,12 +54,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is customerAgreements; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: List active customer-agreements applicable to calling identity.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "ListReportVersions",
-            deferred_missing_binding(
-                &["reportId"],
-                "List available report versions for a given report.",
-            ),
+            &["reportId"],
+            "List available report versions for a given report.",
         ),
         (
             "ListReports",
@@ -89,12 +75,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is accountSettings; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Put the account settings for Artifact.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "PutComplianceInquiryFeedback",
-            deferred_missing_binding(
-                &["complianceInquiryId", "rating"],
-                "Submits feedback on a compliance inquiry response.",
-            ),
+            &["complianceInquiryId", "rating"],
+            "Submits feedback on a compliance inquiry response.",
         ),
         (
             "TagResource",

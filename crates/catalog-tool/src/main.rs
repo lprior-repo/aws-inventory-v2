@@ -131,22 +131,20 @@ fn package_arguments(
 fn manifest_arguments(
     arguments: &mut std::slice::Iter<'_, String>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut root = default_root();
-    let mut mode = ReportMode::Print;
-    while let Some(flag) = arguments.next() {
-        match flag.as_str() {
-            "--root" => root = PathBuf::from(next_value(arguments, "--root")?),
-            "--write" => mode = ReportMode::Write,
-            "--check" => mode = ReportMode::Check,
-            other => return Err(format!("unexpected {other}; {USAGE}").into()),
-        }
-    }
+    let (root, mode) = root_mode(arguments)?;
     Ok(manifest::run(&root, mode)?)
 }
 
 fn coverage_arguments(
     arguments: &mut std::slice::Iter<'_, String>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let (root, mode) = root_mode(arguments)?;
+    Ok(coverage::run(&root, mode)?)
+}
+
+fn root_mode(
+    arguments: &mut std::slice::Iter<'_, String>,
+) -> Result<(PathBuf, ReportMode), Box<dyn std::error::Error>> {
     let mut root = default_root();
     let mut mode = ReportMode::Print;
     while let Some(flag) = arguments.next() {
@@ -157,17 +155,31 @@ fn coverage_arguments(
             other => return Err(format!("unexpected {other}; {USAGE}").into()),
         }
     }
-    Ok(coverage::run(&root, mode)?)
+    Ok((root, mode))
 }
 
 fn availability_arguments(
     arguments: &mut std::slice::Iter<'_, String>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut options = AvailabilityOptions::default();
-    arguments
-        .try_for_each(|argument| parse_availability_argument(&mut options, argument.as_str()))?;
-    if options.pending.is_some() {
-        return Err(format!("availability flag requires a value; {USAGE}").into());
+    while let Some(argument) = arguments.next() {
+        match argument.as_str() {
+            "--root" if options.root.is_none() => {
+                options.root = Some(availability_value(arguments)?)
+            }
+            "--source" if options.source.is_none() => {
+                options.source = Some(availability_value(arguments)?)
+            }
+            "--date" if options.date.is_none() => {
+                options.date = Some(availability_value(arguments)?)
+            }
+            "--profile" if options.profile.is_none() => {
+                options.profile = Some(availability_value(arguments)?)
+            }
+            "--write" if options.mode.is_none() => options.mode = Some(ReportMode::Write),
+            "--check" if options.mode.is_none() => options.mode = Some(ReportMode::Check),
+            other => return Err(format!("unexpected or repeated {other}; {USAGE}").into()),
+        }
     }
     let root = options.root.map_or_else(default_root, PathBuf::from);
     let source = options
@@ -196,51 +208,16 @@ struct AvailabilityOptions<'a> {
     date: Option<&'a str>,
     profile: Option<&'a str>,
     mode: Option<ReportMode>,
-    pending: Option<PendingAvailabilityFlag>,
 }
 
-#[derive(Clone, Copy)]
-enum PendingAvailabilityFlag {
-    Root,
-    Source,
-    Date,
-    Profile,
-}
-
-fn parse_availability_argument<'a>(
-    options: &mut AvailabilityOptions<'a>,
-    argument: &'a str,
-) -> Result<(), Box<dyn std::error::Error>> {
-    if let Some(flag) = options.pending.take() {
-        if argument.starts_with("--") {
-            return Err(format!("availability flag requires a value; {USAGE}").into());
-        }
-        match flag {
-            PendingAvailabilityFlag::Root => options.root = Some(argument),
-            PendingAvailabilityFlag::Source => options.source = Some(argument),
-            PendingAvailabilityFlag::Date => options.date = Some(argument),
-            PendingAvailabilityFlag::Profile => options.profile = Some(argument),
-        }
-        return Ok(());
-    }
-    match argument {
-        "--root" if options.root.is_none() => {
-            options.pending = Some(PendingAvailabilityFlag::Root);
-        }
-        "--source" if options.source.is_none() => {
-            options.pending = Some(PendingAvailabilityFlag::Source);
-        }
-        "--date" if options.date.is_none() => {
-            options.pending = Some(PendingAvailabilityFlag::Date);
-        }
-        "--profile" if options.profile.is_none() => {
-            options.pending = Some(PendingAvailabilityFlag::Profile);
-        }
-        "--write" if options.mode.is_none() => options.mode = Some(ReportMode::Write),
-        "--check" if options.mode.is_none() => options.mode = Some(ReportMode::Check),
-        other => return Err(format!("unexpected or repeated {other}; {USAGE}").into()),
-    }
-    Ok(())
+fn availability_value<'a>(
+    arguments: &mut std::slice::Iter<'a, String>,
+) -> Result<&'a str, Box<dyn std::error::Error>> {
+    arguments
+        .next()
+        .map(String::as_str)
+        .filter(|value| !value.starts_with("--"))
+        .ok_or_else(|| format!("availability flag requires a value; {USAGE}").into())
 }
 
 fn default_root() -> PathBuf {

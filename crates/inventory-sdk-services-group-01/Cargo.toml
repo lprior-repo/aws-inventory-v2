@@ -1,0 +1,20 @@
+[package]
+name = "inventory-sdk-services-group-01"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+inventory-core.workspace = true
+inventory-sdk-runtime = { path = "../sdk-runtime" }
+aws-smithy-types = "1"
+num-traits = "0.2"
+aws-sdk-agentregistrycontrol = { version = "=1.24.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-aiops = { version = "=1.52.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-amp = { version = "=1.133.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-amplify = { version = "=1.135.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-amplifybackend = { version = "=1.124.0", default-features = false, features = ["rt-tokio"] }
+
+[lints]
+workspace = true

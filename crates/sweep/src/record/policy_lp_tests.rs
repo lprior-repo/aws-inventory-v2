@@ -3,7 +3,7 @@ mod healthimaging;
 mod license_tags;
 
 use super::tag_observation;
-use fixture::{TestResult, compiled, key, rows};
+use fixture::{TestResult, compiled, key, rows, rows_with_request};
 use inventory_core::{
     catalog::runtime::{PlanPurpose, RuntimeCatalog, TagEndpointSource},
     inventory::{Kind, Tag, TagCoverage},
@@ -33,8 +33,9 @@ fn given_pinpoint_configuration_name_when_list_and_detail_decode_then_key_and_in
     )?;
     assert_eq!(listed.len(), 2);
     for (listed, name) in listed.iter().zip(["release:blue", "release|green"]) {
-        let described = rows(
+        let described = rows_with_request(
             detail,
+            json!({"ConfigurationSetName":name}),
             json!({"ConfigurationSetName":name,"Tags":[{"Key":"environment","Value":"nightly"},{"Key":"empty","Value":""}]}),
         )?;
         assert_eq!(described.len(), 1);
@@ -92,7 +93,8 @@ fn given_license_summary_when_detail_decodes_then_exact_arn_owns_populated_empty
         (empty, TagCoverage::Complete, vec![]),
         (missing, TagCoverage::Unobserved, vec![]),
     ] {
-        let described = rows(detail, response)?;
+        let described =
+            rows_with_request(detail, json!({"LicenseConfigurationArn":arn}), response)?;
         assert_eq!(described.len(), 1);
         let row = described.first().ok_or("detail row absent")?;
         let detail_key = key(detail, row, "us-east-1")?;
@@ -110,9 +112,11 @@ fn given_license_summary_when_detail_decodes_then_exact_arn_owns_populated_empty
     Ok(())
 }
 
-#[test]
-fn given_neptune_shared_cluster_api_when_runtime_request_is_encoded_then_engine_filter_reaches_query_wire()
+#[tokio::test]
+async fn given_neptune_shared_cluster_api_when_sdk_request_is_sent_then_engine_filter_reaches_query_wire()
 -> TestResult {
+    use crate::sdk_test_support::{ReplayResponse, SdkReplay, invoke, value_from_record};
+    use http::{HeaderMap, HeaderValue, StatusCode};
     let bytes = compiled(
         "neptune",
         "2014-10-31",
@@ -124,8 +128,35 @@ fn given_neptune_shared_cluster_api_when_runtime_request_is_encoded_then_engine_
         .lookup("neptune", "DescribeDBClusters")
         .ok_or("cluster list absent")?;
     let input = crate::input::root_bindings(plan, None, None)?;
-    let request = crate::request::encode(plan, "https://fixture.example.test", &input, &[])?;
-    let body = std::str::from_utf8(request.body())?;
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        http::header::CONTENT_TYPE,
+        HeaderValue::from_static("text/xml"),
+    );
+    let response = ReplayResponse::new(
+        StatusCode::OK,
+        headers,
+        br#"<DescribeDBClustersResponse><DescribeDBClustersResult><DBClusters/></DescribeDBClustersResult></DescribeDBClustersResponse>"#.as_slice(),
+    );
+    let mut replay = SdkReplay::new([response]).await?;
+    let context = replay
+        .context("us-east-1", "neptune", "DescribeDBClusters")
+        .await?
+        .with_exclusions(plan.excluded_members());
+    invoke(
+        &context,
+        "neptune",
+        "DescribeDBClusters",
+        value_from_record(&input)?,
+    )
+    .await?;
+    let request = replay
+        .finish()
+        .await?
+        .into_iter()
+        .next()
+        .ok_or("SDK request absent")?;
+    let body = std::str::from_utf8(&request.body)?;
     let pairs = body
         .split('&')
         .map(|pair| pair.split_once('=').ok_or("query pair missing value"))
@@ -138,6 +169,49 @@ fn given_neptune_shared_cluster_api_when_runtime_request_is_encoded_then_engine_
         Some(&"neptune")
     );
     assert_eq!(pairs.len(), 4);
+    Ok(())
+}
+
+async fn assert_license_sdk_request(
+    detail: &inventory_core::catalog::runtime::CallablePlan<'_>,
+    input: &inventory_core::record::Record,
+    arn: &str,
+) -> TestResult {
+    use crate::sdk_test_support::{ReplayResponse, SdkReplay, invoke, value_from_record};
+    use http::{HeaderMap, HeaderValue, StatusCode};
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        http::header::CONTENT_TYPE,
+        HeaderValue::from_static("application/x-amz-json-1.1"),
+    );
+    let response = ReplayResponse::new(
+        StatusCode::OK,
+        headers,
+        json!({"LicenseConfigurationArn":arn,"Tags":[{"Key":"owner","Value":"platform"}]})
+            .to_string(),
+    );
+    let mut replay = SdkReplay::new([response]).await?;
+    let context = replay
+        .context("us-east-1", "license-manager", "GetLicenseConfiguration")
+        .await?
+        .with_exclusions(detail.excluded_members());
+    invoke(
+        &context,
+        "license-manager",
+        "GetLicenseConfiguration",
+        value_from_record(input)?,
+    )
+    .await?;
+    let request = replay
+        .finish()
+        .await?
+        .into_iter()
+        .next()
+        .ok_or("SDK detail request absent")?;
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&request.body)?.get("LicenseConfigurationArn"),
+        Some(&json!(arn))
+    );
     Ok(())
 }
 
@@ -159,25 +233,24 @@ async fn given_persisted_license_summary_when_discovered_detail_tags_become_empt
     let detail = runtime
         .lookup("license-manager", "GetLicenseConfiguration")
         .ok_or("detail absent")?;
-    let summary = rows(
+    let summary = fixture::invoke_rows(
         list,
+        json!({}),
         json!({"LicenseConfigurations":[{"LicenseConfigurationArn":arn}]}),
-    )?
+    )
+    .await?
     .into_iter()
     .next()
     .ok_or("summary absent")?;
     let input = fixture::discovered_input(detail, &summary)?;
-    let request = crate::request::encode(detail, "https://fixture.example.test", &input, &[])?;
-    assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(request.body())?.get("LicenseConfigurationArn"),
-        Some(&json!(arn))
-    );
+    assert_license_sdk_request(detail, &input, arn).await?;
     let (database, store) = fixture::listed_store(&bytes, &runtime, list, summary).await?;
     fixture::assert_snapshot(
         &store,
         &database,
         detail,
         &input,
+        json!({"LicenseConfigurationArn":arn}),
         (
             "license-tagged",
             11,
@@ -191,6 +264,7 @@ async fn given_persisted_license_summary_when_discovered_detail_tags_become_empt
         &database,
         detail,
         &input,
+        json!({"LicenseConfigurationArn":arn}),
         (
             "license-empty",
             21,

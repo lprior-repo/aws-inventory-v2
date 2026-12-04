@@ -1,14 +1,30 @@
 use std::net::{Ipv4Addr, Ipv6Addr};
 
-use inventory_core::inventory::RegionId;
+use inventory_core::{DEFAULT_MAX_PAGES, inventory::RegionId};
 
 use super::{SweepConfig, SweepError};
 
 const MAX_PAGES: u32 = 1_000_000;
 const MAX_PAGE_SIZE: u32 = 1_000_000;
-const MAX_CONCURRENCY: usize = inventory_engine::limiter::MAX_CONCURRENCY;
-const MAX_RPS: u32 = inventory_engine::limiter::MAX_REQUESTS_PER_SECOND;
-const MIN_RPS_MILLI: u32 = 4;
+
+impl Default for SweepConfig {
+    fn default() -> Self {
+        Self {
+            region: None,
+            max_pages: DEFAULT_MAX_PAGES,
+            account_execution_workers: 1,
+            resume: false,
+            endpoint: None,
+            ca_bundle: None,
+            idle_timeout: None,
+            pool_idle_per_host: None,
+            slice_timeout_secs: None,
+            max_page_size: None,
+            catalog_loaded_ms: 0,
+            phase_origin: None,
+        }
+    }
+}
 
 impl SweepConfig {
     pub(super) fn validate(&self) -> Result<(), SweepError> {
@@ -17,22 +33,9 @@ impl SweepConfig {
                 "max-pages must be in 1..=1000000",
             ));
         }
-        if !(1..=MAX_CONCURRENCY).contains(&self.concurrency) {
-            return Err(SweepError::InvalidConfig("concurrency must be in 1..=4096"));
-        }
-        if self
-            .max_rps
-            .is_some_and(|cap| !(1..=MAX_RPS).contains(&cap))
-        {
-            return Err(SweepError::InvalidConfig("max-rps must be in 1..=100000"));
-        }
-        if self
-            .max_rps_milli
-            .is_some_and(|cap| !(MIN_RPS_MILLI..=999).contains(&cap))
-            || (self.max_rps.is_some() && self.max_rps_milli.is_some())
-        {
+        if self.account_execution_workers == 0 {
             return Err(SweepError::InvalidConfig(
-                "fractional max-rps must be in 0.004..=0.999",
+                "account-execution-workers must be at least 1",
             ));
         }
         if self
@@ -43,38 +46,8 @@ impl SweepConfig {
                 "max-page-size must be in 1..=1000000",
             ));
         }
-        self.validate_admission()?;
         self.requested_region().map(|_| ())?;
         override_uri(self.endpoint.as_deref(), self.ca_bundle.as_deref())?;
-        Ok(())
-    }
-
-    fn validate_admission(&self) -> Result<(), SweepError> {
-        if !(1..=self.concurrency.min(64)).contains(&self.account_execution_workers) {
-            return Err(SweepError::InvalidConfig(
-                "account-execution-workers must be in 1..=min(concurrency, 64)",
-            ));
-        }
-        if self
-            .per_bucket_concurrency
-            .is_some_and(|value| !(1..=self.concurrency).contains(&value))
-        {
-            return Err(SweepError::InvalidConfig(
-                "per-bucket-concurrency must be in 1..=concurrency",
-            ));
-        }
-        if let Some(initial) = self.initial_rps {
-            if !(1..=MAX_RPS).contains(&initial) {
-                return Err(SweepError::InvalidConfig(
-                    "initial-rps must be in 1..=100000",
-                ));
-            }
-            if self.max_rps_milli.is_some() || self.max_rps.is_some_and(|cap| initial > cap) {
-                return Err(SweepError::InvalidConfig(
-                    "initial-rps cannot exceed max-rps or use a fractional rate policy",
-                ));
-            }
-        }
         Ok(())
     }
 
@@ -150,6 +123,11 @@ fn loopback(host: &str) -> bool {
         .unwrap_or(host);
     host.eq_ignore_ascii_case("localhost")
         || host
+            .len()
+            .checked_sub(".localhost".len())
+            .and_then(|start| host.get(start..))
+            .is_some_and(|suffix| suffix.eq_ignore_ascii_case(".localhost"))
+        || host
             .parse::<Ipv4Addr>()
             .is_ok_and(|address| address.is_loopback())
         || host
@@ -162,11 +140,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn single_account_512_call_profile_passes_engine_validation() -> Result<(), SweepError> {
+    fn valid_sweep_configuration_passes_validation() -> Result<(), SweepError> {
         SweepConfig {
             region: None,
             max_pages: 10,
-            concurrency: 512,
             account_execution_workers: 1,
             resume: false,
             endpoint: None,
@@ -174,13 +151,39 @@ mod tests {
             idle_timeout: None,
             pool_idle_per_host: None,
             slice_timeout_secs: None,
-            max_rps: None,
-            max_rps_milli: None,
-            initial_rps: None,
-            per_bucket_concurrency: None,
             max_page_size: None,
+            catalog_loaded_ms: 0,
+            phase_origin: None,
         }
         .validate()
+    }
+    #[test]
+    fn default_sweep_configuration_uses_full_cli_page_limit() -> Result<(), SweepError> {
+        let config = SweepConfig::default();
+        assert_eq!(config.max_pages, DEFAULT_MAX_PAGES);
+        config.validate()
+    }
+
+    #[test]
+    fn zero_account_workers_are_rejected() {
+        let config = SweepConfig {
+            account_execution_workers: 0,
+            ..SweepConfig {
+                region: None,
+                max_pages: 1,
+                account_execution_workers: 1,
+                resume: false,
+                endpoint: None,
+                ca_bundle: None,
+                idle_timeout: None,
+                pool_idle_per_host: None,
+                slice_timeout_secs: None,
+                max_page_size: None,
+                catalog_loaded_ms: 0,
+                phase_origin: None,
+            }
+        };
+        assert!(config.validate().is_err());
     }
 
     #[test]

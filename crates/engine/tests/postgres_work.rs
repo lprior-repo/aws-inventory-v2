@@ -1,3 +1,5 @@
+#[path = "postgres_support/catalog_store.rs"]
+mod catalog_store;
 mod postgres_support;
 #[path = "postgres_work/success.rs"]
 mod success;
@@ -12,13 +14,13 @@ use inventory_harness::postgres::{TestDatabase, admin_url};
 use postgres_support::{TestResult, registry};
 use sqlx::PgPool;
 
-async fn run(check: impl AsyncFn(&PgStore, &PgPool, &DatabaseUrl) -> TestResult) -> TestResult {
+async fn run(check: impl AsyncFn(&PgStore, &PgPool, &str) -> TestResult) -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;
     let url = DatabaseUrl::parse(database.url())?;
     let pool = PgPool::connect(database.url()).await?;
     let (registry, _) = registry(1, None)?;
     let store = PgStore::create(&url, registry, PgWriteConfig::default()).await?;
-    let result = check(&store, &pool, &url).await;
+    let result = check(&store, &pool, database.url()).await;
     store.close().await;
     pool.close().await;
     database.finish().await?;
@@ -54,16 +56,21 @@ async fn postgres_work_given_two_regions_when_claimed_then_fenced() -> TestResul
     run(identity).await
 }
 
-async fn identity(store: &PgStore, _: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn identity(store: &PgStore, _: &PgPool, _: &str) -> TestResult {
     store
         .seed_works(&[work("s", "us-east-1")?, work("s", "us-west-2")?])
         .await?;
     let first = claim(store, "s", 100).await?;
     let second = claim(store, "s", 100).await?;
-    assert_eq!(first.scope().region().as_str(), "us-east-1");
-    assert_eq!(second.scope().region().as_str(), "us-west-2");
+    let mut regions = [
+        first.scope().region().as_str(),
+        second.scope().region().as_str(),
+    ];
+    regions.sort_unstable();
+    assert_eq!(regions, ["us-east-1", "us-west-2"]);
     assert!(store.claim(first.sweep(), 119, 20).await?.is_none());
     let reclaimed = claim(store, "s", 120).await?;
+    assert_eq!(reclaimed.scope(), first.scope());
     assert!(matches!(
         store
             .finish_scope(first, ScopeOutcome::Partial, 121, None)
@@ -82,11 +89,12 @@ async fn postgres_work_given_two_connections_when_claimed_then_scopes_are_distin
     run(concurrent_claim).await
 }
 
-async fn concurrent_claim(store: &PgStore, _: &PgPool, url: &DatabaseUrl) -> TestResult {
+async fn concurrent_claim(store: &PgStore, _: &PgPool, url: &str) -> TestResult {
     store
         .seed_works(&[work("s", "us-east-1")?, work("s", "us-west-2")?])
         .await?;
-    let other = PgStore::open(url, PgWriteConfig::default()).await?;
+    let other =
+        crate::postgres_work::catalog_store::open_store(url, PgWriteConfig::default()).await?;
     let (left, right) = tokio::join!(claim(store, "s", 100), claim(&other, "s", 100));
     assert_ne!(left?.scope(), right?.scope());
     other.close().await;
@@ -99,8 +107,9 @@ async fn postgres_work_given_two_sweeps_when_seeded_then_one_identity_wins() -> 
     run(concurrent_seed).await
 }
 
-async fn concurrent_seed(store: &PgStore, _: &PgPool, url: &DatabaseUrl) -> TestResult {
-    let other = PgStore::open(url, PgWriteConfig::default()).await?;
+async fn concurrent_seed(store: &PgStore, _: &PgPool, url: &str) -> TestResult {
+    let other =
+        crate::postgres_work::catalog_store::open_store(url, PgWriteConfig::default()).await?;
     let a = [work("a", "us-east-1")?];
     let b = [work("b", "us-east-1")?];
     let (a, b) = tokio::join!(store.seed_works(&a), other.seed_works(&b));
@@ -119,7 +128,7 @@ async fn postgres_work_given_manifests_when_resumed_then_checked() -> TestResult
     run(resume).await
 }
 
-async fn resume(store: &PgStore, _: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn resume(store: &PgStore, _: &PgPool, _: &str) -> TestResult {
     let account = AccountId::parse("123456789012")?;
     let sweep = SweepId::new("s".to_owned())?;
     store.seed_works(&[work("s", "us-east-1")?]).await?;
@@ -142,6 +151,117 @@ async fn resume(store: &PgStore, _: &PgPool, _: &DatabaseUrl) -> TestResult {
         .finish_scope(lease, ScopeOutcome::Complete, at, None)
         .await?;
     Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_work_given_resume_then_pending_claim_is_fenced() -> TestResult {
+    run(resume_pending_claim).await
+}
+
+async fn resume_pending_claim(store: &PgStore, pool: &PgPool, url: &str) -> TestResult {
+    let account = AccountId::parse("123456789012")?;
+    let sweep = SweepId::new("resume-race".to_owned())?;
+    store
+        .create_sweep_manifest(&sweep, account.as_str())
+        .await?;
+    store
+        .seed_works(&[
+            work("resume-race", "us-east-1")?,
+            work("resume-race", "us-west-2")?,
+        ])
+        .await?;
+    let first = claim(store, "resume-race", 100).await?;
+    let second = claim(store, "resume-race", 100).await?;
+    let (pending, _expiring) = if first.scope() < second.scope() {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    store.release_lease(pending).await?;
+
+    // Keep the later leased row locked so the public resume operation pauses
+    // after it has acquired earlier rows in scope-key order. A concurrent
+    // unguarded claim must skip the earlier pending row locked by resume.
+    let mut blocker = pool.begin().await?;
+    let locked: (i64, i64) = sqlx::query_as(
+        "SELECT state,lease_until FROM inventory.work_queue WHERE sweep_id=$1 ORDER BY scope_key DESC LIMIT 1 FOR UPDATE",
+    )
+    .bind(sweep.as_str())
+    .fetch_one(&mut *blocker)
+    .await?;
+    assert_eq!(locked, (1, 120));
+    let resumer =
+        crate::postgres_work::catalog_store::open_store(url, PgWriteConfig::default()).await?;
+    let resume_account = account.clone();
+    let resume_sweep = sweep.clone();
+    let resume = tokio::spawn(async move {
+        let result = resumer.resume_sweep(&resume_sweep, &resume_account).await;
+        resumer.close().await;
+        result
+    });
+    let during_resume: TestResult<Option<WorkLease>> = async {
+        if !wait_for_lock_wait(
+            pool,
+            &resume,
+            "SELECT %generation,lease_until FROM work_queue%",
+        )
+        .await?
+        {
+            return Err("resume did not block on the deliberately locked expired lease".into());
+        }
+        let now = i64::try_from(std::time::UNIX_EPOCH.elapsed()?.as_millis())?;
+        Ok(store.claim(&sweep, now, 60_000).await?)
+    }
+    .await;
+
+    let unlocked = blocker.rollback().await;
+    let resumed = resume.await;
+    unlocked?;
+    if during_resume?.is_some() {
+        return Err("pending claim acquired a row while resume held its all-row lock".into());
+    }
+    resumed??;
+    let now = i64::try_from(std::time::UNIX_EPOCH.elapsed()?.as_millis())?;
+    let current = store
+        .claim(&sweep, now, 60_000)
+        .await?
+        .ok_or("pending claim returned no lease after resume")?;
+    store
+        .finish_scope(
+            current,
+            ScopeOutcome::Partial,
+            now.checked_add(1).ok_or("time overflow")?,
+            None,
+        )
+        .await?;
+    Ok(())
+}
+
+async fn wait_for_lock_wait<T>(
+    pool: &PgPool,
+    task: &tokio::task::JoinHandle<T>,
+    query_pattern: &str,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        if task.is_finished() {
+            return Ok(false);
+        }
+        let waiting: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND state='active' AND wait_event_type='Lock' AND query LIKE $1)",
+        )
+        .bind(query_pattern)
+        .fetch_one(pool)
+        .await?;
+        if waiting {
+            return Ok(true);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Ok(false);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
 }
 
 async fn check_manifest(store: &PgStore, sweep: &SweepId, account: &AccountId) -> TestResult {
@@ -176,7 +296,7 @@ async fn postgres_work_given_max_generation_when_claimed_then_overflow_is_atomic
     run(overflow).await
 }
 
-async fn overflow(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn overflow(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     store.seed_works(&[work("s", "us-east-1")?]).await?;
     sqlx::query("UPDATE inventory.work_queue SET generation=9223372036854775807")
         .execute(pool)
@@ -201,7 +321,7 @@ async fn postgres_work_given_5001_scopes_when_seeded_then_all_batches_persist() 
     run(batches).await
 }
 
-async fn batches(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn batches(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let works = (0..5_001)
         .map(|n| work("s", &format!("us-east-{n}")))
         .collect::<TestResult<Vec<_>>>()?;
@@ -231,7 +351,7 @@ async fn postgres_work_given_invalid_context_when_seeded_then_batch_is_atomic() 
     run(invalid_batch).await
 }
 
-async fn invalid_batch(store: &PgStore, _: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn invalid_batch(store: &PgStore, _: &PgPool, _: &str) -> TestResult {
     let good = work("s", "us-east-1")?;
     let bad = good.clone().with_context(vec![0])?;
     assert!(store.seed_works(&[good, bad]).await.is_err());
@@ -246,7 +366,7 @@ async fn postgres_work_given_unavailable_regions_when_seeded_then_only_supported
     run(unavailable_regions).await
 }
 
-async fn unavailable_regions(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn unavailable_regions(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let sweep = SweepId::new("regions".to_owned())?;
     let mut unavailable = work("regions", "ap-northeast-3")?;
     unavailable.mark_region_unavailable();

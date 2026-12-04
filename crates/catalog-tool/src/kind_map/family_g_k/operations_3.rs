@@ -1,97 +1,39 @@
 use crate::kind_map::OperationMapping;
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
 
-pub(super) const ENTRIES: &[OperationMapping<'static>] = &[
-    operation("iot", "ListPolicies", "AWS::IoT::Policy"),
-    operation("iot", "ListBillingGroups", "AWS::IoT::BillingGroup"),
-    operation("iot", "ListRoleAliases", "AWS::IoT::RoleAlias"),
-    operation(
-        "iot",
-        "ListDomainConfigurations",
-        "AWS::IoT::DomainConfiguration",
-    ),
-    operation("iot", "ListCustomMetrics", "AWS::IoT::CustomMetric"),
-    operation("iot", "DescribeCustomMetric", "AWS::IoT::CustomMetric"),
-    operation("iot", "ListDimensions", "AWS::IoT::Dimension"),
-    operation(
-        "iot",
-        "ListAttachedPolicies",
-        "AWS::ApiOnly::IoTPolicyAttachment",
-    ),
-    operation(
-        "iot-managed-integrations",
-        "ListManagedThings",
-        "AWS::ApiOnly::IoTManagedIntegrationsManagedThing",
-    ),
-    operation(
-        "iot-managed-integrations",
-        "ListCredentialLockers",
-        "AWS::ApiOnly::IoTManagedIntegrationsCredentialLocker",
-    ),
-    operation(
-        "iot-managed-integrations",
-        "ListCloudConnectors",
-        "AWS::ApiOnly::IoTManagedIntegrationsCloudConnector",
-    ),
-    operation(
-        "iot-managed-integrations",
-        "ListConnectorDestinations",
-        "AWS::ApiOnly::IoTManagedIntegrationsConnectorDestination",
-    ),
-    operation(
-        "iot-managed-integrations",
-        "ListProvisioningProfiles",
-        "AWS::ApiOnly::IoTManagedIntegrationsProvisioningProfile",
-    ),
-    operation(
-        "iot-wireless",
-        "ListWirelessDevices",
-        "AWS::IoTWireless::WirelessDevice",
-    ),
-    operation(
-        "iot-wireless",
-        "ListWirelessGateways",
-        "AWS::IoTWireless::WirelessGateway",
-    ),
-    operation(
-        "iot-wireless",
-        "ListDeviceProfiles",
-        "AWS::IoTWireless::DeviceProfile",
-    ),
-    operation(
-        "iot-wireless",
-        "ListServiceProfiles",
-        "AWS::IoTWireless::ServiceProfile",
-    ),
-    operation(
-        "iot-wireless",
-        "ListDestinations",
-        "AWS::IoTWireless::Destination",
-    ),
-    operation(
-        "iot-wireless",
-        "ListMulticastGroups",
-        "AWS::IoTWireless::MulticastGroup",
-    ),
-    operation(
-        "iot-wireless",
-        "ListFuotaTasks",
-        "AWS::IoTWireless::FuotaTask",
-    ),
-    operation(
-        "iotdeviceadvisor",
-        "ListSuiteDefinitions",
-        "AWS::IoTCoreDeviceAdvisor::SuiteDefinition",
-    ),
-    operation("iotfleetwise", "ListFleets", "AWS::IoTFleetWise::Fleet"),
-    operation(
-        "iotfleetwise",
-        "ListSignalCatalogs",
-        "AWS::IoTFleetWise::SignalCatalog",
-    ),
-    operation(
-        "iotfleetwise",
-        "ListModelManifests",
-        "AWS::IoTFleetWise::ModelManifest",
-    ),
+pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
+    "iot" => {
+        "ListPolicies" => "AWS::IoT::Policy",
+        "ListBillingGroups" => "AWS::IoT::BillingGroup",
+        "ListRoleAliases" => "AWS::IoT::RoleAlias",
+        "ListDomainConfigurations" => "AWS::IoT::DomainConfiguration",
+        "ListCustomMetrics" => "AWS::IoT::CustomMetric",
+        "DescribeCustomMetric" => "AWS::IoT::CustomMetric",
+        "ListDimensions" => "AWS::IoT::Dimension",
+        "ListAttachedPolicies" => "AWS::ApiOnly::IoTPolicyAttachment",
+    },
+    "iot-managed-integrations" => {
+        "ListManagedThings" => "AWS::ApiOnly::IoTManagedIntegrationsManagedThing",
+        "ListCredentialLockers" => "AWS::ApiOnly::IoTManagedIntegrationsCredentialLocker",
+        "ListCloudConnectors" => "AWS::ApiOnly::IoTManagedIntegrationsCloudConnector",
+        "ListConnectorDestinations" => "AWS::ApiOnly::IoTManagedIntegrationsConnectorDestination",
+        "ListProvisioningProfiles" => "AWS::ApiOnly::IoTManagedIntegrationsProvisioningProfile",
+    },
+    "iot-wireless" => {
+        "ListWirelessDevices" => "AWS::IoTWireless::WirelessDevice",
+        "ListWirelessGateways" => "AWS::IoTWireless::WirelessGateway",
+        "ListDeviceProfiles" => "AWS::IoTWireless::DeviceProfile",
+        "ListServiceProfiles" => "AWS::IoTWireless::ServiceProfile",
+        "ListDestinations" => "AWS::IoTWireless::Destination",
+        "ListMulticastGroups" => "AWS::IoTWireless::MulticastGroup",
+        "ListFuotaTasks" => "AWS::IoTWireless::FuotaTask",
+    },
+    "iotdeviceadvisor" => {
+        "ListSuiteDefinitions" => "AWS::IoTCoreDeviceAdvisor::SuiteDefinition",
+    },
+    "iotfleetwise" => {
+        "ListFleets" => "AWS::IoTFleetWise::Fleet",
+        "ListSignalCatalogs" => "AWS::IoTFleetWise::SignalCatalog",
+        "ListModelManifests" => "AWS::IoTFleetWise::ModelManifest",
+    },
 ];

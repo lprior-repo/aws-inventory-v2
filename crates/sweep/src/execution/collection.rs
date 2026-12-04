@@ -3,82 +3,117 @@ use crate::ProgressEvent;
 use crate::control::Progress;
 use crate::metrics::{Accumulators, complete, elapsed_ms};
 use std::time::Instant;
+const REQUEST_DEADLINE: Duration = Duration::from_secs(30);
 
 mod fleet;
 pub(super) use fleet::collect_shared;
 
 pub(super) struct Resources {
-    client: Client,
+    context: Context,
+    statistics: StatisticsHandle,
+    statistics_baseline: Statistics,
+    report_transport_statistics: bool,
     pub executor: ApiExecutor,
     home: RegionId,
     lease_ms: i64,
     metrics: Accumulators,
     resolved_endpoints: super::resolved_endpoints::ResolvedEndpoints,
-    shared_transport: bool,
+    pub(super) cooperative_pages: bool,
     shutdown_grace: Duration,
+}
+pub(super) struct ResourcesOptions {
+    pub http_client: SharedHttpClient,
+    pub cancellation: tokio_util::sync::CancellationToken,
+    pub max_body_bytes: usize,
+    pub statistics: StatisticsHandle,
+    pub report_transport_statistics: bool,
+    pub executor: Option<ApiExecutor>,
 }
 
 impl Resources {
-    pub(super) fn new(
+    pub(super) async fn new(
         config: &SweepConfig,
         credentials: &impl CredentialSource,
+        cancellation: tokio_util::sync::CancellationToken,
     ) -> Result<Self, SweepError> {
         config.validate()?;
-        let client = Client::new(transport_config(config, descriptors::soft_open_files())?)?;
-        Self::build(config, credentials, client, false, None)
+        let http_options = transport_options(config, descriptors::soft_open_files()).await?;
+        let http_client = shared_http_client(http_options).map_err(SweepError::Api)?;
+        Self::with_http_client(
+            config,
+            credentials,
+            ResourcesOptions {
+                http_client,
+                cancellation,
+                max_body_bytes: DEFAULT_RESPONSE_BODY_LIMIT,
+                statistics: StatisticsHandle::default(),
+                report_transport_statistics: true,
+                executor: None,
+            },
+        )
+        .await
     }
 
-    pub(super) fn with_client(
+    pub(super) async fn with_http_client(
         config: &SweepConfig,
         credentials: &impl CredentialSource,
-        client: Client,
+        options: ResourcesOptions,
     ) -> Result<Self, SweepError> {
         config.validate()?;
-        Self::build(config, credentials, client, true, None)
+        Self::build(config, credentials, options).await
     }
 
-    pub(super) fn with_client_executor(
+    async fn build(
         config: &SweepConfig,
         credentials: &impl CredentialSource,
-        client: Client,
-        executor: ApiExecutor,
+        options: ResourcesOptions,
     ) -> Result<Self, SweepError> {
-        config.validate()?;
-        Self::build(config, credentials, client, true, Some(executor))
-    }
-
-    fn build(
-        config: &SweepConfig,
-        credentials: &impl CredentialSource,
-        client: Client,
-        shared_transport: bool,
-        executor: Option<ApiExecutor>,
-    ) -> Result<Self, SweepError> {
-        let settings = executor_config(config.concurrency, config.per_bucket_concurrency)?;
+        let ResourcesOptions {
+            http_client,
+            cancellation,
+            max_body_bytes,
+            statistics,
+            report_transport_statistics,
+            executor,
+        } = options;
+        let settings = executor_config();
         let lease_ms = lease_budget(settings)?;
         let executor = match executor {
             Some(executor) => executor,
-            None => ApiExecutor::with_default_policy(
-                settings,
-                rate::policy(
-                    config.max_rps,
-                    config.max_rps_milli,
-                    config.initial_rps,
-                    settings.per_bucket_concurrency,
-                ),
-                std::collections::BTreeMap::new(),
-            )?,
+            None => ApiExecutor::new(settings)?,
         };
         let home = RegionId::parse(credentials.region())
             .map_err(|_| SweepError::InvalidConfig("profile region is invalid"))?;
+        let endpoint_url = config.endpoint_override()?.map(str::to_owned);
+        let statistics_baseline = statistics.snapshot();
+        let context = Context::new(
+            ContextOptions {
+                region: aws_types::region::Region::new(credentials.region().to_owned()),
+                endpoint_url,
+                credentials_provider: credentials.credentials_provider(),
+                credential_scope: uuid::Uuid::new_v4().to_string(),
+                timeout: REQUEST_DEADLINE,
+
+                max_body_bytes,
+                cancellation,
+                statistics: Some(statistics.clone()),
+                http_client: Some(http_client),
+            },
+            credentials.sdk_config(),
+        )
+        .await
+        .map_err(SweepError::Api)?;
         Ok(Self {
-            client,
+            context,
+            statistics,
+            statistics_baseline,
+            report_transport_statistics,
             executor,
             home,
             lease_ms,
             metrics: Accumulators::default(),
             resolved_endpoints: Default::default(),
-            shared_transport,
+            cooperative_pages: false,
             shutdown_grace: Duration::from_millis(LEASE_MARGIN_MS),
         })
     }
@@ -97,34 +132,70 @@ impl Resources {
     }
 
     fn complete(&self, metrics: &mut crate::SweepMetrics) {
-        complete(
-            metrics,
-            &self.metrics,
-            self.executor.stats(),
-            if self.shared_transport {
-                Default::default()
-            } else {
-                self.client.statistics()
-            },
-        );
+        let transport = self.report_transport_statistics.then(|| {
+            let current = self.statistics.snapshot();
+            Statistics {
+                requests_sent: current
+                    .requests_sent
+                    .saturating_sub(self.statistics_baseline.requests_sent),
+                bytes_read: current
+                    .bytes_read
+                    .saturating_sub(self.statistics_baseline.bytes_read),
+                bytes_written: current
+                    .bytes_written
+                    .saturating_sub(self.statistics_baseline.bytes_written),
+                request_errors: current
+                    .request_errors
+                    .saturating_sub(self.statistics_baseline.request_errors),
+                connections_opened: current
+                    .connections_opened
+                    .saturating_sub(self.statistics_baseline.connections_opened),
+                connections_closed: current
+                    .connections_closed
+                    .saturating_sub(self.statistics_baseline.connections_closed),
+                requests_reused: current
+                    .requests_reused
+                    .saturating_sub(self.statistics_baseline.requests_reused),
+                handshake_ns: current
+                    .handshake_ns
+                    .saturating_sub(self.statistics_baseline.handshake_ns),
+                timeouts: current
+                    .timeouts
+                    .saturating_sub(self.statistics_baseline.timeouts),
+                idle_pool_evictions: current
+                    .idle_pool_evictions
+                    .saturating_sub(self.statistics_baseline.idle_pool_evictions),
+                connection_admission_wait_ns: current
+                    .connection_admission_wait_ns
+                    .saturating_sub(self.statistics_baseline.connection_admission_wait_ns),
+                handshake_p99_ns: current.handshake_p99_ns,
+                handshake_max_ns: current.handshake_max_ns,
+                http2_requests: current
+                    .http2_requests
+                    .saturating_sub(self.statistics_baseline.http2_requests),
+                hosts: current.hosts.saturating_sub(self.statistics_baseline.hosts),
+            }
+        });
+        complete(metrics, &self.metrics, self.executor.stats(), transport);
     }
 
     pub(super) fn bootstrap<'a, 'catalog, C: CredentialSource>(
         &'a self,
         catalog: &'a RuntimeCatalog<'catalog>,
         config: &'a SweepConfig,
-        credentials: &'a C,
+        _credentials: &'a C,
     ) -> BootstrapContext<'a, 'catalog, C> {
         BootstrapContext {
             catalog,
-            client: &self.client,
+            client: &self.context,
             executor: &self.executor,
-            credentials,
             home: &self.home,
             config,
             metrics: &self.metrics,
             resolved_endpoints: &self.resolved_endpoints,
             shutdown_grace: self.shutdown_grace,
+            _credential_source: std::marker::PhantomData,
+            cooperative_pages: self.cooperative_pages,
         }
     }
 }
@@ -138,7 +209,10 @@ pub(super) async fn collect(
     progress: &Progress,
     graph_pending: impl Future<Output = Result<u64, inventory_engine::inventory::StoreError>> + Send,
 ) -> Result<SweepSummary, SweepError> {
-    resources.client.register_successful_api_latency_services(
+    resources
+        .metrics
+        .begin_collection(config.catalog_loaded_ms, config.phase_origin);
+    resources.context.register_successful_api_latency_services(
         catalog.plans().iter().map(|plan| plan.service_name()),
     );
     let bootstrap = resources.bootstrap(catalog, config, credentials);
@@ -158,7 +232,11 @@ pub(super) async fn collect(
         "region count exceeds progress range",
     )
     .await?;
+    // The outbox is global, not account-local. A fleet takes one snapshot after
+    // its accounts settle instead of rescanning a growing outbox N times.
+    metrics.endpoint_absent_scopes = resources.metrics.known_absent_endpoints.skipped_scopes();
     summary.graph_pending = graph_pending.await?;
+    resources.metrics.finished();
     resources.complete(&mut metrics);
     summary.metrics = metrics;
     Ok(summary)

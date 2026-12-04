@@ -1,4 +1,4 @@
-use super::persistence::{Edge, Resource, apply, assert_state, wire};
+use super::persistence::{Edge, Resource, apply, assert_state, build_page_request, wire};
 use super::*;
 use crate::execution::draining;
 use inventory_engine::inventory::{PgStore, SchemaRegistry};
@@ -67,11 +67,13 @@ async fn pages(
                 lease.scope().operation().as_str(),
             )
             .ok_or("native plan absent")?;
-        let (request, wire) = wire(plan, &lease)?;
+        let page_request = build_page_request(plan, &lease)?;
+        let wire = wire(plan, &page_request).await?;
         let signature = format!(
-            "{}|{}|{}",
+            "{}|{}|{}|{}",
             plan.operation_name(),
-            wire.uri(),
+            wire.uri().path(),
+            wire.uri().query().map_or("", |query| query),
             std::str::from_utf8(wire.body())?
         );
         assert!(
@@ -83,7 +85,7 @@ async fn pages(
         } else {
             lattice::page(plan, &lease, &wire, reverse)?
         };
-        apply(&store, catalog, plan, lease, &request, body).await?;
+        apply(&store, catalog, plan, lease, &page_request, body).await?;
     }
     let store = crate::test_store::open_with_catalog(database, catalog.raw_bytes()).await?;
     assert!(

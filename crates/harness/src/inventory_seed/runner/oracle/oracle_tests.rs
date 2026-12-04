@@ -17,7 +17,7 @@ fn output(
         kind: kind.clone(),
         id: identity.clone(),
     };
-    let record = wire::input_record([(vec![FieldId::new(1)?], Value::Text(observed.to_owned()))])?;
+    let record = sdk::input_record([(vec![FieldId::new(1)?], Value::Text(observed.to_owned()))])?;
     let resource = SeedResourceIdentity {
         step: StepId::new(u16::from(step)),
         kind,

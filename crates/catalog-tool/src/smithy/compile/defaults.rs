@@ -1,4 +1,4 @@
-use super::CompileError;
+use super::{CompileError, encode};
 use crate::smithy::model::{Shape, ShapeKind};
 use inventory_core::{catalog::CatalogKey, record::Value};
 use serde_json::Value as Json;
@@ -71,25 +71,7 @@ fn shape_kind<'a>(target: &str, shapes: &'a BTreeMap<String, Shape>) -> Option<&
             ShapeKind::IntEnum { .. } => Some("integer"),
             _ => None,
         })
-        .or_else(|| prelude_scalar(target))
-}
-
-fn prelude_scalar(target: &str) -> Option<&'static str> {
-    match target.strip_prefix("smithy.api#")? {
-        "Blob" => Some("blob"),
-        "Boolean" | "PrimitiveBoolean" => Some("boolean"),
-        "String" => Some("string"),
-        "Byte" | "PrimitiveByte" => Some("byte"),
-        "Short" | "PrimitiveShort" => Some("short"),
-        "Integer" | "PrimitiveInteger" => Some("integer"),
-        "Long" | "PrimitiveLong" => Some("long"),
-        "Float" | "PrimitiveFloat" => Some("float"),
-        "Double" | "PrimitiveDouble" => Some("double"),
-        "Timestamp" => Some("timestamp"),
-        "BigInteger" => Some("bigInteger"),
-        "BigDecimal" => Some("bigDecimal"),
-        _ => None,
-    }
+        .or_else(|| encode::prelude_scalar(target))
 }
 
 #[cfg(test)]

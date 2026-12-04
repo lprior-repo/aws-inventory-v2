@@ -21,12 +21,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListAccessGrants",
             OperationOverlay {
                 queryable: vec![path("grantArn")?],
-                ..read(
-                    "items",
-                    Identity::Arn(path("grantArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("items", "grantArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -39,36 +34,21 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListDomains",
             OperationOverlay {
                 queryable: vec![path("domainArn")?],
-                ..read(
-                    "items",
-                    Identity::Arn(path("domainArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("items", "domainArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
             "ListIntegrations",
             OperationOverlay {
                 queryable: vec![path("integrationArn")?],
-                ..read(
-                    "items",
-                    Identity::Arn(path("integrationArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("items", "integrationArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
             "ListSpaces",
             OperationOverlay {
                 queryable: vec![path("spaceArn")?],
-                ..read(
-                    "items",
-                    Identity::Arn(path("spaceArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("items", "spaceArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -164,12 +144,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListLookups",
             OperationOverlay {
                 queryable: vec![path("name")?],
-                ..read(
-                    "items",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("items", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (

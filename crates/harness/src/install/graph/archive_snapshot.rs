@@ -1,9 +1,10 @@
 use std::fs::File;
-use std::io::{Read, Seek, Write};
+use std::io::{Read, Seek};
 
 use rustix::fs::{MemfdFlags, SealFlags};
 use sha2::{Digest, Sha256};
 
+use super::super::HashWriter;
 use super::{MAX_DOWNLOAD, reject};
 use crate::HarnessError;
 
@@ -41,17 +42,4 @@ pub(super) fn verify(file: &mut File, expected: &str) -> Result<(), HarnessError
         return Err(reject("digest or download byte bound"));
     }
     Ok(())
-}
-
-struct HashWriter(Sha256);
-
-impl Write for HashWriter {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.update(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
 }

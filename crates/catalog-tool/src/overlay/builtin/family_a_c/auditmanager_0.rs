@@ -26,12 +26,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is delegations; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Gets a list of delegations from an audit owner to a delegate.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "GetEvidenceFileUploadUrl",
-            deferred_missing_binding(
-                &["fileName"],
-                "Creates a presigned Amazon S3 URL that can be used to upload a file as manual evidence. For instructions on how to use this operation, see Upload a file from your browser in the Audit Manager User Guide . The following…",
-            ),
+            &["fileName"],
+            "Creates a presigned Amazon S3 URL that can be used to upload a file as manual evidence. For instructions on how to use this operation, see Upload a file from your browser in the Audit Manager User Guide . The following…",
         ),
         (
             "GetInsights",
@@ -60,11 +58,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )]
                 .into_iter()
                 .collect(),
-                ..read(
+                ..super::regional_arn(
                     "frameworkMetadataList",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -112,11 +109,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )]
                 .into_iter()
                 .collect(),
-                ..read(
+                ..super::regional_arn(
                     "controlMetadataList",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),

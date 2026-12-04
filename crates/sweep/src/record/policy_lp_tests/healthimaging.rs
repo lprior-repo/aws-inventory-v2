@@ -21,8 +21,9 @@ fn given_healthimaging_summary_when_arn_is_omitted_then_canonical_fallback_match
         list,
         json!({"datastoreSummaries":[{"datastoreId":id,"datastoreName":"images","datastoreStatus":"ACTIVE"}]}),
     )?;
-    let described = rows(
+    let described = rows_with_request(
         detail,
+        json!({"datastoreId":id}),
         json!({"datastoreProperties":{"datastoreId":id,"datastoreName":"images","datastoreStatus":"ACTIVE","datastoreArn":arn}}),
     )?;
     let list_key = key(list, listed.first().ok_or("summary absent")?, "us-east-1")?;
@@ -38,7 +39,11 @@ fn given_healthimaging_summary_when_arn_is_omitted_then_canonical_fallback_match
         json!({"datastoreId":id}),
         json!({"datastoreId":id,"datastoreArn":null}),
     ] {
-        let described = rows(detail, json!({"datastoreProperties":properties}))?;
+        let described = rows_with_request(
+            detail,
+            json!({"datastoreId":id}),
+            json!({"datastoreProperties":properties}),
+        )?;
         assert_eq!(
             key(
                 detail,
@@ -76,7 +81,11 @@ fn given_healthimaging_explicit_arn_when_decoded_then_actual_partition_is_preser
         let plan = runtime
             .lookup("medical-imaging", name)
             .ok_or("plan absent")?;
-        let selected = rows(plan, response)?;
+        let selected = if name == "GetDatastore" {
+            rows_with_request(plan, json!({"datastoreId":id}), response)?
+        } else {
+            rows(plan, response)?
+        };
         assert_eq!(selected.len(), 1);
         assert_eq!(
             key(plan, selected.first().ok_or("row absent")?, "cn-north-1")?
@@ -136,7 +145,8 @@ fn given_healthimaging_canonical_owner_when_tag_endpoint_decodes_then_snapshot_t
         ),
         (json!({"tags":{}}), vec![]),
     ] {
-        let response_rows = rows(tags, response)?;
+        let response_rows =
+            rows_with_request(tags, json!({"resourceArn":owner.id.as_str()}), response)?;
         let row = response_rows.first().ok_or("tag response absent")?;
         let snapshot = tag_observation(row, &owner, &endpoint.tags)?;
         assert_eq!(snapshot.resource(), &owner);
@@ -171,7 +181,11 @@ fn given_healthimaging_present_bad_arn_when_decoded_then_canonical_fallback_is_n
             let plan = runtime
                 .lookup("medical-imaging", operation)
                 .ok_or("operation absent")?;
-            let selected = rows(plan, response)?;
+            let selected = if operation == "GetDatastore" {
+                rows_with_request(plan, json!({"datastoreId":id}), response)?
+            } else {
+                rows(plan, response)?
+            };
             assert!(key(plan, selected.first().ok_or("row absent")?, "us-east-1").is_err());
         }
     }

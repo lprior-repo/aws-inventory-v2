@@ -23,7 +23,7 @@ async fn given_ambiguous_group_when_candidates_are_tombstoned_then_resolution_re
         4,
     )
     .await?;
-    assert_eq!(status(&pool).await?, (1, "ambiguous".to_owned()));
+    assert_eq!(status(&pool).await?, (1, Some("ambiguous".to_owned())));
     persist(
         &store,
         &catalog,
@@ -32,7 +32,7 @@ async fn given_ambiguous_group_when_candidates_are_tombstoned_then_resolution_re
         5,
     )
     .await?;
-    assert_eq!(status(&pool).await?, (1, "ambiguous".to_owned()));
+    assert_eq!(status(&pool).await?, (1, Some("ambiguous".to_owned())));
     persist(
         &store,
         &catalog,
@@ -41,7 +41,7 @@ async fn given_ambiguous_group_when_candidates_are_tombstoned_then_resolution_re
         6,
     )
     .await?;
-    assert_eq!(status(&pool).await?, (1, "resolved".to_owned()));
+    assert_eq!(status(&pool).await?, (1, Some("resolved".to_owned())));
     assert_eq!(
         crate::test_store::projection_edges_for(&store, &key()?, None, 100)
             .await?
@@ -69,7 +69,7 @@ async fn given_ambiguous_group_when_candidates_are_tombstoned_then_resolution_re
         8,
     )
     .await?;
-    assert_eq!(status(&pool).await?, (1, "unresolved".to_owned()));
+    assert_eq!(status(&pool).await?, (1, Some("unresolved".to_owned())));
     assert_eq!(
         crate::test_store::projection_edges_for(&store, &key()?, None, 100)
             .await?
@@ -94,7 +94,7 @@ async fn given_ambiguous_group_when_candidates_are_tombstoned_then_resolution_re
     )
     .await?;
     let pool = crate::test_store::reader(&database).await?;
-    assert_eq!(status(&pool).await?, (1, "resolved".to_owned()));
+    assert_eq!(status(&pool).await?, (1, Some("resolved".to_owned())));
     assert_eq!(
         crate::test_store::projection_resources(&reopened, None, 100)
             .await?
@@ -127,7 +127,7 @@ async fn given_ambiguous_group_when_candidates_are_tombstoned_then_resolution_re
         10,
     )
     .await?;
-    assert_eq!(status(&pool).await?, (1, "ambiguous".to_owned()));
+    assert_eq!(status(&pool).await?, (1, Some("ambiguous".to_owned())));
     assert_eq!(
         crate::test_store::projection_edges_for(&reopened, &key()?, None, 100)
             .await?

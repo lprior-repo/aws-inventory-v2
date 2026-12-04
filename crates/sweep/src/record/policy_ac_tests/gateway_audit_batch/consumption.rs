@@ -5,7 +5,6 @@ pub(super) async fn consume_family(family: &Family) -> TestResult {
             "GetIntegration",
             "GetMethod",
             "GetModel",
-            "GetModels",
             "GetExport",
             "GetSdk",
             "PutRestApi",
@@ -43,7 +42,7 @@ pub(super) async fn consume_family(family: &Family) -> TestResult {
     )?;
     let root_request = input::root_bindings(parent, Some(&account), Some(&region))?;
     let body = json!({family.root_items:[{family.root_key:parent_id(family,"a")},{family.root_key:parent_id(family,"b")}]});
-    let response = decode(parent, &body)?;
+    let response = fixture_record(&body)?;
     let context = child::Context::new(parent, &sweep, &account, &home, &consumers);
     let (observations, children) = child::policy_dfgk_tests::project_children(
         &catalog,
@@ -160,8 +159,9 @@ pub(super) async fn consume_family(family: &Family) -> TestResult {
         let cursor = Cursor::decode(lease.token())?;
         let fields = cursor.request_fields(plan.pagination())?;
         let actual = input::merge_input(&base, &fields)?;
-        let wire = request::encode(plan, "https://fixture.example.test", &base, &fields)?;
         let resumed = lease.token().is_some();
+        let native = child_body(family, case, &parent_value, resumed)?;
+        let wire = super::super::sdk_request(plan, &actual, &native).await?;
         assert_wire(family, case, &wire, &parent_value, resumed)?;
         if resumed {
             assert_eq!(
@@ -179,10 +179,9 @@ pub(super) async fn consume_family(family: &Family) -> TestResult {
                 "later"
             );
         }
-        let native = child_body(family, case, &parent_value, resumed)?;
         let expected_page = page_keys(case, &parent_value, &native, &account, &region)?;
-        let response = decode(plan, &native)?;
         let ancestry = DiscoveryContext::decode(lease.context())?;
+        let response = &wire.record;
         let context = child::Context::new(plan, &sweep, &account, &home, &consumers);
         let (observations, children) = child::policy_dfgk_tests::project_children(
             &catalog,

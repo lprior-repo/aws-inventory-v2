@@ -1,4 +1,5 @@
 use super::bootstrap::BootstrapEntry;
+use super::validation::require_known_relation_kinds;
 use super::{ApiOnlyKind, KindEntry, KindMapError, KindTarget, ReviewedRelation, RuntimeOperation};
 use std::collections::BTreeSet;
 
@@ -48,17 +49,11 @@ fn validate_relations(
     relations: &[ReviewedRelation],
 ) -> Result<(), KindMapError> {
     relations.iter().try_for_each(|relation| {
-        std::iter::once(relation.source_kind.as_str())
-            .chain(relation.target_kinds.iter())
-            .try_for_each(|kind| {
-                if known.contains(kind) {
-                    return Ok(());
-                }
-                Err(KindMapError::UnknownRelationKind {
-                    relation: relation.relation.clone(),
-                    kind: kind.to_owned(),
-                })
-            })
+        require_known_relation_kinds(
+            known,
+            &relation.relation,
+            std::iter::once(relation.source_kind.as_str()).chain(relation.target_kinds.iter()),
+        )
     })
 }
 fn validate_bootstraps(

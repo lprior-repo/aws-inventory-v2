@@ -30,7 +30,7 @@ async fn given_bound_channel_when_summary_parent_is_equal_absent_or_hostile_then
             Some(json!("arn:aws-cn:ivs:us-east-1:123456789012:channel/owner")),
             false,
         ),
-        ("null", Some(Json::Null), true),
+        ("null", Some(Json::Null), false),
         ("wrong-type", Some(json!(7)), false),
     ] {
         let scenario = Scenario::new(&catalog, label).await?;
@@ -40,7 +40,7 @@ async fn given_bound_channel_when_summary_parent_is_equal_absent_or_hostile_then
             .claim(&scenario.sweep, 1001, 10000)
             .await?
             .ok_or("channel lease absent")?;
-        let (request, _) = scenario.prepared_request(root, &lease)?;
+        let (request, _) = scenario.prepared_request(root, &lease).await?;
         scenario
             .apply(
                 &catalog,
@@ -60,7 +60,7 @@ async fn given_bound_channel_when_summary_parent_is_equal_absent_or_hostile_then
             lease.scope().parent().map(|parent| parent.id.as_str()),
             Some(owner)
         );
-        let (request, wire) = scenario.prepared_request(child, &lease)?;
+        let (request, wire) = scenario.prepared_request(child, &lease).await?;
         let body: Json = serde_json::from_slice(wire.body())?;
         assert_eq!(wire.method(), http::Method::POST);
         assert_eq!(wire.uri().path(), "/ListStreamKeys");

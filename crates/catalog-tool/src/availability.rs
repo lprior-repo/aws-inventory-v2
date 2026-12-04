@@ -14,6 +14,31 @@ use crate::{
 const SSM_ROOT: &str = "/aws/service/global-infrastructure/services";
 const REPORT_FILE: &str = "aws-service-regions.report";
 
+fn first_available_candidate(
+    candidates: &[String],
+    cache: &mut BTreeMap<String, Option<BTreeSet<String>>>,
+    mut fetch: impl FnMut(&str) -> Result<Option<BTreeSet<String>>, Error>,
+) -> Result<Option<String>, Error> {
+    candidates.iter().try_fold(None, |selected, candidate| {
+        if selected.is_some() {
+            return Ok(selected);
+        }
+        let regions = match cache.get(candidate) {
+            Some(regions) => regions.clone(),
+            None => {
+                let regions = fetch(candidate)?;
+                cache.insert(candidate.clone(), regions.clone());
+                regions
+            }
+        };
+        if regions.is_some() {
+            Ok(Some(candidate.clone()))
+        } else {
+            Ok(None)
+        }
+    })
+}
+
 #[derive(Debug, Error)]
 pub enum Error {
     #[error("snapshot date must use YYYY-MM-DD format")]
@@ -67,23 +92,24 @@ pub fn run(
             Ok(prefixes)
         },
     )?;
-    let service_ssm_names = service_prefixes
-        .into_iter()
-        .map(|(service, prefix)| (service, ssm_service_name(&prefix).to_owned()))
-        .collect::<BTreeMap<_, _>>();
-    let ssm_names = service_ssm_names
-        .values()
-        .map(String::as_str)
-        .collect::<BTreeSet<_>>();
-    let ssm_regions = ssm_names.into_iter().try_fold(
-        BTreeMap::<String, BTreeSet<String>>::new(),
-        |mut regions_by_service, ssm_name| -> Result<_, Error> {
-            if let Some(regions) = fetch_regions(ssm_name, profile)? {
-                regions_by_service.insert(ssm_name.to_owned(), regions);
+    let mut region_cache = BTreeMap::new();
+    let service_ssm_names = service_prefixes.into_iter().try_fold(
+        BTreeMap::new(),
+        |mut services, (service, prefix)| {
+            let candidates = ssm_service_candidates(&service, &prefix);
+            let selected = first_available_candidate(&candidates, &mut region_cache, |name| {
+                fetch_regions(name, profile)
+            })?;
+            if let Some(ssm_name) = selected {
+                services.insert(service, ssm_name);
             }
-            Ok(regions_by_service)
+            Ok::<_, Error>(services)
         },
     )?;
+    let ssm_regions = region_cache
+        .into_iter()
+        .filter_map(|(name, regions)| regions.map(|regions| (name, regions)))
+        .collect();
     let text = render(snapshot_date, &service_ssm_names, &ssm_regions);
     let report_path = root.join("catalog").join(REPORT_FILE);
     report::publish(&report_path, &text, mode)?;
@@ -172,6 +198,28 @@ fn ssm_service_name(endpoint_prefix: &str) -> &str {
         // Everything else uses the endpoint prefix as-is
         _ => endpoint_prefix,
     }
+}
+fn ssm_service_candidates(service: &str, endpoint_prefix: &str) -> Vec<String> {
+    let mapped_prefix = ssm_service_name(endpoint_prefix);
+    let normalized_prefix = normalize_ssm_name(endpoint_prefix);
+    let normalized_service = normalize_ssm_name(service);
+    let mut seen = BTreeSet::new();
+    [
+        mapped_prefix.to_owned(),
+        endpoint_prefix.to_owned(),
+        normalized_prefix,
+        service.to_owned(),
+        normalized_service,
+    ]
+    .into_iter()
+    .filter(|candidate| !candidate.is_empty() && seen.insert(candidate.clone()))
+    .collect()
+}
+
+fn normalize_ssm_name(name: &str) -> String {
+    name.chars()
+        .filter(|character| !matches!(character, '-' | '.'))
+        .collect()
 }
 
 fn endpoint_prefix(file: &Path) -> Result<Option<String>, Error> {
@@ -345,6 +393,41 @@ mod tests {
             ssm_service_name("api.iotmanagedintegrations"),
             "iot-managed-integrations"
         );
+        let cloudwatch = ssm_service_candidates("cloudwatch", "monitoring");
+        assert_eq!(cloudwatch.first().map(String::as_str), Some("monitoring"));
+        assert!(cloudwatch.contains(&"cloudwatch".to_owned()));
+        let tagging = ssm_service_candidates("resource-groups-tagging-api", "tagging");
+        assert!(tagging.contains(&"resourcegroupstaggingapi".to_owned()));
+    }
+
+    #[test]
+    fn availability_stops_at_first_result_and_caches_shared_candidates() -> Result<(), Error> {
+        let candidates = vec!["canonical".to_owned(), "alias".to_owned()];
+        let mut cache = BTreeMap::new();
+        let mut queried = Vec::new();
+        let selected = first_available_candidate(&candidates, &mut cache, |name| {
+            queried.push(name.to_owned());
+            if name == "canonical" {
+                Ok(Some(BTreeSet::from(["us-east-1".to_owned()])))
+            } else {
+                Err(Error::AwsRequest {
+                    status: Some(1),
+                    stderr: "AccessDenied".to_owned(),
+                })
+            }
+        })?;
+        assert_eq!(selected.as_deref(), Some("canonical"));
+        assert_eq!(queried, ["canonical"]);
+
+        let shared_candidates = vec!["canonical".to_owned()];
+        let repeated = first_available_candidate(&shared_candidates, &mut cache, |_| {
+            Err(Error::AwsRequest {
+                status: Some(1),
+                stderr: "must not query cached candidate".to_owned(),
+            })
+        })?;
+        assert_eq!(repeated.as_deref(), Some("canonical"));
+        Ok::<(), Error>(())
     }
 
     #[test]

@@ -2,12 +2,10 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "CancelContractualInvestmentAttestation",
-            deferred_missing_binding(
-                &["attestationId", "contractArn", "reason"],
-                "Cancels a contractual investment attestation. This operation is idempotent, so retrying is safe. You can cancel an attestation only while it is still pending (its isCancellable value is true ).",
-            ),
+            &["attestationId", "contractArn", "reason"],
+            "Cancels a contractual investment attestation. This operation is idempotent, so retrying is safe. You can cancel an attestation only while it is still pending (its isCancellable value is true ).",
         ),
         (
             "ListBillingViewSegments",
@@ -39,12 +37,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is items; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the private pricing contracts that your Amazon Web Services account is an eligible payer account of. This operation is read-only and paginated.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "ListContractualInvestmentAttestations",
-            deferred_missing_binding(
-                &["contractArn"],
-                "Lists the investment attestations submitted under a specific private pricing contract. Use this operation to track attestation status, including the terminal statuses DISBURSED , REJECTED , and CANCELLED . This operation is…",
-            ),
+            &["contractArn"],
+            "Lists the investment attestations submitted under a specific private pricing contract. Use this operation to track attestation status, including the terminal statuses DISBURSED , REJECTED , and CANCELLED . This operation is…",
         ),
     ])
 }

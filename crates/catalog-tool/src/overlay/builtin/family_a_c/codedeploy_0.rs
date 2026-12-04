@@ -3,12 +3,10 @@ use crate::overlay::IdentityField;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "BatchGetDeploymentTargets",
-            deferred_missing_binding(
-                &["deploymentId", "targetIds"],
-                "Returns an array of one or more targets associated with a deployment. This method works with all compute types and should be used instead of the deprecated BatchGetDeploymentInstances . The maximum number of targets that can be…",
-            ),
+            &["deploymentId", "targetIds"],
+            "Returns an array of one or more targets associated with a deployment. This method works with all compute types and should be used instead of the deprecated BatchGetDeploymentInstances . The maximum number of targets that can be…",
         ),
         (
             "ContinueDeployment",
@@ -77,29 +75,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "ListApplications",
-            OperationOverlay {
-                queryable: vec![path("$")?],
-                ..read(
-                    "applications",
-                    Identity::Key(vec![path("$")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
+        ("ListApplications", list_string_items("applications")?),
         (
             "ListDeploymentConfigs",
-            OperationOverlay {
-                queryable: vec![path("$")?],
-                ..read(
-                    "deploymentConfigsList",
-                    Identity::Key(vec![path("$")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            list_string_items("deploymentConfigsList")?,
         ),
         (
             "ListDeploymentGroups",
@@ -126,18 +105,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
-            "ListDeployments",
-            OperationOverlay {
-                queryable: vec![path("$")?],
-                ..read(
-                    "deployments",
-                    Identity::Key(vec![path("$")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
+        ("ListDeployments", list_string_items("deployments")?),
         (
             "ListGitHubAccountTokenNames",
             deferred(
@@ -146,15 +114,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListOnPremisesInstances",
-            OperationOverlay {
-                queryable: vec![path("$")?],
-                ..read(
-                    "instanceNames",
-                    Identity::Key(vec![path("$")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
+            list_string_items("instanceNames")?,
         ),
         (
             "PutLifecycleEventHookExecutionStatus",
@@ -175,6 +135,18 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
     ])
+}
+
+fn list_string_items(items: &str) -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        queryable: vec![path("$")?],
+        ..read(
+            items,
+            Identity::Key(vec![path("$")?]),
+            Scope::Region,
+            token("nextToken", "nextToken")?,
+        )?
+    })
 }
 
 pub(super) const MODEL_DEFERRALS: &[&str] = &[

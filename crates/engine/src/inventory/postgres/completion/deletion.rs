@@ -7,9 +7,13 @@ use sqlx::{Postgres, QueryBuilder, Transaction};
 
 pub(super) use projection::project;
 
+// Two equivalent root sets. Keep the default planner path for large or
+// heavily scoped inventories, where the default anti join scales better.
+const ROOTS: &str = "SELECT r.account,r.region,r.kind,r.id FROM resources r WHERE r.account=$1 AND NOT EXISTS(SELECT 1 FROM resource_scopes s WHERE (s.account,s.region,s.kind,s.id)=(r.account,r.region,r.kind,r.id) AND s.missing_complete<2)";
+const ROOTS_SMALL: &str = "SELECT account,region,kind,id FROM resources WHERE account=$1 EXCEPT SELECT account,region,kind,id FROM resource_scopes WHERE account=$1 AND missing_complete<2";
+const SMALL_ACCOUNT: &str = "SELECT NOT EXISTS(SELECT 1 FROM resources WHERE account=$1 LIMIT 1 OFFSET 8192) AND NOT EXISTS(SELECT 1 FROM resource_scopes WHERE account=$1 LIMIT 1 OFFSET 8192)";
 const TREE: &str = concat!(
-    "CREATE TEMP TABLE inventory_retire_keys ON COMMIT DROP AS WITH RECURSIVE candidates(account,region,kind,id) AS (",
-    "SELECT r.account,r.region,r.kind,r.id FROM resources r WHERE r.account=$1 AND NOT EXISTS(SELECT 1 FROM resource_scopes s WHERE (s.account,s.region,s.kind,s.id)=(r.account,r.region,r.kind,r.id) AND s.missing_complete<2) UNION ",
+    "), candidates(account,region,kind,id) AS (SELECT * FROM roots UNION ",
     "SELECT p.child_account,p.child_region,p.child_kind,p.child_id FROM resource_parents p JOIN candidates c ON (p.parent_account,p.parent_region,p.parent_kind,p.parent_id)=(c.account,c.region,c.kind,c.id) WHERE p.child_account=$1), ",
     "survivors(account,region,kind,id) AS (SELECT c.* FROM candidates c JOIN resource_scopes s USING(account,region,kind,id) WHERE s.missing_complete<2 AND (NOT EXISTS(SELECT 1 FROM resource_parents p WHERE (p.child_account,p.child_region,p.child_kind,p.child_id,p.scope_key)=(c.account,c.region,c.kind,c.id,s.scope_key)) OR EXISTS(SELECT 1 FROM resource_parents p WHERE (p.child_account,p.child_region,p.child_kind,p.child_id,p.scope_key)=(c.account,c.region,c.kind,c.id,s.scope_key) AND NOT EXISTS(SELECT 1 FROM candidates parent WHERE (parent.account,parent.region,parent.kind,parent.id)=(p.parent_account,p.parent_region,p.parent_kind,p.parent_id)))) UNION ",
     "SELECT c.* FROM survivors parent JOIN resource_parents p ON (p.parent_account,p.parent_region,p.parent_kind,p.parent_id)=(parent.account,parent.region,parent.kind,parent.id) JOIN candidates c ON (c.account,c.region,c.kind,c.id)=(p.child_account,p.child_region,p.child_kind,p.child_id) JOIN resource_scopes s ON (s.account,s.region,s.kind,s.id,s.scope_key)=(c.account,c.region,c.kind,c.id,p.scope_key) WHERE s.missing_complete<2) SELECT * FROM candidates EXCEPT SELECT * FROM survivors"
@@ -23,19 +27,36 @@ pub(super) async fn stage(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
     account: &AccountId,
-) -> Result<(), StoreError> {
-    sqlx::query(TREE)
+) -> Result<bool, StoreError> {
+    let small: bool = sqlx::query_scalar(SMALL_ACCOUNT)
+        .bind(account.as_str())
+        .fetch_one(&mut **tx)
+        .await?;
+    let roots = if small { ROOTS_SMALL } else { ROOTS };
+    let query = sqlx::AssertSqlSafe(format!(
+        "CREATE TEMP TABLE inventory_retire_keys ON COMMIT DROP AS WITH RECURSIVE roots(account,region,kind,id) AS ({roots}{TREE}"
+    ));
+    let keys = sqlx::query(query)
         .bind(account.as_str())
         .execute(&mut **tx)
-        .await?;
-    sqlx::query("ALTER TABLE inventory_retire_keys ADD PRIMARY KEY(account,region,kind,id)")
-        .execute(&mut **tx)
-        .await?;
-    sqlx::query(SOURCES)
+        .await?
+        .rows_affected();
+    if keys != 0 {
+        sqlx::query("ALTER TABLE inventory_retire_keys ADD PRIMARY KEY(account,region,kind,id)")
+            .execute(&mut **tx)
+            .await?;
+    }
+    let sources = sqlx::query(SOURCES)
         .bind(sweep.as_str())
         .bind(account.as_str())
         .execute(&mut **tx)
-        .await?;
+        .await?
+        .rows_affected();
+    // Both apply phases consume only the staged rows. An empty retirement
+    // still records authoritative misses, success, and unobserved work.
+    if keys == 0 && sources == 0 {
+        return Ok(false);
+    }
     sqlx::query(
         "ALTER TABLE inventory_retire_sources ADD PRIMARY KEY(account,region,kind,id,scope_key)",
     )
@@ -43,7 +64,8 @@ pub(super) async fn stage(
     .await?;
     sqlx::query("UPDATE resource_scopes s SET missing_complete=greatest(s.missing_complete,2) FROM inventory_retire_sources r WHERE (s.account,s.region,s.kind,s.id,s.scope_key)=(r.account,r.region,r.kind,r.id,r.scope_key) AND s.missing_complete<2")
         .execute(&mut **tx).await?;
-    projection::stage(tx).await
+    projection::stage(tx).await?;
+    Ok(true)
 }
 
 pub(super) async fn remove(
@@ -68,9 +90,7 @@ async fn remove_kind(
 ) -> Result<(), StoreError> {
     let schema = store
         .registry
-        .schemas()
-        .iter()
-        .find(|schema| schema.kind().as_str() == kind)
+        .schema(&kind)
         .ok_or(StoreError::Invalid("retired resource kind has no schema"))?;
     let mut query = QueryBuilder::new("DELETE FROM \"");
     query

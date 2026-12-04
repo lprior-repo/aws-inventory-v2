@@ -4,7 +4,6 @@ mod populations;
 #[tokio::test]
 async fn given_custom_lenses_and_agent_profiles_when_native_pages_execute_then_operation_endpoint_auth_scope_and_goal_owners_are_preserved()
 -> TestResult {
-    use aws_wire::sign::{self, Body, Credentials, PathMode, PayloadHeader, Scope, SigningName};
     let catalog = RuntimeCatalog::from_bytes(catalog::bytes()?)?;
     let scenario = Scenario::new(&catalog, "tz-wellarchitected-completion").await?;
     scenario
@@ -15,6 +14,7 @@ async fn given_custom_lenses_and_agent_profiles_when_native_pages_execute_then_o
         )
         .await?;
     let (scenario, seen) = scenario.drain(&catalog, "wellarchitected", |plan, request, wire, resumed| {
+        assert_replay_host(wire)?;
         let p = if resumed { "2" } else { "1" };
         let endpoint = routing::resolve(plan, &RegionId::parse("us-east-1")?)?;
         assert_eq!(endpoint.signing_name, "wellarchitected");
@@ -22,18 +22,25 @@ async fn given_custom_lenses_and_agent_profiles_when_native_pages_execute_then_o
         assert_eq!(plan.scope(), PlanScope::Region);
         assert_eq!(wire.method(), http::Method::GET);
         if plan.operation_name() == "ListLenses" {
-            assert_eq!(wire.uri().host(), Some("wellarchitected.us-east-1.amazonaws.com"));
+            assert_eq!(
+                http::Uri::try_from(endpoint.url.as_str())?.host(),
+                Some("wellarchitected.us-east-1.amazonaws.com")
+            );
             assert_eq!(wire.uri().path(), "/lenses");
             assert!(wire.uri().query().unwrap_or_default().split('&').any(|pair| pair == "LensType=CUSTOM_SELF"));
             assert_token(wire, "NextToken", resumed)?;
             return Ok(page("LensSummaries", json!({"LensArn":format!("arn:aws:wellarchitected:us-east-1:123456789012:lens/custom-{p}"),"LensAlias":format!("custom-{p}"),"LensName":"owned","LensType":"CUSTOM_SELF","Owner":"123456789012","LensStatus":"PUBLISHED"}), !resumed, "NextToken"));
         }
-        assert_eq!(wire.uri().host(), Some("wellarchitected-agent.us-east-1.amazonaws.com"));
-        let scope = Scope { region: sign::Region::new(&endpoint.signing_region)?, name: SigningName::new(&endpoint.signing_name)? };
-        let uri = wire.uri().to_string();
-        let signed = sign::sign(&Credentials::new("A", "secret", None)?, &scope, std::time::SystemTime::UNIX_EPOCH,
-            sign::Request { method: wire.method(), uri: &uri, headers: wire.headers(), body: Body::Bytes(wire.body()), payload_header: PayloadHeader::Omit }, PathMode::Standard)?;
-        assert!(signed.get("authorization").ok_or("agent signing authorization absent")?.to_str()?.contains("/us-east-1/wellarchitected/aws4_request,"));
+        assert_eq!(
+            http::Uri::try_from(endpoint.url.as_str())?.host(),
+            Some("wellarchitected-agent.us-east-1.amazonaws.com")
+        );
+        let authorization = wire
+            .headers()
+            .get("authorization")
+            .ok_or("agent signing authorization absent")?
+            .to_str()?;
+        assert!(authorization.contains("/us-east-1/wellarchitected/aws4_request,"));
         assert_token(wire, "nextToken", resumed)?;
         match plan.operation_name() {
             "ListAgentProfiles" => {
@@ -125,7 +132,7 @@ async fn given_agent_profile_arns_outside_actual_request_authority_when_native_r
         let plan = catalog
             .lookup("wellarchitected", "ListAgentProfiles")
             .ok_or("profile plan absent")?;
-        let (request, _) = scenario.request(plan, &lease)?;
+        let (request, _) = scenario.request(plan, &lease).await?;
         let error = scenario.apply(&catalog, plan, lease, &request,
             json!({"items":[{"name":"foreign","arn":arn,"executionRoleArn":"arn:aws:iam::123456789012:role/inventory","aggregationConfiguration":[],"createdBy":"inventory","createdAt":"2026-01-01T00:00:00Z"}]}))
             .await.err().ok_or("out-of-authority profile did not fail closed")?;

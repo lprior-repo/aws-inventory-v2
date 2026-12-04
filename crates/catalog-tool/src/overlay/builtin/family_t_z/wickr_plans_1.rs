@@ -1,13 +1,8 @@
-use super::{bind, inventory, path, paths, token};
-use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope};
+use super::{bind, inventory, path, paths, regional_arn, token};
+use crate::overlay::{Identity, NameError, OperationOverlay, Scope};
 
 pub(super) fn get_network() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "$",
-        Identity::Arn(path("networkArn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("$", "networkArn")?;
     operation.queryable = paths(&[
         "networkId",
         "networkName",

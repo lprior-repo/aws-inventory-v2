@@ -75,6 +75,7 @@ pub enum RuntimeCatalogError {
     Selection(String),
 }
 
+#[derive(Clone)]
 pub struct RuntimeCatalog<'a> {
     bytes: &'a [u8],
     source_digest: OnceLock<[u8; 32]>,

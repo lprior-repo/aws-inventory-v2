@@ -1,18 +1,13 @@
 use super::pipeline::{BenchResult, Phase};
-use aws_wire::{
-    request::Protocol,
-    response::{self, DecodeLimits, ResponseContext},
-};
-use http::{HeaderMap, StatusCode};
 use inventory_core::{
     catalog::runtime::{CallablePlan, IdentityPart, IdentityPlan, ItemPlan, RuntimeProtocol},
     inventory::{
         AccountId, Observation, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ServiceId,
         Tag, TagCoverage, TagObservation,
     },
-    record::{FieldId, MapRef, Record, ValueRef, scalar_item, scalar_record},
+    record::{FieldId, Key, MapRef, Record, Value, ValueRef, scalar_item, scalar_record},
 };
-use std::fmt::Write;
+use std::collections::BTreeMap;
 
 pub(super) const REGION: &str = "us-east-1";
 
@@ -33,28 +28,20 @@ pub(super) struct TablePage {
 }
 
 impl TablePage {
-    pub fn body(&self) -> BenchResult<String> {
-        let mut body = String::new();
-        body.try_reserve(
-            self.rows
-                .checked_mul(24)
-                .ok_or("body size overflow")?
-                .saturating_add(32),
-        )?;
-        body.push_str("{\"TableNames\":[");
-        (0..self.rows).try_for_each(|offset| -> BenchResult<()> {
-            if offset != 0 {
-                body.push(',');
-            }
-            let index = self
-                .start
-                .checked_add(offset)
-                .ok_or("fixture index overflow")?;
-            write!(body, "\"bench-{index:012}\"")?;
-            Ok(())
-        })?;
-        body.push_str("]}");
-        Ok(body)
+    fn output(&self, path: &[FieldId]) -> BenchResult<Record> {
+        let items = (0..self.rows)
+            .map(|offset| {
+                let index = self
+                    .start
+                    .checked_add(offset)
+                    .ok_or("fixture index overflow")?;
+                Ok(Value::Text(format!("bench-{index:012}")))
+            })
+            .collect::<BenchResult<Vec<_>>>()?;
+        let output = path.iter().rev().fold(Value::List(items), |value, field| {
+            Value::Map(BTreeMap::from([(Key::Field(*field), value)]))
+        });
+        Ok(Record::encode(&output)?)
     }
 }
 
@@ -66,25 +53,15 @@ pub(super) fn decode(
     if plan.protocol() != RuntimeProtocol::AwsJson10 {
         return Err("ListTables benchmark requires its current AWS JSON 1.0 protocol".into());
     }
-    let body = fixture.body()?;
-    let headers = HeaderMap::new();
-    let decoded = response::decode(ResponseContext {
-        service: plan.service(),
-        operation: plan.operation(),
-        protocol: Protocol::AwsJson10,
-        body: body.as_bytes(),
-        headers: &headers,
-        status: StatusCode::OK,
-        limits: DecodeLimits::new(64 * 1024, 4096, 16)?,
-    })?;
     let ItemPlan::Path(path) = plan.items() else {
         return Err("ListTables must select the modeled TableNames list".into());
     };
-    let Some(ValueRef::List(items)) = value_at(decoded.root(), path)? else {
-        return Err("decoder omitted the modeled table-name list".into());
+    let record = fixture.output(path)?;
+    let Some(ValueRef::List(items)) = value_at(record.root(), path)? else {
+        return Err("SDK output omitted the modeled table-name list".into());
     };
     if items.count()? != fixture.rows {
-        return Err("decoder table count mismatch".into());
+        return Err("SDK output table count mismatch".into());
     }
     items
         .iter()?

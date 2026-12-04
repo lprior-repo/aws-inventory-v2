@@ -2,85 +2,62 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "AttachTypedLink",
-            deferred_missing_binding(
-                &[
-                    "DirectoryArn",
-                    "SourceObjectReference",
-                    "TargetObjectReference",
-                    "TypedLinkFacet",
-                    "Attributes",
-                ],
-                "Attaches a typed link to a specified source and target object. For more information, see Typed Links .",
-            ),
+            &[
+                "DirectoryArn",
+                "SourceObjectReference",
+                "TargetObjectReference",
+                "TypedLinkFacet",
+                "Attributes",
+            ],
+            "Attaches a typed link to a specified source and target object. For more information, see Typed Links .",
         ),
-        (
+        reviewed_missing_binding(
             "CreateDirectory",
-            deferred_missing_binding(
-                &["Name", "SchemaArn"],
-                "Creates a Directory by copying the published schema into the directory. A directory cannot be created without a schema. You can also quickly create a directory using a managed schema, called the QuickStartSchema . For more…",
-            ),
+            &["Name", "SchemaArn"],
+            "Creates a Directory by copying the published schema into the directory. A directory cannot be created without a schema. You can also quickly create a directory using a managed schema, called the QuickStartSchema . For more…",
         ),
-        (
+        reviewed_missing_binding(
             "CreateObject",
-            deferred_missing_binding(
-                &["DirectoryArn", "SchemaFacets"],
-                "Creates an object in a Directory . Additionally attaches the object to a parent, if a parent reference and LinkName is specified. An object is simply a collection of Facet attributes. You can also use this API call to create a…",
-            ),
+            &["DirectoryArn", "SchemaFacets"],
+            "Creates an object in a Directory . Additionally attaches the object to a parent, if a parent reference and LinkName is specified. An object is simply a collection of Facet attributes. You can also use this API call to create a…",
         ),
-        (
+        reviewed_missing_binding(
             "CreateTypedLinkFacet",
-            deferred_missing_binding(
-                &["SchemaArn", "Facet"],
-                "Creates a TypedLinkFacet . For more information, see Typed Links .",
-            ),
+            &["SchemaArn", "Facet"],
+            "Creates a TypedLinkFacet . For more information, see Typed Links .",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteFacet",
-            deferred_missing_binding(
-                &["SchemaArn", "Name"],
-                "Deletes a given Facet . All attributes and Rule s that are associated with the facet will be deleted. Only development schema facets are allowed deletion.",
-            ),
+            &["SchemaArn", "Name"],
+            "Deletes a given Facet . All attributes and Rule s that are associated with the facet will be deleted. Only development schema facets are allowed deletion.",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteTypedLinkFacet",
-            deferred_missing_binding(
-                &["SchemaArn", "Name"],
-                "Deletes a TypedLinkFacet . For more information, see Typed Links .",
-            ),
+            &["SchemaArn", "Name"],
+            "Deletes a TypedLinkFacet . For more information, see Typed Links .",
         ),
-        (
+        reviewed_missing_binding(
             "DetachTypedLink",
-            deferred_missing_binding(
-                &["DirectoryArn", "TypedLinkSpecifier"],
-                "Detaches a typed link from a specified source and target object. For more information, see Typed Links .",
-            ),
+            &["DirectoryArn", "TypedLinkSpecifier"],
+            "Detaches a typed link from a specified source and target object. For more information, see Typed Links .",
         ),
-        (
+        reviewed_missing_binding(
             "GetFacet",
-            deferred_missing_binding(
-                &["SchemaArn", "Name"],
-                "Gets details of the Facet , such as facet name, attributes, Rule s, or ObjectType . You can call this on all kinds of schema facets -- published, development, or applied.",
-            ),
+            &["SchemaArn", "Name"],
+            "Gets details of the Facet , such as facet name, attributes, Rule s, or ObjectType . You can call this on all kinds of schema facets -- published, development, or applied.",
         ),
-        (
+        reviewed_missing_binding(
             "GetTypedLinkFacetInformation",
-            deferred_missing_binding(
-                &["SchemaArn", "Name"],
-                "Returns the identity attribute order for a specific TypedLinkFacet . For more information, see Typed Links .",
-            ),
+            &["SchemaArn", "Name"],
+            "Returns the identity attribute order for a specific TypedLinkFacet . For more information, see Typed Links .",
         ),
         (
             "ListDevelopmentSchemaArns",
             OperationOverlay {
                 queryable: vec![path("$")?],
-                ..read(
-                    "SchemaArns",
-                    Identity::Arn(path("$")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("SchemaArns", "$", Some(("NextToken", "NextToken")))?
             },
         ),
     ])
@@ -92,20 +69,17 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListDirectories",
             OperationOverlay {
                 queryable: vec![path("DirectoryArn")?],
-                ..read(
+                ..super::regional_arn(
                     "Directories",
-                    Identity::Arn(path("DirectoryArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
+                    "DirectoryArn",
+                    Some(("NextToken", "NextToken")),
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListIncomingTypedLinks",
-            deferred_missing_binding(
-                &["DirectoryArn", "ObjectReference"],
-                "Returns a paginated list of all the incoming TypedLinkSpecifier information for an object. It also supports filtering by typed link facet and identity attributes. For more information, see Typed Links .",
-            ),
+            &["DirectoryArn", "ObjectReference"],
+            "Returns a paginated list of all the incoming TypedLinkSpecifier information for an object. It also supports filtering by typed link facet and identity attributes. For more information, see Typed Links .",
         ),
         (
             "ListManagedSchemaArns",
@@ -114,85 +88,62 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         ("ListObjectAttributes", denied(DenyReason::Content)),
-        (
+        reviewed_missing_binding(
             "ListObjectParentPaths",
-            deferred_missing_binding(
-                &["DirectoryArn", "ObjectReference"],
-                "Retrieves all available parent paths for any object type such as node, leaf node, policy node, and index node objects. For more information about objects, see Directory Structure . Use this API to evaluate all parents for an…",
-            ),
+            &["DirectoryArn", "ObjectReference"],
+            "Retrieves all available parent paths for any object type such as node, leaf node, policy node, and index node objects. For more information about objects, see Directory Structure . Use this API to evaluate all parents for an…",
         ),
-        (
+        reviewed_missing_binding(
             "ListOutgoingTypedLinks",
-            deferred_missing_binding(
-                &["DirectoryArn", "ObjectReference"],
-                "Returns a paginated list of all the outgoing TypedLinkSpecifier information for an object. It also supports filtering by typed link facet and identity attributes. For more information, see Typed Links .",
-            ),
+            &["DirectoryArn", "ObjectReference"],
+            "Returns a paginated list of all the outgoing TypedLinkSpecifier information for an object. It also supports filtering by typed link facet and identity attributes. For more information, see Typed Links .",
         ),
         (
             "ListPublishedSchemaArns",
             OperationOverlay {
                 queryable: vec![path("$")?],
-                ..read(
-                    "SchemaArns",
-                    Identity::Arn(path("$")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("SchemaArns", "$", Some(("NextToken", "NextToken")))?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListTypedLinkFacetAttributes",
-            deferred_missing_binding(
-                &["SchemaArn", "Name"],
-                "Returns a paginated list of all attribute definitions for a particular TypedLinkFacet . For more information, see Typed Links .",
-            ),
+            &["SchemaArn", "Name"],
+            "Returns a paginated list of all attribute definitions for a particular TypedLinkFacet . For more information, see Typed Links .",
         ),
-        (
+        reviewed_missing_binding(
             "ListTypedLinkFacetNames",
-            deferred_missing_binding(
-                &["SchemaArn"],
-                "Returns a paginated list of TypedLink facet names for a particular schema. For more information, see Typed Links .",
-            ),
+            &["SchemaArn"],
+            "Returns a paginated list of TypedLink facet names for a particular schema. For more information, see Typed Links .",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateFacet",
-            deferred_missing_binding(
-                &["SchemaArn", "Name"],
-                "Does the following: Adds new Attributes , Rules , or ObjectTypes . Updates existing Attributes , Rules , or ObjectTypes . Deletes existing Attributes , Rules , or ObjectTypes .",
-            ),
+            &["SchemaArn", "Name"],
+            "Does the following: Adds new Attributes , Rules , or ObjectTypes . Updates existing Attributes , Rules , or ObjectTypes . Deletes existing Attributes , Rules , or ObjectTypes .",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateLinkAttributes",
-            deferred_missing_binding(
-                &["DirectoryArn", "TypedLinkSpecifier", "AttributeUpdates"],
-                "Updates a given typed link’s attributes. Attributes to be updated must not contribute to the typed link’s identity, as defined by its IdentityAttributeOrder .",
-            ),
+            &["DirectoryArn", "TypedLinkSpecifier", "AttributeUpdates"],
+            "Updates a given typed link’s attributes. Attributes to be updated must not contribute to the typed link’s identity, as defined by its IdentityAttributeOrder .",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateTypedLinkFacet",
-            deferred_missing_binding(
-                &[
-                    "SchemaArn",
-                    "Name",
-                    "AttributeUpdates",
-                    "IdentityAttributeOrder",
-                ],
-                "Updates a TypedLinkFacet . For more information, see Typed Links .",
-            ),
+            &[
+                "SchemaArn",
+                "Name",
+                "AttributeUpdates",
+                "IdentityAttributeOrder",
+            ],
+            "Updates a TypedLinkFacet . For more information, see Typed Links .",
         ),
-        (
+        reviewed_missing_binding(
             "UpgradeAppliedSchema",
-            deferred_missing_binding(
-                &["PublishedSchemaArn", "DirectoryArn"],
-                "Upgrades a single directory in-place using the PublishedSchemaArn with schema updates found in MinorVersion . Backwards-compatible minor version upgrades are instantaneously available for readers on all objects in the directory.…",
-            ),
+            &["PublishedSchemaArn", "DirectoryArn"],
+            "Upgrades a single directory in-place using the PublishedSchemaArn with schema updates found in MinorVersion . Backwards-compatible minor version upgrades are instantaneously available for readers on all objects in the directory.…",
         ),
-        (
+        reviewed_missing_binding(
             "UpgradePublishedSchema",
-            deferred_missing_binding(
-                &["DevelopmentSchemaArn", "PublishedSchemaArn", "MinorVersion"],
-                "Upgrades a published schema under a new minor version revision using the current contents of DevelopmentSchemaArn .",
-            ),
+            &["DevelopmentSchemaArn", "PublishedSchemaArn", "MinorVersion"],
+            "Upgrades a published schema under a new minor version revision using the current contents of DevelopmentSchemaArn .",
         ),
     ])
 }

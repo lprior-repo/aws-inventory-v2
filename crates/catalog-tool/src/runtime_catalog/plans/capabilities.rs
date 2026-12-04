@@ -3,7 +3,7 @@ use crate::overlay::{OperationOverlay, ResourceProjection};
 use inventory_core::{
     catalog::{Operation, Service, Target},
     inventory::Kind,
-    record::{FieldId, Value},
+    record::Value,
 };
 
 pub(super) fn compile(
@@ -48,7 +48,7 @@ pub(super) fn compile(
                     ])
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            encode::map([(1, path_value(fields)), (2, Value::List(variants))])
+            encode::map([(1, encode::field_path(&fields)), (2, Value::List(variants))])
                 .map(|value| (18, value))
         })
         .transpose()?;
@@ -104,17 +104,8 @@ fn compile_projection(
         }
     };
     encode::map(
-        [(1, Value::Int(mode)), (2, path_value(fields))]
+        [(1, Value::Int(mode)), (2, encode::field_path(&fields))]
             .into_iter()
             .chain(extra),
-    )
-}
-
-fn path_value(fields: Vec<FieldId>) -> Value {
-    Value::List(
-        fields
-            .into_iter()
-            .map(|field| Value::Int(i64::from(field.value())))
-            .collect(),
     )
 }

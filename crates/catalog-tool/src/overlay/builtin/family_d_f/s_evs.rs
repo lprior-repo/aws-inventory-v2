@@ -1,5 +1,6 @@
 use super::support::{
-    arn, bound, correlated, fixed_value, inventory, queried, reviewed_with_model_deferrals, token,
+    arn_paged, bound, correlated, fixed_value, inventory, queried, reviewed_with_model_deferrals,
+    token,
 };
 use crate::overlay::{FixedValue, Identity, IdentityField, MemberPath, NameError, ServiceOverlay};
 
@@ -8,11 +9,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "evs",
         vec![
             queried(
-                inventory(
+                arn_paged(
                     "ListEnvironments",
                     "environmentSummaries",
-                    arn("environmentArn")?,
-                    token("nextToken", "nextToken")?,
+                    "environmentArn",
+                    "nextToken",
                 )?,
                 &[
                     "environmentArn",

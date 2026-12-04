@@ -1,74 +1,37 @@
-use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicU64, AtomicUsize, Ordering},
-    },
-    time::Duration,
-};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
-use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 
 use crate::RunFailure;
 
-/// A process-wide admission lane for credential loads and refreshes. Explicit
-/// role refreshes are paced here; arbitrary external profile processes may
-/// make their own calls and must be budgeted by their operator.
-pub struct CredentialGate {
-    slots: Arc<Semaphore>,
-    next: Mutex<tokio::time::Instant>,
-    interval: Duration,
-    admitted: AtomicU64,
-    active: AtomicUsize,
-    peak: AtomicUsize,
-}
-
 #[derive(Clone, Copy, Debug, serde::Serialize)]
-pub struct GateStats {
+pub struct CredentialRefreshStats {
     pub admitted: u64,
     pub active: usize,
     pub peak: usize,
 }
 
-impl CredentialGate {
-    pub fn new(concurrency: u16, milli_rps: u32) -> Result<Self, RunFailure> {
-        if !(1..=256).contains(&concurrency) || !(1..=1_000_000).contains(&milli_rps) {
-            return Err(RunFailure::failed("credential_gate_bounds"));
-        }
-        let nanos = 1_000_000_000_000_u64.div_ceil(u64::from(milli_rps));
-        Ok(Self {
-            slots: Arc::new(Semaphore::new(usize::from(concurrency))),
-            next: Mutex::new(tokio::time::Instant::now()),
-            interval: Duration::from_nanos(nanos),
+pub(crate) struct CredentialRefreshTracker {
+    admitted: AtomicU64,
+    active: AtomicUsize,
+    peak: AtomicUsize,
+}
+
+impl CredentialRefreshTracker {
+    pub(crate) fn new() -> Self {
+        Self {
             admitted: AtomicU64::new(0),
             active: AtomicUsize::new(0),
             peak: AtomicUsize::new(0),
-        })
+        }
     }
 
-    pub async fn enter(
+    pub(crate) fn track(
         &self,
         cancel: &CancellationToken,
-    ) -> Result<CredentialPermit<'_>, RunFailure> {
-        let slot = tokio::select! {
-            biased;
-            () = cancel.cancelled() => return Err(cancelled()),
-            result = Arc::clone(&self.slots).acquire_owned() => result.map_err(|_| RunFailure::failed("credential_gate_closed"))?,
-        };
-        // Serialize time reservations, not network work. Cancellation after a
-        // reservation leaves a safe gap rather than releasing a burst.
-        let at = {
-            let mut next = self.next.lock().await;
-            let at = (*next).max(tokio::time::Instant::now());
-            *next = at
-                .checked_add(self.interval)
-                .ok_or(RunFailure::failed("credential_schedule_overflow"))?;
-            at
-        };
-        tokio::select! {
-            biased;
-            () = cancel.cancelled() => return Err(cancelled()),
-            () = tokio::time::sleep_until(at) => {},
+    ) -> Result<CredentialRefreshPermit<'_>, RunFailure> {
+        if cancel.is_cancelled() {
+            return Err(cancelled());
         }
         self.admitted.fetch_add(1, Ordering::Relaxed);
         let active = self
@@ -76,14 +39,11 @@ impl CredentialGate {
             .fetch_add(1, Ordering::Relaxed)
             .saturating_add(1);
         self.peak.fetch_max(active, Ordering::Relaxed);
-        Ok(CredentialPermit {
-            gate: self,
-            _slot: slot,
-        })
+        Ok(CredentialRefreshPermit { tracker: self })
     }
 
-    pub fn statistics(&self) -> GateStats {
-        GateStats {
+    pub(crate) fn statistics(&self) -> CredentialRefreshStats {
+        CredentialRefreshStats {
             admitted: self.admitted.load(Ordering::Relaxed),
             active: self.active.load(Ordering::Relaxed),
             peak: self.peak.load(Ordering::Relaxed),
@@ -91,14 +51,13 @@ impl CredentialGate {
     }
 }
 
-pub struct CredentialPermit<'a> {
-    gate: &'a CredentialGate,
-    _slot: OwnedSemaphorePermit,
+pub(crate) struct CredentialRefreshPermit<'a> {
+    tracker: &'a CredentialRefreshTracker,
 }
 
-impl Drop for CredentialPermit<'_> {
+impl Drop for CredentialRefreshPermit<'_> {
     fn drop(&mut self) {
-        self.gate.active.fetch_sub(1, Ordering::Relaxed);
+        self.tracker.active.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -106,5 +65,61 @@ fn cancelled() -> RunFailure {
     RunFailure {
         outcome: inventory_fleet_core::Outcome::Cancelled,
         code: "credential_cancelled",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CredentialRefreshTracker;
+    use std::sync::Arc;
+    use tokio::{sync::Barrier, task::JoinSet};
+    use tokio_util::sync::CancellationToken;
+
+    const REFRESHES: usize = 8;
+
+    #[tokio::test]
+    async fn concurrent_fake_refreshes_have_no_local_cap() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let tracker = Arc::new(CredentialRefreshTracker::new());
+        let barrier = Arc::new(Barrier::new(REFRESHES));
+        let cancel = CancellationToken::new();
+        let mut tasks = JoinSet::new();
+        (0..REFRESHES).for_each(|_| {
+            let tracker = Arc::clone(&tracker);
+            let barrier = Arc::clone(&barrier);
+            let cancel = cancel.clone();
+            drop(tasks.spawn(async move { fake_source(&tracker, &barrier, &cancel).await }));
+        });
+        while let Some(result) = tasks.join_next().await {
+            result??;
+        }
+        let stats = tracker.statistics();
+        assert_eq!(stats.admitted, u64::try_from(REFRESHES)?);
+        assert_eq!(stats.active, 0);
+        assert_eq!(stats.peak, REFRESHES);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn cancelled_refresh_is_not_admitted() -> Result<(), Box<dyn std::error::Error>> {
+        let tracker = CredentialRefreshTracker::new();
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        assert!(tracker.track(&cancel).is_err());
+        let stats = tracker.statistics();
+        assert_eq!(stats.admitted, 0);
+        assert_eq!(stats.active, 0);
+        assert_eq!(stats.peak, 0);
+        Ok(())
+    }
+
+    async fn fake_source(
+        tracker: &CredentialRefreshTracker,
+        barrier: &Barrier,
+        cancel: &CancellationToken,
+    ) -> Result<(), crate::RunFailure> {
+        let _refresh = tracker.track(cancel)?;
+        barrier.wait().await;
+        Ok(())
     }
 }

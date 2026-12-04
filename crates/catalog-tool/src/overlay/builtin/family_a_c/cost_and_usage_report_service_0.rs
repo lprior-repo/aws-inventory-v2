@@ -2,12 +2,10 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "DeleteReportDefinition",
-            deferred_missing_binding(
-                &["ReportName"],
-                "Deletes the specified report. Any tags associated with the report are also deleted.",
-            ),
+            &["ReportName"],
+            "Deletes the specified report. Any tags associated with the report are also deleted.",
         ),
         (
             "DescribeReportDefinitions",
@@ -21,40 +19,30 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListTagsForResource",
-            deferred_missing_binding(
-                &["ReportName"],
-                "Lists the tags associated with the specified report definition.",
-            ),
+            &["ReportName"],
+            "Lists the tags associated with the specified report definition.",
         ),
-        (
+        reviewed_missing_binding(
             "ModifyReportDefinition",
-            deferred_missing_binding(
-                &["ReportName", "ReportDefinition"],
-                "Allows you to programmatically update your report preferences.",
-            ),
+            &["ReportName", "ReportDefinition"],
+            "Allows you to programmatically update your report preferences.",
         ),
-        (
+        reviewed_missing_binding(
             "PutReportDefinition",
-            deferred_missing_binding(
-                &["ReportDefinition"],
-                "Creates a new report using the description that you provide.",
-            ),
+            &["ReportDefinition"],
+            "Creates a new report using the description that you provide.",
         ),
-        (
+        reviewed_missing_binding(
             "TagResource",
-            deferred_missing_binding(
-                &["ReportName", "Tags"],
-                "Associates a set of tags with a report definition.",
-            ),
+            &["ReportName", "Tags"],
+            "Associates a set of tags with a report definition.",
         ),
-        (
+        reviewed_missing_binding(
             "UntagResource",
-            deferred_missing_binding(
-                &["ReportName", "TagKeys"],
-                "Disassociates a set of tags from a report definition.",
-            ),
+            &["ReportName", "TagKeys"],
+            "Disassociates a set of tags from a report definition.",
         ),
     ])
 }

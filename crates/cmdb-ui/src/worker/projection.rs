@@ -1,5 +1,5 @@
 use crate::data::{Edge, Graph, Row};
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_core::inventory::ResourceKey;
 #[cfg(test)]
 use inventory_read::model::StoredResource;
 use inventory_read::model::{GraphEdge, GraphNode, ResourceRow};
@@ -105,12 +105,7 @@ fn insert_graph_node(graph: &mut Graph, node: &GraphNode, key: String) {
 }
 
 pub(super) fn graph_node_key(node: &GraphNode) -> Result<String, String> {
-    let key = ResourceKey {
-        account: AccountId::parse(&node.account).map_err(|error| error.to_string())?,
-        region: Region::parse(&node.region).map_err(|error| error.to_string())?,
-        kind: Kind::parse(&node.kind).map_err(|error| error.to_string())?,
-        id: ResourceId::parse(&node.id).map_err(|error| error.to_string())?,
-    };
+    let key = node.resource_key().map_err(|error| error.to_string())?;
     resource_key_text(&key)
 }
 

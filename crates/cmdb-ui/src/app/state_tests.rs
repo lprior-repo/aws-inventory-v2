@@ -52,10 +52,12 @@ fn given_failed_truncated_graph_when_inventory_recovers_then_details_and_graph_s
     data.set_graph(graph(&old), Some("connection refused".to_owned()));
     data.set_loading(true);
     data.set_error(Some("old database failure".to_owned()));
-    data.set_tag(Some(inventory_read::model::TagFilter {
+    let mut filter = data.filter().clone();
+    filter.tag = Some(inventory_read::model::TagFilter {
         key: "Environment".to_owned(),
         value: None,
-    }));
+    });
+    data.set_filter(filter);
 
     apply_snapshot_data(
         &mut data,

@@ -309,15 +309,13 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
             scope: "account_region",
             guard: None,
         },
-        RelationMapping {
-            source_kind: "AWS::ApiOnly::MediaConnectGatewayInstance",
-            source: RelationSource::SelectedOutput(RelationPath::Fields("GatewayArn")),
-            target_kind: "AWS::MediaConnect::Gateway",
-            target: RelationTarget::SelectedOutput(RelationPath::Fields("GatewayArn")),
-            relation: "IN_GATEWAY",
-            scope: "account_region",
-            guard: None,
-        },
+        RelationMapping::selected_account_region(
+            "AWS::ApiOnly::MediaConnectGatewayInstance",
+            "GatewayArn",
+            "AWS::MediaConnect::Gateway",
+            "GatewayArn",
+            "IN_GATEWAY",
+        ),
     ],
     ..super::super::EMPTY
 };

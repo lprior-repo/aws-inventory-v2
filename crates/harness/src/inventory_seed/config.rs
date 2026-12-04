@@ -1,7 +1,7 @@
 use std::{
     io::Read,
     net::{Ipv4Addr, Ipv6Addr},
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -29,20 +29,14 @@ pub enum SeedError {
     Record(#[from] inventory_core::record::RecordError),
     #[error(transparent)]
     Inventory(#[from] inventory_core::inventory::InventoryError),
-    #[error(transparent)]
-    Encode(#[from] aws_wire::request::EncodeError),
-    #[error(transparent)]
-    Decode(#[from] aws_wire::response::DecodeError),
-    #[error(transparent)]
-    Signing(#[from] aws_wire::sign::Error),
-    #[error(transparent)]
-    Transport(#[from] aws_wire::transport::TransportError),
+    #[error("AWS SDK setup failed: {0}")]
+    SdkSetup(#[from] inventory_engine::limiter::ApiError),
 }
 
 #[derive(Debug)]
 pub struct SeedConfig {
     pub(super) endpoint: String,
-    pub(super) ca_bundle: PathBuf,
+    pub(super) ca_bundle: Vec<u8>,
     pub(super) region: inventory_core::inventory::Region,
     pub(super) permit: MutationPermit,
 }
@@ -55,7 +49,7 @@ pub(super) struct MutationPermit {
 impl SeedConfig {
     pub fn new(endpoint: &str, ca_bundle: &Path, region: &str) -> Result<Self, SeedError> {
         validate_endpoint(endpoint)?;
-        validate_ca(ca_bundle)?;
+        let ca_bundle = validate_ca(ca_bundle)?;
         let region = inventory_core::inventory::Region::parse(region)
             .map_err(|_| SeedError::Invalid("region is invalid"))?;
         if matches!(region, inventory_core::inventory::Region::Global) {
@@ -63,7 +57,7 @@ impl SeedConfig {
         }
         Ok(Self {
             endpoint: endpoint.to_owned(),
-            ca_bundle: ca_bundle.to_owned(),
+            ca_bundle,
             region,
             permit: MutationPermit { _private: () },
         })
@@ -79,7 +73,7 @@ impl SeedConfig {
     }
 }
 
-fn validate_ca(path: &Path) -> Result<(), SeedError> {
+fn validate_ca(path: &Path) -> Result<Vec<u8>, SeedError> {
     let file = std::fs::File::open(path)?;
     let metadata = file.metadata()?;
     if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_CA_BYTES {
@@ -99,7 +93,7 @@ fn validate_ca(path: &Path) -> Result<(), SeedError> {
             "trusted CA bundle must contain PEM certificates",
         ));
     }
-    Ok(())
+    Ok(bytes)
 }
 
 const MAX_CA_BYTES: u64 = 1_048_576;

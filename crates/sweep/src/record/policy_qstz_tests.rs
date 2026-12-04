@@ -17,6 +17,12 @@ use std::{collections::BTreeMap, sync::LazyLock};
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 static CATALOG: LazyLock<Result<Vec<u8>, String>> =
     LazyLock::new(|| compile().map_err(|error| error.to_string()));
+static SDK_RUNTIME: LazyLock<Result<tokio::runtime::Runtime, std::io::Error>> =
+    LazyLock::new(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+    });
 
 fn bytes() -> TestResult<&'static [u8]> {
     CATALOG
@@ -41,6 +47,7 @@ fn compile() -> TestResult<Vec<u8>> {
                 "ListMultiRegionAccessPoints",
             ][..],
         ),
+        ("s3", "2006-03-01", &["ListBuckets"][..]),
         (
             "transfer",
             "2018-11-05",
@@ -150,29 +157,27 @@ fn compile() -> TestResult<Vec<u8>> {
 }
 
 fn decode(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record> {
-    use aws_wire::{
-        request::Protocol,
-        response::{DecodeLimits, ResponseContext},
-    };
-    let protocol = match plan.protocol() {
-        inventory_core::catalog::runtime::RuntimeProtocol::RestXml => Protocol::RestXml,
-        inventory_core::catalog::runtime::RuntimeProtocol::AwsJson11 => Protocol::AwsJson11,
-        inventory_core::catalog::runtime::RuntimeProtocol::RestJson1 => Protocol::RestJson1,
-        inventory_core::catalog::runtime::RuntimeProtocol::AwsJson10 => Protocol::AwsJson10,
-        inventory_core::catalog::runtime::RuntimeProtocol::AwsQuery => Protocol::AwsQuery,
-        _ => return Err("unexpected production fixture protocol".into()),
-    };
-    let headers = http::HeaderMap::new();
-    let context = ResponseContext {
-        service: plan.service(),
-        operation: plan.operation(),
-        protocol,
-        body,
-        headers: &headers,
-        status: http::StatusCode::OK,
-        limits: DecodeLimits::default(),
-    };
-    Ok(aws_wire::response::decode(context)?)
+    let request = request_bindings(plan, &[])?;
+    decode_with(plan, &request, body)
+}
+
+fn decode_with(plan: &CallablePlan<'_>, request: &Record, body: &[u8]) -> TestResult<Record> {
+    Ok(run_sdk(plan, request, body.to_vec())?.0)
+}
+async fn decode_with_async(
+    plan: &CallablePlan<'_>,
+    request: &Record,
+    body: &[u8],
+) -> TestResult<Record> {
+    let (page, _) =
+        crate::sdk_test_support::invoke_replay(plan, "us-east-1", request, body.to_vec()).await?;
+    Ok(page.record)
+}
+async fn decode_async(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record> {
+    let bindings = request_bindings(plan, &[])?;
+    let (page, _) =
+        crate::sdk_test_support::invoke_replay(plan, "us-east-1", &bindings, body.to_vec()).await?;
+    Ok(page.record)
 }
 
 fn request_bindings(
@@ -192,22 +197,78 @@ fn request_bindings(
 fn request(
     plan: &CallablePlan<'_>,
     fields: &[super::super::input::InputField],
-) -> TestResult<http::Request<bytes::Bytes>> {
+) -> TestResult<crate::sdk_test_support::CapturedRequest> {
+    request_in_region(plan, fields, "us-east-1")
+}
+
+fn request_in_region(
+    plan: &CallablePlan<'_>,
+    fields: &[super::super::input::InputField],
+    region: &str,
+) -> TestResult<crate::sdk_test_support::CapturedRequest> {
     let bindings = request_bindings(plan, fields)?;
-    let region = inventory_core::inventory::Region::Regional(RegionId::parse("us-east-1")?);
-    let region = super::super::execution::routing::request_region(
-        plan,
-        &region,
-        &RegionId::parse("us-east-1")?,
-        None,
-    )?;
-    let endpoint = super::super::execution::routing::resolve(plan, &region)?;
-    Ok(super::super::request::encode(
-        plan,
-        &endpoint.url,
-        &bindings,
-        &[],
-    )?)
+    let body = empty_response(plan)?;
+    Ok(run_sdk_in_region(plan, region, &bindings, body)?.1)
+}
+
+async fn request_async(
+    plan: &CallablePlan<'_>,
+    fields: &[super::super::input::InputField],
+) -> TestResult<crate::sdk_test_support::CapturedRequest> {
+    let bindings = request_bindings(plan, fields)?;
+    let (_, wire) =
+        crate::sdk_test_support::invoke_replay(plan, "us-east-1", &bindings, empty_response(plan)?)
+            .await?;
+    Ok(wire)
+}
+
+fn run_sdk(
+    plan: &CallablePlan<'_>,
+    request: &Record,
+    body: Vec<u8>,
+) -> TestResult<(Record, crate::sdk_test_support::CapturedRequest)> {
+    run_sdk_in_region(plan, "us-east-1", request, body)
+}
+
+fn run_sdk_in_region(
+    plan: &CallablePlan<'_>,
+    region: &str,
+    request: &Record,
+    body: Vec<u8>,
+) -> TestResult<(Record, crate::sdk_test_support::CapturedRequest)> {
+    match &*SDK_RUNTIME {
+        Ok(runtime) => runtime
+            .block_on(crate::sdk_test_support::invoke_replay(
+                plan, region, request, body,
+            ))
+            .map(|(page, wire)| (page.record, wire)),
+        Err(error) => Err(std::io::Error::new(error.kind(), error.to_string()).into()),
+    }
+}
+
+fn empty_response(plan: &CallablePlan<'_>) -> TestResult<Vec<u8>> {
+    use inventory_core::catalog::runtime::RuntimeProtocol;
+
+    match plan.protocol() {
+        RuntimeProtocol::AwsJson10 | RuntimeProtocol::AwsJson11 | RuntimeProtocol::RestJson1 => {
+            Ok(b"{}".to_vec())
+        }
+        RuntimeProtocol::AwsQuery => Ok(format!(
+            "<{0}Response><{0}Result/></{0}Response>",
+            plan.operation_name()
+        )
+        .into_bytes()),
+        RuntimeProtocol::RestXml
+            if plan.service_name() == "s3" && plan.operation_name() == "ListBuckets" =>
+        {
+            Ok(b"<ListAllMyBucketsResult/>".to_vec())
+        }
+        RuntimeProtocol::RestXml if plan.service_name() == "route-53" => {
+            Ok(format!("<{}Response/>", plan.operation_name()).into_bytes())
+        }
+        RuntimeProtocol::RestXml => Ok(format!("<{}Result/>", plan.operation_name()).into_bytes()),
+        _ => Err("unsupported qstz SDK fixture protocol".into()),
+    }
 }
 
 fn observations_with_request(

@@ -1,33 +1,25 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result, Shard};
+use crate::host::{Host, HostMemory, resolve_account_workers};
+use crate::{Error, Result};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct BudgetSpec {
     pub execution_workers: u16,
-    /// Parallel collectors within one account; omission preserves one worker.
+    /// Parallel collectors within one account; omission uses available CPUs.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub account_execution_workers: Option<u16>,
+    pub account_execution_workers: Option<usize>,
     pub active_accounts: u16,
-    pub calls_per_account: u16,
-    pub global_calls: u16,
-    pub credential_resolutions: u16,
-    pub sts_milli_requests_per_second: u32,
-    pub page_memory_bytes: u64,
+    /// Page-reservation memory; omission uses the probed host memory.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_memory_bytes: Option<u64>,
     pub response_bytes: u64,
     pub response_working_factor: u16,
     pub account_timeout_seconds: u32,
     pub shutdown_grace_seconds: u16,
     pub max_pages: u32,
     pub max_page_size: Option<u32>,
-    pub max_rps_milli: Option<u32>,
-    /// Initial whole requests/s per quota bucket; omission preserves adaptive start 10.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub initial_rps: Option<u32>,
-    /// Maximum in-flight requests per quota bucket; omission uses calls_per_account.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub per_bucket_concurrency: Option<u16>,
     pub lease_seconds: u16,
     pub max_connection_idle_seconds: u16,
     pub idle_connections_per_host: u16,
@@ -39,23 +31,34 @@ impl Default for BudgetSpec {
             execution_workers: 8,
             account_execution_workers: None,
             active_accounts: 32,
-            calls_per_account: 16,
-            global_calls: 512,
-            credential_resolutions: 32,
-            sts_milli_requests_per_second: 400_000,
-            page_memory_bytes: 17_179_869_184,
+            page_memory_bytes: None,
             response_bytes: 8_388_608,
             response_working_factor: 4,
             account_timeout_seconds: 3_600,
             shutdown_grace_seconds: 60,
             max_pages: 100_000,
             max_page_size: None,
-            max_rps_milli: None,
-            initial_rps: None,
-            per_bucket_concurrency: None,
             lease_seconds: 120,
-            max_connection_idle_seconds: 2,
-            idle_connections_per_host: 2,
+            max_connection_idle_seconds: 90,
+            idle_connections_per_host: 16,
+        }
+    }
+}
+
+/// Memory the page reservations draw from, and where its size came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PageMemory {
+    Configured(u64),
+    Host(HostMemory),
+}
+
+impl PageMemory {
+    #[must_use]
+    pub fn bytes(self) -> u64 {
+        match self {
+            Self::Configured(bytes) => bytes,
+            Self::Host(memory) => memory.bytes,
         }
     }
 }
@@ -63,12 +66,15 @@ impl Default for BudgetSpec {
 #[derive(Clone, Debug)]
 pub struct Budget {
     spec: BudgetSpec,
+    page_memory: PageMemory,
     page_reservation: u64,
-    effective_calls: u16,
+    effective_page_slots: u64,
+    account_execution_workers: usize,
 }
 
 impl Budget {
-    pub fn new(spec: BudgetSpec) -> Result<Self> {
+    /// Validates `spec` and resolves its host-derived defaults against `host`.
+    pub fn new(spec: BudgetSpec, host: &Host) -> Result<Self> {
         validate_counts(&spec)?;
         validate_durations(&spec)?;
         validate_requests(&spec)?;
@@ -78,62 +84,45 @@ impl Budget {
             .checked_mul(u64::from(spec.response_working_factor))
             .and_then(|value| value.checked_add(65_536))
             .ok_or(Error::Overflow("page reservation"))?;
-        let allowed = spec
-            .page_memory_bytes
+        let page_memory = match spec.page_memory_bytes {
+            Some(bytes) => PageMemory::Configured(bytes),
+            None => PageMemory::Host(host.memory),
+        };
+        let effective_page_slots = page_memory
+            .bytes()
             .checked_div(page_reservation)
             .ok_or(Error::Overflow("page budget"))?;
-        if allowed == 0 {
+        if effective_page_slots == 0 {
             return Err(Error::Setting(
                 "page memory cannot admit one bounded response",
             ));
         }
-        let effective = allowed.min(u64::from(spec.global_calls));
-        let effective_calls =
-            u16::try_from(effective).map_err(|_| Error::Overflow("effective calls"))?;
+        let account_execution_workers =
+            resolve_account_workers(spec.account_execution_workers, host.parallelism);
         Ok(Self {
             spec,
+            page_memory,
             page_reservation,
-            effective_calls,
+            effective_page_slots,
+            account_execution_workers,
         })
     }
 
     pub fn spec(&self) -> &BudgetSpec {
         &self.spec
     }
+    pub fn page_memory(&self) -> PageMemory {
+        self.page_memory
+    }
     pub fn page_reservation_bytes(&self) -> u64 {
         self.page_reservation
     }
-    pub fn effective_global_calls(&self) -> u16 {
-        self.effective_calls
+    pub fn effective_page_slots(&self) -> u64 {
+        self.effective_page_slots
     }
 
-    /// Divide the process execution budget across the maximum active account
-    /// window. Account coordinators do not consume these collection slots.
-    pub fn effective_account_execution_workers(&self, selected_accounts: usize) -> usize {
-        let active = selected_accounts
-            .min(usize::from(self.spec.active_accounts))
-            .max(1);
-        let available = usize::from(self.spec.execution_workers)
-            .checked_div(active)
-            .unwrap_or(1)
-            .max(1);
-        usize::from(self.spec.account_execution_workers.unwrap_or(1)).min(available)
-    }
-
-    pub fn per_shard_sts_milli_rps(&self, shard: Shard) -> Result<u32> {
-        let rate = self
-            .spec
-            .sts_milli_requests_per_second
-            .checked_div(u32::from(shard.count()))
-            .ok_or(Error::Overflow("sharded STS rate"))?;
-        if rate == 0 {
-            return Err(Error::Setting("STS rate is too small for the shard layout"));
-        }
-        Ok(rate)
-    }
-
-    pub fn configured_call_window(&self) -> u64 {
-        u64::from(self.spec.active_accounts).saturating_mul(u64::from(self.spec.calls_per_account))
+    pub fn effective_account_execution_workers(&self) -> usize {
+        self.account_execution_workers
     }
 }
 
@@ -144,17 +133,9 @@ fn validate_counts(spec: &BudgetSpec) -> Result<()> {
     if !(1..=1_024).contains(&spec.active_accounts) {
         return Err(Error::Setting("active_accounts must be 1..=1024"));
     }
-    if !(1..=4_096).contains(&spec.calls_per_account) || !(1..=4_096).contains(&spec.global_calls) {
-        return Err(Error::Setting("call limits must be 1..=4096"));
-    }
-    if !(1..=256).contains(&spec.credential_resolutions) {
-        return Err(Error::Setting("credential_resolutions must be 1..=256"));
-    }
-    if !(1..=1_000_000).contains(&spec.sts_milli_requests_per_second) {
-        return Err(Error::Setting("STS milli-rate must be 1..=1000000"));
-    }
-    if !(65_536..=68_719_476_736).contains(&spec.page_memory_bytes) {
-        return Err(Error::Setting("page memory must be 64KiB..=64GiB"));
+
+    if spec.page_memory_bytes.is_some_and(|bytes| bytes < 65_536) {
+        return Err(Error::Setting("page memory must be at least 64KiB"));
     }
     if !(1_024..=67_108_864).contains(&spec.response_bytes) {
         return Err(Error::Setting("response_bytes must be 1KiB..=64MiB"));
@@ -166,37 +147,14 @@ fn validate_counts(spec: &BudgetSpec) -> Result<()> {
 }
 
 fn validate_admission(spec: &BudgetSpec) -> Result<()> {
-    if spec.account_execution_workers.is_some_and(|workers| {
-        !(1..=spec.execution_workers.min(spec.calls_per_account)).contains(&workers)
-    }) {
-        return Err(Error::Setting(
-            "account_execution_workers must be 1..=min(execution_workers, calls_per_account)",
-        ));
-    }
     if spec
-        .per_bucket_concurrency
-        .is_some_and(|value| !(1..=spec.calls_per_account).contains(&value))
+        .account_execution_workers
+        .is_some_and(|workers| workers == 0)
     {
-        return Err(Error::Setting(
-            "per_bucket_concurrency must be 1..=calls_per_account",
-        ));
-    }
-    if let Some(initial) = spec.initial_rps {
-        if !(1..=100_000).contains(&initial) {
-            return Err(Error::Setting("initial_rps must be 1..=100000"));
-        }
-        if spec
-            .max_rps_milli
-            .is_some_and(|cap| cap < 1_000 || initial > cap.saturating_div(1_000))
-        {
-            return Err(Error::Setting(
-                "initial_rps cannot exceed the rate ceiling or use a fractional rate policy",
-            ));
-        }
+        return Err(Error::Setting("account_execution_workers must be positive"));
     }
     Ok(())
 }
-
 fn validate_durations(spec: &BudgetSpec) -> Result<()> {
     if !(1..=86_400).contains(&spec.account_timeout_seconds) {
         return Err(Error::Setting("account timeout must be 1..=86400 seconds"));
@@ -228,12 +186,6 @@ fn validate_requests(spec: &BudgetSpec) -> Result<()> {
     {
         return Err(Error::Setting("max_page_size must be 1..=1000000"));
     }
-    if spec.max_rps_milli.is_some_and(|value| {
-        !(4..=100_000_000).contains(&value) || (value >= 1_000 && !value.is_multiple_of(1_000))
-    }) {
-        return Err(Error::Setting(
-            "rate must be a positive whole RPS or a fractional rate below one RPS",
-        ));
-    }
+
     Ok(())
 }

@@ -10,6 +10,13 @@ pub struct SweepArgs {
         help = "PostgreSQL inventory writer URL"
     )]
     pub database: String,
+    #[arg(
+        long,
+        default_value_t = 32,
+        value_parser = clap::value_parser!(u32).range(1..=64),
+        help = "Maximum PostgreSQL connections for the sweep writer (1 to 64; default: 32)"
+    )]
+    pub database_max_connections: u32,
     #[arg(long, default_value = "catalog/aws-api.catalog")]
     pub catalog: PathBuf,
     #[arg(
@@ -28,48 +35,23 @@ pub struct SweepArgs {
     #[arg(
         long,
         env = "INVENTORY_SWEEP_IDLE_TIMEOUT_MS",
-        help = "Idle lifetime for pooled connections in milliseconds (1 to 90000; default: 1000)"
+        help = "Idle lifetime for pooled connections in milliseconds (1 to 90000; default: 90000)"
     )]
     pub idle_timeout_ms: Option<u64>,
     #[arg(
         long,
         env = "INVENTORY_SWEEP_POOL_IDLE_PER_HOST",
-        help = "Idle connections per endpoint (default: the connection limit, up to 8)"
+        help = "Idle connections per endpoint (default: the connection limit, up to 16)"
     )]
     pub pool_idle_per_host: Option<usize>,
     #[arg(long)]
     pub graph_url: Option<String>,
     #[arg(long, default_value = "aws_inventory")]
     pub graph_name: String,
-    #[arg(long, default_value_t = 100_000)]
+    #[arg(long, default_value_t = inventory_core::DEFAULT_MAX_PAGES)]
     pub max_pages: u32,
-    #[arg(long, default_value_t = 16)]
-    pub concurrency: usize,
-    #[arg(
-        long,
-        default_value_t = 1,
-        value_parser = clap::value_parser!(u16).range(1..=64),
-        help = "Parallel collectors sharing this account's request and memory limits; cannot exceed concurrency"
-    )]
-    pub account_execution_workers: u16,
-    #[arg(
-        long = "max-rps",
-        value_parser = super::parse_milli_rps,
-        help = "Most requests per second per account/Region quota bucket (service by default; EC2 operation unless the catalog sets a group). Up to three decimal places; fractional rates must be below 1. Without it the rate rises until throttled"
-    )]
-    pub max_rps_milli: Option<u32>,
-    #[arg(
-        long,
-        value_parser = clap::value_parser!(u32).range(1..=100_000),
-        help = "Initial adaptive requests/s per quota bucket (default: 10, or a lower max-rps). Must not exceed a whole-number max-rps; throttle feedback and Retry-After remain active"
-    )]
-    pub initial_rps: Option<u32>,
-    #[arg(
-        long,
-        value_parser = clap::value_parser!(u16).range(1..=4_096),
-        help = "Concurrent requests per quota bucket (default: min(concurrency, 8)); cannot exceed concurrency"
-    )]
-    pub per_bucket_concurrency: Option<u16>,
+    #[arg(long)]
+    pub account_execution_workers: Option<usize>,
     #[arg(
         long,
         value_parser = clap::value_parser!(u32).range(1..=1_000_000),
@@ -94,6 +76,47 @@ pub struct SweepArgs {
         help = "Force a full graph rebuild on this invocation. Clears the existing graph and replays the entire outbox. Use after target identity changes, graph corruption, or when the projection generation has drifted from the inventory"
     )]
     pub rebuild: bool,
+    #[cfg(feature = "memory-shadow")]
+    #[arg(
+        long,
+        help = "Experimental, fresh-account volatile collection with one atomic PostgreSQL publication; staged work is lost if the process exits before publication"
+    )]
+    pub memory_shadow: bool,
+    #[cfg(feature = "memory-shadow")]
+    #[arg(
+        long,
+        default_value_t = 100_000,
+        help = "Logical work item ceiling per queue, seed, and staged section for --memory-shadow (up to 50000 per section)"
+    )]
+    pub memory_shadow_max_items: usize,
+    #[cfg(feature = "memory-shadow")]
+    #[arg(
+        long,
+        default_value_t = 268_435_456,
+        help = "Total logical payload ceiling split across queue, seed and staged data for --memory-shadow (3 bytes to 512 MiB; not an RSS limit)"
+    )]
+    pub memory_shadow_max_bytes: usize,
+}
+
+impl SweepArgs {
+    #[cfg(any(test, feature = "sweep"))]
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.database_max_connections == 1 && self.graph_url.is_some() {
+            return Err("--database-max-connections must be at least 2 when --graph-url is set");
+        }
+        #[cfg(feature = "memory-shadow")]
+        if self.memory_shadow
+            && (self.resume
+                || self.slice_timeout > 0
+                || !(1..=50_000).contains(&self.memory_shadow_max_items)
+                || !(3..=536_870_912).contains(&self.memory_shadow_max_bytes))
+        {
+            return Err(
+                "--memory-shadow requires a fresh unbounded invocation and valid memory bounds",
+            );
+        }
+        Ok(())
+    }
 }
 
 impl std::fmt::Debug for SweepArgs {

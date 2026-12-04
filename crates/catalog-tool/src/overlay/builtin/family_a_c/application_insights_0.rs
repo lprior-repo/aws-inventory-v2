@@ -2,16 +2,14 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "AddWorkload",
-            deferred_missing_binding(
-                &[
-                    "ResourceGroupName",
-                    "ComponentName",
-                    "WorkloadConfiguration",
-                ],
-                "Adds a workload to a component. Each component can have at most five workloads.",
-            ),
+            &[
+                "ResourceGroupName",
+                "ComponentName",
+                "WorkloadConfiguration",
+            ],
+            "Adds a workload to a component. Each component can have at most five workloads.",
         ),
         (
             "CreateApplication",
@@ -19,46 +17,36 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is ApplicationInfo; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Adds an application that is created from a resource group.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "CreateComponent",
-            deferred_missing_binding(
-                &["ResourceGroupName", "ComponentName", "ResourceList"],
-                "Creates a custom component by grouping similar standalone instances to monitor.",
-            ),
+            &["ResourceGroupName", "ComponentName", "ResourceList"],
+            "Creates a custom component by grouping similar standalone instances to monitor.",
         ),
-        (
+        reviewed_missing_binding(
             "CreateLogPattern",
-            deferred_missing_binding(
-                &[
-                    "ResourceGroupName",
-                    "PatternSetName",
-                    "PatternName",
-                    "Pattern",
-                    "Rank",
-                ],
-                "Adds an log pattern to a LogPatternSet .",
-            ),
+            &[
+                "ResourceGroupName",
+                "PatternSetName",
+                "PatternName",
+                "Pattern",
+                "Rank",
+            ],
+            "Adds an log pattern to a LogPatternSet .",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteApplication",
-            deferred_missing_binding(
-                &["ResourceGroupName"],
-                "Removes the specified application from monitoring. Does not delete the application.",
-            ),
+            &["ResourceGroupName"],
+            "Removes the specified application from monitoring. Does not delete the application.",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteComponent",
-            deferred_missing_binding(
-                &["ResourceGroupName", "ComponentName"],
-                "Ungroups a custom component. When you ungroup custom components, all applicable monitors that are set up for the component are removed and the instances revert to their standalone status.",
-            ),
+            &["ResourceGroupName", "ComponentName"],
+            "Ungroups a custom component. When you ungroup custom components, all applicable monitors that are set up for the component are removed and the instances revert to their standalone status.",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteLogPattern",
-            deferred_missing_binding(
-                &["ResourceGroupName", "PatternSetName", "PatternName"],
-                "Removes the specified log pattern from a LogPatternSet .",
-            ),
+            &["ResourceGroupName", "PatternSetName", "PatternName"],
+            "Removes the specified log pattern from a LogPatternSet .",
         ),
         (
             "DescribeApplication",
@@ -82,58 +70,44 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "DescribeComponent",
-            deferred_missing_binding(
-                &["ResourceGroupName", "ComponentName"],
-                "Describes a component and lists the resources that are grouped together in a component.",
-            ),
+            &["ResourceGroupName", "ComponentName"],
+            "Describes a component and lists the resources that are grouped together in a component.",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeComponentConfiguration",
-            deferred_missing_binding(
-                &["ResourceGroupName", "ComponentName"],
-                "Describes the monitoring configuration of the component.",
-            ),
+            &["ResourceGroupName", "ComponentName"],
+            "Describes the monitoring configuration of the component.",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeComponentConfigurationRecommendation",
-            deferred_missing_binding(
-                &["ResourceGroupName", "ComponentName", "Tier"],
-                "Describes the recommended monitoring configuration of the component.",
-            ),
+            &["ResourceGroupName", "ComponentName", "Tier"],
+            "Describes the recommended monitoring configuration of the component.",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeLogPattern",
-            deferred_missing_binding(
-                &["ResourceGroupName", "PatternSetName", "PatternName"],
-                "Describe a specific log pattern from a LogPatternSet .",
-            ),
+            &["ResourceGroupName", "PatternSetName", "PatternName"],
+            "Describe a specific log pattern from a LogPatternSet .",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeObservation",
-            deferred_missing_binding(
-                &["ObservationId"],
-                "Describes an anomaly or error with the application.",
-            ),
+            &["ObservationId"],
+            "Describes an anomaly or error with the application.",
         ),
         (
             "DescribeProblem",
             deferred_missing_binding(&["ProblemId"], "Describes an application problem."),
         ),
-        (
+        reviewed_missing_binding(
             "DescribeProblemObservations",
-            deferred_missing_binding(
-                &["ProblemId"],
-                "Describes the anomalies or errors associated with the problem.",
-            ),
+            &["ProblemId"],
+            "Describes the anomalies or errors associated with the problem.",
         ),
-        (
+        reviewed_missing_binding(
             "DescribeWorkload",
-            deferred_missing_binding(
-                &["ResourceGroupName", "ComponentName", "WorkloadId"],
-                "Describes a workload and its configuration.",
-            ),
+            &["ResourceGroupName", "ComponentName", "WorkloadId"],
+            "Describes a workload and its configuration.",
         ),
         (
             "ListApplications",
@@ -147,12 +121,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListComponents",
-            deferred_missing_binding(
-                &["ResourceGroupName"],
-                "Lists the auto-grouped, standalone, and custom components of the application.",
-            ),
+            &["ResourceGroupName"],
+            "Lists the auto-grouped, standalone, and custom components of the application.",
         ),
         (
             "ListConfigurationHistory",
@@ -160,19 +132,15 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is EventList; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the INFO, WARN, and ERROR events for periodic configuration updates performed by Application Insights. Examples of events represented are: INFO: creating a new alarm or updating an alarm threshold. WARN: alarm not created…",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "ListLogPatternSets",
-            deferred_missing_binding(
-                &["ResourceGroupName"],
-                "Lists the log pattern sets in the specific application.",
-            ),
+            &["ResourceGroupName"],
+            "Lists the log pattern sets in the specific application.",
         ),
-        (
+        reviewed_missing_binding(
             "ListLogPatterns",
-            deferred_missing_binding(
-                &["ResourceGroupName"],
-                "Lists the log patterns in the specific log LogPatternSet .",
-            ),
+            &["ResourceGroupName"],
+            "Lists the log patterns in the specific log LogPatternSet .",
         ),
         (
             "ListProblems",
@@ -180,72 +148,54 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is ProblemList, ResourceGroupName, AccountId; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the problems with your application.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "ListTagsForResource",
-            deferred_missing_binding(
-                &["ResourceARN"],
-                "Retrieve a list of the tags (keys and values) that are associated with a specified application. A tag is a label that you optionally define and associate with an application. Each tag consists of a required tag key and an…",
-            ),
+            &["ResourceARN"],
+            "Retrieve a list of the tags (keys and values) that are associated with a specified application. A tag is a label that you optionally define and associate with an application. Each tag consists of a required tag key and an…",
         ),
-        (
+        reviewed_missing_binding(
             "ListWorkloads",
-            deferred_missing_binding(
-                &["ResourceGroupName", "ComponentName"],
-                "Lists the workloads that are configured on a given component.",
-            ),
+            &["ResourceGroupName", "ComponentName"],
+            "Lists the workloads that are configured on a given component.",
         ),
-        (
+        reviewed_missing_binding(
             "RemoveWorkload",
-            deferred_missing_binding(
-                &["ResourceGroupName", "ComponentName", "WorkloadId"],
-                "Remove workload from a component.",
-            ),
+            &["ResourceGroupName", "ComponentName", "WorkloadId"],
+            "Remove workload from a component.",
         ),
-        (
+        reviewed_missing_binding(
             "TagResource",
-            deferred_missing_binding(
-                &["ResourceARN", "Tags"],
-                "Add one or more tags (keys and values) to a specified application. A tag is a label that you optionally define and associate with an application. Tags can help you categorize and manage application in different ways, such as by…",
-            ),
+            &["ResourceARN", "Tags"],
+            "Add one or more tags (keys and values) to a specified application. A tag is a label that you optionally define and associate with an application. Tags can help you categorize and manage application in different ways, such as by…",
         ),
-        (
+        reviewed_missing_binding(
             "UntagResource",
-            deferred_missing_binding(
-                &["ResourceARN", "TagKeys"],
-                "Remove one or more tags (keys and values) from a specified application.",
-            ),
+            &["ResourceARN", "TagKeys"],
+            "Remove one or more tags (keys and values) from a specified application.",
         ),
         (
             "UpdateApplication",
             deferred_missing_binding(&["ResourceGroupName"], "Updates the application."),
         ),
-        (
+        reviewed_missing_binding(
             "UpdateComponent",
-            deferred_missing_binding(
-                &["ResourceGroupName", "ComponentName"],
-                "Updates the custom component name and/or the list of resources that make up the component.",
-            ),
+            &["ResourceGroupName", "ComponentName"],
+            "Updates the custom component name and/or the list of resources that make up the component.",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateComponentConfiguration",
-            deferred_missing_binding(
-                &["ResourceGroupName", "ComponentName"],
-                "Updates the monitoring configurations for the component. The configuration input parameter is an escaped JSON of the configuration and should match the schema of what is returned by DescribeComponentConfigurationRecommendation .",
-            ),
+            &["ResourceGroupName", "ComponentName"],
+            "Updates the monitoring configurations for the component. The configuration input parameter is an escaped JSON of the configuration and should match the schema of what is returned by DescribeComponentConfigurationRecommendation .",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateLogPattern",
-            deferred_missing_binding(
-                &["ResourceGroupName", "PatternSetName", "PatternName"],
-                "Adds a log pattern to a LogPatternSet .",
-            ),
+            &["ResourceGroupName", "PatternSetName", "PatternName"],
+            "Adds a log pattern to a LogPatternSet .",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateProblem",
-            deferred_missing_binding(
-                &["ProblemId"],
-                "Updates the visibility of the problem or specifies the problem as RESOLVED .",
-            ),
+            &["ProblemId"],
+            "Updates the visibility of the problem or specifies the problem as RESOLVED .",
         ),
     ])
 }

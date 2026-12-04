@@ -1,13 +1,14 @@
 use super::*;
 use crate::consumer_fixture as fixture;
+use crate::execution::page::preparation;
+use crate::sdk_test_support::{ReplayResponse, SdkReplay};
 use fixture::TestResult;
 use inventory_core::{
     inventory::{Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ServiceId},
     record::{Key, Record, Value},
 };
-use inventory_engine::{
-    inventory::{DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec},
-    limiter::{ApiExecutor, ExecutorConfig},
+use inventory_engine::inventory::{
+    DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec,
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use std::collections::BTreeMap;
@@ -31,18 +32,28 @@ async fn given_an_owned_prefix_then_hostile_filtered_row_after_chunk_boundary_wh
         .ok_or("modeled pool field absent")?;
     let page = PageFixture::new(&catalog, plan, field).await?;
     let home = RegionId::parse("us-east-1")?;
-    let resources = TestResources::new()?;
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        http::header::CONTENT_TYPE,
+        http::HeaderValue::from_static("application/x-amz-json-1.1"),
+    );
+    let replay = SdkReplay::new([ReplayResponse::new(
+        http::StatusCode::OK,
+        headers,
+        hostile_response()?,
+    )])
+    .await?;
+    let resources = crate::execution::test_transport::Resources::with_endpoint(
+        home.as_str(),
+        replay.endpoint(),
+        replay.ca_pem(),
+    )
+    .await?;
     let progress = crate::control::Progress::new(None);
-    let context = crate::execution::RuntimeContext {
-        bootstrap: resources.bootstrap(&catalog, &home),
-        store: &page.store,
-        account: AccountId::parse("123456789012")?,
-        lease_ms: 3_600_000,
-        endpoints: Default::default(),
-        consumers: ConsumerIndex::build(&catalog)?.into(),
-        page_slots: None,
-        progress: &progress,
-    };
+    let context = resources.runtime(&catalog, &page.store, &progress)?;
+    let prepared =
+        preparation::prepare(&context, &page.lease, plan, &cursor::Cursor::default()).await?;
+    let response = prepared.send(&context, plan).await?;
     let summary = super::super::commit_response(
         &context,
         page.lease,
@@ -52,10 +63,10 @@ async fn given_an_owned_prefix_then_hostile_filtered_row_after_chunk_boundary_wh
             cursor: cursor::Cursor::default(),
             ancestry: DiscoveryContext::empty(),
         },
-        hostile_response(plan)?,
+        response,
         PageRequest {
             record: page.request,
-            region: home.clone(),
+            region: home,
         },
     )
     .await?;
@@ -130,41 +141,27 @@ impl PageFixture {
     }
 }
 
-fn hostile_response(plan: &CallablePlan<'_>) -> TestResult<call::DecodedResponse> {
+fn hostile_response() -> TestResult<Vec<u8>> {
     let count = ROWS_PER_CHECKPOINT
         .checked_add(1)
         .ok_or("row count overflow")?;
-    let mut wire_rows = (0..count)
-        .map(|ordinal| serde_json::json!({
-            "UserPoolId":"us-east-1_Parent","Identifier":format!("owned-{ordinal}"),"Name":"customer owned",
-        }))
-        .collect::<Vec<_>>();
-    wire_rows.push(serde_json::json!({"UserPoolId":"us-east-1_Unrelated","Identifier":"provider","ManagedBy":"COGNITO"}));
-    let bytes = serde_json::to_vec(
-        &serde_json::json!({"ResourceServers":wire_rows,"NextToken":"must-not-commit"}),
-    )?;
-    let protocol = match plan.protocol() {
-        inventory_core::catalog::runtime::RuntimeProtocol::AwsJson10 => {
-            aws_wire::request::Protocol::AwsJson10
-        }
-        inventory_core::catalog::runtime::RuntimeProtocol::AwsJson11 => {
-            aws_wire::request::Protocol::AwsJson11
-        }
-        _ => return Err("unexpected actual Cognito protocol".into()),
-    };
-    Ok(call::DecodedResponse {
-        http_version: http::Version::HTTP_11,
-        record: aws_wire::response::decode(aws_wire::response::ResponseContext {
-            service: plan.service(),
-            operation: plan.operation(),
-            protocol,
-            body: &bytes,
-            headers: &http::HeaderMap::new(),
-            status: http::StatusCode::OK,
-            limits: aws_wire::response::DecodeLimits::default().preserve_field_presence(),
-        })?,
-        headers: http::HeaderMap::new(),
-    })
+    let mut rows = Vec::with_capacity(count + 1);
+    for ordinal in 0..count {
+        rows.push(serde_json::json!({
+            "UserPoolId": "us-east-1_Parent",
+            "Identifier": format!("owned-{ordinal}"),
+            "Name": "customer owned",
+        }));
+    }
+    rows.push(serde_json::json!({
+        "UserPoolId": "us-east-1_Unrelated",
+        "Identifier": "provider",
+        "ManagedBy": "COGNITO",
+    }));
+    Ok(serde_json::to_vec(&serde_json::json!({
+        "ResourceServers": rows,
+        "NextToken": "must-not-commit",
+    }))?)
 }
 
 async fn assert_durable_failure(
@@ -191,60 +188,4 @@ async fn assert_durable_failure(
     );
     reopened.close().await;
     Ok(())
-}
-
-struct TestResources {
-    executor: ApiExecutor,
-    client: aws_wire::transport::Client,
-    credentials: crate::credentials::TestCredentials,
-    config: crate::SweepConfig,
-    metrics: crate::metrics::Accumulators,
-    endpoints: crate::execution::resolved_endpoints::ResolvedEndpoints,
-}
-
-impl TestResources {
-    fn new() -> TestResult<Self> {
-        Ok(Self {
-            executor: ApiExecutor::new(ExecutorConfig::default())?,
-            client: aws_wire::transport::Client::new(aws_wire::transport::Config::default())?,
-            credentials: crate::credentials::TestCredentials::new("us-east-1"),
-            config: crate::SweepConfig {
-                region: Some("us-east-1".to_owned()),
-                max_pages: 10,
-                concurrency: 1,
-                account_execution_workers: 1,
-                resume: false,
-                endpoint: None,
-                ca_bundle: None,
-                idle_timeout: None,
-                pool_idle_per_host: None,
-                slice_timeout_secs: None,
-                max_rps: None,
-                max_rps_milli: None,
-                initial_rps: None,
-                per_bucket_concurrency: None,
-                max_page_size: None,
-            },
-            metrics: Default::default(),
-            endpoints: Default::default(),
-        })
-    }
-
-    fn bootstrap<'a, 'catalog>(
-        &'a self,
-        catalog: &'a RuntimeCatalog<'catalog>,
-        home: &'a RegionId,
-    ) -> crate::execution::BootstrapContext<'a, 'catalog, crate::credentials::TestCredentials> {
-        crate::execution::BootstrapContext {
-            catalog,
-            client: &self.client,
-            executor: &self.executor,
-            credentials: &self.credentials,
-            home,
-            config: &self.config,
-            metrics: &self.metrics,
-            resolved_endpoints: &self.endpoints,
-            shutdown_grace: std::time::Duration::from_secs(30),
-        }
-    }
 }

@@ -23,9 +23,12 @@ fn plan(
     let targets: Vec<_> = (0..accounts)
         .map(|id| serde_json::json!({"account": format!("{id:012}"), "home_region": "us-east-1"}))
         .collect();
-    Ok(FleetPlan::from_json(&serde_json::to_vec(
-        &serde_json::json!({ "version": 1, "budget": { "active_accounts": active, "execution_workers": workers, "account_timeout_seconds": 1, "shutdown_grace_seconds": 1 }, "targets": targets }),
-    )?)?)
+    Ok(FleetPlan::from_json(
+        &serde_json::to_vec(
+            &serde_json::json!({ "version": 1, "budget": { "active_accounts": active, "execution_workers": workers, "account_timeout_seconds": 1, "shutdown_grace_seconds": 1 }, "targets": targets }),
+        )?,
+        &HOST,
+    )?)
 }
 
 fn success(target: &Target) -> AccountReport {
@@ -321,3 +324,12 @@ async fn cancellation_from_an_owned_sibling_task_unblocks_scoped_workers()
     assert_eq!(runner.active.load(Ordering::SeqCst), 0);
     Ok(())
 }
+
+/// Host with no readable memory files and unknown parallelism: deterministic fallbacks.
+const HOST: inventory_fleet::core::Host = inventory_fleet::core::Host {
+    memory: inventory_fleet::core::HostMemory {
+        bytes: inventory_fleet::core::FALLBACK_PAGE_MEMORY,
+        source: inventory_fleet::core::MemorySource::Fallback,
+    },
+    parallelism: inventory_fleet::core::Parallelism::Unavailable,
+};

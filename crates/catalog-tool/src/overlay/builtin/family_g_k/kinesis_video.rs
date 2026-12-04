@@ -3,19 +3,17 @@ use crate::overlay::{Identity, IdentityField, MemberPath, NameError, ServiceOver
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListStreams",
             "StreamInfoList",
-            policy::arn("StreamARN")?,
+            "StreamARN",
             Some(("NextToken", "NextToken")),
-            &["StreamARN"],
         )?,
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListSignalingChannels",
             "ChannelInfoList",
-            policy::arn("ChannelARN")?,
+            "ChannelARN",
             Some(("NextToken", "NextToken")),
-            &["ChannelARN"],
         )?,
         (
             "DescribeMappedResourceConfiguration",

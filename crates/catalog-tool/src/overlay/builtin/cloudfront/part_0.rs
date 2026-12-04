@@ -1,7 +1,7 @@
-use super::super::{empty, name, path};
+use super::super::lowering::{from_entry, token, truncated};
+use super::super::{empty, path};
 use crate::overlay::{
-    Binding, FixedValue, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass,
-    Paginator, Scope, TokenPair,
+    FixedValue, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator, Scope,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -17,14 +17,12 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                     .collect(),
                 exclude_from_hash: vec![path("ETag")?, path("LastModifiedTime")?],
                 identity: Some(Identity::Arn(path("Arn")?)),
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("AnycastIpLists.NextMarker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("AnycastIpLists.IsTruncated")?),
-                }),
+                paginator: Some(truncated(
+                    path,
+                    "Marker",
+                    "AnycastIpLists.NextMarker",
+                    "AnycastIpLists.IsTruncated",
+                )?),
                 ..empty()
             },
         ),
@@ -35,15 +33,9 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 scope: Some(Scope::Account),
                 items: Some(ItemSelector::parse("AnycastIpList")?),
                 exclude_from_hash: vec![path("LastModifiedTime")?],
-                bind: [(
-                    path("Id")?,
-                    Binding::From {
-                        operation: name("ListAnycastIpLists")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: [from_entry(path, path, "Id", "ListAnycastIpLists", "Id")?]
+                    .into_iter()
+                    .collect(),
                 identity: Some(Identity::Arn(path("Arn")?)),
                 paginator: Some(Paginator::None),
                 ..empty()
@@ -63,11 +55,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 .into_iter()
                 .collect(),
                 identity: Some(Identity::Key(vec![path("CachePolicy.Id")?])),
-                paginator: Some(Paginator::Token(TokenPair {
-                    input: path("Marker")?,
-                    output: path("CachePolicyList.NextMarker")?,
-                    optional: false,
-                })),
+                paginator: Some(token(path, "Marker", "CachePolicyList.NextMarker")?),
                 ..empty()
             },
         ),
@@ -81,14 +69,12 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 )?),
                 page_size: Some(100),
                 identity: Some(Identity::Key(vec![path("Id")?])),
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("CloudFrontOriginAccessIdentityList.NextMarker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("CloudFrontOriginAccessIdentityList.IsTruncated")?),
-                }),
+                paginator: Some(truncated(
+                    path,
+                    "Marker",
+                    "CloudFrontOriginAccessIdentityList.NextMarker",
+                    "CloudFrontOriginAccessIdentityList.IsTruncated",
+                )?),
                 ..empty()
             },
         ),
@@ -101,11 +87,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 page_size: Some(100),
                 exclude_from_hash: vec![path("ETag")?, path("LastModifiedTime")?],
                 identity: Some(Identity::Arn(path("Arn")?)),
-                paginator: Some(Paginator::Token(TokenPair {
-                    input: path("Marker")?,
-                    output: path("NextMarker")?,
-                    optional: false,
-                })),
+                paginator: Some(token(path, "Marker", "NextMarker")?),
                 ..empty()
             },
         ),
@@ -117,13 +99,13 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 items: Some(ItemSelector::parse("ConnectionGroup")?),
                 exclude_from_hash: vec![path("LastModifiedTime")?],
                 tags: Some(path("Tags.Items")?),
-                bind: [(
-                    path("Identifier")?,
-                    Binding::From {
-                        operation: name("ListConnectionGroups")?,
-                        path: path("Id")?,
-                    },
-                )]
+                bind: [from_entry(
+                    path,
+                    path,
+                    "Identifier",
+                    "ListConnectionGroups",
+                    "Id",
+                )?]
                 .into_iter()
                 .collect(),
                 identity: Some(Identity::Arn(path("Arn")?)),
@@ -142,11 +124,11 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                     .collect(),
                 exclude_from_hash: vec![path("ContinuousDeploymentPolicy.LastModifiedTime")?],
                 identity: Some(Identity::Key(vec![path("ContinuousDeploymentPolicy.Id")?])),
-                paginator: Some(Paginator::Token(TokenPair {
-                    input: path("Marker")?,
-                    output: path("ContinuousDeploymentPolicyList.NextMarker")?,
-                    optional: false,
-                })),
+                paginator: Some(token(
+                    path,
+                    "Marker",
+                    "ContinuousDeploymentPolicyList.NextMarker",
+                )?),
                 ..empty()
             },
         ),
@@ -159,11 +141,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 page_size: Some(100),
                 exclude_from_hash: vec![path("ETag")?, path("LastModifiedTime")?],
                 identity: Some(Identity::Arn(path("Arn")?)),
-                paginator: Some(Paginator::Token(TokenPair {
-                    input: path("Marker")?,
-                    output: path("NextMarker")?,
-                    optional: false,
-                })),
+                paginator: Some(token(path, "Marker", "NextMarker")?),
                 ..empty()
             },
         ),
@@ -178,11 +156,11 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                     .collect(),
                 exclude_from_hash: vec![path("LastModifiedTime")?],
                 identity: Some(Identity::Key(vec![path("Id")?])),
-                paginator: Some(Paginator::Token(TokenPair {
-                    input: path("Marker")?,
-                    output: path("FieldLevelEncryptionList.NextMarker")?,
-                    optional: false,
-                })),
+                paginator: Some(token(
+                    path,
+                    "Marker",
+                    "FieldLevelEncryptionList.NextMarker",
+                )?),
                 ..empty()
             },
         ),
@@ -199,11 +177,11 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                     .collect(),
                 exclude_from_hash: vec![path("LastModifiedTime")?],
                 identity: Some(Identity::Key(vec![path("Id")?])),
-                paginator: Some(Paginator::Token(TokenPair {
-                    input: path("Marker")?,
-                    output: path("FieldLevelEncryptionProfileList.NextMarker")?,
-                    optional: false,
-                })),
+                paginator: Some(token(
+                    path,
+                    "Marker",
+                    "FieldLevelEncryptionProfileList.NextMarker",
+                )?),
                 ..empty()
             },
         ),
@@ -221,11 +199,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                     path("FunctionMetadata.FunctionARN")?,
                     path("FunctionMetadata.Stage")?,
                 ])),
-                paginator: Some(Paginator::Token(TokenPair {
-                    input: path("Marker")?,
-                    output: path("FunctionList.NextMarker")?,
-                    optional: false,
-                })),
+                paginator: Some(token(path, "Marker", "FunctionList.NextMarker")?),
                 ..empty()
             },
         ),
@@ -240,11 +214,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                     .collect(),
                 exclude_from_hash: vec![path("KeyGroup.LastModifiedTime")?],
                 identity: Some(Identity::Key(vec![path("KeyGroup.Id")?])),
-                paginator: Some(Paginator::Token(TokenPair {
-                    input: path("Marker")?,
-                    output: path("KeyGroupList.NextMarker")?,
-                    optional: false,
-                })),
+                paginator: Some(token(path, "Marker", "KeyGroupList.NextMarker")?),
                 ..empty()
             },
         ),
@@ -257,11 +227,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 page_size: Some(100),
                 exclude_from_hash: vec![path("LastModifiedTime")?],
                 identity: Some(Identity::Arn(path("ARN")?)),
-                paginator: Some(Paginator::Token(TokenPair {
-                    input: path("Marker")?,
-                    output: path("KeyValueStoreList.NextMarker")?,
-                    optional: false,
-                })),
+                paginator: Some(token(path, "Marker", "KeyValueStoreList.NextMarker")?),
                 ..empty()
             },
         ),
@@ -273,14 +239,12 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 items: Some(ItemSelector::parse("OriginAccessControlList.Items")?),
                 page_size: Some(100),
                 identity: Some(Identity::Key(vec![path("Id")?])),
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("OriginAccessControlList.NextMarker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("OriginAccessControlList.IsTruncated")?),
-                }),
+                paginator: Some(truncated(
+                    path,
+                    "Marker",
+                    "OriginAccessControlList.NextMarker",
+                    "OriginAccessControlList.IsTruncated",
+                )?),
                 ..empty()
             },
         ),
@@ -298,11 +262,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 .into_iter()
                 .collect(),
                 identity: Some(Identity::Key(vec![path("OriginRequestPolicy.Id")?])),
-                paginator: Some(Paginator::Token(TokenPair {
-                    input: path("Marker")?,
-                    output: path("OriginRequestPolicyList.NextMarker")?,
-                    optional: false,
-                })),
+                paginator: Some(token(path, "Marker", "OriginRequestPolicyList.NextMarker")?),
                 ..empty()
             },
         ),
@@ -316,14 +276,12 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                     .into_iter()
                     .collect(),
                 identity: Some(Identity::Arn(path("ARN")?)),
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("RealtimeLogConfigs.NextMarker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("RealtimeLogConfigs.IsTruncated")?),
-                }),
+                paginator: Some(truncated(
+                    path,
+                    "Marker",
+                    "RealtimeLogConfigs.NextMarker",
+                    "RealtimeLogConfigs.IsTruncated",
+                )?),
                 ..empty()
             },
         ),
@@ -341,11 +299,11 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 .into_iter()
                 .collect(),
                 identity: Some(Identity::Key(vec![path("ResponseHeadersPolicy.Id")?])),
-                paginator: Some(Paginator::Token(TokenPair {
-                    input: path("Marker")?,
-                    output: path("ResponseHeadersPolicyList.NextMarker")?,
-                    optional: false,
-                })),
+                paginator: Some(token(
+                    path,
+                    "Marker",
+                    "ResponseHeadersPolicyList.NextMarker",
+                )?),
                 ..empty()
             },
         ),
@@ -358,14 +316,12 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 page_size: Some(100),
                 exclude_from_hash: vec![path("LastModifiedTime")?],
                 identity: Some(Identity::Arn(path("ARN")?)),
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("StreamingDistributionList.NextMarker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("StreamingDistributionList.IsTruncated")?),
-                }),
+                paginator: Some(truncated(
+                    path,
+                    "Marker",
+                    "StreamingDistributionList.NextMarker",
+                    "StreamingDistributionList.IsTruncated",
+                )?),
                 ..empty()
             },
         ),
@@ -376,13 +332,13 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 scope: Some(Scope::Account),
                 items: Some(ItemSelector::parse("StreamingDistribution")?),
                 exclude_from_hash: vec![path("LastModifiedTime")?],
-                bind: [(
-                    path("Id")?,
-                    Binding::From {
-                        operation: name("ListStreamingDistributions")?,
-                        path: path("Id")?,
-                    },
-                )]
+                bind: [from_entry(
+                    path,
+                    path,
+                    "Id",
+                    "ListStreamingDistributions",
+                    "Id",
+                )?]
                 .into_iter()
                 .collect(),
                 identity: Some(Identity::Arn(path("ARN")?)),
@@ -399,11 +355,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 page_size: Some(100),
                 exclude_from_hash: vec![path("ETag")?, path("LastModifiedTime")?],
                 identity: Some(Identity::Arn(path("Arn")?)),
-                paginator: Some(Paginator::Token(TokenPair {
-                    input: path("Marker")?,
-                    output: path("NextMarker")?,
-                    optional: false,
-                })),
+                paginator: Some(token(path, "Marker", "NextMarker")?),
                 ..empty()
             },
         ),

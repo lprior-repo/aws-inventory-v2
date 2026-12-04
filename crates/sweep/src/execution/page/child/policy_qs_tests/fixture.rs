@@ -181,37 +181,3 @@ pub(super) fn plan<'a, 'c>(
         .lookup(service, operation)
         .ok_or_else(|| format!("missing production plan {service}.{operation}").into())
 }
-
-pub(super) fn decode(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record> {
-    use aws_wire::{
-        request::Protocol,
-        response::{DecodeLimits, ResponseContext},
-    };
-    use inventory_core::catalog::runtime::RuntimeProtocol;
-    let protocol = match plan.protocol() {
-        RuntimeProtocol::RestXml => Protocol::RestXml,
-        RuntimeProtocol::RestJson1 => Protocol::RestJson1,
-        RuntimeProtocol::AwsJson10 => Protocol::AwsJson10,
-        RuntimeProtocol::AwsJson11 => Protocol::AwsJson11,
-        RuntimeProtocol::AwsQuery => Protocol::AwsQuery,
-        RuntimeProtocol::RpcV2Cbor => Protocol::RpcV2Cbor,
-        _ => return Err("unexpected QS fixture wire protocol".into()),
-    };
-    let headers = http::HeaderMap::new();
-    let cbor;
-    let body = if matches!(protocol, Protocol::RpcV2Cbor) {
-        cbor = crate::test_cbor::json_to_cbor(&serde_json::from_slice(body)?)?;
-        cbor.as_slice()
-    } else {
-        body
-    };
-    Ok(aws_wire::response::decode(ResponseContext {
-        service: plan.service(),
-        operation: plan.operation(),
-        protocol,
-        body,
-        headers: &headers,
-        status: http::StatusCode::OK,
-        limits: DecodeLimits::default(),
-    })?)
-}

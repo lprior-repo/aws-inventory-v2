@@ -1,0 +1,36 @@
+use inventory_core::record::Value;
+use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+
+fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
+
+fn convert_integeroptional_496e74656765724f7074696f6e616c_15(value: &inventory_core::record::Value) -> Result<i32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i32>::try_from(*value).map_err(|_| input_value_error("IntegerOptional")), _ => Err(input_value_error("IntegerOptional")) } }
+fn convert_string_537472696e67_6(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("String")) } }
+fn convert_taglist_5461674c697374_7(value: &inventory_core::record::Value) -> Result<Vec<aws_sdk_elasticache::types::Tag>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(convert_tag_546167_3).collect::<Result<Vec<aws_sdk_elasticache::types::Tag>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("TagList")) } }
+fn convert_tag_546167_3(value: &inventory_core::record::Value) -> Result<aws_sdk_elasticache::types::Tag, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Map(members) => { let allowed_ids: &[u32] = &[14138, 29631]; if members.keys().any(|key| match key { inventory_core::record::Key::Field(id) => !allowed_ids.contains(&id.value()), inventory_core::record::Key::Name(_) => true, }) { return Err(input_value_error("structure contains an unknown member")); } let builder = aws_sdk_elasticache::types::Tag::builder(); let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(14138).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_key(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
+let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(29631).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_value(Some(convert_string_537472696e67_6(field_value)?)), None => builder, }; Ok(builder.build()) }, _ => Err(input_value_error("Tag")) } }
+pub(super) fn convert_purchase_reserved_cache_nodes_offering(output: &aws_sdk_elasticache::operation::purchase_reserved_cache_nodes_offering::PurchaseReservedCacheNodesOfferingOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
+    let excluded_fields: &[u32] = &[];
+    let mut fields = std::collections::BTreeMap::new();
+    let field_id = inventory_core::record::FieldId::new(22133).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
+    if let Some(member) = output.reserved_cache_node.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_001::convert_shape_0051(member, 0, exclusions, excluded_fields)?)));
+    }
+    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+}
+
+
+pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
+    let client = super::client(context)?;
+    let builder = client.purchase_reserved_cache_nodes_offering();
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[3436, 22134, 22136, 27120])?;
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3436).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_cache_node_count(Some(convert_integeroptional_496e74656765724f7074696f6e616c_15(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(22134).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_reserved_cache_node_id(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(22136).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_reserved_cache_nodes_offering_id(Some(convert_string_537472696e67_6(field_value)?)), None => return Err(input_value_error("missing required field ReservedCacheNodesOfferingId")), };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(27120).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_tags(Some(convert_taglist_5461674c697374_7(field_value)?)), None => builder, };
+    let (capture, interceptor) = inventory_sdk_runtime::response_capture();
+    let output = context.await_sdk(async {
+        builder.customize().interceptor(interceptor).send().await
+            .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
+    }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    capture.finish_page(|| convert_purchase_reserved_cache_nodes_offering(&output, &context.exclusions()))
+}

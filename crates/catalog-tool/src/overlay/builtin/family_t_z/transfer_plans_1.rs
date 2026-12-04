@@ -1,4 +1,4 @@
-use super::{bind, inventory, path, paths, token};
+use super::{bind, inventory, path, paths, regional_arn, token};
 use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope};
 
 pub(super) fn describe_agreement() -> Result<OperationOverlay, NameError> {
@@ -33,12 +33,7 @@ pub(super) fn describe_agreement() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn describe_certificate() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "Certificate",
-        Identity::Arn(path("Arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("Certificate", "Arn")?;
     operation.queryable = paths(&[
         "Arn",
         "CertificateId",
@@ -61,12 +56,7 @@ pub(super) fn describe_certificate() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn describe_connector() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "Connector",
-        Identity::Arn(path("Arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("Connector", "Arn")?;
     operation.queryable = paths(&[
         "Arn",
         "ConnectorId",
@@ -90,12 +80,7 @@ pub(super) fn describe_connector() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn describe_profile() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "Profile",
-        Identity::Arn(path("Arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("Profile", "Arn")?;
     operation.queryable = paths(&["Arn", "ProfileId", "ProfileType", "As2Id"])?;
     operation.tags = Some(path("Tags")?);
     bind(&mut operation, "ProfileId", "ListProfiles", "ProfileId")?;
@@ -103,12 +88,7 @@ pub(super) fn describe_profile() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn describe_server() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "Server",
-        Identity::Arn(path("Arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("Server", "Arn")?;
     operation.queryable = paths(&[
         "Arn",
         "Certificate",
@@ -131,12 +111,7 @@ pub(super) fn describe_server() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn describe_web_app() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "WebApp",
-        Identity::Arn(path("Arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("WebApp", "Arn")?;
     operation.queryable = paths(&[
         "Arn",
         "WebAppId",
@@ -151,12 +126,7 @@ pub(super) fn describe_web_app() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn describe_workflow() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "Workflow",
-        Identity::Arn(path("Arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("Workflow", "Arn")?;
     operation.queryable = paths(&["Arn", "Description", "WorkflowId"])?;
     operation.tags = Some(path("Tags")?);
     bind(&mut operation, "WorkflowId", "ListWorkflows", "WorkflowId")?;

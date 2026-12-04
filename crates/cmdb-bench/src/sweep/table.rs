@@ -61,16 +61,9 @@ fn values(sample: &Sample) -> Result<Vec<(&'static str, Option<u64>)>, String> {
         ("P3.cold_api_attempts", Some(get("api_attempts")?)),
         ("P3.cold_api_retries", Some(get("api_retries")?)),
         ("P3.cold_api_throttles", Some(get("api_throttles")?)),
-        (
-            "P4.cold_connections_opened",
-            Some(get("connections_opened")?),
-        ),
-        ("P4.cold_requests_reused", Some(get("requests_reused")?)),
-        ("P4.cold_distinct_hosts", Some(get("hosts")?)),
-        (
-            "P4.cold_connect_attempts_incl_permit_wait_and_failures_ppm_of_wall",
-            ratio(get("handshake_ns")?, 1, sample.cold_wall_ms)?,
-        ),
+        ("P4.cold_sdk_requests_sent", Some(get("requests_sent")?)),
+        ("P4.cold_sdk_response_bytes", Some(get("bytes_read")?)),
+        ("P4.cold_sdk_request_errors", Some(get("request_errors")?)),
         (
             "P5.cold_resources_per_second",
             ratio(get("rows")?, 1_000, sample.cold_wall_ms)?,
@@ -160,25 +153,6 @@ pub(super) async fn publish(table: &Table, out: Option<&std::path::Path>) -> Res
     print!("{output}");
     Ok(())
 }
-pub(super) fn protocol(samples: &[Sample]) -> Result<&'static str, String> {
-    let (http1, http2) = samples
-        .iter()
-        .flat_map(|sample| [&sample.cold, &sample.warm])
-        .try_fold((false, false), |(http1, http2), lines| {
-            let requests = lines.get("requests_sent")?;
-            let h2 = lines.get("http2_requests")?;
-            if h2 > requests {
-                return Err("HTTP/2 requests exceed all requests".to_string());
-            }
-            Ok((http1 || requests > h2, http2 || h2 != 0))
-        })?;
-    Ok(match (http1, http2) {
-        (true, false) => "HTTP/1.1",
-        (false, true) => "HTTP/2",
-        (true, true) => "mixed",
-        (false, false) => "unavailable",
-    })
-}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -240,18 +214,17 @@ mod tests {
         let rows = times(400)?;
         let attempts = times(12)?;
         let retries = times(2)?;
-        let connections = times(3)?;
-        let reused = times(9)?;
+        let response_bytes = times(8_000)?;
+        let request_errors = times(1)?;
         let user = times(100)?;
         let system = times(20)?;
         let rss = times(1000)?;
         let commit_ns = times(100_000_000)?;
-        let handshake_ns = times(24_000_000)?;
-        let hosts = times(2)?;
-        let commits = times(4)?;
         let decode_ns = times(10_000_000)?;
+        let commits = times(4)?;
+        let requests_reused = attempts.saturating_sub(n);
         let summary = format!(
-            "resource_writes_scope=invocation resource_writes={rows} rows={rows} scopes=1 complete=1 partial=0 inaccessible=0 unsupported=0 failed=0 unobserved=0 graph_pending=0 work_remaining=0\nmetrics bootstrap_ms=1 seed_ms=1 drain_ms=1 api_attempts={attempts} api_retries={retries} api_throttles={n} connections_opened={connections} requests_sent={attempts} requests_reused={reused} http2_requests=0 bytes_read=1 handshake_ns={handshake_ns} hosts={hosts} pages={commits} decode_ns={decode_ns} store_commit_ns={commit_ns} store_commits={commits} claims=1 progress_dropped=0 child_requests_skipped=0 cpu_user_ms={user} cpu_system_ms={system} peak_rss_kb={rss} process_metrics=available"
+            "resource_writes_scope=invocation resource_writes={rows} rows={rows} scopes=1 complete=1 partial=0 inaccessible=0 unsupported=0 failed=0 unobserved=0 graph_pending=0 work_remaining=0\nmetrics bootstrap_ms=1 seed_ms=1 drain_ms=1 api_attempts={attempts} api_retries={retries} api_throttles={n} connections_opened={n} requests_sent={attempts} requests_reused={requests_reused} http2_requests=0 bytes_read={response_bytes} handshake_ns=0 hosts={n} request_errors={request_errors} pages={commits} decode_ns={decode_ns} store_commit_ns={commit_ns} store_commits={commits} claims=1 progress_dropped=0 child_requests_skipped=0 cpu_user_ms={user} cpu_system_ms={system} peak_rss_kb={rss} process_metrics=available"
         );
         Ok(Sample {
             cold_wall_ms: times(2000)?,
@@ -274,13 +247,9 @@ mod tests {
             ("P3.cold_api_attempts", 24),
             ("P3.cold_api_retries", 4),
             ("P3.cold_api_throttles", 2),
-            ("P4.cold_connections_opened", 6),
-            ("P4.cold_requests_reused", 18),
-            ("P4.cold_distinct_hosts", 4),
-            (
-                "P4.cold_connect_attempts_incl_permit_wait_and_failures_ppm_of_wall",
-                12_000,
-            ),
+            ("P4.cold_sdk_requests_sent", 24),
+            ("P4.cold_sdk_response_bytes", 16000),
+            ("P4.cold_sdk_request_errors", 2),
             ("P5.cold_resources_per_second", 200),
             ("P6.cold_cpu_ms", 240),
             ("P7.cold_peak_rss_kb", 2000),

@@ -1,14 +1,18 @@
 use std::{collections::BTreeMap, sync::Arc};
 
+use aws_credential_types::{
+    Credentials,
+    provider::{ProvideCredentials, SharedCredentialsProvider, error::CredentialsError, future},
+};
 use inventory_aws::model_credentials::{
-    CredentialCacheOptions, ProfileCredentials, RoleCredentialsOptions,
+    CredentialCacheOptions, CredentialError, ProfileCredentials, RoleCredentialsOptions,
 };
 use inventory_fleet_core::{CredentialSpec, Target};
-use inventory_sweep::{CredentialFailure, CredentialSource};
+use inventory_sweep::CredentialSource;
 use tokio::sync::{Mutex, OnceCell};
 use tokio_util::sync::CancellationToken;
 
-use crate::{CredentialGate, RunFailure};
+use crate::{RunFailure, admission::CredentialRefreshTracker};
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Key {
@@ -42,24 +46,27 @@ impl Sources {
         })
     }
 
-    pub(super) async fn target<'a>(
+    pub(super) async fn target(
         &self,
         target: &Target,
-        gate: &'a CredentialGate,
+        credential_refresh: Arc<CredentialRefreshTracker>,
         cancel: &CancellationToken,
-    ) -> Result<TargetCredentials<'a>, RunFailure> {
+    ) -> Result<TargetCredentials, RunFailure> {
         let index = usize::try_from(target.id().ordinal())
             .map_err(|_| RunFailure::failed("credential_target_ordinal"))?;
         let profile = match self.targets.get(index) {
             Some(cell) => cell
-                .get_or_try_init(|| self.load_target(target, gate, cancel))
+                .get_or_try_init(|| self.load_target(target, &credential_refresh, cancel))
                 .await?
                 .clone(),
-            None => self.load_target(target, gate, cancel).await?,
+            None => {
+                self.load_target(target, &credential_refresh, cancel)
+                    .await?
+            }
         };
         Ok(TargetCredentials {
             profile,
-            gate,
+            credential_refresh,
             cancel: cancel.clone(),
         })
     }
@@ -67,10 +74,10 @@ impl Sources {
     async fn load_target(
         &self,
         target: &Target,
-        gate: &CredentialGate,
+        credential_refresh: &CredentialRefreshTracker,
         cancel: &CancellationToken,
     ) -> Result<ProfileCredentials, RunFailure> {
-        let source = self.source(target, gate, cancel).await?;
+        let source = self.source(target, credential_refresh, cancel).await?;
         let profile = match target.credentials() {
             CredentialSpec::Default | CredentialSpec::Profile { .. } => source,
             CredentialSpec::Role {
@@ -109,7 +116,7 @@ impl Sources {
     async fn source(
         &self,
         target: &Target,
-        gate: &CredentialGate,
+        credential_refresh: &CredentialRefreshTracker,
         cancel: &CancellationToken,
     ) -> Result<ProfileCredentials, RunFailure> {
         let key = Key {
@@ -119,7 +126,7 @@ impl Sources {
         let cell = self.cell(&key).await?;
         let source = cell
             .get_or_try_init(|| async {
-                let _permit = gate.enter(cancel).await?;
+                let _refresh = credential_refresh.track(cancel)?;
                 ProfileCredentials::load(key.profile.as_deref(), Some(&key.region))
                     .await
                     .map_err(|_| RunFailure::failed("source_credentials_configuration"))
@@ -150,41 +157,72 @@ impl Sources {
     }
 }
 
-pub(super) struct TargetCredentials<'a> {
+#[derive(Clone)]
+pub(super) struct TargetCredentials {
     profile: ProfileCredentials,
-    gate: &'a CredentialGate,
+    credential_refresh: Arc<CredentialRefreshTracker>,
     cancel: CancellationToken,
 }
 
-impl CredentialSource for TargetCredentials<'_> {
+impl std::fmt::Debug for TargetCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TargetCredentials").finish_non_exhaustive()
+    }
+}
+
+impl CredentialSource for TargetCredentials {
     fn region(&self) -> &str {
         self.profile.region()
     }
 
-    async fn resolve(&self) -> Result<aws_wire::sign::Credentials, CredentialFailure> {
-        if let Some(credentials) = self.profile.try_cached().map_err(credential_failure)? {
-            return Ok(credentials);
-        }
-        let _permit = self
-            .gate
-            .enter(&self.cancel)
-            .await
-            .map_err(|_| CredentialFailure {
-                retryable: false,
-                message: "credential admission cancelled".to_owned(),
-            })?;
-        if let Some(credentials) = self.profile.try_cached().map_err(credential_failure)? {
-            return Ok(credentials);
-        }
-        self.profile.resolve().await.map_err(credential_failure)
+    fn credentials_provider(&self) -> SharedCredentialsProvider {
+        SharedCredentialsProvider::new(self.clone())
+    }
+
+    fn sdk_config(&self) -> aws_types::SdkConfig {
+        self.profile
+            .source_config()
+            .to_builder()
+            .credentials_provider(SharedCredentialsProvider::new(self.clone()))
+            .build()
     }
 }
 
-fn credential_failure(
-    error: inventory_aws::model_credentials::CredentialError,
-) -> CredentialFailure {
-    CredentialFailure {
-        retryable: error.is_retryable(),
-        message: "cached credential resolution failed".to_owned(),
+impl ProvideCredentials for TargetCredentials {
+    fn provide_credentials<'a>(&'a self) -> future::ProvideCredentials<'a>
+    where
+        Self: 'a,
+    {
+        match self.profile.try_cached() {
+            Ok(Some(credentials)) => future::ProvideCredentials::ready(Ok(credentials)),
+            Err(error) => future::ProvideCredentials::ready(Err(provider_error(error))),
+            Ok(None) => future::ProvideCredentials::new(async {
+                let _refresh = self.credential_refresh.track(&self.cancel).map_err(|_| {
+                    CredentialsError::provider_error("credential refresh cancelled")
+                })?;
+                if let Some(credentials) = self.profile.try_cached().map_err(provider_error)? {
+                    return Ok(credentials);
+                }
+                self.profile.resolve().await.map_err(provider_error)
+            }),
+        }
+    }
+
+    fn fallback_on_interrupt(&self) -> Option<Credentials> {
+        match self.profile.try_cached() {
+            Ok(credentials) => credentials,
+            Err(error) => {
+                tracing::warn!(%error, "interrupt fallback could not read cached credentials");
+                None
+            }
+        }
+    }
+}
+
+fn provider_error(error: CredentialError) -> CredentialsError {
+    if error.is_retryable() {
+        CredentialsError::provider_error("cached credential resolution failed")
+    } else {
+        CredentialsError::invalid_configuration("cached credential resolution failed")
     }
 }

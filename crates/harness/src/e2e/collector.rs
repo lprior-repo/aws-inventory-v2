@@ -100,7 +100,7 @@ fn configure_request(stack: &Stack, command: &mut Command, endpoint: &str) {
     command.arg("--ca-bundle").arg(stack.emulator().ca_bundle());
     command.args(["--graph-url", stack.graph().url()]);
     command.args(["--graph-name", "aws_inventory_e2e"]);
-    command.args(["--max-pages", "100000", "--concurrency", "4"]);
+    command.args(["--max-pages", "100000"]);
 }
 
 pub async fn execute(command: Command, log: &Path) -> Result<String, HarnessError> {

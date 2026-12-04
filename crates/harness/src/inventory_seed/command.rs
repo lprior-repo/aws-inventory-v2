@@ -4,7 +4,7 @@ mod validate;
 
 use super::SeedError;
 pub use args::SeedRunArgs;
-use aws_wire::sign::Credentials;
+use aws_credential_types::Credentials;
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use std::process::ExitCode;
 
@@ -50,5 +50,5 @@ fn credentials() -> Result<Credentials, SeedError> {
         Err(std::env::VarError::NotPresent) => None,
         Err(_) => return Err(SeedError::Invalid("AWS_SESSION_TOKEN must be UTF-8")),
     };
-    Ok(Credentials::new(&key, &secret, token.as_deref())?)
+    Ok(Credentials::new(key, secret, token, None, "harness-seed"))
 }

@@ -2,7 +2,7 @@ use super::super::copy::{self, Field};
 use super::arrays::{self, Array};
 use super::resources::{Prepared, State};
 use crate::inventory::{SchemaRegistry, StoreError};
-use inventory_core::inventory::{Column, Kind, KindSchema, Observation, ResourceKey, ScalarType};
+use inventory_core::inventory::{Column, KindSchema, Observation, ResourceKey, ScalarType};
 use inventory_core::record::ValueRef;
 use sqlx::{AssertSqlSafe, Postgres, QueryBuilder, Transaction};
 use std::collections::BTreeMap;
@@ -10,35 +10,39 @@ use std::collections::BTreeMap;
 const MAX_BIND_PARAMETERS: usize = 65_535;
 const KIND_BIND_BASE: usize = 7;
 
+type KindRows<'a> = (&'a KindSchema, Vec<&'a Prepared>);
+
 pub(in crate::inventory::postgres) async fn persist(
     tx: &mut Transaction<'_, Postgres>,
     registry: &SchemaRegistry,
     states: &BTreeMap<&ResourceKey, State<'_>>,
     copy_min_rows: Option<usize>,
 ) -> Result<(), StoreError> {
-    let mut groups = groups(states)?;
-    for schema in registry.schemas() {
-        if let Some(rows) = groups.remove(schema.kind()) {
-            let bind_count = schema.columns().len().checked_add(KIND_BIND_BASE);
-            let needs_copy = bind_count.is_none_or(|count| count > MAX_BIND_PARAMETERS);
-            let enough_rows = copy_min_rows.is_some_and(|minimum| {
-                rows.iter()
-                    .filter(|row| row.content_changed)
-                    .take(minimum)
-                    .count()
-                    == minimum
-            });
-            if needs_copy || enough_rows {
-                staged(tx, schema, &rows).await?;
-            } else {
-                statement(schema, &rows)?.build().execute(&mut **tx).await?;
+    let mut statements = Vec::new();
+    let mut bind_count = 0usize;
+    for (schema, rows) in groups(registry, states)? {
+        let kind_bind_count = schema.columns().len().saturating_add(KIND_BIND_BASE);
+        let enough_rows = copy_min_rows.is_some_and(|minimum| {
+            rows.iter()
+                .filter(|row| row.content_changed)
+                .take(minimum)
+                .count()
+                == minimum
+        });
+        if kind_bind_count > MAX_BIND_PARAMETERS || enough_rows {
+            flush(tx, &mut statements).await?;
+            staged(tx, schema, &rows).await?;
+            bind_count = 0;
+        } else {
+            if bind_count.saturating_add(kind_bind_count) > MAX_BIND_PARAMETERS {
+                flush(tx, &mut statements).await?;
+                bind_count = 0;
             }
+            bind_count = bind_count.saturating_add(kind_bind_count);
+            statements.push((schema, rows));
         }
     }
-    if !groups.is_empty() {
-        return Err(StoreError::Invalid("observation kind has no schema"));
-    }
-    Ok(())
+    flush(tx, &mut statements).await
 }
 
 pub(super) async fn direct(
@@ -46,18 +50,12 @@ pub(super) async fn direct(
     registry: &SchemaRegistry,
     states: &BTreeMap<&ResourceKey, State<'_>>,
 ) -> Result<(), StoreError> {
-    let mut groups = groups(states)?;
-    for schema in registry.schemas() {
-        if let Some(rows) = groups.remove(schema.kind()) {
-            let statement = direct_copy_statement(schema);
-            copy::load_direct(tx, &statement, &rows, |buffer, row| {
-                encode(buffer, schema, row)
-            })
-            .await?;
-        }
-    }
-    if !groups.is_empty() {
-        return Err(StoreError::Invalid("observation kind has no schema"));
+    for (schema, rows) in groups(registry, states)? {
+        let statement = direct_copy_statement(schema);
+        copy::load_direct(tx, &statement, &rows, |buffer, row| {
+            encode(buffer, schema, row)
+        })
+        .await?;
     }
     Ok(())
 }
@@ -77,8 +75,9 @@ fn direct_copy_statement(schema: &KindSchema) -> String {
 }
 
 fn groups<'a>(
+    registry: &'a SchemaRegistry,
     states: &'a BTreeMap<&ResourceKey, State<'_>>,
-) -> Result<BTreeMap<&'a Kind, Vec<&'a Prepared>>, StoreError> {
+) -> Result<Vec<KindRows<'a>>, StoreError> {
     let mut groups = BTreeMap::<_, Vec<_>>::new();
     for state in states.values().filter(|state| state.facet_changed) {
         let row = state
@@ -87,7 +86,27 @@ fn groups<'a>(
             .ok_or(StoreError::Invalid("resource was not prepared"))?;
         groups.entry(&state.key.kind).or_default().push(row);
     }
-    Ok(groups)
+    // Both sequences are sorted. Walk the catalog once when the combined cost
+    // of searching for each changed kind would exceed a full scan.
+    let schemas = registry.schemas();
+    let search_depth =
+        usize::try_from(schemas.len().ilog2().saturating_add(1)).unwrap_or(usize::MAX);
+    let scan = groups.len().saturating_mul(search_depth) >= schemas.len();
+    let mut ordered = schemas.iter();
+    groups
+        .into_iter()
+        .map(|(kind, rows)| {
+            let schema = if scan {
+                ordered
+                    .find(|schema| schema.kind() == kind)
+                    .map(AsRef::as_ref)
+            } else {
+                registry.schema(kind.as_str())
+            }
+            .ok_or(StoreError::Invalid("observation kind has no schema"))?;
+            Ok((schema, rows))
+        })
+        .collect()
 }
 
 async fn staged(
@@ -156,43 +175,51 @@ fn scalar<'a>(observation: &'a Observation, column: &Column) -> Result<Field<'a>
     }
 }
 
-fn statement(
-    schema: &KindSchema,
-    rows: &[&Prepared],
-) -> Result<QueryBuilder<Postgres>, StoreError> {
-    if schema
-        .columns()
-        .len()
-        .checked_add(KIND_BIND_BASE)
-        .is_none_or(|count| count > MAX_BIND_PARAMETERS)
-    {
-        return Err(StoreError::Invalid(
-            "kind insert exceeds PostgreSQL bind parameter limit",
-        ));
+fn statement(groups: &[KindRows<'_>]) -> Result<QueryBuilder<Postgres>, StoreError> {
+    let mut query = QueryBuilder::new("WITH ");
+    for (index, (schema, rows)) in groups.iter().enumerate() {
+        if index > 0 {
+            query.push(",");
+        }
+        query.push("kind_rows_").push(index).push(" AS (");
+        insert_header(&mut query, schema);
+        projection(&mut query, schema);
+        query.push(" FROM UNNEST(");
+        identity(&mut query, rows);
+        payload(&mut query, rows);
+        for column in schema.columns() {
+            query.push(",");
+            Array::new(rows, column)?.bind(&mut query);
+        }
+        query.push(") u(account,region,id,content_hash,first_seen,last_changed,record");
+        for (column_index, _) in schema.columns().iter().enumerate() {
+            query.push(",c").push(column_index);
+        }
+        query.push(")");
+        // The dependency preserves registry-order writes within this statement.
+        if let Some(previous) = index.checked_sub(1) {
+            query
+                .push(" CROSS JOIN (SELECT count(*) FROM kind_rows_")
+                .push(previous)
+                .push(") prior");
+        }
+        conflict(&mut query, schema);
+        query.push(" RETURNING 1)");
     }
-    let mut query = header(schema);
-
-    projection(&mut query, schema);
-    query.push(" FROM UNNEST(");
-    identity(&mut query, rows);
-    payload(&mut query, rows);
-    for column in schema.columns() {
-        query.push(",");
-        Array::new(rows, column)?.bind(&mut query);
-    }
-    query.push(") u(account,region,id,content_hash,first_seen,last_changed,record");
-    for (index, _) in schema.columns().iter().enumerate() {
-        query.push(",c").push(index);
-    }
-    query.push(")");
-    conflict(&mut query, schema);
+    query.push(" SELECT 1");
     Ok(query)
 }
 
-fn header(schema: &KindSchema) -> QueryBuilder<Postgres> {
-    let mut query = QueryBuilder::new("");
-    insert_header(&mut query, schema);
-    query
+async fn flush(
+    tx: &mut Transaction<'_, Postgres>,
+    groups: &mut Vec<KindRows<'_>>,
+) -> Result<(), StoreError> {
+    if groups.is_empty() {
+        return Ok(());
+    }
+    statement(groups)?.build().execute(&mut **tx).await?;
+    groups.clear();
+    Ok(())
 }
 
 fn insert_header(query: &mut QueryBuilder<Postgres>, schema: &KindSchema) {

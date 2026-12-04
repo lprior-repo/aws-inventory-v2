@@ -2,12 +2,10 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "CreateImageBuilder",
-            deferred_missing_binding(
-                &["Name", "InstanceType"],
-                "Creates an image builder. An image builder is a virtual machine that is used to create an image. The initial state of the builder is PENDING . When it is ready, the state is RUNNING .",
-            ),
+            &["Name", "InstanceType"],
+            "Creates an image builder. An image builder is a virtual machine that is used to create an image. The initial state of the builder is PENDING . When it is ready, the state is RUNNING .",
         ),
         (
             "CreateUsageReportSubscription",
@@ -36,24 +34,14 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeAppBlockBuilders",
             OperationOverlay {
                 queryable: vec![path("Arn")?],
-                ..read(
-                    "AppBlockBuilders",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("AppBlockBuilders", "Arn", Some(("NextToken", "NextToken")))?
             },
         ),
         (
             "DescribeAppBlocks",
             OperationOverlay {
                 queryable: vec![path("Arn")?],
-                ..read(
-                    "AppBlocks",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("AppBlocks", "Arn", Some(("NextToken", "NextToken")))?
             },
         ),
         (
@@ -66,12 +54,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeApplications",
             OperationOverlay {
                 queryable: vec![path("Arn")?],
-                ..read(
-                    "Applications",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("Applications", "Arn", Some(("NextToken", "NextToken")))?
             },
         ),
         (
@@ -115,24 +98,14 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeFleets",
             OperationOverlay {
                 queryable: vec![path("Arn")?],
-                ..read(
-                    "Fleets",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("Fleets", "Arn", Some(("NextToken", "NextToken")))?
             },
         ),
         (
             "DescribeImageBuilders",
             OperationOverlay {
                 queryable: vec![path("Arn")?],
-                ..read(
-                    "ImageBuilders",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("ImageBuilders", "Arn", Some(("NextToken", "NextToken")))?
             },
         ),
     ])
@@ -147,24 +120,14 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     .into_iter()
                     .collect(),
                 queryable: vec![path("Arn")?],
-                ..read(
-                    "Images",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("Images", "Arn", Some(("NextToken", "NextToken")))?
             },
         ),
         (
             "DescribeStacks",
             OperationOverlay {
                 queryable: vec![path("Arn")?],
-                ..read(
-                    "Stacks",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+                ..super::regional_arn("Stacks", "Arn", Some(("NextToken", "NextToken")))?
             },
         ),
         (
@@ -208,12 +171,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 
 pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "UntagResource",
-            deferred_missing_binding(
-                &["ResourceArn", "TagKeys"],
-                "Disassociates one or more specified tags from the specified WorkSpaces Applications resource. To list the current tags for your resources, use ListTagsForResource . For more information about tags, see Tagging Your Resources in…",
-            ),
+            &["ResourceArn", "TagKeys"],
+            "Disassociates one or more specified tags from the specified WorkSpaces Applications resource. To list the current tags for your resources, use ListTagsForResource . For more information about tags, see Tagging Your Resources in…",
         ),
         (
             "UpdateFleet",

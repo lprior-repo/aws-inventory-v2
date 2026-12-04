@@ -1,4 +1,6 @@
+use super::super::super::PageParts;
 use super::*;
+use crate::sdk_test_support::{ReplayResponse, SdkReplay, value_from_record};
 impl<'a, 'catalog> Scenario<'a, 'catalog> {
     pub(super) async fn new(catalog: &'a RuntimeCatalog<'catalog>, name: &str) -> TestResult<Self> {
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
@@ -53,7 +55,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             .await
     }
 
-    pub(super) fn request(
+    pub(super) async fn request(
         &self,
         plan: &CallablePlan<'_>,
         lease: &WorkLease,
@@ -64,7 +66,6 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             &self.home,
             lease.scope().branch(),
         )?;
-        let endpoint = routing::resolve(plan, &region)?;
         let base = Record::from_bytes(lease.bindings().to_vec())?;
         let cursor = cursor::Cursor::decode(lease.token())?;
         let mut fields = cursor.request_fields(plan.pagination())?;
@@ -74,8 +75,65 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
                 value: Value::Int(i64::from(size.max)),
             });
         }
-        let wire = crate::request::encode(plan, &endpoint.url, &base, &fields)?;
-        Ok((input::merge_input(&base, &fields)?, wire))
+        let request = input::merge_input(&base, &fields)?;
+        let captured = Self::capture_request(plan, region.as_str(), &request).await?;
+        let mut wire = http::Request::new(captured.body);
+        *wire.method_mut() = captured.method;
+        *wire.uri_mut() = captured.uri;
+        *wire.headers_mut() = captured.headers;
+        Ok((request, wire))
+    }
+
+    async fn capture_request(
+        plan: &CallablePlan<'_>,
+        region: &str,
+        request: &Record,
+    ) -> TestResult<crate::sdk_test_support::CapturedRequest> {
+        let content_type = replay_content_type(plan)?;
+        let mut headers = http::HeaderMap::new();
+        headers.insert(
+            http::header::CONTENT_TYPE,
+            http::HeaderValue::from_static(content_type),
+        );
+        let replay = SdkReplay::new([ReplayResponse::new(
+            http::StatusCode::OK,
+            headers,
+            Self::replay_body(plan)?,
+        )])
+        .await?;
+        let context = replay
+            .context(region, plan.service_name(), plan.operation_name())
+            .await?
+            .with_exclusions(plan.excluded_members());
+        crate::sdk_test_support::invoke(
+            &context,
+            plan.service_name(),
+            plan.operation_name(),
+            value_from_record(request)?,
+        )
+        .await?;
+        let mut requests = replay.captured_requests()?.into_iter();
+        let captured = requests.next().ok_or("SDK issued no native page request")?;
+        if requests.next().is_some() {
+            return Err("SDK retried the native page request".into());
+        }
+        Ok(captured)
+    }
+
+    fn replay_body(plan: &CallablePlan<'_>) -> TestResult<bytes::Bytes> {
+        use inventory_core::catalog::runtime::RuntimeProtocol;
+        if plan.service_name() == "s3" && plan.operation_name() == "ListBuckets" {
+            return Ok(bytes::Bytes::from_static(b"<ListAllMyBucketsResult/>"));
+        }
+        match plan.protocol() {
+            RuntimeProtocol::AwsJson10
+            | RuntimeProtocol::AwsJson11
+            | RuntimeProtocol::RestJson1 => Ok(bytes::Bytes::from_static(b"{}")),
+            RuntimeProtocol::RpcV2Cbor => Ok(bytes::Bytes::from_static(b"\xA0")),
+            RuntimeProtocol::AwsQuery | RuntimeProtocol::Ec2Query | RuntimeProtocol::RestXml => Ok(
+                bytes::Bytes::from(format!("<{}Response/>", plan.operation_name())),
+            ),
+        }
     }
 
     pub(super) async fn apply(
@@ -86,27 +144,19 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         request: &Record,
         body: Json,
     ) -> TestResult {
-        let bytes =
-            if plan.protocol() == inventory_core::catalog::runtime::RuntimeProtocol::RpcV2Cbor {
-                let service = plan.service();
-                let output_target = plan
-                    .operation()
-                    .output()
-                    .map_err(|e| format!("operation output error: {e}"))?;
-                json_to_cbor(&body, service, output_target)?
-            } else {
-                serde_json::to_vec(&body)?
-            };
-        self.apply_wire(catalog, plan, lease, request, &bytes).await
+        let fields = crate::sdk_test_support::production_fields()?;
+        let response = crate::sdk_test_support::record_from_json(&fields, &body)?;
+        self.apply_record(catalog, plan, lease, request, response)
+            .await
     }
 
-    pub(super) async fn apply_wire(
+    pub(super) async fn apply_record(
         &self,
         catalog: &RuntimeCatalog<'_>,
         plan: &CallablePlan<'_>,
         lease: WorkLease,
         request: &Record,
-        body: &[u8],
+        response: Record,
     ) -> TestResult {
         let executor = inventory_engine::limiter::ApiExecutor::new(
             inventory_engine::limiter::ExecutorConfig::default(),
@@ -126,8 +176,8 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             plan,
             cursor::Cursor::decode(lease.token())?,
             crate::call::DecodedResponse {
-                http_version: http::Version::HTTP_11,
-                record: decode(plan, body)?,
+                http_version: None,
+                record: response,
                 headers: http::HeaderMap::new(),
             },
             &PageRequest {
@@ -142,6 +192,9 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             &ancestry,
         )
         .await?;
+        self.commit_parts(lease, parts).await
+    }
+    async fn commit_parts(&self, lease: WorkLease, parts: PageParts) -> TestResult {
         let done = parts.next.is_none();
         let (next_token, continuation_digest) = parts.next.map_or((None, None), |advance| {
             (
@@ -164,5 +217,20 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             })
             .await?;
         Ok(())
+    }
+}
+fn replay_content_type(plan: &CallablePlan<'_>) -> TestResult<&'static str> {
+    match plan.protocol() {
+        inventory_core::catalog::runtime::RuntimeProtocol::AwsJson10 => {
+            Ok("application/x-amz-json-1.0")
+        }
+        inventory_core::catalog::runtime::RuntimeProtocol::AwsJson11 => {
+            Ok("application/x-amz-json-1.1")
+        }
+        inventory_core::catalog::runtime::RuntimeProtocol::RestJson1 => Ok("application/json"),
+        inventory_core::catalog::runtime::RuntimeProtocol::RestXml => Ok("application/xml"),
+        inventory_core::catalog::runtime::RuntimeProtocol::AwsQuery => Ok("text/xml"),
+        inventory_core::catalog::runtime::RuntimeProtocol::RpcV2Cbor => Ok("application/cbor"),
+        _ => Err("unsupported SDK replay protocol".into()),
     }
 }

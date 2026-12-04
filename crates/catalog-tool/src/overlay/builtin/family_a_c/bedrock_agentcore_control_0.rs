@@ -12,12 +12,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "DeleteGatewayTarget",
-            deferred_missing_binding(
-                &["gatewayIdentifier", "targetId"],
-                "Deletes a gateway target. You cannot delete a target that is in a pending authorization state ( CREATE_PENDING_AUTH , UPDATE_PENDING_AUTH , or SYNCHRONIZE_PENDING_AUTH ). Wait for the authorization to complete or fail before…",
-            ),
+            &["gatewayIdentifier", "targetId"],
+            "Deletes a gateway target. You cannot delete a target that is in a pending authorization state ( CREATE_PENDING_AUTH , UPDATE_PENDING_AUTH , or SYNCHRONIZE_PENDING_AUTH ). Wait for the authorization to complete or fail before…",
         ),
         (
             "GetBrowser",
@@ -33,12 +31,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("browserArn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("browserArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "browserArn", None)?
             },
         ),
         (
@@ -55,20 +48,13 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("codeInterpreterArn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("codeInterpreterArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "codeInterpreterArn", None)?
             },
         ),
-        (
+        reviewed_missing_binding(
             "GetDataset",
-            deferred_missing_binding(
-                &["datasetId"],
-                "Retrieves dataset metadata. Use the datasetVersion query parameter to retrieve a specific version's metadata. If absent, defaults to DRAFT. For paginated example content, use ListDatasetExamples .",
-            ),
+            &["datasetId"],
+            "Retrieves dataset metadata. Use the datasetVersion query parameter to retrieve a specific version's metadata. If absent, defaults to DRAFT. For paginated example content, use ListDatasetExamples .",
         ),
         (
             "GetAgentInsightStore",
@@ -84,23 +70,17 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("agentInsightStoreArn")?],
-                ..read(
-                    "$",
-                    Identity::Arn(path("agentInsightStoreArn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("$", "agentInsightStoreArn", None)?
             },
         ),
         (
             "ListAgentInsightStores",
             OperationOverlay {
                 queryable: vec![path("agentInsightStoreArn")?],
-                ..read(
+                ..super::regional_arn(
                     "agentInsightStores",
-                    Identity::Arn(path("agentInsightStoreArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "agentInsightStoreArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -130,11 +110,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("agentRuntimeEndpointArn")?],
-                ..read(
+                ..super::regional_arn(
                     "runtimeEndpoints",
-                    Identity::Arn(path("agentRuntimeEndpointArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "agentRuntimeEndpointArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -154,11 +133,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListAgentRuntimes",
             OperationOverlay {
                 queryable: vec![path("agentRuntimeArn")?, path("agentRuntimeId")?],
-                ..read(
+                ..super::regional_arn(
                     "agentRuntimes",
-                    Identity::Arn(path("agentRuntimeArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "agentRuntimeArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -166,11 +144,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListApiKeyCredentialProviders",
             OperationOverlay {
                 queryable: vec![path("credentialProviderArn")?],
-                ..read(
+                ..super::regional_arn(
                     "credentialProviders",
-                    Identity::Arn(path("credentialProviderArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "credentialProviderArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -178,11 +155,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListBrowserProfiles",
             OperationOverlay {
                 queryable: vec![path("profileArn")?],
-                ..read(
+                ..super::regional_arn(
                     "profileSummaries",
-                    Identity::Arn(path("profileArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "profileArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -198,11 +174,10 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 fixed: [(path("type")?, FixedValue::String("CUSTOM".to_owned()))]
                     .into_iter()
                     .collect(),
-                ..read(
+                ..super::regional_arn(
                     "browserSummaries",
-                    Identity::Arn(path("browserArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "browserArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -210,11 +185,10 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListCapacityProviders",
             OperationOverlay {
                 queryable: vec![path("capacityProviderArn")?],
-                ..read(
+                ..super::regional_arn(
                     "capacityProviders",
-                    Identity::Arn(path("capacityProviderArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "capacityProviderArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -225,11 +199,10 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 fixed: [(path("type")?, FixedValue::String("CUSTOM".to_owned()))]
                     .into_iter()
                     .collect(),
-                ..read(
+                ..super::regional_arn(
                     "codeInterpreterSummaries",
-                    Identity::Arn(path("codeInterpreterArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "codeInterpreterArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -243,23 +216,17 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListConfigurationBundles",
             OperationOverlay {
                 queryable: vec![path("bundleArn")?],
-                ..read(
-                    "bundles",
-                    Identity::Arn(path("bundleArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("bundles", "bundleArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
             "ListConsentPortals",
             OperationOverlay {
                 queryable: vec![path("consentPortalArn")?],
-                ..read(
+                ..super::regional_arn(
                     "consentPortals",
-                    Identity::Arn(path("consentPortalArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "consentPortalArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -279,12 +246,7 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListDatasets",
             OperationOverlay {
                 queryable: vec![path("datasetArn")?],
-                ..read(
-                    "datasets",
-                    Identity::Arn(path("datasetArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("datasets", "datasetArn", Some(("nextToken", "nextToken")))?
             },
         ),
         (

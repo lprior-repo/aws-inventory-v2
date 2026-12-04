@@ -32,7 +32,15 @@ impl ApiExecutor {
         self.counters.snapshot()
     }
 
-    #[tracing::instrument(skip(self, operation), fields(quota_bucket = bucket))]
+    /// Returns observations for every bucket used by this executor, including
+    /// buckets that were evicted from the live registry.
+    #[must_use]
+    pub fn bucket_limits(&self) -> Vec<BucketLimit> {
+        self.registry
+            .lock()
+            .map_or_else(|_| Vec::new(), |registry| registry.observations())
+    }
+
     pub async fn execute<T, F, Fut>(&self, bucket: &str, operation: F) -> Result<T, ApiError>
     where
         F: FnMut() -> Fut,
@@ -44,7 +52,6 @@ impl ApiExecutor {
         result
     }
 
-    #[tracing::instrument(skip_all)]
     pub(super) async fn execute_inner<T, F, Fut>(
         &self,
         key: &str,
@@ -55,35 +62,49 @@ impl ApiExecutor {
         Fut: Future<Output = Result<T, ApiError>>,
     {
         self.ensure_running()?;
-        let _pending = self.pending.try_acquire().map_err(|_| {
-            ApiError::Exhausted("executor pending-operation capacity reached".into())
-        })?;
         let bucket = self.bucket(key)?;
-
         let nonce = self.nonce.fetch_add(1, Ordering::Relaxed);
-        let mut timeout_attempts = 0_u32;
-        for attempt in 0..MAX_ATTEMPTS {
-            if attempt >= self.config.max_attempts {
-                break;
-            }
-            let result = self.attempt(&bucket, attempt, &mut operation).await;
+        let mut attempts = 0_u32;
+        let mut throttles = 0_u32;
+        let mut timeouts = 0_u32;
+        loop {
+            let result = self
+                .attempt(&bucket, attempts.saturating_add(throttles), &mut operation)
+                .await;
             match result {
                 Ok(value) => return Ok(value),
-                Err(error) if retryable(&error) => {
-                    if retry_kind(&error) == Some(RetryKind::Timeout) {
-                        timeout_attempts = timeout_attempts.saturating_add(1);
-                    }
-                    if attempt.saturating_add(1) >= self.config.max_attempts
-                        || timeout_attempts >= 2
-                    {
+                Err(error) if retry_kind(&error) == Some(RetryKind::Throttled) => {
+                    if throttles >= MAX_THROTTLE_RETRIES {
                         return Err(exhausted(error));
                     }
-                    self.backoff(&bucket, nonce, attempt).await?;
+                    throttles = throttles.saturating_add(1);
+                    self.backoff(
+                        &bucket,
+                        nonce,
+                        throttles.saturating_sub(1),
+                        self.config.max_backoff_ms.min(MAX_THROTTLE_BACKOFF_MS),
+                    )
+                    .await?;
+                }
+                Err(error) if retryable(&error) => {
+                    attempts = attempts.saturating_add(1);
+                    if retry_kind(&error) == Some(RetryKind::Timeout) {
+                        timeouts = timeouts.saturating_add(1);
+                    }
+                    if attempts >= self.config.max_attempts || timeouts >= 2 {
+                        return Err(exhausted(error));
+                    }
+                    self.backoff(
+                        &bucket,
+                        nonce,
+                        attempts.saturating_sub(1),
+                        self.config.max_backoff_ms,
+                    )
+                    .await?;
                 }
                 Err(error) => return Err(error),
             }
         }
-        Err(ApiError::Exhausted("static attempt ceiling reached".into()))
     }
 }
 pub(super) struct RequestRecord<'a> {
@@ -157,6 +178,39 @@ mod parent_cancellation_tests {
         let linked = executor.with_cancellation_parent(&parent);
         assert!(linked.is_cancelled());
         assert!(!parent.is_cancelled());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod throttle_retry_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn throttles_retry_past_attempt_limit_until_success() -> Result<(), ApiError> {
+        let executor = ApiExecutor::new(ExecutorConfig {
+            max_attempts: 3,
+            attempt_timeout_ms: 1_000,
+            max_backoff_ms: 1,
+        })?;
+        let calls = AtomicUsize::new(0);
+        let result = executor
+            .execute("account/service", || {
+                let call = calls.fetch_add(1, Ordering::Relaxed);
+                async move {
+                    if call < 5 {
+                        Err(ApiError::Throttled("rate exceeded".into()))
+                    } else {
+                        Ok(call)
+                    }
+                }
+            })
+            .await;
+
+        assert_eq!(result, Ok(5));
+        assert_eq!(calls.load(Ordering::Relaxed), 6);
+        assert_eq!(executor.stats().throttles, 5);
         Ok(())
     }
 }

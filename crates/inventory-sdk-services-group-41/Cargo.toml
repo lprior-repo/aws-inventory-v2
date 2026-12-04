@@ -1,0 +1,20 @@
+[package]
+name = "inventory-sdk-services-group-41"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+inventory-core.workspace = true
+inventory-sdk-runtime = { path = "../sdk-runtime" }
+aws-smithy-types = "1"
+num-traits = "0.2"
+aws-sdk-marketplaceagreement = { version = "=1.129.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-mediaconnect = { version = "=1.138.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-mediaconvert = { version = "=1.159.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-medialive = { version = "=1.172.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-mediapackage = { version = "=1.124.0", default-features = false, features = ["rt-tokio"] }
+
+[lints]
+workspace = true

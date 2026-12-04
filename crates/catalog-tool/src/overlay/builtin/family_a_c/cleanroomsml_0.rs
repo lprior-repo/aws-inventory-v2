@@ -2,266 +2,200 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "CancelTrainedModel",
-            deferred_missing_binding(
-                &["membershipIdentifier", "trainedModelArn"],
-                "Submits a request to cancel the trained model job.",
-            ),
+            &["membershipIdentifier", "trainedModelArn"],
+            "Submits a request to cancel the trained model job.",
         ),
-        (
+        reviewed_missing_binding(
             "CancelTrainedModelInferenceJob",
-            deferred_missing_binding(
-                &["membershipIdentifier", "trainedModelInferenceJobArn"],
-                "Submits a request to cancel a trained model inference job.",
-            ),
+            &["membershipIdentifier", "trainedModelInferenceJobArn"],
+            "Submits a request to cancel a trained model inference job.",
         ),
-        (
+        reviewed_missing_binding(
             "CreateAudienceModel",
-            deferred_missing_binding(
-                &["name", "trainingDatasetArn"],
-                "Defines the information necessary to create an audience model. An audience model is a machine learning model that Clean Rooms ML trains to measure similarity between users. Clean Rooms ML manages training and storing the audience…",
-            ),
+            &["name", "trainingDatasetArn"],
+            "Defines the information necessary to create an audience model. An audience model is a machine learning model that Clean Rooms ML trains to measure similarity between users. Clean Rooms ML manages training and storing the audience…",
         ),
-        (
+        reviewed_missing_binding(
             "CreateConfiguredAudienceModel",
-            deferred_missing_binding(
-                &[
-                    "name",
-                    "audienceModelArn",
-                    "outputConfig",
-                    "sharedAudienceMetrics",
-                ],
-                "Defines the information necessary to create a configured audience model.",
-            ),
+            &[
+                "name",
+                "audienceModelArn",
+                "outputConfig",
+                "sharedAudienceMetrics",
+            ],
+            "Defines the information necessary to create a configured audience model.",
         ),
-        (
+        reviewed_missing_binding(
             "CreateConfiguredModelAlgorithm",
-            deferred_missing_binding(
-                &["name", "roleArn"],
-                "Creates a configured model algorithm using a container image stored in an ECR repository.",
-            ),
+            &["name", "roleArn"],
+            "Creates a configured model algorithm using a container image stored in an ECR repository.",
         ),
-        (
+        reviewed_missing_binding(
             "CreateConfiguredModelAlgorithmAssociation",
-            deferred_missing_binding(
-                &[
-                    "membershipIdentifier",
-                    "configuredModelAlgorithmArn",
-                    "name",
-                ],
-                "Associates a configured model algorithm to a collaboration for use by any member of the collaboration.",
-            ),
+            &[
+                "membershipIdentifier",
+                "configuredModelAlgorithmArn",
+                "name",
+            ],
+            "Associates a configured model algorithm to a collaboration for use by any member of the collaboration.",
         ),
-        (
+        reviewed_missing_binding(
             "CreateMLInputChannel",
-            deferred_missing_binding(
-                &[
-                    "membershipIdentifier",
-                    "configuredModelAlgorithmAssociations",
-                    "inputChannel",
-                    "name",
-                    "retentionInDays",
-                ],
-                "Provides the information to create an ML input channel. An ML input channel is the result of a query that can be used for ML modeling.",
-            ),
+            &[
+                "membershipIdentifier",
+                "configuredModelAlgorithmAssociations",
+                "inputChannel",
+                "name",
+                "retentionInDays",
+            ],
+            "Provides the information to create an ML input channel. An ML input channel is the result of a query that can be used for ML modeling.",
         ),
-        (
+        reviewed_missing_binding(
             "CreateTrainedModel",
-            deferred_missing_binding(
-                &[
-                    "membershipIdentifier",
-                    "name",
-                    "configuredModelAlgorithmAssociationArn",
-                    "resourceConfig",
-                    "dataChannels",
-                ],
-                "Creates a trained model from an associated configured model algorithm using data from any member of the collaboration.",
-            ),
+            &[
+                "membershipIdentifier",
+                "name",
+                "configuredModelAlgorithmAssociationArn",
+                "resourceConfig",
+                "dataChannels",
+            ],
+            "Creates a trained model from an associated configured model algorithm using data from any member of the collaboration.",
         ),
-        (
+        reviewed_missing_binding(
             "CreateTrainingDataset",
-            deferred_missing_binding(
-                &["name", "roleArn", "trainingData"],
-                "Defines the information necessary to create a training dataset. In Clean Rooms ML, the TrainingDataset is metadata that points to a Glue table, which is read only during AudienceModel creation.",
-            ),
+            &["name", "roleArn", "trainingData"],
+            "Defines the information necessary to create a training dataset. In Clean Rooms ML, the TrainingDataset is metadata that points to a Glue table, which is read only during AudienceModel creation.",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteAudienceGenerationJob",
-            deferred_missing_binding(
-                &["audienceGenerationJobArn"],
-                "Deletes the specified audience generation job, and removes all data associated with the job.",
-            ),
+            &["audienceGenerationJobArn"],
+            "Deletes the specified audience generation job, and removes all data associated with the job.",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteAudienceModel",
-            deferred_missing_binding(
-                &["audienceModelArn"],
-                "Specifies an audience model that you want to delete. You can't delete an audience model if there are any configured audience models that depend on the audience model.",
-            ),
+            &["audienceModelArn"],
+            "Specifies an audience model that you want to delete. You can't delete an audience model if there are any configured audience models that depend on the audience model.",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteConfiguredAudienceModel",
-            deferred_missing_binding(
-                &["configuredAudienceModelArn"],
-                "Deletes the specified configured audience model. You can't delete a configured audience model if there are any lookalike models that use the configured audience model. If you delete a configured audience model, it will be removed…",
-            ),
+            &["configuredAudienceModelArn"],
+            "Deletes the specified configured audience model. You can't delete a configured audience model if there are any lookalike models that use the configured audience model. If you delete a configured audience model, it will be removed…",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteConfiguredAudienceModelPolicy",
-            deferred_missing_binding(
-                &["configuredAudienceModelArn"],
-                "Deletes the specified configured audience model policy.",
-            ),
+            &["configuredAudienceModelArn"],
+            "Deletes the specified configured audience model policy.",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteConfiguredModelAlgorithm",
-            deferred_missing_binding(
-                &["configuredModelAlgorithmArn"],
-                "Deletes a configured model algorithm.",
-            ),
+            &["configuredModelAlgorithmArn"],
+            "Deletes a configured model algorithm.",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteConfiguredModelAlgorithmAssociation",
-            deferred_missing_binding(
-                &[
-                    "configuredModelAlgorithmAssociationArn",
-                    "membershipIdentifier",
-                ],
-                "Deletes a configured model algorithm association.",
-            ),
+            &[
+                "configuredModelAlgorithmAssociationArn",
+                "membershipIdentifier",
+            ],
+            "Deletes a configured model algorithm association.",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteMLConfiguration",
-            deferred_missing_binding(
-                &["membershipIdentifier"],
-                "Deletes a ML modeling configuration.",
-            ),
+            &["membershipIdentifier"],
+            "Deletes a ML modeling configuration.",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteMLInputChannelData",
-            deferred_missing_binding(
-                &["mlInputChannelArn", "membershipIdentifier"],
-                "Provides the information necessary to delete an ML input channel.",
-            ),
+            &["mlInputChannelArn", "membershipIdentifier"],
+            "Provides the information necessary to delete an ML input channel.",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteTrainedModelOutput",
-            deferred_missing_binding(
-                &["trainedModelArn", "membershipIdentifier"],
-                "Deletes the model artifacts stored by the service.",
-            ),
+            &["trainedModelArn", "membershipIdentifier"],
+            "Deletes the model artifacts stored by the service.",
         ),
-        (
+        reviewed_missing_binding(
             "DeleteTrainingDataset",
-            deferred_missing_binding(
-                &["trainingDatasetArn"],
-                "Specifies a training dataset that you want to delete. You can't delete a training dataset if there are any audience models that depend on the training dataset. In Clean Rooms ML, the TrainingDataset is metadata that points to a…",
-            ),
+            &["trainingDatasetArn"],
+            "Specifies a training dataset that you want to delete. You can't delete a training dataset if there are any audience models that depend on the training dataset. In Clean Rooms ML, the TrainingDataset is metadata that points to a…",
         ),
-        (
+        reviewed_missing_binding(
             "GetAudienceGenerationJob",
-            deferred_missing_binding(
-                &["audienceGenerationJobArn"],
-                "Returns information about an audience generation job.",
-            ),
+            &["audienceGenerationJobArn"],
+            "Returns information about an audience generation job.",
         ),
-        (
+        reviewed_missing_binding(
             "GetAudienceModel",
-            deferred_missing_binding(
-                &["audienceModelArn"],
-                "Returns information about an audience model",
-            ),
+            &["audienceModelArn"],
+            "Returns information about an audience model",
         ),
-        (
+        reviewed_missing_binding(
             "GetCollaborationConfiguredModelAlgorithmAssociation",
-            deferred_missing_binding(
-                &[
-                    "configuredModelAlgorithmAssociationArn",
-                    "collaborationIdentifier",
-                ],
-                "Returns information about the configured model algorithm association in a collaboration.",
-            ),
+            &[
+                "configuredModelAlgorithmAssociationArn",
+                "collaborationIdentifier",
+            ],
+            "Returns information about the configured model algorithm association in a collaboration.",
         ),
-        (
+        reviewed_missing_binding(
             "GetCollaborationMLInputChannel",
-            deferred_missing_binding(
-                &["mlInputChannelArn", "collaborationIdentifier"],
-                "Returns information about a specific ML input channel in a collaboration.",
-            ),
+            &["mlInputChannelArn", "collaborationIdentifier"],
+            "Returns information about a specific ML input channel in a collaboration.",
         ),
-        (
+        reviewed_missing_binding(
             "GetCollaborationTrainedModel",
-            deferred_missing_binding(
-                &["trainedModelArn", "collaborationIdentifier"],
-                "Returns information about a trained model in a collaboration.",
-            ),
+            &["trainedModelArn", "collaborationIdentifier"],
+            "Returns information about a trained model in a collaboration.",
         ),
-        (
+        reviewed_missing_binding(
             "GetConfiguredAudienceModel",
-            deferred_missing_binding(
-                &["configuredAudienceModelArn"],
-                "Returns information about a specified configured audience model.",
-            ),
+            &["configuredAudienceModelArn"],
+            "Returns information about a specified configured audience model.",
         ),
-        (
+        reviewed_missing_binding(
             "GetConfiguredAudienceModelPolicy",
-            deferred_missing_binding(
-                &["configuredAudienceModelArn"],
-                "Returns information about a configured audience model policy.",
-            ),
+            &["configuredAudienceModelArn"],
+            "Returns information about a configured audience model policy.",
         ),
-        (
+        reviewed_missing_binding(
             "GetConfiguredModelAlgorithm",
-            deferred_missing_binding(
-                &["configuredModelAlgorithmArn"],
-                "Returns information about a configured model algorithm.",
-            ),
+            &["configuredModelAlgorithmArn"],
+            "Returns information about a configured model algorithm.",
         ),
-        (
+        reviewed_missing_binding(
             "GetConfiguredModelAlgorithmAssociation",
-            deferred_missing_binding(
-                &[
-                    "configuredModelAlgorithmAssociationArn",
-                    "membershipIdentifier",
-                ],
-                "Returns information about a configured model algorithm association.",
-            ),
+            &[
+                "configuredModelAlgorithmAssociationArn",
+                "membershipIdentifier",
+            ],
+            "Returns information about a configured model algorithm association.",
         ),
-        (
+        reviewed_missing_binding(
             "GetMLConfiguration",
-            deferred_missing_binding(
-                &["membershipIdentifier"],
-                "Returns information about a specific ML configuration.",
-            ),
+            &["membershipIdentifier"],
+            "Returns information about a specific ML configuration.",
         ),
-        (
+        reviewed_missing_binding(
             "GetMLInputChannel",
-            deferred_missing_binding(
-                &["mlInputChannelArn", "membershipIdentifier"],
-                "Returns information about an ML input channel.",
-            ),
+            &["mlInputChannelArn", "membershipIdentifier"],
+            "Returns information about an ML input channel.",
         ),
-        (
+        reviewed_missing_binding(
             "GetTrainedModel",
-            deferred_missing_binding(
-                &["trainedModelArn", "membershipIdentifier"],
-                "Returns information about a trained model.",
-            ),
+            &["trainedModelArn", "membershipIdentifier"],
+            "Returns information about a trained model.",
         ),
-        (
+        reviewed_missing_binding(
             "GetTrainedModelInferenceJob",
-            deferred_missing_binding(
-                &["membershipIdentifier", "trainedModelInferenceJobArn"],
-                "Returns information about a trained model inference job.",
-            ),
+            &["membershipIdentifier", "trainedModelInferenceJobArn"],
+            "Returns information about a trained model inference job.",
         ),
-        (
+        reviewed_missing_binding(
             "GetTrainingDataset",
-            deferred_missing_binding(
-                &["trainingDatasetArn"],
-                "Returns information about a training dataset.",
-            ),
+            &["trainingDatasetArn"],
+            "Returns information about a training dataset.",
         ),
         (
             "ListAudienceExportJobs",
@@ -273,11 +207,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListAudienceGenerationJobs",
             OperationOverlay {
                 queryable: vec![path("audienceGenerationJobArn")?],
-                ..read(
+                ..super::regional_arn(
                     "audienceGenerationJobs",
-                    Identity::Arn(path("audienceGenerationJobArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "audienceGenerationJobArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -290,58 +223,46 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListAudienceModels",
             OperationOverlay {
                 queryable: vec![path("audienceModelArn")?],
-                ..read(
+                ..super::regional_arn(
                     "audienceModels",
-                    Identity::Arn(path("audienceModelArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "audienceModelArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListCollaborationConfiguredModelAlgorithmAssociations",
-            deferred_missing_binding(
-                &["collaborationIdentifier"],
-                "Returns a list of the configured model algorithm associations in a collaboration.",
-            ),
+            &["collaborationIdentifier"],
+            "Returns a list of the configured model algorithm associations in a collaboration.",
         ),
-        (
+        reviewed_missing_binding(
             "ListCollaborationMLInputChannels",
-            deferred_missing_binding(
-                &["collaborationIdentifier"],
-                "Returns a list of the ML input channels in a collaboration.",
-            ),
+            &["collaborationIdentifier"],
+            "Returns a list of the ML input channels in a collaboration.",
         ),
-        (
+        reviewed_missing_binding(
             "ListCollaborationTrainedModelExportJobs",
-            deferred_missing_binding(
-                &["collaborationIdentifier", "trainedModelArn"],
-                "Returns a list of the export jobs for a trained model in a collaboration.",
-            ),
+            &["collaborationIdentifier", "trainedModelArn"],
+            "Returns a list of the export jobs for a trained model in a collaboration.",
         ),
-        (
+        reviewed_missing_binding(
             "ListCollaborationTrainedModelInferenceJobs",
-            deferred_missing_binding(
-                &["collaborationIdentifier"],
-                "Returns a list of trained model inference jobs in a specified collaboration.",
-            ),
+            &["collaborationIdentifier"],
+            "Returns a list of trained model inference jobs in a specified collaboration.",
         ),
-        (
+        reviewed_missing_binding(
             "ListCollaborationTrainedModels",
-            deferred_missing_binding(
-                &["collaborationIdentifier"],
-                "Returns a list of the trained models in a collaboration.",
-            ),
+            &["collaborationIdentifier"],
+            "Returns a list of the trained models in a collaboration.",
         ),
         (
             "ListConfiguredAudienceModels",
             OperationOverlay {
                 queryable: vec![path("configuredAudienceModelArn")?],
-                ..read(
+                ..super::regional_arn(
                     "configuredAudienceModels",
-                    Identity::Arn(path("configuredAudienceModelArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "configuredAudienceModelArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -355,11 +276,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListConfiguredModelAlgorithms",
             OperationOverlay {
                 queryable: vec![path("configuredModelAlgorithmArn")?],
-                ..read(
+                ..super::regional_arn(
                     "configuredModelAlgorithms",
-                    Identity::Arn(path("configuredModelAlgorithmArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "configuredModelAlgorithmArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -369,26 +289,20 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Requires membershipIdentifier, but CleanRoomsML has no callable same-service membership list; the identifier comes from Clean Rooms, and cross-service bindings are unsupported.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "ListTagsForResource",
-            deferred_missing_binding(
-                &["resourceArn"],
-                "Returns a list of tags for a provided resource.",
-            ),
+            &["resourceArn"],
+            "Returns a list of tags for a provided resource.",
         ),
-        (
+        reviewed_missing_binding(
             "ListTrainedModelInferenceJobs",
-            deferred_missing_binding(
-                &["membershipIdentifier"],
-                "Returns a list of trained model inference jobs that match the request parameters.",
-            ),
+            &["membershipIdentifier"],
+            "Returns a list of trained model inference jobs that match the request parameters.",
         ),
-        (
+        reviewed_missing_binding(
             "ListTrainedModelVersions",
-            deferred_missing_binding(
-                &["membershipIdentifier", "trainedModelArn"],
-                "Returns a list of trained model versions for a specified trained model. This operation allows you to view all versions of a trained model, including information about their status and creation details. You can use this to track…",
-            ),
+            &["membershipIdentifier", "trainedModelArn"],
+            "Returns a list of trained model versions for a specified trained model. This operation allows you to view all versions of a trained model, including information about their status and creation details. You can use this to track…",
         ),
         (
             "ListTrainedModels",
@@ -400,91 +314,72 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListTrainingDatasets",
             OperationOverlay {
                 queryable: vec![path("trainingDatasetArn")?],
-                ..read(
+                ..super::regional_arn(
                     "trainingDatasets",
-                    Identity::Arn(path("trainingDatasetArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "trainingDatasetArn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "PutConfiguredAudienceModelPolicy",
-            deferred_missing_binding(
-                &[
-                    "configuredAudienceModelArn",
-                    "configuredAudienceModelPolicy",
-                ],
-                "Create or update the resource policy for a configured audience model.",
-            ),
+            &[
+                "configuredAudienceModelArn",
+                "configuredAudienceModelPolicy",
+            ],
+            "Create or update the resource policy for a configured audience model.",
         ),
-        (
+        reviewed_missing_binding(
             "PutMLConfiguration",
-            deferred_missing_binding(
-                &["membershipIdentifier", "defaultOutputLocation"],
-                "Assigns information about an ML configuration.",
-            ),
+            &["membershipIdentifier", "defaultOutputLocation"],
+            "Assigns information about an ML configuration.",
         ),
-        (
+        reviewed_missing_binding(
             "StartAudienceExportJob",
-            deferred_missing_binding(
-                &["name", "audienceGenerationJobArn", "audienceSize"],
-                "Export an audience of a specified size after you have generated an audience.",
-            ),
+            &["name", "audienceGenerationJobArn", "audienceSize"],
+            "Export an audience of a specified size after you have generated an audience.",
         ),
-        (
+        reviewed_missing_binding(
             "StartAudienceGenerationJob",
-            deferred_missing_binding(
-                &["name", "configuredAudienceModelArn", "seedAudience"],
-                "Information necessary to start the audience generation job.",
-            ),
+            &["name", "configuredAudienceModelArn", "seedAudience"],
+            "Information necessary to start the audience generation job.",
         ),
-        (
+        reviewed_missing_binding(
             "StartTrainedModelExportJob",
-            deferred_missing_binding(
-                &[
-                    "name",
-                    "trainedModelArn",
-                    "membershipIdentifier",
-                    "outputConfiguration",
-                ],
-                "Provides the information necessary to start a trained model export job.",
-            ),
+            &[
+                "name",
+                "trainedModelArn",
+                "membershipIdentifier",
+                "outputConfiguration",
+            ],
+            "Provides the information necessary to start a trained model export job.",
         ),
-        (
+        reviewed_missing_binding(
             "StartTrainedModelInferenceJob",
-            deferred_missing_binding(
-                &[
-                    "membershipIdentifier",
-                    "name",
-                    "trainedModelArn",
-                    "resourceConfig",
-                    "outputConfiguration",
-                    "dataSource",
-                ],
-                "Defines the information necessary to begin a trained model inference job.",
-            ),
+            &[
+                "membershipIdentifier",
+                "name",
+                "trainedModelArn",
+                "resourceConfig",
+                "outputConfiguration",
+                "dataSource",
+            ],
+            "Defines the information necessary to begin a trained model inference job.",
         ),
-        (
+        reviewed_missing_binding(
             "TagResource",
-            deferred_missing_binding(
-                &["resourceArn", "tags"],
-                "Adds metadata tags to a specified resource.",
-            ),
+            &["resourceArn", "tags"],
+            "Adds metadata tags to a specified resource.",
         ),
-        (
+        reviewed_missing_binding(
             "UntagResource",
-            deferred_missing_binding(
-                &["resourceArn", "tagKeys"],
-                "Removes metadata tags from a specified resource.",
-            ),
+            &["resourceArn", "tagKeys"],
+            "Removes metadata tags from a specified resource.",
         ),
-        (
+        reviewed_missing_binding(
             "UpdateConfiguredAudienceModel",
-            deferred_missing_binding(
-                &["configuredAudienceModelArn"],
-                "Provides the information necessary to update a configured audience model. Updates that impact audience generation jobs take effect when a new job starts, but do not impact currently running jobs.",
-            ),
+            &["configuredAudienceModelArn"],
+            "Provides the information necessary to update a configured audience model. Updates that impact audience generation jobs take effect when a new job starts, but do not impact currently running jobs.",
         ),
     ])
 }

@@ -1,0 +1,41 @@
+use inventory_core::record::Value;
+use inventory_sdk_runtime::{Context, Page, SdkServiceError};
+
+fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
+
+fn convert_filteraction_46696c746572416374696f6e_12(value: &inventory_core::record::Value) -> Result<aws_sdk_inspector2::types::FilterAction, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_inspector2::types::FilterAction::from(value.as_str())), _ => Err(input_value_error("FilterAction")) } }
+fn convert_filterarnlist_46696c74657241726e4c697374_13(value: &inventory_core::record::Value) -> Result<Vec<String>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(convert_filterarn_46696c74657241726e_9).collect::<Result<Vec<String>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("FilterArnList")) } }
+fn convert_filterarn_46696c74657241726e_9(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("FilterArn")) } }
+fn convert_listfiltermaxresults_4c69737446696c7465724d6178526573756c7473_20(value: &inventory_core::record::Value) -> Result<i32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i32>::try_from(*value).map_err(|_| input_value_error("ListFilterMaxResults")), _ => Err(input_value_error("ListFilterMaxResults")) } }
+fn convert_nexttoken_4e657874546f6b656e_9(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("NextToken")) } }
+pub(super) fn convert_list_filters(output: &aws_sdk_inspector2::operation::list_filters::ListFiltersOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
+    let excluded_fields: &[u32] = &[];
+    let mut fields = std::collections::BTreeMap::new();
+    let field_id = inventory_core::record::FieldId::new(37288).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
+    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
+        let member = &output.filters;
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_001::convert_shape_0042(member, 0, exclusions, excluded_fields)?)));
+    }
+    let field_id = inventory_core::record::FieldId::new(41342).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
+    if let Some(member) = output.next_token.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
+    }
+    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+}
+
+
+pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
+    let client = super::client(context)?;
+    let builder = client.list_filters();
+let fields = inventory_sdk_runtime::operation_input_fields(&input, &[30858, 31834, 40582, 41342])?;
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(30858).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_action(Some(convert_filteraction_46696c746572416374696f6e_12(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31834).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_arns(Some(convert_filterarnlist_46696c74657241726e4c697374_13(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40582).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_max_results(Some(convert_listfiltermaxresults_4c69737446696c7465724d6178526573756c7473_20(field_value)?)), None => builder, };
+let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(41342).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_next_token(Some(convert_nexttoken_4e657874546f6b656e_9(field_value)?)), None => builder, };
+    let (capture, interceptor) = inventory_sdk_runtime::response_capture();
+    let output = context.await_sdk(async {
+        builder.customize().interceptor(interceptor).send().await
+            .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
+    }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
+    capture.finish_page(|| convert_list_filters(&output, &context.exclusions()))
+}

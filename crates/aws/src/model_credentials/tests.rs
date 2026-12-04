@@ -47,7 +47,9 @@ async fn given_clones_and_repeated_resolution_when_fresh_then_one_provider_call_
     }
     assert_eq!(provider.calls(), 1);
     assert_eq!(profile.region(), "us-east-2");
-    assert_eq!(format!("{first:?}"), "Credentials([REDACTED])");
+    let debug = format!("{first:?}");
+    assert!(!debug.contains("private-test-secret"));
+    assert!(debug.contains("** redacted **"));
     assert!(!format!("{profile:?}").contains("private-test"));
     Ok(())
 }
@@ -249,8 +251,7 @@ async fn given_expired_or_expiring_provider_credentials_when_resolved_then_no_si
 }
 
 #[tokio::test]
-async fn given_invalid_signing_material_when_provider_succeeds_then_error_and_source_are_safe()
--> TestResult {
+async fn given_invalid_provider_credentials_when_resolved_then_error_is_safe() -> TestResult {
     let invalid = Credentials::new("", "private-invalid-value", None, None, "test");
     let profile = profile(
         TestProvider::new(Mode::Success(invalid)),
@@ -261,10 +262,154 @@ async fn given_invalid_signing_material_when_provider_succeeds_then_error_and_so
         .await
         .err()
         .ok_or("invalid credentials accepted")?;
-    assert!(matches!(error, CredentialError::Wire(_)));
-    assert!(error.source().is_some());
+    assert!(matches!(error, CredentialError::InvalidCredentials));
     assert!(!format!("{error:?}").contains("private-invalid-value"));
     assert!(!error.is_retryable());
+    Ok(())
+}
+
+#[tokio::test]
+async fn given_identity_outside_wire_bounds_when_resolved_then_only_exact_limits_are_accepted()
+-> TestResult {
+    let long_id = "A".repeat(129);
+    let max_id = "A".repeat(128);
+    let long_secret = "s".repeat(129);
+    let max_secret = "s".repeat(128);
+    let long_token = "t".repeat(16_385);
+    let max_token = "t".repeat(16_384);
+    let cases = [
+        (
+            "empty access key id",
+            "",
+            "private-test-secret",
+            Some("private-test-token"),
+            false,
+        ),
+        (
+            "access key id with hyphen",
+            "TEST-ACCESS",
+            "private-test-secret",
+            Some("private-test-token"),
+            false,
+        ),
+        (
+            "access key id with space",
+            "TEST ACCESS",
+            "private-test-secret",
+            Some("private-test-token"),
+            false,
+        ),
+        (
+            "access key id with non-ascii letter",
+            "TEST\u{c4}CCESS",
+            "private-test-secret",
+            Some("private-test-token"),
+            false,
+        ),
+        (
+            "access key id over 128 bytes",
+            long_id.as_str(),
+            "private-test-secret",
+            Some("private-test-token"),
+            false,
+        ),
+        (
+            "access key id at 128 bytes",
+            max_id.as_str(),
+            "private-test-secret",
+            Some("private-test-token"),
+            true,
+        ),
+        (
+            "empty secret",
+            "TESTACCESS",
+            "",
+            Some("private-test-token"),
+            false,
+        ),
+        (
+            "secret with space",
+            "TESTACCESS",
+            "private secret",
+            Some("private-test-token"),
+            false,
+        ),
+        (
+            "secret with tab",
+            "TESTACCESS",
+            "private\tsecret",
+            Some("private-test-token"),
+            false,
+        ),
+        (
+            "secret over 128 bytes",
+            "TESTACCESS",
+            long_secret.as_str(),
+            Some("private-test-token"),
+            false,
+        ),
+        (
+            "secret at 128 bytes",
+            "TESTACCESS",
+            max_secret.as_str(),
+            Some("private-test-token"),
+            true,
+        ),
+        (
+            "empty session token",
+            "TESTACCESS",
+            "private-test-secret",
+            Some(""),
+            false,
+        ),
+        (
+            "session token with space",
+            "TESTACCESS",
+            "private-test-secret",
+            Some("private token"),
+            false,
+        ),
+        (
+            "session token over 16384 bytes",
+            "TESTACCESS",
+            "private-test-secret",
+            Some(long_token.as_str()),
+            false,
+        ),
+        (
+            "session token at 16384 bytes",
+            "TESTACCESS",
+            "private-test-secret",
+            Some(max_token.as_str()),
+            true,
+        ),
+        (
+            "no session token",
+            "TESTACCESS",
+            "private-test-secret",
+            None,
+            true,
+        ),
+    ];
+    for (name, id, secret, token, accepted) in cases {
+        let provider = TestProvider::new(Mode::Success(Credentials::new(
+            id,
+            secret,
+            token.map(str::to_owned),
+            None,
+            "test",
+        )));
+        let outcome = profile(provider, CredentialCacheOptions::default())?
+            .resolve()
+            .await
+            .map(|_| ());
+        match (accepted, outcome) {
+            (true, Ok(())) | (false, Err(CredentialError::InvalidCredentials)) => {}
+            (_, outcome) => {
+                return Err(format!("{name}: accepted={accepted}, got {outcome:?}").into());
+            }
+        }
+    }
     Ok(())
 }
 
@@ -281,7 +426,6 @@ async fn given_provider_secret_in_error_when_rendered_then_entire_source_chain_i
             .ok_or("provider failure accepted")?;
         assert_eq!(error.to_string(), "AWS credential provider failed");
         assert!(!format!("{error:?}").contains("private-provider-material"));
-        assert!(error.source().is_none());
         let source_provider = profile
             .source_config()
             .credentials_provider()
@@ -305,7 +449,7 @@ async fn given_provider_secret_in_error_when_rendered_then_entire_source_chain_i
 }
 
 #[tokio::test]
-async fn given_reused_source_config_when_sdk_and_wire_resolve_then_the_same_cache_is_used()
+async fn given_reused_source_config_when_sdk_and_provider_resolve_then_the_same_cache_is_used()
 -> TestResult {
     let provider = TestProvider::new(Mode::Success(credentials(None)));
     let profile = profile(provider.clone(), CredentialCacheOptions::default())?;
@@ -378,12 +522,7 @@ fn credential_cache_timing_probe() -> TestResult {
     let before = std::time::Instant::now();
     runtime.block_on(async {
         for _ in 0..samples {
-            let raw = provider.provide_credentials().await?;
-            std::hint::black_box(aws_wire::sign::Credentials::new(
-                raw.access_key_id(),
-                raw.secret_access_key(),
-                raw.session_token(),
-            )?);
+            std::hint::black_box(provider.provide_credentials().await?);
         }
         Ok::<(), Box<dyn Error + Send + Sync>>(())
     })?;

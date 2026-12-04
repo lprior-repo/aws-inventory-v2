@@ -1,4 +1,4 @@
-use super::super::{empty, name, path};
+use super::super::{empty, lowering, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, BindingTransform, FixedValue, Identity, IdentityField, ItemSelector, NameError,
@@ -57,10 +57,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
         ..empty()
     }),
-("ListGeoLocations", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("ListGeoLocations", lowering::denied(DenyReason::ReferenceData)),
         (
             "ListHealthCheckSources",
             OperationOverlay {
@@ -202,13 +199,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         defer_reason: Some("HostedZoneId can bind ListHostedZones.Id and NextToken input/output pagination is reviewed, but VPCs items need parent-zone identity and correlated VPCRegion/VPCId. An authorization is permission for association, not evidence of an existing IN_VPC association.".to_owned()),
         ..empty()
     }),
-("TestDNSAnswer", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("ActivateKeySigningKey", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    })
+("TestDNSAnswer", lowering::denied(DenyReason::Content)),
+("ActivateKeySigningKey", lowering::denied(DenyReason::Mutating))
     ])
 }

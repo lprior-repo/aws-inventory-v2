@@ -19,7 +19,8 @@ async fn given_native_firehose_names_when_last_name_continues_and_nonempty_final
         plan,
         &lease,
         json!({"ExclusiveStartDeliveryStreamName":"stream.Middle-09_"}),
-    )?;
+    )
+    .await?;
     scenario
         .apply(
             &catalog,
@@ -51,7 +52,8 @@ async fn given_a_durable_firehose_marker_when_true_page_has_empty_or_missing_nam
             plan,
             &lease,
             json!({"ExclusiveStartDeliveryStreamName":"stream.Middle-09_"}),
-        )?;
+        )
+        .await?;
         let reader = scenario.reader().await?;
         let before = state(&reader).await?;
         let error = match scenario
@@ -81,7 +83,8 @@ async fn given_a_durable_firehose_marker_when_true_page_has_empty_or_missing_nam
                 plan,
                 &lease,
                 json!({"ExclusiveStartDeliveryStreamName":"stream.Middle-09_"})
-            )?
+            )
+            .await?
             .as_bytes(),
             request.as_bytes()
         );
@@ -127,7 +130,8 @@ async fn given_a_reopened_native_firehose_cursor_when_last_marker_repeats_then_n
         plan,
         &lease,
         json!({"ExclusiveStartDeliveryStreamName":"stream.Middle-09_"}),
-    )?;
+    )
+    .await?;
     scenario
         .apply(
             &catalog,

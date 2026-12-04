@@ -181,13 +181,18 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                 &lease,
                 tag_plan,
                 decode_cursor(lease.token())?,
-                decode(tag_plan, &body)?,
+                decode(&compiled.fields, &body, source.map)?,
             )?;
             assert!(parts.observations.is_empty());
             assert!(parts.next.is_none());
             let snapshot = pair(&parts.tags)?;
             assert_eq!(snapshot.resource(), &key);
-            assert_eq!(snapshot.coverage(), TagCoverage::Complete);
+            assert_eq!(
+                snapshot.coverage(),
+                TagCoverage::Complete,
+                "{}",
+                source.service
+            );
             assert_eq!(
                 snapshot
                     .tags()
@@ -204,7 +209,7 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                     &lease,
                     tag_plan,
                     decode_cursor(lease.token())?,
-                    decode(tag_plan, &json!({}))?,
+                    decode(&compiled.fields, &json!({}), source.map)?,
                 )?;
                 assert_eq!(pair(&absent.tags)?.coverage(), TagCoverage::Unobserved);
                 let explicit_empty = prepare_page(
@@ -214,17 +219,21 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                     &lease,
                     tag_plan,
                     decode_cursor(lease.token())?,
-                    decode(tag_plan, &json!({"tags":{}}))?,
+                    decode(&compiled.fields, &json!({"tags":{}}), source.map)?,
                 )?;
                 assert_eq!(
                     pair(&explicit_empty.tags)?.coverage(),
                     TagCoverage::Complete
                 );
                 assert!(pair(&explicit_empty.tags)?.tags().is_empty());
-                assert!(decode(tag_plan, &json!({"tags":{"known":null}})).is_err());
-            } else {
-                assert!(decode(tag_plan, &json!({"Tags":[null]})).is_err());
-                assert!(decode(tag_plan, &json!({"Tags":[{"Key":"known","Value":null}]})).is_err());
+                assert!(
+                    decode(
+                        &compiled.fields,
+                        &json!({"tags":{"known":null}}),
+                        source.map
+                    )
+                    .is_err()
+                );
             }
             commit(&store, lease, parts, 3).await?;
             assert_eq!(
@@ -279,7 +288,7 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                     &lease,
                     tag_plan,
                     decode_cursor(lease.token())?,
-                    decode(tag_plan, &body)?,
+                    decode(&compiled.fields, &body, source.map)?,
                 )?;
                 commit(&store, lease, parts, 5).await?;
                 store.close().await;

@@ -3,9 +3,12 @@ use super::*;
 #[derive(Debug)]
 pub(super) struct Bucket {
     pub(super) concurrency: AdaptiveConcurrency,
-    pub(super) dispatch: Semaphore,
     pub(super) state: Mutex<PacingState>,
     pub(super) rejected: CancellationToken,
+    requests: AtomicU64,
+    throttles: AtomicU64,
+    peak_in_flight: AtomicU64,
+    in_flight_at_first_throttle: Mutex<Option<u64>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -14,21 +17,6 @@ pub(super) struct Idle {
 }
 
 impl Bucket {
-    pub(super) fn can_expire(
-        &self,
-        initial: AdaptiveRate,
-        now: Instant,
-        learned_expired: bool,
-    ) -> bool {
-        let Ok(state) = self.state.lock() else {
-            return false;
-        };
-        let ready = state
-            .pacing_deadline()
-            .is_ok_and(|deadline| deadline.is_none_or(|deadline| deadline <= now));
-        ready && (learned_expired || !state.rate.protects_learning(initial))
-    }
-
     pub(super) fn restart_job(&mut self) -> Result<(), ApiError> {
         let rejected = self
             .state
@@ -40,20 +28,32 @@ impl Bucket {
         if rejected {
             self.rejected = CancellationToken::new();
         }
+        self.requests.store(0, Ordering::Relaxed);
+        self.throttles.store(0, Ordering::Relaxed);
+        self.peak_in_flight.store(0, Ordering::Relaxed);
+        *self
+            .in_flight_at_first_throttle
+            .get_mut()
+            .map_err(|_| poisoned_pacing())? = None;
+        self.concurrency.reset_successes();
         Ok(())
     }
 
-    pub(super) fn new(limits: ValidatedLimits) -> Self {
+    pub(super) fn new(target: Option<usize>, prior: Option<BucketLimit>) -> Self {
+        let requests = prior.as_ref().map_or(0, |limit| limit.requests);
+        let throttles = prior.as_ref().map_or(0, |limit| limit.throttles);
+        let peak_in_flight = prior.as_ref().map_or(0, |limit| limit.peak_in_flight);
+        let first_throttle = prior
+            .as_ref()
+            .and_then(|limit| limit.in_flight_at_first_throttle);
         Self {
-            concurrency: AdaptiveConcurrency::new(limits.concurrency),
-            dispatch: Semaphore::new(1),
-            state: Mutex::new(PacingState {
-                last_start: None,
-                cooldown_until: None,
-                rejected: None,
-                rate: limits.rate,
-            }),
+            concurrency: AdaptiveConcurrency::new(target),
+            state: Mutex::new(PacingState::default()),
             rejected: CancellationToken::new(),
+            requests: AtomicU64::new(requests),
+            throttles: AtomicU64::new(throttles),
+            peak_in_flight: AtomicU64::new(peak_in_flight),
+            in_flight_at_first_throttle: Mutex::new(first_throttle),
         }
     }
 
@@ -71,25 +71,47 @@ impl Bucket {
         }
     }
 
-    pub(super) fn rate(&self) -> Option<AdaptiveRate> {
-        Some(self.state.lock().ok()?.rate)
-    }
-
-    pub(super) fn learned_rate(&self) -> Option<AdaptiveRate> {
-        self.rate().filter(|rate| rate.is_learned())
-    }
-
-    pub(super) fn try_start(&self, now: Instant) -> Result<bool, ApiError> {
+    pub(super) fn start(&self, now: Instant) -> Result<(), ApiError> {
         let mut state = self.state.lock().map_err(|_| poisoned_pacing())?;
         if state.due_at()?.is_some_and(|due| due > now) {
-            return Ok(false);
+            return Err(ApiError::Exhausted(
+                "bucket cooldown changed during admission".into(),
+            ));
         }
         state.last_start = Some(now);
-        Ok(true)
+        increment(&self.requests);
+        self.peak_in_flight
+            .fetch_max(gauge(self.concurrency.in_flight()), Ordering::Relaxed);
+        Ok(())
     }
 
-    pub(super) fn feedback<T>(&self, result: &Result<T, ApiError>) -> Result<(), ApiError> {
-        self.concurrency.feedback(result);
+    pub(super) fn feedback<T>(
+        &self,
+        result: &Result<T, ApiError>,
+        counters: &Counters,
+        epoch: u64,
+    ) -> Result<(), ApiError> {
+        if result.is_ok() {
+            self.concurrency.success();
+        } else if result.as_ref().err().and_then(retry_kind) == Some(RetryKind::Throttled) {
+            increment(&self.throttles);
+            let mut first = self
+                .in_flight_at_first_throttle
+                .lock()
+                .map_err(|_| poisoned_pacing())?;
+            if first.is_none() {
+                *first = Some(gauge(self.concurrency.in_flight()));
+                increment(&counters.throttled_buckets);
+            }
+            self.concurrency.throttle(epoch);
+        } else {
+            self.concurrency.reset_successes();
+        }
+        // Only a server retry directive changes pacing state. Every other result is fully
+        // handled by the concurrency controller, so skip the state mutex and clock read.
+        if !matches!(result, Err(ApiError::RetryAfter { .. })) {
+            return Ok(());
+        }
         let outcome = self
             .state
             .lock()
@@ -99,6 +121,23 @@ impl Bucket {
             self.rejected.cancel();
         }
         outcome
+    }
+
+    pub(super) fn observation(&self, bucket: &str) -> BucketLimit {
+        BucketLimit {
+            bucket: bucket.to_owned(),
+            requests: self.requests.load(Ordering::Relaxed),
+            throttles: self.throttles.load(Ordering::Relaxed),
+            peak_in_flight: self.peak_in_flight.load(Ordering::Relaxed),
+            in_flight_at_first_throttle: self
+                .in_flight_at_first_throttle
+                .lock()
+                .map_or(None, |value| *value),
+            concurrency_target: self
+                .concurrency
+                .target()
+                .and_then(|target| u64::try_from(target).ok()),
+        }
     }
 
     pub(super) fn rejection_error(&self) -> ApiError {

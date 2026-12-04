@@ -1,7 +1,11 @@
+#[path = "postgres_support/catalog_store.rs"]
+mod catalog_store;
 mod postgres_support;
 
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
-use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, SweepId, WorkSpec};
+use inventory_engine::inventory::{
+    DatabaseUrl, PgStore, PgWriteConfig, StoreError, SweepId, WorkSpec,
+};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use postgres_support::{TestResult, registry};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -36,20 +40,67 @@ async fn legacy_migration_does_not_wait_for_read_transactions() -> TestResult {
     with_database(check_read_transaction).await
 }
 
-async fn with_database(check: impl AsyncFn(&DatabaseUrl, &PgPool) -> TestResult) -> TestResult {
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn dispersed_upgrade_does_not_queue_behind_active_writers() -> TestResult {
+    with_database(check_write_transaction).await
+}
+
+async fn check_write_transaction(url: &str, pool: &PgPool) -> TestResult {
+    seed(url, pool).await?;
+    sqlx::query("DROP INDEX inventory.work_queue_pending_dispersed")
+        .execute(pool)
+        .await?;
+    let mut writer = pool.begin().await?;
+    sqlx::query("UPDATE inventory.work_queue SET lease_until=11 WHERE state=0")
+        .execute(&mut *writer)
+        .await?;
+    let opened = tokio::time::timeout(
+        Duration::from_secs(3),
+        catalog_store::open_store(url, PgWriteConfig::default()),
+    )
+    .await;
+    let result = match opened {
+        Ok(Err(error)) => match error.downcast_ref::<StoreError>() {
+            Some(StoreError::Postgres(sqlx::Error::Database(error))) => {
+                error.code().as_deref() == Some("55P03")
+            }
+            _ => false,
+        },
+        Ok(Ok(store)) => {
+            store.close().await;
+            false
+        }
+        Err(_) => false,
+    };
+    let unrelated = tokio::time::timeout(
+        Duration::from_secs(3),
+        sqlx::query("UPDATE inventory.work_queue SET lease_until=12 WHERE state=2").execute(pool),
+    )
+    .await;
+    writer.rollback().await?;
+    assert!(result, "a busy upgrade must return lock_not_available");
+    assert_eq!(unrelated??.rows_affected(), 1);
+    let resumed = catalog_store::open_store(url, PgWriteConfig::default()).await?;
+    resumed.close().await;
+    ordered_index(pool).await?;
+    Ok(())
+}
+
+async fn with_database(check: impl AsyncFn(&str, &PgPool) -> TestResult) -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;
     let url = DatabaseUrl::parse(database.url())?;
     let pool = PgPool::connect(database.url()).await?;
     let (registry, _) = registry(1, None)?;
     let store = PgStore::create(&url, registry, PgWriteConfig::default()).await?;
     store.close().await;
-    let result = check(&url, &pool).await;
+    let result = check(database.url(), &pool).await;
     pool.close().await;
     database.finish().await?;
     result
 }
 
-async fn check_fresh(_: &DatabaseUrl, pool: &PgPool) -> TestResult {
+async fn check_fresh(_: &str, pool: &PgPool) -> TestResult {
     ordered_index(pool).await.map(|_| ())
 }
 
@@ -57,31 +108,33 @@ async fn ordered_index(pool: &PgPool) -> TestResult<i64> {
     let (oid, definition, predicate): (i64, String, String) = sqlx::query_as(
         "SELECT indexrelid::oid::bigint,pg_get_indexdef(indexrelid),\
          pg_get_expr(indpred,indrelid) FROM pg_index \
-         WHERE indexrelid='inventory.work_queue_pending_order'::regclass",
+         WHERE indexrelid='inventory.work_queue_pending_dispersed'::regclass",
     )
     .fetch_one(pool)
     .await?;
-    assert!(definition.contains("(sweep_id, last_complete, scope_key)"));
+    assert!(definition.contains("(sweep_id, last_complete, ((md5(scope_key))::uuid), scope_key)"));
     // Pending-work consumers deliberately retain unknown legacy states too.
     assert_eq!(predicate, "(state <> 2)");
     // The previous binary's pending index stays so its queries keep their plan during rollout.
-    let legacy_kept: bool =
-        sqlx::query_scalar("SELECT to_regclass('inventory.work_queue_pending_scope') IS NOT NULL")
-            .fetch_one(pool)
-            .await?;
+    let legacy_kept: bool = sqlx::query_scalar(
+        "SELECT to_regclass('inventory.work_queue_pending_scope') IS NOT NULL \
+            AND to_regclass('inventory.work_queue_pending_order') IS NOT NULL",
+    )
+    .fetch_one(pool)
+    .await?;
     assert!(legacy_kept, "rollback window needs the legacy index");
     Ok(oid)
 }
 
-async fn upgrade(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
+async fn upgrade(url: &str, pool: &PgPool) -> TestResult {
     seed(url, pool).await?;
     let before = snapshot(pool).await?;
     install_legacy(pool).await?;
     let mut blocker = pool.begin().await?;
     sqlx::query(SCHEMA_LOCK).execute(&mut *blocker).await?;
     let (left, right, released) = tokio::join!(
-        PgStore::open(url, PgWriteConfig::default()),
-        PgStore::open(url, PgWriteConfig::default()),
+        crate::postgres_claim_index::catalog_store::open_store(url, PgWriteConfig::default()),
+        crate::postgres_claim_index::catalog_store::open_store(url, PgWriteConfig::default()),
         release_after_both_wait(pool, blocker),
     );
     let left = left?;
@@ -92,7 +145,9 @@ async fn upgrade(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
     ordered_index(pool).await?;
     assert_eq!(snapshot(pool).await?, before);
     check_fast_reopen(url, pool).await?;
-    let store = PgStore::open(url, PgWriteConfig::default()).await?;
+    let store =
+        crate::postgres_claim_index::catalog_store::open_store(url, PgWriteConfig::default())
+            .await?;
     let claimed = store
         .claim_batch(&SweepId::new("upgrade".to_owned())?, 1000, 1000, 10)
         .await;
@@ -106,6 +161,9 @@ async fn upgrade(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
 /// Recreates the schema shape before the ordered index: only the legacy pending index.
 async fn install_legacy(pool: &PgPool) -> TestResult {
     let mut tx = pool.begin().await?;
+    sqlx::query("DROP INDEX inventory.work_queue_pending_dispersed")
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("DROP INDEX inventory.work_queue_pending_order")
         .execute(&mut *tx)
         .await?;
@@ -117,7 +175,7 @@ async fn install_legacy(pool: &PgPool) -> TestResult {
     Ok(())
 }
 
-async fn check_read_transaction(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
+async fn check_read_transaction(url: &str, pool: &PgPool) -> TestResult {
     seed(url, pool).await?;
     install_legacy(pool).await?;
     let mut reader = pool.begin().await?;
@@ -127,7 +185,7 @@ async fn check_read_transaction(url: &DatabaseUrl, pool: &PgPool) -> TestResult 
     assert_eq!(count, 5);
     let opened = tokio::time::timeout(
         Duration::from_secs(10),
-        PgStore::open(url, PgWriteConfig::default()),
+        crate::postgres_claim_index::catalog_store::open_store(url, PgWriteConfig::default()),
     )
     .await;
     reader.rollback().await?;
@@ -158,13 +216,13 @@ async fn release_after_both_wait(pool: &PgPool, blocker: Transaction<'_, Postgre
     Ok(())
 }
 
-async fn check_fast_reopen(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
+async fn check_fast_reopen(url: &str, pool: &PgPool) -> TestResult {
     let before = ordered_index(pool).await?;
     let mut blocker = pool.begin().await?;
     sqlx::query(SCHEMA_LOCK).execute(&mut *blocker).await?;
     let reopened = tokio::time::timeout(
         Duration::from_secs(5),
-        PgStore::open(url, PgWriteConfig::default()),
+        crate::postgres_claim_index::catalog_store::open_store(url, PgWriteConfig::default()),
     )
     .await;
     blocker.rollback().await?;
@@ -173,9 +231,11 @@ async fn check_fast_reopen(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
     Ok(())
 }
 
-async fn seed(url: &DatabaseUrl, pool: &PgPool) -> TestResult {
+async fn seed(url: &str, pool: &PgPool) -> TestResult {
     let works = (1..=5).map(work).collect::<TestResult<Vec<_>>>()?;
-    let store = PgStore::open(url, PgWriteConfig::default()).await?;
+    let store =
+        crate::postgres_claim_index::catalog_store::open_store(url, PgWriteConfig::default())
+            .await?;
     let seeded = store.seed_works(&works).await;
     store.close().await;
     seeded?;

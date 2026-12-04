@@ -101,7 +101,12 @@ fn given_qualified_root_when_catalog_selected_then_unselected_siblings_are_remov
     let catalog = RuntimeCatalog::from_bytes(base_catalog::base()?)?;
     assert!(catalog.lookup("ec2", "DescribeSubnets").is_some());
     assert!(catalog.lookup("s3", "ListBuckets").is_some());
-    let selected = catalog.select_services(&["ec2:DescribeVpcs".into()])?;
+    let selected = catalog
+        .clone()
+        .select_services(&["ec2:DescribeVpcs".into()])?;
+    assert!(catalog.lookup("ec2", "DescribeSubnets").is_some());
+    assert!(catalog.lookup("s3", "ListBuckets").is_some());
+    assert_eq!(selected.source_digest(), catalog.source_digest());
     assert!(selected.lookup("ec2", "DescribeVpcs").is_some());
     assert!(selected.lookup("ec2", "DescribeSubnets").is_none());
     assert!(selected.lookup("s3", "ListBuckets").is_none());

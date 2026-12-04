@@ -22,7 +22,7 @@ use inventory_engine::inventory::{PageCommit, PgStore, SchemaRegistry, WorkLease
 use inventory_harness::postgres::TestDatabase;
 use serde_json::{Value as Json, json};
 use std::{collections::BTreeMap, error::Error, sync::LazyLock};
-use wire::{decode_rpc_body, json_to_cbor};
+use wire::decode_rpc_body;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 static FIELDS: LazyLock<Result<catalog_tool::smithy::Registry, String>> = LazyLock::new(|| {
@@ -40,30 +40,6 @@ struct Scenario<'a, 'catalog> {
     account: AccountId,
     home: RegionId,
     consumers: ConsumerIndex<'a, 'catalog>,
-}
-
-fn decode(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record> {
-    use aws_wire::{
-        request::Protocol,
-        response::{DecodeLimits, ResponseContext},
-    };
-    let protocol = match plan.protocol() {
-        inventory_core::catalog::runtime::RuntimeProtocol::AwsJson10 => Protocol::AwsJson10,
-        inventory_core::catalog::runtime::RuntimeProtocol::AwsJson11 => Protocol::AwsJson11,
-        inventory_core::catalog::runtime::RuntimeProtocol::RpcV2Cbor => Protocol::RpcV2Cbor,
-        inventory_core::catalog::runtime::RuntimeProtocol::RestJson1 => Protocol::RestJson1,
-        inventory_core::catalog::runtime::RuntimeProtocol::RestXml => Protocol::RestXml,
-        _ => return Err("unexpected native protocol in T-Z fixture".into()),
-    };
-    Ok(aws_wire::response::decode(ResponseContext {
-        service: plan.service(),
-        operation: plan.operation(),
-        protocol,
-        body,
-        headers: &http::HeaderMap::new(),
-        status: http::StatusCode::OK,
-        limits: DecodeLimits::default(),
-    })?)
 }
 
 fn text<'a>(record: &'a Record, name: &str) -> TestResult<&'a str> {
@@ -92,6 +68,20 @@ fn correlated(parts: &[&str]) -> String {
         .join("|")
 }
 
+fn assert_replay_host(wire: &http::Request<bytes::Bytes>) -> TestResult {
+    let host = wire
+        .headers()
+        .get(http::header::HOST)
+        .ok_or("captured SDK request omitted Host")?
+        .to_str()?;
+    let uri = http::Uri::try_from(format!("https://{host}"))?;
+    let host = uri.host().ok_or("captured SDK request host absent")?;
+    assert!(
+        host == "localhost" || host == "127.0.0.1" || host.ends_with(".localhost"),
+        "captured SDK request escaped local replay host: {host}"
+    );
+    Ok(())
+}
 fn assert_token(wire: &http::Request<bytes::Bytes>, name: &str, resumed: bool) -> TestResult {
     let expected = resumed.then_some("page-two");
     if wire.method() == http::Method::GET {

@@ -54,7 +54,7 @@ async fn given_serverless_policy_type_domains_when_every_branch_resumes_then_sam
             .ok_or("unexpected serverless work")?;
         let callable = plan(&catalog, "opensearchserverless", &operation)?;
         let second = lease.token().is_some();
-        let (request, wire) = scenario.request(callable, &lease)?;
+        let (request, wire) = scenario.request(callable, &lease).await?;
         let native: Json = serde_json::from_slice(wire.body())?;
         let kind = text(&native, "type")?;
         assert!(case.3.contains(&kind.as_str()));
@@ -108,22 +108,22 @@ type MediaConnectCase = (
 const MEDIACONNECT_CASES: [MediaConnectCase; 3] = [
     (
         "ListGatewayInstances",
-        "instances",
-        "gatewayInstanceArn",
+        "Instances",
+        "GatewayInstanceArn",
         "AWS::ApiOnly::MediaConnectGatewayInstance",
         "gateway-instance",
     ),
     (
         "ListSourceEndpoints",
-        "sourceEndpoints",
-        "arn",
+        "SourceEndpoints",
+        "Arn",
         "AWS::MediaConnect::SourceEndpoint",
         "source-endpoint",
     ),
     (
         "ListDestinationEndpoints",
-        "destinationEndpoints",
-        "arn",
+        "DestinationEndpoints",
+        "Arn",
         "AWS::MediaConnect::DestinationEndpoint",
         "destination-endpoint",
     ),
@@ -187,11 +187,11 @@ async fn mediaconnect_pages(
         let operation = lease.scope().operation().as_str().to_owned();
         let callable = plan(catalog, "mediaconnect", &operation)?;
         let second = lease.token().is_some();
-        let (request, wire) = scenario.request(callable, &lease)?;
+        let (request, wire) = scenario.request(callable, &lease).await?;
         assert_cursor(&wire, second)?;
         assert!(seen.insert((operation.clone(), second)));
         let body = if operation == "ListGateways" {
-            json!({"gateways":[{"gatewayArn":gateway}]})
+            json!({"Gateways":[{"GatewayArn":gateway,"GatewayState":"ACTIVE","Name":"gateway"}]})
         } else {
             let case = cases
                 .iter()
@@ -204,12 +204,15 @@ async fn mediaconnect_pages(
                 case.4,
                 if second { "two" } else { "one" }
             );
+            let suffix = if second { "two" } else { "one" };
             let row = if operation == "ListGatewayInstances" {
-                json!({(case.2):arn,"gatewayArn":gateway,"instanceId":"i-12345678"})
+                json!({(case.2):arn,"GatewayArn":gateway,"InstanceId":"i-12345678"})
+            } else if operation == "ListSourceEndpoints" {
+                json!({(case.2):arn,"ResourceShareOwnership":"SELF","Name":"source","Id":format!("source-{suffix}"),"SourceType":"OWNED"})
             } else {
-                json!({(case.2):arn,"resourceShareOwnership":"SELF"})
+                json!({(case.2):arn,"ResourceShareOwnership":"SELF","Name":"destination","Id":format!("destination-{suffix}"),"DestinationType":"STANDARD"})
             };
-            page(json!({(case.1):[row]}), "nextToken", second)?
+            page(json!({(case.1):[row]}), "NextToken", second)?
         };
         scenario
             .apply(catalog, callable, lease, &request, body)

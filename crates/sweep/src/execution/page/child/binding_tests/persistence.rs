@@ -4,6 +4,7 @@ use crate::execution::{
     draining,
     page::{PageRequest, assembly, cursor, preparation},
 };
+use inventory_core::record::{KeyRef, ValueRef};
 use inventory_engine::inventory::{PageCommit, PgStore, SchemaRegistry, WorkLease};
 use inventory_harness::postgres::TestDatabase;
 pub(super) use projection::{Edge, Resource, assert_state, key, unbranched_source};
@@ -35,14 +36,13 @@ async fn seed(
     Ok(())
 }
 
-pub(super) fn wire(
+pub(super) fn build_page_request(
     plan: &CallablePlan<'_>,
     lease: &WorkLease,
-) -> TestResult<(PageRequest, http::Request<bytes::Bytes>)> {
+) -> TestResult<PageRequest> {
     let home = RegionId::parse("us-east-1")?;
     let region =
         routing::request_region(plan, lease.scope().region(), &home, lease.scope().branch())?;
-    let endpoint = routing::resolve(plan, &region)?;
     let base = Record::from_bytes(lease.bindings().to_vec())?;
     let mut fields = cursor::Cursor::decode(lease.token())?.request_fields(plan.pagination())?;
     if let Some(size) = plan.pagination().page_size.as_ref() {
@@ -51,14 +51,84 @@ pub(super) fn wire(
             value: size.value(),
         });
     }
-    let wire = crate::request::encode(plan, &endpoint.url, &base, &fields)?;
-    Ok((
-        PageRequest {
-            record: input::merge_input(&base, &fields)?,
-            region,
-        },
-        wire,
-    ))
+    Ok(PageRequest {
+        record: input::merge_input(&base, &fields)?,
+        region,
+    })
+}
+
+pub(super) async fn wire(
+    plan: &CallablePlan<'_>,
+    request: &PageRequest,
+) -> TestResult<http::Request<bytes::Bytes>> {
+    let replay =
+        crate::sdk_test_support::SdkReplay::new([crate::sdk_test_support::ReplayResponse::new(
+            http::StatusCode::OK,
+            http::HeaderMap::new(),
+            bytes::Bytes::new(),
+        )])
+        .await?;
+    let context = replay
+        .context(
+            request.region.as_str(),
+            plan.service_name(),
+            plan.operation_name(),
+        )
+        .await?;
+    crate::sdk_test_support::invoke(
+        &context,
+        plan.service_name(),
+        plan.operation_name(),
+        crate::sdk_test_support::value_from_record(&request.record)?,
+    )
+    .await?;
+    let mut requests = replay.captured_requests()?.into_iter();
+    let captured = requests
+        .next()
+        .ok_or("SDK issued no binding test request")?;
+    if requests.next().is_some() {
+        return Err("SDK retried the binding test request".into());
+    }
+    let mut wire = http::Request::new(captured.body);
+    *wire.method_mut() = captured.method;
+    *wire.uri_mut() = captured.uri;
+    *wire.headers_mut() = captured.headers;
+    Ok(wire)
+}
+fn request_payload(request: &PageRequest) -> TestResult<Json> {
+    let fields = crate::sdk_test_support::production_fields()?;
+    binding_json(ValueRef::Map(request.record.root()), &fields)
+}
+
+fn binding_json(value: ValueRef<'_>, fields: &catalog_tool::smithy::Registry) -> TestResult<Json> {
+    match value {
+        ValueRef::Text(value) => Ok(json!(value)),
+        ValueRef::Int(value) => Ok(json!(value)),
+        ValueRef::Bool(value) => Ok(json!(value)),
+        ValueRef::Float(value) => Ok(json!(value.to_f64())),
+        ValueRef::List(values) => Ok(Json::Array(
+            values
+                .iter()?
+                .map(|value| binding_json(value?, fields))
+                .collect::<TestResult<_>>()?,
+        )),
+        ValueRef::Map(values) => Ok(Json::Object(
+            values
+                .iter()?
+                .map(|entry| {
+                    let (key, value) = entry?;
+                    let name = match key {
+                        KeyRef::Field(id) => {
+                            fields.name(id).ok_or("unknown request field")?.to_owned()
+                        }
+                        KeyRef::Name(name) => name.to_owned(),
+                    };
+                    Ok((name, binding_json(value, fields)?))
+                })
+                .collect::<TestResult<_>>()?,
+        )),
+        _ => Err("unsupported value in synthetic binding request".into()),
+    }
 }
 
 fn response(
@@ -67,6 +137,19 @@ fn response(
     requests: &mut BTreeSet<(String, String)>,
 ) -> TestResult<Json> {
     assert_eq!(wire.get("Regions"), Some(&json!(["us-west-2"])));
+    let is_child = plan.operation_name() == "ListChildren";
+    let has_next_token = wire.get("NextToken").is_some();
+    let expected_fields = match (is_child, has_next_token) {
+        (false, false) => 2,
+        (false, true) | (true, false) => 3,
+        (true, true) => 4,
+    };
+    assert_eq!(
+        wire.as_object()
+            .ok_or("SDK request body is not an object")?
+            .len(),
+        expected_fields
+    );
     let organization = wire
         .get("OrganizationId")
         .and_then(Json::as_str)
@@ -105,9 +188,10 @@ pub(super) async fn apply(
     request: &PageRequest,
     body: Json,
 ) -> TestResult {
+    let fields = crate::sdk_test_support::production_fields()?;
     let response = crate::call::DecodedResponse {
-        http_version: http::Version::HTTP_11,
-        record: decode(plan, &serde_json::to_vec(&body)?)?,
+        http_version: None,
+        record: crate::sdk_test_support::record_from_json(&fields, &body)?,
         headers: http::HeaderMap::new(),
     };
     let account = AccountId::parse("123456789012")?;
@@ -163,8 +247,9 @@ async fn run(
         let plan = catalog
             .lookup("bindings", lease.scope().operation().as_str())
             .ok_or("leased plan absent")?;
-        let (request, wire) = wire(plan, &lease)?;
-        let body = response(plan, &serde_json::from_slice(wire.body())?, &mut requests)?;
+        let request = build_page_request(plan, &lease)?;
+        let payload = request_payload(&request)?;
+        let body = response(plan, &payload, &mut requests)?;
         apply(&store, catalog, plan, lease, &request, body).await?;
     }
     let store = crate::test_store::open_with_catalog(database, catalog.raw_bytes()).await?;

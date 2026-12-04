@@ -20,6 +20,7 @@ pub(super) struct Scenario {
     pub sweep: SweepId,
     pub account: AccountId,
     pub home: RegionId,
+    last_request: std::sync::Mutex<Option<crate::sdk_test_support::CapturedRequest>>,
 }
 
 impl Scenario {
@@ -32,6 +33,7 @@ impl Scenario {
             sweep: SweepId::new(name.to_owned())?,
             account: AccountId::parse("123456789012")?,
             home: RegionId::parse("us-east-1")?,
+            last_request: std::sync::Mutex::new(None),
         })
     }
 
@@ -42,6 +44,7 @@ impl Scenario {
             sweep,
             account,
             home,
+            last_request,
         } = self;
         store.close().await;
         let store = test_store::open(&database).await?;
@@ -51,6 +54,7 @@ impl Scenario {
             sweep,
             account,
             home,
+            last_request,
         })
     }
 
@@ -99,18 +103,7 @@ impl Scenario {
         Ok(lease)
     }
 
-    pub fn request(
-        &self,
-        plan: &CallablePlan<'_>,
-        lease: &WorkLease,
-    ) -> TestResult<(Record, http::Request<bytes::Bytes>)> {
-        let region = routing::request_region(
-            plan,
-            lease.scope().region(),
-            &self.home,
-            lease.scope().branch(),
-        )?;
-        let endpoint = routing::resolve(plan, &region)?;
+    pub fn request(&self, plan: &CallablePlan<'_>, lease: &WorkLease) -> TestResult<Record> {
         let base = Record::from_bytes(lease.bindings().to_vec())?;
         let cursor = cursor::Cursor::decode(lease.token())?;
         let mut fields = cursor.request_fields(plan.pagination())?;
@@ -120,8 +113,15 @@ impl Scenario {
                 value: Value::Int(i64::from(size.max)),
             });
         }
-        let wire = crate::request::encode(plan, &endpoint.url, &base, &fields)?;
-        Ok((input::merge_input(&base, &fields)?, wire))
+        Ok(input::merge_input(&base, &fields)?)
+    }
+
+    pub fn last_request(&self) -> TestResult<crate::sdk_test_support::CapturedRequest> {
+        self.last_request
+            .lock()
+            .map_err(|error| std::io::Error::other(error.to_string()))?
+            .clone()
+            .ok_or_else(|| "SDK request capture absent".into())
     }
 
     pub async fn apply(
@@ -131,8 +131,29 @@ impl Scenario {
         lease: WorkLease,
         request: &Record,
         body: &[u8],
-    ) -> TestResult {
-        let response = fixture::decode(plan, body)?;
+    ) -> TestResult<crate::sdk_test_support::CapturedRequest> {
+        let region = routing::request_region(
+            plan,
+            lease.scope().region(),
+            &self.home,
+            lease.scope().branch(),
+        )?;
+        let endpoint = routing::resolve(plan, &region)?;
+        let (sdk_page, wire) = crate::sdk_test_support::invoke_replay_result(
+            plan,
+            &endpoint.signing_region,
+            request,
+            body.to_vec(),
+        )
+        .await?;
+        *self
+            .last_request
+            .lock()
+            .map_err(|error| std::io::Error::other(error.to_string()))? = Some(wire.clone());
+        let captured = self.last_request()?;
+        assert_eq!(captured, wire);
+        verify_request(plan, &endpoint.signing_region, &captured)?;
+        let response = sdk_page?.record;
         let branch = routing::execution_branch(plan, lease.scope().branch())?;
         for row in item_records(&response, plan.items())? {
             if !crate::row_policy::selected(plan, branch, &row, request, &response)? {
@@ -185,7 +206,7 @@ impl Scenario {
                 observed_at_ms: 1001,
             })
             .await?;
-        Ok(())
+        Ok(wire)
     }
 
     pub async fn reader(&self) -> TestResult<PgPool> {
@@ -227,11 +248,129 @@ impl Scenario {
 pub(super) fn xml(operation: &str, result: &str) -> Vec<u8> {
     format!("<{operation}Response xmlns=\"https://iam.amazonaws.com/doc/2010-05-08/\"><{operation}Result>{result}</{operation}Result></{operation}Response>").into_bytes()
 }
+fn verify_request(
+    plan: &CallablePlan<'_>,
+    region: &str,
+    wire: &crate::sdk_test_support::CapturedRequest,
+) -> TestResult {
+    use inventory_core::catalog::runtime::RuntimeProtocol;
 
-pub(super) fn request_contains(wire: &http::Request<bytes::Bytes>, expected: &str) -> TestResult {
-    let body = std::str::from_utf8(wire.body())?;
+    let expected_method = match plan.protocol() {
+        RuntimeProtocol::AwsQuery => http::Method::POST,
+        RuntimeProtocol::AwsJson10 | RuntimeProtocol::AwsJson11 => http::Method::POST,
+        RuntimeProtocol::RestJson1 if plan.operation_name() == "ListAuditSuppressions" => {
+            http::Method::POST
+        }
+        RuntimeProtocol::RestJson1 if plan.service_name() == "iot" => http::Method::GET,
+        RuntimeProtocol::RestJson1 => http::Method::POST,
+        _ => return Err("unreviewed IoT/IAM request protocol".into()),
+    };
+    assert_eq!(wire.method, expected_method);
+    if expected_method == http::Method::GET {
+        assert!(!wire.uri.path().is_empty());
+        assert!(wire.body.is_empty());
+    } else {
+        assert_eq!(wire.uri.path(), path_for_operation(plan.operation_name()));
+        assert_eq!(wire.uri.query(), None);
+    }
+    let content_type = match plan.protocol() {
+        RuntimeProtocol::AwsQuery => "application/x-www-form-urlencoded",
+        RuntimeProtocol::AwsJson10 => "application/x-amz-json-1.0",
+        RuntimeProtocol::AwsJson11 => "application/x-amz-json-1.1",
+        RuntimeProtocol::RestJson1 => "application/json",
+        _ => return Err("unreviewed IoT/IAM request protocol".into()),
+    };
+    if expected_method != http::Method::GET {
+        assert_eq!(
+            wire.headers
+                .get(http::header::CONTENT_TYPE)
+                .ok_or("SDK request omitted content-type")?
+                .to_str()?,
+            content_type
+        );
+    }
+    let target = wire
+        .headers
+        .get("x-amz-target")
+        .map(http::HeaderValue::to_str)
+        .transpose()?;
+    match plan.protocol() {
+        RuntimeProtocol::AwsQuery => {
+            assert_eq!(target, None);
+            request_contains(wire, &format!("Action={}", plan.operation_name()))?;
+        }
+        RuntimeProtocol::AwsJson10 | RuntimeProtocol::AwsJson11 => {
+            assert_eq!(
+                target,
+                Some(
+                    format!(
+                        "{}.{}",
+                        if plan.service_name() == "kms" {
+                            "TrentService"
+                        } else {
+                            plan.service_name()
+                        },
+                        plan.operation_name()
+                    )
+                    .as_str()
+                )
+            );
+            let _: Json = serde_json::from_slice(&wire.body)?;
+        }
+        RuntimeProtocol::RestJson1 => {
+            assert_eq!(target, None);
+            if expected_method != http::Method::GET {
+                let _: Json = serde_json::from_slice(&wire.body)?;
+            }
+        }
+        _ => return Err("unreviewed IoT/IAM request protocol".into()),
+    }
+    assert_sigv4_scope(plan, region, wire)?;
+    Ok(())
+}
+
+fn path_for_operation(operation: &str) -> &'static str {
+    match operation {
+        "ListAuditSuppressions" => "/audit/suppressions/list",
+        _ => "/",
+    }
+}
+
+fn assert_sigv4_scope(
+    plan: &CallablePlan<'_>,
+    region: &str,
+    wire: &crate::sdk_test_support::CapturedRequest,
+) -> TestResult {
+    let authorization = wire
+        .headers
+        .get(http::header::AUTHORIZATION)
+        .ok_or("SDK request omitted SigV4 authorization")?
+        .to_str()?;
+    let credential = authorization
+        .split("Credential=")
+        .nth(1)
+        .and_then(|value| value.split(',').next())
+        .ok_or("SigV4 credential scope absent")?;
+    let signing_name = if plan.service_name() == "iam" {
+        "iam"
+    } else {
+        plan.service_name()
+    };
+    let suffix = format!("/{region}/{signing_name}/aws4_request");
     assert!(
-        wire.uri().to_string().contains(expected) || body.contains(expected),
+        credential.starts_with("FIXTUREKEY/") && credential.ends_with(&suffix),
+        "unexpected SigV4 credential scope: {credential}"
+    );
+    Ok(())
+}
+
+pub(super) fn request_contains(
+    wire: &crate::sdk_test_support::CapturedRequest,
+    expected: &str,
+) -> TestResult {
+    let body = std::str::from_utf8(&wire.body)?;
+    assert!(
+        wire.uri.to_string().contains(expected) || body.contains(expected),
         "request did not contain {expected}: {body}"
     );
     Ok(())

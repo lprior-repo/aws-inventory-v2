@@ -87,6 +87,7 @@ fn substitute_region(value: &str, region: &str) -> Result<String, RuntimeCatalog
     Ok(replaced)
 }
 
+#[derive(Clone)]
 pub(crate) struct PlanParts<'a> {
     pub(crate) service_name: Box<str>,
     pub(crate) operation_name: Box<str>,
@@ -119,6 +120,7 @@ pub(crate) struct PlanParts<'a> {
     pub(crate) excluded_members: crate::record::MemberExclusions,
 }
 
+#[derive(Clone)]
 pub struct CallablePlan<'a> {
     parts: PlanParts<'a>,
 }
@@ -144,6 +146,15 @@ impl<'a> CallablePlan<'a> {
 
     pub fn excluded_members(&self) -> crate::record::MemberExclusions {
         self.parts.excluded_members
+    }
+
+    pub(in crate::catalog::runtime) fn execution_scopes(
+        &self,
+    ) -> impl Iterator<Item = Option<&ExecutionBranch>> {
+        self.branches()
+            .iter()
+            .map(Some)
+            .chain(self.branches().is_empty().then_some(None))
     }
 
     pub fn effective_bindings<'p>(

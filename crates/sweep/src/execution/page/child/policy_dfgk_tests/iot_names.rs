@@ -1,5 +1,6 @@
 use super::*;
 use inventory_core::inventory::{Kind, ResourceId};
+use std::collections::BTreeMap;
 
 type Node = (String, String, String, String);
 
@@ -72,22 +73,34 @@ async fn given_name_only_iot_roots_when_two_pages_resume_then_canonical_graph_no
                 let plan = fixture::plan(&catalog, "iot", case.operation)?;
                 let second_page = lease.token().is_some();
                 assert!(pages.insert((case.operation, second_page)));
-                let (request, wire) = scenario.prepared_request(plan, &lease)?;
+                let (request, wire) = scenario.prepared_request(plan, &lease).await?;
                 assert_eq!(wire.method(), http::Method::GET);
                 assert!(wire.body().is_empty());
                 assert_eq!(wire.uri().path(), case.path);
-                let expected_query = if second_page {
-                    "maxResults=250&nextToken=next-page".to_owned()
+                let query = wire.uri().query().ok_or("IoT query absent")?;
+                let mut actual = query.split('&').collect::<Vec<_>>();
+                actual.sort_unstable();
+                let mut expected = if second_page {
+                    vec!["maxResults=250", "nextToken=next-page"]
                 } else {
-                    "maxResults=250".to_owned()
+                    vec!["maxResults=250"]
                 };
-                assert_eq!(wire.uri().query(), Some(expected_query.as_str()));
+                expected.sort_unstable();
+                assert_eq!(actual, expected);
+                let region_id = RegionId::parse(region)?;
+                let endpoint = routing::resolve(plan, &region_id)?;
                 assert_eq!(
-                    wire.uri().host(),
+                    http::Uri::try_from(endpoint.url.as_str())?.host(),
                     Some(format!("iot.{region}.amazonaws.com").as_str())
                 );
                 scenario
-                    .apply(&catalog, plan, lease, &request, response(case, second_page))
+                    .apply(
+                        &catalog,
+                        plan,
+                        lease,
+                        &request,
+                        json_response(case, second_page),
+                    )
                     .await?;
             }
             assert_eq!(pages.len(), 4);
@@ -103,7 +116,7 @@ async fn given_name_only_iot_roots_when_two_pages_resume_then_canonical_graph_no
     assert_durable_nodes(scenario, expected).await
 }
 
-fn response(case: &NameCase, second_page: bool) -> Json {
+fn json_response(case: &NameCase, second_page: bool) -> Json {
     let mut fields = serde_json::Map::new();
     fields.insert(
         case.items.to_owned(),
@@ -113,6 +126,36 @@ fn response(case: &NameCase, second_page: bool) -> Json {
         fields.insert("nextToken".to_owned(), json!("next-page"));
     }
     Json::Object(fields)
+}
+
+fn name_only_response(
+    case: &NameCase,
+    fields: &catalog_tool::smithy::Registry,
+) -> TestResult<inventory_core::record::Record> {
+    use inventory_core::record::{Key, Record, Value};
+
+    let item_field = match case.items {
+        "metricNames" => "metricNames",
+        "dimensionNames" => "dimensionNames",
+        _ => return Err("unexpected IoT name response".into()),
+    };
+    let field = |name: &str| {
+        fields
+            .id(name)
+            .map(Key::Field)
+            .ok_or_else(|| std::io::Error::other(format!("production field {name} absent")))
+    };
+    Record::encode(&Value::Map(BTreeMap::from([
+        (
+            field(item_field)?,
+            Value::List(vec![
+                Value::Text("shared".to_owned()),
+                Value::Text("page-one".to_owned()),
+            ]),
+        ),
+        (field("nextToken")?, Value::Text("next-page".to_owned())),
+    ])))
+    .map_err(Into::into)
 }
 
 async fn assert_durable_nodes(scenario: Scenario<'_, '_>, expected: BTreeSet<Node>) -> TestResult {
@@ -168,7 +211,8 @@ fn given_native_iot_scalar_names_without_trusted_request_scope_then_identity_fai
     let catalog = fixture::catalog()?;
     for case in &CASES {
         let plan = fixture::plan(&catalog, "iot", case.operation)?;
-        let response = fixture::decode(plan, &serde_json::to_vec(&response(case, false))?)?;
+        let fields = crate::sdk_test_support::production_fields()?;
+        let response = name_only_response(case, &fields)?;
         let rows = projected_items(plan, &response)?;
         assert_eq!(rows.len(), 2);
         for row in rows {

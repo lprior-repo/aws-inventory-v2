@@ -76,6 +76,15 @@ impl InventoryStore for PgStore {
     ) -> Result<Vec<WorkLease>, StoreError> {
         PgStore::claim_batch(self, sweep, now_ms, lease_ms, limit).await
     }
+    async fn claim_batch_with_depth(
+        &self,
+        sweep: &SweepId,
+        now_ms: i64,
+        lease_ms: i64,
+        limit: u16,
+    ) -> Result<Vec<WorkLease>, StoreError> {
+        PgStore::claim_batch_with_depth(self, sweep, now_ms, lease_ms, limit).await
+    }
     async fn claim_with_depth(
         &self,
         sweep: &SweepId,
@@ -102,6 +111,9 @@ impl InventoryStore for PgStore {
         detail: Option<&str>,
     ) -> Result<ChangeStats, StoreError> {
         PgStore::finish_scope(self, lease, outcome, observed_at_ms, detail).await
+    }
+    async fn renew_lease(&self, lease: &WorkLease, lease_ms: i64) -> Result<(), StoreError> {
+        PgStore::renew_lease(self, lease, lease_ms).await
     }
     async fn release_lease(&self, lease: WorkLease) -> Result<(), StoreError> {
         PgStore::release_lease(self, lease).await

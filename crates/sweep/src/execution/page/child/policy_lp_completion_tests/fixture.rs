@@ -10,14 +10,10 @@ use crate::{
         },
         routing,
     },
-    input, record, request,
-};
-use aws_wire::{
-    request::Protocol,
-    response::{DecodeLimits, ResponseContext},
+    input, record,
 };
 use inventory_core::{
-    catalog::runtime::{CallablePlan, PlanScope, RuntimeCatalog, RuntimeProtocol},
+    catalog::runtime::{CallablePlan, PlanScope, RuntimeCatalog},
     inventory::{AccountId, DiscoveryContext, OperationId, Region, RegionId, ScopeKey, ServiceId},
     record::Record,
 };

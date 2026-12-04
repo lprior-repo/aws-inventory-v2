@@ -1,3 +1,4 @@
+mod hash;
 pub(crate) mod model_source;
 pub use model_source::Error as ModelSourceError;
 pub(crate) mod report;

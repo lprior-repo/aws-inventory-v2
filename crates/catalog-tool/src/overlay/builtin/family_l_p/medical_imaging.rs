@@ -52,26 +52,23 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListDatastores",
-        items: "datastoreSummaries",
-        id: Id::PreferArn(
+    Resource::regional_inventory(
+        "ListDatastores",
+        "datastoreSummaries",
+        Id::PreferArn(
             "datastoreArn",
             "arn:{partition}:medical-imaging:{region}:{account}:datastore/{datastoreId}",
             "HealthImaging datastore ARNs use the required datastoreId under the trusted partition, region and account; the same datastoreArn identifies list and metadata detail responses.",
         ),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &[
+        Some(("nextToken", "nextToken")),
+        &[
             "datastoreId",
             "datastoreName",
             "datastoreStatus",
             "datastoreArn",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+        None,
+    ),
     Resource {
         operation: "GetDatastore",
         items: "datastoreProperties",

@@ -17,8 +17,5 @@ pub(super) const ENTRIES: &[CfnMapping<'static>] = &[
     CfnMapping::canonical("AWS::WellArchitected::ReviewTemplate"),
     CfnMapping::canonical("AWS::WellArchitected::Workload"),
     CfnMapping::canonical("AWS::Wickr::Network"),
-    CfnMapping::canonical("AWS::Wisdom::Assistant"),
-    CfnMapping::canonical("AWS::Wisdom::AssistantAssociation"),
-    CfnMapping::canonical("AWS::Wisdom::KnowledgeBase"),
     CfnMapping::canonical("AWS::WorkSpaces::ConnectionAlias"),
 ];

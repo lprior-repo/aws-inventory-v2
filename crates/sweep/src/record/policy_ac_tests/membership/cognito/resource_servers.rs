@@ -3,7 +3,7 @@ use super::*;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     ProviderOnlyFirst,
-    NullOwner,
+    StructuredOwner,
     NonStringOwner,
     UnrelatedPool,
 }
@@ -59,7 +59,6 @@ async fn exercise(mode: Mode) -> TestResult {
         let cursor = Cursor::decode(lease.token())?;
         let fields = cursor.request_fields(plan.pagination())?;
         let actual = input::merge_input(&base, &fields)?;
-        let wire = request::encode(plan, "https://fixture.example.test", &base, &fields)?;
         let is_child = plan.operation_name() == "ListResourceServers";
         let later = lease.token().is_some();
         let pool = if is_child {
@@ -67,8 +66,17 @@ async fn exercise(mode: Mode) -> TestResult {
         } else {
             String::new()
         };
+        let expected_request = if is_child {
+            let body = if later {
+                json!({"UserPoolId":pool,"NextToken":"later"})
+            } else {
+                json!({"UserPoolId":pool})
+            };
+            NativeRequest::post("/".to_owned(), body)
+        } else {
+            NativeRequest::post("/".to_owned(), json!({"MaxResults":60}))
+        };
         let body = if !is_child {
-            NativeRequest::post("/".to_owned(), json!({"MaxResults":60})).assert_matches(&wire)?;
             pools()
         } else {
             assert!(!pool.is_empty());
@@ -81,12 +89,6 @@ async fn exercise(mode: Mode) -> TestResult {
                     .as_str(),
                 pool
             );
-            let native = if later {
-                json!({"UserPoolId":pool,"NextToken":"later"})
-            } else {
-                json!({"UserPoolId":pool})
-            };
-            NativeRequest::post("/".to_owned(), native).assert_matches(&wire)?;
             let provider = json!({"UserPoolId":pool,"Identifier":"provider","Name":"Cognito managed","ManagedBy":"COGNITO"});
             let owned = json!({"UserPoolId":pool,"Identifier":"same","Name":"owned","Scopes":[{"ScopeName":"read","ScopeDescription":"metadata"}]});
             if mode == Mode::ProviderOnlyFirst {
@@ -97,8 +99,8 @@ async fn exercise(mode: Mode) -> TestResult {
                 }
             } else {
                 let bad = match mode {
-                    Mode::NullOwner => {
-                        json!({"UserPoolId":pool,"Identifier":"bad","ManagedBy":null})
+                    Mode::StructuredOwner => {
+                        json!({"UserPoolId":pool,"Identifier":"bad","ManagedBy":{"unexpected":"shape"}})
                     }
                     Mode::NonStringOwner => {
                         json!({"UserPoolId":pool,"Identifier":"bad","ManagedBy":false})
@@ -113,37 +115,49 @@ async fn exercise(mode: Mode) -> TestResult {
                 json!({"ResourceServers":[owned,bad]})
             }
         };
-        let result = decode(plan, &body).and_then(|response| -> TestResult<_> {
-            let context = child::Context::new(plan, &sweep, &account, &home, &consumers);
-            let ancestry = DiscoveryContext::decode(lease.context())?;
-            let (observations, children) = child::policy_dfgk_tests::project_children(
-                &catalog,
-                &context,
-                lease.scope(),
-                &actual,
-                &response,
-                &ancestry,
-            )?;
-            let actual_branch =
-                crate::execution::routing::execution_branch(plan, lease.scope().branch())?;
-            let mut selected = Vec::new();
-            for row in record::item_records(&response, plan.items())? {
-                if crate::row_policy::selected(plan, actual_branch, &row, &actual, &response)? {
-                    selected.push(row);
+        let (sdk_result, wire) = crate::sdk_test_support::invoke_replay_result(
+            plan,
+            "us-east-1",
+            &actual,
+            serde_json::to_vec(&body)?,
+        )
+        .await?;
+        expected_request.assert_matches(&wire)?;
+        let result = sdk_result
+            .map(|page| page.record)
+            .map_err(|error| Box::new(error) as Box<dyn std::error::Error>)
+            .and_then(|response| -> TestResult<_> {
+                let context = child::Context::new(plan, &sweep, &account, &home, &consumers);
+                let ancestry = DiscoveryContext::decode(lease.context())?;
+                let (observations, children) = child::policy_dfgk_tests::project_children(
+                    &catalog,
+                    &context,
+                    lease.scope(),
+                    &actual,
+                    &response,
+                    &ancestry,
+                )?;
+                let actual_branch =
+                    crate::execution::routing::execution_branch(plan, lease.scope().branch())?;
+                let mut selected = Vec::new();
+                for row in record::item_records(&response, plan.items())? {
+                    if crate::row_policy::selected(plan, actual_branch, &row, &actual, &response)? {
+                        selected.push(row);
+                    }
                 }
-            }
-            let unresolved = rows::references(
-                &catalog,
-                plan,
-                &home,
-                &selected,
-                &observations,
-                &actual,
-                None,
-            )?;
-            let next = cursor.next(plan.pagination(), &response, &http::HeaderMap::new(), 10)?;
-            Ok((observations, children, unresolved, next))
-        });
+                let unresolved = rows::references(
+                    &catalog,
+                    plan,
+                    &home,
+                    &selected,
+                    &observations,
+                    &actual,
+                    None,
+                )?;
+                let next =
+                    cursor.next(plan.pagination(), &response, &http::HeaderMap::new(), 10)?;
+                Ok((observations, children, unresolved, next))
+            });
         if is_child && mode != Mode::ProviderOnlyFirst {
             assert!(
                 result.is_err(),
@@ -282,9 +296,13 @@ async fn given_provider_only_first_pages_in_two_pools_when_cursors_resume_then_o
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn given_a_good_row_followed_by_null_non_string_or_unrelated_pool_ownership_when_a_page_is_consumed_then_no_partial_resource_or_edge_is_committed()
+async fn given_a_good_row_followed_by_structured_non_string_or_unrelated_pool_ownership_when_a_page_is_consumed_then_no_partial_resource_or_edge_is_committed()
 -> TestResult {
-    for mode in [Mode::NullOwner, Mode::NonStringOwner, Mode::UnrelatedPool] {
+    for mode in [
+        Mode::StructuredOwner,
+        Mode::NonStringOwner,
+        Mode::UnrelatedPool,
+    ] {
         exercise(mode).await?;
     }
     Ok(())

@@ -1,5 +1,4 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, OverlayClass, ServiceOverlay},
@@ -51,28 +50,22 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListMicrovms",
-        items: "items",
-        id: Id::Key(&["microvmId"]),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["microvmId", "state", "imageArn"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListMicrovmImages",
-        items: "items",
-        id: Id::Arn("imageArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["imageArn", "name", "state"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+    Resource::regional_inventory(
+        "ListMicrovms",
+        "items",
+        Id::Key(&["microvmId"]),
+        Some(("nextToken", "nextToken")),
+        &["microvmId", "state", "imageArn"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListMicrovmImages",
+        "items",
+        Id::Arn("imageArn"),
+        Some(("nextToken", "nextToken")),
+        &["imageArn", "name", "state"],
+        None,
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

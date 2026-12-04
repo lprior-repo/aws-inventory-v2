@@ -69,7 +69,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         class: Some(OverlayClass::Enumerate),
         scope: Some(Scope::Account),
         items: Some(ItemSelector::parse("QueryLoggingConfigs")?),
-        page_size: Some(5),
+        page_size: Some(50),
         quota_group: Some("route53".to_owned()),
         queryable: vec![path("Id")?, path("HostedZoneId")?, path("CloudWatchLogsLogGroupArn")?],
         identity: Some(Identity::Key(vec![path("Id")?])),

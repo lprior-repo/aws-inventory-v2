@@ -1,7 +1,8 @@
 use super::graph::GraphServer;
 use crate::{HarnessError, emulator::Emulator};
-use aws_wire::sign::Credentials;
+use aws_credential_types::Credentials;
 use std::{
+    future::Future,
     io::Write,
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
@@ -16,6 +17,23 @@ pub struct Stack {
 }
 
 impl Stack {
+    pub(crate) fn start_owned(work: PathBuf) -> impl Future<Output = Result<Self, HarnessError>> {
+        let task = tokio::task::spawn_blocking(move || Self::start(&work));
+        async move {
+            task.await.map_err(|error| {
+                HarnessError::invalid(format!("stack startup task failed: {error}"))
+            })?
+        }
+    }
+
+    pub(crate) async fn finish_async(self) -> Result<(), HarnessError> {
+        tokio::task::spawn_blocking(move || self.finish())
+            .await
+            .map_err(|error| {
+                HarnessError::invalid(format!("stack shutdown task failed: {error}"))
+            })?
+    }
+
     pub fn start(root: &Path) -> Result<Self, HarnessError> {
         let binary = binary(
             "INVENTORY_EMULATOR_BINARY",
@@ -77,8 +95,7 @@ fn issued_profile(
     let issued = read_issued(emulator.credentials())?;
     let key = field(&issued, "aws_access_key_id")?;
     let secret = field(&issued, "aws_secret_access_key")?;
-    let credentials = Credentials::new(key, secret, None)
-        .map_err(|error| HarnessError::invalid(error.to_string()))?;
+    let credentials = Credentials::new(key, secret, None, None, "emulator");
     let profile = root.join("credentials");
     let config = root.join("config");
     write_secret(

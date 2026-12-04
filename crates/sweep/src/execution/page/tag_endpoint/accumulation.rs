@@ -66,7 +66,7 @@ impl Accumulation {
             (true, true, true) => TagCoverage::Unobserved,
             _ => TagCoverage::Partial,
         };
-        TagObservation::new(self.owner.clone(), coverage, self.tags.clone())
+        TagObservation::dedicated(self.owner.clone(), coverage, self.tags.clone())
             .map_err(SweepError::from)
     }
 

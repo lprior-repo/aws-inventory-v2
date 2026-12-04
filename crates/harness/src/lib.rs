@@ -1,3 +1,5 @@
+#[cfg(test)]
+extern crate self as inventory_harness;
 pub mod catalog;
 pub mod e2e;
 pub mod emulator;

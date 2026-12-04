@@ -18,6 +18,7 @@ pub(super) fn model_deferrals()
                 .iter()
                 .map(|&(service, names)| (service, names, DiagnosticFormat::PinnedFirstSentence)),
         )
+        .chain(family_q_s::model_deferrals())
 }
 mod family_d_f;
 mod family_g_k;

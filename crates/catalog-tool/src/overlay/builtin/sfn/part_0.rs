@@ -1,4 +1,4 @@
-use super::super::{empty, name, path};
+use super::super::{empty, lowering, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, FixedValue, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass,
@@ -94,41 +94,14 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         defer_reason: Some("Output is payload-free execution progress/configuration, item/execution counts and redrive metadata. Requires the same V06 runtime-scope decision and an enabled ListMapRuns.mapRunArn source; ListMapRuns is deferred, so no complete safe parent plan exists.".to_owned()),
         ..empty()
     }),
-("DescribeExecution", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("DescribeStateMachineForExecution", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("GetActivityTask", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("GetExecutionHistory", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("CreateActivity", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("CreateStateMachine", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("CreateStateMachineAlias", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("DeleteActivity", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    }),
-("DeleteStateMachine", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-        ..empty()
-    })
+("DescribeExecution", lowering::denied(DenyReason::Content)),
+("DescribeStateMachineForExecution", lowering::denied(DenyReason::Content)),
+("GetActivityTask", lowering::denied(DenyReason::Mutating)),
+("GetExecutionHistory", lowering::denied(DenyReason::Content)),
+("CreateActivity", lowering::denied(DenyReason::Mutating)),
+("CreateStateMachine", lowering::denied(DenyReason::Mutating)),
+("CreateStateMachineAlias", lowering::denied(DenyReason::Mutating)),
+("DeleteActivity", lowering::denied(DenyReason::Mutating)),
+("DeleteStateMachine", lowering::denied(DenyReason::Mutating))
     ])
 }

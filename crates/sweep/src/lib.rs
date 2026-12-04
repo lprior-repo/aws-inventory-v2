@@ -29,9 +29,10 @@ mod metrics;
 mod pinned_model;
 mod probe;
 mod record;
-mod request;
 mod resource_projection;
 mod row_policy;
+#[cfg(test)]
+mod sdk_test_support;
 #[cfg(test)]
 #[path = "../../catalog-tool/tests/support/bindings.rs"]
 mod test_bindings;
@@ -42,12 +43,15 @@ mod test_cbor;
 mod test_store;
 
 pub use control::{ProgressEvent, SweepControl};
-pub use credentials::{CredentialFailure, CredentialSource};
+pub use credentials::CredentialSource;
 pub use execution::{
     AccountQuotaState, AccountSweepSummary, ResumeMode, SharedSweep, SharedSweepConfig,
-    SweepTarget, resolve_account, run, run_fresh_collection,
+    SweepTarget, resolve_account, run, validate_sdk_catalog,
 };
-pub use metrics::SweepMetrics;
+#[cfg(feature = "memory-shadow")]
+pub use execution::run_fresh_collection;
+pub use inventory_engine::limiter::BucketLimit;
+pub use metrics::{SlowScopeMetric, SweepMetrics, SweepPhaseTiming};
 pub use probe::{
     ChildProbeOutcome, ChildProbeSamples, ProbeAnswer, ProbeChildren, ProbePage, ProbeScope,
     ProbeSession, call_once, probe_children, probe_pair,
@@ -57,7 +61,6 @@ pub use probe::{
 pub struct SweepConfig {
     pub region: Option<String>,
     pub max_pages: u32,
-    pub concurrency: usize,
     /// Bounded parallel collectors sharing account quotas, page slots and progress.
     pub account_execution_workers: usize,
     pub resume: bool,
@@ -66,15 +69,12 @@ pub struct SweepConfig {
     pub idle_timeout: Option<std::time::Duration>,
     pub pool_idle_per_host: Option<usize>,
     pub slice_timeout_secs: Option<u64>,
-    pub max_rps: Option<u32>,
-    pub max_rps_milli: Option<u32>,
-    /// Initial whole requests/s per quota bucket; defaults to min(10, max_rps).
-    pub initial_rps: Option<u32>,
-    /// In-flight calls per quota bucket; defaults to the account concurrency ceiling.
-    pub per_bucket_concurrency: Option<usize>,
     pub max_page_size: Option<u32>,
+    /// Milliseconds from CLI start until the runtime catalog has been loaded.
+    pub catalog_loaded_ms: u64,
+    /// CLI start instant used as the origin for phase timing.
+    pub phase_origin: Option<std::time::Instant>,
 }
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ScopeOutcomes {
     pub complete: u64,
@@ -85,7 +85,7 @@ pub struct ScopeOutcomes {
     pub unobserved: u64,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SweepSummary {
     pub resource_writes: u64,
     pub rows: u64,
@@ -94,6 +94,8 @@ pub struct SweepSummary {
     pub graph_pending: u64,
     pub work_remaining: u64,
     pub metrics: SweepMetrics,
+    /// Observed throttling thresholds; an AWS 429 does not reveal the quota.
+    pub aws_limits: Vec<inventory_engine::limiter::BucketLimit>,
 }
 
 impl ScopeOutcomes {
@@ -147,9 +149,9 @@ pub enum SweepError {
     },
     #[error(
         "invalid sweep configuration: --pool-idle-per-host (INVENTORY_SWEEP_POOL_IDLE_PER_HOST) \
-         was {given}; allowed range is 1..={max}"
+         was {given}; must be at least {min}"
     )]
-    InvalidPoolIdlePerHost { given: usize, max: usize },
+    InvalidPoolIdlePerHost { given: usize, min: usize },
     #[error("inventory domain value is invalid: {0}")]
     Inventory(#[from] inventory_core::inventory::InventoryError),
     #[error(transparent)]
@@ -166,16 +168,6 @@ pub enum SweepError {
     Api(#[from] inventory_engine::limiter::ApiError),
     #[error("inventory store error: {0}")]
     Store(#[from] inventory_engine::inventory::StoreError),
-    #[error("AWS profile credential error: {0}")]
-    Credentials(String),
-    #[error("AWS wire request error: {0}")]
-    Encode(#[from] aws_wire::request::EncodeError),
-    #[error("AWS wire response error: {0}")]
-    Decode(#[from] aws_wire::response::DecodeError),
-    #[error("AWS transport error: {0}")]
-    Transport(#[from] aws_wire::transport::TransportError),
-    #[error("AWS signing error: {0}")]
-    Signing(#[from] aws_wire::sign::Error),
     #[error("inventory feature or singleton absent: {0}")]
     Absent(String),
     #[error("sweep operation failed: {0}")]

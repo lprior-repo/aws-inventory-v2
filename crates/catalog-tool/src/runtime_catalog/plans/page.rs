@@ -99,7 +99,7 @@ fn placement(
     protocol: i64,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     if matches!(protocol, 0..=2) {
-        return encode::map([(1, Value::Int(3)), (2, path_value(path))]);
+        return encode::map([(1, Value::Int(3)), (2, encode::field_path(&path))]);
     }
     let selected = match (protocol, member.wire()?.binding()?) {
         (3 | 4, HttpBinding::Document) if path.len() == 1 => {
@@ -114,8 +114,8 @@ fn placement(
         (5 | 6, HttpBinding::Label) if path.len() == 1 => {
             Some((0, Value::Text(member.name()?.to_owned())))
         }
-        (_, HttpBinding::Document) => Some((3, path_value(path))),
-        (5 | 6, HttpBinding::Payload) if path.len() == 1 => Some((3, path_value(path))),
+        (_, HttpBinding::Document) => Some((3, encode::field_path(&path))),
+        (5 | 6, HttpBinding::Payload) if path.len() == 1 => Some((3, encode::field_path(&path))),
         _ => None,
     };
     let (kind, value) = selected.ok_or(RuntimeCatalogCompileError::Path {
@@ -140,20 +140,13 @@ fn query_name(
     )?)
 }
 
-fn path_value(path: Vec<inventory_core::record::FieldId>) -> Value {
-    Value::List(
-        path.into_iter()
-            .map(|id| Value::Int(i64::from(id.value())))
-            .collect(),
-    )
-}
 fn response_placement(
     member: inventory_core::catalog::Member<'_>,
     path: Vec<inventory_core::record::FieldId>,
     protocol: i64,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     if matches!(protocol, 0..=2) {
-        return encode::map([(1, Value::Int(3)), (2, path_value(path))]);
+        return encode::map([(1, Value::Int(3)), (2, encode::field_path(&path))]);
     }
     match (protocol, member.wire()?.binding()?) {
         (
@@ -162,9 +155,9 @@ fn response_placement(
             | HttpBinding::Label
             | HttpBinding::Query(_)
             | HttpBinding::QueryParams,
-        ) => encode::map([(1, Value::Int(3)), (2, path_value(path))]),
+        ) => encode::map([(1, Value::Int(3)), (2, encode::field_path(&path))]),
         (5 | 6, HttpBinding::Payload) if path.len() == 1 => {
-            encode::map([(1, Value::Int(3)), (2, path_value(path))])
+            encode::map([(1, Value::Int(3)), (2, encode::field_path(&path))])
         }
         (5 | 6, HttpBinding::Header(name)) if path.len() == 1 => {
             encode::map([(1, Value::Int(2)), (2, Value::Text(name.to_owned()))])

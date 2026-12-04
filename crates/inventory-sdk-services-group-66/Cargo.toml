@@ -1,0 +1,20 @@
+[package]
+name = "inventory-sdk-services-group-66"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+inventory-core.workspace = true
+inventory-sdk-runtime = { path = "../sdk-runtime" }
+aws-smithy-types = "1"
+num-traits = "0.2"
+aws-sdk-timestreamquery = { version = "=1.128.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-timestreamwrite = { version = "=1.125.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-transcribe = { version = "=1.133.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-transfer = { version = "=1.144.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-translate = { version = "=1.124.0", default-features = false, features = ["rt-tokio"] }
+
+[lints]
+workspace = true

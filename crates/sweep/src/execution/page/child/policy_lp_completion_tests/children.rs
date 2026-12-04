@@ -36,14 +36,24 @@ async fn given_two_owned_parents_when_native_child_pages_resume_then_every_child
         let root_lease = scenario.claim().await?;
         assert_eq!(root_lease.scope().operation().as_str(), case.root);
         let root = plan(&catalog, case.service, case.root)?;
-        let (request, wire) = scenario.request(root, &root_lease)?;
+        let child = plan(&catalog, case.service, case.child)?;
+        let (request, wire) = scenario.request(root, &root_lease).await?;
+        if case.service == "medialive" {
+            assert_source_fields(
+                &case.roots,
+                &request,
+                &catalog,
+                root,
+                child,
+                root_lease.scope(),
+            )?;
+        }
         if case.child == "ListWorkflowVersions" {
             assert!(native_input(&wire)?.contains("type=PRIVATE"));
         }
         scenario
             .apply(&catalog, root, root_lease, &request, case.roots.clone())
             .await?;
-        let child = plan(&catalog, case.service, case.child)?;
         let expected = child_pages(&case, &scenario, &catalog, child).await?;
         assert_eq!(
             scenario.stored(case.kind).await?,
@@ -52,6 +62,103 @@ async fn given_two_owned_parents_when_native_child_pages_resume_then_every_child
             case.child
         );
     }
+    Ok(())
+}
+fn assert_source_fields(
+    response: &Json,
+    request: &inventory_core::record::Record,
+    catalog: &RuntimeCatalog<'_>,
+    root: &CallablePlan<'_>,
+    child: &CallablePlan<'_>,
+    scope: &inventory_core::inventory::ScopeKey,
+) -> TestResult {
+    let parent_branch = scope.branch();
+    assert_index_link(catalog, root, child, parent_branch)?;
+
+    let fields = crate::sdk_test_support::production_fields()?;
+    let response = crate::sdk_test_support::record_from_json(&fields, response)?;
+    let source_path = child
+        .bindings()
+        .iter()
+        .find_map(|binding| match &binding.source {
+            inventory_core::catalog::runtime::BindingSource::Operation {
+                service,
+                operation,
+                path,
+            } if service.as_ref() == root.service_name()
+                && operation.as_ref() == root.operation_name() =>
+            {
+                Some(path.as_ref())
+            }
+            _ => None,
+        })
+        .ok_or("child has no matching operation source binding")?;
+    let items = crate::execution::page::child::record::item_records(&response, root.items())?;
+    assert_eq!(items.len(), 2, "root item plan {:?}", root.items());
+    let parent_execution_branch = parent_branch.and_then(|discriminator| {
+        root.branches()
+            .iter()
+            .find(|branch| branch.discriminator.as_str() == discriminator)
+    });
+    assert!(
+        !matches!(
+            root.effective_emission(parent_execution_branch),
+            inventory_core::catalog::runtime::Emission::DiscoveryOnly
+        ),
+        "root emits discovery only"
+    );
+    let projected = items
+        .iter()
+        .map(|item| crate::resource_projection::project(root, item))
+        .collect::<Result<Vec<_>, _>>()?;
+    let ancestries = crate::execution::page::child::contexts::contexts(
+        root,
+        &projected,
+        request,
+        &response,
+        &inventory_core::inventory::DiscoveryContext::empty(),
+        scope,
+    )?;
+    assert_eq!(ancestries.len(), 2);
+    for ((item, projected), ancestry) in items.iter().zip(&projected).zip(&ancestries) {
+        assert!(
+            crate::row_policy::selected(root, parent_execution_branch, item, request, &response)?,
+            "root item rejected by row policy"
+        );
+        assert!(
+            crate::row_policy::child(child, None, root, projected, ancestry, parent_branch)?,
+            "child row policy rejected root item"
+        );
+        let (_, value) = crate::execution::page::child::binding::row_value(projected, source_path)?;
+        assert!(
+            matches!(
+                &value,
+                Some(inventory_core::record::Value::Text(text)) if !text.is_empty()
+            ),
+            "root item omitted or emptied child source binding: {value:?}"
+        );
+    }
+    Ok(())
+}
+fn assert_index_link(
+    catalog: &RuntimeCatalog<'_>,
+    root: &CallablePlan<'_>,
+    child: &CallablePlan<'_>,
+    parent_branch: Option<&str>,
+) -> TestResult {
+    let index = inventory_core::catalog::runtime::ExecutionIndex::build(catalog)?;
+    let is_consumer = index
+        .candidates_for_branch(root.service_name(), root.operation_name(), parent_branch)
+        .any(|candidate| candidate.operation_name() == child.operation_name());
+    assert!(is_consumer, "child is absent from parent consumer index");
+    let producer = index
+        .stage_id(root.service_name(), root.operation_name(), parent_branch)
+        .ok_or("root stage absent from execution index")?;
+    let linked = index
+        .consumers(producer)
+        .filter_map(|id| index.plan(id))
+        .any(|candidate| candidate.operation_name() == child.operation_name());
+    assert!(linked, "child absent from producer stage consumers");
     Ok(())
 }
 
@@ -66,7 +173,15 @@ async fn child_pages(
     let mut expected = ExpectedGraph::default();
     let mut seen = BTreeSet::new();
     for _ in 0..if case.paginated { 4 } else { 2 } {
-        let lease = scenario.claim().await?;
+        let lease = scenario.claim().await.map_err(|error| {
+            format!(
+                "{}: {error}; purpose={:?}; branches={}; bindings={:?}",
+                case.child,
+                child.purpose(),
+                child.branches().len(),
+                child.bindings()
+            )
+        })?;
         assert_eq!(lease.scope().operation().as_str(), case.child);
         let second = lease.token().is_some();
         let parent_key = lease
@@ -74,7 +189,7 @@ async fn child_pages(
             .parent()
             .ok_or("child lost discovered owner")?;
         let owner = parent_key.id.as_str();
-        let (request, wire) = scenario.request(child, &lease)?;
+        let (request, wire) = scenario.request(child, &lease).await?;
         let parent = bound(child, &request)?;
         assert!(case.parents.contains(&parent.as_str()));
         assert_parent(&wire, &parent)?;
@@ -90,13 +205,15 @@ async fn child_pages(
         };
         expect_child_rows(case, &rows, &parent, owner, &mut expected)?;
         let body = json!({(case.items):rows});
-        let token = if case.service == "pca-connector-ad" {
-            "NextToken"
-        } else {
-            "nextToken"
-        };
         let body = if case.paginated {
-            page(body, token, second)?
+            let token_id = child
+                .pagination()
+                .tokens
+                .first()
+                .and_then(|binding| binding.response_path.last())
+                .copied()
+                .ok_or("paginated child has no output token member")?;
+            page(body, catalog.catalog().field_name(token_id)?, second)?
         } else {
             body
         };
@@ -171,7 +288,7 @@ async fn given_pca_templates_with_shared_group_sid_when_nested_acl_pages_resume_
         let lease = scenario.claim().await?;
         let operation = lease.scope().operation().as_str().to_owned();
         let plan = plan(&catalog, "pca-connector-ad", &operation)?;
-        let (request, wire) = scenario.request(plan, &lease)?;
+        let (request, wire) = scenario.request(plan, &lease).await?;
         let second = lease.token().is_some();
         assert_cursor(&wire, second)?;
         let body = match operation.as_str() {

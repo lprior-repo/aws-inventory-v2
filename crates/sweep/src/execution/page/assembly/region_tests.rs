@@ -1,3 +1,5 @@
+use crate::sdk_test_support::production_fields;
+
 use super::*;
 use crate::{
     execution::test_transport::{Resources, lease},
@@ -5,8 +7,9 @@ use crate::{
 };
 use inventory_core::{
     inventory::{Kind, Region, ResourceId, ResourceKey},
-    record::Record,
+    record::{Key, Record, Time, Value},
 };
+use std::collections::BTreeMap;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -15,7 +18,18 @@ async fn given_non_home_workspace_arn_when_page_assembled_then_whole_key_uses_re
 -> TestResult {
     let catalog = fixture::catalog()?;
     let plan = fixture::plan(&catalog, "iottwinmaker", "ListWorkspaces")?;
-    let record = fixture::decode_as_sweep(plan, br#"{"workspaceSummaries":[{"workspaceId":"one","arn":"arn:aws:iottwinmaker:us-west-2:123456789012:workspace/one","creationDateTime":0,"updateDateTime":1}]}"#)?;
+    let record = record_with_items(
+        "workspaceSummaries",
+        vec![record_value(&[
+            ("workspaceId", Value::Text("one".to_owned())),
+            (
+                "arn",
+                Value::Text("arn:aws:iottwinmaker:us-west-2:123456789012:workspace/one".to_owned()),
+            ),
+            ("creationDateTime", Value::Time(Time::new(0, 0)?)),
+            ("updateDateTime", Value::Time(Time::new(1, 0)?)),
+        ])?],
+    )?;
     let (parts, request_region) = prepare_page(
         &catalog,
         plan,
@@ -49,7 +63,7 @@ async fn prepare_page(
 ) -> TestResult<(PageParts, RegionId)> {
     let (database, store, lease) = lease(catalog, plan, scope).await?;
     let _database = database;
-    let resources = Resources::new("us-east-1")?;
+    let resources = Resources::new("us-east-1").await?;
     let progress = crate::control::Progress::new(None);
     let runtime = resources.runtime(catalog, &store, &progress)?;
     assert_eq!(runtime.bootstrap.home.as_str(), "us-east-1");
@@ -73,7 +87,7 @@ async fn prepare_page(
         call::DecodedResponse {
             record,
             headers: http::HeaderMap::new(),
-            http_version: http::Version::HTTP_11,
+            http_version: None,
         },
         &PageRequest {
             record: prepared.base,
@@ -84,12 +98,57 @@ async fn prepare_page(
     .await?;
     Ok((parts, region))
 }
+fn record_with_items(name: &str, rows: Vec<Value>) -> TestResult<Record> {
+    record_with_items_and_truncated(name, rows, None)
+}
+
+fn record_with_items_and_truncated(
+    name: &str,
+    rows: Vec<Value>,
+    truncated: Option<bool>,
+) -> TestResult<Record> {
+    let fields = production_fields()?;
+    let mut response = BTreeMap::from([(catalog_key(&fields, name)?, Value::List(rows))]);
+    if let Some(truncated) = truncated {
+        response.insert(catalog_key(&fields, "IsTruncated")?, Value::Bool(truncated));
+    }
+    Record::encode(&Value::Map(response)).map_err(Into::into)
+}
+
+fn record_value(fields: &[(&str, Value)]) -> TestResult<Value> {
+    let registry = production_fields()?;
+    fields
+        .iter()
+        .map(|(name, value)| Ok((catalog_key(&registry, name)?, value.clone())))
+        .collect::<TestResult<BTreeMap<_, _>>>()
+        .map(Value::Map)
+}
+
+fn catalog_key(fields: &catalog_tool::smithy::Registry, name: &str) -> TestResult<Key> {
+    fields
+        .id(name)
+        .map(Key::Field)
+        .ok_or_else(|| format!("catalog field {name} absent").into())
+}
 
 #[tokio::test]
 async fn given_global_role_lease_when_page_assembled_then_whole_key_remains_global() -> TestResult {
     let catalog = fixture::catalog()?;
     let plan = fixture::plan(&catalog, "iam", "ListRoles")?;
-    let record = fixture::decode_as_sweep(plan, br#"<ListRolesResponse><ListRolesResult><Roles><member><Path>/</Path><RoleName>worker</RoleName><RoleId>AROATEST</RoleId><Arn>arn:aws:iam::123456789012:role/worker</Arn><CreateDate>2024-01-01T00:00:00Z</CreateDate></member></Roles><IsTruncated>false</IsTruncated></ListRolesResult></ListRolesResponse>"#)?;
+    let record = record_with_items_and_truncated(
+        "Roles",
+        vec![record_value(&[
+            ("Path", Value::Text("/".to_owned())),
+            ("RoleName", Value::Text("worker".to_owned())),
+            ("RoleId", Value::Text("AROATEST".to_owned())),
+            (
+                "Arn",
+                Value::Text("arn:aws:iam::123456789012:role/worker".to_owned()),
+            ),
+            ("CreateDate", Value::Time(Time::new(1_704_067_200, 0)?)),
+        ])?],
+        Some(false),
+    )?;
     let (parts, request_region) = prepare_page(&catalog, plan, record, Region::Global).await?;
     assert_eq!(request_region, RegionId::parse("us-east-1")?);
     assert_eq!(parts.observations.len(), 1);
@@ -126,9 +185,12 @@ async fn given_regional_lease_with_fixed_request_route_when_assembled_then_key_k
         plan.scope(),
         inventory_core::catalog::runtime::PlanScope::Region
     );
-    let record = fixture::decode_as_sweep(
-        plan,
-        br#"{"UserPools":[{"Id":"us-west-2_pool","Name":"customer"}]}"#,
+    let record = record_with_items(
+        "UserPools",
+        vec![record_value(&[
+            ("Id", Value::Text("us-west-2_pool".to_owned())),
+            ("Name", Value::Text("customer".to_owned())),
+        ])?],
     )?;
     let (parts, request_region) = prepare_page(
         &catalog,

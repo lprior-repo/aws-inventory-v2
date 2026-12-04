@@ -1,7 +1,7 @@
 use super::{TestResult, pages};
 use inventory_core::inventory::{Observation, ScopeOutcome};
 use inventory_core::record::{Exclusions, Value};
-use inventory_engine::inventory::{DatabaseUrl, PgStore, WorkLease};
+use inventory_engine::inventory::{PgStore, WorkLease};
 use sqlx::PgPool;
 
 #[tokio::test]
@@ -11,7 +11,7 @@ async fn given_retained_facets_when_source_is_unchanged_then_payloads_stay_and_m
     pages::run(refresh).await
 }
 
-async fn refresh(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn refresh(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let (lease, other) = seed(store).await?;
     let before = versions(pool).await?;
     sqlx::query("UPDATE inventory.resource_scopes SET missing_complete=1 WHERE id='shared'")
@@ -40,7 +40,7 @@ async fn given_retained_facets_when_current_source_changes_and_removes_fields_th
     pages::run(change).await
 }
 
-async fn change(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn change(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let (lease, other) = seed(store).await?;
     let (result, lease) = store
         .commit_page_keeping(
@@ -73,7 +73,7 @@ async fn given_repeated_resource_in_one_page_when_replaced_then_retained_sources
     pages::run(repeated).await
 }
 
-async fn repeated(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn repeated(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let (lease, other) = seed(store).await?;
     let (result, lease) = store
         .commit_page_keeping(
@@ -171,5 +171,90 @@ async fn finish(store: &PgStore, left: WorkLease, right: WorkLease) -> TestResul
     store
         .finish_scope(right, ScopeOutcome::Partial, 40, None)
         .await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_existing_and_new_resources_when_loaded_together_then_both_refresh_parent_membership()
+-> TestResult {
+    pages::run(mixed_refresh).await
+}
+
+async fn mixed_refresh(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
+    let (lease, other) = seed(store).await?;
+    let previous = versions(pool).await?;
+    let observations = vec![
+        pages::observation("new-resource", [(2, Value::Int(9))], Exclusions::none())?,
+        observation(Some(true))?,
+    ];
+    let (result, lease) = store
+        .commit_page_keeping(pages::page(lease, observations, 2, 20), 10_000)
+        .await?;
+    assert_eq!(result.stats.resources_inserted, 1);
+    assert_eq!(result.stats.resources_changed, 0);
+    assert_eq!(versions(pool).await?, previous);
+    assert_fields(pool, Some(true), 7).await?;
+    let rows: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT s.id,s.last_seen,k.f_2 FROM inventory.resource_scopes s
+         JOIN inventory.resource_parents p ON (p.child_account,p.child_region,p.child_kind,p.child_id,p.scope_key)=(s.account,s.region,s.kind,s.id,s.scope_key)
+         JOIN inventory.kind_0 k USING(account,region,id)
+         WHERE p.parent_id='parent_a' AND s.id IN ('new-resource','shared') ORDER BY s.id",
+    )
+    .fetch_all(pool)
+    .await?;
+    assert_eq!(
+        rows,
+        vec![
+            ("new-resource".to_owned(), 20, 9),
+            ("shared".to_owned(), 20, 7)
+        ]
+    );
+    finish(store, lease.ok_or("missing kept lease")?, other).await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_two_owners_when_only_one_misses_twice_then_just_its_facet_retires() -> TestResult {
+    pages::run(retire_one_owner).await
+}
+
+async fn retire_one_owner(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
+    let (left, right) = seed(store).await?;
+    finish(store, left, right).await?;
+    for (sweep, at) in [("first-facet-miss", 100), ("second-facet-miss", 200)] {
+        store
+            .seed_works(&[
+                pages::work(sweep, Some(pages::key("parent_a")?))?,
+                pages::work(sweep, Some(pages::key("parent_b")?))?,
+            ])
+            .await?;
+        let missing = pages::claim(store, sweep, at).await?;
+        let retained = pages::claim(store, sweep, at).await?;
+        assert_eq!(
+            missing.scope().parent().map(|key| key.id.as_str()),
+            Some("parent_a")
+        );
+        store
+            .commit_page(pages::terminal_page(missing, Vec::new(), at + 1))
+            .await?;
+        let row = pages::observation("shared", [(2, Value::Int(7))], Exclusions::none())?
+            .with_facet_precedence(10);
+        let result = store
+            .commit_page(pages::terminal_page(retained, vec![row], at + 2))
+            .await?;
+        assert_eq!(result.stats.resources_deleted, 0);
+        if at == 100 {
+            assert_fields(pool, Some(true), 7).await?;
+        }
+    }
+    let state: (Option<bool>, i64, i64, Vec<String>) = sqlx::query_as(
+        "SELECT f_1,f_2,(SELECT count(*) FROM inventory.resource_facets WHERE id='shared'),
+         ARRAY(SELECT parent_id FROM inventory.resource_parents WHERE child_id='shared' ORDER BY parent_id)
+         FROM inventory.kind_0 WHERE id='shared'",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(state, (None, 7, 1, vec!["parent_b".to_owned()]));
     Ok(())
 }

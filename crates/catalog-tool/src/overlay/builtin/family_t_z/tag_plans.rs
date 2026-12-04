@@ -1,6 +1,6 @@
 use super::{name, path, token};
 use crate::overlay::{
-    NameError, Paginator, RequestRouting, Scope, ServiceOverlay, TagEndpoint, TagEndpointParent,
+    NameError, Paginator, Scope, ServiceOverlay, TagEndpoint, TagEndpointParent,
     TagEndpointRequest, TagEndpointSelector,
 };
 
@@ -209,13 +209,7 @@ pub(super) fn apply(mut services: Vec<ServiceOverlay>) -> Result<Vec<ServiceOver
             };
             let mut plan = TagEndpoint { parents, selector }.operation(Scope::Region, paginator)?;
             if matches!(spec.service, "timestream-write" | "timestream-query") {
-                plan.routing = RequestRouting::Discovered {
-                    operation: "DescribeEndpoints".to_owned(),
-                    endpoints_path: path("Endpoints")?,
-                    address_path: path("Address")?,
-                    cache_minutes_path: path("CachePeriodInMinutes")?,
-                    trusted_dns_suffix: ".timestream.{region}.amazonaws.com".to_owned(),
-                };
+                plan.routing = super::endpoint_plans::timestream_route()?;
             }
             if spec.service == "wafv2" {
                 plan.branches = super::endpoint_plans::branches(false)?;

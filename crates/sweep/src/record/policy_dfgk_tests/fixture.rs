@@ -1,6 +1,5 @@
 use super::*;
 mod persistence;
-use aws_wire::response::{DecodeLimits, ResponseContext};
 use catalog_tool::{endpoints, kind_map, overlay, runtime_catalog, smithy};
 use inventory_core::{
     catalog::runtime::{BindingSource, PlanScope},
@@ -11,6 +10,7 @@ pub(super) use persistence::persist;
 use std::{collections::BTreeMap, sync::LazyLock};
 
 const SERVICES: &[(&str, &str, &[&str])] = &[
+    ("schemas", "2019-12-02", &["ListRegistries", "ListSchemas"]),
     ("elasticsearch-service", "2015-01-01", &["ListDomainNames"]),
     ("opensearch", "2021-01-01", &["ListDomainNames"]),
     (
@@ -143,55 +143,62 @@ pub(crate) fn plan<'r, 'a>(
 }
 
 pub(crate) fn decode(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record> {
-    decode_with(plan, body, DecodeLimits::default())
-}
-
-pub(crate) fn decode_as_sweep(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record> {
-    decode_with(
-        plan,
-        body,
-        DecodeLimits::default().preserve_field_presence(),
-    )
-}
-
-fn decode_with(plan: &CallablePlan<'_>, body: &[u8], limits: DecodeLimits) -> TestResult<Record> {
-    use aws_wire::request::Protocol;
-    use inventory_core::catalog::runtime::RuntimeProtocol;
-    let protocol = match plan.protocol() {
-        RuntimeProtocol::RestJson1 => Protocol::RestJson1,
-        RuntimeProtocol::AwsJson10 => Protocol::AwsJson10,
-        RuntimeProtocol::AwsJson11 => Protocol::AwsJson11,
-        RuntimeProtocol::AwsQuery => Protocol::AwsQuery,
-        RuntimeProtocol::RpcV2Cbor => Protocol::RpcV2Cbor,
-        _ => return Err("unexpected policy fixture protocol".into()),
-    };
-    let headers = http::HeaderMap::new();
-    let context = ResponseContext {
-        service: plan.service(),
-        operation: plan.operation(),
-        protocol,
-        body,
-        headers: &headers,
-        status: http::StatusCode::OK,
-        limits,
-    };
-    Ok(if matches!(protocol, Protocol::AwsQuery) {
-        aws_wire::response::xml::decode(context)?
-    } else if matches!(protocol, Protocol::RpcV2Cbor) {
-        aws_wire::response::cbor::decode(context)?
+    let account = AccountId::parse("123456789012")?;
+    let region = Region::Regional(RegionId::parse("us-east-1")?);
+    let request = if input::requires_parent(plan) {
+        Record::encode(&Value::Map(BTreeMap::new()))?
     } else {
-        aws_wire::response::json::decode(context)?
+        input::root_bindings(plan, Some(&account), Some(&region))?
+    };
+    decode_with_request(plan, &request, body)
+}
+
+pub(crate) fn decode_with_request(
+    plan: &CallablePlan<'_>,
+    request: &Record,
+    body: &[u8],
+) -> TestResult<Record> {
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?;
+            let (page, _) = runtime
+                .block_on(crate::sdk_test_support::invoke_replay(
+                    plan,
+                    "us-east-1",
+                    request,
+                    body.to_vec(),
+                ))
+                .map_err(|error| error.to_string())?;
+            Ok::<_, String>(page.record)
+        });
+        worker
+            .join()
+            .map_err(|_| -> Box<dyn std::error::Error> { "SDK replay worker panicked".into() })?
+            .map_err(std::io::Error::other)
+            .map_err(Into::into)
     })
 }
 
 pub(crate) fn rows(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Vec<Record>> {
     Ok(item_records(&decode(plan, body)?, plan.items())?)
 }
-
+pub(crate) fn rows_with_request(
+    plan: &CallablePlan<'_>,
+    request: &Record,
+    body: &[u8],
+) -> TestResult<Vec<Record>> {
+    Ok(item_records(
+        &decode_with_request(plan, request, body)?,
+        plan.items(),
+    )?)
+}
 pub(super) fn request(
     plan: &CallablePlan<'_>,
     fields: &[input::InputField],
-) -> TestResult<http::Request<bytes::Bytes>> {
+) -> TestResult<crate::sdk_test_support::CapturedRequest> {
     let account = AccountId::parse("123456789012")?;
     let region = Region::Regional(RegionId::parse("us-east-1")?);
     let base = if input::requires_parent(plan) {
@@ -199,13 +206,40 @@ pub(super) fn request(
     } else {
         input::root_bindings(plan, Some(&account), Some(&region))?
     };
-    let endpoint = plan.endpoint(&RegionId::parse("us-east-1")?, &region)?;
-    Ok(super::super::super::request::encode(
-        plan,
-        &endpoint.url,
-        &base,
-        fields,
-    )?)
+    let request = input::merge_input(&base, fields)?;
+    let body = match plan.protocol() {
+        inventory_core::catalog::runtime::RuntimeProtocol::AwsJson10
+        | inventory_core::catalog::runtime::RuntimeProtocol::AwsJson11
+        | inventory_core::catalog::runtime::RuntimeProtocol::RestJson1 => b"{}".to_vec(),
+        inventory_core::catalog::runtime::RuntimeProtocol::AwsQuery => format!(
+            "<{0}Response><{0}Result/></{0}Response>",
+            plan.operation_name()
+        )
+        .into_bytes(),
+        _ => return Err("unsupported DFGK SDK fixture protocol".into()),
+    };
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?;
+            runtime
+                .block_on(crate::sdk_test_support::invoke_replay(
+                    plan,
+                    "us-east-1",
+                    &request,
+                    body,
+                ))
+                .map(|(_, captured)| captured)
+                .map_err(|error| error.to_string())
+        });
+        worker
+            .join()
+            .map_err(|_| -> Box<dyn std::error::Error> { "SDK replay worker panicked".into() })?
+            .map_err(std::io::Error::other)
+            .map_err(Into::into)
+    })
 }
 
 pub(super) fn parent_fields(

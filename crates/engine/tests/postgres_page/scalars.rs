@@ -1,6 +1,6 @@
 use super::{TestResult, pages};
 use inventory_core::record::{Exclusions, FieldId, Float, Time, Value};
-use inventory_engine::inventory::{DatabaseUrl, PgStore, StoreError};
+use inventory_engine::inventory::{PgStore, StoreError};
 use sqlx::{PgPool, Row};
 
 #[tokio::test]
@@ -9,7 +9,7 @@ async fn given_all_scalars_when_page_commits_then_native_values_are_lossless() -
     pages::run(scalars).await
 }
 
-async fn scalars(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn scalars(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let lease = pages::seed(store, "scalars").await?;
     let observation = scalar_observation()?;
     let result = store
@@ -57,7 +57,7 @@ async fn given_excluded_time_when_raw_record_changes_then_hash_and_change_time_a
     pages::run(excluded).await
 }
 
-async fn excluded(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn excluded(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let lease = pages::seed(store, "excluded").await?;
     store
         .commit_page(pages::page(lease, vec![timed(-1)?], 1, 2))
@@ -100,7 +100,7 @@ async fn given_mismatched_scalar_when_page_commits_then_entire_page_is_rejected(
     pages::run(mismatched).await
 }
 
-async fn mismatched(store: &PgStore, pool: &PgPool, _: &DatabaseUrl) -> TestResult {
+async fn mismatched(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let lease = pages::seed(store, "mismatched").await?;
     let valid = pages::observation("valid", [], Exclusions::none())?;
     let invalid = pages::observation("invalid", [(2, Value::Bool(true))], Exclusions::none())?;

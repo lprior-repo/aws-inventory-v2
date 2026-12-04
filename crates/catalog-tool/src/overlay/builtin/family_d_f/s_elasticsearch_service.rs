@@ -1,4 +1,4 @@
-use super::support::{inventory, key, queried, reviewed_with_model_deferrals, token};
+use super::support::{inventory, key, key_paged, queried, reviewed_with_model_deferrals};
 use crate::overlay::{FixedValue, NameError, Paginator, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -20,47 +20,47 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         vec![
             domains,
             queried(
-                inventory(
+                key_paged(
                     "ListVpcEndpoints",
                     "VpcEndpointSummaryList",
-                    key(&["VpcEndpointId"])?,
-                    token("NextToken", "NextToken")?,
+                    &["VpcEndpointId"],
+                    "NextToken",
                 )?,
                 &["VpcEndpointId", "Status"],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "DescribeInboundCrossClusterSearchConnections",
                     "CrossClusterSearchConnections",
-                    key(&["CrossClusterSearchConnectionId"])?,
-                    token("NextToken", "NextToken")?,
+                    &["CrossClusterSearchConnectionId"],
+                    "NextToken",
                 )?,
                 &["CrossClusterSearchConnectionId"],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "DescribeOutboundCrossClusterSearchConnections",
                     "CrossClusterSearchConnections",
-                    key(&["CrossClusterSearchConnectionId"])?,
-                    token("NextToken", "NextToken")?,
+                    &["CrossClusterSearchConnectionId"],
+                    "NextToken",
                 )?,
                 &["CrossClusterSearchConnectionId"],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "DescribePackages",
                     "PackageDetailsList",
-                    key(&["PackageID"])?,
-                    token("NextToken", "NextToken")?,
+                    &["PackageID"],
+                    "NextToken",
                 )?,
                 &["PackageID", "PackageName", "PackageType", "PackageStatus"],
             )?,
             queried(
-                inventory(
+                key_paged(
                     "DescribeReservedElasticsearchInstances",
                     "ReservedElasticsearchInstances",
-                    key(&["ReservedElasticsearchInstanceId"])?,
-                    token("NextToken", "NextToken")?,
+                    &["ReservedElasticsearchInstanceId"],
+                    "NextToken",
                 )?,
                 &[
                     "ReservedElasticsearchInstanceId",

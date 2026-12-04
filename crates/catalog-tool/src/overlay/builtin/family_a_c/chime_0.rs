@@ -2,40 +2,30 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "BatchDeletePhoneNumber",
-            deferred_missing_binding(
-                &["PhoneNumberIds"],
-                "Moves phone numbers into the Deletion queue . Phone numbers must be disassociated from any users or Amazon Chime Voice Connectors before they can be deleted. Phone numbers remain in the Deletion queue for 7 days before they are…",
-            ),
+            &["PhoneNumberIds"],
+            "Moves phone numbers into the Deletion queue . Phone numbers must be disassociated from any users or Amazon Chime Voice Connectors before they can be deleted. Phone numbers remain in the Deletion queue for 7 days before they are…",
         ),
-        (
+        reviewed_missing_binding(
             "BatchSuspendUser",
-            deferred_missing_binding(
-                &["AccountId", "UserIdList"],
-                "Suspends up to 50 users from a Team or EnterpriseLWA Amazon Chime account. For more information about different account types, see Managing Your Amazon Chime Accounts in the Amazon Chime Administration Guide . Users suspended…",
-            ),
+            &["AccountId", "UserIdList"],
+            "Suspends up to 50 users from a Team or EnterpriseLWA Amazon Chime account. For more information about different account types, see Managing Your Amazon Chime Accounts in the Amazon Chime Administration Guide . Users suspended…",
         ),
-        (
+        reviewed_missing_binding(
             "BatchUpdatePhoneNumber",
-            deferred_missing_binding(
-                &["UpdatePhoneNumberRequestItems"],
-                "Updates phone number product types or calling names. You can update one attribute at a time for each UpdatePhoneNumberRequestItem . For example, you can update the product type or the calling name. For toll-free numbers, you…",
-            ),
+            &["UpdatePhoneNumberRequestItems"],
+            "Updates phone number product types or calling names. You can update one attribute at a time for each UpdatePhoneNumberRequestItem . For example, you can update the product type or the calling name. For toll-free numbers, you…",
         ),
-        (
+        reviewed_missing_binding(
             "DeletePhoneNumber",
-            deferred_missing_binding(
-                &["PhoneNumberId"],
-                "Moves the specified phone number into the Deletion queue . A phone number must be disassociated from any users or Amazon Chime Voice Connectors before it can be deleted. Deleted phone numbers remain in the Deletion queue for 7…",
-            ),
+            &["PhoneNumberId"],
+            "Moves the specified phone number into the Deletion queue . A phone number must be disassociated from any users or Amazon Chime Voice Connectors before it can be deleted. Deleted phone numbers remain in the Deletion queue for 7…",
         ),
-        (
+        reviewed_missing_binding(
             "GetAccountSettings",
-            deferred_missing_binding(
-                &["AccountId"],
-                "Retrieves account settings for the specified Amazon Chime account ID, such as remote control and dialout settings. For more information about these settings, see Use the Policies Page in the Amazon Chime Administration Guide .",
-            ),
+            &["AccountId"],
+            "Retrieves account settings for the specified Amazon Chime account ID, such as remote control and dialout settings. For more information about these settings, see Use the Policies Page in the Amazon Chime Administration Guide .",
         ),
         (
             "GetGlobalSettings",
@@ -49,12 +39,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is CallingName, CallingNameUpdatedTimestamp; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves the phone number settings for the administrator's AWS account, such as the default outbound calling name.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "GetRetentionSettings",
-            deferred_missing_binding(
-                &["AccountId"],
-                "Gets the retention settings for the specified Amazon Chime Enterprise account. For more information about retention settings, see Managing Chat Retention Policies in the Amazon Chime Administration Guide .",
-            ),
+            &["AccountId"],
+            "Gets the retention settings for the specified Amazon Chime Enterprise account. For more information about retention settings, see Managing Chat Retention Policies in the Amazon Chime Administration Guide .",
         ),
         (
             "ListAccounts",
@@ -85,19 +73,15 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is PhoneNumbers; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the phone numbers for the specified Amazon Chime account, Amazon Chime user, Amazon Chime Voice Connector, or Amazon Chime Voice Connector group.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "PutEventsConfiguration",
-            deferred_missing_binding(
-                &["AccountId", "BotId"],
-                "Creates an events configuration that allows a bot to receive outgoing events sent by Amazon Chime. Choose either an HTTPS endpoint or a Lambda function ARN. For more information, see Bot .",
-            ),
+            &["AccountId", "BotId"],
+            "Creates an events configuration that allows a bot to receive outgoing events sent by Amazon Chime. Choose either an HTTPS endpoint or a Lambda function ARN. For more information, see Bot .",
         ),
-        (
+        reviewed_missing_binding(
             "RestorePhoneNumber",
-            deferred_missing_binding(
-                &["PhoneNumberId"],
-                "Moves a phone number from the Deletion queue back into the phone number Inventory .",
-            ),
+            &["PhoneNumberId"],
+            "Moves a phone number from the Deletion queue back into the phone number Inventory .",
         ),
         (
             "SearchAvailablePhoneNumbers",

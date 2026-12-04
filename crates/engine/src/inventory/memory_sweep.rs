@@ -154,7 +154,7 @@ impl MemorySweep {
 
     fn page(
         &self,
-        page: PageCommit,
+        mut page: PageCommit,
         keep_ms: Option<i64>,
     ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
         page_admission::validate_page(&self.registry, &page)?;
@@ -163,7 +163,9 @@ impl MemorySweep {
         self.active(&sweep, |active| {
             // The scheduler treats a stale lease as a benign lost race. Do
             // not put a sound staged prefix at risk for that rejected item.
-            active.queue.check_fence(&page.lease, page.observed_at_ms)?;
+            page.lease = active
+                .queue
+                .current_lease(&page.lease, page.observed_at_ms)?;
             let staged = active
                 .stage
                 .prepare(

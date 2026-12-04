@@ -33,13 +33,10 @@ async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_deta
         None,
     )?;
     let root_request = input::root_bindings(parent, Some(&account), Some(&region))?;
-    let response = decode(
-        parent,
-        &json!({"analyzers":[
-            {"arn":"arn:aws:access-analyzer:us-east-1:123456789012:analyzer/analyzer-a","name":"analyzer-a","type":"ACCOUNT","status":"ACTIVE","createdAt":"2026-01-01T00:00:00Z"},
-            {"arn":"arn:aws:access-analyzer:us-east-1:123456789012:analyzer/analyzer-b","name":"analyzer-b","type":"ACCOUNT","status":"ACTIVE","createdAt":"2026-01-01T00:00:00Z"}
-        ]}),
-    )?;
+    let response = fixture_record(&json!({"analyzers":[
+        {"arn":"arn:aws:access-analyzer:us-east-1:123456789012:analyzer/analyzer-a","name":"analyzer-a","type":"ACCOUNT","status":"ACTIVE","createdAt":"2026-01-01T00:00:00Z"},
+        {"arn":"arn:aws:access-analyzer:us-east-1:123456789012:analyzer/analyzer-b","name":"analyzer-b","type":"ACCOUNT","status":"ACTIVE","createdAt":"2026-01-01T00:00:00Z"}
+    ]}))?;
     let context = child::Context::new(parent, &sweep, &account, &home, &consumers);
     let (analyzers, children) = child::policy_dfgk_tests::project_children(
         &catalog,
@@ -107,12 +104,6 @@ async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_deta
         let cursor = Cursor::decode(lease.token())?;
         let fields = cursor.request_fields(plan.pagination())?;
         let actual_request = input::merge_input(&base, &fields)?;
-        let wire = request::encode(plan, "https://fixture.example.test", &base, &fields)?;
-        assert!(
-            wire.uri()
-                .path()
-                .contains(&format!("/analyzer/{analyzer}/archive-rule"))
-        );
         let (name, response_body) = match plan.operation_name() {
             "ListArchiveRules" if lease.token().is_none() => {
                 assert!(
@@ -134,12 +125,6 @@ async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_deta
                     text(&actual_request, &compiled.fields, "nextToken")?,
                     "later-rules"
                 );
-                assert!(
-                    wire.uri()
-                        .query()
-                        .ok_or("later-page query absent")?
-                        .contains("nextToken=later-rules")
-                );
                 resumed_analyzers.push(analyzer.clone());
                 (
                     "shared".to_owned(),
@@ -153,7 +138,21 @@ async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_deta
             }
             _ => return Err("unexpected archive child operation".into()),
         };
-        let response = decode(plan, &response_body)?;
+        let wire = super::super::sdk_request(plan, &actual_request, &response_body).await?;
+        let response = &wire.record;
+        assert!(
+            wire.uri
+                .path()
+                .contains(&format!("/analyzer/{analyzer}/archive-rule"))
+        );
+        if plan.operation_name() == "ListArchiveRules" && lease.token().is_some() {
+            assert!(
+                wire.uri
+                    .query()
+                    .ok_or("later-page query absent")?
+                    .contains("nextToken=later-rules")
+            );
+        }
         let context = child::Context::new(plan, &sweep, &account, &home, &consumers);
         let (observations, children) = child::policy_dfgk_tests::project_children(
             &catalog,

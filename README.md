@@ -1,9 +1,9 @@
 # AWS Inventory in Rust
 
-Native Rust AWS inventory collector: a model-driven wire engine (SigV4, pooled
-HTTP transport, protocol codecs) driven by the pinned official AWS API models,
-a bounded group-commit PostgreSQL writer, a fleet runner across many accounts,
-and a PostgreSQL keyset reader/exporter.
+Native Rust AWS inventory collector: a model-driven collector using the official
+AWS Rust SDK via generated dispatch crates, driven by the pinned official AWS API
+models, a bounded group-commit PostgreSQL writer, a fleet runner across many
+accounts, and a PostgreSQL keyset reader/exporter.
 
 PostgreSQL 18 or newer is required. Collect into PostgreSQL with `sweep` or
 `fleet run`.
@@ -27,12 +27,14 @@ git lfs install
 git lfs pull
 git submodule update --init --depth 1 -- .local/aws-models
 cargo run --locked --release -p inventory-harness --bin inventory-harness -- catalog bootstrap --root .
+scripts/regenerate-sdk.sh --models .local/aws-models/models
 cargo build --locked --release --features fleet
 ```
 
 The bootstrap command writes `catalog/aws-api.catalog`, the other ignored
 catalog outputs, and `MANIFEST.sha256`. It requires a clean models submodule at
-the pinned commit.
+the pinned commit. Run `scripts/regenerate-sdk.sh` with `--check` to verify the
+generated SDK dispatch crates are current without overwriting them.
 
 ## Check
 
@@ -56,7 +58,7 @@ the cluster when the command exits.
 cargo run --locked -p inventory-harness --bin inventory-harness -- postgres fixture -- \
   cargo test --locked --workspace
 cargo run --locked -p inventory-harness --bin inventory-harness -- postgres fixture -- \
-  cargo test --locked --features fleet --test fleet_e2e -- --ignored --test-threads=1
+  cargo test --locked --features fleet --test integration fleet_e2e:: -- --ignored --test-threads=1
 ```
 
 ### Optional Moon tasks
@@ -91,9 +93,11 @@ aws-inventory fleet run --plan plan.json
 aws-inventory fleet e2e --plan plan.json --output-dir NEW_DIRECTORY
 ```
 
-`fleet plan` accepts `--budget`; `fleet run` and `fleet e2e` accept
-`--writer-options`. Both files are optional; omitted fields use bounded
-defaults. `fleet e2e` combines collection, writer drain,
+By default, ready inventory requests start without a client rate target or a separate
+per-service concurrency cap. AWS throttle feedback governs retries. Concurrent
+pages share a memory-bounded pool across accounts. Set explicit limits with
+`fleet plan --budget` when sharing an AWS quota with another workload.
+`fleet run` and `fleet e2e` accept optional `--writer-options`. `fleet e2e` combines collection, writer drain,
 statistics refresh, account-scoped SQL probes and checksummed record exports.
 Set export budgets directly with flags such as `--export-max-rows`; use
 `--skip-export` to verify SQL readiness without writing record exports.

@@ -23,6 +23,10 @@ pub enum ParallelError {
     Panicked,
 }
 
+// Debug account-future frames exceed the platform's default worker stack.
+#[cfg(debug_assertions)]
+const DEBUG_ACCOUNT_WORKER_STACK_SIZE: usize = 8_388_608;
+
 /// Run one bounded account stream on each scoped OS thread. Network/timer work
 /// uses the caller's Tokio runtime; decoding and assembly can use multiple CPU
 /// cores. Cancellation must be signalled through `cancel` from an independently
@@ -40,6 +44,13 @@ pub async fn run_parallel(
     tokio::task::block_in_place(|| {
         let mut report = scoped(plan, shard, runner, cancel, &handle)?;
         report.transport = runner.transport_report();
+        report.aws_limits = runner.aws_limits_report();
+        report.aws_limits.sort_unstable_by(|left, right| {
+            left.bucket
+                .cmp(&right.bucket)
+                .then_with(|| left.throttles.cmp(&right.throttles))
+                .then_with(|| left.requests.cmp(&right.requests))
+        });
         Ok(report)
     })
 }
@@ -78,29 +89,35 @@ fn scoped(
             .map_err(inventory_fleet_core::Error::from)?;
         let mut first = None;
         for ordinal in 0..workers {
-            let active = account_slots(usize::from(spec.active_accounts), workers, ordinal)?;
+            let active = account_slots(
+                usize::from(spec.active_accounts),
+                selected.len(),
+                workers,
+                ordinal,
+            )?;
             let queue = &queue;
             let token = cancel.clone();
-            let spawned = std::thread::Builder::new()
-                .name(format!("inventory-{ordinal}"))
-                .spawn_scoped(scope, move || {
-                    let mut guard = WorkerGuard {
-                        cancel: token.clone(),
-                        armed: true,
-                    };
-                    let rows = handle.block_on(worker(
-                        queue,
-                        active,
-                        runner,
-                        &token,
-                        Duration::from_secs(u64::from(spec.account_timeout_seconds)),
-                        Duration::from_secs(u64::from(spec.shutdown_grace_seconds)),
-                    ));
-                    if rows.is_ok() {
-                        guard.armed = false;
-                    }
-                    rows
-                });
+            let builder = std::thread::Builder::new().name(format!("inventory-{ordinal}"));
+            #[cfg(debug_assertions)]
+            let builder = builder.stack_size(DEBUG_ACCOUNT_WORKER_STACK_SIZE);
+            let spawned = builder.spawn_scoped(scope, move || {
+                let mut guard = WorkerGuard {
+                    cancel: token.clone(),
+                    armed: true,
+                };
+                let rows = handle.block_on(worker(
+                    queue,
+                    active,
+                    runner,
+                    &token,
+                    Duration::from_secs(u64::from(spec.account_timeout_seconds)),
+                    Duration::from_secs(u64::from(spec.shutdown_grace_seconds)),
+                ));
+                if rows.is_ok() {
+                    guard.armed = false;
+                }
+                rows
+            });
             match spawned {
                 Ok(worker) => handles.push(worker),
                 Err(error) => {
@@ -155,7 +172,7 @@ async fn worker(
     grace: Duration,
 ) -> inventory_fleet_core::Result<Vec<(TargetId, AccountReport)>> {
     let jobs = stream::iter(std::iter::from_fn(|| queue.next()))
-        .map(|target| execute(target, runner, cancel, timeout, grace))
+        .map(|target| execute(target, runner, cancel, timeout, grace, active > 1))
         .buffer_unordered(active);
     tokio::pin!(jobs);
     let mut reports = Vec::new();
@@ -174,9 +191,11 @@ async fn worker(
 
 fn account_slots(
     total: usize,
+    selected: usize,
     workers: usize,
     ordinal: usize,
 ) -> inventory_fleet_core::Result<usize> {
+    let total = total.min(selected);
     let base = total
         .checked_div(workers)
         .ok_or(inventory_fleet_core::Error::Setting("zero workers"))?;
@@ -234,7 +253,7 @@ mod tests {
         for total in 1..=1024 {
             for workers in 1..=64.min(total) {
                 let sum = (0..workers).try_fold(0_usize, |sum, i| {
-                    account_slots(total, workers, i).and_then(|value| {
+                    account_slots(total, total, workers, i).and_then(|value| {
                         sum.checked_add(value)
                             .ok_or(inventory_fleet_core::Error::Overflow("test total"))
                     })
@@ -243,5 +262,11 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn one_selected_account_never_uses_multiplexed_pages() {
+        assert_eq!(account_slots(32, 1, 1, 0).ok(), Some(1));
+        assert_eq!(account_slots(32, 2, 1, 0).ok(), Some(2));
     }
 }

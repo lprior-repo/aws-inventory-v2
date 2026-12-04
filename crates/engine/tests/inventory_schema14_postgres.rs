@@ -1,11 +1,39 @@
 mod postgres_support;
 
-use inventory_core::{catalog::runtime::RuntimeCatalogError, inventory::InventoryError};
-use inventory_engine::inventory::{SchemaRegistry, postgres::schema};
+use inventory_core::{
+    catalog::runtime::{RuntimeCatalog, RuntimeCatalogError},
+    inventory::{Column, InventoryError, KindSchema, ScalarType},
+};
+use inventory_engine::inventory::{SchemaRegistry, StoreError, postgres::schema};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use postgres_support::{TestResult, registry};
 use sqlx::{PgPool, Row};
-use std::time::Instant;
+use std::{sync::Arc, time::Instant};
+
+#[test]
+fn registry_accepts_reordered_schemas_and_rejects_changed_columns() -> TestResult {
+    let (expected, bytes) = registry(12, None)?;
+    let mut schemas = expected.schemas().to_vec();
+    schemas.reverse();
+    assert_registry(&SchemaRegistry::new(&bytes, schemas.clone())?, &expected);
+
+    let first = schemas.first_mut().ok_or("missing fixture schema")?;
+    let columns = first
+        .columns()
+        .iter()
+        .map(|column| Column::new(column.path().to_vec(), ScalarType::Text))
+        .collect::<Result<_, _>>()?;
+    *first = Arc::new(KindSchema::new(
+        first.kind().clone(),
+        first.table().clone(),
+        columns,
+    )?);
+    match SchemaRegistry::new(&bytes, schemas) {
+        Err(StoreError::Invalid("kind schemas differ from checked runtime catalog")) => Ok(()),
+        Err(error) => Err(error.into()),
+        Ok(_) => Err("changed columns passed catalog validation".into()),
+    }
+}
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
@@ -20,12 +48,13 @@ async fn given_201_kinds_when_initialized_then_registry_and_200_table_batches_ro
 }
 
 async fn check_schema(pool: &PgPool) -> TestResult {
-    let (registry, _) = registry(201, None)?;
+    let (registry, bytes) = registry(201, None)?;
+    let local_catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let started = Instant::now();
     schema::initialize(pool, &registry).await?;
     let create_ms = started.elapsed().as_millis();
     let started = Instant::now();
-    let loaded = schema::load_registry(pool).await?;
+    let loaded = schema::load_registry(pool, &local_catalog).await?;
     let reopen_ms = started.elapsed().as_millis();
     assert_registry(&loaded, &registry);
     let groups: Vec<i64> = sqlx::query_scalar("SELECT count(*) FROM pg_class WHERE relnamespace='inventory'::regnamespace AND relkind='r' AND relname ~ '^kind_[0-9]+$' GROUP BY xmin::text ORDER BY count(*)")
@@ -34,7 +63,9 @@ async fn check_schema(pool: &PgPool) -> TestResult {
     assert_eq!(groups, [1, 200]);
     assert!(schema::initialize(pool, &registry).await.is_err());
     record_budget(pool, create_ms, reopen_ms).await?;
-    round_trip_scalars(pool).await
+    round_trip_scalars(pool).await?;
+    verify_reviewed_catalog_guard(pool, &bytes, &local_catalog).await?;
+    Ok(())
 }
 
 #[tokio::test]
@@ -81,25 +112,7 @@ async fn record_budget(pool: &PgPool, create_ms: u128, reopen_ms: u128) -> TestR
 
 fn assert_registry(loaded: &SchemaRegistry, expected: &SchemaRegistry) {
     assert_eq!(loaded.digest(), expected.digest());
-    assert_eq!(loaded.schemas().len(), expected.schemas().len());
-    assert!(
-        loaded
-            .schemas()
-            .iter()
-            .zip(expected.schemas())
-            .all(|(left, right)| {
-                left.kind() == right.kind()
-                    && left.table() == right.table()
-                    && left.columns().len() == right.columns().len()
-                    && left
-                        .columns()
-                        .iter()
-                        .zip(right.columns())
-                        .all(|(left, right)| {
-                            left.path() == right.path() && left.scalar() == right.scalar()
-                        })
-            })
-    );
+    assert_eq!(loaded.schemas(), expected.schemas());
 }
 
 async fn round_trip_scalars(pool: &PgPool) -> TestResult {
@@ -116,5 +129,53 @@ async fn round_trip_scalars(pool: &PgPool) -> TestResult {
         row.try_get::<String, _>("time")?,
         "2000-01-01 00:00:00.123456"
     );
+    Ok(())
+}
+
+async fn verify_reviewed_catalog_guard(
+    pool: &PgPool,
+    catalog_bytes: &[u8],
+    local_catalog: &RuntimeCatalog<'_>,
+) -> TestResult {
+    sqlx::query("DELETE FROM inventory.metadata WHERE key='reviewed_catalog'")
+        .execute(pool)
+        .await?;
+    assert!(matches!(
+        schema::load_registry(pool, local_catalog).await,
+        Err(inventory_engine::inventory::StoreError::CatalogMismatch)
+    ));
+    restore_reviewed_catalog(pool, catalog_bytes).await?;
+
+    sqlx::query("UPDATE inventory.metadata SET value=$1 WHERE key='reviewed_catalog'")
+        .bind(b"damaged catalog".as_slice())
+        .execute(pool)
+        .await?;
+    assert!(matches!(
+        schema::load_registry(pool, local_catalog).await,
+        Err(inventory_engine::inventory::StoreError::CatalogMismatch)
+    ));
+    restore_reviewed_catalog(pool, catalog_bytes).await?;
+
+    let oversized_size = inventory_core::catalog::MAX_CATALOG_BYTES
+        .checked_add(1)
+        .ok_or("catalog bound overflow")?;
+    let oversized = vec![0_u8; oversized_size];
+    sqlx::query("UPDATE inventory.metadata SET value=$1 WHERE key='reviewed_catalog'")
+        .bind(oversized)
+        .execute(pool)
+        .await?;
+    assert!(matches!(
+        schema::load_registry(pool, local_catalog).await,
+        Err(inventory_engine::inventory::StoreError::CatalogMismatch)
+    ));
+    restore_reviewed_catalog(pool, catalog_bytes).await?;
+    Ok(())
+}
+
+async fn restore_reviewed_catalog(pool: &PgPool, catalog: &[u8]) -> TestResult {
+    sqlx::query("UPDATE inventory.metadata SET value=$1 WHERE key='reviewed_catalog'")
+        .bind(catalog)
+        .execute(pool)
+        .await?;
     Ok(())
 }

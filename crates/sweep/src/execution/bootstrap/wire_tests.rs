@@ -26,16 +26,21 @@ async fn given_bootstrap_home_differs_from_config_when_executed_then_wire_url_an
         .lookup("sts", "GetCallerIdentity")
         .ok_or("identity plan absent")?;
     assert_eq!(plan.scope(), PlanScope::Account);
-    let resources = Resources::new("us-west-2")?;
+    let resources = Resources::new("us-west-2").await?;
     let context = resources.bootstrap(&catalog);
     assert_eq!(context.config.region.as_deref(), Some("us-east-1"));
-    assert_eq!(context.credentials.region(), "us-east-1");
     let body = "<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account><Arn>arn:aws:iam::123456789012:user/test</Arn><UserId>user</UserId></GetCallerIdentityResult></GetCallerIdentityResponse>";
     let (response, captured) = tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::join!(execute(&context, plan, None), serve(listener, body))
+        tokio::try_join!(
+            async {
+                execute(&context, plan, None)
+                    .await
+                    .map_err(|error| Box::new(error) as Box<dyn std::error::Error>)
+            },
+            serve(listener, body)
+        )
     })
-    .await?;
-    let response = response?;
+    .await??;
     assert_eq!(
         context.resolved_endpoints.keys().await,
         vec![(
@@ -45,7 +50,6 @@ async fn given_bootstrap_home_differs_from_config_when_executed_then_wire_url_an
             RegionId::parse("us-west-2")?,
         )],
     );
-    let captured = captured?;
     captured.assert_route(address, "us-west-2", "sts")?;
     captured.assert_operation("sts", "GetCallerIdentity")?;
     let PlanPurpose::AccountIdentity { account_path } = plan.purpose() else {

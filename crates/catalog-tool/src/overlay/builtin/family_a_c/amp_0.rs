@@ -2,12 +2,10 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        reviewed_missing_binding(
             "CreateAlertManagerDefinition",
-            deferred_missing_binding(
-                &["workspaceId", "data"],
-                "The CreateAlertManagerDefinition operation creates the alert manager definition in a workspace. If a workspace already has an alert manager definition, don't use this operation to update it. Instead, use PutAlertManagerDefinition…",
-            ),
+            &["workspaceId", "data"],
+            "The CreateAlertManagerDefinition operation creates the alert manager definition in a workspace. If a workspace already has an alert manager definition, don't use this operation to update it. Instead, use PutAlertManagerDefinition…",
         ),
         (
             "CreateWorkspace",
@@ -15,12 +13,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is workspaceId, arn, status, tags, kmsKeyArn; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Creates a Prometheus workspace. A workspace is a logical space dedicated to the storage and querying of Prometheus metrics. You can have one or more workspaces in each Region in your account.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "DescribeRuleGroupsNamespace",
-            deferred_missing_binding(
-                &["workspaceId", "name"],
-                "Returns complete information about one rule groups namespace. To retrieve a list of rule groups namespaces, use ListRuleGroupsNamespaces .",
-            ),
+            &["workspaceId", "name"],
+            "Returns complete information about one rule groups namespace. To retrieve a list of rule groups namespaces, use ListRuleGroupsNamespaces .",
         ),
         ("DescribeScraper", denied(DenyReason::Content)),
         (
@@ -38,12 +34,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .collect(),
                 tags: Some(path("tags")?),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "workspace",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    Paginator::None,
-                )?
+                ..super::regional_arn("workspace", "arn", None)?
             },
         ),
         (
@@ -67,12 +58,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .collect(),
                 tags: Some(path("tags")?),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "anomalyDetectors",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("anomalyDetectors", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
     ])
@@ -95,11 +81,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .collect(),
                 tags: Some(path("tags")?),
                 queryable: vec![path("arn")?],
-                ..read(
+                ..super::regional_arn(
                     "ruleGroupsNamespaces",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
+                    "arn",
+                    Some(("nextToken", "nextToken")),
                 )?
             },
         ),
@@ -108,12 +93,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             OperationOverlay {
                 tags: Some(path("tags")?),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "scrapers",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("scrapers", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
         (
@@ -121,27 +101,18 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             OperationOverlay {
                 tags: Some(path("tags")?),
                 queryable: vec![path("arn")?],
-                ..read(
-                    "workspaces",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
+                ..super::regional_arn("workspaces", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
-        (
+        reviewed_missing_binding(
             "PutAlertManagerDefinition",
-            deferred_missing_binding(
-                &["workspaceId", "data"],
-                "Updates an existing alert manager definition in a workspace. If the workspace does not already have an alert manager definition, don't use this operation to create it. Instead, use CreateAlertManagerDefinition .",
-            ),
+            &["workspaceId", "data"],
+            "Updates an existing alert manager definition in a workspace. If the workspace does not already have an alert manager definition, don't use this operation to create it. Instead, use CreateAlertManagerDefinition .",
         ),
-        (
+        reviewed_missing_binding(
             "PutAnomalyDetector",
-            deferred_missing_binding(
-                &["workspaceId", "anomalyDetectorId", "configuration"],
-                "When you call PutAnomalyDetector , the operation creates a new anomaly detector if one doesn't exist, or updates an existing one. Each call to this operation triggers a complete retraining of the detector, which includes querying…",
-            ),
+            &["workspaceId", "anomalyDetectorId", "configuration"],
+            "When you call PutAnomalyDetector , the operation creates a new anomaly detector if one doesn't exist, or updates an existing one. Each call to this operation triggers a complete retraining of the detector, which includes querying…",
         ),
     ])
 }

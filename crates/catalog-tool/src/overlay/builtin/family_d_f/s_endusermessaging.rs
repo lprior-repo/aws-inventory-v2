@@ -1,5 +1,6 @@
 use super::support::{
-    arn, bound, correlated, inventory, key, queried, reviewed_with_model_deferrals, token,
+    arn_paged, bound, correlated, inventory, key_paged, queried, reviewed_with_model_deferrals,
+    token,
 };
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
@@ -9,11 +10,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "endusermessaging",
         vec![
             queried(
-                inventory(
+                arn_paged(
                     "ListBrandProfiles",
                     "brandProfiles",
-                    arn("brandProfileArn")?,
-                    token("nextToken", "nextToken")?,
+                    "brandProfileArn",
+                    "nextToken",
                 )?,
                 &[
                     "brandProfileArn",
@@ -23,12 +24,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
-                    "ListJobs",
-                    "jobs",
-                    key(&["jobId"])?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                key_paged("ListJobs", "jobs", &["jobId"], "nextToken")?,
                 &["jobId", "brandProfileId", "status", "operationType"],
             )?,
             queried(

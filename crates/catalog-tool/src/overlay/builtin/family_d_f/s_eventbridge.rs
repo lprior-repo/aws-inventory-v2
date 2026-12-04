@@ -1,5 +1,5 @@
 use super::support::{
-    arn, bound, describe, inventory, key, queried, reviewed_with_model_deferrals, scoped, token,
+    arn, arn_paged, bound, describe, key_paged, queried, reviewed_with_model_deferrals, scoped,
 };
 use crate::overlay::{NameError, Scope, ServiceOverlay};
 
@@ -8,11 +8,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "eventbridge",
         vec![
             queried(
-                inventory(
+                arn_paged(
                     "ListApiDestinations",
                     "ApiDestinations",
-                    arn("ApiDestinationArn")?,
-                    token("NextToken", "NextToken")?,
+                    "ApiDestinationArn",
+                    "NextToken",
                 )?,
                 &[
                     "ApiDestinationArn",
@@ -22,20 +22,15 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
             queried(
-                inventory(
-                    "ListArchives",
-                    "Archives",
-                    key(&["ArchiveName"])?,
-                    token("NextToken", "NextToken")?,
-                )?,
+                key_paged("ListArchives", "Archives", &["ArchiveName"], "NextToken")?,
                 &["ArchiveName", "EventSourceArn", "State", "StateReason"],
             )?,
             queried(
-                inventory(
+                arn_paged(
                     "ListConnections",
                     "Connections",
-                    arn("ConnectionArn")?,
-                    token("NextToken", "NextToken")?,
+                    "ConnectionArn",
+                    "NextToken",
                 )?,
                 &[
                     "ConnectionArn",
@@ -47,12 +42,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 scoped(
-                    inventory(
-                        "ListEndpoints",
-                        "Endpoints",
-                        arn("Arn")?,
-                        token("NextToken", "NextToken")?,
-                    )?,
+                    arn_paged("ListEndpoints", "Endpoints", "Arn", "NextToken")?,
                     Scope::Account,
                 ),
                 &["Arn", "Name", "EndpointId", "State", "StateReason"],
@@ -79,40 +69,20 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["Arn", "Name", "EndpointId", "State"],
             )?,
             queried(
-                inventory(
-                    "ListEventBuses",
-                    "EventBuses",
-                    arn("Arn")?,
-                    token("NextToken", "NextToken")?,
-                )?,
+                arn_paged("ListEventBuses", "EventBuses", "Arn", "NextToken")?,
                 &["Arn", "Name"],
             )?,
             queried(
-                inventory(
-                    "ListEventSources",
-                    "EventSources",
-                    arn("Arn")?,
-                    token("NextToken", "NextToken")?,
-                )?,
+                arn_paged("ListEventSources", "EventSources", "Arn", "NextToken")?,
                 &["Arn", "Name", "State"],
             )?,
             queried(
-                inventory(
-                    "ListReplays",
-                    "Replays",
-                    key(&["ReplayName"])?,
-                    token("NextToken", "NextToken")?,
-                )?,
+                key_paged("ListReplays", "Replays", &["ReplayName"], "NextToken")?,
                 &["ReplayName", "EventSourceArn", "State", "StateReason"],
             )?,
             queried(
                 bound(
-                    inventory(
-                        "ListRules",
-                        "Rules",
-                        arn("Arn")?,
-                        token("NextToken", "NextToken")?,
-                    )?,
+                    arn_paged("ListRules", "Rules", "Arn", "NextToken")?,
                     &[("EventBusName", "ListEventBuses", "Name")],
                 )?,
                 &["Arn", "RoleArn", "Name", "State", "EventBusName"],

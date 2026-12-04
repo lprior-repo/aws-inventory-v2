@@ -1,4 +1,4 @@
-use super::support::{arn, bound, inventory, queried, reviewed, token};
+use super::support::{arn_paged, bound, queried, reviewed};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -6,22 +6,12 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "dsql",
         vec![
             queried(
-                inventory(
-                    "ListClusters",
-                    "clusters",
-                    arn("arn")?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                arn_paged("ListClusters", "clusters", "arn", "nextToken")?,
                 &["arn", "identifier"],
             )?,
             queried(
                 bound(
-                    inventory(
-                        "ListStreams",
-                        "streams",
-                        arn("arn")?,
-                        token("nextToken", "nextToken")?,
-                    )?,
+                    arn_paged("ListStreams", "streams", "arn", "nextToken")?,
                     &[("clusterIdentifier", "ListClusters", "identifier")],
                 )?,
                 &["arn", "clusterIdentifier", "streamIdentifier"],

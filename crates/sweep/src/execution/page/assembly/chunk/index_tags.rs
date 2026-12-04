@@ -12,25 +12,36 @@ const SERVICE: &str = "resource-explorer-2";
 const INDEX: &str = "arn:aws:resource-explorer-2:us-east-1:123456789012:index/abcdefgh";
 const VIEW: &str = "arn:aws:resource-explorer-2:us-east-1:123456789012:view/test/abcdefgh";
 
-fn decode(plan: &CallablePlan<'_>, body: &serde_json::Value) -> TestResult<Record> {
-    let limits =
-        aws_wire::response::DecodeLimits::default().excluding_members(plan.excluded_members());
-    let limits = if matches!(plan.purpose(), PlanPurpose::TagEndpoint(_)) {
-        limits.preserve_field_presence()
-    } else {
-        limits
-    };
-    Ok(aws_wire::response::decode(
-        aws_wire::response::ResponseContext {
-            service: plan.service(),
-            operation: plan.operation(),
-            protocol: aws_wire::request::Protocol::RestJson1,
-            body: &serde_json::to_vec(body)?,
-            headers: &http::HeaderMap::new(),
-            status: http::StatusCode::OK,
-            limits,
-        },
-    )?)
+async fn decode(plan: &CallablePlan<'_>, body: &serde_json::Value) -> TestResult<Record> {
+    let input = crate::input::root_bindings(plan, None, None)?;
+    decode_input(plan, &input, body).await
+}
+
+async fn decode_parent(
+    plan: &CallablePlan<'_>,
+    parent_arn: &str,
+    body: &serde_json::Value,
+) -> TestResult<Record> {
+    let fields = crate::sdk_test_support::production_fields()?;
+    let field = fields.id("resourceArn").ok_or("resourceArn field absent")?;
+    let input = Record::encode(&inventory_core::record::Value::Map(
+        std::collections::BTreeMap::from([(
+            inventory_core::record::Key::Field(field),
+            inventory_core::record::Value::Text(parent_arn.to_owned()),
+        )]),
+    ))?;
+    decode_input(plan, &input, body).await
+}
+
+async fn decode_input(
+    plan: &CallablePlan<'_>,
+    input: &Record,
+    body: &serde_json::Value,
+) -> TestResult<Record> {
+    let (page, _) =
+        crate::sdk_test_support::invoke_replay(plan, "us-east-1", input, serde_json::to_vec(body)?)
+            .await?;
+    Ok(page.record)
 }
 
 fn owner(plan: &CallablePlan<'_>, arn: &str) -> TestResult<ResourceKey> {
@@ -62,8 +73,8 @@ fn tag_child(
         .ok_or("reviewed fallback was not planned")?)
 }
 
-#[test]
-fn complete_resource_explorer_index_tags_remove_one_call_but_keep_fallbacks() -> TestResult {
+#[tokio::test]
+async fn complete_resource_explorer_index_tags_remove_one_call_but_keep_fallbacks() -> TestResult {
     let compiled = fixture::compile(
         SERVICE,
         "2022-07-28",
@@ -105,12 +116,13 @@ fn complete_resource_explorer_index_tags_remove_one_call_but_keep_fallbacks() ->
             endpoint,
             &view_child,
             (tags, coverage, expected, remaining),
-        )?;
+        )
+        .await?;
     }
     Ok(())
 }
 
-fn verify_case(
+async fn verify_case(
     index: &CallablePlan<'_>,
     endpoint: &CallablePlan<'_>,
     view_child: &WorkSpec,
@@ -126,7 +138,7 @@ fn verify_case(
         Some(tags) => serde_json::json!({"Arn": INDEX, "Tags": tags}),
         None => serde_json::json!({"Arn": INDEX}),
     };
-    let row = decode(index, &body)?;
+    let row = decode(index, &body).await?;
     let snapshots = rows::tags(
         index,
         std::slice::from_ref(&row),
@@ -145,7 +157,8 @@ fn verify_case(
         else {
             return Err("tag endpoint plan purpose absent".into());
         };
-        let endpoint_record = decode(endpoint, &serde_json::json!({"Tags": tags}))?;
+        let endpoint_record =
+            decode_parent(endpoint, INDEX, &serde_json::json!({"Tags": tags})).await?;
         let separate = record::tag_observation(&endpoint_record, &owner_index, endpoint_tags)?;
         assert_eq!(inline, &separate, "skipping the call must not change tags");
     }

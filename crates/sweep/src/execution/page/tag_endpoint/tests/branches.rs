@@ -1,6 +1,9 @@
 use super::super::super::{child, consumer_index::ConsumerIndex};
 use super::*;
-use crate::{execution::routing, request};
+use crate::{
+    execution::routing,
+    sdk_test_support::{ReplayResponse, SdkReplay, value_from_record},
+};
 use inventory_core::record::{Exclusions, Key};
 use inventory_engine::inventory::{PageCommit, SchemaRegistry, WorkSpec};
 
@@ -161,10 +164,31 @@ async fn durable_tag_route(
     let request_region =
         routing::request_region(plan, lease.scope().region(), &home, lease.scope().branch())?;
     assert_eq!(request_region.as_str(), expected_request_region);
-    let endpoint = routing::resolve(plan, &request_region)?;
     let bindings = Record::from_bytes(lease.bindings().to_vec())?;
-    let wire = request::encode(plan, &endpoint.url, &bindings, &[])?;
-    let body: serde_json::Value = serde_json::from_slice(wire.body())?;
+    let replay = SdkReplay::new([ReplayResponse::new(
+        http::StatusCode::OK,
+        http::HeaderMap::new(),
+        bytes::Bytes::new(),
+    )])
+    .await?;
+    let context = replay
+        .context(
+            request_region.as_str(),
+            plan.service_name(),
+            plan.operation_name(),
+        )
+        .await?;
+    crate::sdk_test_support::invoke(
+        &context,
+        plan.service_name(),
+        plan.operation_name(),
+        value_from_record(&bindings)?,
+    )
+    .await?;
+    let mut requests = replay.captured_requests()?.into_iter();
+    let wire = requests.next().ok_or("SDK issued no branch tag request")?;
+    assert!(requests.next().is_none(), "SDK retried branch tag request");
+    let body: serde_json::Value = serde_json::from_slice(&wire.body)?;
     assert_eq!(
         body.get("ResourceARN").and_then(serde_json::Value::as_str),
         Some(arn)

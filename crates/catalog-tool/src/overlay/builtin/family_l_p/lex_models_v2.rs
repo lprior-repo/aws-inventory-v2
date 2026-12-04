@@ -202,17 +202,14 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListBots",
-        items: "botSummaries",
-        id: Id::Key(&["botId"]),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["botId", "botName", "botStatus", "botType"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+    Resource::regional_inventory(
+        "ListBots",
+        "botSummaries",
+        Id::Key(&["botId"]),
+        Some(("nextToken", "nextToken")),
+        &["botId", "botName", "botStatus", "botType"],
+        None,
+    ),
     Resource {
         operation: "ListBotAliases",
         items: "botAliasSummaries",

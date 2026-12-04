@@ -67,7 +67,7 @@ pub(super) fn branches(fields: MapRef<'_>) -> Result<Box<[ExecutionBranch]>, Run
 }
 fn branch(value: ValueRef<'_>) -> Result<ExecutionBranch, RuntimeCatalogError> {
     let map = super::map(value)?;
-    metadata::only_fields(map, &[1, 2, 3, 4, 5, 6])?;
+    metadata::only_fields(map, &[1, 2, 3, 4, 5, 6, 7])?;
     let discriminator = metadata::text(map, 1)?;
     if !valid_branch_name(&discriminator) {
         return Err(RuntimeCatalogError::Capability);
@@ -87,6 +87,11 @@ fn branch(value: ValueRef<'_>) -> Result<ExecutionBranch, RuntimeCatalogError> {
         Some(ValueRef::Int(1)) => Some(crate::catalog::runtime::Emission::DiscoveryOnly),
         _ => return Err(RuntimeCatalogError::Capability),
     };
+    let owner_service = match map.get_field(FieldId::new(7)?)? {
+        None => None,
+        Some(ValueRef::Text(service)) if !service.is_empty() => Some(service.into()),
+        _ => return Err(RuntimeCatalogError::Capability),
+    };
     Ok(ExecutionBranch {
         discriminator,
         bindings: bindings.into_boxed_slice(),
@@ -97,6 +102,7 @@ fn branch(value: ValueRef<'_>) -> Result<ExecutionBranch, RuntimeCatalogError> {
             .transpose()?,
         scope: super::scope(metadata::integer(map, 3)?)?,
         request_region,
+        owner_service,
     })
 }
 

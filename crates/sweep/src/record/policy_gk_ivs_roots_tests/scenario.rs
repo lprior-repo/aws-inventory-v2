@@ -1,5 +1,6 @@
 use super::*;
 use crate::execution::page::child::policy_dfgk_tests::{project_children, projected_references};
+use crate::record;
 use crate::test_store;
 use inventory_engine::inventory::{
     PageCommit, PgStore, SchemaRegistry, SweepId, WorkLease, WorkSpec,
@@ -14,6 +15,34 @@ pub(super) struct Scenario {
     pub sweep: SweepId,
     pub account: AccountId,
     pub home: RegionId,
+}
+
+fn verify_wire(
+    wire: &crate::sdk_test_support::CapturedRequest,
+    page: usize,
+    plan: &CallablePlan<'_>,
+    region: &RegionId,
+) -> TestResult {
+    let expected = match page {
+        0 => json!({}),
+        1 => json!({"nextToken":"second"}),
+        2 => json!({"nextToken":"third"}),
+        _ => return Err("unexpected IVS request page".into()),
+    };
+    assert_eq!(wire.method, http::Method::POST);
+    assert_eq!(wire.uri.path(), format!("/{}", plan.operation_name()));
+    assert_eq!(wire.uri.query(), None);
+    assert_eq!(serde_json::from_slice::<Json>(&wire.body)?, expected);
+    let authorization = wire
+        .headers
+        .get(http::header::AUTHORIZATION)
+        .ok_or("IVS SDK authorization header absent")?
+        .to_str()?;
+    assert!(
+        authorization.contains(&format!("/{}/", region.as_str())),
+        "IVS SDK signing scope must use the routed region"
+    );
+    Ok(())
 }
 
 impl Scenario {
@@ -91,34 +120,10 @@ impl Scenario {
         })
     }
 
-    fn request(
-        &self,
-        plan: &CallablePlan<'_>,
-        lease: &WorkLease,
-        page: usize,
-    ) -> TestResult<Record> {
+    fn request(&self, plan: &CallablePlan<'_>, lease: &WorkLease) -> TestResult<Record> {
         let cursor = cursor::Cursor::decode(lease.token())?;
         let fields = cursor.request_fields(plan.pagination())?;
         let base = Record::from_bytes(lease.bindings().to_vec())?;
-        let region = routing::request_region(
-            plan,
-            lease.scope().region(),
-            &self.home,
-            lease.scope().branch(),
-        )?;
-        let endpoint = routing::resolve(plan, &region)?;
-        let wire = request::encode(plan, &endpoint.url, &base, &fields)?;
-        assert_eq!(wire.method(), http::Method::POST);
-        assert_eq!(wire.uri().host(), Some("ivs.us-east-1.amazonaws.com"));
-        assert_eq!(wire.uri().path(), format!("/{}", plan.operation_name()));
-        assert_eq!(wire.uri().query(), None);
-        let expected = match page {
-            0 => json!({}),
-            1 => json!({"nextToken":"second"}),
-            2 => json!({"nextToken":"third"}),
-            _ => return Err("unexpected IVS request page".into()),
-        };
-        assert_eq!(serde_json::from_slice::<Json>(wire.body())?, expected);
         Ok(input::merge_input(&base, &fields)?)
     }
 
@@ -130,13 +135,33 @@ impl Scenario {
         page: usize,
         body: Json,
         at: i64,
-    ) -> TestResult {
+    ) -> TestResult<crate::sdk_test_support::CapturedRequest> {
         let plan = catalog
             .lookup("ivs", case.operation)
             .ok_or("IVS leased plan absent")?;
-        let request = self.request(plan, &lease, page)?;
-        let response =
-            record::policy_dfgk_tests::fixture::decode(plan, &serde_json::to_vec(&body)?)?;
+        let region = routing::request_region(
+            plan,
+            lease.scope().region(),
+            &self.home,
+            lease.scope().branch(),
+        )?;
+        let request = self.request(plan, &lease)?;
+        let endpoint = routing::resolve(plan, &region)?;
+        let endpoint_uri = http::Uri::try_from(endpoint.url.as_str())?;
+        assert_eq!(
+            endpoint_uri.host(),
+            Some("ivs.us-east-1.amazonaws.com"),
+            "IVS root must resolve to the expected regional endpoint"
+        );
+        let (sdk_page, wire) = crate::sdk_test_support::invoke_replay(
+            plan,
+            region.as_str(),
+            &request,
+            serde_json::to_vec(&body)?,
+        )
+        .await?;
+        verify_wire(&wire, page, plan, &region)?;
+        let response = sdk_page.record;
         for row in record::item_records(&response, plan.items())? {
             assert!(
                 crate::row_policy::selected(plan, None, &row, &request, &response)?,
@@ -205,7 +230,7 @@ impl Scenario {
                 observed_at_ms: at,
             })
             .await?;
-        Ok(())
+        Ok(wire)
     }
 
     pub async fn finish(self) -> TestResult {

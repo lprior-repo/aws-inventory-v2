@@ -2,12 +2,12 @@ use super::policy::{Group, Id, Resource, compile};
 use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreateDeployment",
             "CreateDeploymentSnapshot",
             "CreatePolicy",
@@ -34,82 +34,56 @@ const GROUPS: &[Group] = &[
             "UpdateScope",
             "UpdateTemplate",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["GetAdminAccount"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (accountId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetTemplate", "ListTemplateSnapshots"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (templateIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &["GetAdminAccount"],
+        "Expansion requires request context (accountId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["GetTemplate", "ListTemplateSnapshots"],
+        "Expansion requires request context (templateIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &[
             "ListAdminAccounts",
             "ListAggregateResourceSynchronizationStatuses",
             "ListTemplates",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["ListResourceAssociations"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListEntityCoverages", "ListProtectedResourceCoverages"],
-        class: OverlayClass::Defer,
-        reason: Some("No ARN member or modeled identifiers provide a reviewed inventory identity."),
-    },
-    Group {
-        operations: &["ListDeploymentSnapshots"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Deployment snapshots are version history, not current deployment configuration.",
-        ),
-    },
-    Group {
-        operations: &["ListPolicySnapshots"],
-        class: OverlayClass::Defer,
-        reason: Some("Policy snapshots are version history, not current policy configuration."),
-    },
-    Group {
-        operations: &["ListRuleSnapshots"],
-        class: OverlayClass::Defer,
-        reason: Some("Rule snapshots are version history, not current rule configuration."),
-    },
-    Group {
-        operations: &["ListScopeSnapshots"],
-        class: OverlayClass::Defer,
-        reason: Some("Scope snapshots are version history, not current scope configuration."),
-    },
-    Group {
-        operations: &["ListResourceSynchronizationStatuses"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Resource synchronization responses are status records, not durable resource configuration.",
-        ),
-    },
+        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
+    ),
+    Group::defer(
+        &["ListResourceAssociations"],
+        "Expansion requires request context (resourceIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListTagsForResource"],
+        "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+    ),
+    Group::defer(
+        &["ListEntityCoverages", "ListProtectedResourceCoverages"],
+        "No ARN member or modeled identifiers provide a reviewed inventory identity.",
+    ),
+    Group::defer(
+        &["ListDeploymentSnapshots"],
+        "Deployment snapshots are version history, not current deployment configuration.",
+    ),
+    Group::defer(
+        &["ListPolicySnapshots"],
+        "Policy snapshots are version history, not current policy configuration.",
+    ),
+    Group::defer(
+        &["ListRuleSnapshots"],
+        "Rule snapshots are version history, not current rule configuration.",
+    ),
+    Group::defer(
+        &["ListScopeSnapshots"],
+        "Scope snapshots are version history, not current scope configuration.",
+    ),
+    Group::defer(
+        &["ListResourceSynchronizationStatuses"],
+        "Resource synchronization responses are status records, not durable resource configuration.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

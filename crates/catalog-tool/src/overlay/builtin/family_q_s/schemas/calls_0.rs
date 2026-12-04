@@ -18,7 +18,7 @@ pub(super) const CALLS: &[Inventory] = &[
         identity: ResourceIdentity::Arn("RegistryArn"),
         token: Some(("NextToken", "NextToken")),
         scope: Scope::Region,
-        input: &[Input::String("Scope", "Local")],
+        input: &[Input::String("Scope", "LOCAL")],
         tags: Some("Tags"),
         queryable: &["RegistryName"],
     },

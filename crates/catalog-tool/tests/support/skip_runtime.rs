@@ -10,7 +10,6 @@ pub enum Case {
     Skipped,
     AdditionalEmission,
     CrossService,
-    KindLoss,
 }
 const MODEL: &str = r#"{"smithy":"2.0","shapes":{
 "n#Skipruntime":{"type":"service","version":"1","operations":[{"target":"n#GetCallerIdentity"},{"target":"n#DescribeRegions"},{"target":"n#ListThings"},{"target":"n#DescribeThing"}],"traits":{"aws.api#service":{"sdkId":"Skipruntime","endpointPrefix":"skipruntime"},"aws.auth#sigv4":{"name":"skipruntime"},"aws.protocols#awsJson1_1":{}}},
@@ -132,6 +131,7 @@ const BOOTSTRAPS: &[kind_map::BootstrapMapping<'static>] = &[
 fn kinds(
     case: Case,
     bootstrap: Option<kind_map::BootstrapMapping<'static>>,
+    kind_loss: bool,
 ) -> TestResult<kind_map::KindMap> {
     let additional = [kind_map::AdditionalEmissionMapping {
         service: "skipruntime",
@@ -168,7 +168,7 @@ fn kinds(
                 operation: "DescribeThing",
                 kind: if matches!(case, Case::AdditionalEmission) {
                     "AWS::ApiOnly::SkipChild"
-                } else if matches!(case, Case::KindLoss) {
+                } else if kind_loss {
                     "AWS::ApiOnly::SkipOther"
                 } else {
                     "AWS::ApiOnly::SkipThing"
@@ -192,13 +192,13 @@ fn kinds(
 }
 
 pub fn catalog(case: Case) -> TestResult<Vec<u8>> {
-    let ordinary = catalog_with(case, None, None, |_| {})?;
+    let ordinary = catalog_with(case, None, None, false, |_| {})?;
     if matches!(case, Case::Ordinary) {
         return Ok(ordinary);
     }
     let ordinary = RuntimeCatalog::from_bytes(&ordinary)?;
     let evidence = receipt(&ordinary)?;
-    catalog_with(case, Some(&evidence), None, |_| {})
+    catalog_with(case, Some(&evidence), None, false, |_| {})
 }
 
 pub fn receipt(catalog: &RuntimeCatalog<'_>) -> TestResult<overlay::SkipEvidence> {
@@ -219,6 +219,7 @@ pub fn catalog_with(
     case: Case,
     evidence: Option<&overlay::SkipEvidence>,
     bootstrap: Option<kind_map::BootstrapMapping<'static>>,
+    kind_loss: bool,
     customize: impl Fn(&mut overlay::OperationOverlay),
 ) -> TestResult<Vec<u8>> {
     let root = tempfile::tempdir()?;
@@ -246,7 +247,7 @@ pub fn catalog_with(
     Ok(runtime_catalog::augment(
         &base,
         &checked,
-        &kinds(case, bootstrap)?,
+        &kinds(case, bootstrap, kind_loss)?,
         &endpoints,
     )?)
 }

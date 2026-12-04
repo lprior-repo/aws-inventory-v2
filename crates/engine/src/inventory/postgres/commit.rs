@@ -7,6 +7,7 @@ pub(super) mod keys;
 pub(super) mod kind_rows;
 pub(super) mod lifecycle;
 mod locking;
+#[cfg(feature = "memory-shadow")]
 mod memory_replay;
 mod queue;
 pub(super) mod references;

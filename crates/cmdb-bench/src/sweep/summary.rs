@@ -27,6 +27,7 @@ const METRICS: &[&str] = &[
     "bytes_read",
     "handshake_ns",
     "hosts",
+    "request_errors",
     "pages",
     "decode_ns",
     "store_commit_ns",
@@ -38,10 +39,20 @@ const METRICS: &[&str] = &[
     "cpu_system_ms",
     "peak_rss_kb",
 ];
+const MAYBE_METRICS: &[&str] = &[
+    "connections_opened",
+    "requests_sent",
+    "requests_reused",
+    "http2_requests",
+    "bytes_read",
+    "handshake_ns",
+    "hosts",
+    "request_errors",
+];
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct SweepLines {
-    numbers: BTreeMap<String, u64>,
+    numbers: BTreeMap<String, Option<u64>>,
     pub process_metrics_available: bool,
 }
 impl SweepLines {
@@ -49,7 +60,8 @@ impl SweepLines {
         self.numbers
             .get(key)
             .copied()
-            .ok_or_else(|| format!("missing key {key}"))
+            .flatten()
+            .ok_or_else(|| format!("missing or unavailable numeric key {key}"))
     }
 }
 fn line<'a>(output: &'a str, mark: &str) -> Result<&'a str, String> {
@@ -75,15 +87,21 @@ fn fields(line: &str) -> Result<BTreeMap<&str, &str>, String> {
             Ok(fields)
         })
 }
-fn numbers(fields: &BTreeMap<&str, &str>, keys: &[&str]) -> Result<BTreeMap<String, u64>, String> {
+fn numbers(
+    fields: &BTreeMap<&str, &str>,
+    keys: &[&str],
+    maybe: &[&str],
+) -> Result<BTreeMap<String, Option<u64>>, String> {
     keys.iter()
         .map(|key| {
             let value = fields
                 .get(key)
                 .ok_or_else(|| format!("missing key {key}"))?;
-            let number = value
-                .parse::<u64>()
-                .map_err(|_| format!("{key} is not a number: {value}"))?;
+            let number = match value.parse::<u64>() {
+                Ok(number) => Some(number),
+                Err(_) if maybe.contains(key) && *value == "unavailable" => None,
+                Err(_) => return Err(format!("{key} is not a number: {value}")),
+            };
             Ok(((*key).to_owned(), number))
         })
         .collect()
@@ -96,8 +114,8 @@ pub(crate) fn parse(output: &str) -> Result<SweepLines, String> {
         Some(&"unavailable") => false,
         _ => return Err("missing or invalid process_metrics".into()),
     };
-    let mut all = numbers(&outcome, OUTCOME)?;
-    all.extend(numbers(&metrics, METRICS)?);
+    let mut all = numbers(&outcome, OUTCOME, &[])?;
+    all.extend(numbers(&metrics, METRICS, MAYBE_METRICS)?);
     Ok(SweepLines {
         numbers: all,
         process_metrics_available,
@@ -124,6 +142,8 @@ pub(super) mod tests {
         let summary = parse(output)?;
         assert_eq!(summary.get("rows")?, 0);
         assert_eq!(summary.get("work_remaining")?, 0);
+        assert_eq!(summary.get("decode_ns")?, 0);
+        assert!(summary.get("requests_sent").is_err());
         assert!(!summary.process_metrics_available);
         Ok(())
     }

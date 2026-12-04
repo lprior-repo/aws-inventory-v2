@@ -29,12 +29,10 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "GetSimilarProfiles",
-            deferred_missing_binding(
-                &["DomainName", "MatchType", "SearchKey", "SearchValue"],
-                "Returns a set of profiles that belong to the same matching group using the matchId or profileId . You can also specify the type of matching that you want for finding similar profiles using either RULE_BASED_MATCHING or…",
-            ),
+            &["DomainName", "MatchType", "SearchKey", "SearchValue"],
+            "Returns a set of profiles that belong to the same matching group using the matchId or profileId . You can also specify the type of matching that you want for finding similar profiles using either RULE_BASED_MATCHING or…",
         ),
     ])
 }
@@ -54,12 +52,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        reviewed_missing_binding(
             "ListIdentityResolutionJobs",
-            deferred_missing_binding(
-                &["DomainName"],
-                "Lists all of the Identity Resolution Jobs in your domain. The response sorts the list by JobStartTime .",
-            ),
+            &["DomainName"],
+            "Lists all of the Identity Resolution Jobs in your domain. The response sorts the list by JobStartTime .",
         ),
         (
             "ListProfileObjectTypeTemplates",
@@ -73,19 +69,15 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is RecommenderRecipes; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns a list of available recommender recipes that can be used to create recommenders.",
             ),
         ),
-        (
+        reviewed_missing_binding(
             "PutProfileObjectType",
-            deferred_missing_binding(
-                &["DomainName", "ObjectTypeName", "Description"],
-                "Defines a ProfileObjectType. To add or remove tags on an existing ObjectType, see TagResource / UntagResource .",
-            ),
+            &["DomainName", "ObjectTypeName", "Description"],
+            "Defines a ProfileObjectType. To add or remove tags on an existing ObjectType, see TagResource / UntagResource .",
         ),
-        (
+        reviewed_missing_binding(
             "SearchRecommendations",
-            deferred_missing_binding(
-                &["DomainName", "KeyName", "KeyValues", "Recommender"],
-                "Retrieves recommendations for a profile in a specific domain. The profile is identified using a search key, which consists of a KeyName and a KeyValues list. The KeyName can be a predefined key (for example, _profileId , _phone ,…",
-            ),
+            &["DomainName", "KeyName", "KeyValues", "Recommender"],
+            "Retrieves recommendations for a profile in a specific domain. The profile is identified using a search key, which consists of a KeyName and a KeyValues list. The KeyName can be a predefined key (for example, _profileId , _phone ,…",
         ),
     ])
 }

@@ -29,6 +29,31 @@ const VERIFIED: &str = "SELECT \
     FROM inventory.scope_outcomes WHERE sweep_id=$1";
 
 impl PgStore {
+    /// Reject persisted account history before an expensive volatile scan.
+    /// `publish_memory_shadow` rechecks this admission under its transaction locks.
+    pub async fn validate_memory_shadow_account(
+        &self,
+        account: &AccountId,
+    ) -> Result<(), StoreError> {
+        let mut lower = Vec::with_capacity(16);
+        put_text(&mut lower, account.as_str())?;
+        let mut upper = lower.clone();
+        upper.push(u8::MAX);
+        let fresh: bool = sqlx::query_scalar(FRESH)
+            .bind(account.as_str())
+            .bind("__memory_shadow_preflight__")
+            .bind(lower)
+            .bind(upper)
+            .fetch_one(&self.pool)
+            .await?;
+        if !fresh {
+            return Err(StoreError::Invalid(
+                "memory shadow requires a fresh unfenced account and sweep",
+            ));
+        }
+        Ok(())
+    }
+
     /// Experimental complete-only shadow publication for an account with no
     /// persisted inventory history. The normal durable writer is unchanged.
     /// This replays existing per-page COPY/merge effects, not a bulk loader.
@@ -136,7 +161,10 @@ impl PgStore {
             if input.lease().scope().account() != &trace.account
                 || input.lease().sweep() != &trace.sweep
                 || !self.registry.allows(input.lease().scope())
-                || matches!(input, batching::Item::Finish(finish) if finish.outcome != ScopeOutcome::Complete)
+                || matches!(input, batching::Item::Finish(finish)
+                    if finish.outcome != ScopeOutcome::Complete
+                        && !(finish.outcome == ScopeOutcome::Unobserved
+                            && finish.detail.as_deref() == Some(WorkSpec::REGION_UNAVAILABLE_DETAIL)))
             {
                 return Err(StoreError::Invalid(
                     "memory shadow contains foreign or incomplete work",

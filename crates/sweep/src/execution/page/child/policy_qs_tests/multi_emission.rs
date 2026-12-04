@@ -1,6 +1,9 @@
 use super::super::super::{PageParts, PageRequest, assembly, call};
 use super::*;
-use crate::SweepError;
+use crate::{
+    execution::{page, test_transport::Resources},
+    sdk_test_support::{ReplayResponse, SdkReplay},
+};
 use inventory_core::inventory::Observation;
 use inventory_engine::limiter::{ApiExecutor, ExecutorConfig};
 
@@ -24,8 +27,40 @@ async fn seed_zone(scenario: &Scenario<'_, '_>, catalog: &RuntimeCatalog<'_>) ->
         .await?;
     scenario.step(catalog, &mut |plan, _, _| {
         assert_eq!(plan.operation_name(), "ListHostedZones");
-        Ok(b"<ListHostedZonesResponse><HostedZones><HostedZone><Id>/hostedzone/ZA</Id><Name>a.example.test.</Name><CallerReference>a</CallerReference><Config><PrivateZone>false</PrivateZone></Config></HostedZone></HostedZones><IsTruncated>false</IsTruncated><MaxItems>100</MaxItems></ListHostedZonesResponse>".to_vec())
+        bytes(json!({"HostedZones":[{"Id":"/hostedzone/ZA","Name":"a.example.test.","CallerReference":"a","Config":{"PrivateZone":false}}],"IsTruncated":false,"MaxItems":100}))
     }).await
+}
+
+async fn sdk_response(
+    scenario: &Scenario<'_, '_>,
+    catalog: &RuntimeCatalog<'_>,
+    lease: &WorkLease,
+    status: &str,
+    keys: &str,
+) -> TestResult<call::DecodedResponse> {
+    let plan = catalog
+        .lookup("route-53", "GetDNSSEC")
+        .ok_or("DNSSEC plan absent")?;
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        http::header::CONTENT_TYPE,
+        http::HeaderValue::from_static("text/xml"),
+    );
+    let body = format!("<GetDNSSECResponse>{status}{keys}</GetDNSSECResponse>");
+    let replay = SdkReplay::new([ReplayResponse::new(
+        http::StatusCode::OK,
+        headers,
+        body.into_bytes(),
+    )])
+    .await?;
+    let resources =
+        Resources::with_endpoint(scenario.home.as_str(), replay.endpoint(), replay.ca_pem())
+            .await?;
+    let progress = crate::control::Progress::new(None);
+    let context = resources.runtime(catalog, &scenario.store, &progress)?;
+    let prepared =
+        page::preparation::prepare(&context, lease, plan, &cursor::Cursor::default()).await?;
+    Ok(prepared.send(&context, plan).await?)
 }
 
 async fn prepare(
@@ -34,18 +69,12 @@ async fn prepare(
     lease: &WorkLease,
     status: &str,
     keys: &str,
-) -> Result<PageParts, SweepError> {
+) -> TestResult<PageParts> {
     let plan = catalog
         .lookup("route-53", "GetDNSSEC")
-        .ok_or(SweepError::Operation("DNSSEC plan absent"))?;
+        .ok_or("DNSSEC plan absent")?;
     let request = Record::from_bytes(lease.bindings().to_vec())?;
-    let body = format!("<GetDNSSECResponse>{status}{keys}</GetDNSSECResponse>");
-    let response = call::DecodedResponse {
-        http_version: http::Version::HTTP_11,
-        record: fixture::decode(plan, body.as_bytes())
-            .map_err(|_| SweepError::Operation("native DNSSEC fixture decode failed"))?,
-        headers: http::HeaderMap::new(),
-    };
+    let response = sdk_response(scenario, catalog, lease, status, keys).await?;
     let executor = ApiExecutor::new(ExecutorConfig::default())?;
     let context = assembly::Context {
         catalog,
@@ -70,6 +99,7 @@ async fn prepare(
         &ancestry,
     )
     .await
+    .map_err(Into::into)
 }
 
 fn observed<'a>(parts: &'a PageParts, kind: &str) -> TestResult<&'a Observation> {
@@ -160,13 +190,35 @@ async fn given_two_emissions_when_only_key_metadata_changes_then_status_identity
     Ok(())
 }
 
+fn route53_test_endpoint() -> TestResult<catalog_tool::endpoints::VerifiedEndpoint> {
+    use serde_json::json;
+    let properties = json!({"authSchemes":[{
+        "name":"sigv4", "signingName":"route53", "signingRegion":"us-west-2"
+    }]});
+    let document = json!({"version":"1.0", "parameters":{"Region":{"type":"string"}},
+    "rules":[{"type":"endpoint", "conditions":[],
+        "endpoint":{"url":"https://regional.example.test", "properties":properties}}]});
+    let rules = catalog_tool::endpoints::RuleSet::parse(
+        std::path::Path::new("route53-test-endpoint.json"),
+        &document,
+    )?;
+    let cases: Vec<catalog_tool::endpoints::Case> = serde_json::from_value(json!([
+        {"params":{"Region":"us-east-1"}, "expect":{"endpoint":{
+            "url":"https://regional.example.test", "properties":properties}}}
+    ]))?;
+    rules
+        .run_cases(&cases)?
+        .verified_endpoint(Some("route-53"))
+        .map_err(|error| format!("Route53 test endpoint evidence failed: {error:?}").into())
+}
+
 fn catalog_with_emission_exclusions() -> TestResult<Vec<u8>> {
     use catalog_tool::overlay::MemberPath;
     crate::execution::test_catalog::compile(
         "route-53",
         "2013-04-01",
         &["ListHostedZones", "GetDNSSEC"],
-        None,
+        Some(route53_test_endpoint()?),
         |operation, policy| {
             if operation == "GetDNSSEC" {
                 policy.exclude_from_hash = vec![MemberPath::new("ServeSignature")?];
@@ -210,11 +262,8 @@ async fn given_emission_exclusions_when_rows_move_then_legacy_bytes_hash_and_pre
     )
     .await?;
     let actual = observed(&before, "AWS::Route53::KeySigningKey")?;
-    let response = fixture::decode(
-        plan,
-        format!("<GetDNSSECResponse>{STATUS}{KEY}</GetDNSSECResponse>").as_bytes(),
-    )?;
-    let legacy_row = record::item_records(&response, emission.items())?
+    let response = sdk_response(&scenario, &catalog, &lease, STATUS, KEY).await?;
+    let legacy_row = record::item_records(&response.record, emission.items())?
         .into_iter()
         .next()
         .ok_or("legacy key row absent")?;

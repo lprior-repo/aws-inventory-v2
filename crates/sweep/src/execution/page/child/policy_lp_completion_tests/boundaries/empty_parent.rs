@@ -13,7 +13,7 @@ async fn given_a_native_graph_with_empty_request_parent_field_when_child_work_is
     let root = plan(&catalog, "neptune-graph", "ListGraphs")?;
     scenario.seed(root).await?;
     let lease = scenario.claim().await?;
-    let (request, _) = scenario.request(root, &lease)?;
+    let (request, _) = scenario.request(root, &lease).await?;
     let response = json!({"graphs":[{"arn":"arn:aws:neptune-graph:us-east-1:123456789012:graph/g-1234567890","id":""}]});
     scenario
         .apply(&catalog, root, lease, &request, response)

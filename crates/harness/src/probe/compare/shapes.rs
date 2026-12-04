@@ -196,10 +196,6 @@ fn nested_item(
 }
 
 #[cfg(test)]
-#[path = "../../../../aws-wire/src/response/json/fixture_catalog.rs"]
-mod fixture_catalog;
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use inventory_core::catalog::Catalog;
@@ -227,7 +223,7 @@ mod tests {
             "n#Parent":{"type":"structure","members":{"Id":{"target":"smithy.api#String"}}},
             "n#Child":{"type":"structure","members":{"Id":{"target":"smithy.api#String"},"Extra":{"target":"smithy.api#String"}}}
         }});
-        let bytes = fixture_catalog::compile_service(&model, "n#Compare")?;
+        let bytes = super::super::tests::service_fixture::compile_service(&model, "n#Compare")?;
         let catalog = Catalog::borrow(&bytes)?;
         let service = catalog.service("Compare")?.ok_or("service missing")?;
         let operation = service.operations()?.next().ok_or("operation missing")??;

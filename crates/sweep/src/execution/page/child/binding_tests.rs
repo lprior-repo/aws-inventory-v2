@@ -4,13 +4,15 @@ mod native_pages;
 mod persistence;
 
 use super::*;
-use crate::{execution::routing, record::policy_dfgk_tests::fixture::decode};
-use inventory_core::catalog::runtime::RuntimeCatalog;
+use crate::{execution::routing, input::empty_record};
+use inventory_core::{catalog::runtime::RuntimeCatalog, record::Key};
 use serde_json::{Value as Json, json};
+use std::collections::BTreeMap;
+
 use synthetic::TestResult;
 
 #[test]
-fn given_region_list_when_roots_are_routed_then_wire_contains_exactly_the_actual_request_region()
+fn given_region_list_when_roots_are_routed_then_request_record_uses_actual_request_region()
 -> TestResult {
     let bytes = synthetic::compiled(1, |_| {})?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
@@ -25,10 +27,27 @@ fn given_region_list_when_roots_are_routed_then_wire_contains_exactly_the_actual
     ] {
         let routed = routing::request_region(plan, &region, &home, None)?;
         let base = input::root_bindings(plan, None, Some(&Region::Regional(routed.clone())))?;
-        let wire = crate::request::encode(plan, "https://bindings.test", &base, &[])?;
-        let actual: Json = serde_json::from_slice(wire.body())?;
-        assert_eq!(actual.get("Regions"), Some(&json!([routed.as_str()])));
-        assert_eq!(actual.as_object().ok_or("request not object")?.len(), 2);
+        let request = input::merge_input(&base, &[])?;
+        let binding = plan
+            .bindings()
+            .iter()
+            .find(|binding| {
+                matches!(
+                    &binding.source,
+                    inventory_core::catalog::runtime::BindingSource::RegionList
+                )
+            })
+            .ok_or("region list binding missing")?;
+        let field = binding.path.first().ok_or("region list path missing")?;
+        let Some(ValueRef::List(actual)) = request.root().get_field(*field)? else {
+            return Err("region list missing from request".into());
+        };
+        assert_eq!(actual.count()?, 1);
+        let Some(ValueRef::Text(region_value)) = actual.get(0)? else {
+            return Err("routed region missing from request".into());
+        };
+        assert_eq!(region_value, routed.as_str());
+        assert_eq!(request.root().count()?, 2);
     }
     assert!(matches!(
         input::root_bindings(plan, None, None),
@@ -111,7 +130,7 @@ async fn given_branched_producer_when_unbranched_child_runs_then_only_ancestry_r
 }
 
 #[test]
-fn given_a_kinesis_stream_when_building_mapped_config_request_then_only_its_arn_identifies_it()
+fn given_a_kinesis_stream_when_building_mapped_config_input_then_only_its_arn_identifies_it()
 -> TestResult {
     let compiled = native::compile(
         "kinesis-video",
@@ -126,10 +145,22 @@ fn given_a_kinesis_stream_when_building_mapped_config_request_then_only_its_arn_
         .lookup("kinesis-video", "DescribeMappedResourceConfiguration")
         .ok_or("child")?;
     let arn = "arn:aws:kinesisvideo:us-east-1:123456789012:stream/inventory/1";
-    let response = serde_json::to_vec(&json!({
-        "StreamInfoList": [{"StreamARN": arn, "StreamName": "inventory"}]
-    }))?;
-    let rows = record::item_records(&decode(parent, &response)?, parent.items())?;
+    let field_registry = compiled.fields;
+    let stream = Value::Map(BTreeMap::from([
+        (
+            production_key(&field_registry, "StreamARN")?,
+            Value::Text(arn.to_owned()),
+        ),
+        (
+            production_key(&field_registry, "StreamName")?,
+            Value::Text("inventory".to_owned()),
+        ),
+    ]));
+    let response = Record::encode(&Value::Map(BTreeMap::from([(
+        production_key(&field_registry, "StreamInfoList")?,
+        Value::List(vec![stream]),
+    )])))?;
+    let rows = record::item_records(&response, parent.items())?;
     let account = AccountId::parse("123456789012")?;
     let region = RegionId::parse("us-east-1")?;
     let scope = ScopeKey::new(
@@ -154,14 +185,26 @@ fn given_a_kinesis_stream_when_building_mapped_config_request_then_only_its_arn_
     let binding = bindings.first().ok_or("stream binding missing")?;
     let (dependent, value) = resolve_binding(&context, &region, &source, &binding.source)?;
     assert!(dependent);
-    let fields = [input::InputField {
-        path: binding.path.clone(),
-        value: value.ok_or("parent ARN missing")?,
-    }];
-    let request = crate::request::encode(child, "https://example.test", &empty_record()?, &fields)?;
-    assert_eq!(
-        serde_json::from_slice::<Json>(request.body())?,
-        json!({"StreamARN": arn})
-    );
+    let request = input::merge_input(
+        &empty_record()?,
+        &[input::InputField {
+            path: binding.path.clone(),
+            value: value.ok_or("parent ARN missing")?,
+        }],
+    )?;
+    let id = field_registry
+        .id("StreamARN")
+        .ok_or("StreamARN catalog field missing")?;
+    assert!(matches!(
+        request.root().get_field(id)?,
+        Some(inventory_core::record::ValueRef::Text(value)) if value == arn
+    ));
     Ok(())
+}
+
+fn production_key(fields: &catalog_tool::smithy::Registry, name: &str) -> TestResult<Key> {
+    fields
+        .id(name)
+        .map(Key::Field)
+        .ok_or_else(|| format!("catalog field {name} absent").into())
 }

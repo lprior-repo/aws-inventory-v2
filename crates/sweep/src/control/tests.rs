@@ -1,4 +1,5 @@
 mod fixture;
+#[cfg(feature = "memory-shadow")]
 mod memory;
 mod peer;
 mod scenarios;
@@ -54,7 +55,7 @@ fn control_delivered_finish_matches_returned_summary() -> Result<(), Box<dyn std
     let progress = Progress::new(Some(sender));
     let mut expected = SweepSummary::default();
     expected.metrics.child_requests_skipped = 21;
-    let summary = progress.finish(expected);
+    let summary = progress.finish(expected.clone());
     assert_eq!(summary, expected);
     assert_eq!(
         receiver.try_recv()?,

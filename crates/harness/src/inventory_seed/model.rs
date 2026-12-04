@@ -11,7 +11,6 @@ use values::prepare as prepare_value;
 mod blob_tests;
 #[cfg(test)]
 mod tests;
-use aws_wire::request::Protocol;
 pub(super) use identity::{Continuation, PreparedIdentity, PreparedResource};
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
@@ -34,7 +33,6 @@ use super::{
 pub(super) struct SeedOperation<'a> {
     pub service: Service<'a>,
     pub operation: Operation<'a>,
-    pub protocol: Protocol,
 }
 
 #[derive(Clone)]

@@ -1,19 +1,57 @@
-use super::{
-    MAX_CATALOG_BYTES, RuntimeCatalog, SchemaRegistry, StoreError, relation_permissions,
-    schema_sets_match,
-};
+use super::{MAX_CATALOG_BYTES, RuntimeCatalog, SchemaRegistry, StoreError, relation_permissions};
 use inventory_core::inventory::{KindSchema, ScopeKey};
-use std::{collections::BTreeSet, sync::Arc};
-impl SchemaRegistry {
-    pub fn new(catalog: &[u8], schemas: Vec<Arc<KindSchema>>) -> Result<Self, StoreError> {
-        if catalog.is_empty() || catalog.len() > MAX_CATALOG_BYTES || schemas.is_empty() {
+use std::{collections::BTreeSet, ops::Deref, sync::Arc};
+
+/// A decoded runtime catalog whose plan set is the complete reviewed catalog.
+///
+/// Only [`CompleteCatalog::from_bytes`] constructs it, so holding one proves the
+/// catalog was not narrowed by `select_services`. Only such a catalog may seed
+/// a [`SchemaRegistry`], which grants operation permissions for the whole store.
+pub struct CompleteCatalog<'a>(RuntimeCatalog<'a>);
+
+impl<'a> CompleteCatalog<'a> {
+    pub fn from_bytes(bytes: &'a [u8]) -> Result<Self, StoreError> {
+        if bytes.is_empty() || bytes.len() > MAX_CATALOG_BYTES {
             return Err(StoreError::Invalid("catalog size or kind schema count"));
         }
-        let runtime = RuntimeCatalog::from_bytes(catalog)?;
-        let operations = operations(&runtime);
-        let permissions = relation_permissions::Permissions::new(catalog, &runtime)?;
+        Ok(Self(RuntimeCatalog::from_bytes(bytes)?))
+    }
+}
+
+impl<'a> Deref for CompleteCatalog<'a> {
+    type Target = RuntimeCatalog<'a>;
+
+    fn deref(&self) -> &RuntimeCatalog<'a> {
+        &self.0
+    }
+}
+
+impl SchemaRegistry {
+    pub fn new(catalog: &[u8], schemas: Vec<Arc<KindSchema>>) -> Result<Self, StoreError> {
+        if schemas.is_empty() {
+            return Err(StoreError::Invalid("catalog size or kind schema count"));
+        }
+        let catalog = CompleteCatalog::from_bytes(catalog)?;
+        Self::from_runtime(&catalog, schemas)
+    }
+
+    /// Builds the registry from the catalog already decoded by the caller,
+    /// without decoding the bytes again.
+    pub fn from_complete(catalog: &CompleteCatalog<'_>) -> Result<Self, StoreError> {
+        Self::from_runtime(catalog, catalog.schemas().to_vec())
+    }
+
+    pub(crate) fn from_runtime(
+        runtime: &RuntimeCatalog<'_>,
+        schemas: Vec<Arc<KindSchema>>,
+    ) -> Result<Self, StoreError> {
+        if schemas.is_empty() {
+            return Err(StoreError::Invalid("catalog size or kind schema count"));
+        }
+        let operations = operations(runtime);
+        let permissions = relation_permissions::Permissions::new(runtime.raw_bytes(), runtime)?;
         let registry = Self::stored(*runtime.source_digest(), schemas, operations, permissions)?;
-        if !schema_sets_match(&registry.schemas, runtime.schemas()) {
+        if !registry.matches_catalog(runtime) {
             return Err(StoreError::Invalid(
                 "kind schemas differ from checked runtime catalog",
             ));
@@ -47,6 +85,24 @@ impl SchemaRegistry {
     pub fn schemas(&self) -> &[Arc<KindSchema>] {
         &self.schemas
     }
+
+    pub(super) fn schema(&self, kind: &str) -> Option<&KindSchema> {
+        let index = self
+            .schemas
+            .binary_search_by(|schema| schema.kind().as_str().cmp(kind))
+            .ok()?;
+        self.schemas.get(index).map(AsRef::as_ref)
+    }
+
+    fn matches_catalog(&self, catalog: &RuntimeCatalog<'_>) -> bool {
+        // The registry and decoded catalog each enforce unique kinds. Catalog order may differ.
+        self.schemas.len() == catalog.schemas().len()
+            && catalog
+                .schemas()
+                .iter()
+                .all(|schema| self.schema(schema.kind().as_str()) == Some(schema.as_ref()))
+    }
+
     pub(super) fn reference_target(
         &self,
         account: inventory_core::inventory::AccountId,
@@ -56,13 +112,9 @@ impl SchemaRegistry {
         value: inventory_core::inventory::ResourceId,
     ) -> Result<inventory_core::inventory::ReferenceTarget, StoreError> {
         if path.is_empty() {
-            let schema = self
-                .schemas
-                .iter()
-                .find(|schema| schema.kind() == &kind)
-                .ok_or(StoreError::Invalid(
-                    "reference target kind is absent from schema registry",
-                ))?;
+            let schema = self.schema(kind.as_str()).ok_or(StoreError::Invalid(
+                "reference target kind is absent from schema registry",
+            ))?;
             Ok(inventory_core::inventory::ReferenceTarget::root_text(
                 account, region, schema, value,
             )?)

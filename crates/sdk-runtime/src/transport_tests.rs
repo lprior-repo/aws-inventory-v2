@@ -1,0 +1,482 @@
+use std::error::Error;
+
+use aws_smithy_runtime_api::http::{Response, StatusCode};
+use aws_smithy_types::body::SdkBody;
+use bytes::Bytes;
+use http_body_util::{BodyExt, StreamBody};
+
+use super::{BodyLimitError, bounded_response};
+use crate::stats::SharedStatistics;
+
+type TestResult<T = ()> = Result<T, Box<dyn Error>>;
+
+fn ensure(condition: bool, message: &str) -> TestResult {
+    if condition {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(message.to_owned()).into())
+    }
+}
+
+fn response(body: SdkBody) -> TestResult<Response> {
+    let status = StatusCode::try_from(200_u16).map_err(std::io::Error::other)?;
+    Ok(Response::new(status, body))
+}
+
+#[tokio::test]
+async fn idle_socket_holds_connection_permit_until_closed() -> TestResult {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use tokio::net::TcpListener;
+    use tokio::sync::Semaphore;
+    use tokio::time::timeout;
+    use tower_service::Service;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let mut inner = super::HyperTcpConnector::new();
+    inner.enforce_http(false);
+    let telemetry = Arc::new(super::SocketTelemetry::default());
+    let mut connector = super::LimitedTcpConnector {
+        inner,
+        permits: Arc::new(Semaphore::new(1)),
+        telemetry,
+        idle: Arc::new(super::IdleRegistry::default()),
+    };
+    let uri: http::Uri = format!("http://{address}/").parse()?;
+    let first = connector.clone().call(uri.clone()).await?;
+    ensure(
+        timeout(Duration::from_millis(20), connector.call(uri.clone()))
+            .await
+            .is_err(),
+        "second connection should wait for the idle socket permit",
+    )?;
+    drop(first);
+    let second = timeout(Duration::from_secs(1), connector.call(uri)).await??;
+    let (accepted_first, _) = timeout(Duration::from_secs(1), listener.accept()).await??;
+    let (accepted_second, _) = timeout(Duration::from_secs(1), listener.accept()).await??;
+    drop((second, accepted_first, accepted_second));
+    Ok(())
+}
+
+#[test]
+fn idle_registry_evicts_idle_connections_without_evicting_active_ones() -> TestResult {
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+
+    let registry = Arc::new(super::IdleRegistry::default());
+    let idle_host: Box<str> = "idle.example".into();
+    let active_host: Box<str> = "active.example".into();
+    let idle_request = registry.begin_request(idle_host.clone());
+    let idle = Arc::new(super::ConnectionState::new());
+    registry.register_connection(idle_host, &idle);
+    idle_request.finish();
+    let _active_request = registry.begin_request(active_host.clone());
+    let active = Arc::new(super::ConnectionState::new());
+    registry.register_connection(active_host, &active);
+    ensure(registry.evict_one(), "an idle connection should be evicted")?;
+    ensure(
+        idle.closing.load(Ordering::Acquire),
+        "the idle connection should close",
+    )?;
+    ensure(
+        !active.closing.load(Ordering::Acquire),
+        "an active connection should remain open",
+    )?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn connect_timeout_includes_tls_handshake_on_loopback() -> TestResult {
+    use std::time::Duration;
+
+    use tokio::net::TcpListener;
+    use tokio::time::{sleep, timeout};
+    use tower_service::Service;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let server = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await?;
+        sleep(Duration::from_millis(200)).await;
+        drop(socket);
+        Ok::<(), std::io::Error>(())
+    });
+    let mut connector = loopback_metadata_connector(Duration::from_millis(20))?;
+    let uri: http::Uri = format!("https://{address}/").parse()?;
+    let result = timeout(Duration::from_secs(1), connector.call(uri)).await?;
+    ensure(
+        matches!(result, Err(error) if error.kind() == std::io::ErrorKind::TimedOut),
+        "TLS handshake should fail at the configured connection timeout",
+    )?;
+    server.await??;
+    Ok(())
+}
+
+fn loopback_metadata_connector(
+    connect_timeout: std::time::Duration,
+) -> TestResult<super::MetadataConnector<hyper_rustls::HttpsConnector<super::LimitedTcpConnector>>>
+{
+    use std::sync::Arc;
+
+    use tokio::sync::Semaphore;
+
+    let mut tcp = super::HyperTcpConnector::new();
+    tcp.enforce_http(false);
+    let low_level = super::LimitedTcpConnector {
+        inner: tcp,
+        permits: Arc::new(Semaphore::new(1)),
+        telemetry: Arc::new(super::SocketTelemetry::default()),
+        idle: Arc::new(super::IdleRegistry::default()),
+    };
+    let https = super::HttpsConnectorBuilder::new()
+        .with_tls_config(super::tls_config(&super::HttpClientOptions {
+            native_roots: false,
+            ..Default::default()
+        })?)
+        .https_or_http()
+        .enable_http1()
+        .enable_http2()
+        .wrap_connector(low_level);
+    Ok(super::MetadataConnector {
+        inner: https,
+        connect_timeout,
+        telemetry: Arc::new(super::SocketTelemetry::default()),
+        origins: Arc::new(super::OriginCircuits::default()),
+    })
+}
+
+#[tokio::test]
+async fn refused_origin_fails_fast_while_its_circuit_is_open() -> TestResult {
+    use std::time::{Duration, Instant};
+
+    use tokio::net::TcpListener;
+    use tokio::time::timeout;
+    use tower_service::Service;
+
+    let address = TcpListener::bind("127.0.0.1:0").await?.local_addr()?;
+    let mut connector = loopback_metadata_connector(Duration::from_secs(3))?;
+    let uri: http::Uri = format!("http://{address}/").parse()?;
+
+    let first = timeout(Duration::from_secs(1), connector.call(uri.clone())).await?;
+    let first = first.err().ok_or("connect to a closed port should fail")?;
+    ensure(
+        super::is_unreachable(&first),
+        "refused connect should count as unreachable",
+    )?;
+
+    let started = Instant::now();
+    let second = timeout(Duration::from_secs(1), connector.call(uri)).await?;
+    let second = second
+        .err()
+        .ok_or("open circuit should reject the connect")?;
+    ensure(
+        super::is_origin_circuit_open(&second),
+        "second connect should fail on the open circuit",
+    )?;
+    ensure(
+        started.elapsed() < Duration::from_millis(500),
+        "open circuit should fail without connecting",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn origin_circuit_admits_single_probe_after_cooldown() -> TestResult {
+    use std::time::{Duration, Instant};
+
+    let circuits = super::OriginCircuits::default();
+    let origin = "https://ec2.us-east-1.amazonaws.com";
+    let start = Instant::now();
+    let probe_lease = Duration::from_secs(3);
+    circuits.record_failure(origin, start);
+    ensure(
+        circuits
+            .admit(origin, start + Duration::from_secs(1), probe_lease)
+            .is_err(),
+        "origin should fail fast during cooldown",
+    )?;
+    let after_cooldown = start + super::ORIGIN_FAILURE_COOLDOWN;
+    circuits.admit(origin, after_cooldown, probe_lease)?;
+    ensure(
+        circuits
+            .admit(
+                origin,
+                after_cooldown + Duration::from_millis(1),
+                probe_lease,
+            )
+            .is_err(),
+        "only one probe may connect while its lease is held",
+    )?;
+    circuits.admit(origin, after_cooldown + probe_lease, probe_lease)?;
+    circuits.record_success(origin);
+    circuits.admit(
+        origin,
+        after_cooldown + Duration::from_millis(1),
+        probe_lease,
+    )?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn chunked_body_is_capped_while_sdk_consumes_it() -> TestResult {
+    let chunks = [
+        Ok::<_, std::convert::Infallible>(http_body::Frame::data(Bytes::from_static(b"ab"))),
+        Ok::<_, std::convert::Infallible>(http_body::Frame::data(Bytes::from_static(b"cd"))),
+    ];
+    let body = SdkBody::from_body_1_x(StreamBody::new(futures_util::stream::iter(chunks)));
+    ensure(
+        body.content_length().is_none(),
+        "stream content length should be unknown",
+    )?;
+    let statistics = SharedStatistics::default();
+    let mut response = bounded_response(response(body)?, 3, statistics.clone(), false, None)?;
+    let result = response.body_mut().collect().await;
+    ensure(
+        matches!(
+            result,
+            Err(error) if error
+                .downcast_ref::<BodyLimitError>()
+                .is_some_and(|limit| matches!(limit, BodyLimitError::TooLarge { limit: 3 }))
+        ),
+        "chunked response should exceed the body limit",
+    )?;
+    ensure(
+        statistics.snapshot().request_errors == 1,
+        "request errors should be one",
+    )?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn body_at_limit_is_forwarded_without_a_second_buffer() -> TestResult {
+    let chunks = [Ok::<_, std::convert::Infallible>(http_body::Frame::data(
+        Bytes::from_static(b"abc"),
+    ))];
+    let body = SdkBody::from_body_1_x(StreamBody::new(futures_util::stream::iter(chunks)));
+    let statistics = SharedStatistics::default();
+    let mut response = bounded_response(response(body)?, 3, statistics.clone(), false, None)?;
+    let output = response
+        .body_mut()
+        .collect()
+        .await
+        .map_err(std::io::Error::other)?;
+    ensure(
+        output.to_bytes().as_ref() == b"abc",
+        "body bytes should be forwarded",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn known_oversized_body_is_rejected_without_reading() -> TestResult {
+    let body = SdkBody::from(Bytes::from_static(b"abcd"));
+    let statistics = SharedStatistics::default();
+    ensure(
+        matches!(
+            bounded_response(response(body)?, 3, statistics.clone(), false, None),
+            Err(BodyLimitError::TooLarge { limit: 3 })
+        ),
+        "known oversized body should be rejected",
+    )?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn gzip_response_is_decoded_with_both_size_limits() -> TestResult {
+    use std::io::Write;
+
+    use flate2::{Compression, write::GzEncoder};
+    use http::header::CONTENT_ENCODING;
+
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(&vec![b'a'; 1024])?;
+    let compressed = Bytes::from(encoder.finish()?);
+    let mut oversized = response(SdkBody::from(compressed.clone()))?;
+    oversized
+        .headers_mut()
+        .try_insert(CONTENT_ENCODING, "gzip")?;
+    let capped = bounded_response(oversized, 64, SharedStatistics::default(), false, None)?;
+    ensure(
+        matches!(
+            super::decode_gzip_response(capped, 64).await,
+            Err(error) if error
+                .downcast_ref::<BodyLimitError>()
+                .is_some_and(|limit| matches!(limit, BodyLimitError::TooLarge { limit: 64 }))
+        ),
+        "gzip expansion should be capped",
+    )?;
+
+    let mut valid = response(SdkBody::from(compressed))?;
+    valid.headers_mut().try_insert(CONTENT_ENCODING, "gzip")?;
+    let capped = bounded_response(valid, 2048, SharedStatistics::default(), false, None)?;
+    let mut decoded = super::decode_gzip_response(capped, 2048)
+        .await
+        .map_err(std::io::Error::other)?;
+    let body = decoded
+        .take_body()
+        .collect()
+        .await
+        .map_err(std::io::Error::other)?
+        .to_bytes();
+    ensure(body.as_ref() == vec![b'a'; 1024], "gzip body should decode")?;
+    Ok(())
+}
+
+#[test]
+fn valid_extra_ca_is_accepted_by_https_client_builder() -> TestResult {
+    let _client = super::shared_http_client(super::HttpClientOptions {
+        native_roots: false,
+        extra_ca_pem: Some(
+            include_bytes!("../../harness/tests/integration/proxy/amazon-root-ca-1.crt").to_vec(),
+        ),
+        ..Default::default()
+    })?;
+    Ok(())
+}
+
+mod reuse {
+    use std::net::SocketAddr;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use aws_smithy_runtime_api::client::http::HttpConnector;
+    use aws_smithy_runtime_api::client::orchestrator::HttpRequest;
+    use http_body_util::BodyExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    use super::super::{HttpClientOptions, SdkConnector, build_sdk_client};
+    use super::{TestResult, ensure};
+
+    const HEAD_END: &[u8] = b"\r\n\r\n";
+
+    /// Plain HTTP/1.1 keep-alive server that counts accepted TCP connections.
+    /// `/fail` answers 503 with a body so error responses exercise the same path.
+    async fn keepalive_server() -> TestResult<(SocketAddr, Arc<AtomicUsize>)> {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&accepted);
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                counter.fetch_add(1, Ordering::SeqCst);
+                tokio::spawn(async move {
+                    let mut pending = Vec::new();
+                    let mut chunk = [0_u8; 4096];
+                    loop {
+                        let end = loop {
+                            if let Some(start) =
+                                pending.windows(HEAD_END.len()).position(|w| w == HEAD_END)
+                            {
+                                break start.saturating_add(HEAD_END.len());
+                            }
+                            match socket.read(&mut chunk).await {
+                                Ok(0) | Err(_) => return,
+                                Ok(read) => match chunk.get(..read) {
+                                    Some(bytes) => pending.extend_from_slice(bytes),
+                                    None => return,
+                                },
+                            }
+                        };
+                        let head: Vec<u8> = pending.drain(..end).collect();
+                        let reply: &[u8] = if head.starts_with(b"GET /fail ") {
+                            b"HTTP/1.1 503 Service Unavailable\r\ncontent-length: 4\r\n\r\ndown"
+                        } else {
+                            b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok"
+                        };
+                        if socket.write_all(reply).await.is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        Ok((address, accepted))
+    }
+
+    fn connector() -> TestResult<SdkConnector> {
+        let client = build_sdk_client(HttpClientOptions {
+            native_roots: false,
+            ..HttpClientOptions::default()
+        })?;
+        Ok(client.connector())
+    }
+
+    async fn send(connector: &SdkConnector, address: SocketAddr, path: &str) -> TestResult<u16> {
+        let request = HttpRequest::get(format!("http://{address}{path}"))?;
+        let mut response = connector.call(request).await?;
+        let status = response.status().as_u16();
+        response
+            .body_mut()
+            .collect()
+            .await
+            .map_err(|error| error.to_string())?;
+        Ok(status)
+    }
+
+    #[tokio::test]
+    async fn sequential_requests_to_one_origin_reuse_one_connection() -> TestResult {
+        let (address, accepted) = keepalive_server().await?;
+        let connector = connector()?;
+        for _ in 0..10 {
+            ensure(send(&connector, address, "/ok").await? == 200, "ok status")?;
+        }
+        ensure(
+            accepted.load(Ordering::SeqCst) == 1,
+            "sequential requests should reuse one connection",
+        )?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn error_responses_return_connection_to_pool() -> TestResult {
+        let (address, accepted) = keepalive_server().await?;
+        let connector = connector()?;
+        for _ in 0..5 {
+            ensure(
+                send(&connector, address, "/fail").await? == 503,
+                "error status",
+            )?;
+        }
+        ensure(
+            accepted.load(Ordering::SeqCst) == 1,
+            "error responses should return their connection to the pool",
+        )?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn concurrent_requests_share_pooled_connections() -> TestResult {
+        let (address, accepted) = keepalive_server().await?;
+        let connector = Arc::new(connector()?);
+        for _ in 0..3 {
+            let mut tasks = Vec::new();
+            for _ in 0..8 {
+                let connector = Arc::clone(&connector);
+                tasks.push(tokio::spawn(async move {
+                    send(&connector, address, "/ok")
+                        .await
+                        .map_err(|error| error.to_string())
+                }));
+            }
+            for task in tasks {
+                ensure(task.await?? == 200, "ok status")?;
+            }
+        }
+        let before = accepted.load(Ordering::SeqCst);
+        ensure(
+            before <= 8,
+            "concurrent waves should share pooled connections",
+        )?;
+        for _ in 0..8 {
+            ensure(send(&connector, address, "/ok").await? == 200, "ok status")?;
+        }
+        ensure(
+            accepted.load(Ordering::SeqCst) == before,
+            "idle pooled connections should be reused",
+        )?;
+        Ok(())
+    }
+}

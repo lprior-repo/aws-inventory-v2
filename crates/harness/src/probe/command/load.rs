@@ -1,28 +1,37 @@
 use super::super::ProbeError;
-use aws_wire::transport::{Client, Config};
 use std::{fs::File, io::Read, path::Path};
 
-pub(super) fn load(catalog: &Path, ca_bundle: &Path) -> Result<(Vec<u8>, Client), ProbeError> {
-    let bytes = read_catalog(catalog)?;
-    let client = Client::new(Config {
-        extra_ca_bundle: Some(ca_bundle.to_owned()),
-        ..Config::default()
-    })?;
-    Ok((bytes, client))
+const MAX_CATALOG_BYTES: u64 = 67_108_864;
+const MAX_CATALOG_READ_BYTES: u64 = 67_108_865;
+const MAX_CA_BYTES: u64 = 1_048_576;
+const MAX_CA_READ_BYTES: u64 = 1_048_577;
+
+pub(super) fn load(catalog: &Path, ca_bundle: &Path) -> Result<(Vec<u8>, Vec<u8>), ProbeError> {
+    Ok((
+        read_bounded(catalog, MAX_CATALOG_BYTES, MAX_CATALOG_READ_BYTES)?,
+        read_bounded(ca_bundle, MAX_CA_BYTES, MAX_CA_READ_BYTES)?,
+    ))
 }
 
-fn read_catalog(path: &Path) -> Result<Vec<u8>, ProbeError> {
+fn read_bounded(path: &Path, limit: u64, read_limit: u64) -> Result<Vec<u8>, ProbeError> {
     let file = File::open(path)?;
-    let length = usize::try_from(file.metadata()?.len())
-        .map_err(|_| ProbeError::Invalid("probe catalog exceeds 64 MiB"))?;
-    if length > 67_108_864 {
-        return Err(ProbeError::Invalid("probe catalog exceeds 64 MiB"));
+    let length = file.metadata()?.len();
+    if length > limit {
+        return Err(ProbeError::Invalid(
+            "probe input exceeds its configured size",
+        ));
     }
     let mut bytes = Vec::new();
-    bytes.try_reserve_exact(length)?;
-    file.take(67_108_865).read_to_end(&mut bytes)?;
-    if bytes.len() > 67_108_864 {
-        return Err(ProbeError::Invalid("probe catalog exceeds 64 MiB"));
+    bytes.try_reserve_exact(
+        usize::try_from(length).map_err(|_| ProbeError::Invalid("probe input size is invalid"))?,
+    )?;
+    file.take(read_limit).read_to_end(&mut bytes)?;
+    if u64::try_from(bytes.len()).map_err(|_| ProbeError::Invalid("probe input size is invalid"))?
+        > limit
+    {
+        return Err(ProbeError::Invalid(
+            "probe input exceeds its configured size",
+        ));
     }
     Ok(bytes)
 }

@@ -1,4 +1,4 @@
-use super::super::{empty, name, path};
+use super::super::{empty, lowering, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator, Scope,
@@ -90,18 +90,9 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         bind: [(path("LayerName")?, Binding::From { operation: name("ListLayers")?, path: path("LayerArn")? })].into_iter().collect(),
         ..empty()
     }),
-("GetFunction", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("GetLayerVersion", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("GetLayerVersionByArn", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
+("GetFunction", lowering::denied(DenyReason::Content)),
+("GetLayerVersion", lowering::denied(DenyReason::Content)),
+("GetLayerVersionByArn", lowering::denied(DenyReason::Content)),
 ("GetFunctionConfiguration", OperationOverlay {
         class: Some(OverlayClass::Expand),
         scope: Some(Scope::Region),
@@ -138,22 +129,10 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false })),
         ..empty()
     }),
-("GetDurableExecution", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("GetDurableExecutionHistory", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("GetDurableExecutionState", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::Content)),
-        ..empty()
-    }),
-("GetAccountSettings", OperationOverlay {
-        class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-        ..empty()
-    }),
+("GetDurableExecution", lowering::denied(DenyReason::Content)),
+("GetDurableExecutionHistory", lowering::denied(DenyReason::Content)),
+("GetDurableExecutionState", lowering::denied(DenyReason::Content)),
+("GetAccountSettings", lowering::denied(DenyReason::ReferenceData)),
 ("GetAlias", OperationOverlay {
         class: Some(OverlayClass::Defer),
         defer_reason: Some("GetAlias requires correlated FunctionName and Name; ListAliases items contain Name/AliasArn but not the unqualified parent FunctionName. Need a safe complete function discovery source and ancestor-bound input correlation; do not cross-join alias names between functions. Output root AliasArn is otherwise a valid identity; no pagination.".to_owned()),

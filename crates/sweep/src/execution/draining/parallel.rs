@@ -6,13 +6,13 @@ use super::*;
 mod activity;
 pub(super) use activity::Activity;
 
-const MAX_WORKERS: usize = 64;
-
 pub(super) async fn run(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     sweep: &SweepId,
     budget: SliceBudget,
     exhausted: &std::sync::atomic::AtomicBool,
+    machine_bound: usize,
+    workers: usize,
 ) -> Result<SweepSummary, SweepError> {
     let handle = tokio::runtime::Handle::try_current()
         .map_err(|_| SweepError::InvalidConfig("account workers require a Tokio runtime"))?;
@@ -21,14 +21,20 @@ pub(super) async fn run(
             "parallel account workers require a multi-thread Tokio runtime",
         ));
     }
-    let config = context.bootstrap.config;
-    let widths = widths(config.concurrency, config.account_execution_workers)?;
+    let widths = widths(machine_bound, workers)?;
     let mut owned = Vec::new();
     owned.try_reserve_exact(widths.len())?;
     owned.resize_with(widths.len(), admission::Owned::default);
-    let result = tokio::task::block_in_place(|| {
-        scoped(context, sweep, budget, exhausted, &owned, &widths, &handle)
-    });
+    let result = if context.bootstrap.cooperative_pages {
+        Box::pin(cooperative(
+            context, sweep, budget, exhausted, &owned, &widths,
+        ))
+        .await
+    } else {
+        tokio::task::block_in_place(|| {
+            scoped(context, sweep, budget, exhausted, &owned, &widths, &handle)
+        })
+    };
     // A panic can bypass the worker's async finalizer. All workers have joined,
     // so remaining leases can now be released without racing a live sibling.
     let release = stream::iter(&owned)
@@ -48,18 +54,67 @@ pub(super) async fn run(
     }
 }
 
-fn widths(concurrency: usize, workers: usize) -> Result<Vec<usize>, SweepError> {
-    if !(1..=MAX_WORKERS.min(concurrency)).contains(&workers) {
+async fn cooperative(
+    context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
+    sweep: &SweepId,
+    budget: SliceBudget,
+    exhausted: &std::sync::atomic::AtomicBool,
+    owned: &[admission::Owned],
+    widths: &[usize],
+) -> Result<SweepSummary, SweepError> {
+    use futures_util::FutureExt as _;
+    let executor = context.bootstrap.executor;
+    let activity = Activity::new(owned.len());
+    let jobs = owned.iter().zip(widths).map(|(ledger, width)| {
+        let activity = &activity;
+        async move {
+            let task = Box::pin(run_active(
+                context,
+                sweep,
+                budget,
+                exhausted,
+                Worker {
+                    ledger,
+                    all: owned,
+                    concurrency: *width,
+                    activity: Some(activity),
+                },
+            ));
+            let result = std::panic::AssertUnwindSafe(task)
+                .catch_unwind()
+                .await
+                .unwrap_or(Err(SweepError::WorkerPanicked));
+            if result.is_err() {
+                executor.cancel();
+            }
+            result
+        }
+    });
+    let mut summary = SweepSummary::default();
+    let mut failure = None;
+    // Drain every partition before retiring any leases; preserve native worker
+    // ordinal precedence rather than using whichever result arrives first.
+    for result in futures_util::future::join_all(jobs).await {
+        if let Err(error) = result.and_then(|next| add_writes(&mut summary, next)) {
+            executor.cancel();
+            record_failure(&mut failure, error);
+        }
+    }
+    failure.map_or(Ok(summary), Err)
+}
+
+fn widths(machine_bound: usize, workers: usize) -> Result<Vec<usize>, SweepError> {
+    if workers == 0 || workers > machine_bound {
         return Err(SweepError::InvalidConfig(
-            "account worker count exceeds the page budget",
+            "account worker count exceeds the machine bound",
         ));
     }
-    let base = concurrency
+    let base = machine_bound
         .checked_div(workers)
         .ok_or(SweepError::Operation(
             "account worker partition divisor is zero",
         ))?;
-    let remainder = concurrency
+    let remainder = machine_bound
         .checked_rem(workers)
         .ok_or(SweepError::Operation(
             "account worker partition divisor is zero",
@@ -206,8 +261,8 @@ mod tests {
 
     #[test]
     fn partitions_preserve_the_exact_page_budget() -> Result<(), SweepError> {
-        for concurrency in 1_usize..=4096 {
-            for workers in 1..=concurrency.min(MAX_WORKERS) {
+        for concurrency in 1_usize..=128 {
+            for workers in 1..=concurrency {
                 let parts = widths(concurrency, workers)?;
                 assert_eq!(parts.len(), workers);
                 assert_eq!(parts.iter().sum::<usize>(), concurrency);
@@ -221,12 +276,14 @@ mod tests {
                 );
             }
         }
+        let many_workers = widths(4096, 65)?;
+        assert_eq!(many_workers.iter().sum::<usize>(), 4096);
         Ok(())
     }
 
     #[test]
     fn invalid_partitions_fail_before_starting_workers() {
-        for (pages, workers) in [(1, 0), (0, 1), (1, 2), (4096, 65)] {
+        for (pages, workers) in [(1, 0), (0, 1), (1, 2), (4096, 4097)] {
             assert!(widths(pages, workers).is_err());
         }
     }

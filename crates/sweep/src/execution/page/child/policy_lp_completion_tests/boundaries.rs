@@ -104,7 +104,7 @@ async fn given_a_persisted_child_page_when_a_mixed_native_continuation_is_reject
         scenario.seed(plan(&catalog, service, root)?).await?;
         let lease = scenario.claim().await?;
         let callable = plan(&catalog, service, root)?;
-        let (request, _) = scenario.request(callable, &lease)?;
+        let (request, _) = scenario.request(callable, &lease).await?;
         scenario
             .apply(&catalog, callable, lease, &request, roots)
             .await?;
@@ -112,7 +112,7 @@ async fn given_a_persisted_child_page_when_a_mixed_native_continuation_is_reject
             let lease = scenario.claim().await?;
             assert_eq!(lease.scope().operation().as_str(), operation);
             let callable = plan(&catalog, service, operation)?;
-            let (request, _) = scenario.request(callable, &lease)?;
+            let (request, _) = scenario.request(callable, &lease).await?;
             scenario
                 .apply(&catalog, callable, lease, &request, response)
                 .await?;
@@ -147,7 +147,7 @@ async fn reject_continuation<'a, 'catalog>(
         callable.operation_name()
     );
     assert!(lease.token().is_none());
-    let (request, wire) = scenario.request(callable, &lease)?;
+    let (request, wire) = scenario.request(callable, &lease).await?;
     assert_parent(&wire, &bound(callable, &request)?)?;
     let token_field = if callable.service_name() == "pca-connector-ad" {
         "NextToken"
@@ -174,7 +174,7 @@ async fn reject_continuation<'a, 'catalog>(
     let saved = scenario.stored(child_kind).await?;
     assert_eq!(saved.0.len(), 1);
     assert_eq!(saved.1.len(), 1);
-    let (request, wire) = scenario.request(callable, &lease)?;
+    let (request, wire) = scenario.request(callable, &lease).await?;
     assert_boundary_cursor(&wire, token_field, &token)?;
     let fresh = match field {
         "botAliasId" => "ALIAS00002",
@@ -209,7 +209,7 @@ async fn reject_continuation<'a, 'catalog>(
         callable.operation_name()
     );
     assert_eq!(retry.token(), Some(checkpoint.as_slice()));
-    let (_, wire) = scenario.request(callable, &retry)?;
+    let (_, wire) = scenario.request(callable, &retry).await?;
     assert_boundary_cursor(&wire, token_field, &token)?;
     Ok(scenario)
 }

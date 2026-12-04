@@ -24,9 +24,9 @@ pub async fn run_report_with_concurrency(
             "seed concurrency must be between 1 and 64",
         ));
     }
-    let models = SeedModels::load(catalog, scenario)?;
-    let client = seed_client(config)?;
-    let context = context(&models, &client, credentials, config);
+    let models = super::preflight(catalog, scenario)?;
+    let sdk_context = seed_context(config, credentials).await?;
+    let context = context(&models, &sdk_context, config);
     let (account, partition) = caller_account(&context).await?;
     let state = SeedState::new(
         account,
@@ -41,15 +41,12 @@ pub async fn run_report_with_concurrency(
 
 fn context<'c, 'm>(
     models: &'c SeedModels<'m>,
-    client: &'c Client,
-    credentials: &'c Credentials,
+    sdk_context: &'c Context,
     config: &'c SeedConfig,
 ) -> SeedContext<'c, 'm> {
     SeedContext {
         models,
-        client,
-        credentials,
-        config,
+        sdk_context,
         mutation_permit: config.mutation_permit(),
     }
 }

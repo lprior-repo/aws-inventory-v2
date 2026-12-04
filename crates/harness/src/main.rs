@@ -26,11 +26,6 @@ fn has_failed_check(receipt: &serde_json::Value) -> bool {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    if let [command, rest @ ..] = arguments.as_slice()
-        && command == "postgres"
-    {
-        return inventory_harness::postgres::command::run(rest).await;
-    }
     if let Some(status) = routed_command(&arguments).await {
         return status;
     }
@@ -44,35 +39,24 @@ async fn main() -> ExitCode {
 }
 
 async fn routed_command(arguments: &[String]) -> Option<ExitCode> {
-    if let [verify, command, rest @ ..] = arguments
-        && verify == "verify"
-        && command == "cloud-control"
-    {
-        return Some(run_cloud_control(rest).await);
-    }
-    if let [command, rest @ ..] = arguments
-        && command == "e2e"
-    {
-        return Some(inventory_harness::e2e::command::run(rest).await);
-    }
-    if let [command, rest @ ..] = arguments
-        && command == "probe"
-    {
-        return Some(inventory_harness::probe::command(rest).await);
-    }
-    if let [seed, draft, rest @ ..] = arguments
-        && seed == "seed"
-        && draft == "draft"
-    {
-        return Some(seed_draft(rest));
-    }
-    if let [seed, run, rest @ ..] = arguments
-        && seed == "seed"
-        && matches!(run.as_str(), "run" | "validate")
-    {
-        return Some(inventory_harness::inventory_seed::command::dispatch(run, rest).await);
-    }
-    None
+    let status = match arguments {
+        [command, rest @ ..] if command == "postgres" => {
+            inventory_harness::postgres::command::run(rest).await
+        }
+        [verify, command, rest @ ..] if verify == "verify" && command == "cloud-control" => {
+            run_cloud_control(rest).await
+        }
+        [command, rest @ ..] if command == "e2e" => {
+            inventory_harness::e2e::command::run(rest).await
+        }
+        [command, rest @ ..] if command == "probe" => inventory_harness::probe::command(rest).await,
+        [seed, draft, rest @ ..] if seed == "seed" && draft == "draft" => seed_draft(rest),
+        [seed, run, rest @ ..] if seed == "seed" && matches!(run.as_str(), "run" | "validate") => {
+            inventory_harness::inventory_seed::command::dispatch(run, rest).await
+        }
+        _ => return None,
+    };
+    Some(status)
 }
 
 async fn run_cloud_control(arguments: &[String]) -> ExitCode {

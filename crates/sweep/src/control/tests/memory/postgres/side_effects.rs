@@ -44,9 +44,20 @@ async fn memory_shadow_rejects_partial_and_existing_account_without_changing_pub
             assert_eq!(snapshot(url, ACCOUNT).await?, empty);
 
             let fresh_sweep = fresh.sweep().as_str().to_owned();
+            store
+                .validate_memory_shadow_account(fresh.account())
+                .await?;
             store.publish_memory_shadow(fresh).await?;
             let fresh_rows = snapshot(url, ACCOUNT).await?;
             assert_published(&fresh_rows, &fresh_sweep);
+            assert!(matches!(
+                store
+                    .validate_memory_shadow_account(duplicate.account())
+                    .await,
+                Err(StoreError::Invalid(
+                    "memory shadow requires a fresh unfenced account and sweep"
+                ))
+            ));
             assert_eq!(snapshot(url, OTHER_ACCOUNT).await?, other_rows);
 
             assert!(matches!(

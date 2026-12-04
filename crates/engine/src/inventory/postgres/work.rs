@@ -8,6 +8,8 @@ use crate::inventory::{StoreError, SweepId, WorkLease, WorkSpec};
 use inventory_core::inventory::ScopeOutcome;
 use sqlx::{Postgres, Transaction};
 
+const ANALYZE_SEED_ROWS: usize = 1_000;
+
 impl PgStore {
     pub async fn seed_works(&self, works: &[WorkSpec]) -> Result<(), StoreError> {
         self.seed_works_guarded(works, None).await
@@ -44,6 +46,18 @@ impl PgStore {
             .await?;
         }
         tx.commit().await?;
+        // Every claim runs under the global lease lock. A freshly seeded queue
+        // has no statistics until autovacuum's next naptime (up to a minute),
+        // and claims planned without them made the lock the sweep's bottleneck.
+        // Seeding is already durable, so a failed statistics refresh only
+        // costs claim speed and must not fail the sweep.
+        if works.len() >= ANALYZE_SEED_ROWS
+            && let Err(error) = sqlx::query("ANALYZE inventory.work_queue")
+                .execute(&self.pool)
+                .await
+        {
+            tracing::warn!(%error, "could not refresh work queue statistics");
+        }
         Ok(())
     }
 }

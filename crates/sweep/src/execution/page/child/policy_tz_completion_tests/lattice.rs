@@ -14,11 +14,22 @@ async fn given_services_networks_listeners_and_ip_or_lambda_groups_when_summary_
     let buckets = catalog
         .lookup("s3", "ListBuckets")
         .ok_or("S3 sink producer absent")?;
-    let (request, wire) = scenario.request(buckets, &lease)?;
-    assert_eq!(wire.method(), http::Method::GET);
-    assert_eq!(wire.uri().host(), Some("s3.us-east-1.amazonaws.com"));
-    scenario.apply_wire(&catalog,buckets,lease,&request,
-        b"<ListAllMyBucketsResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Owner><ID>owned-account</ID><DisplayName>inventory</DisplayName></Owner><Buckets><Bucket><Name>inventory-access-logs</Name><CreationDate>2026-01-01T00:00:00Z</CreationDate></Bucket></Buckets></ListAllMyBucketsResult>").await?;
+    let (request, wire) = scenario.request(buckets, &lease).await?;
+    assert_replay_host(&wire)?;
+    let endpoint = routing::resolve(buckets, &RegionId::parse("us-east-1")?)?;
+    assert_eq!(
+        http::Uri::try_from(endpoint.url.as_str())?.host(),
+        Some("s3.us-east-1.amazonaws.com")
+    );
+    scenario
+        .apply(
+            &catalog,
+            buckets,
+            lease,
+            &request,
+            json!({"Owner":{"ID":"owned-account","DisplayName":"inventory"},"Buckets":[{"Name":"inventory-access-logs","CreationDate":"2026-01-01T00:00:00Z"}]}),
+        )
+        .await?;
     scenario = scenario.reopen(&catalog).await?;
     scenario
         .assert_ids_at(

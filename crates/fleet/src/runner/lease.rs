@@ -90,9 +90,5 @@ async fn finish(
         .release_fleet(lease)
         .await
         .map_err(super::store_failure);
-    match (result, released) {
-        (Err(error), _) => Err(error),
-        (Ok(_), Err(error)) => Err(error),
-        (Ok(report), Ok(())) => Ok(report),
-    }
+    result.and_then(|report| released.map(|()| report))
 }

@@ -21,11 +21,32 @@ fn given_available_process_metrics_when_printed_then_values_and_availability_are
     summary.metrics.cpu_user_ms = 10;
     summary.metrics.cpu_system_ms = 20;
     summary.metrics.peak_rss_kb = 30;
+    summary.metrics.requests_sent = Some(7);
+    summary.metrics.bytes_read = Some(800);
+    summary.metrics.request_errors = Some(1);
+    summary.metrics.connections_opened = Some(2);
+    summary.metrics.requests_reused = Some(3);
+    summary.metrics.http2_requests = Some(4);
+    summary.metrics.handshake_ns = Some(5);
+    summary.metrics.hosts = Some(6);
     let mut output = Vec::new();
     write_summary(&mut output, summary)?;
+    let text = std::str::from_utf8(&output)?;
+    for metric in [
+        "requests_sent=7",
+        "bytes_read=800",
+        "request_errors=1",
+        "connections_opened=2",
+        "requests_reused=3",
+        "http2_requests=4",
+        "handshake_ns=5",
+        "hosts=6",
+        "decode_ns=0",
+    ] {
+        assert!(text.contains(metric), "missing {metric}");
+    }
     assert!(
-        std::str::from_utf8(&output)?
-            .contains("cpu_user_ms=10 cpu_system_ms=20 peak_rss_kb=30 process_metrics=available\n")
+        text.contains("cpu_user_ms=10 cpu_system_ms=20 peak_rss_kb=30 process_metrics=available\n")
     );
     Ok(())
 }
@@ -53,5 +74,78 @@ fn given_missing_child_sources_when_summary_printed_then_skipped_count_is_visibl
     let mut output = Vec::new();
     write_summary(&mut output, summary)?;
     assert!(std::str::from_utf8(&output)?.contains("child_requests_skipped=21"));
+    Ok(())
+}
+
+#[test]
+fn given_throttled_and_unthrottled_buckets_when_printed_then_observations_are_plain_text()
+-> TestResult {
+    let mut summary = SweepSummary::default();
+    summary.aws_limits = vec![
+        inventory_sweep::BucketLimit {
+            bucket: "s3:us-east-1".to_owned(),
+            requests: 12,
+            throttles: 2,
+            peak_in_flight: 8,
+            in_flight_at_first_throttle: Some(6),
+            concurrency_target: Some(4),
+        },
+        inventory_sweep::BucketLimit {
+            bucket: "ec2:us-east-1".to_owned(),
+            requests: 3,
+            throttles: 0,
+            peak_in_flight: 3,
+            in_flight_at_first_throttle: None,
+            concurrency_target: None,
+        },
+    ];
+    let mut output = Vec::new();
+    write_summary(&mut output, summary)?;
+    let text = std::str::from_utf8(&output)?;
+    assert!(text.contains("s3:us-east-1 | 12 | 2 | 8 | 6 | 4"));
+    assert!(!text.contains("ec2:us-east-1 |"));
+    assert!(text.contains("Never-throttled buckets: 1"));
+    assert!(text.contains("Observed thresholds; AWS does not publish most read-API rate quotas."));
+    Ok(())
+}
+
+#[test]
+fn given_phase_and_scope_metrics_when_printed_then_timings_are_rendered() -> TestResult {
+    let mut summary = SweepSummary::default();
+    summary.metrics.bootstrap_ms = 12;
+    summary.metrics.pages = 4;
+    summary.metrics.api_attempts = 7;
+    summary.metrics.api_retries = 2;
+    summary.metrics.store_commit_ns = 900;
+    summary.metrics.store_commits = 4;
+    summary.metrics.phase_timing = Some(inventory_sweep::SweepPhaseTiming {
+        catalog_loaded_ms: 4,
+        first_aws_request_ms: Some(9),
+        last_aws_response_ms: Some(20),
+        final_commit_ms: Some(22),
+        exit_ms: 30,
+    });
+    summary
+        .metrics
+        .slowest_scopes
+        .push(inventory_sweep::SlowScopeMetric {
+            service: "ec2".to_owned(),
+            operation: "DescribeInstances".to_owned(),
+            region: "us-east-1".to_owned(),
+            wall_ns: 1_250_000,
+            pages: 4,
+            retries: 2,
+        });
+    let mut output = Vec::new();
+    write_summary(&mut output, summary)?;
+    let text = std::str::from_utf8(&output)?;
+    assert!(text.contains(
+        "timing_known bootstrap_ms=12 seed_ms=0 drain_ms=0 pages=4 api_attempts=7 api_retries=2 store_commit_ns=900 store_commits=4"
+    ));
+    assert!(text.contains(
+        "phase_wall_ms collection_start_to_catalog_loaded=4 catalog_loaded_to_first_aws_request=5 first_aws_request_to_last_aws_response=11 last_aws_response_to_final_commit=2 final_commit_to_collection_exit=8"
+    ));
+    assert!(text.contains("  ec2 DescribeInstances us-east-1 4 1250000 2"));
+    assert!(text.contains("longest_lease_chain=deferred"));
     Ok(())
 }

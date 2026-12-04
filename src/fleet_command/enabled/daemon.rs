@@ -7,17 +7,22 @@ pub(crate) async fn daemon(options: FleetDaemonArgs) -> Result<ExitCode> {
         matches!(options.run.resume, FleetResume::IfPresent),
         "warm daemon requires --resume if-present"
     );
-    let plan = read_plan(&options.run.input.plan)?;
+    let plan = read_plan(&options.run.input.plan, &Host::probe())?;
     let shard = Shard::new(options.run.input.shard_index, options.run.input.shard_count)?;
     let bytes = read_catalog(&options.run.input.catalog)?;
-    let catalog = RuntimeCatalog::from_bytes(&bytes)?.select_services(plan.services())?;
+    let full_catalog = CompleteCatalog::from_bytes(&bytes)?;
+    let selected = selected_catalog(&full_catalog, plan.services())?;
+    let catalog: &RuntimeCatalog<'_> = match &selected {
+        Some(catalog) => catalog,
+        None => &full_catalog,
+    };
     let value = std::env::var(&options.run.database_env)
         .with_context(|| format!("set {} to the PostgreSQL URL", options.run.database_env))?;
     let url = DatabaseUrl::parse(&value)?;
-    let store = Arc::new(super::open_store(&url, &catalog, &options.run).await?);
+    let store = Arc::new(super::open_store(&url, &full_catalog, &options.run).await?);
     let grace =
         std::time::Duration::from_secs(u64::from(plan.budget().spec().shutdown_grace_seconds));
-    let result = serve(&plan, &catalog, &store, shard, &value, options).await;
+    let result = serve(&plan, catalog, &store, shard, &value, options).await;
     let closed = super::close_store(store, grace).await;
     let code = result?;
     closed?;

@@ -79,7 +79,7 @@ pub struct FleetPlanArgs {
     pub services: Vec<String>,
     #[arg(
         long,
-        help = "Optional JSON BudgetSpec; omitted fields use bounded defaults"
+        help = "Optional JSON BudgetSpec; without a budget, accounts can use the shared page window and available execution workers"
     )]
     pub budget: Option<PathBuf>,
 }

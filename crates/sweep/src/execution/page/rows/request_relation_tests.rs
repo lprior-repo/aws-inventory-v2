@@ -22,7 +22,6 @@ use inventory_core::{
 use inventory_engine::inventory::{
     PageCommit, PgStore, SchemaRegistry, SweepId, WorkLease, WorkSpec,
 };
-use serde_json::json;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 

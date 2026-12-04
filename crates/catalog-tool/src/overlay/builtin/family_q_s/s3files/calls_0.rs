@@ -1,4 +1,4 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::{Input, Inventory, ResourceIdentity};
 use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
@@ -18,7 +18,11 @@ pub(super) const CALLS: &[Inventory] = &[
         identity: ResourceIdentity::Key(&["mountTargetId"]),
         token: Some(("nextToken", "nextToken")),
         scope: Scope::Region,
-        input: &[],
+        input: &[Input::Parent(
+            "fileSystemId",
+            "ListFileSystems",
+            "fileSystemId",
+        )],
         tags: None,
         queryable: &[],
     },

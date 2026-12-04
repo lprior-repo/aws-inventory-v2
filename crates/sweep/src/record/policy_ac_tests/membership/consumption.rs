@@ -56,7 +56,7 @@ pub(super) async fn run(
         None,
     )?;
     let root_request = input::root_bindings(parent, Some(&account), Some(&region))?;
-    let root_response = decode(parent, &root_body)?;
+    let root_response = fixture_record(&root_body)?;
     let context = child::Context::new(parent, &sweep, &account, &home, &consumers);
     let (parents, children) = child::policy_dfgk_tests::project_children(
         &catalog,

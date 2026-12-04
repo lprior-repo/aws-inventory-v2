@@ -1,148 +1,31 @@
-use super::super::empty;
+use super::super::lowering::denied;
 use crate::classes::DenyReason;
-use crate::overlay::{NameError, OperationOverlay, OverlayClass};
+use crate::overlay::{NameError, OperationOverlay};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "ResyncMFADevice",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "SendDelegationToken",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "SetDefaultPolicyVersion",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("ResyncMFADevice", denied(DenyReason::Mutating)),
+        ("SendDelegationToken", denied(DenyReason::Mutating)),
+        ("SetDefaultPolicyVersion", denied(DenyReason::Mutating)),
         (
             "SetSecurityTokenServicePreferences",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
+            denied(DenyReason::Mutating),
         ),
-        (
-            "SimulateCustomPolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-                ..empty()
-            },
-        ),
-        (
-            "SimulatePrincipalPolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::ReferenceData)),
-                ..empty()
-            },
-        ),
-        (
-            "TagInstanceProfile",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "TagMFADevice",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "TagOpenIDConnectProvider",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "TagPolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "TagRole",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "TagSAMLProvider",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "TagServerCertificate",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "TagUser",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UntagInstanceProfile",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UntagMFADevice",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UntagOpenIDConnectProvider",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UntagPolicy",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UntagRole",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
-        (
-            "UntagSAMLProvider",
-            OperationOverlay {
-                class: Some(OverlayClass::Deny(DenyReason::Mutating)),
-                ..empty()
-            },
-        ),
+        ("SimulateCustomPolicy", denied(DenyReason::ReferenceData)),
+        ("SimulatePrincipalPolicy", denied(DenyReason::ReferenceData)),
+        ("TagInstanceProfile", denied(DenyReason::Mutating)),
+        ("TagMFADevice", denied(DenyReason::Mutating)),
+        ("TagOpenIDConnectProvider", denied(DenyReason::Mutating)),
+        ("TagPolicy", denied(DenyReason::Mutating)),
+        ("TagRole", denied(DenyReason::Mutating)),
+        ("TagSAMLProvider", denied(DenyReason::Mutating)),
+        ("TagServerCertificate", denied(DenyReason::Mutating)),
+        ("TagUser", denied(DenyReason::Mutating)),
+        ("UntagInstanceProfile", denied(DenyReason::Mutating)),
+        ("UntagMFADevice", denied(DenyReason::Mutating)),
+        ("UntagOpenIDConnectProvider", denied(DenyReason::Mutating)),
+        ("UntagPolicy", denied(DenyReason::Mutating)),
+        ("UntagRole", denied(DenyReason::Mutating)),
+        ("UntagSAMLProvider", denied(DenyReason::Mutating)),
     ])
 }

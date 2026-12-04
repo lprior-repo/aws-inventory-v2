@@ -1,5 +1,6 @@
 use super::support::{
-    arn, bound, correlated, inventory, key, queried, reviewed_with_model_deferrals, token,
+    arn_paged, bound, correlated, inventory, key_paged, queried, reviewed_with_model_deferrals,
+    token,
 };
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -8,33 +9,23 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "datazone",
         vec![
             queried(
-                inventory(
-                    "ListDomains",
-                    "items",
-                    arn("arn")?,
-                    token("nextToken", "nextToken")?,
-                )?,
+                arn_paged("ListDomains", "items", "arn", "nextToken")?,
                 &["arn", "id", "name", "managedAccountId", "status"],
             )?,
             queried(
                 bound(
-                    inventory(
-                        "ListProjects",
-                        "items",
-                        key(&["domainId", "id"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
+                    key_paged("ListProjects", "items", &["domainId", "id"], "nextToken")?,
                     &[("domainIdentifier", "ListDomains", "id")],
                 )?,
                 &["domainId", "id", "name", "projectStatus", "domainUnitId"],
             )?,
             queried(
                 bound(
-                    inventory(
+                    key_paged(
                         "ListEnvironments",
                         "items",
-                        key(&["domainId", "id"])?,
-                        token("nextToken", "nextToken")?,
+                        &["domainId", "id"],
+                        "nextToken",
                     )?,
                     &[
                         ("domainIdentifier", "ListProjects", "domainId"),
@@ -55,11 +46,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 bound(
-                    inventory(
+                    key_paged(
                         "ListEnvironmentProfiles",
                         "items",
-                        key(&["domainId", "id"])?,
-                        token("nextToken", "nextToken")?,
+                        &["domainId", "id"],
+                        "nextToken",
                     )?,
                     &[("domainIdentifier", "ListDomains", "id")],
                 )?,
@@ -86,11 +77,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
             queried(
                 bound(
-                    inventory(
+                    key_paged(
                         "ListDataSources",
                         "items",
-                        key(&["domainId", "dataSourceId"])?,
-                        token("nextToken", "nextToken")?,
+                        &["domainId", "dataSourceId"],
+                        "nextToken",
                     )?,
                     &[
                         ("domainIdentifier", "ListProjects", "domainId"),

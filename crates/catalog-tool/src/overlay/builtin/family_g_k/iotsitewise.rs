@@ -78,12 +78,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             Some(("nextToken", "nextToken")),
             &["id"],
         )?,
-        policy::regional_query(
+        policy::regional_arn_query(
             "ListComputationModels",
             "computationModelSummaries",
-            policy::arn("arn")?,
+            "arn",
             Some(("nextToken", "nextToken")),
-            &["arn"],
         )?,
         (
             "ListProjects",

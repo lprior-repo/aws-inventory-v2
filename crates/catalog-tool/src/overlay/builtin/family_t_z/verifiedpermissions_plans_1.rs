@@ -1,4 +1,4 @@
-use super::{bind, inventory, path, paths, token};
+use super::{bind, inventory, path, paths, regional_arn, token};
 use crate::overlay::{FixedValue, Identity, NameError, OperationOverlay, Paginator, Scope};
 
 pub(super) fn get_identity_source() -> Result<OperationOverlay, NameError> {
@@ -25,12 +25,7 @@ pub(super) fn get_identity_source() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn get_policy_store() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "$",
-        Identity::Arn(path("arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("$", "arn")?;
     operation.queryable = paths(&[
         "policyStoreId",
         "arn",
@@ -52,12 +47,7 @@ pub(super) fn get_policy_store() -> Result<OperationOverlay, NameError> {
 }
 
 pub(super) fn get_policy_store_alias() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "$",
-        Identity::Arn(path("aliasArn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
+    let mut operation = regional_arn("$", "aliasArn")?;
     operation.queryable = paths(&["aliasName", "policyStoreId", "aliasArn", "state"])?;
     bind(
         &mut operation,

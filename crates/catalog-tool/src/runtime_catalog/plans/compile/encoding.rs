@@ -277,26 +277,15 @@ fn is_scalar_kind(kind: &str) -> bool {
 }
 
 fn identity_uses_member(identity: &crate::overlay::Identity, member: &str) -> bool {
-    use crate::overlay::{Identity, IdentityField};
+    use crate::overlay::Identity;
     match identity {
         Identity::Arn(path) | Identity::MapArn { path, .. } => member_path_matches(path, member),
         Identity::Key(paths) => paths.iter().any(|path| member_path_matches(path, member)),
         Identity::Template(template) => super::super::identity::fields(template)
             .any(|path| member_path_matches_text(path, member)),
-        Identity::CorrelatedKey(fields) => fields.iter().any(|field| match field {
-            IdentityField::Selected(path)
-            | IdentityField::SelectedDigest(path)
-            | IdentityField::SelectedArn(path)
-            | IdentityField::SelectedInteger { path, .. }
-            | IdentityField::SelectedStringList { path, .. }
-            | IdentityField::MapValue { path, .. } => member_path_matches(path, member),
-            IdentityField::Context {
-                source: crate::overlay::ContextSource::SelectedItem,
-                path,
-                ..
-            } => member_path_matches(path, member),
-            _ => false,
-        }),
+        Identity::CorrelatedKey(fields) => fields
+            .iter()
+            .any(|field| selected_field_uses_member(field, member)),
         Identity::Choice(choice) => match choice {
             crate::overlay::IdentityChoice::PreferArn { path, fallback, .. } => {
                 member_path_matches(path, member) || leaf_uses_member(fallback, member)
@@ -320,8 +309,24 @@ fn member_path_matches_text(path: &str, member: &str) -> bool {
 }
 
 fn leaf_uses_member(leaf: &crate::overlay::IdentityLeaf, member: &str) -> bool {
-    use crate::overlay::{IdentityField, IdentityLeaf};
-    let field_matches = |field: &IdentityField| match field {
+    use crate::overlay::IdentityLeaf;
+    match leaf {
+        IdentityLeaf::Arn(path) => member_path_matches(path, member),
+        IdentityLeaf::OwnedArn { path, owner, .. } => {
+            member_path_matches(path, member) || member_path_matches(owner, member)
+        }
+        IdentityLeaf::Key(paths) => paths.iter().any(|path| member_path_matches(path, member)),
+        IdentityLeaf::Template(template) => super::super::identity::fields(template)
+            .any(|path| member_path_matches_text(path, member)),
+        IdentityLeaf::Fields(fields) => fields
+            .iter()
+            .any(|field| selected_field_uses_member(field, member)),
+    }
+}
+
+fn selected_field_uses_member(field: &crate::overlay::IdentityField, member: &str) -> bool {
+    use crate::overlay::IdentityField;
+    match field {
         IdentityField::Selected(path)
         | IdentityField::SelectedDigest(path)
         | IdentityField::SelectedArn(path)
@@ -334,16 +339,6 @@ fn leaf_uses_member(leaf: &crate::overlay::IdentityLeaf, member: &str) -> bool {
             ..
         } => member_path_matches(path, member),
         _ => false,
-    };
-    match leaf {
-        IdentityLeaf::Arn(path) => member_path_matches(path, member),
-        IdentityLeaf::OwnedArn { path, owner, .. } => {
-            member_path_matches(path, member) || member_path_matches(owner, member)
-        }
-        IdentityLeaf::Key(paths) => paths.iter().any(|path| member_path_matches(path, member)),
-        IdentityLeaf::Template(template) => super::super::identity::fields(template)
-            .any(|path| member_path_matches_text(path, member)),
-        IdentityLeaf::Fields(fields) => fields.iter().any(field_matches),
     }
 }
 

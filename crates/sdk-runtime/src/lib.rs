@@ -1,0 +1,34 @@
+#![forbid(unsafe_code)]
+#![deny(unused_must_use)]
+
+mod context;
+mod error;
+mod input;
+mod latency;
+mod page;
+mod response_body;
+mod response_metadata;
+mod stats;
+mod transport;
+mod wire_presence;
+
+pub use aws_smithy_runtime_api::client::http::SharedHttpClient;
+pub use aws_types::region::Region;
+pub use context::{Context, ContextOptions, DEFAULT_MAX_BODY_BYTES, StatisticsHandle};
+pub use error::{
+    SdkErrorKind, SdkServiceError, exact_f32, exact_f64, header_body_codes_disagree, map_sdk_error,
+    narrow_f32,
+};
+pub use input::operation_input_fields;
+pub use latency::{ApiLatencySummary, LatencySummary, ServiceLatencySummary, duration_ns};
+pub use page::{InvokeFuture, Page};
+pub use response_metadata::{
+    ResponseBodyEof, ResponseCapture, ResponseCaptureInterceptor, ResponseMetadata,
+    response_capture,
+};
+pub use stats::Statistics;
+pub use transport::{
+    BodyLimitError, DEFAULT_CONNECT_TIMEOUT, DEFAULT_MAX_CONNECTIONS, HttpClientOptions,
+    IDLE_TIMEOUT_RANGE, shared_http_client,
+};
+pub use wire_presence::{WirePresence, WirePresenceInterceptor, WireProtocol, wire_presence};

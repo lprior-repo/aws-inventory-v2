@@ -1,3 +1,4 @@
+use crate::command_output::write_aws_throttling;
 use anyhow::Result;
 use inventory_sweep::{SweepMetrics, SweepSummary};
 use std::io::Write;
@@ -23,7 +24,117 @@ fn write_summary(output: &mut impl Write, summary: SweepSummary) -> Result<()> {
         summary.graph_pending,
         summary.work_remaining
     )?;
-    write_metrics(output, &summary.metrics)
+    write_metrics(output, &summary.metrics)?;
+    write_timing_diagnostics(output, &summary.metrics)?;
+    write_aws_throttling(output, &summary.aws_limits)
+}
+
+fn write_timing_diagnostics(output: &mut impl Write, metrics: &SweepMetrics) -> Result<()> {
+    if metrics.phase_timing.is_none()
+        && metrics.slowest_scopes.is_empty()
+        && metrics.bootstrap_ms == 0
+        && metrics.seed_ms == 0
+        && metrics.drain_ms == 0
+        && metrics.api_attempts == 0
+        && metrics.pages == 0
+        && metrics.store_commits == 0
+    {
+        return Ok(());
+    }
+    writeln!(
+        output,
+        "timing_known bootstrap_ms={} seed_ms={} drain_ms={} pages={} api_attempts={} api_retries={} store_commit_ns={} store_commits={}",
+        metrics.bootstrap_ms,
+        metrics.seed_ms,
+        metrics.drain_ms,
+        metrics.pages,
+        metrics.api_attempts,
+        metrics.api_retries,
+        metrics.store_commit_ns,
+        metrics.store_commits
+    )?;
+    match metrics.phase_timing {
+        Some(timing) => write_phase_walls(output, timing)?,
+        None => writeln!(output, "phase_wall_ms=unavailable")?,
+    }
+    write_slowest_scopes(output, &metrics.slowest_scopes)?;
+    writeln!(
+        output,
+        "longest_lease_chain=deferred (page hooks are Pipeline-owned)"
+    )?;
+    Ok(())
+}
+
+fn write_phase_walls(
+    output: &mut impl Write,
+    timing: inventory_sweep::SweepPhaseTiming,
+) -> Result<()> {
+    write!(output, "phase_wall_ms")?;
+    write_phase_delta(
+        output,
+        "collection_start_to_catalog_loaded",
+        Some(0),
+        Some(timing.catalog_loaded_ms),
+    )?;
+    write_phase_delta(
+        output,
+        "catalog_loaded_to_first_aws_request",
+        Some(timing.catalog_loaded_ms),
+        timing.first_aws_request_ms,
+    )?;
+    write_phase_delta(
+        output,
+        "first_aws_request_to_last_aws_response",
+        timing.first_aws_request_ms,
+        timing.last_aws_response_ms,
+    )?;
+    write_phase_delta(
+        output,
+        "last_aws_response_to_final_commit",
+        timing.last_aws_response_ms,
+        timing.final_commit_ms,
+    )?;
+    write_phase_delta(
+        output,
+        "final_commit_to_collection_exit",
+        timing.final_commit_ms,
+        Some(timing.exit_ms),
+    )?;
+    Ok(writeln!(output)?)
+}
+
+fn write_phase_delta(
+    output: &mut impl Write,
+    name: &str,
+    start_ms: Option<u64>,
+    end_ms: Option<u64>,
+) -> Result<()> {
+    write!(output, " {name}=")?;
+    match (start_ms, end_ms) {
+        (Some(start), Some(end)) => write!(output, "{}", end.saturating_sub(start))?,
+        _ => write!(output, "unavailable")?,
+    }
+    Ok(())
+}
+
+fn write_slowest_scopes(
+    output: &mut impl Write,
+    scopes: &[inventory_sweep::SlowScopeMetric],
+) -> Result<()> {
+    writeln!(
+        output,
+        "slowest_scopes service operation region pages wall_ns retries"
+    )?;
+    if scopes.is_empty() {
+        writeln!(output, "  none")?;
+    }
+    Ok(scopes.iter().try_for_each(|scope| {
+        writeln!(
+            output,
+            "  {} {} {} {} {} {}",
+            scope.service, scope.operation, scope.region, scope.pages, scope.wall_ns, scope.retries
+        )
+    })?)
 }
 
 fn write_metrics(output: &mut impl Write, metrics: &SweepMetrics) -> Result<()> {
@@ -40,18 +151,24 @@ fn write_metrics(output: &mut impl Write, metrics: &SweepMetrics) -> Result<()> 
 fn write_network(output: &mut impl Write, metrics: &SweepMetrics) -> Result<()> {
     write!(
         output,
-        " api_attempts={} api_retries={} api_throttles={} connections_opened={} requests_sent={} requests_reused={} http2_requests={} bytes_read={} handshake_ns={} hosts={}",
-        metrics.api_attempts,
-        metrics.api_retries,
-        metrics.api_throttles,
-        metrics.connections_opened,
-        metrics.requests_sent,
-        metrics.requests_reused,
-        metrics.http2_requests,
-        metrics.bytes_read,
-        metrics.handshake_ns,
-        metrics.hosts
+        " api_attempts={} api_retries={} api_throttles={}",
+        metrics.api_attempts, metrics.api_retries, metrics.api_throttles
     )?;
+    write_transport_metric(output, "connections_opened", metrics.connections_opened)?;
+    write_transport_metric(output, "requests_sent", metrics.requests_sent)?;
+    write_transport_metric(output, "requests_reused", metrics.requests_reused)?;
+    write_transport_metric(output, "http2_requests", metrics.http2_requests)?;
+    write_transport_metric(output, "bytes_read", metrics.bytes_read)?;
+    write_transport_metric(output, "handshake_ns", metrics.handshake_ns)?;
+    write_transport_metric(output, "hosts", metrics.hosts)?;
+    write_transport_metric(output, "request_errors", metrics.request_errors)
+}
+
+fn write_transport_metric(output: &mut impl Write, name: &str, value: Option<u64>) -> Result<()> {
+    match value {
+        Some(value) => write!(output, " {name}={value}")?,
+        None => write!(output, " {name}=unavailable")?,
+    }
     Ok(())
 }
 

@@ -2,7 +2,7 @@ use super::*;
 use crate::inventory_seed::model::{
     PreparedIdentity, PreparedNestedBinding, PreparedResource, PreparedTemplate, Selector,
 };
-use crate::inventory_seed::{SeedIdentityEvidence, SeedScope, StepId};
+use crate::inventory_seed::{SeedIdentityEvidence, SeedScenario, SeedScope, SeedStep, StepId};
 use inventory_core::record::Key;
 use std::collections::BTreeMap;
 
@@ -17,6 +17,68 @@ fn state() -> Result<SeedState, SeedError> {
     ))
 }
 
+#[tokio::test]
+async fn given_unreviewed_mutation_when_scenario_runs_then_preflight_rejects_before_transport()
+-> TestResult {
+    let bytes = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../aws-inventory-v2/.local/runs/live-full.yusGyrKR/aws-api.catalog"),
+    )?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let scenario = SeedScenario::new(vec![SeedStep::auxiliary(
+        StepId::new(0),
+        "ec2".into(),
+        "RunInstances".into(),
+        Vec::new(),
+    )])?;
+    let work = tempfile::tempdir()?;
+    let ca = work.path().join("ca.pem");
+    let certificate = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()])?;
+    std::fs::write(&ca, certificate.cert.pem())?;
+    let config = SeedConfig::new("https://127.0.0.1:1", &ca, "us-east-1")?;
+    let credentials = Credentials::new("TEST", "TEST", None, None, "preflight-test");
+    let error = run_scenario(&catalog, &config, &credentials, scenario)
+        .await
+        .err()
+        .ok_or("unreviewed mutation passed seed preflight")?;
+    assert_eq!(
+        error.to_string(),
+        "invalid emulator seed configuration: seed operation is not supported by the checked SDK dispatch"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn given_unsupported_report_step_when_report_runs_then_preflight_rejects_before_transport()
+-> TestResult {
+    let bytes = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../aws-inventory-v2/.local/runs/live-full.yusGyrKR/aws-api.catalog"),
+    )?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let scenario = SeedScenario::new(vec![SeedStep::auxiliary(
+        StepId::new(0),
+        "ec2".into(),
+        "RunInstances".into(),
+        Vec::new(),
+    )])?;
+    let work = tempfile::tempdir()?;
+    let ca = work.path().join("ca.pem");
+    let certificate = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()])?;
+    std::fs::write(&ca, certificate.cert.pem())?;
+    let config = SeedConfig::new("https://127.0.0.1:1", &ca, "us-east-1")?;
+    let credentials = Credentials::new("TEST", "TEST", None, None, "preflight-test");
+    let error = run_report(&catalog, &config, &credentials, &scenario)
+        .await
+        .err()
+        .ok_or("unsupported operation passed report preflight")?;
+    assert_eq!(
+        error.to_string(),
+        "invalid emulator seed configuration: seed operation is not supported by the checked SDK dispatch"
+    );
+    Ok(())
+}
+
 fn spec(identity: PreparedIdentity, scope: SeedScope) -> Result<PreparedResource, SeedError> {
     Ok(PreparedResource {
         kind: Kind::parse("AWS::Example::Resource")?,
@@ -27,7 +89,7 @@ fn spec(identity: PreparedIdentity, scope: SeedScope) -> Result<PreparedResource
 }
 
 fn observed() -> Result<Record, SeedError> {
-    wire::input_record([
+    sdk::input_record([
         (
             vec![FieldId::new(1)?],
             Value::Map(BTreeMap::from([(
@@ -53,7 +115,7 @@ fn given_account_scope_when_response_identity_recorded_then_key_is_global_and_tr
         PreparedIdentity::Response(vec![Selector::Field(FieldId::new(1)?)]),
         SeedScope::Account,
     )?;
-    let record = wire::input_record([(
+    let record = sdk::input_record([(
         vec![FieldId::new(1)?],
         Value::Text(String::from("observed-id")),
     )])?;
@@ -100,7 +162,7 @@ fn given_unit_response_when_request_identity_recorded_then_explicit_provenance_a
         },
         SeedScope::Regional,
     )?;
-    let record = wire::input_record(std::iter::empty::<(Vec<FieldId>, Value)>())?;
+    let record = sdk::input_record(std::iter::empty::<(Vec<FieldId>, Value)>())?;
     let inputs = [(
         vec![FieldId::new(2)?],
         Value::Text(String::from("alias/requested")),
@@ -205,7 +267,7 @@ fn given_nested_list_placeholder_when_materialized_then_encoded_request_contains
         path: vec![FieldId::new(5)?],
         value: PreparedInputValue::Template(template),
     };
-    let record = wire::input_record([materialize_input(&state, &input)?])?;
+    let record = sdk::input_record([materialize_input(&state, &input)?])?;
     let path = [
         Selector::Field(FieldId::new(5)?),
         Selector::Field(field),
@@ -241,7 +303,7 @@ fn given_invalid_request_identity_when_materialized_then_missing_or_nontext_valu
         },
         SeedScope::Regional,
     )?;
-    let record = wire::input_record(std::iter::empty::<(Vec<FieldId>, Value)>())?;
+    let record = sdk::input_record(std::iter::empty::<(Vec<FieldId>, Value)>())?;
     assert!(identity::resources(&state, StepId::new(0), &spec, &record, &[]).is_err());
     assert!(
         identity::resources(

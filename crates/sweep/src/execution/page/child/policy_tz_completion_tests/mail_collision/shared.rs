@@ -18,7 +18,7 @@ async fn given_identical_workmail_native_child_ids_when_one_actual_producer_reti
             let plan = catalog
                 .lookup("workmail", lease.scope().operation().as_str())
                 .ok_or("shared collision producer absent")?;
-            let (request, wire) = scenario.request(plan, &lease)?;
+            let (request, wire) = scenario.request(plan, &lease).await?;
             let native: Json = serde_json::from_slice(wire.body())?;
             let body = if round > 0 && plan.operation_name() == "ListUsers" {
                 assert!(organizations.contains(&text(&request, "OrganizationId")?));

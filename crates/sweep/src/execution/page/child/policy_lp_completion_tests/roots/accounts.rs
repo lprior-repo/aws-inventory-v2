@@ -34,7 +34,7 @@ async fn given_macie_current_and_former_members_when_all_metadata_pages_resume_t
             .ok_or("unexpected Macie work")?;
         let callable = plan(&catalog, "macie2", &operation)?;
         let second = lease.token().is_some();
-        let (request, wire) = scenario.request(callable, &lease)?;
+        let (request, wire) = scenario.request(callable, &lease).await?;
         assert_cursor(&wire, second)?;
         assert!(seen.insert((operation.clone(), second)));
         let label = if second { "former" } else { "current" };
@@ -91,7 +91,7 @@ async fn given_both_proton_connection_roles_when_native_pages_overlap_then_indep
     for _ in 0..4 {
         let lease = scenario.claim().await?;
         let second = lease.token().is_some();
-        let (request, wire) = scenario.request(callable, &lease)?;
+        let (request, wire) = scenario.request(callable, &lease).await?;
         let native: Json = serde_json::from_slice(wire.body())?;
         let role = text(&native, "requestedBy")?;
         assert!(["MANAGEMENT_ACCOUNT", "ENVIRONMENT_ACCOUNT"].contains(&role.as_str()));
@@ -141,7 +141,7 @@ async fn given_code_signing_configs_when_scalar_function_arn_pages_resume_then_l
         let operation = lease.scope().operation().as_str().to_owned();
         let callable = plan(&catalog, "lambda", &operation)?;
         let second = lease.token().is_some();
-        let (request, wire) = scenario.request(callable, &lease)?;
+        let (request, wire) = scenario.request(callable, &lease).await?;
         assert_cursor(&wire, second)?;
         let body = if operation == "ListCodeSigningConfigs" {
             json!({"CodeSigningConfigs":[{"CodeSigningConfigId":"csc-11111111111111111","CodeSigningConfigArn":"arn:aws:lambda:us-east-1:123456789012:code-signing-config:csc-11111111111111111","AllowedPublishers":{"SigningProfileVersionArns":[]},"CodeSigningPolicies":{"UntrustedArtifactOnDeployment":"Warn"},"LastModified":"2024-01-01T00:00:00.000+0000"},{"CodeSigningConfigId":"csc-22222222222222222","CodeSigningConfigArn":"arn:aws:lambda:us-east-1:123456789012:code-signing-config:csc-22222222222222222","AllowedPublishers":{"SigningProfileVersionArns":[]},"CodeSigningPolicies":{"UntrustedArtifactOnDeployment":"Warn"},"LastModified":"2024-01-01T00:00:00.000+0000"}]})
@@ -208,7 +208,7 @@ async fn given_delegated_administrators_sharing_services_when_parent_bound_pages
         let operation = lease.scope().operation().as_str().to_owned();
         let callable = plan(&catalog, "organizations", &operation)?;
         let second = lease.token().is_some();
-        let (request, wire) = scenario.request(callable, &lease)?;
+        let (request, wire) = scenario.request(callable, &lease).await?;
         assert_cursor(&wire, second)?;
         let body = if operation == "ListDelegatedAdministrators" {
             json!({"DelegatedAdministrators":[

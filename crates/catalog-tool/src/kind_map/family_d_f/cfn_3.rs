@@ -15,10 +15,5 @@ pub(super) const ENTRIES: &[CfnMapping<'static>] = &[
     CfnMapping::canonical("AWS::EntityResolution::IdNamespace"),
     CfnMapping::canonical("AWS::EntityResolution::MatchingWorkflow"),
     CfnMapping::canonical("AWS::EntityResolution::SchemaMapping"),
-    CfnMapping::canonical("AWS::Events::ApiDestination"),
-    CfnMapping::canonical("AWS::Events::Archive"),
-    CfnMapping::canonical("AWS::Events::Connection"),
     CfnMapping::canonical("AWS::Events::Endpoint"),
-    CfnMapping::canonical("AWS::Events::EventBus"),
-    CfnMapping::canonical("AWS::Events::Rule"),
 ];

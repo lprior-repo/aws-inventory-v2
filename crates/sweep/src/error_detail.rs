@@ -22,11 +22,12 @@ pub(crate) fn detail(error: &SweepError, output_shape: Option<&str>) -> String {
 
 fn class(error: &SweepError) -> &'static str {
     match error {
-        SweepError::Decode(_) => "decode",
-        SweepError::Encode(_) | SweepError::Signing(_) => "protocol",
-        SweepError::Transport(_) | SweepError::Api(ApiError::Timeout | ApiError::Transient(_)) => {
-            "transport"
+        SweepError::Api(ApiError::Permanent(message))
+            if message.starts_with("response decode failure:") =>
+        {
+            "decode"
         }
+        SweepError::Api(ApiError::Timeout | ApiError::Transient(_)) => "transport",
         SweepError::Api(ApiError::Denied(_)) => "denied",
         SweepError::Api(ApiError::UnsupportedType(_)) => "unsupported",
         SweepError::Api(ApiError::EndpointAbsent) => "unobserved",
@@ -44,41 +45,6 @@ fn class(error: &SweepError) -> &'static str {
 mod tests {
     use super::*;
     use inventory_engine::inventory::StoreError;
-
-    #[test]
-    fn given_decode_error_when_detail_then_class_is_decode() {
-        let error = SweepError::Decode(aws_wire::response::DecodeError::Invalid("bad"));
-        let detail = detail(&error, None);
-        assert!(detail.starts_with("decode: "));
-    }
-
-    #[test]
-    fn given_decode_error_with_shape_when_detail_then_shape_is_included() {
-        let error = SweepError::Decode(aws_wire::response::DecodeError::Invalid("bad"));
-        let detail = detail(&error, Some("com.amazonaws.ec2#DescribeVpcsResult"));
-        assert!(detail.starts_with("decode: com.amazonaws.ec2#DescribeVpcsResult: "));
-    }
-
-    #[test]
-    fn given_encode_error_when_detail_then_class_is_protocol() {
-        let error = SweepError::Encode(aws_wire::request::EncodeError::InvalidEndpoint);
-        let detail = detail(&error, None);
-        assert!(detail.starts_with("protocol: "));
-    }
-
-    #[test]
-    fn given_signing_error_when_detail_then_class_is_protocol() {
-        let error = SweepError::Signing(aws_wire::sign::Error::Signing);
-        let detail = detail(&error, None);
-        assert!(detail.starts_with("protocol: "));
-    }
-
-    #[test]
-    fn given_transport_error_when_detail_then_class_is_transport() {
-        let error = SweepError::Transport(aws_wire::transport::TransportError::Timeout);
-        let detail = detail(&error, None);
-        assert!(detail.starts_with("transport: "));
-    }
 
     #[test]
     fn given_api_timeout_when_detail_then_class_is_transport() {
@@ -153,14 +119,14 @@ mod tests {
 
     #[test]
     fn given_long_ascii_message_when_detail_then_truncated_to_max_bytes() {
-        let error = SweepError::Credentials("a".repeat(5_000));
+        let error = SweepError::Api(ApiError::Permanent("a".repeat(5_000)));
         let detail = detail(&error, None);
         assert_eq!(detail.len(), MAX_DETAIL_BYTES);
     }
 
     #[test]
     fn given_long_multibyte_message_when_detail_then_ends_on_char_boundary() {
-        let error = SweepError::Credentials("\u{20ac}".repeat(5_000));
+        let error = SweepError::Api(ApiError::Permanent("\u{20ac}".repeat(5_000)));
         let detail = detail(&error, None);
         assert!(detail.len() <= MAX_DETAIL_BYTES);
         assert!(detail.len() >= 1_022);
@@ -173,5 +139,14 @@ mod tests {
         let error = SweepError::Operation("short");
         let detail = detail(&error, None);
         assert_eq!(detail, "other: sweep operation failed: short");
+    }
+
+    #[test]
+    fn given_sdk_response_decode_error_when_detail_then_class_is_decode() {
+        let error = SweepError::Api(ApiError::Permanent(
+            "response decode failure: response error".to_owned(),
+        ));
+        let detail = detail(&error, Some("output"));
+        assert!(detail.starts_with("decode: output: "));
     }
 }

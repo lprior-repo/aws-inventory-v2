@@ -36,7 +36,7 @@ async fn given_scope_region_differs_from_home_when_page_prepared_then_wire_url_a
         Region::Regional(RegionId::parse("us-west-2")?),
     )
     .await?;
-    let resources = Resources::new("us-east-1")?;
+    let resources = Resources::new("us-east-1").await?;
     let progress = crate::control::Progress::new(None);
     let context = resources.runtime(&catalog, &store, &progress)?;
     assert_eq!(context.bootstrap.home.as_str(), "us-east-1");
@@ -58,7 +58,7 @@ async fn given_scope_region_differs_from_home_when_page_prepared_then_wire_url_a
     .await?;
     let response = response?;
     let captured = captured?;
-    captured.assert_route(address, "us-west-2", "cognito-identity-provider")?;
+    captured.assert_route(address, "us-west-2", "cognito-idp")?;
     captured.assert_operation("AWSCognitoIdentityProviderService", "ListUserPools")?;
     assert_eq!(prepared.region, RegionId::parse("us-west-2")?);
     assert_regional_observation(&context, &lease, plan, prepared, response).await?;
@@ -93,7 +93,7 @@ async fn given_discovered_scope_differs_from_home_when_prepared_then_discovery_w
         .ok_or("database plan absent")?;
     let scope = Region::Regional(RegionId::parse("us-west-2")?);
     let (database, store, lease) = lease(&catalog, plan, scope).await?;
-    let resources = Resources::new("us-east-1")?;
+    let resources = Resources::new("us-east-1").await?;
     let progress = crate::control::Progress::new(None);
     let context = resources.runtime(&catalog, &store, &progress)?;
     assert_eq!(context.bootstrap.home.as_str(), "us-east-1");
@@ -108,15 +108,15 @@ async fn given_discovered_scope_differs_from_home_when_prepared_then_discovery_w
     .await?;
     let prepared = prepared?;
     assert_discovery_cache_entries(&catalog, context.bootstrap.resolved_endpoints).await?;
-    captured?.assert_route(address, "us-west-2", "timestream-write")?;
+    captured?.assert_route(address, "us-west-2", "timestream")?;
     assert_eq!(prepared.region, RegionId::parse("us-west-2")?);
     assert_eq!(
         prepared.endpoint.modeled.url,
         format!("http://{address}/us-west-2")
     );
     assert_eq!(
-        prepared.endpoint.url(),
-        "https://ingest-cell.timestream.us-west-2.amazonaws.com"
+        prepared.endpoint.discovered_url(),
+        Some("https://ingest-cell.timestream.us-west-2.amazonaws.com")
     );
     store.close().await;
     Ok(database.finish().await?)
@@ -139,7 +139,7 @@ async fn given_discovered_inventory_when_probe_lease_is_invalid_then_data_call_i
     let plan = catalog
         .lookup(service, "ListDatabases")
         .ok_or("plan absent")?;
-    let resources = Resources::new("us-east-1")?;
+    let resources = Resources::new("us-east-1").await?;
     let bootstrap = resources.bootstrap(&catalog);
     let account = AccountId::parse("123456789012")?;
     let scope = crate::ProbeScope {
@@ -149,14 +149,7 @@ async fn given_discovered_inventory_when_probe_lease_is_invalid_then_data_call_i
     };
     let (answer, captured) = tokio::time::timeout(Duration::from_secs(5), async {
         tokio::join!(
-            crate::call_once(
-                &catalog,
-                bootstrap.credentials,
-                bootstrap.client,
-                bootstrap.executor,
-                plan,
-                scope,
-            ),
+            crate::call_once(&catalog, bootstrap.client, bootstrap.executor, plan, scope,),
             serve(listener, r#"{"Endpoints":[]}"#)
         )
     })

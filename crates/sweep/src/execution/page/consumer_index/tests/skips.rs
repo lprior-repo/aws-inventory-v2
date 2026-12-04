@@ -4,8 +4,9 @@ use crate::fixture_catalog::overlay::{OperationName, ServiceOverlay, SkipEvidenc
 use inventory_core::inventory::{
     AccountId, DiscoveryContext, OperationId, Region, RegionId, ScopeKey, ServiceId,
 };
-use inventory_core::record::{Record, Value};
+use inventory_core::record::{Key, Record, Value};
 use inventory_engine::inventory::{SchemaRegistry, SweepId};
+use std::collections::BTreeMap;
 
 fn compile(skip: bool) -> TestResult<fixture::Compiled> {
     let sources = [(
@@ -49,7 +50,10 @@ fn compile(skip: bool) -> TestResult<fixture::Compiled> {
     })
 }
 
-fn children(catalog: &RuntimeCatalog<'_>) -> TestResult<usize> {
+fn children(
+    catalog: &RuntimeCatalog<'_>,
+    fields: &catalog_tool::smithy::Registry,
+) -> TestResult<usize> {
     let parent = catalog
         .lookup("accessanalyzer", "ListAnalyzers")
         .ok_or("parent missing")?;
@@ -65,7 +69,26 @@ fn children(catalog: &RuntimeCatalog<'_>) -> TestResult<usize> {
         None,
     )?;
     let context = child::Context::new(parent, &sweep, &account, &region, &index);
-    let response = crate::record::policy_dfgk_tests::fixture::decode(parent, br#"{"analyzers":[{"arn":"arn:aws:access-analyzer:us-east-1:123456789012:analyzer/example","name":"example","type":"ACCOUNT","status":"ACTIVE"}]}"#)?;
+    let field = |name: &str| {
+        fields
+            .id(name)
+            .map(Key::Field)
+            .ok_or_else(|| std::io::Error::other(format!("fixture field {name} absent")))
+    };
+    let response = Record::encode(&Value::Map(BTreeMap::from([(
+        field("analyzers")?,
+        Value::List(vec![Value::Map(BTreeMap::from([
+            (
+                field("arn")?,
+                Value::Text(
+                    "arn:aws:access-analyzer:us-east-1:123456789012:analyzer/example".to_owned(),
+                ),
+            ),
+            (field("name")?, Value::Text("example".to_owned())),
+            (field("type")?, Value::Text("ACCOUNT".to_owned())),
+            (field("status")?, Value::Text("ACTIVE".to_owned())),
+        ]))]),
+    )])))?;
     let request = Record::encode(&Value::Map(Default::default()))?;
     let (_, work) = child::policy_dfgk_tests::project_children(
         catalog,
@@ -81,15 +104,15 @@ fn children(catalog: &RuntimeCatalog<'_>) -> TestResult<usize> {
 #[test]
 fn hand_skip_compiles_and_produces_no_child_work() -> TestResult {
     let ordinary = compile(false)?;
-    let ordinary = RuntimeCatalog::from_bytes(&ordinary.bytes)?;
-    assert_eq!(children(&ordinary)?, 1);
+    let ordinary_catalog = RuntimeCatalog::from_bytes(&ordinary.bytes)?;
+    assert_eq!(children(&ordinary_catalog, &ordinary.fields)?, 1);
     let skipped = compile(true)?;
     let catalog = RuntimeCatalog::from_bytes(&skipped.bytes)?;
     let parent = catalog
         .lookup("accessanalyzer", "ListAnalyzers")
         .ok_or("parent missing")?;
     assert_eq!(parent.skips(), &[Box::<str>::from("GetAnalyzer")]);
-    assert_eq!(children(&catalog)?, 0);
+    assert_eq!(children(&catalog, &skipped.fields)?, 0);
     Ok(())
 }
 

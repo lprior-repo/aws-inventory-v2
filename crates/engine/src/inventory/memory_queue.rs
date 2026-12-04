@@ -1,6 +1,6 @@
 //! Fresh, single-account work queue. The owner serializes access and stages
 //! page effects separately. Limits bound logical payload, not allocator RSS.
-use super::work::{keep_interval, kept_until, transitions::encode_scope};
+use super::work::{keep_interval, kept_until_from, transitions::encode_scope};
 use super::{MAX_TOKEN_BYTES, PageCommit, StoreError, SweepId, SweepSummary, WorkLease, WorkSpec};
 use inventory_core::inventory::{AccountId, ScopeOutcome};
 use std::{
@@ -21,6 +21,7 @@ pub(super) struct Queue {
     entries: BTreeMap<Key, Entry>,
     ready: BTreeSet<Key>,
     leased: BTreeMap<Key, i64>,
+    expired: BTreeSet<Key>,
     by_expiry: BTreeSet<(i64, Key)>,
 }
 
@@ -53,6 +54,7 @@ impl Queue {
             entries: BTreeMap::new(),
             ready: BTreeSet::new(),
             leased: BTreeMap::new(),
+            expired: BTreeSet::new(),
             by_expiry: BTreeSet::new(),
         })
     }
@@ -139,12 +141,19 @@ impl Queue {
             .checked_add(keep_interval(lease_ms)?)
             .ok_or(StoreError::Invalid("lease interval overflow"))?;
         let limit = usize::from(limit);
-        let mut chosen: BTreeSet<_> = self.ready.iter().take(limit).cloned().collect();
-        for (_, key) in self
+        while self
             .by_expiry
-            .iter()
-            .take_while(|(deadline, _)| *deadline <= now)
+            .first()
+            .is_some_and(|(deadline, _)| *deadline <= now)
         {
+            let (_, key) = self
+                .by_expiry
+                .pop_first()
+                .ok_or(StoreError::Invalid("memory expiry index drift"))?;
+            self.expired.insert(key);
+        }
+        let mut chosen: BTreeSet<_> = self.ready.iter().take(limit).cloned().collect();
+        for key in self.expired.iter().take(limit) {
             chosen.insert(Arc::clone(key));
             if chosen.len() > limit {
                 chosen.pop_last();
@@ -186,6 +195,7 @@ impl Queue {
                 .ok_or(StoreError::Invalid("memory queue index drift"))?;
             entry.generation = lease.generation;
             self.ready.remove(key);
+            self.expired.remove(key);
             self.set_lease(key, until);
         }
         let mut leases: Vec<_> = lease_plan.into_iter().map(|(_, lease)| lease).collect();
@@ -207,6 +217,11 @@ impl Queue {
             ));
         }
         let (key, entry) = self.live(&page.lease, Some(page.observed_at_ms))?;
+        let current_until = self
+            .leased
+            .get(&key)
+            .copied()
+            .ok_or(StoreError::StaleLease)?;
         let lease_ms = lease_ms.map(keep_interval).transpose()?;
         let digest = page.continuation_digest;
         let repeated = digest.is_some_and(|digest| entry.history.contains(&digest));
@@ -214,7 +229,7 @@ impl Queue {
         let terminal = page.done || repeated;
         let until = lease_ms
             .filter(|_| !terminal)
-            .map(|duration| kept_until(page, duration))
+            .map(|duration| kept_until_from(page, duration, current_until))
             .transpose()?;
         let next = if terminal {
             None
@@ -297,6 +312,44 @@ impl Queue {
         Ok(())
     }
 
+    pub(super) fn renew(
+        &mut self,
+        lease: &WorkLease,
+        now: i64,
+        lease_ms: i64,
+    ) -> Result<(), StoreError> {
+        if now < 0 {
+            return Err(StoreError::Invalid("invalid lease interval"));
+        }
+        let interval = keep_interval(lease_ms)?;
+        let (key, _) = self.live(lease, Some(now))?;
+        let current = self
+            .leased
+            .get(&key)
+            .copied()
+            .ok_or(StoreError::StaleLease)?;
+        let renewed = now
+            .checked_add(interval)
+            .ok_or(StoreError::Invalid("lease interval overflow"))?;
+        self.set_lease(&key, current.max(renewed));
+        Ok(())
+    }
+
+    pub(super) fn current_lease(
+        &self,
+        lease: &WorkLease,
+        observed_at: i64,
+    ) -> Result<WorkLease, StoreError> {
+        let (key, _) = self.live(lease, Some(observed_at))?;
+        let mut current = lease.clone();
+        current.lease_until_ms = self
+            .leased
+            .get(&key)
+            .copied()
+            .ok_or(StoreError::StaleLease)?;
+        Ok(current)
+    }
+
     pub(super) fn summary(&self, sweep: &SweepId) -> Result<SweepSummary, StoreError> {
         self.check_sweep(sweep)?;
         let mut summary = SweepSummary {
@@ -338,9 +391,13 @@ impl Queue {
             .entries
             .get_key_value(encoded.as_slice())
             .ok_or(StoreError::StaleLease)?;
-        if self.leased.get(key).copied() != Some(lease.lease_until_ms)
+        let current_until = self.leased.get(key).copied();
+        if current_until.is_none()
             || entry.generation != lease.generation
-            || at.is_some_and(|at| at >= lease.lease_until_ms)
+            || entry.work.token != lease.token
+            || entry.work.bindings != lease.bindings
+            || entry.work.context != lease.context
+            || at.is_some_and(|at| current_until.is_some_and(|until| at >= until))
         {
             return Err(StoreError::StaleLease);
         }
@@ -350,6 +407,7 @@ impl Queue {
     // Keep one deadline entry for each fence. Replacing a keep/reclaim
     // cannot leave historical entries in the expiry index.
     fn set_lease(&mut self, key: &Key, deadline: i64) {
+        self.expired.remove(key);
         if let Some(old) = self.leased.insert(Arc::clone(key), deadline) {
             self.by_expiry.remove(&(old, Arc::clone(key)));
         }
@@ -357,6 +415,7 @@ impl Queue {
     }
 
     fn clear_lease(&mut self, key: &Key) {
+        self.expired.remove(key);
         if let Some(deadline) = self.leased.remove(key) {
             self.by_expiry.remove(&(deadline, Arc::clone(key)));
         }

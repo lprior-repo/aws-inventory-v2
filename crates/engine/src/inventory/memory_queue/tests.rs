@@ -51,13 +51,18 @@ fn page(lease: WorkLease, at: i64, continuation: Option<u8>) -> PageCommit {
 }
 
 fn check_expiry_index(queue: &Queue) {
-    assert_eq!(queue.leased.len(), queue.by_expiry.len());
+    assert_eq!(queue.leased.len(), queue.by_expiry.len() + queue.expired.len());
     assert!(
         queue
             .leased
             .iter()
-            .all(|(key, deadline)| { queue.by_expiry.contains(&(*deadline, Arc::clone(key))) })
+            .all(|(key, deadline)| {
+                queue.by_expiry.contains(&(*deadline, Arc::clone(key)))
+                    || queue.expired.contains(key)
+            })
     );
+    assert!(queue.expired.iter().all(|key| !queue.ready.contains(key)));
+    assert!(queue.expired.iter().all(|key| queue.leased.contains_key(key)));
 }
 
 #[test]
@@ -247,6 +252,62 @@ fn terminal_page_does_not_extend_its_deadline() -> TestResult {
     assert!(!repeated);
     assert!(kept.is_none());
     assert_eq!(queue.summary(&queue.sweep)?.complete_scopes, 1);
+    check_expiry_index(&queue);
+    Ok(())
+}
+
+#[test]
+fn renewal_uses_the_authoritative_deadline_and_cursor_fence() -> TestResult {
+    let mut queue = fixture(2, 10, 8_192)?;
+    queue.seed(&[work(&queue, "A", None)?])?;
+    let old = claim_one(&mut queue, 0)?;
+    queue.renew(&old, 10, 20)?;
+    let renewed = queue.current_lease(&old, 21)?;
+    assert_eq!(renewed.lease_until_ms, 30);
+    check_expiry_index(&queue);
+
+    let (false, Some(kept)) = queue.advance(&page(old.clone(), 21, Some(1)), Some(20))? else {
+        return Err(StoreError::Invalid("fixture failed to keep renewed lease"));
+    };
+    assert_eq!(kept.lease_until_ms, 41);
+    assert!(matches!(queue.renew(&old, 22, 20), Err(StoreError::StaleLease)));
+    assert!(matches!(queue.advance(&page(old, 22, None), None), Err(StoreError::StaleLease)));
+    let (false, None) = queue.advance(&page(kept, 31, None), None)? else {
+        return Err(StoreError::Invalid("fixture failed to complete renewed cursor"));
+    };
+    check_expiry_index(&queue);
+    Ok(())
+}
+
+#[test]
+fn expired_backlog_is_promoted_once_then_claimed_by_scope_priority() -> TestResult {
+    let mut queue = fixture(8, 10, 8_192)?;
+    let work_items: Vec<_> = (0..8)
+        .map(|index| work(&queue, &format!("Operation{index}"), None))
+        .collect::<Result<_, _>>()?;
+    queue.seed(&work_items)?;
+    for _ in 0..8 {
+        claim_one(&mut queue, 0)?;
+    }
+    check_expiry_index(&queue);
+    let first_key = queue
+        .entries
+        .keys()
+        .next()
+        .cloned()
+        .ok_or(StoreError::Invalid("fixture queue was empty"))?;
+    let first = queue.claim(&queue.sweep.clone(), 20, 20, 1, false)?;
+    assert_eq!(first.len(), 1);
+    let claimed = first
+        .first()
+        .ok_or(StoreError::Invalid("fixture claim was empty"))?;
+    assert_eq!(encode_scope(claimed.scope())?.as_slice(), first_key.as_ref());
+    assert_eq!(queue.expired.len(), 7);
+    let by_expiry_len = queue.by_expiry.len();
+    let second = queue.claim(&queue.sweep.clone(), 20, 20, 1, false)?;
+    assert_eq!(second.len(), 1);
+    assert_eq!(queue.expired.len(), 6);
+    assert_eq!(queue.by_expiry.len(), by_expiry_len + 1);
     check_expiry_index(&queue);
     Ok(())
 }

@@ -5,9 +5,12 @@ pub use batch::{
 };
 mod commit;
 mod facets;
+#[cfg(feature = "memory-shadow")]
 pub mod memory_queue;
+#[cfg(feature = "memory-shadow")]
 mod memory_sweep;
 mod page_admission;
+#[cfg(feature = "memory-shadow")]
 pub use memory_sweep::{MemorySeed, MemorySweep, MemorySweepLimits, MemoryTrace};
 mod postgres;
 pub use postgres::{
@@ -19,7 +22,9 @@ mod projection_types;
 pub use projection_identity::ProjectionIdentity;
 mod reference_candidates;
 mod registry;
+pub use registry::CompleteCatalog;
 mod relation_permissions;
+#[cfg(feature = "memory-shadow")]
 mod staged_work;
 mod store_api;
 mod sweep_history;
@@ -31,7 +36,7 @@ pub use work::persisted_scope as decode_scope_key;
 mod scope_key_tests;
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{Edge, KindSchema, Observation, UnresolvedReference};
-pub use inventory_core::inventory::{Tag, TagCoverage, TagObservation};
+pub use inventory_core::inventory::{Tag, TagCoverage, TagObservation, TagSource};
 pub use projection::{ProjectionError, ProjectionReport, run_projection};
 pub use relation_permissions::admits_reference;
 use std::collections::BTreeSet;
@@ -42,6 +47,7 @@ pub use projection_types::{
     ProjectionEdgeCursor, ProjectionEdgeHeader, ProjectionEdgePage, ProjectionResource,
     ProjectionState, ProjectionTag, ProjectionTagCursor, ProjectionTagPage,
 };
+#[cfg(feature = "memory-shadow")]
 pub use staged_work::{PreparedStage, StageError, StageLimits, StagedWork};
 pub use store_api::{InventoryStore, ProjectionDelivery, ProjectionSnapshotRead, ProjectionStore};
 pub use sweep_history::{LastSweep, RunStart, decide_start, last_completed_sweep, plan_run};
@@ -123,22 +129,4 @@ pub struct PageCommit {
     pub children: Vec<WorkSpec>,
     pub done: bool,
     pub observed_at_ms: i64,
-}
-
-fn schema_sets_match(given: &[Arc<KindSchema>], checked: &[Arc<KindSchema>]) -> bool {
-    given.len() == checked.len()
-        && given
-            .iter()
-            .all(|left| checked.iter().any(|right| schemas_equal(left, right)))
-}
-
-fn schemas_equal(left: &KindSchema, right: &KindSchema) -> bool {
-    left.kind() == right.kind()
-        && left.table() == right.table()
-        && left.columns().len() == right.columns().len()
-        && left
-            .columns()
-            .iter()
-            .zip(right.columns())
-            .all(|(a, b)| a.name() == b.name() && a.path() == b.path() && a.scalar() == b.scalar())
 }
