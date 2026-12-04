@@ -2,8 +2,9 @@
 //! response decoding (payload roots, wrapped lists, nested pagination paths).
 
 use fastpath::copy::{CopyBuf, row_prefix};
+use fastpath::sigv4::canonical_uri;
 use fastpath::sigv4::{Credentials, Signer};
-use fastpath::{OpEntry, RequestParts, ops, push_label, push_query, write_parts};
+use fastpath::{OpEntry, Query, RequestParts, Value, ops, push_label, write_parts};
 
 #[allow(dead_code)] // this file reads text columns only
 #[path = "common/pgcopy.rs"]
@@ -77,14 +78,11 @@ fn sigv4_matches_the_get_vanilla_test_vector() {
 fn sigv4_matches_the_query_order_key_case_test_vector() {
     // "get-vanilla-query-order-key-case": the query arrives unsorted; the canonical
     // request (and so the signature) uses the sorted, encoded form.
+    let mut query = Query::default();
+    query.push("Param2", Value::Bytes(b"value2"));
+    query.push("Param1", Value::Bytes(b"value1"));
     let mut path = b"/".to_vec();
-    push_query(
-        &mut path,
-        &[
-            ("Param2", "value2".to_owned()),
-            ("Param1", "value1".to_owned()),
-        ],
-    );
+    query.finish_into(&mut path);
     assert_eq!(path, b"/?Param1=value1&Param2=value2");
     let parts = RequestParts {
         method: "GET",
@@ -115,19 +113,28 @@ fn s3_requests_sign_the_empty_payload_hash() {
 #[test]
 fn query_pairs_are_sorted_and_rfc3986_encoded() {
     // `~` is unreserved and stays; `/`, `&` and `+` are encoded; the empty pair list adds nothing.
+    let mut query = Query::default();
+    query.push("b", Value::Bytes(b"x y"));
+    query.push("a", Value::Bytes(b"~/&+"));
+    query.push("a", Value::Bytes(b"~"));
     let mut path = b"/x".to_vec();
-    push_query(
-        &mut path,
-        &[
-            ("b", "x y".to_owned()),
-            ("a", "~/&+".to_owned()),
-            ("a", "~".to_owned()),
-        ],
-    );
+    query.finish_into(&mut path);
     assert_eq!(path, b"/x?a=~&a=~%2F%26%2B&b=x%20y");
     let mut none = b"/x".to_vec();
-    push_query(&mut none, &[]);
+    Query::default().finish_into(&mut none);
     assert_eq!(none, b"/x");
+}
+
+#[test]
+fn non_s3_canonical_uri_encodes_the_encoded_path_again() {
+    // The request line carries `a%20b%2Fc` (label `a b/c`, greedy off). SigV4 signs it once
+    // more for every service but S3, which signs the path as sent.
+    let mut out = Vec::new();
+    canonical_uri("synthrest", b"/x/a%20b%2Fc", &mut out);
+    assert_eq!(out, b"/x/a%2520b%252Fc");
+    out.clear();
+    canonical_uri("s3", b"/x/a%20b%2Fc", &mut out);
+    assert_eq!(out, b"/x/a%20b%2Fc");
 }
 
 #[test]
@@ -142,18 +149,18 @@ fn labels_are_percent_encoded_and_greedy_labels_keep_slashes() {
 
 #[test]
 fn get_encodes_labels_static_and_bound_query_and_headers() {
-    // Synthetic operations are not in the registry; their module carries the entry.
-    let entry = &fastpath::synth_rest::get_thing::ENTRY;
-    assert_eq!(entry.meta.method, "GET");
+    // Operations with labels get no registry entry; the module carries META and encode_get.
+    use fastpath::synth_rest::get_thing;
+    assert_eq!(get_thing::META.method, "GET");
     let mut parts = RequestParts::default();
-    let input = fastpath::synth_rest::get_thing::Input {
-        name: Some(b"a b"),
+    let filter: [&[u8]; 2] = [b"x", b"y&z"];
+    let input = get_thing::Input {
+        name: b"a b",
         verbose: Some(true),
-        filter: Some(&[b"x", b"y&z"]),
+        filter: Some(&filter),
         tag: Some(b"t"),
-        ..Default::default()
     };
-    fastpath::synth_rest::get_thing::encode_get(&input, &mut parts);
+    get_thing::encode_get(&input, &mut parts);
     assert_eq!(parts.method, "GET");
     assert!(parts.body.is_empty());
     assert_eq!(parts.content_type, "");
@@ -161,12 +168,13 @@ fn get_encodes_labels_static_and_bound_query_and_headers() {
         String::from_utf8(parts.path.clone()).unwrap(),
         "/things/a%20b?filter=x&filter=y%26z&fixed=yes&verbose=true"
     );
-    assert_eq!(parts.headers, vec![("x-tag", "t".to_owned())]);
+    assert_eq!(parts.headers.len(), 1);
+    assert_eq!(parts.headers.get(0), Some(("x-tag", &b"t"[..])));
 
-    // The registry entry point with no input: the label is empty, the static pair stays.
-    let mut first = RequestParts::default();
-    (entry.encode_request)(Some(b"tok"), &mut first);
-    assert_eq!(String::from_utf8(first.path).unwrap(), "/things/?fixed=yes");
+    // An empty label still encodes to an empty segment; the static pair stays.
+    let mut empty = RequestParts::default();
+    get_thing::encode_get(&get_thing::Input::default(), &mut empty);
+    assert_eq!(String::from_utf8(empty.path).unwrap(), "/things/?fixed=yes");
 }
 
 #[test]

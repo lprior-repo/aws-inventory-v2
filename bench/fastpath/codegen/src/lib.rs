@@ -521,6 +521,19 @@ mod tests {
     }
 
     #[test]
+    fn non_get_restjson_with_a_bound_member_is_an_error() {
+        let model = rest_model(
+            "aws.protocols#restJson1",
+            serde_json::json!({"method": "POST", "uri": "/x"}),
+            serde_json::json!({"Verbose": {"target": "smithy.api#Boolean",
+                "traits": {"smithy.api#httpQuery": "verbose"}}}),
+            serde_json::json!({}),
+        );
+        let err = generate(&model, "svc", &op_spec(Some(""))).unwrap_err();
+        assert!(err.contains("only GET generates bound members"), "{err}");
+    }
+
+    #[test]
     fn restxml_post_is_not_generated() {
         let model = rest_model(
             "aws.protocols#restXml",

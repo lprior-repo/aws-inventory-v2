@@ -315,6 +315,11 @@ pub(crate) fn plan_op(
     let mut inputs: Vec<InputField> = Vec::new();
     for (n, v) in &in_members {
         let (binding, key) = binding_of(m, id, n, v)?;
+        if binding != Binding::Body && method != "GET" {
+            return Err(format!(
+                "{id}: {method} request binds {n} to an http location; only GET generates bound members"
+            ));
+        }
         if fixed_names.contains(&n.as_str()) {
             if method == "GET" && binding != Binding::Query {
                 return Err(format!(
@@ -378,6 +383,15 @@ pub(crate) fn plan_op(
             role,
             binding,
         });
+    }
+    // Signing keeps headers in a fixed-size stack array (see fastpath `write_signed`).
+    if inputs
+        .iter()
+        .filter(|f| f.binding == Binding::Header)
+        .count()
+        > 8
+    {
+        return Err(format!("{id}: more than 8 httpHeader members"));
     }
     // Labels: every URI label needs an httpLabel member of the same name, and every
     // httpLabel member needs its label in the URI. Greediness comes from the URI.
@@ -743,7 +757,8 @@ pub(crate) fn resolve_path(
             .ok_or_else(|| format!("{id}: path `{path}` has no member `{seg}`"))?;
         let target = target_of(value).to_owned();
         steps.push(Step {
-            wire: m.wire_name(&name, value),
+            // Output paths: ec2Query lower-cases members without xmlName.
+            wire: m.output_element(&name, value),
             member: name,
             target: target.clone(),
             flattened: has_trait(value, "smithy.api#xmlFlattened"),
