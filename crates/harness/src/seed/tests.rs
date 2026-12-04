@@ -1,6 +1,12 @@
 use aws_sdk_cloudcontrol::types::{HandlerErrorCode, OperationStatus, ProgressEvent};
 
-use super::{HarnessError, SeededTopic, completed_identifier, topic_report};
+use super::{
+    HarnessError, SeededTopic, cloud_control_client, completed_identifier, local_seed_config,
+    s3_client_with_config, topic_report,
+};
+use aws_config::BehaviorVersion;
+use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
+use inventory_sdk_runtime::{HttpClientOptions, shared_http_client};
 use serde_json::json;
 use std::path::Path;
 
@@ -46,6 +52,43 @@ fn legacy_seed_requires_a_loopback_endpoint_and_emulator_ca_before_client_setup(
             .map_err(|error| HarnessError::invalid(error.to_string()))?
             .len()
     );
+    Ok(())
+}
+
+#[test]
+fn legacy_seed_builds_pinned_sdk_clients_with_fixture_credentials_and_tls() -> TestResult {
+    let directory =
+        tempfile::tempdir().map_err(|error| HarnessError::invalid(error.to_string()))?;
+    let ca = directory.path().join("ca.pem");
+    let certificate = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()])
+        .map_err(|error| HarnessError::invalid(error.to_string()))?;
+    std::fs::write(&ca, certificate.cert.pem())
+        .map_err(|error| HarnessError::invalid(error.to_string()))?;
+    let endpoint = "https://127.0.0.1:12345";
+    let config = local_seed_config(Some(endpoint), ca.to_str(), Some("us-east-1"))?;
+    let http = shared_http_client(HttpClientOptions {
+        native_roots: false,
+        extra_ca_pem: Some(config.ca_bundle().to_vec()),
+        ..HttpClientOptions::default()
+    })
+    .map_err(|error| HarnessError::invalid(error.to_string()))?;
+    let credentials = SharedCredentialsProvider::new(Credentials::new(
+        "TEST",
+        "TEST",
+        None,
+        None,
+        "legacy-seed-client-test",
+    ));
+    let shared = aws_types::SdkConfig::builder()
+        .behavior_version(BehaviorVersion::latest())
+        .region(aws_types::region::Region::new("us-east-1"))
+        .credentials_provider(credentials)
+        .http_client(http)
+        .build();
+    let cloud_control = cloud_control_client(&config, &shared);
+    let s3 = s3_client_with_config(&config, &shared);
+    assert_eq!(config.endpoint(), endpoint);
+    drop((cloud_control, s3));
     Ok(())
 }
 

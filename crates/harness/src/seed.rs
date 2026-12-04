@@ -1,5 +1,5 @@
 use crate::inventory_seed::SeedConfig;
-use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
+use aws_config::BehaviorVersion;
 use inventory_sdk_runtime::{HttpClientOptions, shared_http_client};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -83,12 +83,8 @@ fn topic_report(
 pub async fn cloud_control_topics(prefix: &str, count: usize) -> Result<Value, HarnessError> {
     require_seed(prefix, count)?;
     let config = local_seed_config_from_environment()?;
-    let shared = shared_config(&config)?;
-    let client = aws_sdk_cloudcontrol::Client::from_conf(
-        aws_sdk_cloudcontrol::config::Builder::from(&shared)
-            .endpoint_url(config.endpoint())
-            .build(),
-    );
+    let shared = shared_config(&config).await?;
+    let client = cloud_control_client(&config, &shared);
     let mut topics = Vec::with_capacity(count);
     for index in 0..count {
         let name = format!("{prefix}-{index}");
@@ -152,14 +148,29 @@ async fn wait_until_available(
     ))
 }
 
-fn s3_client(config: &SeedConfig) -> Result<aws_sdk_s3::Client, HarnessError> {
-    let shared = shared_config(config)?;
-    Ok(aws_sdk_s3::Client::from_conf(
-        aws_sdk_s3::config::Builder::from(&shared)
+async fn s3_client(config: &SeedConfig) -> Result<aws_sdk_s3::Client, HarnessError> {
+    let shared = shared_config(config).await?;
+    Ok(s3_client_with_config(config, &shared))
+}
+
+fn cloud_control_client(
+    config: &SeedConfig,
+    shared: &aws_types::SdkConfig,
+) -> aws_sdk_cloudcontrol::Client {
+    aws_sdk_cloudcontrol::Client::from_conf(
+        aws_sdk_cloudcontrol::config::Builder::from(shared)
+            .endpoint_url(config.endpoint())
+            .build(),
+    )
+}
+
+fn s3_client_with_config(config: &SeedConfig, shared: &aws_types::SdkConfig) -> aws_sdk_s3::Client {
+    aws_sdk_s3::Client::from_conf(
+        aws_sdk_s3::config::Builder::from(shared)
             .endpoint_url(config.endpoint())
             .force_path_style(true)
             .build(),
-    ))
+    )
 }
 
 fn require_bucket(name: &str, buckets: &[&str]) -> Result<(), HarnessError> {
@@ -173,7 +184,7 @@ fn require_bucket(name: &str, buckets: &[&str]) -> Result<(), HarnessError> {
 
 pub async fn s3_bucket(name: &str) -> Result<Value, HarnessError> {
     let config = local_seed_config_from_environment()?;
-    let client = s3_client(&config)?;
+    let client = s3_client(&config).await?;
     client
         .create_bucket()
         .bucket(name)
@@ -219,25 +230,19 @@ fn local_seed_config(
         .map_err(|error| HarnessError::invalid(error.to_string()))
 }
 
-fn shared_config(config: &SeedConfig) -> Result<aws_types::SdkConfig, HarnessError> {
+async fn shared_config(config: &SeedConfig) -> Result<aws_types::SdkConfig, HarnessError> {
     let http = shared_http_client(HttpClientOptions {
         extra_ca_pem: Some(config.ca_bundle().to_vec()),
         ..HttpClientOptions::default()
     })
     .map_err(|error| HarnessError::invalid(error.to_string()))?;
-    let region = aws_types::region::Region::new(config.region().as_str().to_owned());
-    let credentials = SharedCredentialsProvider::new(Credentials::new(
-        "TEST",
-        "TEST",
-        None,
-        None,
-        "inventory-harness-local-seed",
-    ));
-    Ok(aws_types::SdkConfig::builder()
-        .region(region)
-        .credentials_provider(credentials)
+    Ok(aws_config::defaults(BehaviorVersion::latest())
+        .region(aws_types::region::Region::new(
+            config.region().as_str().to_owned(),
+        ))
         .http_client(http)
-        .build())
+        .load()
+        .await)
 }
 
 fn sdk(error: impl std::fmt::Display) -> HarnessError {

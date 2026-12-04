@@ -240,16 +240,20 @@ impl Session<'_> {
         let settings = server::settings(connection).await?;
         let before = server::counters(connection).await?;
         let (cold, extras) = self.collect(database, index, "cold").await?;
+        let cold_sweep = self.verify_sweep(database, None).await;
         let after = server::counters(connection).await?;
         let cold_database_bytes = server::database_bytes(connection).await?;
         let (warm, _) = self.collect(database, index, "warm").await?;
-        let sweeps = e2e::verify::latest_two_sweep_ids(database.url()).await;
+        let warm_seed_parity = match cold_sweep.as_ref() {
+            Ok(cold_sweep) => self.verify_sweep(database, Some(cold_sweep)).await,
+            Err(_) => Err("cold sweep evidence could not be verified".into()),
+        };
         let warm_counters = server::counters(connection).await?.since(after)?;
         let success = cold.code == 0 && warm.code == 0;
-        let seed_parity = match sweeps {
-            Ok(sweeps) => self.verify_sample(database, &sweeps).await,
-            Err(error) => Err(text(error)),
-        };
+        let seed_parity = cold_sweep
+            .map(|_| ())
+            .and(warm_seed_parity.map(|_| ()))
+            .and(self.verify_counts(database).await);
         let sample = table::Sample {
             cold_wall_ms: cold.wall_ms,
             warm_wall_ms: warm.wall_ms,
@@ -270,21 +274,33 @@ impl Session<'_> {
         })
     }
 
-    async fn verify_sample(
+    async fn verify_sweep(
         &self,
         database: &TestDatabase,
-        sweeps: &[String],
-    ) -> Result<(), String> {
+        previous_sweep: Option<&str>,
+    ) -> Result<String, String> {
         let oracle = self.work.join("oracle.tsv");
-        e2e::verify::counts(database.url(), &oracle, self.baseline, self.coverage)
+        let sweep = e2e::verify::latest_sweep_id(database.url())
             .await
             .map_err(text)?;
-        for sweep in sweeps {
-            e2e::verify::observed_sweep(database.url(), &oracle, self.coverage, sweep)
-                .await
-                .map_err(text)?;
+        if previous_sweep == Some(sweep.as_str()) {
+            return Err("collector did not create a distinct completed sweep".into());
         }
-        Ok(())
+        e2e::verify::observed_sweep(database.url(), &oracle, self.coverage, &sweep)
+            .await
+            .map_err(text)?;
+        Ok(sweep)
+    }
+
+    async fn verify_counts(&self, database: &TestDatabase) -> Result<(), String> {
+        e2e::verify::counts(
+            database.url(),
+            &self.work.join("oracle.tsv"),
+            self.baseline,
+            self.coverage,
+        )
+        .await
+        .map_err(text)
     }
     async fn collect(
         &self,
@@ -327,11 +343,6 @@ impl Session<'_> {
         seed_parity: &str,
     ) -> Result<Vec<(String, String)>, String> {
         let catalog = tokio::fs::read(&self.args.catalog).await.map_err(text)?;
-        let writer_sync_commit = settings
-            .iter()
-            .find(|(key, _)| key == "server.synchronous_commit")
-            .map(|(_, value)| value.clone())
-            .ok_or("PostgreSQL synchronous_commit setting is missing")?;
         let mut headers = machine::headers(&e2e::workspace_root());
         let proxy = self.args.proxy.map_or_else(
             || "none".into(),
@@ -348,12 +359,16 @@ impl Session<'_> {
                 self.args.collector.display().to_string(),
             ),
             ("collector.sha256".into(), self.collector_sha256.to_owned()),
-            ("collector.synchronous_commit".into(), writer_sync_commit),
+            ("collector.synchronous_commit".into(), "unverified".into()),
             (
                 "collector.synchronous_commit_source".into(),
-                "database synchronous_commit is enforced before collector startup".into(),
+                "database default is configured; external writer session setting is not observed".into(),
             ),
             ("seed_fixture_parity".into(), seed_parity.into()),
+            (
+                "seed_observation_semantics".into(),
+                "per_sweep_immediate_check_v2; each invocation must create a distinct completed sweep; latest-seen markers are verified before the next sweep".into(),
+            ),
             ("catalog_sha256".into(), machine::sha256_hex(&catalog)),
             (
                 "emulator_version".into(),

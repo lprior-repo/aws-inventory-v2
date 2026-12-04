@@ -221,6 +221,29 @@ mod tests {
                 .is_err()
         );
     }
+
+    #[tokio::test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL"]
+    async fn database_default_enforces_sync_commit_for_new_sessions() -> Result<(), String> {
+        let admin = admin_url().map_err(|error| error.to_string())?;
+        let database = TestDatabase::create(&admin)
+            .await
+            .map_err(|error| error.to_string())?;
+        enforce_synchronous_commit(&admin, database.name()).await?;
+        let mut connection = connect(database.url()).await?;
+        let settings = settings(&mut connection).await?;
+        assert!(
+            settings
+                .iter()
+                .any(|(key, value)| { key == "server.synchronous_commit" && value == "on" })
+        );
+        connection
+            .close()
+            .await
+            .map_err(|error| error.to_string())?;
+        database.finish().await.map_err(|error| error.to_string())?;
+        Ok(())
+    }
     #[test]
     fn failed_or_dirty_runs_are_not_publishable() {
         let clean = vec![

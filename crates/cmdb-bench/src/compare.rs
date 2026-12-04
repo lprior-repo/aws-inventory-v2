@@ -227,6 +227,7 @@ fn settings(table: &Table) -> BTreeSet<(&str, &str)> {
                         | "emulator_version"
                         | "seed_resources_and_edges"
                         | "seed_steps"
+                        | "seed_observation_semantics"
                         | "machine"
                         | "cores"
                         | "memory"
@@ -534,6 +535,7 @@ mod tests {
             "emulator_version",
             "seed_resources_and_edges",
             "seed_steps",
+            "seed_observation_semantics",
             "machine",
             "cores",
             "memory",

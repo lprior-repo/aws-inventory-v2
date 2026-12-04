@@ -106,23 +106,18 @@ pub async fn counts(
 
 /// Verifies that every callable oracle identity was observed by the latest completed sweep.
 /// This prevents a no-op collector invocation from inheriting parity from an older sweep.
-pub async fn latest_two_sweep_ids(database: &str) -> Result<Vec<String>, HarnessError> {
+pub async fn latest_sweep_id(database: &str) -> Result<String, HarnessError> {
     let mut connection = sqlx::postgres::PgConnection::connect(database).await?;
-    let result: Result<Vec<String>, HarnessError> = sqlx::query_scalar(
-        "SELECT sweep_id FROM inventory.sweeps WHERE ended_at <> 0 ORDER BY started_at DESC,sweep_id DESC LIMIT 2",
+    let result: Result<String, HarnessError> = sqlx::query_scalar(
+        "SELECT sweep_id FROM inventory.sweeps WHERE ended_at <> 0 ORDER BY started_at DESC,sweep_id DESC LIMIT 1",
     )
-    .fetch_all(&mut connection)
+    .fetch_one(&mut connection)
     .await
     .map_err(HarnessError::from);
     let closed = connection.close().await.map_err(HarnessError::from);
-    let sweeps = result?;
+    let sweep = result?;
     closed?;
-    if sweeps.len() != 2 {
-        return Err(HarnessError::invalid(
-            "two completed sweep identifiers are required",
-        ));
-    }
-    Ok(sweeps)
+    Ok(sweep)
 }
 
 pub async fn observed_sweep(
@@ -151,7 +146,7 @@ pub async fn observed_sweep(
         });
         let missing = missing_observed_keys(&expected.required, &observed)?;
         if missing != 0 {
-            return Err(HarnessError::invalid(format!("latest sweep did not observe {missing} seeded callable identities")));
+            return Err(HarnessError::invalid(format!("sweep did not observe {missing} seeded callable identities")));
         }
         Ok(())
     }
