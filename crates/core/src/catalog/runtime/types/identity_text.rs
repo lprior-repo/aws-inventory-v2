@@ -34,6 +34,7 @@ impl<'a> IdentityPatternCache<'a> {
     }
 }
 
+#[derive(Clone)]
 pub struct IdentityTextOperand<'a> {
     source: ContextSource,
     path: Box<[FieldId]>,
@@ -79,6 +80,7 @@ impl<'a> IdentityTextOperand<'a> {
     }
 }
 
+#[derive(Clone)]
 struct CompiledTextConstraints {
     minimum: Option<usize>,
     maximum: Option<usize>,
@@ -130,7 +132,7 @@ impl CompiledTextConstraints {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct IdentityTextPlan<'a> {
     operands: Box<[IdentityTextOperand<'a>]>,
 }

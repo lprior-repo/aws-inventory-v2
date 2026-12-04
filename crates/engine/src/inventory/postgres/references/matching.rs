@@ -1,7 +1,7 @@
 mod query;
 
 use super::selection::Reference;
-use crate::inventory::{KindSchema, SchemaRegistry, StoreError};
+use crate::inventory::{SchemaRegistry, StoreError};
 use futures_util::TryStreamExt;
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{Kind, ReferenceTarget, ResourceId, ResourceKey};
@@ -32,7 +32,9 @@ pub(super) async fn resolve(
     let mut requests = requests(references)?;
     let groups = groups(registry, &requests)?;
     for ((kind, _), indexes) in groups {
-        let schema = schema(registry, kind)?;
+        let schema = registry.schema(kind.as_str()).ok_or(StoreError::Invalid(
+            "referenced kind is absent from schema registry",
+        ))?;
         let Some(mut query) = query::build(schema, &requests, &indexes)? else {
             continue;
         };
@@ -42,17 +44,6 @@ pub(super) async fn resolve(
         }
     }
     resolutions(references.len(), requests)
-}
-
-fn schema<'a>(registry: &'a SchemaRegistry, kind: &Kind) -> Result<&'a KindSchema, StoreError> {
-    registry
-        .schemas()
-        .iter()
-        .find(|schema| schema.kind() == kind)
-        .map(|schema| schema.as_ref())
-        .ok_or(StoreError::Invalid(
-            "referenced kind is absent from schema registry",
-        ))
 }
 
 fn requests(references: &[Reference]) -> Result<Vec<Request<'_>>, StoreError> {

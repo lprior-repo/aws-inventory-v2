@@ -69,14 +69,48 @@ printf '%s\n' '{"execution_workers":1,"active_accounts":1,"max_pages":20,"accoun
 
 Inspect the validated account, operation/dependencies, and machine-derived
 page-memory and account-worker budgets. Keep `INVENTORY_DATABASE_URL` private
-and point it to a newly created empty DB for **cold**. Use that database unchanged for **warm**, with a second fresh
-process executing a new sweep. Warm means retained database state, not reused
-process connections or a resume. Use a new output directory per attempt, and
-stop at the first failed check without expanding scope.
+and point it to a newly created empty DB for **cold**. Use that database for
+**warm**, with a second fresh process executing a new sweep. Warm means retained database state, not reused
+process connections or a resume. Configure a private `psql` service for the
+same database and verified TLS; pass its non-secret name in
+`INVENTORY_DB_CHECK_SERVICE`. Do not use this database for concurrent writers.
+Use a new output directory per attempt and stop at the first failed check
+without expanding scope.
 
 ```bash
+current_seed_sweep() {
+  PGSERVICE="${INVENTORY_DB_CHECK_SERVICE:?}" psql -X -Atq -v ON_ERROR_STOP=1 \
+    -v account="$TARGET_ACCOUNT_ID" -v region="$AWS_INVENTORY_HOME_REGION" \
+    -v seed="$EXPECTED_INVENTORY_ID" -v prior="$1" <<'SQL'
+WITH pair AS (
+    SELECT sweep_id, completed FROM inventory.sweeps WHERE account = :'account'
+)
+SELECT current.sweep_id
+FROM pair current
+WHERE current.completed = 1 AND current.sweep_id <> :'prior'
+  AND (SELECT count(*) FROM pair) = CASE WHEN :'prior' = '' THEN 1 ELSE 2 END
+  AND (:'prior' = '' OR EXISTS (
+    SELECT 1 FROM pair WHERE sweep_id = :'prior' AND completed = 1
+  ))
+  AND EXISTS (
+    SELECT 1
+    FROM inventory.resources r
+    JOIN inventory.resource_scopes s USING (account, region, kind, id)
+    JOIN inventory.work_queue w
+      ON w.sweep_id = current.sweep_id AND w.scope_key = s.scope_key
+    JOIN inventory.scope_outcomes o ON o.sweep_id = w.sweep_id AND o.scope_key = w.scope_key
+    WHERE r.account = :'account' AND r.region = :'region'
+      AND r.kind = 'AWS::EC2::Instance' AND r.id = :'seed'
+      AND s.observed_sweep = current.sweep_id AND s.missing_complete = 0
+      AND w.state = 2 AND w.authority_generation = w.generation
+      AND w.generation > 0 AND w.authority_complete = 1
+      AND o.outcome = 'complete'
+  );
+SQL
+}
+
 verify_live() {
-  local run="$1"
+  local run="$1" prior="$2" sweep
   "$bin" fleet e2e --plan "$work/plan.json" --catalog "$catalog" --resume fresh \
     --output-dir "$work/$run" --export-projection headers \
     --export-max-rows 200 --export-max-bytes 4194304 \
@@ -100,16 +134,23 @@ verify_live() {
     --kind AWS::EC2::Instance --text "$EXPECTED_INVENTORY_ID" --page-rows 10 \
     > "$work/$run.seed-page.json" || return
   jq -e --arg id "$EXPECTED_INVENTORY_ID" \
-    'any(.rows[]; .id == $id)' "$work/$run.seed-page.json" >/dev/null
+    'any(.rows[]; .id == $id)' "$work/$run.seed-page.json" >/dev/null || return
+  sweep="$(current_seed_sweep "$prior")" || return
+  test -n "$sweep" || return
+  printf '%s\n' "$sweep" > "$work/$run.sweep-id"
 }
-verify_live cold-001
-verify_live warm-001
+verify_live cold-001 ''
+verify_live warm-001 "$(< "$work/cold-001.sweep-id")"
 ```
 
 An accepted plan, partial run, checksum alone, or successful SQL query with
 zero fixture rows is not a pass. Before comparing runs, check matching
 `plan_fingerprint` and `catalog_digest` within the pair. A warm inventory
 retains existing rows; the seed lookup alone does not prove a new collection.
+The separate SQL check requires that the exact instance was observed by a
+completed scope in the new sweep and that the two sweeps differ. Each pair
+requires its own empty database before the cold run. This additional
+verification is outside the reported in-process timing.
 Keep raw identity, plans, database, logs, exports and receipts in the private
 workspace. Share only an allowlisted summary: commit, catalog digest, fixture
 revision or alias, run class, exit status, verified seed match and checksums

@@ -111,9 +111,9 @@ impl PgStore {
 
     /// Open a writer and update account-discovery, coordinator, and claim-index
     /// support in older schema-14 databases. Installing extensions needs DDL
-    /// rights. Replacing the legacy pending-work index takes an ACCESS EXCLUSIVE
-    /// lock on work_queue, pausing queue reads and writes until the transaction
-    /// commits. Existing extensions are checked without DDL.
+    /// rights. Installing the dispersed claim index fails if it cannot
+    /// immediately take a SHARE lock on work_queue. Retry after writers drain.
+    /// Existing extensions are checked without DDL.
     pub async fn open(
         url: &DatabaseUrl,
         config: PgWriteConfig,

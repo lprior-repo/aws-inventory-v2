@@ -3,7 +3,9 @@ mod catalog_store;
 mod postgres_support;
 
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
-use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, SweepId, WorkSpec};
+use inventory_engine::inventory::{
+    DatabaseUrl, PgStore, PgWriteConfig, StoreError, SweepId, WorkSpec,
+};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use postgres_support::{TestResult, registry};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -36,6 +38,53 @@ async fn reopened_store_does_not_rebuild_the_index_or_acquire_the_schema_lock() 
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn legacy_migration_does_not_wait_for_read_transactions() -> TestResult {
     with_database(check_read_transaction).await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn dispersed_upgrade_does_not_queue_behind_active_writers() -> TestResult {
+    with_database(check_write_transaction).await
+}
+
+async fn check_write_transaction(url: &str, pool: &PgPool) -> TestResult {
+    seed(url, pool).await?;
+    sqlx::query("DROP INDEX inventory.work_queue_pending_dispersed")
+        .execute(pool)
+        .await?;
+    let mut writer = pool.begin().await?;
+    sqlx::query("UPDATE inventory.work_queue SET lease_until=11 WHERE state=0")
+        .execute(&mut *writer)
+        .await?;
+    let opened = tokio::time::timeout(
+        Duration::from_secs(3),
+        catalog_store::open_store(url, PgWriteConfig::default()),
+    )
+    .await;
+    let result = match opened {
+        Ok(Err(error)) => match error.downcast_ref::<StoreError>() {
+            Some(StoreError::Postgres(sqlx::Error::Database(error))) => {
+                error.code().as_deref() == Some("55P03")
+            }
+            _ => false,
+        },
+        Ok(Ok(store)) => {
+            store.close().await;
+            false
+        }
+        Err(_) => false,
+    };
+    let unrelated = tokio::time::timeout(
+        Duration::from_secs(3),
+        sqlx::query("UPDATE inventory.work_queue SET lease_until=12 WHERE state=2").execute(pool),
+    )
+    .await;
+    writer.rollback().await?;
+    assert!(result, "a busy upgrade must return lock_not_available");
+    assert_eq!(unrelated??.rows_affected(), 1);
+    let resumed = catalog_store::open_store(url, PgWriteConfig::default()).await?;
+    resumed.close().await;
+    ordered_index(pool).await?;
+    Ok(())
 }
 
 async fn with_database(check: impl AsyncFn(&str, &PgPool) -> TestResult) -> TestResult {

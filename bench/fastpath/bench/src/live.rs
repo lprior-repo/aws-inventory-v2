@@ -145,6 +145,7 @@ struct Worker {
     started: Instant,
     lat: Vec<u64>,
     rows: u64,
+    first_page_attempts: u64,
     digest: u64,
     statuses: BTreeMap<u16, u64>,
     undecodable: u64,
@@ -152,16 +153,9 @@ struct Worker {
 }
 
 impl Worker {
-    fn new(target: &Target, call: Call, items: i64, pages: u32, pacer: &Arc<Mutex<Pacer>>) -> Self {
+    fn new(fast: Fast, call: Call, items: i64, pages: u32, pacer: &Arc<Mutex<Pacer>>) -> Self {
         Self {
-            fast: Fast::signed(
-                None,
-                target.host.clone(),
-                &target.region,
-                call.service().1,
-                credentials(),
-                true,
-            ),
+            fast,
             call,
             items,
             pacer: pacer.clone(),
@@ -170,6 +164,7 @@ impl Worker {
             started: Instant::now(),
             lat: Vec::with_capacity(pages as usize),
             rows: 0,
+            first_page_attempts: 0,
             digest: 0xcbf2_9ce4_8422_2325,
             statuses: BTreeMap::new(),
             undecodable: 0,
@@ -185,7 +180,12 @@ impl Worker {
         self.pacer.lock().expect("pacer").wait();
         self.fast.date = sigv4::amz_date(now_unix());
         match self.call {
-            Call::Page(op) => self.fast.prepare(op, self.items, wbuf),
+            Call::Page(op) => {
+                if self.fast.token.is_empty() {
+                    self.first_page_attempts = self.first_page_attempts.saturating_add(1);
+                }
+                self.fast.prepare(op, self.items, wbuf);
+            }
             Call::Identity => fastpath::write_request(
                 wbuf,
                 &GET_CALLER_IDENTITY,
@@ -311,9 +311,11 @@ fn report(target: &Target, call: Call, started: Instant, out: Outcome) {
     let mut lat = Vec::new();
     let mut statuses = BTreeMap::new();
     let (mut rows, mut undecodable, mut unfinished) = (0, 0, 0);
+    let mut first_page_attempts = 0_u64;
     for w in &out.workers {
         lat.extend_from_slice(&w.lat);
         rows += w.rows;
+        first_page_attempts = first_page_attempts.saturating_add(w.first_page_attempts);
         undecodable += w.undecodable;
         unfinished += u64::from(w.left);
         for (status, n) in &w.statuses {
@@ -334,7 +336,7 @@ fn report(target: &Target, call: Call, started: Instant, out: Outcome) {
         .map(|e| format!("{:?}", e.to_string()))
         .collect();
     println!(
-        "{{\"host\":\"{}\",\"ip\":\"{}\",\"op\":\"{}\",\"connections\":{},\"responses\":{},\"statuses\":{{{}}},\"pages_missing\":{unfinished},\"undecodable\":{undecodable},\"rows\":{rows},\"digest\":\"{digest:016x}\",\"digests_agree\":{},\"connect_s\":{:.3},\"wall_s\":{:.3},\"req_per_s\":{:.1},\"cpu_us_per_req\":{:.1},\"p50_ms\":{:.1},\"p95_ms\":{:.1},\"p99_ms\":{:.1},\"transport_errors\":[{}],\"first_error\":{:?}}}",
+        "{{\"host\":\"{}\",\"ip\":\"{}\",\"op\":\"{}\",\"connections\":{},\"responses\":{},\"statuses\":{{{}}},\"pages_missing\":{unfinished},\"undecodable\":{undecodable},\"rows\":{rows},\"sampling_mode\":\"fixed_responses\",\"unique_coverage_verified\":false,\"first_page_attempts\":{first_page_attempts},\"digest\":\"{digest:016x}\",\"digests_agree\":{},\"connect_s\":{:.3},\"wall_s\":{:.3},\"req_per_s\":{:.1},\"cpu_us_per_req\":{:.1},\"p50_ms\":{:.1},\"p95_ms\":{:.1},\"p99_ms\":{:.1},\"transport_errors\":[{}],\"first_error\":{:?}}}",
         target.host,
         target.addr.ip(),
         call.name(),
@@ -378,7 +380,17 @@ pub fn main(args: &[String]) {
         next: Instant::now(),
     }));
     let workers: Vec<_> = (0..conns)
-        .map(|_| Worker::new(&target, call, items, pages, &pacer))
+        .map(|_| {
+            let fast = Fast::signed(
+                None,
+                target.host.clone(),
+                &target.region,
+                call.service().1,
+                credentials(),
+                true,
+            );
+            Worker::new(fast, call, items, pages, &pacer)
+        })
         .collect();
     let started = Instant::now();
     let out = tokio::runtime::Builder::new_current_thread()
@@ -387,4 +399,43 @@ pub fn main(args: &[String]) {
         .unwrap_or_else(|e| fail("runtime", e))
         .block_on(tokio_run(&target, workers));
     report(&target, call, started, out);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixed_response_sampling_restarts_without_claiming_unique_coverage() {
+        let pacer = Arc::new(Mutex::new(Pacer {
+            gap: Duration::ZERO,
+            next: Instant::now(),
+        }));
+        let fast = Fast::new(None, "127.0.0.1".to_owned(), true);
+        let mut worker = Worker::new(fast, Call::Page(Op::Resources), 1, 3, &pacer);
+        let mut request = Vec::new();
+
+        assert!(worker.next(&mut request));
+        let first_body = worker.fast.body.clone();
+        worker.done(200, fixtures::list_resources(1, 0).as_bytes());
+        assert_eq!(worker.first_page_attempts, 1);
+        assert!(!worker.fast.token.is_empty());
+
+        assert!(worker.next(&mut request));
+        assert_ne!(worker.fast.body, first_body);
+        worker.done(
+            200,
+            fixtures::list_resources(1, fixtures::PAGES - 1).as_bytes(),
+        );
+        assert_eq!(worker.first_page_attempts, 1);
+        assert!(worker.fast.token.is_empty());
+
+        assert!(worker.next(&mut request));
+        assert_eq!(worker.fast.body, first_body);
+        assert_eq!(worker.first_page_attempts, 2);
+        worker.done(200, fixtures::list_resources(1, 0).as_bytes());
+        assert_eq!(worker.rows, 3);
+        assert_eq!(worker.undecodable, 0);
+        assert!(!worker.next(&mut request));
+    }
 }
