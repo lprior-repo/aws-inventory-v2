@@ -2,7 +2,8 @@ use super::StoreError;
 use inventory_core::{
     catalog::runtime::{CallablePlan, ResourceProjectionPlan, RuntimeCatalog},
     inventory::{
-        AccountId, Edge, Kind, Observation, Region, ResourceKey, ScalarType, UnresolvedReference,
+        AccountId, Edge, EdgeSource, Kind, Observation, Region, ResourceKey, ScalarType,
+        UnresolvedReference,
     },
     record::{FieldId, KeyRef, ValueRef},
 };
@@ -65,7 +66,8 @@ impl TrustRule {
     }
     pub(super) fn reference(&self, reference: &UnresolvedReference) -> bool {
         let target = &reference.target;
-        reference.relation.as_str() == "DECLARES_TRUST"
+        reference.source == EdgeSource::ReviewedRule
+            && reference.relation.as_str() == "DECLARES_TRUST"
             && reference.from.kind == self.source
             && target.kind() == &self.target
             && target.candidate_kinds().len() == 1
@@ -81,7 +83,8 @@ impl TrustRule {
     }
 
     pub(super) fn edge(&self, edge: &Edge) -> bool {
-        edge.relation.as_str() == "DECLARES_TRUST"
+        edge.source == EdgeSource::ReviewedRule
+            && edge.relation.as_str() == "DECLARES_TRUST"
             && edge.from.kind == self.source
             && edge.to.kind == self.target
             && self.owner(
