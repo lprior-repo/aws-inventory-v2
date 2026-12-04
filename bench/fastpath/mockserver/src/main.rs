@@ -2,6 +2,7 @@
 //! keyed by operation, MaxResults and the NextToken page index, over
 //! keep-alive HTTP/1.1. Kept as cheap as possible so the client is measured.
 
+mod cache;
 mod catalog;
 mod faults;
 mod reply;

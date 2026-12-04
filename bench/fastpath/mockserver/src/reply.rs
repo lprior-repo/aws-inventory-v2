@@ -31,7 +31,15 @@ impl Reply {
 
     /// Serializes the response with `Content-Length`. `close` adds `Connection: close`.
     pub fn frame(&self, close: bool) -> Vec<u8> {
-        let mut out = Vec::with_capacity(self.body.len() + 256);
+        let mut out = self.head(close);
+        out.extend_from_slice(&self.body);
+        out
+    }
+
+    /// The status line and header block, through the blank line. The body is not included, so
+    /// a shared body can be written after it without a copy.
+    pub fn head(&self, close: bool) -> Vec<u8> {
+        let mut out = Vec::with_capacity(256);
         out.extend_from_slice(
             format!("HTTP/1.1 {} {}\r\n", self.status, reason(self.status)).as_bytes(),
         );
@@ -43,7 +51,6 @@ impl Reply {
             out.extend_from_slice(b"Connection: close\r\n");
         }
         out.extend_from_slice(b"\r\n");
-        out.extend_from_slice(&self.body);
         out
     }
 }

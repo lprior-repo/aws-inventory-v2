@@ -9,7 +9,10 @@
 //! load, `GET /__stats` the request counters. `--expected-out FILE` writes the same expectation
 //! to a file at startup.
 
-use crate::catalog::{ACCOUNT, Catalog, GLOBAL_REGION, Op, Scope};
+use crate::cache::{Cache, Key};
+use crate::catalog::{
+    ACCOUNT, Catalog, GLOBAL_REGION, Op, Page, Scope, page_count, page_of, page_size,
+};
 use crate::faults::{FaultConfig, Faults, Stats};
 use crate::reply::{
     Reply, error, region_items, replace_element_content, request_id, set_element_texts,
@@ -18,6 +21,7 @@ use crate::request::{self, Head, MAX_BODY, check_sigv4, parse_host};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 use synth::{Protocol, SynthParams, parse_token};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -38,6 +42,10 @@ pub struct Config {
     pub stats: bool,
     /// Write the expected rows (`/__expected`) to this file at startup.
     pub expected_out: Option<PathBuf>,
+    /// Build every page of the configured scale before the listener starts.
+    pub warm: bool,
+    /// Cap every page at this many items.
+    pub page_cap: Option<u64>,
 }
 
 /// Largest page count a request may produce (the synthesizer's own cap).
@@ -57,6 +65,8 @@ pub fn parse_args(args: &[String]) -> Result<Config, String> {
         threads: 2,
         stats: false,
         expected_out: None,
+        warm: false,
+        page_cap: None,
     };
     let mut have_models = false;
     let mut it = args.iter();
@@ -95,6 +105,14 @@ pub fn parse_args(args: &[String]) -> Result<Config, String> {
             "--threads" => cfg.threads = num(value("--threads")?, "--threads")?.max(1) as usize,
             "--stats" => cfg.stats = true,
             "--expected-out" => cfg.expected_out = Some(value("--expected-out")?.into()),
+            "--warm" => cfg.warm = true,
+            "--page-cap" => {
+                let cap = num(value("--page-cap")?, "--page-cap")?;
+                if cap == 0 {
+                    return Err("--page-cap must be at least 1".into());
+                }
+                cfg.page_cap = Some(cap);
+            }
             other => return Err(format!("unknown option {other}")),
         }
     }
@@ -114,12 +132,13 @@ struct State {
     stats: Stats,
     seed: u64,
     requests: AtomicU64,
+    cache: Cache,
 }
 
 /// Runs the synth-driven mock until SIGINT or SIGTERM.
 pub fn run(args: &[String]) -> Result<(), String> {
     let cfg = parse_args(args)?;
-    let catalog = Catalog::load(&cfg.models, cfg.regions, cfg.resources)?;
+    let catalog = Catalog::load(&cfg.models, cfg.regions, cfg.resources, cfg.page_cap)?;
     let faults = Faults::new(&cfg.faults, cfg.seed)?;
     if let Some(path) = &cfg.expected_out {
         let text = catalog.expected().to_string();
@@ -138,7 +157,16 @@ pub fn run(args: &[String]) -> Result<(), String> {
         stats: Stats::default(),
         seed: cfg.seed,
         requests: AtomicU64::new(0),
+        cache: Cache::new(),
     });
+    if cfg.warm {
+        let (count, took) = warm(&state, cfg.threads)?;
+        eprintln!(
+            "warm: {count} responses, {} MiB, in {} ms",
+            state.cache.body_bytes() / (1 << 20),
+            took.as_millis()
+        );
+    }
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(cfg.threads)
         .enable_all()
@@ -181,7 +209,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
         }
         if print_stats {
-            eprintln!("{}", state.stats.snapshot());
+            eprintln!("{}", stats_with_cache(&state));
         }
         Ok(())
     })
@@ -264,7 +292,8 @@ where
                 tokio::time::sleep(delay).await;
             }
         }
-        sock.write_all(&reply.frame(head.close)).await?;
+        sock.write_all(&reply.head(head.close)).await?;
+        sock.write_all(&reply.body).await?;
         if head.close {
             return Ok(());
         }
@@ -275,14 +304,38 @@ async fn reject<S: AsyncWrite + Unpin>(sock: &mut S, reply: Reply) -> std::io::R
     sock.write_all(&reply.frame(true)).await
 }
 
-/// Answers one request. Pure apart from the counters: the caller applies the latency.
-fn handle(st: &State, head: &Head, body: &[u8]) -> Reply {
+/// A response for one request: built for it, or shared from the cache.
+enum Answer {
+    Built(Reply),
+    Shared(Arc<Reply>),
+}
+
+impl From<Reply> for Answer {
+    fn from(reply: Reply) -> Self {
+        Answer::Built(reply)
+    }
+}
+
+impl std::ops::Deref for Answer {
+    type Target = Reply;
+
+    fn deref(&self) -> &Reply {
+        match self {
+            Answer::Built(reply) => reply,
+            Answer::Shared(reply) => reply.as_ref(),
+        }
+    }
+}
+
+/// Answers one request. Pure apart from the counters: the caller applies the latency. Faults
+/// are decided here, per request; only a successful page is looked up in the cache.
+fn handle(st: &State, head: &Head, body: &[u8]) -> Answer {
     let path = head.target.split('?').next().unwrap_or("");
     if head.method == "GET" && path == "/__stats" {
-        return Reply::json(200, &st.stats.snapshot());
+        return Reply::json(200, &stats_with_cache(st)).into();
     }
     if head.method == "GET" && path == "/__expected" {
-        return Reply::json(200, &st.catalog.expected());
+        return Reply::json(200, &st.catalog.expected()).into();
     }
     let counter = st.requests.fetch_add(1, Ordering::Relaxed);
     let rid = request_id(counter);
@@ -290,14 +343,14 @@ fn handle(st: &State, head: &Head, body: &[u8]) -> Reply {
         Ok(sig) => sig,
         Err(e) => {
             st.stats.unsigned.fetch_add(1, Ordering::Relaxed);
-            return Reply::plain(403, &format!("mockserver: {e}"));
+            return Reply::plain(403, &format!("mockserver: {e}")).into();
         }
     };
     let Some(ep) = head.host.as_deref().and_then(parse_host) else {
-        return Reply::plain(404, "mockserver: Host is not an AWS endpoint");
+        return Reply::plain(404, "mockserver: Host is not an AWS endpoint").into();
     };
     let Some(svc) = st.catalog.service(&ep.prefix) else {
-        return Reply::plain(404, "mockserver: no service for this host");
+        return Reply::plain(404, "mockserver: no service for this host").into();
     };
     let model = &st.catalog.services[svc].model;
     let proto = model.protocol();
@@ -309,10 +362,10 @@ fn handle(st: &State, head: &Head, body: &[u8]) -> Reply {
         action.as_deref(),
     ) {
         Ok(op) => op.name.clone(),
-        Err(e) => return Reply::plain(400, &format!("mockserver: {e}")),
+        Err(e) => return Reply::plain(400, &format!("mockserver: {e}")).into(),
     };
     let Some(idx) = st.catalog.find(&ep.prefix, &op) else {
-        return Reply::plain(400, &format!("mockserver: {op} is not a served operation"));
+        return Reply::plain(400, &format!("mockserver: {op} is not a served operation")).into();
     };
     let entry = &st.catalog.ops[idx];
     st.stats.count_op(&format!("{}:{}", ep.prefix, op));
@@ -327,11 +380,12 @@ fn handle(st: &State, head: &Head, body: &[u8]) -> Reply {
                 "InvalidParameterValue",
                 "a regional operation needs a regional endpoint",
                 &rid,
-            );
+            )
+            .into();
         };
         match st.catalog.regions.iter().position(|r| r == label) {
             Some(i) => Scope::Region(i),
-            None => return Reply::plain(404, "mockserver: region is not served"),
+            None => return Reply::plain(404, "mockserver: region is not served").into(),
         }
     };
     let (region_label, signing_region) = match scope {
@@ -342,7 +396,7 @@ fn handle(st: &State, head: &Head, body: &[u8]) -> Reply {
         ),
     };
     if sig.service != model.signing_name() || sig.region != signing_region {
-        return Reply::plain(403, "mockserver: SigV4 scope does not match the endpoint");
+        return Reply::plain(403, "mockserver: SigV4 scope does not match the endpoint").into();
     }
     if let Scope::Region(_) = scope
         && st.faults.disabled.contains(region_label)
@@ -359,11 +413,12 @@ fn handle(st: &State, head: &Head, body: &[u8]) -> Reply {
             code,
             "the region is not enabled for this account",
             &rid,
-        );
+        )
+        .into();
     }
     if st.faults.denied(&ep.prefix, &op) {
         st.stats.denied.fetch_add(1, Ordering::Relaxed);
-        return error(proto, 403, "AccessDenied", "injected denial", &rid);
+        return error(proto, 403, "AccessDenied", "injected denial", &rid).into();
     }
     if st.faults.throttled() {
         st.stats.throttled.fetch_add(1, Ordering::Relaxed);
@@ -379,53 +434,148 @@ fn handle(st: &State, head: &Head, body: &[u8]) -> Reply {
                 error(proto, 400, "Throttling", "Rate exceeded", &rid)
             }
             _ => error(proto, 400, "ThrottlingException", "Rate exceeded", &rid),
-        };
+        }
+        .into();
     }
 
     let total = st.catalog.items(entry, scope);
-    let page = match paginate(head, body, entry, total) {
+    let page = match paginate(head, body, entry, total, st.catalog.page_cap) {
         Ok(page) => page,
-        Err(e) => return error(proto, 400, "InvalidParameterValue", &e, &rid),
+        Err(e) => return error(proto, 400, "InvalidParameterValue", &e, &rid).into(),
     };
-    let seed = mix(st.seed, fnv(entry.table) ^ fnv(region_label) ^ fnv(&op));
+    let key = Key {
+        op: idx,
+        scope,
+        page,
+    };
+    match st
+        .cache
+        .get_or_build(key, || build_reply(&st.catalog, st.seed, idx, scope, page))
+    {
+        Ok(reply) => Answer::Shared(reply),
+        Err(e) => Reply::plain(500, &e).into(),
+    }
+}
+
+/// Synthesizes the reply for one page of operation `idx` in `scope`. Its bytes depend only on
+/// these arguments and the server's configuration, which is what makes it memoizable.
+fn build_reply(
+    cat: &Catalog,
+    seed: u64,
+    idx: usize,
+    scope: Scope,
+    page: Page,
+) -> Result<Reply, String> {
+    let entry = &cat.ops[idx];
+    let service = &cat.services[entry.service];
+    let region_label = match scope {
+        Scope::Global => GLOBAL_REGION,
+        Scope::Region(i) => cat.regions[i].as_str(),
+    };
     let params = SynthParams {
         items: page.items as usize,
         page: page.index as usize,
         pages: page.pages as usize,
-        seed,
+        seed: mix(
+            seed,
+            fnv(entry.table) ^ fnv(region_label) ^ fnv(&entry.name),
+        ),
         items_path_override: entry.items_path,
     };
-    let resp = match synth::respond(model, &op, &params) {
-        Ok(resp) => resp,
-        Err(e) => return Reply::plain(500, &format!("mockserver: synthesis failed: {e}")),
-    };
-    let body = match (ep.prefix.as_str(), op.as_str()) {
+    let resp = synth::respond(&service.model, &entry.name, &params)
+        .map_err(|e| format!("mockserver: synthesis failed: {e}"))?;
+    let body = match (service.prefix.as_str(), entry.name.as_str()) {
         ("ec2", "DescribeRegions") => {
-            replace_element_content(&resp.body, "regionInfo", &region_items(&st.catalog.regions))
+            replace_element_content(&resp.body, "regionInfo", &region_items(&cat.regions))
         }
         ("sts", "GetCallerIdentity") => {
             set_element_texts(&resp.body, "Account", &[ACCOUNT.to_owned()])
         }
         _ => resp.body,
     };
-    Reply {
+    Ok(Reply {
         status: resp.status,
         headers: resp.headers,
         body,
-    }
+    })
 }
 
-/// The slice of a result set one response holds.
-#[derive(Debug, PartialEq, Eq)]
-struct Page {
-    index: u64,
-    pages: u64,
-    items: u64,
+/// Generates every page the configured scale can ask for, on `threads` threads, and returns
+/// how many replies it stored and how long that took. Pages are built at the model's maximum
+/// page size (the default for operations without one), capped by `--page-cap`. Other sizes are
+/// still built on first use.
+fn warm(st: &State, threads: usize) -> Result<(usize, Duration), String> {
+    let started = Instant::now();
+    let mut jobs: Vec<(usize, Scope, Page)> = Vec::new();
+    for (idx, op) in st.catalog.ops.iter().enumerate() {
+        let size = page_size(op, op.max_page.map(|m| m as u64), st.catalog.page_cap);
+        for (scope, total) in st.catalog.scopes(op) {
+            let pages = if op.paginated {
+                page_count(total, size)
+            } else {
+                1
+            };
+            if pages > MAX_PAGES {
+                return Err(format!(
+                    "{}:{} needs {pages} pages at {size} items; the page cap is {MAX_PAGES}",
+                    op.table, idx
+                ));
+            }
+            jobs.extend((0..pages).map(|i| (idx, scope, page_of(total, size, i, pages))));
+        }
+    }
+    let threads = threads.clamp(1, jobs.len().max(1));
+    let chunk = jobs.len().div_ceil(threads).max(1);
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = jobs
+            .chunks(chunk)
+            .map(|part| {
+                scope.spawn(move || -> Result<(), String> {
+                    for &(idx, scope, page) in part {
+                        let key = Key {
+                            op: idx,
+                            scope,
+                            page,
+                        };
+                        st.cache.get_or_build(key, || {
+                            build_reply(&st.catalog, st.seed, idx, scope, page)
+                        })?;
+                    }
+                    Ok(())
+                })
+            })
+            .collect();
+        for worker in workers {
+            worker
+                .join()
+                .map_err(|_| "warm-up thread panicked".to_owned())??;
+        }
+        Ok::<(), String>(())
+    })?;
+    Ok((jobs.len(), started.elapsed()))
+}
+
+/// The request counters, with the cache counters beside them.
+fn stats_with_cache(st: &State) -> serde_json::Value {
+    let mut value = st.stats.snapshot();
+    value["cache"] = serde_json::json!({
+        "hits": st.cache.hits(),
+        "misses": st.cache.misses(),
+        "entries": st.cache.len(),
+        "body_bytes": st.cache.body_bytes(),
+    });
+    value
 }
 
 /// Page the request asks for and how many items it holds. Non-paginated operations return
 /// everything at once.
-fn paginate(head: &Head, body: &[u8], op: &Op, total: u64) -> Result<Page, String> {
+fn paginate(
+    head: &Head,
+    body: &[u8],
+    op: &Op,
+    total: u64,
+    cap: Option<u64>,
+) -> Result<Page, String> {
     if !op.paginated {
         return Ok(Page {
             index: 0,
@@ -439,12 +589,8 @@ fn paginate(head: &Head, body: &[u8], op: &Op, total: u64) -> Result<Page, Strin
             .filter(|v| *v >= 1),
         None => None,
     };
-    let mut size = requested.unwrap_or(op.default_page as u64);
-    if let Some(max) = op.max_page {
-        size = size.min(max as u64);
-    }
-    let size = size.max(1);
-    let pages = total.div_ceil(size).max(1);
+    let size = page_size(op, requested, cap);
+    let pages = page_count(total, size);
     if pages > MAX_PAGES {
         return Err(format!(
             "{pages} pages exceed the cap; request a larger page"
@@ -464,16 +610,7 @@ fn paginate(head: &Head, body: &[u8], op: &Op, total: u64) -> Result<Page, Strin
             }
         },
     };
-    let items = if index + 1 < pages {
-        size
-    } else {
-        total - index * size
-    };
-    Ok(Page {
-        index,
-        pages,
-        items,
-    })
+    Ok(page_of(total, size, index, pages))
 }
 
 /// FNV-1a over the bytes of `s`.
@@ -494,6 +631,7 @@ fn mix(a: u64, b: u64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| (*s).to_owned()).collect()
@@ -561,7 +699,7 @@ mod tests {
             global_items: 0,
         };
         let head = Head::default();
-        let first = paginate(&head, b"MaxItems=5000", &op, 2500).unwrap();
+        let first = paginate(&head, b"MaxItems=5000", &op, 2500, None).unwrap();
         assert_eq!(
             first,
             Page {
@@ -570,7 +708,7 @@ mod tests {
                 items: 1000
             }
         );
-        let defaulted = paginate(&head, b"", &op, 2500).unwrap();
+        let defaulted = paginate(&head, b"", &op, 2500, None).unwrap();
         assert_eq!(
             defaulted,
             Page {
@@ -579,11 +717,11 @@ mod tests {
                 items: 100
             }
         );
-        let last = paginate(&head, b"MaxItems=1000&Marker=x", &op, 2500).unwrap_err();
+        let last = paginate(&head, b"MaxItems=1000&Marker=x", &op, 2500, None).unwrap_err();
         assert!(last.contains("not one this mock issued"));
         let token = synth::token_for(2);
         let body = format!("MaxItems=1000&Marker={}", percent_encode(&token));
-        let page = paginate(&head, body.as_bytes(), &op, 2500).unwrap();
+        let page = paginate(&head, body.as_bytes(), &op, 2500, None).unwrap();
         assert_eq!(
             page,
             Page {
@@ -592,7 +730,7 @@ mod tests {
                 items: 500
             }
         );
-        let empty = paginate(&head, b"", &op, 0).unwrap();
+        let empty = paginate(&head, b"", &op, 0, None).unwrap();
         assert_eq!(
             empty,
             Page {
@@ -620,5 +758,87 @@ mod tests {
         assert_ne!(mix(1, fnv("a")), mix(1, fnv("b")));
         assert_ne!(mix(1, fnv("a")), mix(2, fnv("a")));
         assert_eq!(mix(5, fnv("x")), mix(5, fnv("x")));
+    }
+
+    #[test]
+    fn page_cap_overrides_larger_requests_and_keeps_smaller_ones() {
+        let op = Op {
+            service: 0,
+            name: "ListRoles".into(),
+            table: "iam_list_roles",
+            global: true,
+            paginated: true,
+            max_page: Some(1000),
+            default_page: 100,
+            items_path: None,
+            token: Some(crate::catalog::Wire::Form("Marker".into())),
+            page_size: Some(crate::catalog::Wire::Form("MaxItems".into())),
+            fixed: None,
+            weight: 1,
+            items: Vec::new(),
+            global_items: 0,
+        };
+        let head = Head::default();
+        let capped = paginate(&head, b"MaxItems=1000", &op, 2500, Some(100)).unwrap();
+        assert_eq!(
+            capped,
+            Page {
+                index: 0,
+                pages: 25,
+                items: 100
+            }
+        );
+        let smaller = paginate(&head, b"MaxItems=16", &op, 2500, Some(100)).unwrap();
+        assert_eq!(
+            smaller,
+            Page {
+                index: 0,
+                pages: 157,
+                items: 16
+            }
+        );
+    }
+
+    #[test]
+    fn repeated_request_gets_identical_bytes_from_the_cache() {
+        let Some(models) = std::env::var_os("FASTPATH_MODELS") else {
+            eprintln!("skipped: FASTPATH_MODELS is not set");
+            return;
+        };
+        let catalog = Catalog::load(Path::new(&models), 2, 400, Some(50)).unwrap();
+        let st = State {
+            catalog,
+            faults: Faults::new(&FaultConfig::default(), 1).unwrap(),
+            stats: Stats::default(),
+            seed: 1,
+            requests: AtomicU64::new(0),
+            cache: Cache::new(),
+        };
+        let body = b"Action=DescribeVolumes&Version=2016-11-15";
+        let head = Head {
+            method: "POST".into(),
+            target: "/".into(),
+            host: Some("ec2.us-east-1.amazonaws.com".into()),
+            authorization: Some(format!(
+                "AWS4-HMAC-SHA256 Credential=AKIDTEST/20250101/us-east-1/ec2/aws4_request, \
+                 SignedHeaders=host;x-amz-date, Signature={}",
+                "0".repeat(64)
+            )),
+            amz_date: Some("20250101T000000Z".into()),
+            content_type: Some("application/x-www-form-urlencoded".into()),
+            content_length: body.len(),
+            ..Head::default()
+        };
+        let first = handle(&st, &head, body);
+        let second = handle(&st, &head, body);
+        assert_eq!(
+            first.status,
+            200,
+            "{}",
+            String::from_utf8_lossy(&first.body)
+        );
+        assert!(!first.body.is_empty());
+        assert_eq!(first.frame(false), second.frame(false));
+        assert_eq!((st.cache.misses(), st.cache.hits()), (1, 1));
     }
 }

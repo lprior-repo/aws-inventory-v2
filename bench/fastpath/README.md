@@ -191,69 +191,141 @@ section measures it against the synth-driven mock (`mockserver synth`).
 **What the numbers do and do not prove.** The mock is loopback. Its latency is
 simulated: each response sleeps 50 ms +/- 20 ms uniformly, and no real network
 or AWS throttling is involved. It serves synthesized bodies, so decode and
-commit work are realistic, but the data is not a real account. The sweep and
-the mock share two vCPUs with PostgreSQL. The mock is pinned to CPU 1. The sweep
-and PostgreSQL are not pinned. So the CPU column is the sweep's own CPU only, and
-wall time includes CPU contention that a real AWS run would not have.
-The benchmark checks the pipeline end to end, not AWS-side limits, quotas, or
-the latency of a real account.
+commit work are realistic, but the data is not a real account. The sweep, the
+mock and PostgreSQL share two vCPUs. The mock is pinned to CPU 1; the sweep and
+PostgreSQL are not pinned. The CPU column is the sweep's own CPU (getrusage).
+The mock CPU column is the mock's utime plus stime from `/proc/<pid>/stat`, read
+before and after each sweep. Wall time includes CPU contention that a real AWS
+run would not have. The benchmark checks the pipeline end to end, not AWS-side
+limits, quotas, or the latency of a real account.
+
+### Mock response cache
+
+The mock memoizes each page it serves (`mockserver/src/cache.rs`). The key is the
+operation, the region or global scope, the page index, the page's item count and
+the page count; the stored reply is the status, headers and body. The first
+request builds the reply and later requests get the same bytes. Before this
+change the mock synthesized every response on every request, which cost about
+1.0 CPU-second per sweep in the earlier profile (not re-measured here).
+
+- Faults are decided per request, before the cache: throttling, denial and
+  disabled regions behave as before. Errors are never stored.
+- The status line and header block are rendered per request, because
+  `Connection: close` depends on the request; the body is written from the
+  shared copy.
+- `--warm` builds every page of the configured scale in parallel before the
+  listener opens and prints `warm: N responses, M MiB, in T ms` to stderr. It
+  covers the model's maximum page size (or the default, for operations without
+  one). Other sizes are built on first use. The shutdown stats and `/__stats`
+  report hits and misses.
+- The test `repeated_request_gets_identical_bytes_from_the_cache` sends one
+  request twice, checks the frames are identical, and checks the second is a hit.
+
+### Deep pagination: `--page-cap N`
+
+`--page-cap N` caps every page at N items, so a request for a bigger page gets N
+items. A smaller request keeps its size. With the cap, `/__expected` also
+reports `__page_cap` and `__pages` (table, region, pages at the model's maximum
+page size, capped). Row totals do not change; only page counts do.
+
+The deep scenario uses 5 regions, not 17. Resources are spread over
+(operation, region) chains by fixed weights, so the region count sets how deep
+the chains are. Counted from `/__expected` with 100,000 resources and a cap of
+100:
+
+| regions | chains | pages | deepest chain | chains of 20+ pages |
+|---|---|---|---|---|
+| 17 | 673 | 1522 | 17 | 0 |
+| 5 | 205 | 1211 | 59 | 28 |
 
 ### Host
 
 - CPU: Intel(R) Xeon(R) Processor @ 2.30GHz, 2 vCPU (`nproc` 2)
 - RAM: 8023 MiB, kernel Linux 6.18.44-fc-v1252
-- PostgreSQL 16, private cluster on a unix socket, `sslmode=disable`
+- PostgreSQL 16.15, private cluster on a unix socket, `sslmode=disable`
+- Release build (LTO, one codegen unit). The sweep and fastpath sources are the
+  committed ones (commit `8133a2f7`); the mock includes this change.
 
-### Results (release build, 10,000 resources, 17 regions, 50 +/- 20 ms, TLS)
+### Results: default (10,000 resources, 17 regions, 50 +/- 20 ms, TLS)
 
-Median of 5 full sweeps that commit to PostgreSQL, from `scripts/sweep_bench.sh`:
+Five full sweeps that commit to PostgreSQL, `SCENARIO=default RUNS=5 scripts/sweep_bench.sh`:
 
-| metric | median of 5 |
-|---|---|
-| wall | 1492 ms |
-| collection | 1450 ms |
-| final commit | 54 ms |
-| requests | 695 |
-| retries | 0 |
-| rows | 10018 (10000 resources + 17 DescribeRegions + 1 identity) |
-| CPU (user + system) | 0.43 s |
-| slowest chain | 1.1 to 1.4 s (ec2 DescribeRouteTables, cloudwatch_logs DescribeLogGroups, rds DescribeDBInstances, ec2 DescribeVolumes among them, per run) |
+| run | status | wall ms | collection ms | commit ms | requests | pages | retries | rows | CPU s | mock CPU s | slowest chain |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | complete | 1478 | 1303 | 12 | 695 | 695 | 0 | 10018 | 0.32 | 0.14 | ssm.DescribeParameters in ap-northeast-1, 2 pages, 1185 ms |
+| 2 | complete | 1247 | 1199 | 16 | 695 | 695 | 0 | 10018 | 0.35 | 0.15 | cloudformation.DescribeStacks in eu-west-1, 1 pages, 1091 ms |
+| 3 | complete | 1275 | 1203 | 52 | 695 | 695 | 0 | 10018 | 0.33 | 0.13 | kms.ListAliases in us-west-2, 1 pages, 1117 ms |
+| 4 | complete | 1276 | 1215 | 34 | 695 | 695 | 0 | 10018 | 0.33 | 0.15 | sns.ListSubscriptions in ap-northeast-2, 1 pages, 1126 ms |
+| 5 | complete | 1295 | 1238 | 31 | 695 | 695 | 0 | 10018 | 0.33 | 0.13 | rds.DescribeDBClusters in ap-northeast-1, 1 pages, 1111 ms |
+| **median** | | **1276** | **1215** | **31** | **695** | **695** | **0** | **10018** | **0.33** | **0.14** | |
 
-Per run: wall 1480, 1492, 1315, 1605, 1567 ms; all five `complete`, no failures.
+Warm-up: 727 responses, 15 MiB, 623 ms. Shutdown stats after six sweeps (five
+database runs and the `--no-db` run): 4170 cache hits and 727 misses, all from
+warm-up.
 
-One `--no-db` run (collect and decode only): wall 1368 ms, 695 requests,
-10018 rows, CPU 0.36 s.
+Interpretation. The mock now uses about 0.14 s of CPU per sweep, down from the
+earlier ~1.0 s, and the sweep uses 0.33 s. Together they are about 0.5 s of CPU
+in a 1.3 s wall on two cores, so the run is no longer CPU-bound. The critical
+path is latency. The slowest chains have one or two pages and still take
+1.1 to 1.2 s, against 50 ms per simulated response. That fixed cost per chain
+is the largest unexplained part of the wall time; it was not profiled. Compared
+with the earlier README numbers (median wall 1492 ms, CPU 0.43 s), wall is about
+15% lower and sweep CPU about 25% lower. Those runs were in another session on
+this host, not an A/B test, so the change is not credited with that difference.
 
-The slowest chains take about 1.1 s although a single simulated response is
-50 ms. That gap is not explained by this data. The likely cause is that all 673
-chains start together on two cores, so connections and decoding queue behind
-each other and behind the mock's synthesis. This was not measured separately.
+### Results: deep (100,000 resources, 5 regions, every page capped at 100, 50 +/- 20 ms, TLS)
 
-Sample of the human report (run 1, abridged):
+Three full sweeps, `SCENARIO=deep RUNS=3 scripts/sweep_bench.sh`:
 
-```
-fastsweep: complete (sweep 1)
-account 123456789012  credentials environment
-regions 17: ap-northeast-1, ap-northeast-2, ... us-west-2
-wall 1480 ms = credentials 0 + setup 231 + collection 1231 + commit 17
-requests 695  retries 0  bytes 15.6 MiB  rows 10018  chains 673  failed 0  timed out 0
-cpu user 290 ms, system 130 ms
-slowest chains:
-     1125 ms  ec2.DescribeRouteTables in us-west-1 (ok)
-```
+| run | status | wall ms | collection ms | commit ms | requests | pages | retries | rows | CPU s | mock CPU s | slowest chain |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | complete | 4297 | 4093 | 7 | 1211 | 1211 | 0 | 100006 | 0.62 | 0.21 | ssm.DescribeParameters in us-west-1, 59 pages, 3991 ms |
+| 2 | complete | 4236 | 4210 | 9 | 1211 | 1211 | 0 | 100006 | 0.55 | 0.18 | ssm.DescribeParameters in us-west-1, 59 pages, 4129 ms |
+| 3 | complete | 4356 | 4199 | 137 | 1211 | 1211 | 0 | 100006 | 0.64 | 0.21 | ssm.DescribeParameters in us-west-1, 59 pages, 4067 ms |
+| **median** | | **4297** | **4199** | **9** | **1211** | **1211** | **0** | **100006** | **0.62** | **0.21** | |
+
+Warm-up: 1219 responses, 154 MiB, 6871 ms (before the listener opens). The
+deep sweeps made 1211 requests each, all cache hits. The page count in the
+client matches the mock's `__pages` total (1211). No chain failed and none was
+retried. The `--no-db` run also finished clean (wall 4234 ms, 1211 pages).
+
+Model check. For a deep chain, the critical path should be about
+pages x (latency + transfer). The slowest chain, 59 pages, predicts about
+59 x 50 ms = 2.95 s of latency plus transfer. Transfer is 162 MB over 1211 pages,
+about 134 KB a page; it was not timed on its own. The observed chain took
+3.99 to 4.13 s, so the model is short by about 1.0 s. That gap is close to the
+1.1 to 1.2 s that the slowest one-page chains of the default run take, so it
+looks like a per-chain cost rather than a per-page one. Removing it gives about 50 ms a page,
+which matches the model. This is an inference from two measurements, not a
+profile. The sweep's CPU is about 0.5 ms a page, so CPU does not explain the
+gap either. The collection time follows the deepest chain: the slowest chain
+ended at 4280 ms, against a wall of 4297 ms.
+
+Failed attempt. The first deep run died during a COPY because the root
+filesystem ran out of space: PostgreSQL logged `PANIC: could not write to file
+"pg_wal/xlogtemp...": No space left on device` and aborted. `fastsweep` then
+exited with `rollback failed: connection closed` and `database: db error`. It did
+not report the original COPY error; that text is only in the PostgreSQL log. The
+cluster is in `BENCH_TMP` (default `/tmp`); a deep sweep needs several gigabytes
+free there for WAL, and about 1.5 GB was free when that run failed. No numbers from that
+attempt are used above. The failure was environmental, but the error message
+hides the first failure, which is worth fixing in `sweep/`.
 
 ### Reproduce
 
 ```sh
 cd bench/fastpath
 FASTPATH_MODELS=/path/to/api-models-aws/models ./scripts/sweep_bench.sh
-# knobs: RUNS=5 RESOURCES=10000 REGIONS=17 LATENCY_MS=50 JITTER_MS=20 MOCK_CPU=1 OUT=dir
+FASTPATH_MODELS=/path/to/api-models-aws/models SCENARIO=deep ./scripts/sweep_bench.sh
+# knobs: SCENARIO=default|deep RUNS RESOURCES REGIONS PAGE_CAP LATENCY_MS JITTER_MS
+#        MOCK_CPU=1 OUT=dir BENCH_TMP=/tmp MOCK_PORT PG_PORT
 ```
 
 The script builds `sweep` and `mockserver` in release, starts a private
 PostgreSQL 16 on a unix socket (as `nobody` when run as root), starts the mock
-with TLS and `--stats`, runs five database sweeps and one `--no-db` sweep, and
-prints the table. JSON reports go to `$OUT/run<N>.json` and `$OUT/nodb.json`.
+with TLS, `--stats`, `--warm` and, for deep, `--page-cap`, runs the database
+sweeps and one `--no-db` sweep, and prints the tables. JSON reports go to
+`$OUT/run<N>.json` and `$OUT/nodb.json`; mock CPU ticks to `$OUT/mock_ticks.tsv`.
 
 The end-to-end check runs on the same machinery:
 

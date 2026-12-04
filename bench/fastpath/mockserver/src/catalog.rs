@@ -133,10 +133,50 @@ pub struct Op {
 }
 
 /// Where a request is served.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Scope {
     Global,
     Region(usize),
+}
+
+/// The slice of a result set one response holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Page {
+    pub index: u64,
+    pub pages: u64,
+    pub items: u64,
+}
+
+/// Items per page for an operation whose request asks for `requested` items (`None`: it names
+/// none). Clamped to the model's maximum and to the mock's `--page-cap`.
+pub fn page_size(op: &Op, requested: Option<u64>, cap: Option<u64>) -> u64 {
+    let mut size = requested.unwrap_or(op.default_page as u64);
+    if let Some(max) = op.max_page {
+        size = size.min(max as u64);
+    }
+    if let Some(cap) = cap {
+        size = size.min(cap);
+    }
+    size.max(1)
+}
+
+/// Pages a result set of `total` items takes at `size` items a page. An empty set is one page.
+pub fn page_count(total: u64, size: u64) -> u64 {
+    total.div_ceil(size.max(1)).max(1)
+}
+
+/// Page `index` (of `pages`) of a result set of `total` items, `size` items a page.
+pub fn page_of(total: u64, size: u64, index: u64, pages: u64) -> Page {
+    let items = if index + 1 < pages {
+        size
+    } else {
+        total - index * size
+    };
+    Page {
+        index,
+        pages,
+        items,
+    }
 }
 
 /// The whole served world for one configuration.
@@ -144,18 +184,28 @@ pub struct Catalog {
     pub services: Vec<Service>,
     pub ops: Vec<Op>,
     pub regions: Vec<String>,
+    /// Largest page the mock serves (`--page-cap`), if any.
+    pub page_cap: Option<u64>,
     index: HashMap<(String, String), usize>,
 }
 
 impl Catalog {
     /// Loads the models under `models` and distributes `resources` items over the operations
-    /// and the first `regions_count` regions.
-    pub fn load(models: &Path, regions_count: usize, resources: u64) -> Result<Self, String> {
+    /// and the first `regions_count` regions. `page_cap` caps every page at that many items.
+    pub fn load(
+        models: &Path,
+        regions_count: usize,
+        resources: u64,
+        page_cap: Option<u64>,
+    ) -> Result<Self, String> {
         if !(1..=REGIONS.len()).contains(&regions_count) {
             return Err(format!(
                 "--regions-count must be between 1 and {}",
                 REGIONS.len()
             ));
+        }
+        if page_cap == Some(0) {
+            return Err("--page-cap must be at least 1".into());
         }
         let regions: Vec<String> = REGIONS[..regions_count]
             .iter()
@@ -190,6 +240,7 @@ impl Catalog {
             services,
             ops,
             regions,
+            page_cap,
             index,
         };
         catalog.distribute(resources);
@@ -218,25 +269,65 @@ impl Catalog {
     }
 
     /// Rows a sweep must store for every table and region: `{table: {region: rows}}`.
+    ///
+    /// With `--page-cap`, the object also carries `"__page_cap"` and `"__pages"`
+    /// (`{table: {region: pages}}`) at the model's maximum page size, capped. Row totals are the
+    /// same with or without the cap.
     pub fn expected(&self) -> Value {
         let mut tables = Map::new();
+        let mut pages = Map::new();
         for op in &self.ops {
             let mut rows = Map::new();
-            if op.fixed.is_some() {
-                rows.insert(
-                    self.regions[0].clone(),
-                    Value::from(self.items(op, Scope::Global)),
-                );
-            } else if op.global {
-                rows.insert(GLOBAL_REGION.to_owned(), Value::from(op.global_items));
-            } else {
-                for (r, name) in self.regions.iter().enumerate() {
-                    rows.insert(name.clone(), Value::from(self.items(op, Scope::Region(r))));
-                }
+            let mut op_pages = Map::new();
+            let size = page_size(op, op.max_page.map(|m| m as u64), self.page_cap);
+            for (name, _, items) in self.expected_cells(op) {
+                let count = if op.paginated {
+                    page_count(items, size)
+                } else {
+                    1
+                };
+                rows.insert(name.clone(), Value::from(items));
+                op_pages.insert(name, Value::from(count));
             }
             tables.insert(op.table.to_owned(), Value::Object(rows));
+            pages.insert(op.table.to_owned(), Value::Object(op_pages));
+        }
+        if let Some(cap) = self.page_cap {
+            tables.insert("__page_cap".to_owned(), Value::from(cap));
+            tables.insert("__pages".to_owned(), Value::Object(pages));
         }
         Value::Object(tables)
+    }
+
+    /// The (region label, scope, items) cells `expected` reports for `op`.
+    fn expected_cells(&self, op: &Op) -> Vec<(String, Scope, u64)> {
+        if op.fixed.is_some() {
+            let scope = Scope::Region(0);
+            vec![(self.regions[0].clone(), scope, self.items(op, scope))]
+        } else if op.global {
+            vec![(GLOBAL_REGION.to_owned(), Scope::Global, op.global_items)]
+        } else {
+            self.regions
+                .iter()
+                .enumerate()
+                .map(|(r, name)| {
+                    let scope = Scope::Region(r);
+                    (name.clone(), scope, self.items(op, scope))
+                })
+                .collect()
+        }
+    }
+
+    /// Every (scope, items) the mock can be asked about for `op`: one per region, or the global
+    /// scope. The response bytes differ per scope, so the warm-up covers each of them.
+    pub fn scopes(&self, op: &Op) -> Vec<(Scope, u64)> {
+        if op.global {
+            vec![(Scope::Global, self.items(op, Scope::Global))]
+        } else {
+            (0..self.regions.len())
+                .map(|r| (Scope::Region(r), self.items(op, Scope::Region(r))))
+                .collect()
+        }
     }
 
     /// Spreads `resources` over the weighted (operation, region) cells, so the sum is exact.
