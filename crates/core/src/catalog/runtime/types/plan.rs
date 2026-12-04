@@ -87,6 +87,7 @@ fn substitute_region(value: &str, region: &str) -> Result<String, RuntimeCatalog
     Ok(replaced)
 }
 
+#[derive(Clone)]
 pub(crate) struct PlanParts<'a> {
     pub(crate) service_name: Box<str>,
     pub(crate) operation_name: Box<str>,
@@ -119,6 +120,7 @@ pub(crate) struct PlanParts<'a> {
     pub(crate) excluded_members: crate::record::MemberExclusions,
 }
 
+#[derive(Clone)]
 pub struct CallablePlan<'a> {
     parts: PlanParts<'a>,
 }
