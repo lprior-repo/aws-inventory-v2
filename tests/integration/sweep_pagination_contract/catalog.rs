@@ -363,6 +363,15 @@ impl Fixture {
     }
 
     pub(super) fn spawn(&self, peer: &Peer, resume: bool) -> Result<Child> {
+        self.spawn_mode(peer, resume, false)
+    }
+
+    pub(super) fn spawn_mode(
+        &self,
+        peer: &Peer,
+        resume: bool,
+        memory_shadow: bool,
+    ) -> Result<Child> {
         let mut command = Command::new(env!("CARGO_BIN_EXE_aws-inventory"));
         command
             .env_clear()
@@ -386,11 +395,23 @@ impl Fixture {
         if resume {
             command.arg("--resume");
         }
+        if memory_shadow {
+            command.arg("--memory-shadow");
+        }
         command.spawn().context("launching public sweep binary")
     }
 
     pub(super) async fn collect(&self, peer: &Peer, resume: bool) -> Result<Output> {
-        let mut child = self.spawn(peer, resume)?;
+        self.collect_mode(peer, resume, false).await
+    }
+
+    pub(super) async fn collect_mode(
+        &self,
+        peer: &Peer,
+        resume: bool,
+        memory_shadow: bool,
+    ) -> Result<Output> {
+        let mut child = self.spawn_mode(peer, resume, memory_shadow)?;
         match tokio::time::timeout(DEADLINE, child.wait()).await {
             Ok(status) => {
                 status?;

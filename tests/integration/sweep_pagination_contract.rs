@@ -83,6 +83,7 @@ async fn sweep_persists_every_traffic_policy_instance_when_the_full_marker_tuple
     )
     .await?;
     assert_queue(&fixture.database, 0, &[("complete", 1)], 3).await?;
+    state::assert_published_effect_counts(&fixture.database).await?;
     peer.stop().await?;
     fixture.database.finish().await.map_err(Into::into)
 }
@@ -216,6 +217,8 @@ async fn sweep_resumes_the_durable_full_marker_tuple_without_replaying_committed
     )
     .await?;
     assert_queue(&fixture.database, 1, &[], 2).await?;
+    let original_sweep_ids = state::sweep_ids(&fixture.database).await?;
+    assert_eq!(original_sweep_ids.len(), 1);
     release_tx
         .send(())
         .map_err(|_| anyhow::anyhow!("checkpoint gate stopped before release"))?;
@@ -241,6 +244,132 @@ async fn sweep_resumes_the_durable_full_marker_tuple_without_replaying_committed
             claims: 1,
         },
     )?;
+    assert_resources(
+        &fixture.database,
+        &[
+            ("tpi-alpha", "alpha.example.", "A"),
+            ("tpi-beta", "beta.example.", "A"),
+            ("tpi-same-a", "same.example.", "A"),
+            ("tpi-same-aaaa", "same.example.", "AAAA"),
+            ("tpi-same-mx", "same.example.", "MX"),
+            ("tpi-zeta", "zeta.example.", "A"),
+        ],
+    )
+    .await?;
+    assert_queue(&fixture.database, 0, &[("complete", 1)], 3).await?;
+    assert_eq!(
+        state::sweep_ids(&fixture.database).await?,
+        original_sweep_ids
+    );
+    peer.stop().await?;
+    fixture.database.finish().await.map_err(Into::into)
+}
+
+#[cfg(feature = "memory-shadow")]
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; signed local TLS endpoint"]
+async fn memory_shadow_publishes_complete_generated_sdk_inventory_and_reports_commit_time()
+-> Result<()> {
+    let durable_fixture = Fixture::create().await?;
+    let durable_peer = Peer::start(durable_fixture.root.path(), Pages::Advancing, None).await?;
+    let durable_output = durable_fixture.collect(&durable_peer, false).await?;
+    assert_eq!(
+        durable_output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&durable_output.stderr)
+    );
+    let durable_effects = state::effect_snapshot(&durable_fixture.database, ACCOUNT).await?;
+    durable_peer.stop().await?;
+    durable_fixture.database.finish().await?;
+
+    let fixture = Fixture::create().await?;
+    let peer = Peer::start(fixture.root.path(), Pages::Advancing, None).await?;
+    let output = fixture.collect_mode(&peer, false, true).await?;
+    assert_summary(
+        &output,
+        &Summary {
+            code: 0,
+            writes: 6,
+            rows: 6,
+            complete: 1,
+            partial: 0,
+            failed: 0,
+            pending: 6,
+            requests: 6,
+            pages: 4,
+            claims: 1,
+            never_throttled: 3,
+        },
+    )?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let publication = stderr
+        .lines()
+        .find(|line| line.starts_with("memory_shadow_publication=durable_complete publish_ms="))
+        .context("durable publication did not report its elapsed time")?;
+    eprintln!("{publication}");
+    assert_resources(
+        &fixture.database,
+        &[
+            ("tpi-alpha", "alpha.example.", "A"),
+            ("tpi-beta", "beta.example.", "A"),
+            ("tpi-same-a", "same.example.", "A"),
+            ("tpi-same-aaaa", "same.example.", "AAAA"),
+            ("tpi-same-mx", "same.example.", "MX"),
+            ("tpi-zeta", "zeta.example.", "A"),
+        ],
+    )
+    .await?;
+    assert_queue(&fixture.database, 0, &[("complete", 1)], 3).await?;
+    state::assert_published_effect_counts(&fixture.database).await?;
+    assert_eq!(
+        state::effect_snapshot(&fixture.database, ACCOUNT).await?,
+        durable_effects,
+        "memory publication differed from the default durable writer",
+    );
+    peer.stop().await?;
+    fixture.database.finish().await.map_err(Into::into)
+}
+
+#[cfg(feature = "memory-shadow")]
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; signed local TLS endpoint"]
+async fn memory_shadow_keeps_interrupted_scan_volatile_then_durable_sweep_publishes_exact_rows()
+-> Result<()> {
+    let fixture = Fixture::create().await?;
+    let (arrived_tx, arrived_rx) = oneshot::channel();
+    let (release_tx, release_rx) = oneshot::channel();
+    let gate = Gate {
+        arrived: arrived_tx,
+        release: release_rx,
+    };
+    let peer = Peer::start(fixture.root.path(), Pages::Advancing, Some(gate)).await?;
+    let mut interrupted = fixture.spawn_mode(&peer, false, true)?;
+    tokio::time::timeout(DEADLINE, arrived_rx).await??;
+
+    // The memory run has fetched its first continuation but must have no
+    // durable inventory, cursor, outcome, or outbox effects before publication.
+    state::assert_no_publication(&fixture.database).await?;
+
+    interrupted.kill().await?;
+    let interrupted_output =
+        tokio::time::timeout(DEADLINE, interrupted.wait_with_output()).await??;
+    assert!(!interrupted_output.status.success());
+    state::assert_no_publication(&fixture.database).await?;
+    release_tx
+        .send(())
+        .map_err(|_| anyhow::anyhow!("checkpoint gate stopped before release"))?;
+
+    // Normal durable recovery remains the default and is able to complete the
+    // same endpoint traversal after the volatile process is gone.
+    let peer = Peer::start(fixture.root.path(), Pages::Advancing, None).await?;
+    let output = fixture.collect(&peer, false).await?;
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_resources(
         &fixture.database,
         &[

@@ -25,6 +25,24 @@ pub(crate) async fn run(
     result.map_err(Into::into)
 }
 
+#[cfg(feature = "memory-shadow")]
+pub(crate) async fn run_fresh_memory<S: inventory_engine::inventory::InventoryStore>(
+    catalog: &RuntimeCatalog<'_>,
+    store: &S,
+    config: SweepConfig,
+    credentials: &impl CredentialSource,
+    control: SweepControl,
+) -> Result<SweepSummary> {
+    let cancel = control.cancel.clone();
+    let signal = interrupt_watch().context("registering sweep Ctrl-C handler")?;
+    let watcher = SignalWatcher::spawn(&cancel, signal, |error| {
+        tracing::warn!(%error, "sweep signal watcher failed");
+    });
+    let result = inventory_sweep::run_fresh_collection(catalog, store, config, credentials, control).await;
+    watcher.finish("joining sweep signal watcher").await?;
+    result.map_err(Into::into)
+}
+
 fn interrupt_watch() -> std::io::Result<impl Future<Output = std::io::Result<()>> + Send + 'static>
 {
     #[cfg(unix)]

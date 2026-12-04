@@ -76,6 +76,26 @@ pub struct SweepArgs {
         help = "Force a full graph rebuild on this invocation. Clears the existing graph and replays the entire outbox. Use after target identity changes, graph corruption, or when the projection generation has drifted from the inventory"
     )]
     pub rebuild: bool,
+    #[cfg(feature = "memory-shadow")]
+    #[arg(
+        long,
+        help = "Experimental, fresh-account volatile collection with one atomic PostgreSQL publication; staged work is lost if the process exits before publication"
+    )]
+    pub memory_shadow: bool,
+    #[cfg(feature = "memory-shadow")]
+    #[arg(
+        long,
+        default_value_t = 100_000,
+        help = "Logical work item ceiling per queue, seed, and staged section for --memory-shadow (up to 50000 per section)"
+    )]
+    pub memory_shadow_max_items: usize,
+    #[cfg(feature = "memory-shadow")]
+    #[arg(
+        long,
+        default_value_t = 268_435_456,
+        help = "Total logical payload ceiling split across queue, seed and staged data for --memory-shadow (3 bytes to 512 MiB; not an RSS limit)"
+    )]
+    pub memory_shadow_max_bytes: usize,
 }
 
 impl SweepArgs {
@@ -83,6 +103,17 @@ impl SweepArgs {
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.database_max_connections == 1 && self.graph_url.is_some() {
             return Err("--database-max-connections must be at least 2 when --graph-url is set");
+        }
+        #[cfg(feature = "memory-shadow")]
+        if self.memory_shadow
+            && (self.resume
+                || self.slice_timeout > 0
+                || !(1..=50_000).contains(&self.memory_shadow_max_items)
+                || !(3..=536_870_912).contains(&self.memory_shadow_max_bytes))
+        {
+            return Err(
+                "--memory-shadow requires a fresh unbounded invocation and valid memory bounds",
+            );
         }
         Ok(())
     }

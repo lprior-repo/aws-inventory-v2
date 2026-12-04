@@ -24,7 +24,10 @@ mod test_transport;
 #[cfg(test)]
 mod tests;
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{
+    future::Future,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 use tokio::io::AsyncReadExt;
 
 use crate::CredentialSource;
@@ -125,6 +128,49 @@ pub async fn run<S: InventoryStore + ProjectionStore>(
     credentials: &impl CredentialSource,
     control: crate::SweepControl,
 ) -> Result<SweepSummary, SweepError> {
+    run_collection(catalog, store, config, credentials, control, async {
+        // The outbox is global, not account-local. Only the durable path
+        // supplies this query; fleet takes its own snapshot after its accounts settle.
+        Ok(store.projection_state().await?.pending)
+    })
+    .await
+}
+
+/// Run a fresh sweep against a collection store without consulting graph
+/// projection state. The caller owns persistence and any later publication.
+/// A zero `graph_pending` in this summary means that no outbox was consulted.
+#[cfg(feature = "memory-shadow")]
+pub async fn run_fresh_collection<S: InventoryStore>(
+    catalog: &RuntimeCatalog<'_>,
+    store: &S,
+    config: SweepConfig,
+    credentials: &impl CredentialSource,
+    control: crate::SweepControl,
+) -> Result<SweepSummary, SweepError> {
+    if config.resume {
+        return Err(SweepError::InvalidConfig(
+            "fresh collection cannot resume an earlier sweep",
+        ));
+    }
+    run_collection(
+        catalog,
+        store,
+        config,
+        credentials,
+        control,
+        std::future::ready(Ok(0)),
+    )
+    .await
+}
+
+async fn run_collection<S: InventoryStore>(
+    catalog: &RuntimeCatalog<'_>,
+    store: &S,
+    config: SweepConfig,
+    credentials: &impl CredentialSource,
+    control: crate::SweepControl,
+    graph_pending: impl Future<Output = Result<u64, inventory_engine::inventory::StoreError>> + Send,
+) -> Result<SweepSummary, SweepError> {
     validate_sdk_catalog(catalog)?;
     let mut runtime =
         collection::Resources::new(&config, credentials, control.cancel.clone()).await?;
@@ -141,6 +187,7 @@ pub async fn run<S: InventoryStore + ProjectionStore>(
         credentials,
         &runtime,
         &progress,
+        graph_pending,
     ));
     let mut summary = supervise(&runtime.executor, collection, control.cancel.cancelled()).await?;
     summary.aws_limits = runtime.executor.bucket_limits();

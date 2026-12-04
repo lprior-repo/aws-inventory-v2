@@ -8,6 +8,8 @@ use anyhow::{Result, ensure};
 use inventory_aws::model_credentials::ProfileCredentials;
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_engine::inventory::{CompleteCatalog, DatabaseUrl, PgStore, SchemaRegistry};
+#[cfg(feature = "memory-shadow")]
+use inventory_engine::inventory::{MemorySweep, MemorySweepLimits, StageLimits};
 use inventory_sweep::SweepConfig;
 
 pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
@@ -70,6 +72,18 @@ async fn collect(
     catalog_loaded_ms: u64,
     phase_origin: std::time::Instant,
 ) -> Result<std::process::ExitCode> {
+    #[cfg(feature = "memory-shadow")]
+    if options.memory_shadow {
+        return collect_memory_shadow(
+            store,
+            options,
+            catalog,
+            credentials,
+            catalog_loaded_ms,
+            phase_origin,
+        )
+        .await;
+    }
     let summary = crate::sweep_command::control::run(
         catalog,
         store,
@@ -78,6 +92,93 @@ async fn collect(
     )
     .await?;
     finish(store, options, summary).await
+}
+
+#[cfg(feature = "memory-shadow")]
+async fn collect_memory_shadow(
+    store: &PgStore,
+    options: &SweepArgs,
+    catalog: &RuntimeCatalog<'_>,
+    credentials: &ProfileCredentials,
+    catalog_loaded_ms: u64,
+    phase_origin: std::time::Instant,
+) -> Result<std::process::ExitCode> {
+    use inventory_engine::inventory::ProjectionState;
+
+    let config = config(options, catalog_loaded_ms, phase_origin);
+    ensure!(!config.resume && config.slice_timeout_secs.is_none());
+    let account = inventory_sweep::resolve_account(catalog, &config, credentials).await?;
+    store.validate_memory_shadow_account(&account).await?;
+    let limits = memory_shadow_limits(options)?;
+    let control = inventory_sweep::SweepControl::default();
+    let memory = MemorySweep::new(
+        account,
+        store.registry().clone(),
+        limits,
+        control.cancel.clone(),
+    );
+    let summary = crate::sweep_command::control::run_fresh_memory(
+        catalog,
+        &memory,
+        config,
+        credentials,
+        control,
+    )
+    .await?;
+    if !summary
+        .outcomes
+        .is_collection_complete(summary.work_remaining)
+    {
+        eprintln!("memory_shadow_collection=incomplete durable_publication=not_started");
+        return super::report(
+            options,
+            summary,
+            false,
+            &ProjectionState {
+                pending: 0,
+                rebuild_required: false,
+            },
+        );
+    }
+
+    eprintln!("memory_shadow_collection=volatile_complete durable_publication=pending");
+    let trace = memory.freeze()?;
+    let rows = trace.summary().resources_observed;
+    let publish_started = std::time::Instant::now();
+    let stats = store.publish_memory_shadow(trace).await?;
+    let resource_writes = stats
+        .resources_inserted
+        .checked_add(stats.resources_changed)
+        .and_then(|count| count.checked_add(stats.resources_deleted))
+        .ok_or_else(|| anyhow::anyhow!("memory shadow resource write count overflow"))?;
+    let publish_ms = u64::try_from(publish_started.elapsed().as_millis())
+        .map_err(|_| anyhow::anyhow!("memory shadow publication duration overflow"))?;
+    eprintln!("memory_shadow_publication=durable_complete publish_ms={publish_ms}");
+    let mut summary = summary;
+    summary.rows = rows;
+    summary.resource_writes = resource_writes;
+    finish(store, options, summary).await
+}
+
+#[cfg(feature = "memory-shadow")]
+fn memory_shadow_limits(options: &SweepArgs) -> Result<MemorySweepLimits> {
+    use std::num::NonZeroUsize;
+
+    let items = NonZeroUsize::new(options.memory_shadow_max_items)
+        .ok_or_else(|| anyhow::anyhow!("memory shadow item bound must be positive"))?;
+    let bytes = NonZeroUsize::new(options.memory_shadow_max_bytes / 3)
+        .ok_or_else(|| anyhow::anyhow!("memory shadow payload bound must be positive"))?;
+    Ok(MemorySweepLimits {
+        queue_scopes: items,
+        queue_tokens: items,
+        queue_bytes: bytes,
+        stage: StageLimits {
+            items,
+            payload_bytes: bytes,
+        },
+        seed_items: items,
+        seed_bytes: bytes,
+    })
 }
 
 async fn probe_postgres(

@@ -246,11 +246,19 @@ pub(crate) fn keep_interval(lease_ms: i64) -> Result<i64, StoreError> {
 }
 
 pub(crate) fn kept_until(page: &PageCommit, lease_ms: i64) -> Result<i64, StoreError> {
+    kept_until_from(page, lease_ms, page.lease.lease_until_ms)
+}
+
+pub(crate) fn kept_until_from(
+    page: &PageCommit,
+    lease_ms: i64,
+    current_lease_until_ms: i64,
+) -> Result<i64, StoreError> {
     let overflow = StoreError::Invalid("lease interval overflow");
     let Some(fresh) = page.observed_at_ms.checked_add(lease_ms) else {
         return Err(overflow);
     };
-    let Some(past_old) = page.lease.lease_until_ms.checked_add(1) else {
+    let Some(past_old) = current_lease_until_ms.checked_add(1) else {
         return Err(overflow);
     };
     Ok(fresh.max(past_old))

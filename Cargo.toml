@@ -68,6 +68,7 @@ path = "tests/integration/main.rs"
 default = []
 sweep = ["dep:inventory-aws", "dep:inventory-sweep", "inventory-aws/sweep-credentials"]
 fleet = ["sweep", "dep:inventory-fleet", "dep:inventory-writer"]
+memory-shadow = ["sweep", "inventory-sweep/memory-shadow"]
 
 [dependencies]
 inventory-core.workspace = true

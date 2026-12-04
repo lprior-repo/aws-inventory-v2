@@ -5,7 +5,14 @@ pub use batch::{
 };
 mod commit;
 mod facets;
-pub mod postgres;
+#[cfg(feature = "memory-shadow")]
+pub mod memory_queue;
+#[cfg(feature = "memory-shadow")]
+mod memory_sweep;
+mod page_admission;
+#[cfg(feature = "memory-shadow")]
+pub use memory_sweep::{MemorySeed, MemorySweep, MemorySweepLimits, MemoryTrace};
+mod postgres;
 pub use postgres::{
     DatabaseUrl, FleetLease, FleetOwner, PgFleetRenewal, PgFleetStore, PgStore, PgWriteConfig,
 };
@@ -17,6 +24,8 @@ mod reference_candidates;
 mod registry;
 pub use registry::CompleteCatalog;
 mod relation_permissions;
+#[cfg(feature = "memory-shadow")]
+mod staged_work;
 mod store_api;
 mod sweep_history;
 mod unobserved;
@@ -38,6 +47,8 @@ pub use projection_types::{
     ProjectionEdgeCursor, ProjectionEdgeHeader, ProjectionEdgePage, ProjectionResource,
     ProjectionState, ProjectionTag, ProjectionTagCursor, ProjectionTagPage,
 };
+#[cfg(feature = "memory-shadow")]
+pub use staged_work::{PreparedStage, StageError, StageLimits, StagedWork};
 pub use store_api::{InventoryStore, ProjectionDelivery, ProjectionSnapshotRead, ProjectionStore};
 pub use sweep_history::{LastSweep, RunStart, decide_start, last_completed_sweep, plan_run};
 pub use unobserved::UnobservedScope;

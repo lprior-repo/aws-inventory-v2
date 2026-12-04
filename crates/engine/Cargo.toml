@@ -25,6 +25,10 @@ base16ct.workspace = true
 sqlx.workspace = true
 redis = { version = "1.8.1", features = ["tokio-rustls-comp"] }
 
+[features]
+default = []
+memory-shadow = []
+
 [dev-dependencies]
 inventory-graph = { workspace = true, features = ["test-fixtures"] }
 inventory-harness = { path = "../harness" }

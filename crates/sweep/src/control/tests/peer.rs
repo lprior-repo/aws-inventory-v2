@@ -45,6 +45,8 @@ impl ContinuationPause {
 
 pub(super) enum Mode {
     Normal,
+    AlternateAccount,
+    AlternateAccount,
     Reject(Arc<Rejections>),
     PauseFirstContinuation(Arc<ContinuationPause>),
     Fanout(Arc<Fanout>),
@@ -222,6 +224,9 @@ async fn response(bytes: &[u8], mode: &Mode) -> TestResult<Option<(&'static str,
         }
     }
     let body = match operation {
+        "GetCallerIdentity" if matches!(mode, Mode::AlternateAccount) => {
+            "<GetCallerIdentityResponse><GetCallerIdentityResult><Account>210987654321</Account><Arn>arn:aws:sts::210987654321:assumed-role/test/session</Arn><UserId>test</UserId></GetCallerIdentityResult></GetCallerIdentityResponse>"
+        }
         "GetCallerIdentity" => {
             "<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account><Arn>arn:aws:sts::123456789012:assumed-role/test/session</Arn><UserId>test</UserId></GetCallerIdentityResult></GetCallerIdentityResponse>"
         }
