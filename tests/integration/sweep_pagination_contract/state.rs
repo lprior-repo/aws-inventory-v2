@@ -236,6 +236,7 @@ pub(super) async fn sweep_ids(database: &TestDatabase) -> Result<Vec<String>> {
     Ok(ids)
 }
 
+#[cfg(feature = "memory-shadow")]
 pub(super) async fn assert_no_publication(database: &TestDatabase) -> Result<()> {
     let pool = readonly_pool(database.url()).await?;
     let counts: (i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
@@ -275,6 +276,7 @@ pub(super) async fn assert_published_effect_counts(database: &TestDatabase) -> R
     Ok(())
 }
 
+#[cfg(feature = "memory-shadow")]
 pub(super) async fn effect_snapshot(
     database: &TestDatabase,
     account: &str,

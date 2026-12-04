@@ -272,6 +272,7 @@ pub(super) struct Fixture {
 }
 
 impl Fixture {
+    #[cfg(feature = "memory-shadow")]
     pub(super) async fn initialize_schema(&self) -> Result<()> {
         let bytes = std::fs::read(&self.catalog)?;
         let runtime = RuntimeCatalog::from_bytes(&bytes)?;
@@ -410,7 +411,9 @@ impl Fixture {
             command.arg("--resume");
         }
         if memory_shadow {
-            command.arg("--memory-shadow");
+            command
+                .arg("--memory-shadow")
+                .env("INVENTORY_BENCH_REPORT_WRITER_SYNC_COMMIT", "1");
         }
         command.spawn().context("launching public sweep binary")
     }

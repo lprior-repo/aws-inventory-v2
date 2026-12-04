@@ -20,11 +20,13 @@ use inventory_core::{
     catalog::runtime::{PlanPurpose, RuntimeCatalog},
     record::{FieldId, ValueRef},
 };
+#[cfg(feature = "memory-shadow")]
 use inventory_engine::inventory::{PgStore, PgWriteConfig, SchemaRegistry};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair};
 use rustls_pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 use serde_json::json;
+#[cfg(feature = "memory-shadow")]
 use sqlx::{Connection, PgConnection};
 use std::{
     collections::BTreeMap,
@@ -310,6 +312,11 @@ async fn memory_shadow_publishes_complete_generated_sdk_inventory_and_reports_co
         .find(|line| line.starts_with("memory_shadow_publication=durable_complete publish_ms="))
         .context("durable publication did not report its elapsed time")?;
     eprintln!("{publication}");
+    assert!(
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .any(|line| line == "collector_writer_synchronous_commit=on")
+    );
     assert_resources(
         &fixture.database,
         &[

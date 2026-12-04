@@ -91,7 +91,7 @@ async fn collect(
         credentials,
     )
     .await?;
-    finish(store, options, summary).await
+    finish(store, options, summary, None).await
 }
 
 #[cfg(feature = "memory-shadow")]
@@ -189,7 +189,7 @@ async fn collect_memory_shadow(
     );
     summary.rows = rows;
     summary.resource_writes = resource_writes;
-    finish(store, options, summary).await
+    finish(store, options, summary, Some("on")).await
 }
 
 #[cfg(feature = "memory-shadow")]

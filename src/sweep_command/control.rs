@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_engine::inventory::PgStore;
 use inventory_sweep::{CredentialSource, SweepConfig, SweepControl, SweepSummary};
+#[cfg(feature = "memory-shadow")]
 use tokio_util::sync::CancellationToken;
 
 use crate::signal_watcher::SignalWatcher;

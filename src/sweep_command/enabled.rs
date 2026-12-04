@@ -19,6 +19,7 @@ async fn finish(
     store: &PgStore,
     options: &SweepArgs,
     mut summary: SweepSummary,
+    shadow_synchronous_commit: Option<&str>,
 ) -> Result<std::process::ExitCode> {
     if options.rebuild {
         store.request_graph_rebuild().await?;
@@ -32,7 +33,10 @@ async fn finish(
     let writer_synchronous_commit = if std::env::var_os("INVENTORY_BENCH_REPORT_WRITER_SYNC_COMMIT")
         .is_some_and(|value| value == "1")
     {
-        Some(store.synchronous_commit_setting().await?)
+        match shadow_synchronous_commit {
+            Some(value) => Some(value.to_owned()),
+            None => Some(store.synchronous_commit_setting().await?),
+        }
     } else {
         None
     };
