@@ -26,15 +26,22 @@ catalog before the first build:
 git lfs install
 git lfs pull
 git submodule update --init --depth 1 -- .local/aws-models
-cargo run --locked --release -p inventory-harness --bin inventory-harness -- catalog bootstrap --root .
-scripts/regenerate-sdk.sh --models .local/aws-models/models
+cargo run --locked --release -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
 cargo build --locked --release --features fleet
 ```
 
 The bootstrap command writes `catalog/aws-api.catalog`, the other ignored
 catalog outputs, and `MANIFEST.sha256`. It requires a clean models submodule at
-the pinned commit. Run `scripts/regenerate-sdk.sh` with `--check` to verify the
-generated SDK dispatch crates are current without overwriting them.
+the pinned commit. A clean checkout can build from the tracked SDK dispatch
+sources. If you change catalog inputs, fetch the locked SDK sources before
+checking or regenerating the dispatch code. This step does not compile the SDKs:
+
+```bash
+cargo tree --locked -p inventory-harness --edges normal >/dev/null
+scripts/regenerate-sdk.sh --models .local/aws-models/models --release --offline --check
+```
+
+Omit `--check` to regenerate the dispatch sources before building the collector.
 
 ## Check
 

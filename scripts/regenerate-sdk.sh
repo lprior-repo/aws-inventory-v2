@@ -13,6 +13,7 @@ Options:
   --models DIR         Smithy JSON model directory (default: .local/aws-models/models)
   --registry DIR       Cargo registry source index directory; auto-detected if unique
   --destination DIR    Workspace receiving generated crates (default: repository root)
+  --release            Use the optimized generator build
   --offline            Run Cargo without network access
   --check              Stage and validate; fail if generated output differs; write nothing
   --diff               Show staged-vs-current unified diffs; write nothing
@@ -33,6 +34,7 @@ models=.local/aws-models/models
 registry=
 destination=$repo_root
 offline=false
+release=false
 check=false
 show_diff=false
 
@@ -50,6 +52,7 @@ while (($# > 0)); do
       ;;
     -h|--help) usage; exit 0 ;;
     --offline) offline=true; shift ;;
+    --release) release=true; shift ;;
     --check) check=true; shift ;;
     --diff) check=true; show_diff=true; shift ;;
     *) fail "unknown option: $1" ;;
@@ -90,6 +93,7 @@ cleanup() { rm -rf -- "$stage"; }
 trap cleanup EXIT HUP INT TERM
 cargo_args=(run --locked --manifest-path "$repo_root/Cargo.toml" -p inventory-sdk-codegen)
 $offline && cargo_args+=(--offline)
+$release && cargo_args+=(--release)
 CARGO_HOME="$cargo_home" cargo "${cargo_args[@]}" -- \
   --catalog "$catalog" --models "$models" --registry "$registry" --out "$stage"
 
