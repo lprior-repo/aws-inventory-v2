@@ -263,13 +263,8 @@ fn fixture_profile_credentials() -> Result<Credentials, HarnessError> {
 }
 
 fn fixture_profile_credentials_at(path: &Path) -> Result<Credentials, HarnessError> {
-    let bytes = std::fs::read(path)
-        .map_err(|_| HarnessError::invalid("cannot read emulator credentials file"))?;
-    if bytes.len() > 65_536 {
-        return Err(HarnessError::invalid(
-            "emulator credentials file exceeds size limit",
-        ));
-    }
+    let bytes = crate::files::read_bytes(path, 65_536)
+        .map_err(|_| HarnessError::invalid("cannot read bounded emulator credentials file"))?;
     let text = std::str::from_utf8(&bytes)
         .map_err(|_| HarnessError::invalid("emulator credentials file must be UTF-8"))?;
     credentials_from_default_profile(text)
