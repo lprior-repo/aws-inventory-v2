@@ -51,7 +51,12 @@ pub struct SlowLine {
     pub service: String,
     pub operation: String,
     pub region: String,
+    /// Offset from the sweep's start when the chain started.
+    pub start_ms: u64,
+    /// Offset from the sweep's start when the chain ended.
+    pub end_ms: u64,
     pub ms: u64,
+    pub pages: u32,
     pub status: &'static str,
 }
 
@@ -74,6 +79,8 @@ pub struct Report {
     pub operations: Vec<OperationLine>,
     pub failures: Vec<FailureLine>,
     pub slowest: Vec<SlowLine>,
+    /// Chains ordered by end offset, latest first. The last one to finish ends the collection.
+    pub critical_path: Vec<SlowLine>,
     /// (user, system) CPU time of this process.
     pub cpu: Option<(Duration, Duration)>,
     pub error: Option<String>,
@@ -97,7 +104,7 @@ impl Report {
     pub fn build(header: Header, results: &[ChainResult]) -> Self {
         let mut ops: BTreeMap<(String, &'static str), OperationLine> = BTreeMap::new();
         let mut failures = Vec::new();
-        let mut slowest: Vec<SlowLine> = Vec::new();
+        let mut timed: Vec<SlowLine> = Vec::new();
         let (mut requests, mut retries, mut bytes, mut rows) = (0_u64, 0_u64, 0_u64, 0_u64);
         let (mut timed_out, mut failed, mut chains) = (0_u64, 0_u64, 0_u64);
         for r in results {
@@ -147,16 +154,27 @@ impl Report {
                         .unwrap_or_else(|| r.status.as_str().to_owned()),
                 });
             }
-            slowest.push(SlowLine {
+            timed.push(SlowLine {
                 service,
                 operation: operation.to_owned(),
                 region: r.region.clone(),
-                ms: u64::try_from(r.elapsed.as_millis()).unwrap_or(u64::MAX),
+                start_ms: ms(r.start),
+                end_ms: ms(r.end),
+                ms: ms(r.elapsed()),
+                pages: r.pages,
                 status: r.status.as_str(),
             });
         }
+        let mut slowest = timed.clone();
         slowest.sort_by(|a, b| b.ms.cmp(&a.ms).then_with(|| a.operation.cmp(&b.operation)));
         slowest.truncate(SLOWEST);
+        let mut critical_path = timed;
+        critical_path.sort_by(|a, b| {
+            b.end_ms
+                .cmp(&a.end_ms)
+                .then_with(|| a.operation.cmp(&b.operation))
+        });
+        critical_path.truncate(SLOWEST);
         Self {
             status: header.status,
             sweep_id: header.sweep_id,
@@ -174,6 +192,7 @@ impl Report {
             operations: ops.into_values().collect(),
             failures,
             slowest,
+            critical_path,
             cpu: header.cpu,
             error: header.error,
         }
@@ -207,14 +226,18 @@ impl Report {
         );
         let _ = writeln!(
             out,
-            "wall {} ms = credentials {} + setup {} + identity {} + discovery {} + collection {} + commit {}",
+            "wall {} ms = credentials {} + setup {} + collection {} + commit {}",
             ms(t.total),
             ms(t.credentials),
             ms(t.setup),
-            ms(t.identity),
-            ms(t.discovery),
             ms(t.collection),
             ms(t.commit)
+        );
+        let _ = writeln!(
+            out,
+            "  identity {} ms and discovery {} ms (within collection)",
+            ms(t.identity),
+            ms(t.discovery)
         );
         let _ = writeln!(
             out,
@@ -272,8 +295,21 @@ impl Report {
                 );
             }
         }
+        if !self.critical_path.is_empty() {
+            let _ = writeln!(
+                out,
+                "\ncritical path (last chains to end: start-end, pages):"
+            );
+            for s in &self.critical_path {
+                let _ = writeln!(
+                    out,
+                    "  {:>7}-{:<7} ms  {:>5} pages  {}.{} in {} ({})",
+                    s.start_ms, s.end_ms, s.pages, s.service, s.operation, s.region, s.status
+                );
+            }
+        }
         if !self.slowest.is_empty() {
-            let _ = writeln!(out, "\nslowest chains (critical path):");
+            let _ = writeln!(out, "\nslowest chains:");
             for s in &self.slowest {
                 let _ = writeln!(
                     out,
@@ -314,12 +350,18 @@ impl Report {
                 "service": f.service, "operation": f.operation, "region": f.region,
                 "status": f.status, "code": f.code,
             })).collect::<Vec<_>>(),
-            "slowest": self.slowest.iter().map(|s| json!({
-                "service": s.service, "operation": s.operation, "region": s.region,
-                "ms": s.ms, "status": s.status,
-            })).collect::<Vec<_>>(),
+            "critical_path": self.critical_path.iter().map(line_json).collect::<Vec<_>>(),
+            "slowest": self.slowest.iter().map(line_json).collect::<Vec<_>>(),
         })
     }
+}
+
+fn line_json(s: &SlowLine) -> serde_json::Value {
+    json!({
+        "service": s.service, "operation": s.operation, "region": s.region,
+        "start_ms": s.start_ms, "end_ms": s.end_ms, "pages": s.pages,
+        "ms": s.ms, "status": s.status,
+    })
 }
 
 fn ms(d: Duration) -> u64 {
@@ -389,7 +431,8 @@ mod tests {
             rows,
             bytes: 1536,
             retries: 1,
-            elapsed: Duration::from_millis(ms),
+            start: Duration::from_millis(10),
+            end: Duration::from_millis(10 + ms),
             captured: Vec::new(),
         }
     }

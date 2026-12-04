@@ -41,7 +41,7 @@ fn main() -> ExitCode {
         }
     }
     match report.status {
-        "complete" | "no-db" => ExitCode::SUCCESS,
+        "complete" => ExitCode::SUCCESS,
         _ => ExitCode::from(3),
     }
 }

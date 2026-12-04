@@ -8,7 +8,6 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
 use std::time::Duration;
 
 /// Shared config files larger than this are refused.
@@ -37,7 +36,12 @@ impl std::fmt::Display for Source {
 pub struct Loaded {
     pub credentials: Credentials,
     pub source: Source,
+    /// Unix time the credentials expire, when the source says so.
+    pub expires_at: Option<i64>,
 }
+
+/// Credentials that expire sooner than this are refused at load time.
+const MIN_LIFETIME_SECS: i64 = 60;
 
 /// Shared credential and config file locations.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,6 +80,31 @@ pub fn load_with(
     paths: &Paths,
     run: &impl Fn(&[String]) -> Result<String>,
 ) -> Result<Loaded> {
+    let loaded = load_unchecked(profile, get, paths, run)?;
+    if let Some(expires) = loaded.expires_at {
+        let left = expires - now_unix();
+        if left < MIN_LIFETIME_SECS {
+            return Err(Error::Credentials(format!(
+                "credentials from {} expire in {left} seconds; need at least {MIN_LIFETIME_SECS}",
+                loaded.source
+            )));
+        }
+    }
+    Ok(loaded)
+}
+
+fn now_unix() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+fn load_unchecked(
+    profile: Option<&str>,
+    get: &impl Fn(&str) -> Option<String>,
+    paths: &Paths,
+    run: &impl Fn(&[String]) -> Result<String>,
+) -> Result<Loaded> {
     if let Some(name) = profile {
         return from_profile(name, paths, run);
     }
@@ -83,6 +112,7 @@ pub fn load_with(
         return Ok(Loaded {
             credentials: keys,
             source: Source::Environment,
+            expires_at: None,
         });
     }
     let name = get("AWS_PROFILE").unwrap_or_else(|| "default".to_owned());
@@ -135,6 +165,7 @@ fn from_profile(
                 session_token: get("aws_session_token").map(str::to_owned),
             },
             source,
+            expires_at: None,
         });
     }
     if let Some(command) = get("credential_process") {
@@ -142,9 +173,11 @@ fn from_profile(
         let output = run(&argv).map_err(|e| {
             Error::Credentials(format!("credential_process of profile {name} failed: {e}"))
         })?;
+        let (credentials, expires_at) = parse_process_output(&output, name)?;
         return Ok(Loaded {
-            credentials: parse_process_output(&output, name)?,
+            credentials,
             source,
+            expires_at,
         });
     }
     if ["role_arn", "sso_session", "source_profile"]
@@ -173,8 +206,10 @@ impl Ini {
     }
 }
 
-/// Parses `[section]` headers and `key = value` lines. `#` and `;` start comments.
-/// Keys before the first section are ignored. A repeated key keeps its first value.
+/// Parses `[section]` headers and `key = value` lines. Any line that starts
+/// with `[` is a header; one that does not parse resets the current section to
+/// none, so its keys are dropped. `#` and `;` start a comment on their own line
+/// or after whitespace on a header or value line. A repeated key keeps its first value.
 pub fn parse_ini(text: &str) -> Ini {
     let mut ini = Ini::default();
     let mut current: Option<String> = None;
@@ -183,10 +218,11 @@ pub fn parse_ini(text: &str) -> Ini {
         if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
             continue;
         }
-        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-            let name = name.trim().to_owned();
-            ini.sections.entry(name.clone()).or_default();
-            current = Some(name);
+        if line.starts_with('[') {
+            current = parse_header(line);
+            if let Some(name) = &current {
+                ini.sections.entry(name.clone()).or_default();
+            }
             continue;
         }
         let (Some(section), Some((key, value))) = (&current, line.split_once('=')) else {
@@ -195,9 +231,29 @@ pub fn parse_ini(text: &str) -> Ini {
         let table = ini.sections.entry(section.clone()).or_default();
         table
             .entry(key.trim().to_owned())
-            .or_insert_with(|| value.trim().to_owned());
+            .or_insert_with(|| strip_comment(value.trim()).to_owned());
     }
     ini
+}
+
+/// `[name]` with an optional trailing comment. `None` when the line is not a valid header.
+fn parse_header(line: &str) -> Option<String> {
+    let close = line.find(']')?;
+    let name = line.get(1..close)?.trim();
+    let rest = line.get(close + 1..)?.trim();
+    let comment_or_empty = rest.is_empty() || rest.starts_with('#') || rest.starts_with(';');
+    (!name.is_empty() && comment_or_empty).then(|| name.to_owned())
+}
+
+/// Removes a trailing comment: `#` or `;` after whitespace.
+fn strip_comment(value: &str) -> &str {
+    let cut = value.char_indices().find(|&(i, c)| {
+        c.is_whitespace() && matches!(value[i + c.len_utf8()..].chars().next(), Some('#' | ';'))
+    });
+    match cut {
+        Some((i, _)) => value[..i].trim(),
+        None => value,
+    }
 }
 
 fn read_ini(path: Option<&Path>) -> Result<Ini> {
@@ -295,45 +351,73 @@ pub fn split_command(line: &str) -> Result<Vec<String>> {
 }
 
 /// Runs a `credential_process` argv directly (no shell) and returns its stdout.
-/// Errors carry the exit status only, never the output.
+/// The child is killed after 30 seconds. Its output is read through a 64 KiB
+/// limit. Errors carry the exit status only, never the output.
 fn run_process(argv: &[String]) -> Result<String> {
     let (program, args) = argv
         .split_first()
         .ok_or_else(|| Error::Credentials("credential_process is empty".into()))?;
-    let child = Command::new(program)
+    let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|e| Error::Credentials(format!("cannot start {program}: {}", e.kind())))?;
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        // The receiver may already be gone after a timeout; nothing to report then.
-        let _ = tx.send(child.wait_with_output());
+    let stdout = child.stdout.take();
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(out) = stdout {
+            let _ = out
+                .take(MAX_PROCESS_OUTPUT as u64 + 1)
+                .read_to_end(&mut buf);
+        }
+        buf
     });
-    let output = rx
-        .recv_timeout(PROCESS_TIMEOUT)
-        .map_err(|_| Error::Credentials(format!("{program} did not finish in 30 seconds")))?
-        .map_err(|e| Error::Credentials(format!("{program} failed: {}", e.kind())))?;
-    if !output.status.success() {
+    let started = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() < PROCESS_TIMEOUT => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Error::Credentials(format!(
+                    "{program} did not finish in 30 seconds"
+                )));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                return Err(Error::Credentials(format!(
+                    "{program} could not be waited for: {}",
+                    e.kind()
+                )));
+            }
+        }
+    };
+    let out = reader
+        .join()
+        .map_err(|_| Error::Credentials(format!("{program} output reader failed")))?;
+    if !status.success() {
         return Err(Error::Credentials(format!(
-            "{program} exited with {}",
-            output.status
+            "{program} exited with {status}"
         )));
     }
-    if output.stdout.len() > MAX_PROCESS_OUTPUT {
+    if out.len() > MAX_PROCESS_OUTPUT {
         return Err(Error::Credentials(format!(
             "{program} printed more than 64 KiB"
         )));
     }
-    String::from_utf8(output.stdout)
+    String::from_utf8(out)
         .map_err(|_| Error::Credentials(format!("{program} printed output that is not UTF-8")))
 }
 
 /// Parses the JSON a `credential_process` prints (`Version` 1, `AccessKeyId`,
-/// `SecretAccessKey`, optional `SessionToken`, `Expiration`).
-pub fn parse_process_output(text: &str, profile: &str) -> Result<Credentials> {
+/// `SecretAccessKey`, optional `SessionToken` and `Expiration`). Returns the
+/// credentials and their expiry as Unix seconds.
+pub fn parse_process_output(text: &str, profile: &str) -> Result<(Credentials, Option<i64>)> {
     let bad = || {
         Error::Credentials(format!(
             "credential_process of profile {profile} printed unusable JSON"
@@ -355,11 +439,24 @@ pub fn parse_process_output(text: &str, profile: &str) -> Result<Credentials> {
     let secret_access_key = field("SecretAccessKey")
         .filter(|v| !v.is_empty())
         .ok_or_else(bad)?;
-    Ok(Credentials {
+    let expires_at = match field("Expiration") {
+        Some(text) => Some(parse_expiration(&text).ok_or_else(bad)?),
+        None => None,
+    };
+    let credentials = Credentials {
         access_key_id,
         secret_access_key,
         session_token: field("SessionToken").filter(|v| !v.is_empty()),
-    })
+    };
+    Ok((credentials, expires_at))
+}
+
+/// RFC 3339 instant as Unix seconds. Reuses the PostgreSQL timestamp parser
+/// from fastpath, which takes the same format.
+fn parse_expiration(text: &str) -> Option<i64> {
+    let pg_us = fastpath::copy::rfc3339_to_pg_us(text.as_bytes())?;
+    // Microseconds since 2000-01-01 to Unix seconds.
+    Some(pg_us.div_euclid(1_000_000) + 946_684_800)
 }
 
 #[cfg(test)]
@@ -411,6 +508,18 @@ mod tests {
         assert_eq!(ini.get("default", "region"), Some("us-east-1"));
         assert_eq!(ini.get("profile dev", "aws_access_key_id"), Some("AK"));
         assert_eq!(ini.get("default", "stray"), None);
+    }
+
+    #[test]
+    fn ini_headers_with_bad_syntax_reset_the_section_and_comments_are_stripped() {
+        let ini = parse_ini(
+            "[ok] # trailing comment\nkey = v1 # not part of it\n[broken\nlost = x\n[also] junk\nlost2 = y\n[fine]\nk=v;c\n",
+        );
+        assert_eq!(ini.get("ok", "key"), Some("v1"));
+        assert_eq!(ini.get("ok", "lost"), None);
+        assert_eq!(ini.get("broken", "lost"), None);
+        assert_eq!(ini.get("also", "lost2"), None);
+        assert_eq!(ini.get("fine", "k"), Some("v;c"));
     }
 
     #[test]
@@ -559,13 +668,51 @@ mod tests {
     }
 
     #[test]
+    fn expiration_is_parsed_and_short_lived_credentials_are_refused() {
+        let (_, at) = parse_process_output(
+            r#"{"Version":1,"AccessKeyId":"A","SecretAccessKey":"S","Expiration":"2030-01-01T00:00:00Z"}"#,
+            "p",
+        )
+        .unwrap();
+        assert_eq!(at, Some(1_893_456_000));
+        let (_, offset) = parse_process_output(
+            r#"{"Version":1,"AccessKeyId":"A","SecretAccessKey":"S","Expiration":"2030-01-01T01:00:00+01:00"}"#,
+            "p",
+        )
+        .unwrap();
+        assert_eq!(offset, Some(1_893_456_000));
+        assert!(
+            parse_process_output(
+                r#"{"Version":1,"AccessKeyId":"A","SecretAccessKey":"S","Expiration":"soon"}"#,
+                "p"
+            )
+            .is_err()
+        );
+
+        let dir = Scratch::new("expired");
+        let config = dir.write(
+            "config",
+            "[profile old]\ncredential_process = printf '%s' '{\"Version\":1,\"AccessKeyId\":\"A\",\"SecretAccessKey\":\"S\",\"Expiration\":\"2001-01-01T00:00:00Z\"}'\n",
+        );
+        let paths = Paths {
+            credentials: None,
+            config: Some(config),
+        };
+        let err = load_with(Some("old"), &env(&[]), &paths, &run_process)
+            .err()
+            .expect("expired");
+        assert!(err.to_string().contains("expire"), "{err}");
+    }
+
+    #[test]
     fn process_output_needs_version_one_and_both_keys() {
         let ok = parse_process_output(
             r#"{"Version":1,"AccessKeyId":"A","SecretAccessKey":"S"}"#,
             "p",
         )
         .unwrap();
-        assert!(ok.session_token.is_none());
+        assert!(ok.0.session_token.is_none());
+        assert_eq!(ok.1, None);
         assert!(
             parse_process_output(
                 r#"{"Version":2,"AccessKeyId":"A","SecretAccessKey":"S"}"#,

@@ -4,7 +4,7 @@ use clap::Parser;
 use std::path::PathBuf;
 
 /// Inventory one AWS account across every enabled region into PostgreSQL.
-#[derive(Debug, Parser)]
+#[derive(Parser)]
 #[command(name = "fastsweep", version, about)]
 pub struct Cli {
     /// Shared-config profile. Wins over environment keys and AWS_PROFILE.
@@ -40,7 +40,7 @@ pub struct Cli {
     #[arg(long, default_value_t = 300)]
     pub deadline_secs: u64,
 
-    /// Connect and per-request timeout in seconds (connect is capped at 5 s).
+    /// Per-request timeout in seconds. TCP and TLS connects have their own fixed 5 s cap.
     #[arg(long, default_value_t = 30)]
     pub request_timeout_secs: u64,
 
@@ -56,7 +56,41 @@ pub struct Cli {
     #[arg(long, env = "FASTSWEEP_DATABASE_URL", hide_env_values = true)]
     pub database_url: Option<String>,
 
-    /// Complete sweeps to keep in the database.
+    /// Complete sweeps to keep per scope (table and region) in the database.
     #[arg(long, default_value_t = 2)]
     pub keep: u32,
+
+    /// Memory budget for row batches waiting for the writer, in MiB.
+    #[arg(long, default_value_t = 512)]
+    pub max_buffer_mb: usize,
+
+    /// PEM CA file for sslmode=verify-full. Default: the system roots.
+    #[arg(long, value_name = "PEM")]
+    pub pg_ca_file: Option<PathBuf>,
+}
+
+impl std::fmt::Debug for Cli {
+    /// Written by hand so the database URL (it can carry a password) never appears.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Cli")
+            .field("profile", &self.profile)
+            .field("home_region", &self.home_region)
+            .field("regions", &self.regions)
+            .field("services", &self.services)
+            .field("endpoint_override", &self.endpoint_override)
+            .field("ca_file", &self.ca_file)
+            .field("max_connections", &self.max_connections)
+            .field("deadline_secs", &self.deadline_secs)
+            .field("request_timeout_secs", &self.request_timeout_secs)
+            .field("json_report", &self.json_report)
+            .field("no_db", &self.no_db)
+            .field(
+                "database_url",
+                &self.database_url.as_ref().map(|_| "<redacted>"),
+            )
+            .field("keep", &self.keep)
+            .field("max_buffer_mb", &self.max_buffer_mb)
+            .field("pg_ca_file", &self.pg_ca_file)
+            .finish()
+    }
 }
