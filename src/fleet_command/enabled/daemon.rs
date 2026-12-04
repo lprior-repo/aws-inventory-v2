@@ -11,7 +11,7 @@ pub(crate) async fn daemon(options: FleetDaemonArgs) -> Result<ExitCode> {
     let shard = Shard::new(options.run.input.shard_index, options.run.input.shard_count)?;
     let bytes = read_catalog(&options.run.input.catalog)?;
     let full_catalog = CompleteCatalog::from_bytes(&bytes)?;
-    let selected = selected_catalog(&bytes, plan.services())?;
+    let selected = selected_catalog(&full_catalog, plan.services())?;
     let catalog: &RuntimeCatalog<'_> = match &selected {
         Some(catalog) => catalog,
         None => &full_catalog,
