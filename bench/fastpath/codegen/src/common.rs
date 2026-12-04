@@ -1,7 +1,7 @@
 //! Pieces every generated operation module shares: constants, columns, the
 //! `Input` struct, request-encoding entry point, META and the registry entry.
 
-use crate::plan::{InKind, Plan, Role};
+use crate::plan::{Binding, Fixed, InKind, PathPart, Plan, Role};
 use crate::{Col, PREFIX_COLUMNS, Protocol};
 use std::fmt::Write as _;
 
@@ -89,7 +89,7 @@ pub(crate) fn emit_row_const(w: &mut String, n: usize) {
 
 /// The request `Input`. `extra` carries pre-encoded query pairs.
 pub(crate) fn emit_input_struct(w: &mut String, plan: &Plan) {
-    let query = !plan.protocol.is_json();
+    let query = matches!(plan.protocol, Protocol::AwsQuery | Protocol::Ec2Query);
     writeln!(
         w,
         "        /// Request members. Page size defaults to the operation's maximum."
@@ -112,7 +112,7 @@ pub(crate) fn emit_input_struct(w: &mut String, plan: &Plan) {
     let uses_lifetime = query
         || fields(plan)
             .iter()
-            .any(|f| matches!(f.kind, InKind::Str | InKind::Raw));
+            .any(|f| matches!(f.kind, InKind::Str | InKind::Raw | InKind::StrList));
     if !uses_lifetime {
         writeln!(w, "            #[doc(hidden)]").ok();
         writeln!(
@@ -136,13 +136,15 @@ pub(crate) fn fields(plan: &Plan) -> Vec<&crate::plan::InputField> {
 fn field_type(kind: InKind) -> &'static str {
     match kind {
         InKind::Str | InKind::Raw => "Option<&'a [u8]>",
+        InKind::StrList => "Option<&'a [&'a [u8]]>",
         InKind::Int => "Option<i64>",
         InKind::Bool => "Option<bool>",
     }
 }
 
-/// `encode_request`: the registry entry point. The operation's input token
-/// (if any) goes into the body; everything else is the default `Input`.
+/// `encode_request`: the registry entry point. The operation's input token (if any) goes
+/// into the input; everything else is the default `Input`. GET operations encode the query
+/// and headers through `encode_get`; the others encode the body.
 pub(crate) fn emit_encode_request(w: &mut String, plan: &Plan) {
     writeln!(
         w,
@@ -164,16 +166,128 @@ pub(crate) fn emit_encode_request(w: &mut String, plan: &Plan) {
             writeln!(w, "            let input = Input::default();").ok();
         }
     }
-    writeln!(w, "            encode_body(&input, &mut out.body);").ok();
-    writeln!(w, "            out.method = METHOD;").ok();
-    writeln!(w, "            out.path.clear();").ok();
+    if plan.method == "GET" {
+        writeln!(w, "            encode_get(&input, out);").ok();
+    } else {
+        writeln!(w, "            encode_body(&input, &mut out.body);").ok();
+        writeln!(w, "            out.method = METHOD;").ok();
+        writeln!(w, "            out.path.clear();").ok();
+        writeln!(
+            w,
+            "            out.path.extend_from_slice(PATH.as_bytes());"
+        )
+        .ok();
+        writeln!(w, "            out.target = TARGET;").ok();
+        writeln!(w, "            out.content_type = CONTENT_TYPE;").ok();
+        writeln!(w, "            out.headers.clear();").ok();
+    }
+    writeln!(w, "        }}").ok();
+}
+
+/// `encode_get`: the request for `input` of a GET operation. The URI gets its labels
+/// (percent-encoded), then the query string: static pairs from the URI, fixed values and the
+/// bound members, sorted as SigV4 requires. `httpHeader` members become headers. No body.
+pub(crate) fn emit_encode_get(w: &mut String, plan: &Plan) {
     writeln!(
         w,
-        "            out.path.extend_from_slice(PATH.as_bytes());"
+        "        /// Request for `input`: URI (labels and query), headers; GET has no body."
     )
     .ok();
+    writeln!(
+        w,
+        "        pub fn encode_get(input: &Input<'_>, out: &mut crate::RequestParts) {{"
+    )
+    .ok();
+    writeln!(w, "            out.method = METHOD;").ok();
     writeln!(w, "            out.target = TARGET;").ok();
     writeln!(w, "            out.content_type = CONTENT_TYPE;").ok();
+    writeln!(w, "            out.body.clear();").ok();
+    writeln!(w, "            out.headers.clear();").ok();
+    writeln!(w, "            out.path.clear();").ok();
+    for part in &plan.path_parts {
+        match part {
+            PathPart::Lit(text) => {
+                writeln!(
+                    w,
+                    "            out.path.extend_from_slice({text:?}.as_bytes());"
+                )
+                .ok();
+            }
+            PathPart::Label { name, greedy } => {
+                let ident = plan
+                    .inputs
+                    .iter()
+                    .find(|f| f.key == *name && matches!(f.binding, Binding::Label { .. }))
+                    .map(|f| f.ident.as_str())
+                    .unwrap_or_default();
+                writeln!(
+                    w,
+                    "            crate::push_label(&mut out.path, input.{ident}.unwrap_or_default(), {greedy});"
+                )
+                .ok();
+            }
+        }
+    }
+    writeln!(
+        w,
+        "            let mut query: Vec<(&'static str, String)> = Vec::new();"
+    )
+    .ok();
+    for (k, v) in &plan.static_query {
+        writeln!(w, "            query.push(({k:?}, {v:?}.to_owned()));").ok();
+    }
+    for f in plan.inputs.iter().filter(|f| f.binding == Binding::Query) {
+        let key = format!("{:?}", f.key);
+        let id = &f.ident;
+        match (f.kind, f.role) {
+            (InKind::Int, Role::PageSize(max)) => writeln!(
+                w,
+                "            query.push(({key}, input.{id}.unwrap_or({max}).to_string()));"
+            )
+            .ok(),
+            (InKind::Int | InKind::Bool, _) => writeln!(
+                w,
+                "            if let Some(v) = input.{id} {{ query.push(({key}, v.to_string())); }}"
+            )
+            .ok(),
+            (InKind::Str, _) => writeln!(
+                w,
+                "            if let Some(v) = input.{id} {{ query.push(({key}, crate::lossy(v))); }}"
+            )
+            .ok(),
+            (InKind::StrList, _) => writeln!(
+                w,
+                "            if let Some(vs) = input.{id} {{ for v in vs {{ query.push(({key}, crate::lossy(v))); }} }}"
+            )
+            .ok(),
+            (InKind::Raw, _) => None,
+        };
+    }
+    for fixed in &plan.fixed {
+        match fixed {
+            Fixed::Str { key, value } => {
+                writeln!(
+                    w,
+                    "            query.push(({key:?}, {value:?}.to_owned()));"
+                )
+                .ok();
+            }
+            Fixed::List { key, values, .. } => {
+                for v in values {
+                    writeln!(w, "            query.push(({key:?}, {v:?}.to_owned()));").ok();
+                }
+            }
+        }
+    }
+    writeln!(w, "            crate::push_query(&mut out.path, &query);").ok();
+    for f in plan.inputs.iter().filter(|f| f.binding == Binding::Header) {
+        writeln!(
+            w,
+            "            if let Some(v) = input.{} {{ out.headers.push(({:?}, crate::lossy(v))); }}",
+            f.ident, f.key
+        )
+        .ok();
+    }
     writeln!(w, "        }}").ok();
 }
 
@@ -225,6 +339,7 @@ pub(crate) fn protocol_name(p: Protocol) -> &'static str {
         Protocol::RestJson1 => "restJson1",
         Protocol::AwsJson10 => "awsJson1_0",
         Protocol::AwsJson11 => "awsJson1_1",
+        Protocol::RestXml => "restXml",
         Protocol::AwsQuery => "awsQuery",
         Protocol::Ec2Query => "ec2Query",
     }
@@ -239,6 +354,7 @@ pub(crate) fn value_writer(kind: InKind, json: bool, ident: &str) -> String {
         (InKind::Bool, _) => {
             "out.extend_from_slice(if v { b\"true\" } else { b\"false\" })".to_owned()
         }
-        (InKind::Raw, _) => format!("out.extend_from_slice(v) /* {ident} */"),
+        // Query lists are written element by element by `encode_get`, never here.
+        (InKind::Raw | InKind::StrList, _) => format!("out.extend_from_slice(v) /* {ident} */"),
     }
 }

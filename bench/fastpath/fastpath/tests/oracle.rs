@@ -35,48 +35,79 @@ const PG_EPOCH_UNIX_MICROS: i64 = 946_684_800_000_000;
 /// Every registry operation: model directory and items-path override, as configured in
 /// `fastpath/build.rs` (`OpSpec::items`). `tests` checks this table against `ops::ALL`.
 const SOURCES: &[(&str, &str, Option<&str>)] = &[
-    ("DescribeRegions", "ec2", Some("Regions")),
-    ("DescribeInstances", "ec2", None),
-    ("DescribeVpcs", "ec2", None),
-    ("DescribeSubnets", "ec2", None),
-    ("DescribeSecurityGroups", "ec2", None),
-    ("DescribeVolumes", "ec2", None),
-    ("DescribeNetworkInterfaces", "ec2", None),
-    ("DescribeRouteTables", "ec2", None),
-    ("DescribeInternetGateways", "ec2", None),
-    ("DescribeNatGateways", "ec2", None),
-    ("DescribeSnapshots", "ec2", None),
-    ("DescribeImages", "ec2", None),
-    ("DescribeKeyPairs", "ec2", Some("KeyPairs")),
-    ("DescribeLaunchTemplates", "ec2", None),
-    ("DescribeAddresses", "ec2", Some("Addresses")),
-    ("ListRoles", "iam", None),
-    ("ListUsers", "iam", None),
-    ("ListPolicies", "iam", None),
-    ("ListGroups", "iam", None),
-    ("ListInstanceProfiles", "iam", None),
-    ("GetCallerIdentity", "sts", Some("")),
-    ("ListTables", "dynamodb", None),
-    ("ListQueues", "sqs", None),
-    ("ListTopics", "sns", None),
-    ("ListSubscriptions", "sns", None),
-    ("ListKeys", "kms", None),
-    ("ListAliases", "kms", None),
-    ("ListClusters", "ecs", None),
-    ("DescribeLogGroups", "cloudwatch-logs", None),
-    ("DescribeStacks", "cloudformation", None),
-    ("DescribeDBInstances", "rds", None),
-    ("DescribeDBClusters", "rds", None),
-    ("DescribeLoadBalancers", "elastic-load-balancing-v2", None),
-    ("DescribeTargetGroups", "elastic-load-balancing-v2", None),
-    ("ListSecrets", "secrets-manager", Some("SecretList")),
-    ("DescribeParameters", "ssm", Some("Parameters")),
-    ("DescribeRepositories", "ecr", None),
-    ("ListStateMachines", "sfn", None),
-    ("ListStreams", "kinesis", Some("StreamSummaries")),
-    ("DescribeCacheClusters", "elasticache", None),
-    ("ListViews", "resource-explorer-2", None),
-    ("ListResources", "resource-explorer-2", None),
+    ("ec2_describe_regions", "ec2", Some("Regions")),
+    ("ec2_describe_instances", "ec2", None),
+    ("ec2_describe_vpcs", "ec2", None),
+    ("ec2_describe_subnets", "ec2", None),
+    ("ec2_describe_security_groups", "ec2", None),
+    ("ec2_describe_volumes", "ec2", None),
+    ("ec2_describe_network_interfaces", "ec2", None),
+    ("ec2_describe_route_tables", "ec2", None),
+    ("ec2_describe_internet_gateways", "ec2", None),
+    ("ec2_describe_nat_gateways", "ec2", None),
+    ("ec2_describe_snapshots", "ec2", None),
+    ("ec2_describe_images", "ec2", None),
+    ("ec2_describe_key_pairs", "ec2", Some("KeyPairs")),
+    ("ec2_describe_launch_templates", "ec2", None),
+    ("ec2_describe_addresses", "ec2", Some("Addresses")),
+    ("iam_list_roles", "iam", None),
+    ("iam_list_users", "iam", None),
+    ("iam_list_policies", "iam", None),
+    ("iam_list_groups", "iam", None),
+    ("iam_list_instance_profiles", "iam", None),
+    ("sts_get_caller_identity", "sts", Some("")),
+    ("dynamodb_list_tables", "dynamodb", None),
+    ("sqs_list_queues", "sqs", None),
+    ("sns_list_topics", "sns", None),
+    ("sns_list_subscriptions", "sns", None),
+    ("kms_list_keys", "kms", None),
+    ("kms_list_aliases", "kms", None),
+    ("ecs_list_clusters", "ecs", None),
+    (
+        "cloudwatch_logs_describe_log_groups",
+        "cloudwatch-logs",
+        None,
+    ),
+    ("cloudformation_describe_stacks", "cloudformation", None),
+    ("rds_describe_db_instances", "rds", None),
+    ("rds_describe_db_clusters", "rds", None),
+    (
+        "elastic_load_balancing_v2_describe_load_balancers",
+        "elastic-load-balancing-v2",
+        None,
+    ),
+    (
+        "elastic_load_balancing_v2_describe_target_groups",
+        "elastic-load-balancing-v2",
+        None,
+    ),
+    (
+        "secrets_manager_list_secrets",
+        "secrets-manager",
+        Some("SecretList"),
+    ),
+    ("ssm_describe_parameters", "ssm", Some("Parameters")),
+    ("ecr_describe_repositories", "ecr", None),
+    ("sfn_list_state_machines", "sfn", None),
+    ("kinesis_list_streams", "kinesis", Some("StreamSummaries")),
+    ("elasticache_describe_cache_clusters", "elasticache", None),
+    (
+        "resource_explorer_2_list_views",
+        "resource-explorer-2",
+        None,
+    ),
+    (
+        "resource_explorer_2_list_resources",
+        "resource-explorer-2",
+        None,
+    ),
+    ("s3_list_buckets", "s3", None),
+    ("route_53_list_hosted_zones", "route-53", None),
+    ("cloudfront_list_distributions", "cloudfront", None),
+    ("lambda_list_functions", "lambda", None),
+    ("eks_list_clusters", "eks", None),
+    ("efs_describe_file_systems", "efs", None),
+    ("api_gateway_get_rest_apis", "api-gateway", None),
 ];
 
 /// Data cells compared so far, across all tests in this binary. A run that compares nothing
@@ -154,11 +185,11 @@ impl Models {
         Self(map)
     }
 
-    fn source(&self, op: &str) -> (&Model, Option<&'static str>) {
+    fn source(&self, table: &str) -> (&Model, Option<&'static str>) {
         let (_, dir, items) = SOURCES
             .iter()
-            .find(|s| s.0 == op)
-            .unwrap_or_else(|| panic!("{op} is not in SOURCES"));
+            .find(|s| s.0 == table)
+            .unwrap_or_else(|| panic!("{table} is not in SOURCES"));
         (&self.0[dir], *items)
     }
 }
@@ -708,7 +739,7 @@ fn run(seeds: &[u64], items: &[usize]) -> Vec<Failure> {
     let models = Models::load();
     let mut fails = Vec::new();
     for entry in ops::ALL {
-        let (model, items_path) = models.source(entry.meta.operation);
+        let (model, items_path) = models.source(entry.meta.table);
         check_op(entry, model, items_path, seeds, items, &mut fails);
     }
     fails
@@ -757,9 +788,9 @@ fn assert_clean(fails: Vec<Failure>) {
 
 #[test]
 fn sources_cover_the_registry_exactly() {
-    let registry: BTreeSet<&str> = ops::ALL.iter().map(|e| e.meta.operation).collect();
+    let registry: BTreeSet<&str> = ops::ALL.iter().map(|e| e.meta.table).collect();
     let sources: BTreeSet<&str> = SOURCES.iter().map(|s| s.0).collect();
-    assert_eq!(registry.len(), ops::ALL.len(), "duplicate operation names");
+    assert_eq!(registry.len(), ops::ALL.len(), "duplicate table names");
     assert_eq!(sources.len(), SOURCES.len(), "duplicate entries in SOURCES");
     assert_eq!(
         registry, sources,

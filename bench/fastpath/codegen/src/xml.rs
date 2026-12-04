@@ -9,8 +9,8 @@
 //! `#[target_feature]` module, so every cursor intrinsic inlines.
 
 use crate::common::{
-    emit_columns, emit_constants, emit_encode_request, emit_input_struct, emit_meta,
-    emit_row_const, protocol_name, value_writer,
+    emit_columns, emit_constants, emit_encode_get, emit_encode_request, emit_input_struct,
+    emit_meta, emit_row_const, protocol_name, value_writer,
 };
 use crate::plan::{EntryKind, Fixed, InKind, Leaf, Plan, Role, Tree};
 use crate::{Col, Model, Protocol, members, snake, target_of, trait_str};
@@ -293,7 +293,11 @@ pub(crate) fn emit(m: &Model<'_>, plan: &Plan, out: &mut String) -> Result<(), S
     emit_columns(w, &cols)?;
     emit_row_const(w, n);
     emit_input_struct(w, plan);
-    emit_encode_query(w, plan, m);
+    if plan.method == "GET" {
+        emit_encode_get(w, plan);
+    } else {
+        emit_encode_query(w, plan, m);
+    }
     emit_encode_request(w, plan);
     emit_meta(w, plan, protocol_name(plan.protocol));
     emit_state(w, &g, n);

@@ -90,17 +90,44 @@ pub(crate) enum InKind {
     Str,
     Int,
     Bool,
+    /// List of strings in a query string (one pair per element).
+    StrList,
     /// Structure, list or map: pre-encoded by the caller (JSON) or `extra` (query).
     Raw,
+}
+
+/// Where an input member goes on the request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Binding {
+    /// The body: JSON members, or the form body of a query protocol.
+    Body,
+    /// `{name}` (or `{name+}` when `greedy`) in the URI.
+    Label { greedy: bool },
+    /// A query string parameter (`InputField::key`).
+    Query,
+    /// A request header (`InputField::key`, lower-case).
+    Header,
+}
+
+/// One piece of a URI template.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PathPart {
+    Lit(String),
+    /// A label, named by its input member.
+    Label {
+        name: String,
+        greedy: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct InputField {
     pub ident: String,
-    /// JSON member name, or the query parameter name.
+    /// JSON member name, the query parameter, the header name, or the label name.
     pub key: String,
     pub kind: InKind,
     pub role: Role,
+    pub binding: Binding,
 }
 
 /// A constant request member.
@@ -125,7 +152,12 @@ pub(crate) struct Plan {
     /// Service module name, used in the table name.
     pub service_module: String,
     pub method: &'static str,
+    /// URI template as written in the model (labels in braces).
     pub path: String,
+    /// The URI template split into literal and label parts.
+    pub path_parts: Vec<PathPart>,
+    /// Query pairs written into the URI template itself (for example `?x-id=ListBuckets`).
+    pub static_query: Vec<(String, String)>,
     pub target: Option<String>,
     pub content_type: &'static str,
     pub protocol: Protocol,
@@ -158,7 +190,14 @@ pub(crate) fn plan_op(
         .get(id)
         .ok_or_else(|| format!("{id}: not in model"))?;
     let name = local_name(id).to_owned();
-    let (method, path, target, content_type) = request_shape(m, id, op, &name)?;
+    let Shape {
+        method,
+        path,
+        query: static_query,
+        target,
+        content_type,
+    } = request_shape(m, id, op, &name)?;
+    let path_parts = path_parts(id, &path)?;
     let output_id = op
         .get("output")
         .and_then(|v| v.get("target"))
@@ -166,6 +205,7 @@ pub(crate) fn plan_op(
         .ok_or_else(|| format!("{id}: no output shape"))?
         .to_owned();
 
+    let (root_shape, payload) = output_root(m, id, &output_id)?;
     let op_pag = op
         .get("traits")
         .and_then(|t| t.get("smithy.api#paginated"))
@@ -181,7 +221,7 @@ pub(crate) fn plan_op(
 
     let mut tree = Tree::default();
     let (item_target, items_flat, items_elem) = if root_row {
-        (output_id.clone(), false, String::new())
+        (root_shape.clone(), false, String::new())
     } else {
         let items_path = match (spec.items, str_field(&pag, "items")) {
             (Some(p), _) => p.to_owned(),
@@ -192,7 +232,12 @@ pub(crate) fn plan_op(
                 ));
             }
         };
-        let steps = resolve_path(m, id, &output_id, &items_path)?;
+        let steps = resolve_path(
+            m,
+            id,
+            &root_shape,
+            &below_root(id, &items_path, payload.as_deref())?,
+        )?;
         let last = steps.last().ok_or("empty items path")?;
         if !matches!(m.type_of(&last.target), "list" | "set") {
             return Err(format!("{id}: items `{items_path}` is not a list"));
@@ -214,7 +259,7 @@ pub(crate) fn plan_op(
     };
     let item_is_struct = m.type_of(&item_target) == "structure";
     if !root_row && !item_is_struct && !is_scalar(m.type_of(&item_target)) {
-        if matches!(m.protocol, Protocol::AwsQuery | Protocol::Ec2Query) {
+        if m.protocol.is_xml() {
             return Err(format!(
                 "{id}: XML list items must be structures or scalars"
             ));
@@ -241,14 +286,20 @@ pub(crate) fn plan_op(
             .iter()
             .find(|(n, _)| n.as_str() == member)
             .ok_or_else(|| format!("{id}: fixed member {member} is not an input member"))?;
-        fixed.push(fixed_value(m, n, v, value)?);
+        let (_, key) = binding_of(m, id, n, v)?;
+        fixed.push(fixed_value(m, n, v, key, value)?);
     }
     let fixed_names: Vec<&str> = spec.fixed.iter().map(|(n, _)| *n).collect();
 
     if paginated {
         let token_path = str_field(&pag, "outputToken")
             .ok_or_else(|| format!("{id}: paginated without outputToken"))?;
-        let steps = resolve_path(m, id, &output_id, token_path)?;
+        let steps = resolve_path(
+            m,
+            id,
+            &root_shape,
+            &below_root(id, token_path, payload.as_deref())?,
+        )?;
         let last = steps.last().ok_or("empty token path")?;
         if m.type_of(&last.target) != "string" {
             return Err(format!("{id}: outputToken `{token_path}` is not a string"));
@@ -263,20 +314,45 @@ pub(crate) fn plan_op(
 
     let mut inputs: Vec<InputField> = Vec::new();
     for (n, v) in &in_members {
+        let (binding, key) = binding_of(m, id, n, v)?;
         if fixed_names.contains(&n.as_str()) {
+            if method == "GET" && binding != Binding::Query {
+                return Err(format!(
+                    "{id}: fixed member {n} must be a query member for GET"
+                ));
+            }
             continue;
         }
-        if m.protocol.is_json() && has_http_binding(v) {
+        if method == "GET" && binding == Binding::Body {
             return Err(format!(
-                "{id}: input {n} has an http binding (restJson1 HTTP bindings are generated in A2)"
+                "{id}: GET request has body member {n} (members must be bound with httpQuery, httpLabel or httpHeader)"
             ));
         }
-        let kind = match m.type_of(target_of(v)) {
+        let target = target_of(v);
+        let kind = match m.type_of(target) {
             "string" | "enum" | "blob" => InKind::Str,
             "integer" | "long" | "short" | "byte" | "intEnum" => InKind::Int,
             "boolean" => InKind::Bool,
+            "list" | "set" if binding == Binding::Query && string_list(m, target) => {
+                InKind::StrList
+            }
             _ => InKind::Raw,
         };
+        match binding {
+            Binding::Label { .. } if kind != InKind::Str => {
+                return Err(format!("{id}: httpLabel member {n} is not a string"));
+            }
+            Binding::Header if kind != InKind::Str => {
+                return Err(format!("{id}: httpHeader member {n} is not a string"));
+            }
+            Binding::Query if kind == InKind::Raw => {
+                return Err(format!(
+                    "{id}: httpQuery member {n} of type {} is not generated",
+                    m.type_of(target)
+                ));
+            }
+            _ => {}
+        }
         let is_token = input_token_name.as_deref() == Some(n.as_str());
         let is_page = page_name.as_deref() == Some(n.as_str());
         let role = if is_token {
@@ -297,10 +373,37 @@ pub(crate) fn plan_op(
         };
         inputs.push(InputField {
             ident: rust_ident(&snake(n)),
-            key: input_key(m, n, v),
+            key,
             kind,
             role,
+            binding,
         });
+    }
+    // Labels: every URI label needs an httpLabel member of the same name, and every
+    // httpLabel member needs its label in the URI. Greediness comes from the URI.
+    for part in &path_parts {
+        if let PathPart::Label { name, .. } = part {
+            if !inputs
+                .iter()
+                .any(|f| f.key == *name && matches!(f.binding, Binding::Label { .. }))
+            {
+                return Err(format!(
+                    "{id}: URI label {{{name}}} has no httpLabel member"
+                ));
+            }
+        }
+    }
+    for f in inputs.iter_mut() {
+        if let Binding::Label { .. } = f.binding {
+            let greedy = path_parts
+                .iter()
+                .find_map(|p| match p {
+                    PathPart::Label { name, greedy } if *name == f.key => Some(*greedy),
+                    _ => None,
+                })
+                .ok_or_else(|| format!("{id}: httpLabel member {} is not in the URI", f.key))?;
+            f.binding = Binding::Label { greedy };
+        }
     }
     if let Some(p) = &page_name {
         if !in_members.iter().any(|(n, _)| n == p) {
@@ -321,6 +424,8 @@ pub(crate) fn plan_op(
         service_module: service_module.to_owned(),
         method,
         path,
+        path_parts,
+        static_query,
         target,
         content_type,
         protocol: m.protocol,
@@ -371,45 +476,226 @@ fn has_http_binding(v: &Value) -> bool {
 }
 
 /// Method, path, `X-Amz-Target` (JSON only) and content type for the protocol.
-fn request_shape(
-    m: &Model<'_>,
-    id: &str,
-    op: &Value,
-    name: &str,
-) -> Result<(&'static str, String, Option<String>, &'static str), String> {
+/// Method, URI template, static query pairs, target and content type of an operation.
+struct Shape {
+    method: &'static str,
+    path: String,
+    query: Vec<(String, String)>,
+    target: Option<String>,
+    content_type: &'static str,
+}
+
+fn request_shape(m: &Model<'_>, id: &str, op: &Value, name: &str) -> Result<Shape, String> {
     match m.protocol {
-        Protocol::RestJson1 => {
+        Protocol::RestJson1 | Protocol::RestXml => {
             let http = op
                 .get("traits")
                 .and_then(|t| t.get("smithy.api#http"))
-                .ok_or_else(|| format!("{id}: restJson1 operation has no http trait"))?;
-            let method = http.get("method").and_then(Value::as_str).unwrap_or("POST");
+                .ok_or_else(|| {
+                    format!(
+                        "{id}: {} operation has no http trait",
+                        protocol_label(m.protocol)
+                    )
+                })?;
+            let method = match http.get("method").and_then(Value::as_str).unwrap_or("POST") {
+                "GET" => "GET",
+                "POST" => "POST",
+                other => {
+                    return Err(format!(
+                        "{id}: {other} requests are not generated (GET and POST)"
+                    ));
+                }
+            };
+            if m.protocol == Protocol::RestXml && method != "GET" {
+                return Err(format!("{id}: restXml {method} requests are not generated"));
+            }
             let uri = http.get("uri").and_then(Value::as_str).unwrap_or("/");
-            if method != "POST" {
-                return Err(format!("{id}: {method} is generated in A2, not A1"));
-            }
-            if uri.contains('{') || uri.contains('?') {
-                return Err(format!("{id}: URI labels or query are generated in A2"));
-            }
-            Ok(("POST", uri.to_owned(), None, "application/json"))
+            let (path, query) = split_uri(uri);
+            let content_type = match (method, m.protocol) {
+                ("GET", _) => "",
+                (_, Protocol::RestJson1) => "application/json",
+                _ => "application/xml",
+            };
+            Ok(Shape {
+                method,
+                path: path.to_owned(),
+                query,
+                target: None,
+                content_type,
+            })
         }
-        Protocol::AwsJson10 => Ok((
-            "POST",
-            "/".to_owned(),
-            Some(format!("{}.{name}", m.service_name)),
-            "application/x-amz-json-1.0",
-        )),
-        Protocol::AwsJson11 => Ok((
-            "POST",
-            "/".to_owned(),
-            Some(format!("{}.{name}", m.service_name)),
-            "application/x-amz-json-1.1",
-        )),
-        Protocol::AwsQuery | Protocol::Ec2Query => Ok((
-            "POST",
-            "/".to_owned(),
-            None,
-            "application/x-www-form-urlencoded; charset=utf-8",
+        Protocol::AwsJson10 => Ok(Shape {
+            method: "POST",
+            path: "/".to_owned(),
+            query: Vec::new(),
+            target: Some(format!("{}.{name}", m.service_name)),
+            content_type: "application/x-amz-json-1.0",
+        }),
+        Protocol::AwsJson11 => Ok(Shape {
+            method: "POST",
+            path: "/".to_owned(),
+            query: Vec::new(),
+            target: Some(format!("{}.{name}", m.service_name)),
+            content_type: "application/x-amz-json-1.1",
+        }),
+        Protocol::AwsQuery | Protocol::Ec2Query => Ok(Shape {
+            method: "POST",
+            path: "/".to_owned(),
+            query: Vec::new(),
+            target: None,
+            content_type: "application/x-www-form-urlencoded; charset=utf-8",
+        }),
+    }
+}
+
+fn protocol_label(p: Protocol) -> &'static str {
+    match p {
+        Protocol::RestJson1 => "restJson1",
+        Protocol::RestXml => "restXml",
+        Protocol::AwsJson10 => "awsJson1_0",
+        Protocol::AwsJson11 => "awsJson1_1",
+        Protocol::AwsQuery => "awsQuery",
+        Protocol::Ec2Query => "ec2Query",
+    }
+}
+
+/// Split a URI template at `?`; the query part becomes name/value pairs.
+fn split_uri(uri: &str) -> (&str, Vec<(String, String)>) {
+    match uri.split_once('?') {
+        None => (uri, Vec::new()),
+        Some((path, query)) => (
+            path,
+            query
+                .split('&')
+                .filter(|p| !p.is_empty())
+                .map(|pair| match pair.split_once('=') {
+                    Some((k, v)) => (k.to_owned(), v.to_owned()),
+                    None => (pair.to_owned(), String::new()),
+                })
+                .collect(),
+        ),
+    }
+}
+
+/// Split a URI template into literal text and `{label}` / `{label+}` parts.
+fn path_parts(id: &str, path: &str) -> Result<Vec<PathPart>, String> {
+    let mut parts = Vec::new();
+    let mut rest = path;
+    while let Some(open) = rest.find('{') {
+        let close = rest[open..]
+            .find('}')
+            .map(|i| i + open)
+            .ok_or_else(|| format!("{id}: unclosed label in `{path}`"))?;
+        if open > 0 {
+            parts.push(PathPart::Lit(rest[..open].to_owned()));
+        }
+        let label = &rest[open + 1..close];
+        let (name, greedy) = match label.strip_suffix('+') {
+            Some(n) => (n, true),
+            None => (label, false),
+        };
+        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return Err(format!(
+                "{id}: label `{label}` in `{path}` is not a member name"
+            ));
+        }
+        parts.push(PathPart::Label {
+            name: name.to_owned(),
+            greedy,
+        });
+        rest = &rest[close + 1..];
+    }
+    if !rest.is_empty() {
+        parts.push(PathPart::Lit(rest.to_owned()));
+    }
+    Ok(parts)
+}
+
+/// The request binding of an input member, and its key: the query name, the lower-case
+/// header name, the label name, or the JSON name for body members.
+fn binding_of(m: &Model<'_>, id: &str, name: &str, v: &Value) -> Result<(Binding, String), String> {
+    if !matches!(m.protocol, Protocol::RestJson1 | Protocol::RestXml) {
+        if has_http_binding(v) {
+            return Err(format!(
+                "{id}: input {name} has an http binding, which {} does not use",
+                protocol_label(m.protocol)
+            ));
+        }
+        return Ok((Binding::Body, input_key(m, name, v)));
+    }
+    for unsupported in [
+        "smithy.api#httpPayload",
+        "smithy.api#httpPrefixHeaders",
+        "smithy.api#httpQueryParams",
+    ] {
+        if has_trait(v, unsupported) {
+            return Err(format!(
+                "{id}: input {name} uses {unsupported}, which is not generated"
+            ));
+        }
+    }
+    if let Some(q) = trait_str(v, "smithy.api#httpQuery") {
+        return Ok((Binding::Query, q.to_owned()));
+    }
+    if let Some(h) = trait_str(v, "smithy.api#httpHeader") {
+        return Ok((Binding::Header, h.to_ascii_lowercase()));
+    }
+    if has_trait(v, "smithy.api#httpLabel") {
+        return Ok((Binding::Label { greedy: false }, name.to_owned()));
+    }
+    Ok((Binding::Body, m.wire_name(name, v)))
+}
+
+/// A list of strings (the element is a string or enum).
+fn string_list(m: &Model<'_>, target: &str) -> bool {
+    m.shapes
+        .get(target)
+        .and_then(|s| s.get("member"))
+        .is_some_and(|member| matches!(m.type_of(target_of(member)), "string" | "enum"))
+}
+
+/// The shape a response body decodes from, and the payload member name when that member is
+/// the body. For restXml an `httpPayload` member is the body: its element is the root, and
+/// output paths start below it.
+fn output_root(
+    m: &Model<'_>,
+    id: &str,
+    output_id: &str,
+) -> Result<(String, Option<String>), String> {
+    let out = m
+        .shapes
+        .get(output_id)
+        .ok_or_else(|| format!("{id}: output {output_id} is not in the model"))?;
+    match members(out)
+        .into_iter()
+        .find(|(_, v)| has_trait(v, "smithy.api#httpPayload"))
+    {
+        None => Ok((output_id.to_owned(), None)),
+        Some((name, v)) => {
+            if m.protocol != Protocol::RestXml {
+                return Err(format!("{id}: httpPayload is generated for restXml only"));
+            }
+            let target = target_of(v).to_owned();
+            if m.type_of(&target) != "structure" {
+                return Err(format!(
+                    "{id}: httpPayload member {name} is not a structure"
+                ));
+            }
+            Ok((target, Some(name)))
+        }
+    }
+}
+
+/// An output path relative to the body root. With an `httpPayload` root the path must start
+/// with the payload member, which the root element already is.
+fn below_root(id: &str, path: &str, payload: Option<&str>) -> Result<String, String> {
+    let Some(name) = payload else {
+        return Ok(path.to_owned());
+    };
+    match path.split_once('.') {
+        Some((first, rest)) if first == name => Ok(rest.to_owned()),
+        _ => Err(format!(
+            "{id}: output path `{path}` is outside the httpPayload member {name}"
         )),
     }
 }
@@ -477,14 +763,19 @@ pub(crate) fn input_key(m: &Model<'_>, name: &str, v: &Value) -> String {
         Protocol::Ec2Query => trait_str(v, "aws.protocols#ec2QueryName")
             .map(str::to_owned)
             .unwrap_or_else(|| capitalize(trait_str(v, "smithy.api#xmlName").unwrap_or(name))),
-        Protocol::AwsQuery => trait_str(v, "smithy.api#xmlName")
+        Protocol::AwsQuery | Protocol::RestXml => trait_str(v, "smithy.api#xmlName")
             .unwrap_or(name)
             .to_owned(),
     }
 }
 
-fn fixed_value(m: &Model<'_>, name: &str, v: &Value, value: FixedValue) -> Result<Fixed, String> {
-    let key = input_key(m, name, v);
+fn fixed_value(
+    m: &Model<'_>,
+    name: &str,
+    v: &Value,
+    key: String,
+    value: FixedValue,
+) -> Result<Fixed, String> {
     let target = target_of(v);
     match value {
         FixedValue::Str(s) => {
@@ -523,6 +814,13 @@ fn fixed_value(m: &Model<'_>, name: &str, v: &Value, value: FixedValue) -> Resul
 }
 
 impl Protocol {
+    pub(crate) fn is_xml(self) -> bool {
+        matches!(
+            self,
+            Protocol::AwsQuery | Protocol::Ec2Query | Protocol::RestXml
+        )
+    }
+
     pub(crate) fn is_json(self) -> bool {
         matches!(
             self,

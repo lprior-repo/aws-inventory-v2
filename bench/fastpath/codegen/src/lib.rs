@@ -46,6 +46,7 @@ pub fn entry_path(module: &str, op: &str) -> String {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Protocol {
     RestJson1,
+    RestXml,
     AwsJson10,
     AwsJson11,
     AwsQuery,
@@ -137,9 +138,11 @@ impl<'m> Model<'m> {
             Protocol::AwsQuery
         } else if has("aws.protocols#ec2Query") {
             Protocol::Ec2Query
+        } else if has("aws.protocols#restXml") {
+            Protocol::RestXml
         } else {
             return Err(format!(
-                "{service_id}: protocol not generated yet (restXml is the remaining one)"
+                "{service_id}: no supported protocol trait (restJson1, restXml, awsJson1_0, awsJson1_1, awsQuery, ec2Query)"
             ));
         };
         let signing_name = traits
@@ -219,9 +222,11 @@ impl<'m> Model<'m> {
                     .unwrap_or(name)
                     .to_owned()
             }
-            Protocol::AwsQuery | Protocol::Ec2Query => trait_str(v, "smithy.api#xmlName")
-                .unwrap_or(name)
-                .to_owned(),
+            Protocol::AwsQuery | Protocol::Ec2Query | Protocol::RestXml => {
+                trait_str(v, "smithy.api#xmlName")
+                    .unwrap_or(name)
+                    .to_owned()
+            }
         }
     }
 
@@ -304,7 +309,9 @@ pub fn generate(model_json: &str, module: &str, ops: &[OpSpec]) -> Result<String
         let plan =
             plan::plan_op(&model, &id, spec, module).map_err(|e| format!("{}: {e}", spec.name))?;
         let emitted = match model.protocol {
-            Protocol::AwsQuery | Protocol::Ec2Query => xml::emit(&model, &plan, &mut out),
+            Protocol::AwsQuery | Protocol::Ec2Query | Protocol::RestXml => {
+                xml::emit(&model, &plan, &mut out)
+            }
             _ => json::emit(&model, &plan, &mut out),
         };
         emitted.map_err(|e| format!("{}: {e}", spec.name))?;
@@ -470,5 +477,98 @@ mod tests {
         assert!(err.starts_with("Op: "), "{err}");
         assert!(err.contains("member When"), "{err}");
         assert!(err.contains("http-date"), "{err}");
+    }
+
+    /// A one-operation model: `protocol` on the service, the operation's http trait, and the
+    /// input and output members.
+    fn rest_model(
+        protocol: &str,
+        http: serde_json::Value,
+        input: serde_json::Value,
+        output: serde_json::Value,
+    ) -> String {
+        serde_json::json!({"shapes": {
+            "t#Svc": {"type": "service", "version": "2020-01-01", "traits": {
+                protocol: {}, "aws.auth#sigv4": {"name": "svc"},
+                "aws.api#service": {"endpointPrefix": "svc"}}},
+            "t#Op": {"type": "operation", "input": {"target": "t#OpIn"},
+                "output": {"target": "t#OpOut"},
+                "traits": {"smithy.api#http": http}},
+            "t#OpIn": {"type": "structure", "members": input},
+            "t#OpOut": {"type": "structure", "members": output}
+        }})
+        .to_string()
+    }
+
+    fn op_spec(items: Option<&'static str>) -> [OpSpec; 1] {
+        [OpSpec {
+            name: "Op",
+            items,
+            fixed: &[],
+        }]
+    }
+
+    #[test]
+    fn get_with_a_body_member_is_an_error_naming_the_member() {
+        let model = rest_model(
+            "aws.protocols#restJson1",
+            serde_json::json!({"method": "GET", "uri": "/x"}),
+            serde_json::json!({"Body": {"target": "smithy.api#String"}}),
+            serde_json::json!({"Items": {"target": "t#Items"}}),
+        );
+        let err = generate(&model, "svc", &op_spec(Some(""))).unwrap_err();
+        assert!(err.contains("GET request has body member Body"), "{err}");
+    }
+
+    #[test]
+    fn restxml_post_is_not_generated() {
+        let model = rest_model(
+            "aws.protocols#restXml",
+            serde_json::json!({"method": "POST", "uri": "/x"}),
+            serde_json::json!({}),
+            serde_json::json!({"Name": {"target": "smithy.api#String"}}),
+        );
+        let err = generate(&model, "svc", &op_spec(Some(""))).unwrap_err();
+        assert!(
+            err.contains("restXml POST requests are not generated"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn uri_label_needs_a_member_of_the_same_name() {
+        let model = rest_model(
+            "aws.protocols#restJson1",
+            serde_json::json!({"method": "GET", "uri": "/things/{Name}"}),
+            serde_json::json!({}),
+            serde_json::json!({"Name": {"target": "smithy.api#String"}}),
+        );
+        let err = generate(&model, "svc", &op_spec(Some(""))).unwrap_err();
+        assert!(
+            err.contains("URI label {Name} has no httpLabel member"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn payload_root_paths_must_start_at_the_payload_member() {
+        let model = rest_model(
+            "aws.protocols#restXml",
+            serde_json::json!({"method": "GET", "uri": "/x"}),
+            serde_json::json!({}),
+            serde_json::json!({"Body": {"target": "t#Payload", "traits": {"smithy.api#httpPayload": {}}}}),
+        );
+        // The model has no `t#Payload` shape, so give it one that holds a list.
+        let mut root: serde_json::Value = serde_json::from_str(&model).unwrap();
+        root["shapes"]["t#Payload"] = serde_json::json!({"type": "structure", "members": {
+            "Items": {"target": "t#Items"}}});
+        root["shapes"]["t#Items"] = serde_json::json!({"type": "list",
+            "member": {"target": "smithy.api#String"}});
+        let model = root.to_string();
+        let err = generate(&model, "svc", &op_spec(Some("Items"))).unwrap_err();
+        assert!(err.contains("outside the httpPayload member Body"), "{err}");
+        // Below the payload member the same list is found.
+        let ok = generate(&model, "svc", &op_spec(Some("Body.Items")));
+        assert!(ok.is_ok(), "{ok:?}");
     }
 }

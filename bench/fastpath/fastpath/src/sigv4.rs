@@ -34,6 +34,13 @@ pub struct Signer {
 const HEX: &[u8; 16] = b"0123456789abcdef";
 
 #[inline(always)]
+/// Lower-case hex SHA-256 of `data`.
+pub fn hex_sha256(data: &[u8]) -> String {
+    let mut out = Vec::with_capacity(64);
+    hex_into(&mut out, digest::digest(&digest::SHA256, data).as_ref());
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 fn hex_into(out: &mut Vec<u8>, bytes: &[u8]) {
     for &b in bytes {
         out.push(HEX[(b >> 4) as usize]);

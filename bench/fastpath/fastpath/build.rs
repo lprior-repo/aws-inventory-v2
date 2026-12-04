@@ -165,6 +165,41 @@ const SERVICES: &[Service] = &[
         module: "resource_explorer_2",
         ops: &[op("ListViews"), op("ListResources")],
     },
+    Service {
+        dir: "s3",
+        module: "s3",
+        ops: &[op("ListBuckets")],
+    },
+    Service {
+        dir: "route-53",
+        module: "route_53",
+        ops: &[op("ListHostedZones")],
+    },
+    Service {
+        dir: "cloudfront",
+        module: "cloudfront",
+        ops: &[op("ListDistributions")],
+    },
+    Service {
+        dir: "lambda",
+        module: "lambda",
+        ops: &[op("ListFunctions")],
+    },
+    Service {
+        dir: "eks",
+        module: "eks",
+        ops: &[op("ListClusters")],
+    },
+    Service {
+        dir: "efs",
+        module: "efs",
+        ops: &[op("DescribeFileSystems")],
+    },
+    Service {
+        dir: "api-gateway",
+        module: "api_gateway",
+        ops: &[op("GetRestApis")],
+    },
 ];
 
 /// Synthetic models (checked in under `testdata/`) for codegen features that
@@ -199,6 +234,11 @@ const LOCAL: &[(&str, &str, &[OpSpec])] = &[
             op_items("ListNamesQ", "Names"),
             op_items("GetOneQ", ""),
         ],
+    ),
+    (
+        "testdata/synth_rest.json",
+        "synth_rest",
+        &[op_items("GetThing", "")],
     ),
 ];
 

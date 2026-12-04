@@ -4,10 +4,10 @@
 //! speculatively (learned order per page), with a key scan as the fallback.
 
 use crate::common::{
-    emit_columns, emit_constants, emit_encode_request, emit_input_struct, emit_meta,
-    emit_row_const, protocol_name, value_writer,
+    emit_columns, emit_constants, emit_encode_get, emit_encode_request, emit_input_struct,
+    emit_meta, emit_row_const, protocol_name, value_writer,
 };
-use crate::plan::{EntryKind, Leaf, Plan, Role, Tree};
+use crate::plan::{Binding, EntryKind, Leaf, Plan, Role, Tree};
 use crate::{Col, Model, members, snake, target_of};
 use std::fmt::Write as _;
 
@@ -63,7 +63,11 @@ pub(crate) fn emit(m: &Model<'_>, plan: &Plan, out: &mut String) -> Result<(), S
     emit_columns(w, &col_list)?;
     emit_row_const(w, cols.len());
     emit_input_struct(w, plan);
-    emit_encode_json(w, plan);
+    if plan.method == "GET" {
+        emit_encode_get(w, plan);
+    } else {
+        emit_encode_json(w, plan);
+    }
     emit_encode_request(w, plan);
     emit_meta(w, plan, protocol_name(plan.protocol));
     emit_decoder(w, plan, &cols)?;
@@ -82,7 +86,7 @@ fn emit_encode_json(w: &mut String, plan: &Plan) {
     writeln!(w, "            out.push(b'{{');").ok();
     writeln!(w, "            let mut first = true;").ok();
     let sep = "            if !first { out.push(b','); } first = false;";
-    for f in &plan.inputs {
+    for f in plan.inputs.iter().filter(|f| f.binding == Binding::Body) {
         let key = format!("b{:?}", format!("\"{}\":", f.key));
         let write = value_writer(f.kind, true, &f.ident);
         match f.role {

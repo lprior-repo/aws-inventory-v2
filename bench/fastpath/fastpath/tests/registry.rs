@@ -24,6 +24,7 @@ fn empty_body(entry: &OpEntry) -> String {
     match entry.meta.protocol {
         "awsQuery" => format!("<{op}Response><{op}Result></{op}Result></{op}Response>"),
         "ec2Query" => format!("<{op}Response></{op}Response>"),
+        "restXml" => "<Empty/>".to_owned(),
         _ => "{}".to_owned(),
     }
 }
@@ -52,15 +53,39 @@ fn every_operation_encodes_and_decodes_an_empty_page() {
 
         let mut first = RequestParts::default();
         (entry.encode_request)(None, &mut first);
-        assert_eq!(first.method, "POST", "{}", meta.operation);
+        assert_eq!(first.method, meta.method, "{}", meta.operation);
         assert_eq!(first.content_type, meta.content_type);
-        assert!(!first.body.is_empty(), "{}", meta.operation);
+        // GET carries no body; its members travel in the path's query string.
+        assert_eq!(
+            first.body.is_empty(),
+            meta.method == "GET",
+            "{}",
+            meta.operation
+        );
+        if meta.method == "GET" {
+            let path = String::from_utf8_lossy(&first.path).into_owned();
+            assert!(path.starts_with('/'), "{}: {path}", meta.operation);
+            if let Some((_, query)) = path.split_once('?') {
+                let pairs: Vec<(&str, &str)> = query
+                    .split('&')
+                    .map(|p| p.split_once('=').unwrap_or((p, "")))
+                    .collect();
+                let mut sorted = pairs.clone();
+                sorted.sort();
+                assert_eq!(pairs, sorted, "{}: canonical query order", meta.operation);
+            }
+        }
 
         let mut next = RequestParts::default();
         (entry.encode_request)(Some(b"cursor-7"), &mut next);
+        let sent = if meta.method == "GET" {
+            &next.path
+        } else {
+            &next.body
+        };
         if meta.paginated {
             assert!(
-                next.body.windows(8).any(|w| w == b"cursor-7"),
+                sent.windows(8).any(|w| w == b"cursor-7"),
                 "{}: token is sent on the next page",
                 meta.operation
             );
@@ -196,8 +221,8 @@ fn jsonb(row: &pgcopy::Row, idx: usize) -> serde_json::Value {
 #[test]
 fn registry_holds_every_generated_operation() {
     assert_eq!(ops::ALL.len(), ops::COUNT);
-    // A1 generates 42 operations.
-    assert_eq!(ops::COUNT, 42);
+    // The spec's operation table: 42 from A1 and 7 from A2.
+    assert_eq!(ops::COUNT, 49);
 }
 
 #[test]

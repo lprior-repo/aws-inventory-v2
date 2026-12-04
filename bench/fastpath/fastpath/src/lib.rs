@@ -73,15 +73,17 @@ pub struct OpMeta {
     pub table: &'static str,
 }
 
-/// One encoded request, without signing: `write_request` adds the headers
-/// and the signature. Buffers are reused across calls.
+/// One encoded request, without signing: `write_parts` adds the headers and the
+/// signature. Buffers are reused across calls.
 #[derive(Debug, Default)]
 pub struct RequestParts {
     pub method: &'static str,
-    /// Path and query string.
+    /// Path, then `?` and the canonical query string when there are query pairs.
     pub path: Vec<u8>,
     pub target: Option<&'static str>,
     pub content_type: &'static str,
+    /// `httpHeader` members: lower-case names, values as sent.
+    pub headers: Vec<(&'static str, String)>,
     pub body: Vec<u8>,
 }
 
@@ -116,67 +118,198 @@ pub fn write_request(
     session_token: Option<&str>,
     signer: &mut sigv4::Signer,
 ) {
+    write_signed(
+        out,
+        Wire {
+            method: meta.method,
+            path: meta.path.as_bytes(),
+            content_type: meta.content_type,
+            target: meta.target,
+            headers: &[],
+            body,
+            signing_name: meta.signing_name,
+        },
+        host,
+        amz_date,
+        session_token,
+        signer,
+    );
+}
+
+/// Write the request held in `parts` (method, path with query, headers, body) signed for `meta`.
+pub fn write_parts(
+    out: &mut Vec<u8>,
+    meta: &OpMeta,
+    parts: &RequestParts,
+    host: &str,
+    amz_date: &[u8; 16],
+    session_token: Option<&str>,
+    signer: &mut sigv4::Signer,
+) {
+    write_signed(
+        out,
+        Wire {
+            method: parts.method,
+            path: &parts.path,
+            content_type: parts.content_type,
+            target: parts.target,
+            headers: &parts.headers,
+            body: &parts.body,
+            signing_name: meta.signing_name,
+        },
+        host,
+        amz_date,
+        session_token,
+        signer,
+    );
+}
+
+/// One request as it goes on the wire, before signing.
+struct Wire<'a> {
+    method: &'a str,
+    /// Path, optionally followed by `?` and a canonical query string.
+    path: &'a [u8],
+    /// Empty for requests without a body (GET), which then send no Content-Type.
+    content_type: &'a str,
+    target: Option<&'a str>,
+    headers: &'a [(&'static str, String)],
+    body: &'a [u8],
+    signing_name: &'a str,
+}
+
+fn write_signed(
+    out: &mut Vec<u8>,
+    w: Wire<'_>,
+    host: &str,
+    amz_date: &[u8; 16],
+    session_token: Option<&str>,
+    signer: &mut sigv4::Signer,
+) {
     use sigv4::Header;
-    let mut headers: [Header<'_>; 5] = [
-        Header {
+    // S3 requires the payload hash as a signed header. The body is hashed here, so the
+    // header is the real digest, and it matches what the signer computes.
+    let payload_hash = if w.signing_name == "s3" {
+        sigv4::hex_sha256(w.body)
+    } else {
+        String::new()
+    };
+    let mut headers: Vec<Header<'_>> = Vec::with_capacity(6 + w.headers.len());
+    if !w.content_type.is_empty() {
+        headers.push(Header {
             name: "content-type",
-            value: meta.content_type.as_bytes(),
-        },
-        Header {
-            name: "host",
-            value: host.as_bytes(),
-        },
-        Header {
-            name: "x-amz-date",
-            value: amz_date,
-        },
-        Header {
-            name: "",
-            value: b"",
-        },
-        Header {
-            name: "",
-            value: b"",
-        },
-    ];
-    let mut n = 3;
+            value: w.content_type.as_bytes(),
+        });
+    }
+    headers.push(Header {
+        name: "host",
+        value: host.as_bytes(),
+    });
+    if w.signing_name == "s3" {
+        headers.push(Header {
+            name: "x-amz-content-sha256",
+            value: payload_hash.as_bytes(),
+        });
+    }
+    headers.push(Header {
+        name: "x-amz-date",
+        value: amz_date,
+    });
     if let Some(t) = session_token {
-        headers[n] = Header {
+        headers.push(Header {
             name: "x-amz-security-token",
             value: t.as_bytes(),
-        };
-        n += 1;
+        });
     }
-    if let Some(t) = meta.target {
-        headers[n] = Header {
+    if let Some(t) = w.target {
+        headers.push(Header {
             name: "x-amz-target",
             value: t.as_bytes(),
-        };
-        n += 1;
+        });
     }
+    for (name, value) in w.headers {
+        headers.push(Header {
+            name,
+            value: value.as_bytes(),
+        });
+    }
+    // SigV4 signs headers in name order.
+    headers.sort_by(|a, b| a.name.cmp(b.name));
+    let (path, query) = match w.path.iter().position(|&c| c == b'?') {
+        Some(i) => (&w.path[..i], &w.path[i + 1..]),
+        None => (w.path, &b""[..]),
+    };
+    // Encoded by the generated code, so always ASCII.
+    let path = std::str::from_utf8(path).unwrap_or("/");
+    let query = std::str::from_utf8(query).unwrap_or("");
     out.clear();
-    out.extend_from_slice(meta.method.as_bytes());
+    out.extend_from_slice(w.method.as_bytes());
     out.push(b' ');
-    out.extend_from_slice(meta.path.as_bytes());
+    out.extend_from_slice(w.path);
     out.extend_from_slice(b" HTTP/1.1\r\n");
-    for h in &headers[..n] {
+    for h in &headers {
         out.extend_from_slice(h.name.as_bytes());
         out.extend_from_slice(b": ");
         out.extend_from_slice(h.value);
         out.extend_from_slice(b"\r\n");
     }
     out.extend_from_slice(b"content-length: ");
-    json::write_i64(out, body.len() as i64);
+    json::write_i64(out, w.body.len() as i64);
     out.extend_from_slice(b"\r\nauthorization: ");
-    signer.authorization(
-        meta.method,
-        meta.path,
-        "",
-        &headers[..n],
-        body,
-        amz_date,
-        out,
-    );
+    signer.authorization(w.method, path, query, &headers, w.body, amz_date, out);
     out.extend_from_slice(b"\r\n\r\n");
-    out.extend_from_slice(body);
+    out.extend_from_slice(w.body);
+}
+
+/// Text of a request value. Values are UTF-8 in practice; invalid bytes become U+FFFD.
+pub fn lossy(v: &[u8]) -> String {
+    String::from_utf8_lossy(v).into_owned()
+}
+
+/// Appends `?` and the canonical query string for `pairs` to `path`; nothing is appended
+/// for no pairs. Names and values are RFC 3986 percent-encoded, and the pairs are sorted
+/// by encoded name, then encoded value, as SigV4 requires.
+pub fn push_query(path: &mut Vec<u8>, pairs: &[(&str, String)]) {
+    if pairs.is_empty() {
+        return;
+    }
+    let mut encoded: Vec<(Vec<u8>, Vec<u8>)> = pairs
+        .iter()
+        .map(|(k, v)| {
+            let (mut ek, mut ev) = (Vec::new(), Vec::new());
+            push_encoded(&mut ek, k.as_bytes(), false);
+            push_encoded(&mut ev, v.as_bytes(), false);
+            (ek, ev)
+        })
+        .collect();
+    encoded.sort();
+    path.push(b'?');
+    for (i, (k, v)) in encoded.iter().enumerate() {
+        if i > 0 {
+            path.push(b'&');
+        }
+        path.extend_from_slice(k);
+        path.push(b'=');
+        path.extend_from_slice(v);
+    }
+}
+
+/// Appends a URI label value, percent-encoded. A greedy label (`{name+}`) keeps `/`.
+pub fn push_label(path: &mut Vec<u8>, value: &[u8], greedy: bool) {
+    push_encoded(path, value, greedy);
+}
+
+fn push_encoded(out: &mut Vec<u8>, v: &[u8], keep_slash: bool) {
+    const UPPER: &[u8; 16] = b"0123456789ABCDEF";
+    for &b in v {
+        if b.is_ascii_alphanumeric()
+            || matches!(b, b'-' | b'_' | b'.' | b'~')
+            || (keep_slash && b == b'/')
+        {
+            out.push(b);
+        } else {
+            out.push(b'%');
+            out.push(UPPER[(b >> 4) as usize]);
+            out.push(UPPER[(b & 15) as usize]);
+        }
+    }
 }
