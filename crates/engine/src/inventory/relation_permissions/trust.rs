@@ -189,3 +189,69 @@ impl TrustRule {
                 .is_some_and(|kind| kind.canonical_kind() == self.target.as_str())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use inventory_core::catalog::runtime::RelationTargetMode;
+    use inventory_core::inventory::{ReferenceTarget, Relation, ResourceId};
+
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+    #[test]
+    fn given_iam_trust_evidence_when_provenance_is_not_reviewed_rule_then_it_is_rejected()
+    -> TestResult {
+        let account = AccountId::parse("123456789012")?;
+        let role = ResourceKey {
+            account: account.clone(),
+            region: Region::Global,
+            kind: Kind::parse("AWS::IAM::Role")?,
+            id: ResourceId::parse("arn:aws:iam::123456789012:role/source")?,
+        };
+        let user = ResourceKey {
+            account: account.clone(),
+            region: Region::Global,
+            kind: Kind::parse("AWS::IAM::User")?,
+            id: ResourceId::parse("arn:aws:iam::123456789012:user/target")?,
+        };
+        let field = FieldId::new(1)?;
+        let rule = TrustRule {
+            source: role.kind.clone(),
+            target: user.kind.clone(),
+            path: vec![field].into_boxed_slice(),
+            summary_path: vec![FieldId::new(2)?].into_boxed_slice(),
+            prefix: "user",
+        };
+        let reference = |source| -> TestResult<UnresolvedReference> {
+            Ok(UnresolvedReference {
+                from: role.clone(),
+                relation: Relation::parse("DECLARES_TRUST")?,
+                source,
+                target: ReferenceTarget::typed(
+                    account.clone(),
+                    Region::Global,
+                    user.kind.clone(),
+                    vec![field],
+                    user.id.clone(),
+                    RelationTargetMode::SelectedFields,
+                )?,
+            })
+        };
+        let edge = |source| -> TestResult<Edge> {
+            Ok(Edge {
+                from: role.clone(),
+                to: user.clone(),
+                relation: Relation::parse("DECLARES_TRUST")?,
+                source,
+            })
+        };
+
+        assert!(rule.reference(&reference(EdgeSource::ReviewedRule)?));
+        assert!(rule.edge(&edge(EdgeSource::ReviewedRule)?));
+        for source in [EdgeSource::Model, EdgeSource::InferredExact] {
+            assert!(!rule.reference(&reference(source)?));
+            assert!(!rule.edge(&edge(source)?));
+        }
+        Ok(())
+    }
+}
