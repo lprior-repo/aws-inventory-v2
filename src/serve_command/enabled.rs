@@ -2,7 +2,9 @@ use anyhow::Result;
 use inventory_aws::model_credentials::ProfileCredentials;
 use inventory_core::inventory::AccountId;
 use inventory_engine::cadence::{Environment, Millis, RunOutcome, Shutdown, Wake, serve};
-use inventory_engine::inventory::{PgStore, RunStart, last_completed_sweep, plan_run};
+use inventory_engine::inventory::{
+    CompleteCatalog, PgStore, RunStart, last_completed_sweep, plan_run,
+};
 use inventory_sweep::{SweepConfig, SweepControl, SweepError, SweepSummary};
 use std::process::ExitCode;
 use tracing::{error, info};
@@ -28,9 +30,7 @@ pub(super) async fn run(options: ServeArgs) -> Result<ExitCode> {
     let sweep_config = sweep_config(&options);
     sweep_config.validate_transport_overrides()?;
     let catalog_bytes = read_catalog(&options.catalog)?;
-    let catalog = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&catalog_bytes)
-        .map_err(|e| anyhow::anyhow!("building runtime catalog: {e}"))?;
-    let store = open_store(&options.database, &catalog_bytes).await?;
+    let (store, catalog) = open_store(&options.database, &catalog_bytes).await?;
     let result = serve_store(&options, interval, sweep_config, &catalog, &store).await;
     store.close().await;
     result
@@ -40,7 +40,7 @@ async fn serve_store(
     options: &ServeArgs,
     interval: std::time::Duration,
     sweep_config: SweepConfig,
-    catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
+    catalog: &CompleteCatalog<'_>,
     store: &PgStore,
 ) -> Result<ExitCode> {
     let profiles = load_profiles(options).await?;

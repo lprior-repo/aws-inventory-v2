@@ -7,13 +7,13 @@ use crate::postgres_store_config::{open_current, write_sweep_config_from_env};
 use anyhow::{Result, ensure};
 use inventory_aws::model_credentials::ProfileCredentials;
 use inventory_core::catalog::runtime::RuntimeCatalog;
-use inventory_engine::inventory::{DatabaseUrl, PgStore, SchemaRegistry};
+use inventory_engine::inventory::{CompleteCatalog, DatabaseUrl, PgStore, SchemaRegistry};
 use inventory_sweep::SweepConfig;
 
 pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
     let cli_started = std::time::Instant::now();
     let bytes = read_catalog(&options.catalog)?;
-    let full_catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let full_catalog = CompleteCatalog::from_bytes(&bytes)?;
     let selected = if options.services.is_empty() {
         None
     } else {
@@ -93,7 +93,7 @@ async fn create_postgres(options: &SweepArgs, catalog: &RuntimeCatalog<'_>) -> R
     let url = DatabaseUrl::parse(&options.database)?;
     let config = write_sweep_config_from_env(options.database_max_connections)?;
     ensure!(!options.resume, "cannot resume a missing inventory schema");
-    let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
+    let registry = SchemaRegistry::from_complete(catalog)?;
     Ok(PgStore::create(&url, registry, config).await?)
 }
 
