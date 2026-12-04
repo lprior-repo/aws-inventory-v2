@@ -1,5 +1,6 @@
 use crate::inventory_seed::SeedConfig;
 use aws_config::BehaviorVersion;
+use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
 use inventory_sdk_runtime::{HttpClientOptions, shared_http_client};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -231,7 +232,16 @@ fn local_seed_config(
 }
 
 async fn shared_config(config: &SeedConfig) -> Result<aws_types::SdkConfig, HarnessError> {
+    let credentials = fixture_profile_credentials()?;
+    shared_config_for_credentials(config, credentials).await
+}
+
+async fn shared_config_for_credentials(
+    config: &SeedConfig,
+    credentials: Credentials,
+) -> Result<aws_types::SdkConfig, HarnessError> {
     let http = shared_http_client(HttpClientOptions {
+        native_roots: false,
         extra_ca_pem: Some(config.ca_bundle().to_vec()),
         ..HttpClientOptions::default()
     })
@@ -240,9 +250,85 @@ async fn shared_config(config: &SeedConfig) -> Result<aws_types::SdkConfig, Harn
         .region(aws_types::region::Region::new(
             config.region().as_str().to_owned(),
         ))
+        .credentials_provider(SharedCredentialsProvider::new(credentials))
         .http_client(http)
         .load()
         .await)
+}
+
+fn fixture_profile_credentials() -> Result<Credentials, HarnessError> {
+    let path = std::env::var_os("AWS_SHARED_CREDENTIALS_FILE")
+        .ok_or_else(|| HarnessError::invalid("emulator credentials file is required"))?;
+    fixture_profile_credentials_at(Path::new(&path))
+}
+
+fn fixture_profile_credentials_at(path: &Path) -> Result<Credentials, HarnessError> {
+    let bytes = std::fs::read(path)
+        .map_err(|_| HarnessError::invalid("cannot read emulator credentials file"))?;
+    if bytes.len() > 65_536 {
+        return Err(HarnessError::invalid(
+            "emulator credentials file exceeds size limit",
+        ));
+    }
+    let text = std::str::from_utf8(&bytes)
+        .map_err(|_| HarnessError::invalid("emulator credentials file must be UTF-8"))?;
+    credentials_from_default_profile(text)
+}
+
+fn credentials_from_default_profile(text: &str) -> Result<Credentials, HarnessError> {
+    let mut in_default = false;
+    let mut access_key = None;
+    let mut secret_key = None;
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            in_default = line == "[default]";
+            continue;
+        }
+        if !in_default {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            return Err(HarnessError::invalid(
+                "malformed emulator credentials profile",
+            ));
+        };
+        let key = key.trim();
+        let value = value.trim();
+        match key {
+            "aws_access_key_id" if !value.is_empty() && access_key.is_none() => {
+                access_key = Some(value.to_owned());
+            }
+            "aws_secret_access_key" if !value.is_empty() && secret_key.is_none() => {
+                secret_key = Some(value.to_owned());
+            }
+            // Refuse token-based or provider-backed profiles for this local-only command.
+            "aws_session_token" | "aws_security_token" | "credential_process" | "role_arn" => {
+                return Err(HarnessError::invalid(
+                    "emulator credentials must be static fixture credentials",
+                ));
+            }
+            _ => {
+                return Err(HarnessError::invalid(
+                    "invalid emulator credentials profile",
+                ));
+            }
+        }
+    }
+    let (Some(access_key), Some(secret_key)) = (access_key, secret_key) else {
+        return Err(HarnessError::invalid(
+            "emulator credentials profile lacks static default keys",
+        ));
+    };
+    Ok(Credentials::new(
+        access_key,
+        secret_key,
+        None,
+        None,
+        "emulator-fixture-profile",
+    ))
 }
 
 fn sdk(error: impl std::fmt::Display) -> HarnessError {

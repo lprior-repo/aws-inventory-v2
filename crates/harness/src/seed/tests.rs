@@ -1,12 +1,10 @@
 use aws_sdk_cloudcontrol::types::{HandlerErrorCode, OperationStatus, ProgressEvent};
 
 use super::{
-    HarnessError, SeededTopic, cloud_control_client, completed_identifier, local_seed_config,
-    s3_client_with_config, topic_report,
+    HarnessError, SeededTopic, cloud_control_client, completed_identifier,
+    credentials_from_default_profile, fixture_profile_credentials_at, local_seed_config,
+    s3_client_with_config, shared_config_for_credentials, topic_report,
 };
-use aws_config::BehaviorVersion;
-use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
-use inventory_sdk_runtime::{HttpClientOptions, shared_http_client};
 use serde_json::json;
 use std::path::Path;
 
@@ -55,8 +53,8 @@ fn legacy_seed_requires_a_loopback_endpoint_and_emulator_ca_before_client_setup(
     Ok(())
 }
 
-#[test]
-fn legacy_seed_builds_pinned_sdk_clients_with_fixture_credentials_and_tls() -> TestResult {
+#[tokio::test]
+async fn legacy_seed_builds_pinned_sdk_clients_with_fixture_credentials_and_tls() -> TestResult {
     let directory =
         tempfile::tempdir().map_err(|error| HarnessError::invalid(error.to_string()))?;
     let ca = directory.path().join("ca.pem");
@@ -66,29 +64,39 @@ fn legacy_seed_builds_pinned_sdk_clients_with_fixture_credentials_and_tls() -> T
         .map_err(|error| HarnessError::invalid(error.to_string()))?;
     let endpoint = "https://127.0.0.1:12345";
     let config = local_seed_config(Some(endpoint), ca.to_str(), Some("us-east-1"))?;
-    let http = shared_http_client(HttpClientOptions {
-        native_roots: false,
-        extra_ca_pem: Some(config.ca_bundle().to_vec()),
-        ..HttpClientOptions::default()
-    })
+    let credential_file = directory.path().join("credentials");
+    std::fs::write(
+        &credential_file,
+        "[default]\naws_access_key_id = FIXTURE_ACCESS\naws_secret_access_key = FIXTURE_SECRET\n",
+    )
     .map_err(|error| HarnessError::invalid(error.to_string()))?;
-    let credentials = SharedCredentialsProvider::new(Credentials::new(
-        "TEST",
-        "TEST",
-        None,
-        None,
-        "legacy-seed-client-test",
-    ));
-    let shared = aws_types::SdkConfig::builder()
-        .behavior_version(BehaviorVersion::latest())
-        .region(aws_types::region::Region::new("us-east-1"))
-        .credentials_provider(credentials)
-        .http_client(http)
-        .build();
+    let credentials = fixture_profile_credentials_at(&credential_file)?;
+    let shared = shared_config_for_credentials(&config, credentials).await?;
     let cloud_control = cloud_control_client(&config, &shared);
     let s3 = s3_client_with_config(&config, &shared);
     assert_eq!(config.endpoint(), endpoint);
     drop((cloud_control, s3));
+    Ok(())
+}
+
+#[test]
+fn legacy_seed_credentials_accept_only_static_default_fixture_keys() -> TestResult {
+    assert!(
+        credentials_from_default_profile(
+            "[default]\naws_access_key_id=FIXTURE_ACCESS\naws_secret_access_key=FIXTURE_SECRET\n"
+        )
+        .is_ok()
+    );
+    assert!(
+        credentials_from_default_profile(
+            "[default]\ncredential_process=aws configure export-credentials\n"
+        )
+        .is_err()
+    );
+    assert!(credentials_from_default_profile(
+        "[default]\naws_access_key_id=FIXTURE_ACCESS\naws_secret_access_key=FIXTURE_SECRET\naws_session_token=ambient\n"
+    )
+    .is_err());
     Ok(())
 }
 
