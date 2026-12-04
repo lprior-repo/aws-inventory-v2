@@ -21,8 +21,9 @@ fn projection() -> Result<ContextProjectionPlan, RecordError> {
 #[test]
 fn cached_page_projection_matches_individual_frames() -> TestResult {
     let plan = projection()?;
-    let rows = [record("one", "secret")?, record("two", "secret")?];
-    let rows = [(0, &rows[0]), (1, &rows[1])];
+    let first_row = record("one", "secret")?;
+    let second_row = record("two", "secret")?;
+    let rows = [(0, &first_row), (1, &second_row)];
     let response = record("response", "secret")?;
     let request = record("request", "secret")?;
     let service = ServiceId::parse("transfer")?;
@@ -41,19 +42,16 @@ fn cached_page_projection_matches_individual_frames() -> TestResult {
             )
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let [(_, first_row), (_, second_row)] = rows else {
-        unreachable!()
-    };
     let (first, cache) = DiscoveryFrame::project_first(
         (service.clone(), operation.clone(), None),
         0,
         &plan,
-        first_row,
+        &first_row,
         &response,
         &request,
     )?;
     let second =
-        DiscoveryFrame::project_with((service, operation, None), 1, &plan, second_row, &cache)?;
+        DiscoveryFrame::project_with((service, operation, None), 1, &plan, &second_row, &cache)?;
     let actual = vec![first, second];
     assert_eq!(actual, expected);
     Ok(())
