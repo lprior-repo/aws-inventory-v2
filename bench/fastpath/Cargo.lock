@@ -765,6 +765,8 @@ dependencies = [
  "rcgen",
  "ring",
  "rustls",
+ "serde_json",
+ "synth",
  "tokio",
  "tokio-rustls",
 ]
