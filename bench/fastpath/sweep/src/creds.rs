@@ -16,6 +16,8 @@ const MAX_FILE: u64 = 1 << 20;
 const PROCESS_TIMEOUT: Duration = Duration::from_secs(30);
 /// A `credential_process` answer larger than this is refused.
 const MAX_PROCESS_OUTPUT: usize = 64 << 10;
+/// How long to wait for the output after the child exits.
+const READER_JOIN_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Where the credentials came from, for the report. Never contains a secret.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -351,9 +353,14 @@ pub fn split_command(line: &str) -> Result<Vec<String>> {
 }
 
 /// Runs a `credential_process` argv directly (no shell) and returns its stdout.
-/// The child is killed after 30 seconds. Its output is read through a 64 KiB
-/// limit. Errors carry the exit status only, never the output.
+///
+/// The child starts in its own process group, so a timeout kills everything it
+/// started. Output is read through a 64 KiB limit. The reader is joined with a
+/// timeout: a grandchild that keeps the pipe open is killed with the group.
+/// Errors carry the exit status only, never the output.
 fn run_process(argv: &[String]) -> Result<String> {
+    use std::os::unix::process::CommandExt;
+    use std::sync::mpsc;
     let (program, args) = argv
         .split_first()
         .ok_or_else(|| Error::Credentials("credential_process is empty".into()))?;
@@ -362,17 +369,20 @@ fn run_process(argv: &[String]) -> Result<String> {
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .stdout(Stdio::piped())
+        .process_group(0)
         .spawn()
         .map_err(|e| Error::Credentials(format!("cannot start {program}: {}", e.kind())))?;
+    let pid = child.id();
     let stdout = child.stdout.take();
-    let reader = std::thread::spawn(move || {
+    let (sent, received) = mpsc::channel();
+    std::thread::spawn(move || {
         let mut buf = Vec::new();
         if let Some(out) = stdout {
             let _ = out
                 .take(MAX_PROCESS_OUTPUT as u64 + 1)
                 .read_to_end(&mut buf);
         }
-        buf
+        let _ = sent.send(buf);
     });
     let started = std::time::Instant::now();
     let status = loop {
@@ -382,14 +392,14 @@ fn run_process(argv: &[String]) -> Result<String> {
                 std::thread::sleep(Duration::from_millis(20));
             }
             Ok(None) => {
-                let _ = child.kill();
+                kill_group(pid);
                 let _ = child.wait();
                 return Err(Error::Credentials(format!(
                     "{program} did not finish in 30 seconds"
                 )));
             }
             Err(e) => {
-                let _ = child.kill();
+                kill_group(pid);
                 return Err(Error::Credentials(format!(
                     "{program} could not be waited for: {}",
                     e.kind()
@@ -397,9 +407,16 @@ fn run_process(argv: &[String]) -> Result<String> {
             }
         }
     };
-    let out = reader
-        .join()
-        .map_err(|_| Error::Credentials(format!("{program} output reader failed")))?;
+    let out = match received.recv_timeout(READER_JOIN_TIMEOUT) {
+        Ok(out) => out,
+        Err(_) => {
+            // Something it started still holds the output pipe open.
+            kill_group(pid);
+            return Err(Error::Credentials(format!(
+                "{program} left its output open after exiting"
+            )));
+        }
+    };
     if !status.success() {
         return Err(Error::Credentials(format!(
             "{program} exited with {status}"
@@ -412,6 +429,20 @@ fn run_process(argv: &[String]) -> Result<String> {
     }
     String::from_utf8(out)
         .map_err(|_| Error::Credentials(format!("{program} printed output that is not UTF-8")))
+}
+
+/// Kills every process in the group `pid` leads. Uses the `kill` utility, so the
+/// crate needs no unsafe code or extra dependency. Failures are ignored: the
+/// group may already be gone.
+fn kill_group(pid: u32) {
+    let _ = Command::new("kill")
+        .arg("-KILL")
+        .arg("--")
+        .arg(format!("-{pid}"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 /// Parses the JSON a `credential_process` prints (`Version` 1, `AccessKeyId`,
@@ -759,5 +790,18 @@ mod tests {
             Some(PathBuf::from("/home/u/.aws/credentials"))
         );
         assert_eq!(p.config, Some(PathBuf::from("/x/config")));
+    }
+
+    /// A grandchild that keeps the output pipe open is killed with the group, and
+    /// the read is reported instead of waited for.
+    #[test]
+    fn a_grandchild_holding_the_output_is_killed_and_reported() {
+        let argv = vec![
+            "sh".to_owned(),
+            "-c".to_owned(),
+            "sleep 30 & echo done".to_owned(),
+        ];
+        let err = run_process(&argv).expect_err("the output pipe stays open");
+        assert!(err.to_string().contains("left its output open"), "{err}");
     }
 }

@@ -73,8 +73,17 @@ pub fn error_code(status: u16, body: &[u8]) -> String {
     let body = &body[..body.len().min(ERROR_BODY_CAP)];
     json_code(body)
         .or_else(|| xml_code(body))
-        .map(|raw| sanitize(&raw))
+        .map(|raw| canonical(sanitize(&raw)))
         .unwrap_or_else(|| format!("HTTP{status}"))
+}
+
+/// Expired session credentials get one code, which the sweep reports as such.
+/// That code is never retried.
+fn canonical(code: String) -> String {
+    match code.as_str() {
+        "ExpiredToken" | "ExpiredTokenException" => "ExpiredCredentials".to_owned(),
+        _ => code,
+    }
 }
 
 fn json_code(body: &[u8]) -> Option<String> {
@@ -194,5 +203,15 @@ mod tests {
         }
         assert_eq!(jittered(Duration::ZERO, u64::MAX), Duration::ZERO);
         assert!(jittered(BACKOFF_CAP, u64::MAX) <= BACKOFF_CAP);
+    }
+
+    #[test]
+    fn expired_credentials_have_their_own_code_and_are_not_retried() {
+        let body = br#"{"__type":"com.amazonaws.sts#ExpiredTokenException","message":"expired"}"#;
+        let code = error_code(400, body);
+        assert_eq!(code, "ExpiredCredentials");
+        assert_eq!(classify(400, &code), Verdict::Stop);
+        let short = br#"{"__type":"ExpiredToken"}"#;
+        assert_eq!(error_code(403, short), "ExpiredCredentials");
     }
 }

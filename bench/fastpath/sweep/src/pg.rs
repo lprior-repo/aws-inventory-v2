@@ -27,8 +27,8 @@ const TRAILER: [u8; 2] = (-1i16).to_be_bytes();
 const SWEEP_LOCK: i64 = 0x6673_7765_6570;
 /// Applied to DDL so a blocked catalog lock fails instead of hanging.
 const DDL_LOCK_TIMEOUT: &str = "5s";
-/// Applied to the writer so a stuck COPY cannot hold the transaction forever.
-const WRITER_STATEMENT_TIMEOUT: &str = "120s";
+/// Applied with SET LOCAL around each COPY only, so a stuck COPY cannot hold the transaction forever.
+const COPY_STATEMENT_TIMEOUT: &str = "120s";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 const SWEEPS_DDL: &str = "CREATE TABLE IF NOT EXISTS fastsweep.sweeps (\
@@ -89,7 +89,10 @@ pub enum SslChoice {
 /// or `verify-full`. tokio-postgres only knows the first two, so `verify-full`
 /// is rewritten to `require` for parsing, and the real check happens in our TLS config.
 pub fn parse_url(url: &str) -> Result<(Config, SslChoice)> {
-    let (rewritten, choice) = split_sslmode(url)?;
+    let (rewritten, choice) = match split_sslmode(url)? {
+        Some(found) => found,
+        None => (url.to_owned(), implicit_choice(url)?),
+    };
     let mut config: Config = rewritten
         .parse()
         .map_err(|_| Error::Database("invalid database URL".into()))?;
@@ -103,30 +106,77 @@ pub fn parse_url(url: &str) -> Result<(Config, SslChoice)> {
     Ok((config, choice))
 }
 
+/// Without `sslmode`, a local socket or a loopback host means `disable`. Any other
+/// host needs an explicit `sslmode`.
+fn implicit_choice(url: &str) -> Result<SslChoice> {
+    let host = connection_host(url);
+    let local = match host.as_deref() {
+        None => true,
+        Some(h) => {
+            h.starts_with('/')
+                || h.eq_ignore_ascii_case("localhost")
+                || h.starts_with("127.")
+                || h == "::1"
+                || h == "[::1]"
+        }
+    };
+    if local {
+        Ok(SslChoice::Disable)
+    } else {
+        Err(Error::Database(
+            "the database URL has no sslmode and its host is not a local socket or loopback address; \
+             set sslmode=disable, sslmode=require or sslmode=verify-full explicitly"
+                .into(),
+        ))
+    }
+}
+
+/// The host a URL or keyword string connects to: an explicit `host=` (query or
+/// keyword) wins over the URL authority. `None` when no host is given at all.
+fn connection_host(url: &str) -> Option<String> {
+    let query_host = url
+        .split(['?', '&', ' '])
+        .find_map(|part| part.strip_prefix("host="))
+        .or_else(|| {
+            url.split_whitespace()
+                .find_map(|part| part.strip_prefix("host="))
+        })
+        .map(str::to_owned);
+    if let Some(host) = query_host {
+        return Some(host);
+    }
+    let rest = url
+        .strip_prefix("postgres://")
+        .or_else(|| url.strip_prefix("postgresql://"))?;
+    let authority_end = rest.find(['/', '?']).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    let hostport = authority.rsplit('@').next().unwrap_or("");
+    let host = if let Some(bracketed) = hostport.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or("").to_owned()
+    } else {
+        hostport.split(':').next().unwrap_or("").to_owned()
+    };
+    Some(host)
+}
+
 /// Finds the first `sslmode=` in a URL (after `?`, `&` or whitespace, or at the start)
 /// and returns the URL with its value replaced by a value tokio-postgres accepts.
-fn split_sslmode(url: &str) -> Result<(String, SslChoice)> {
+/// `None` when the URL has no `sslmode`.
+fn split_sslmode(url: &str) -> Result<Option<(String, SslChoice)>> {
     const KEY: &str = "sslmode=";
     let bad = |v: &str| {
         Error::Database(format!(
             "unsupported sslmode {v:?}; use sslmode=disable, sslmode=require or sslmode=verify-full"
         ))
     };
-    let start = url
-        .match_indices(KEY)
-        .map(|(i, _)| i)
-        .find(|&i| {
-            url[..i]
-                .chars()
-                .next_back()
-                .is_none_or(|c| matches!(c, '?' | '&') || c.is_whitespace())
-        })
-        .ok_or_else(|| {
-            Error::Database(
-                "the database URL has no sslmode; use sslmode=disable, sslmode=require or sslmode=verify-full"
-                    .into(),
-            )
-        })?;
+    let Some(start) = url.match_indices(KEY).map(|(i, _)| i).find(|&i| {
+        url[..i]
+            .chars()
+            .next_back()
+            .is_none_or(|c| matches!(c, '?' | '&') || c.is_whitespace())
+    }) else {
+        return Ok(None);
+    };
     let value_start = start + KEY.len();
     let value_len = url[value_start..]
         .find(|c: char| c == '&' || c.is_whitespace())
@@ -144,7 +194,7 @@ fn split_sslmode(url: &str) -> Result<(String, SslChoice)> {
         replacement,
         &url[value_start + value_len..]
     );
-    Ok((rewritten, choice))
+    Ok(Some((rewritten, choice)))
 }
 
 /// TLS configuration for a database connection. `None` for `disable`.
@@ -308,33 +358,40 @@ fn view_marker(sql: &str) -> String {
     format!("v{VIEW_FORMAT}-{hash:016x}")
 }
 
-/// The `<table>_current` view for an operation table.
+/// The `<table>_current` view for an operation table. It exposes the operation's
+/// columns and the scope's finish time as `scope_finished_at`.
 fn current_view_sql(entry: &OpEntry) -> String {
     let table = entry.meta.table;
     format!(
-        "SELECT t.* FROM {} t JOIN {} s ON s.table_name = {} AND s.region = t.region AND s.sweep_id = t.sweep_id",
+        "SELECT t.*, s.finished_at AS scope_finished_at FROM {} t JOIN {} s \
+         ON s.table_name = {} AND s.region = t.region AND s.sweep_id = t.sweep_id",
         qualified(table),
         qualified("scope_state"),
         literal(table)
     )
 }
 
-/// Takes the sweep lock, creates or updates the schema, marks stale `running`
-/// sweeps `abandoned`, and inserts this sweep's row. Returns its id.
-///
-/// The lock is a session lock on `control`, held until that connection closes.
-/// A second sweep fails at once rather than waiting.
-pub async fn setup(control: &Client, ops: &[&'static OpEntry]) -> Result<i64> {
-    let locked: bool = control
+/// Takes the sweep lock on the writer's session, which lives for the whole sweep.
+/// Call it before [`setup`]. A second sweep fails at once rather than waiting.
+pub async fn lock_sweep(writer: &Client) -> Result<()> {
+    let locked: bool = writer
         .query_one("SELECT pg_try_advisory_lock($1)", &[&SWEEP_LOCK])
         .await
         .map_err(db)?
         .get(0);
-    if !locked {
-        return Err(Error::Database(
+    if locked {
+        Ok(())
+    } else {
+        Err(Error::Database(
             "another fastsweep is running against this database (advisory lock held)".into(),
-        ));
+        ))
     }
+}
+
+/// Creates or updates the schema, marks stale `running` sweeps `abandoned`, and
+/// inserts this sweep's row. Returns its id. The caller holds the sweep lock
+/// ([`lock_sweep`]).
+pub async fn setup(control: &Client, ops: &[&'static OpEntry]) -> Result<i64> {
     control
         .batch_execute(&format!("SET lock_timeout = {}", literal(DDL_LOCK_TIMEOUT)))
         .await
@@ -346,6 +403,13 @@ pub async fn setup(control: &Client, ops: &[&'static OpEntry]) -> Result<i64> {
     for ddl in [SWEEPS_DDL, OUTCOMES_DDL, SCOPE_STATE_DDL, SCOPE_HISTORY_DDL] {
         control.batch_execute(ddl).await.map_err(db)?;
     }
+    control
+        .batch_execute(
+            "CREATE INDEX IF NOT EXISTS outcomes_sweep ON fastsweep.outcomes (sweep_id);\
+             CREATE INDEX IF NOT EXISTS scope_history_sweep ON fastsweep.scope_history (sweep_id)",
+        )
+        .await
+        .map_err(db)?;
     control
         .batch_execute(
             "UPDATE fastsweep.sweeps SET status = 'abandoned', finished_at = now() WHERE status = 'running'",
@@ -378,7 +442,11 @@ pub async fn setup(control: &Client, ops: &[&'static OpEntry]) -> Result<i64> {
 /// Creates or replaces `<table>_current` when its definition marker differs.
 async fn ensure_view(control: &Client, entry: &OpEntry) -> Result<()> {
     let sql = current_view_sql(entry);
-    let marker = view_marker(&sql);
+    // The marker covers the view text and the table's column list, so either change recreates the view.
+    let marker = view_marker(&format!(
+        "{sql}\n{}",
+        (entry.create_table)(&table_name(entry))
+    ));
     let view_ref = qualified(&format!("{}_current", entry.meta.table));
     let current: Option<String> = control
         .query_one(
@@ -400,15 +468,9 @@ async fn ensure_view(control: &Client, entry: &OpEntry) -> Result<()> {
         .map_err(db)
 }
 
-/// Opens the writer's connection: the transaction is opened here by [`begin`].
+/// Opens the transaction that every COPY of the sweep runs in.
 pub async fn begin(writer: &Client) -> Result<()> {
-    writer
-        .batch_execute(&format!(
-            "SET statement_timeout = {}; BEGIN",
-            literal(WRITER_STATEMENT_TIMEOUT)
-        ))
-        .await
-        .map_err(db)
+    writer.batch_execute("BEGIN").await.map_err(db)
 }
 
 /// Payload for one COPY. `Buf` over a shared vector, so the writer can take the
@@ -452,6 +514,14 @@ pub async fn write(
 async fn write_batch(client: &Client, batch: Batch, pool: &BufferPool) -> Result<()> {
     let table = table_name(batch.entry);
     let statement = (batch.entry.copy_statement)(&table);
+    // SET LOCAL lasts until the transaction ends, so it is reset after this COPY.
+    client
+        .batch_execute(&format!(
+            "SET LOCAL statement_timeout = {}",
+            literal(COPY_STATEMENT_TIMEOUT)
+        ))
+        .await
+        .map_err(db)?;
     let sink = client
         .copy_in::<_, SharedBuf>(statement.as_str())
         .await
@@ -471,6 +541,10 @@ async fn write_batch(client: &Client, batch: Batch, pool: &BufferPool) -> Result
     .await
     .map_err(db)?;
     let stored = sink.as_mut().finish().await.map_err(db)?;
+    client
+        .batch_execute("SET LOCAL statement_timeout = 0")
+        .await
+        .map_err(db)?;
     if stored != batch.rows {
         return Err(Error::Database(format!(
             "COPY into {table} stored {stored} rows, expected {}",
@@ -573,7 +647,7 @@ pub async fn finalize(writer: &Client, f: &Finish<'_>) -> Result<()> {
         )
         .await
         .map_err(db)?;
-    prune(writer, f.keep).await
+    prune(writer, f.sweep_id, f.keep).await
 }
 
 /// One multi-row insert: each column is a parallel array, one element per chain.
@@ -639,10 +713,11 @@ async fn insert_outcomes(writer: &Client, sweep_id: i64, chains: &[&ChainResult]
     Ok(())
 }
 
-/// Keeps the newest `keep` OK sweeps per scope. Older scope history rows and the
-/// operation rows they name are deleted. Outcomes and sweep rows older than the
-/// `keep`-th newest complete sweep are deleted too.
-async fn prune(writer: &Client, keep: i64) -> Result<()> {
+/// Retention. Scope history keeps the newest `keep` OK sweeps per scope; older rows
+/// of those sweeps are deleted. Then outcome and sweep rows are deleted when no
+/// scope history row references their sweep, except the current sweep. The sweep
+/// log therefore lasts exactly as long as some scope's data still points at it.
+async fn prune(writer: &Client, current: i64, keep: i64) -> Result<()> {
     let stale = writer
         .query(
             "WITH ranked AS (SELECT table_name, region, sweep_id, \
@@ -688,31 +763,22 @@ async fn prune(writer: &Client, keep: i64) -> Result<()> {
             .await
             .map_err(db)?;
     }
-    let cutoff: Option<i64> = writer
-        .query_opt(
-            "SELECT min(id) FROM (SELECT id FROM fastsweep.sweeps \
-             WHERE status IN ('complete', 'partial') ORDER BY id DESC LIMIT $1) AS kept",
-            &[&keep],
+    writer
+        .execute(
+            "DELETE FROM fastsweep.outcomes o WHERE o.sweep_id <> $1 \
+             AND NOT EXISTS (SELECT 1 FROM fastsweep.scope_history h WHERE h.sweep_id = o.sweep_id)",
+            &[&current],
         )
         .await
-        .map_err(db)?
-        .and_then(|row| row.get(0));
-    if let Some(cutoff) = cutoff {
-        writer
-            .execute(
-                "DELETE FROM fastsweep.outcomes WHERE sweep_id < $1",
-                &[&cutoff],
-            )
-            .await
-            .map_err(db)?;
-        writer
-            .execute(
-                "DELETE FROM fastsweep.sweeps WHERE id < $1 AND status <> 'running'",
-                &[&cutoff],
-            )
-            .await
-            .map_err(db)?;
-    }
+        .map_err(db)?;
+    writer
+        .execute(
+            "DELETE FROM fastsweep.sweeps s WHERE s.id <> $1 \
+             AND NOT EXISTS (SELECT 1 FROM fastsweep.scope_history h WHERE h.sweep_id = s.id)",
+            &[&current],
+        )
+        .await
+        .map_err(db)?;
     Ok(())
 }
 
@@ -748,25 +814,59 @@ mod tests {
 
     #[test]
     fn sslmode_is_required_and_mapped() {
-        let (_, c) = split_sslmode("postgres://u@h/db?sslmode=disable").unwrap();
+        let (_, c) = split_sslmode("postgres://u@h/db?sslmode=disable")
+            .unwrap()
+            .unwrap();
         assert_eq!(c, SslChoice::Disable);
         let (rewritten, c) = split_sslmode(
             "postgres://u@h/db?application_name=x&sslmode=verify-full&connect_timeout=5",
         )
+        .unwrap()
         .unwrap();
         assert_eq!(c, SslChoice::VerifyFull);
         assert_eq!(
             rewritten,
             "postgres://u@h/db?application_name=x&sslmode=require&connect_timeout=5"
         );
-        let (_, c) = split_sslmode("host=/tmp user=u sslmode=require").unwrap();
+        let (_, c) = split_sslmode("host=/tmp user=u sslmode=require")
+            .unwrap()
+            .unwrap();
         assert_eq!(c, SslChoice::Require);
         let err = split_sslmode("postgres://u@h/db?sslmode=prefer")
             .err()
             .unwrap();
         assert!(err.to_string().contains("prefer"), "{err}");
-        let missing = split_sslmode("postgres://u@h/db").err().unwrap();
-        assert!(missing.to_string().contains("sslmode"), "{missing}");
+    }
+
+    #[test]
+    fn a_missing_sslmode_is_disable_only_for_local_hosts() {
+        assert_eq!(
+            implicit_choice("postgres://u@localhost/db").unwrap(),
+            SslChoice::Disable
+        );
+        assert_eq!(
+            implicit_choice("postgres://u@127.0.0.1:5432/db").unwrap(),
+            SslChoice::Disable
+        );
+        assert_eq!(
+            implicit_choice("postgres://u@[::1]/db").unwrap(),
+            SslChoice::Disable
+        );
+        assert_eq!(
+            implicit_choice("postgres://u@/db?host=/var/run/postgresql").unwrap(),
+            SslChoice::Disable
+        );
+        assert_eq!(
+            implicit_choice("host=/tmp user=u").unwrap(),
+            SslChoice::Disable
+        );
+        let remote = implicit_choice("postgres://u@db.example.com/db")
+            .err()
+            .unwrap();
+        assert!(remote.to_string().contains("sslmode"), "{remote}");
+        assert!(parse_url("postgres://u@db.example.com/db").is_err());
+        let (_, choice) = parse_url("postgres://u@localhost/db").unwrap();
+        assert_eq!(choice, SslChoice::Disable);
     }
 
     #[test]
@@ -849,13 +949,14 @@ mod tests {
     }
 
     /// One sweep: each `(region, status)` writes its page, then finalizes.
-    /// Returns the sweep id. The control connection (and its lock) is dropped.
+    /// Returns the sweep id. The writer's session (and its lock) is dropped.
     async fn sweep_with(url: &str, keep: i64, plan: &[(&str, Status)]) -> i64 {
         let (cfg, choice) = parse_url(url).expect("url");
         let tls = tls_for(choice, None).await.expect("tls");
-        let control = connect(&cfg, choice, tls.clone()).await.expect("control");
+        let writer = Arc::new(connect(&cfg, choice, tls.clone()).await.expect("writer"));
+        lock_sweep(&writer).await.expect("lock");
+        let control = connect(&cfg, choice, tls).await.expect("control");
         let sweep_id = setup(&control, fastpath::ops::ALL).await.expect("setup");
-        let writer = Arc::new(connect(&cfg, choice, tls).await.expect("writer"));
         begin(&writer).await.expect("begin");
         let pool = Arc::new(BufferPool::default());
         let (tx, rx) = mpsc::channel(8);
@@ -919,13 +1020,18 @@ mod tests {
         // A second sweep cannot start while the first holds the lock. The first's row
         // stays `running` until the next sweep that starts marks it abandoned.
         let held = connect(&cfg, choice, tls.clone()).await.expect("held");
-        let stale = setup(&held, fastpath::ops::ALL).await.expect("first setup");
-        let other = connect(&cfg, choice, tls.clone()).await.expect("other");
-        let err = setup(&other, fastpath::ops::ALL)
+        lock_sweep(&held).await.expect("first lock");
+        let held_control = connect(&cfg, choice, tls.clone())
             .await
-            .expect_err("lock is held");
+            .expect("held control");
+        let stale = setup(&held_control, fastpath::ops::ALL)
+            .await
+            .expect("first setup");
+        let other = connect(&cfg, choice, tls.clone()).await.expect("other");
+        let err = lock_sweep(&other).await.expect_err("lock is held");
         assert!(err.to_string().contains("another fastsweep"), "{err}");
         drop(held);
+        drop(held_control);
         drop(other);
 
         // Sweep 1 completes both regions.
@@ -997,8 +1103,9 @@ mod tests {
         );
 
         // A writer failure rolls back, and the sweep row becomes `failed`.
-        let failing = setup(&check, fastpath::ops::ALL).await.expect("setup");
         let writer = Arc::new(connect(&cfg, choice, tls.clone()).await.expect("writer"));
+        lock_sweep(&writer).await.expect("lock");
+        let failing = setup(&check, fastpath::ops::ALL).await.expect("setup");
         begin(&writer).await.expect("begin");
         let pool = Arc::new(BufferPool::default());
         let (tx, rx) = mpsc::channel(4);
@@ -1029,6 +1136,67 @@ mod tests {
         assert_eq!(
             count(&check, &format!("SELECT count(*) FROM fastsweep.{TABLE}_current WHERE region = 'us-east-1' AND sweep_id = {s3}")).await,
             3
+        );
+    }
+
+    /// A COPY that fails mid-transaction (the batch's field count is wrong) rolls back
+    /// everything the transaction already wrote, and the sweep is `failed`.
+    #[tokio::test]
+    #[ignore = "needs FASTSWEEP_TEST_DATABASE_URL pointing at a scratch database"]
+    async fn a_failing_copy_rolls_the_whole_transaction_back() {
+        let url =
+            std::env::var("FASTSWEEP_TEST_DATABASE_URL").expect("set FASTSWEEP_TEST_DATABASE_URL");
+        let (cfg, choice) = parse_url(&url).expect("url");
+        let tls = tls_for(choice, None).await.expect("tls");
+        let reset = connect(&cfg, choice, tls.clone()).await.expect("connect");
+        reset
+            .batch_execute("DROP SCHEMA IF EXISTS fastsweep CASCADE")
+            .await
+            .expect("reset");
+        drop(reset);
+
+        let writer = Arc::new(connect(&cfg, choice, tls.clone()).await.expect("writer"));
+        lock_sweep(&writer).await.expect("lock");
+        let control = connect(&cfg, choice, tls.clone()).await.expect("control");
+        let sweep_id = setup(&control, fastpath::ops::ALL).await.expect("setup");
+        begin(&writer).await.expect("begin");
+        let pool = Arc::new(BufferPool::default());
+        let (tx, rx) = mpsc::channel(4);
+        tx.send(batch_for(sweep_id, "us-east-1", ECR_PAGE))
+            .await
+            .expect("send");
+        // A tuple with one field where the table has many: the server rejects the COPY.
+        let mut bad = Vec::from(fastpath::copy::HEADER);
+        bad.extend_from_slice(&1_i16.to_be_bytes());
+        bad.extend_from_slice(&(-1_i32).to_be_bytes());
+        tx.send(Batch {
+            entry: ecr(),
+            bytes: bad,
+            rows: 1,
+            budget: None,
+        })
+        .await
+        .expect("send");
+        drop(tx);
+        let err = write(writer.clone(), rx, pool)
+            .await
+            .expect_err("the bad COPY must fail");
+        rollback(&writer).await;
+        mark_failed(&control, sweep_id, &err.to_string())
+            .await
+            .expect("mark");
+        assert_eq!(
+            count(
+                &control,
+                &format!("SELECT count(*) FROM fastsweep.{TABLE} WHERE sweep_id = {sweep_id}")
+            )
+            .await,
+            0,
+            "the page written before the bad COPY is rolled back too"
+        );
+        assert_eq!(
+            count(&control, &format!("SELECT count(*) FROM fastsweep.sweeps WHERE id = {sweep_id} AND status = 'failed'")).await,
+            1
         );
     }
 

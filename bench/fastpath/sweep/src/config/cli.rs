@@ -53,6 +53,9 @@ pub struct Cli {
     pub no_db: bool,
 
     /// PostgreSQL URL. Passing it on the command line exposes it in the process list.
+    /// It must name `sslmode`: disable, require (encrypts, does not verify the
+    /// certificate) or verify-full. Without `sslmode`, a Unix socket or loopback
+    /// host means disable, and any other host is an error.
     #[arg(long, env = "FASTSWEEP_DATABASE_URL", hide_env_values = true)]
     pub database_url: Option<String>,
 
@@ -60,7 +63,9 @@ pub struct Cli {
     #[arg(long, default_value_t = 2)]
     pub keep: u32,
 
-    /// Memory budget for row batches waiting for the writer, in MiB.
+    /// Memory budget for row batches in flight, in MiB. Chains reserve it in 256 KiB
+    /// steps before a page is decoded. Connection read buffers (256 KiB per open
+    /// connection, up to --max-connections) are separate and not counted here.
     #[arg(long, default_value_t = 512)]
     pub max_buffer_mb: usize,
 

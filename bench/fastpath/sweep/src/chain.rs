@@ -9,13 +9,19 @@ use fastpath::http::Conn;
 use fastpath::sigv4::{self, Credentials};
 use fastpath::{OpEntry, RequestParts};
 use std::collections::{HashMap, HashSet};
-use std::hash::{Hash, Hasher};
 use std::io;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::{OnceCell, OwnedSemaphorePermit, Semaphore, mpsc, watch};
+
+/// Budget is taken in steps of this many units (256 KiB), so chains do not contend per page.
+const RESERVE_STEP_UNITS: usize = 256;
+/// Total size of next-page tokens one chain remembers for repeat detection.
+const TOKEN_HISTORY_BYTES: usize = 32 << 20;
+/// Failure code of a chain stopped by the sweep. Its outcome comes from the stop signal.
+const STOPPED: &str = "Stopped";
 
 /// A chain hands its rows to the writer once its buffer reaches this size.
 pub const FLUSH_BYTES: usize = 1 << 20;
@@ -112,31 +118,101 @@ impl BufferPool {
     }
 }
 
-/// Resolved addresses for each authority, looked up once per sweep. Chains that
-/// ask for the same host while it is being resolved wait for that one lookup.
+/// What a lookup established.
+#[derive(Clone, Copy, Debug)]
+enum Resolved {
+    Addr(SocketAddr),
+    /// The resolver confirmed the name does not exist.
+    Absent,
+}
+
+/// A failed name resolution. Only `NotFound` is a final answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DnsError {
+    NotFound,
+    /// Resolver trouble that may pass. Not cached: the next caller looks again.
+    Transient(io::ErrorKind),
+}
+
+/// Resolved addresses for each authority, looked up once per sweep. Successes and
+/// confirmed absences are cached. Transient errors are not, and concurrent callers
+/// for the same name wait for one lookup.
 #[derive(Default)]
 pub struct DnsCache {
-    cells: Mutex<HashMap<String, Arc<OnceCell<Option<SocketAddr>>>>>,
+    cells: Mutex<HashMap<String, Arc<OnceCell<Resolved>>>>,
+    /// Test hook: the next lookups fail transiently.
+    #[cfg(test)]
+    fail_next: std::sync::atomic::AtomicUsize,
+    /// Test hook: lookups performed.
+    #[cfg(test)]
+    lookups: std::sync::atomic::AtomicUsize,
 }
 
 impl DnsCache {
-    /// IPv4 preferred. `None` when the name does not resolve or the lookup is cancelled.
-    pub async fn resolve(&self, authority: &str) -> Option<SocketAddr> {
+    /// IPv4 preferred.
+    pub async fn resolve(&self, authority: &str) -> Result<SocketAddr, DnsError> {
         let cell = lock(&self.cells)
             .entry(authority.to_owned())
             .or_default()
             .clone();
-        *cell.get_or_init(|| lookup(authority)).await
+        let resolved = cell
+            .get_or_try_init(|| async {
+                self.lookup_hook()?;
+                lookup(authority).await
+            })
+            .await;
+        match resolved {
+            Ok(Resolved::Addr(addr)) => Ok(*addr),
+            Ok(Resolved::Absent) => Err(DnsError::NotFound),
+            Err(kind) => Err(DnsError::Transient(kind)),
+        }
+    }
+
+    fn lookup_hook(&self) -> Result<(), io::ErrorKind> {
+        #[cfg(test)]
+        {
+            self.lookups.fetch_add(1, Ordering::SeqCst);
+            if self.fail_next.load(Ordering::SeqCst) > 0 {
+                self.fail_next.fetch_sub(1, Ordering::SeqCst);
+                return Err(io::ErrorKind::TimedOut);
+            }
+        }
+        Ok(())
     }
 }
 
-async fn lookup(authority: &str) -> Option<SocketAddr> {
-    let addrs: Vec<SocketAddr> = tokio::net::lookup_host(authority).await.ok()?.collect();
-    addrs
-        .iter()
-        .find(|a| a.is_ipv4())
-        .or(addrs.first())
-        .copied()
+/// One lookup. `Err` means transient: the caller does not cache it.
+async fn lookup(authority: &str) -> Result<Resolved, io::ErrorKind> {
+    match tokio::net::lookup_host(authority).await {
+        Ok(addrs) => {
+            let addrs: Vec<SocketAddr> = addrs.collect();
+            let preferred = addrs
+                .iter()
+                .find(|a| a.is_ipv4())
+                .or(addrs.first())
+                .copied();
+            Ok(preferred.map_or(Resolved::Absent, Resolved::Addr))
+        }
+        Err(e) if is_not_found(&e) => Ok(Resolved::Absent),
+        Err(e) => Err(e.kind()),
+    }
+}
+
+/// Resolver errors that mean the name does not exist (getaddrinfo wording on
+/// glibc and macOS). Anything else, such as a temporary resolver failure, is transient.
+fn is_not_found(e: &io::Error) -> bool {
+    if e.kind() == io::ErrorKind::NotFound {
+        return true;
+    }
+    let text = e.to_string().to_ascii_lowercase();
+    [
+        "name or service not known",
+        "no such host",
+        "nodename nor servname",
+        "unknown host",
+    ]
+    .iter()
+    .any(|m| text.contains(m))
 }
 
 /// Everything chains share for one sweep. Cheap to clone.
@@ -277,6 +353,8 @@ enum Failure {
     Dns,
     /// The server returned a next-page token already seen in this chain.
     Repeated,
+    /// A limit of this chain or the sweep, with the code to record.
+    Local(String),
 }
 
 /// Connection errors that mean "the server closed the idle connection".
@@ -312,7 +390,8 @@ impl Failure {
             | Failure::Malformed
             | Failure::Tls
             | Failure::Dns
-            | Failure::Repeated => false,
+            | Failure::Repeated
+            | Failure::Local(_) => false,
         }
     }
 
@@ -325,6 +404,7 @@ impl Failure {
             Failure::Tls => "TlsError".to_owned(),
             Failure::Dns => "DnsNotFound".to_owned(),
             Failure::Repeated => "RepeatedToken".to_owned(),
+            Failure::Local(code) => code.clone(),
         }
     }
 }
@@ -357,8 +437,13 @@ struct Run {
     token: Vec<u8>,
     /// Scratch the decoder writes the following token into.
     next_token: Vec<u8>,
-    /// Hashes of every token this chain has received.
-    seen_tokens: HashSet<u64>,
+    /// Every next-page token this chain has received, for repeat detection.
+    seen_tokens: HashSet<Vec<u8>>,
+    seen_bytes: usize,
+    stop: watch::Receiver<Stop>,
+    /// Budget held for the current buffer. Moved into the batch on flush.
+    held: Option<OwnedSemaphorePermit>,
+    held_units: usize,
     buf: CopyBuf,
     status: Status,
     error_code: Option<String>,
@@ -406,6 +491,10 @@ impl Run {
             token: Vec::new(),
             next_token: Vec::new(),
             seen_tokens: HashSet::new(),
+            seen_bytes: 0,
+            stop: shared.stop.clone(),
+            held: None,
+            held_units: 0,
             buf: shared.pool.take(),
             status: Status::Ok,
             error_code: None,
@@ -425,6 +514,8 @@ impl Run {
             let token = (!self.token.is_empty()).then_some(self.token.as_slice());
             (self.entry.encode_request)(token, &mut self.req);
             let more = self.fetch_page().await.map_err(|f| f.code())?;
+            // Covers whatever the page wrote beyond its body-sized reservation.
+            self.reserve(0).await.map_err(|f| f.code())?;
             if !more {
                 return Ok(());
             }
@@ -440,6 +531,7 @@ impl Run {
     fn set_result(&mut self, result: Result<(), String>) {
         match result {
             Ok(()) => self.status = Status::Ok,
+            Err(code) if code == STOPPED => self.status = stop_status(*self.stop.borrow()),
             Err(code) => {
                 self.status = Status::Error;
                 self.error_code = Some(code);
@@ -492,6 +584,12 @@ impl Run {
             &mut self.signer,
         );
         let outcome = match conn.roundtrip().await {
+            Ok((status, body)) if (200..300).contains(&status) => {
+                match self.reserve(body.len()).await {
+                    Ok(()) => self.handle(status, body),
+                    Err(failure) => Err(failure),
+                }
+            }
             Ok((status, body)) => self.handle(status, body),
             Err(e) if reused && is_stale(e.kind()) => Err(Failure::Stale(e.kind())),
             Err(e) => Err(Failure::from_io(e)),
@@ -558,11 +656,13 @@ impl Run {
             self.buf.rows = rows_before;
             return Err(Failure::Malformed);
         }
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        self.token.hash(&mut hasher);
-        if !self.seen_tokens.insert(hasher.finish()) {
+        if self.seen_bytes + self.token.len() > TOKEN_HISTORY_BYTES {
+            return Err(Failure::Local("TokenHistoryFull".to_owned()));
+        }
+        if !self.seen_tokens.insert(self.token.clone()) {
             return Err(Failure::Repeated);
         }
+        self.seen_bytes += self.token.len();
         Ok(true)
     }
 
@@ -571,8 +671,9 @@ impl Run {
         let use_tls = self.over.as_ref().is_none_or(|o| o.tls);
         let timeout = self.request_timeout;
         let addr = match tokio::time::timeout(CONNECT_TIMEOUT, self.dns.resolve(&authority)).await {
-            Ok(Some(addr)) => addr,
-            Ok(None) => return Err(Failure::Dns),
+            Ok(Ok(addr)) => addr,
+            Ok(Err(DnsError::NotFound)) => return Err(Failure::Dns),
+            Ok(Err(DnsError::Transient(kind))) => return Err(Failure::Transport(kind)),
             Err(_) => return Err(Failure::Transport(io::ErrorKind::TimedOut)),
         };
         let connect = async {
@@ -595,8 +696,71 @@ impl Run {
         }
     }
 
-    /// Hands the buffered rows to the writer. Rows count as sent only once the writer
-    /// has them. Without a sink (`--no-db`) they are counted and dropped.
+    /// Grows the reservation to `target` units, without waiting. `false` when the
+    /// budget has no room.
+    fn grow(&mut self, target: usize) -> bool {
+        let want = target - self.held_units;
+        match self.budget.clone().try_acquire_many_owned(want as u32) {
+            Ok(permit) => {
+                self.add_held(permit, want);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    fn add_held(&mut self, permit: OwnedSemaphorePermit, units: usize) {
+        match &mut self.held {
+            Some(held) => held.merge(permit),
+            None => self.held = Some(permit),
+        }
+        self.held_units += units;
+    }
+
+    /// Units the buffer needs for `extra` more bytes, rounded up to a step and
+    /// capped at the sweep's budget. Asking for more than the whole budget fails.
+    fn target_units(&self, extra: usize) -> Result<usize, Failure> {
+        let need = (self.buf.buf.len() + extra).div_ceil(BUDGET_UNIT);
+        if need > self.budget_units {
+            return Err(Failure::Local("BufferBudget".to_owned()));
+        }
+        let step = need.div_ceil(RESERVE_STEP_UNITS) * RESERVE_STEP_UNITS;
+        Ok(step.min(self.budget_units))
+    }
+
+    /// Makes the reservation cover the buffer plus `extra` bytes. Steps of 256 KiB are
+    /// taken without waiting when possible. When the budget is short, this chain first
+    /// hands its buffer to the writer, so it never waits while holding budget that
+    /// another chain needs. Without a sink (`--no-db`) nothing is reserved.
+    async fn reserve(&mut self, extra: usize) -> Result<(), Failure> {
+        if self.sink.is_none() {
+            return Ok(());
+        }
+        let target = self.target_units(extra)?;
+        if target <= self.held_units || self.grow(target) {
+            return Ok(());
+        }
+        if self.buf.rows > 0 {
+            self.flush().await.map_err(Failure::Local)?;
+        }
+        let target = self.target_units(extra)?;
+        let want = target.saturating_sub(self.held_units);
+        if want == 0 {
+            return Ok(());
+        }
+        let permit = self
+            .budget
+            .clone()
+            .acquire_many_owned(want as u32)
+            .await
+            .map_err(|_| Failure::Local("SinkClosed".to_owned()))?;
+        self.add_held(permit, want);
+        Ok(())
+    }
+
+    /// Hands the buffered rows to the writer, with the budget they reserved. Rows count
+    /// as sent only once the writer has them. A send that the sweep stops first is
+    /// abandoned. Without a sink (`--no-db`) rows are counted and dropped.
     async fn flush(&mut self) -> Result<(), String> {
         let rows = self.buf.rows;
         let next = self.pool.take();
@@ -605,42 +769,44 @@ impl Run {
             self.pool.give(full.buf);
             return Ok(());
         }
+        let budget = self.held.take();
+        self.held_units = 0;
         match &self.sink {
             None => self.pool.give(full.buf),
             Some(sink) => {
-                let units = full
-                    .buf
-                    .len()
-                    .div_ceil(BUDGET_UNIT)
-                    .clamp(1, self.budget_units);
-                let units = u32::try_from(units).unwrap_or(u32::MAX);
-                let budget = Arc::clone(&self.budget)
-                    .acquire_many_owned(units)
-                    .await
-                    .map_err(|_| "SinkClosed".to_owned())?;
                 let batch = Batch {
                     entry: self.entry,
                     bytes: full.buf,
                     rows,
-                    budget: Some(budget),
+                    budget,
                 };
-                sink.send(batch)
-                    .await
-                    .map_err(|_| "SinkClosed".to_owned())?;
+                let mut stop = self.stop.clone();
+                tokio::select! {
+                    biased;
+                    _ = stopped(&mut stop) => return Err(STOPPED.to_owned()),
+                    sent = sink.send(batch) => {
+                        sent.map_err(|_| "SinkClosed".to_owned())?;
+                    }
+                }
             }
         }
         self.rows += rows;
         Ok(())
     }
 
-    /// Flushes what is left after the page loop ended or was interrupted.
+    /// Flushes what is left after the page loop ended or was interrupted. A chain the
+    /// sweep has already stopped sends nothing more.
     async fn close(&mut self) {
         self.conn = None;
         if let Err(code) = self.flush().await
             && self.status == Status::Ok
         {
-            self.status = Status::Error;
-            self.error_code = Some(code);
+            if code == STOPPED {
+                self.status = stop_status(*self.stop.borrow());
+            } else {
+                self.status = Status::Error;
+                self.error_code = Some(code);
+            }
         }
     }
 
@@ -978,5 +1144,106 @@ mod tests {
         assert!(matches!(err, Err(Failure::Malformed)));
         assert_eq!(run.buf.buf.len(), before);
         assert_eq!(run.buf.rows, 0);
+    }
+
+    #[tokio::test]
+    async fn a_transient_resolver_failure_is_not_cached_but_an_absence_is() {
+        let cache = DnsCache::default();
+        cache.fail_next.store(1, Ordering::SeqCst);
+        let first = cache.resolve("localhost:80").await;
+        assert_eq!(first, Err(DnsError::Transient(io::ErrorKind::TimedOut)));
+        let second = cache.resolve("localhost:80").await;
+        assert!(second.is_ok(), "the next lookup must run again: {second:?}");
+        assert_eq!(cache.lookups.load(Ordering::SeqCst), 2);
+
+        let absent = "nonexistent.invalid:80";
+        assert_eq!(cache.resolve(absent).await, Err(DnsError::NotFound));
+        let after_first = cache.lookups.load(Ordering::SeqCst);
+        assert_eq!(cache.resolve(absent).await, Err(DnsError::NotFound));
+        assert_eq!(
+            cache.lookups.load(Ordering::SeqCst),
+            after_first,
+            "a confirmed absence is answered from the cache"
+        );
+    }
+
+    /// A page of `count` repositories, big enough that a few chains fill a small budget.
+    fn big_page(count: usize) -> String {
+        let repos: Vec<String> = (0..count)
+            .map(|i| {
+                format!(
+                    r#"{{"repositoryName":"repo-{i:06}","repositoryArn":"arn:aws:ecr:us-east-1:123456789012:repository/repo-{i:06}","createdAt":1700000000}}"#
+                )
+            })
+            .collect();
+        format!(r#"{{"repositories":[{}]}}"#, repos.join(","))
+    }
+
+    /// Answers every connection with one request and `body`, then closes it.
+    async fn serve_each(listener: TcpListener, body: String) {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                return;
+            };
+            let body = body.clone();
+            tokio::spawn(async move {
+                let mut buf = Vec::new();
+                let _ = read_request(&mut sock, &mut buf).await;
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/x-amz-json-1.1\r\nContent-Length: {}\r\n\r\n",
+                    body.len()
+                );
+                let _ = sock.write_all(head.as_bytes()).await;
+                let _ = sock.write_all(body.as_bytes()).await;
+            });
+        }
+    }
+
+    #[tokio::test]
+    async fn many_chains_share_a_tiny_budget_and_all_complete() {
+        const CHAINS: usize = 8;
+        const REPOS: usize = 2500;
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        tokio::spawn(serve_each(listener, big_page(REPOS)));
+
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let (tx, mut rx) = mpsc::channel::<Batch>(64);
+        let drain = tokio::spawn(async move {
+            let mut rows = 0_u64;
+            while let Some(batch) = rx.recv().await {
+                rows += batch.rows;
+                // Dropping the batch releases its budget, as the writer does.
+                drop(batch);
+            }
+            rows
+        });
+        let mut shared = shared(addr, stop_rx, Some(tx));
+        // A 1 MiB budget: each chain's page reserves 512 KiB, so only two fit at once.
+        shared.budget = Arc::new(Semaphore::new(1024));
+        shared.budget_units = 1024;
+        shared.permits = Arc::new(Semaphore::new(CHAINS));
+
+        let mut tasks = Vec::new();
+        for _ in 0..CHAINS {
+            tasks.push(tokio::spawn(run(shared.clone(), spec(ecr_describe()))));
+        }
+        drop(shared);
+        let finished = tokio::time::timeout(Duration::from_secs(20), async {
+            let mut out = Vec::new();
+            for task in tasks {
+                out.push(task.await.expect("chain task"));
+            }
+            out
+        })
+        .await
+        .expect("no deadlock while the chains wait for budget");
+        assert!(
+            finished.iter().all(|r| r.status == Status::Ok),
+            "{:?}",
+            finished.iter().map(|r| r.status).collect::<Vec<_>>()
+        );
+        let rows = drain.await.expect("drain");
+        assert_eq!(rows, (CHAINS * REPOS) as u64);
     }
 }
