@@ -29,13 +29,12 @@ async fn work_pages(store: &PgStore) -> TestResult<(PageCommit, PageCommit)> {
             pages::work("facets", Some(pages::key("parent_b")?))?,
         ])
         .await?;
-    let first = pages::claim(store, "facets", 5).await?;
-    let second = pages::claim(store, "facets", 5).await?;
+    let (parent_a, parent_b) = super::facet_load::claim_parent_leases(store, "facets", 5).await?;
     let left = pages::observation("shared", [(1, Value::Bool(true))], Exclusions::none())?;
     let right = pages::observation("shared", [(2, Value::Int(7))], Exclusions::none())?;
     Ok((
-        pages::page(first, vec![left], 1, 6),
-        pages::page(second, vec![right], 2, 6),
+        pages::page(parent_a, vec![left], 1, 6),
+        pages::page(parent_b, vec![right], 2, 6),
     ))
 }
 
