@@ -222,6 +222,8 @@ fn settings(table: &Table) -> BTreeSet<(&str, &str)> {
                         | "idle_timeout_ms"
                         | "pool_idle_per_host"
                         | "catalog_sha256"
+                        | "collector.synchronous_commit"
+                        | "collector.synchronous_commit_source"
                         | "emulator_version"
                         | "seed_resources_and_edges"
                         | "seed_steps"
@@ -256,26 +258,32 @@ pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Resul
         return Err("proxy measurement semantics differ between reports".into());
     }
     let mut report = Report::default();
-    let sweep_evidence_verified = [before, after].iter().all(|table| {
-        let is_sweep = table.rows.iter().any(|row| {
+    let is_sweep = |table: &Table| {
+        table.rows.iter().any(|row| {
             matches!(
                 row.name.as_str(),
                 "P1.cold_wall_ms" | "P9.cold_store_commits"
             )
-        });
-        !is_sweep
-            || (table
+        })
+    };
+    let evidence = |table: &Table| {
+        table
+            .headers
+            .iter()
+            .any(|(key, value)| key == "seed_fixture_parity" && value == "verified")
+            && table
                 .headers
                 .iter()
-                .any(|(key, value)| key == "seed_fixture_parity" && value == "verified")
-                && table
-                    .headers
-                    .iter()
-                    .any(|(key, value)| key == "publishable" && value == "yes"))
-    });
+                .any(|(key, value)| key == "publishable" && value == "yes")
+    };
+    let sweep_evidence_verified = match (is_sweep(before), is_sweep(after)) {
+        (false, false) => true,
+        (true, true) => evidence(before) && evidence(after),
+        _ => false,
+    };
     if !sweep_evidence_verified {
         report.lines.push(
-            "note: timing comparison only; seeded fixture parity is unverified, so these results are not publishable".into(),
+            "note: timing comparison only; one or both sweep tables lack required publication evidence, so timing changes are informational".into(),
         );
     }
     if settings(before) != settings(after) {

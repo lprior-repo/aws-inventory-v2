@@ -24,6 +24,8 @@ struct Session<'a> {
     collector_sha256: &'a str,
     stack: &'a Stack,
     plan: plan::Plan,
+    coverage: &'a e2e::verify::Coverage,
+    baseline: &'a e2e::verify::Baseline,
     work: &'a Path,
     cancel: &'a CancellationToken,
 }
@@ -32,6 +34,7 @@ struct Run {
     extras: proxy::Extra,
     settings: Vec<(String, String)>,
     success: bool,
+    seed_parity: Result<(), String>,
 }
 
 pub(crate) async fn run(mut args: SweepArgs) -> Result<bool, String> {
@@ -91,6 +94,9 @@ async fn drive(
     }
     let workspace = e2e::workspace_root();
     let plan = plan::plan(&workspace, args)?;
+    let coverage =
+        e2e::verify::Coverage::load(&args.catalog, &plan.seeds, &plan.recipes).map_err(text)?;
+    let baseline = prepare_baseline(args, &plan, stack, work, admin, cancel).await?;
     let counts = tokio::select! {
         biased;
         () = cancel.cancelled() => return Err("benchmark cancelled during seed".into()),
@@ -101,12 +107,37 @@ async fn drive(
         collector_sha256,
         stack,
         plan,
+        coverage: &coverage,
+        baseline: &baseline,
         work,
         cancel,
     }
     .measure(admin, counts)
     .await
 }
+
+async fn prepare_baseline(
+    args: &SweepArgs,
+    plan: &plan::Plan,
+    stack: &Stack,
+    work: &Path,
+    admin: &str,
+    cancel: &CancellationToken,
+) -> Result<e2e::verify::Baseline, String> {
+    let database = TestDatabase::create(admin).await.map_err(text)?;
+    let outcome = async {
+        server::enforce_synchronous_commit(admin, database.name()).await?;
+        let command = collector_command(args, plan, stack, &database, None);
+        collector::sweep(command, &work.join("baseline.log"), cancel).await?;
+        e2e::verify::capture_baseline(database.url(), &work.join("baseline.tsv"))
+            .await
+            .map_err(text)
+    }
+    .await;
+    let cleanup = database.finish().await.map_err(text);
+    combine(outcome, cleanup)
+}
+
 impl Session<'_> {
     async fn measure(&self, admin: &str, counts: (usize, usize)) -> Result<bool, String> {
         let runs = stream::iter(0..self.args.runs)
@@ -122,12 +153,24 @@ impl Session<'_> {
             return Err("server settings changed during benchmark".into());
         }
         let success = runs.iter().all(|run| run.success);
+        let seed_parity = runs
+            .iter()
+            .find_map(|run| run.seed_parity.as_ref().err())
+            .map_or_else(
+                || "verified".to_owned(),
+                |error| {
+                    format!(
+                        "unverified: {}",
+                        error.chars().take(512).collect::<String>()
+                    )
+                },
+            );
         let extras = extra_rows(&runs)?;
         let unavailable = unavailable_headers(&runs);
         let samples = runs.into_iter().map(|run| run.sample).collect::<Vec<_>>();
         let mut rows = table::rows(&samples)?;
         rows.extend(extras);
-        let mut headers = self.headers(settings, counts).await?;
+        let mut headers = self.headers(settings, counts, &seed_parity).await?;
         headers.extend(unavailable);
         headers.push((
             "collector.success".into(),
@@ -153,6 +196,7 @@ impl Session<'_> {
                             | "commit_state"
                             | "server.fsync"
                             | "server.synchronous_commit"
+                            | "collector.synchronous_commit"
                             | "seed_fixture_parity"
                             | "collector.sha256"
                             | "os"
@@ -163,12 +207,19 @@ impl Session<'_> {
                 .join("; ");
             headers.push(("publication_reason".into(), reasons));
         }
+        if machine::sha256_file(&self.args.collector)? != self.collector_sha256 {
+            return Err("collector binary changed during benchmark".into());
+        }
         table::publish(&Table { headers, rows }, self.args.out.as_deref()).await?;
         Ok(success)
     }
     async fn run_once(&self, admin: &str, index: usize) -> Result<Run, String> {
         let database = TestDatabase::create(admin).await.map_err(text)?;
-        let outcome = self.sample(&database, index).await;
+        let outcome = async {
+            server::enforce_synchronous_commit(admin, database.name()).await?;
+            self.sample(&database, index).await
+        }
+        .await;
         let cleanup = database.finish().await.map_err(text);
         combine(outcome, cleanup)
     }
@@ -192,8 +243,13 @@ impl Session<'_> {
         let after = server::counters(connection).await?;
         let cold_database_bytes = server::database_bytes(connection).await?;
         let (warm, _) = self.collect(database, index, "warm").await?;
+        let sweeps = e2e::verify::latest_two_sweep_ids(database.url()).await;
         let warm_counters = server::counters(connection).await?.since(after)?;
         let success = cold.code == 0 && warm.code == 0;
+        let seed_parity = match sweeps {
+            Ok(sweeps) => self.verify_sample(database, &sweeps).await,
+            Err(error) => Err(text(error)),
+        };
         let sample = table::Sample {
             cold_wall_ms: cold.wall_ms,
             warm_wall_ms: warm.wall_ms,
@@ -210,7 +266,25 @@ impl Session<'_> {
             extras,
             settings,
             success,
+            seed_parity,
         })
+    }
+
+    async fn verify_sample(
+        &self,
+        database: &TestDatabase,
+        sweeps: &[String],
+    ) -> Result<(), String> {
+        let oracle = self.work.join("oracle.tsv");
+        e2e::verify::counts(database.url(), &oracle, self.baseline, self.coverage)
+            .await
+            .map_err(text)?;
+        for sweep in sweeps {
+            e2e::verify::observed_sweep(database.url(), &oracle, self.coverage, sweep)
+                .await
+                .map_err(text)?;
+        }
+        Ok(())
     }
     async fn collect(
         &self,
@@ -244,50 +318,13 @@ impl Session<'_> {
         database: &TestDatabase,
         front: Option<&proxy::Front>,
     ) -> tokio::process::Command {
-        let mut command = tokio::process::Command::new(&self.args.collector);
-        self.stack.configure(&mut command);
-        let (endpoint, ca) = front.map_or_else(
-            || {
-                (
-                    self.stack.emulator().endpoint(),
-                    self.stack.emulator().ca_bundle(),
-                )
-            },
-            |proxy| (proxy.endpoint(), proxy.ca_bundle()),
-        );
-        command
-            .arg("sweep")
-            .env("INVENTORY_SWEEP_DATABASE", database.url())
-            .arg("--catalog")
-            .arg(&self.args.catalog)
-            .args([
-                "--profile",
-                "default",
-                "--region",
-                "us-east-1",
-                "--endpoint",
-                endpoint,
-            ])
-            .arg("--ca-bundle")
-            .arg(ca)
-            .args([
-                "--graph-url",
-                self.stack.graph().url(),
-                "--graph-name",
-                database.name(),
-                "--max-pages",
-                "100000",
-            ]);
-        args::apply_collector_options(&mut command, self.args);
-        self.plan.services.iter().for_each(|service| {
-            command.args(["--service", service]);
-        });
-        command
+        collector_command(self.args, &self.plan, self.stack, database, front)
     }
     async fn headers(
         &self,
         settings: Vec<(String, String)>,
         counts: (usize, usize),
+        seed_parity: &str,
     ) -> Result<Vec<(String, String)>, String> {
         let catalog = tokio::fs::read(&self.args.catalog).await.map_err(text)?;
         let writer_sync_commit = settings
@@ -314,13 +351,9 @@ impl Session<'_> {
             ("collector.synchronous_commit".into(), writer_sync_commit),
             (
                 "collector.synchronous_commit_source".into(),
-                "same database URL; PgStore connection hook does not override this setting".into(),
+                "database synchronous_commit is enforced before collector startup".into(),
             ),
-            (
-                "seed_fixture_parity".into(),
-                "unverified: seeded oracle keys are not compared with persisted inventory rows"
-                    .into(),
-            ),
+            ("seed_fixture_parity".into(), seed_parity.into()),
             ("catalog_sha256".into(), machine::sha256_hex(&catalog)),
             (
                 "emulator_version".into(),
@@ -352,6 +385,50 @@ impl Session<'_> {
         Ok(headers)
     }
 }
+
+fn collector_command(
+    args: &SweepArgs,
+    plan: &plan::Plan,
+    stack: &Stack,
+    database: &TestDatabase,
+    front: Option<&proxy::Front>,
+) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new(&args.collector);
+    stack.configure(&mut command);
+    let (endpoint, ca) = front.map_or_else(
+        || (stack.emulator().endpoint(), stack.emulator().ca_bundle()),
+        |proxy| (proxy.endpoint(), proxy.ca_bundle()),
+    );
+    command
+        .arg("sweep")
+        .env("INVENTORY_SWEEP_DATABASE", database.url())
+        .arg("--catalog")
+        .arg(&args.catalog)
+        .args([
+            "--profile",
+            "default",
+            "--region",
+            "us-east-1",
+            "--endpoint",
+            endpoint,
+        ])
+        .arg("--ca-bundle")
+        .arg(ca)
+        .args([
+            "--graph-url",
+            stack.graph().url(),
+            "--graph-name",
+            database.name(),
+            "--max-pages",
+            "100000",
+        ]);
+    args::apply_collector_options(&mut command, args);
+    plan.services.iter().for_each(|service| {
+        command.args(["--service", service]);
+    });
+    command
+}
+
 fn append_proxy_headers(headers: &mut Vec<(String, String)>) {
     headers.push(("proxy_seed".into(), proxy::seed_header()));
     headers.push((

@@ -38,6 +38,23 @@ pub(crate) async fn connect(url: &str) -> Result<PgConnection, String> {
         .await
         .map_err(|error| error.to_string())
 }
+pub(crate) async fn enforce_synchronous_commit(admin: &str, database: &str) -> Result<(), String> {
+    let mut connection = connect(admin).await?;
+    let query = format!(
+        "ALTER DATABASE {} SET synchronous_commit TO 'on'",
+        quote_identifier(database)
+    );
+    let outcome = sqlx::raw_sql(sqlx::AssertSqlSafe(query))
+        .execute(&mut connection)
+        .await
+        .map_err(|error| error.to_string());
+    let closed = connection.close().await.map_err(|error| error.to_string());
+    outcome?;
+    closed
+}
+fn quote_identifier(value: &str) -> String {
+    format!("\"{}\"", value.replace('"', "\"\""))
+}
 pub(crate) async fn settings(
     connection: &mut PgConnection,
 ) -> Result<Vec<(String, String)>, String> {
@@ -164,6 +181,11 @@ mod tests {
             ("collector.sha256".into(), "a".repeat(64)),
             ("os".into(), "Linux fixture".into())
         ]));
+    }
+
+    #[test]
+    fn database_identifiers_are_quoted_as_identifiers() {
+        assert_eq!(quote_identifier("bench\"db"), "\"bench\"\"db\"");
     }
 
     #[test]
