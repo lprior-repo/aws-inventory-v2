@@ -1,5 +1,6 @@
 use super::support::{IsolatedDatabase, TestResult};
 use inventory_control::{Contract, ControlStore, Options, OptionsSpec, ServiceName};
+use std::time::Duration;
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
@@ -49,14 +50,85 @@ async fn exercise(database: &IsolatedDatabase) -> TestResult {
         .execute(&database.pool)
         .await?;
 
-    // Multiple daemons may start together. Exactly one performs the migration;
-    // later openers observe the valid marker and do not replay table DDL.
-    let (first, second) = tokio::join!(
-        ControlStore::open(&database.url, name.clone(), contract, options),
-        ControlStore::open(&database.url, name.clone(), contract, options),
-    );
-    let first = first?;
-    let second = second?;
+    // Pause CREATE INDEX CONCURRENTLY after schema registration has completed.
+    // A pre-upgrade binary uses the legacy transaction advisory lock, so it must
+    // be able to acquire and release that key while the additive index build runs.
+    let mut blocker = database.pool.begin().await?;
+    sqlx::query("LOCK TABLE inventory.fleet_control_events IN SHARE MODE")
+        .execute(&mut *blocker)
+        .await?;
+    let first_url = database.url.clone();
+    let second_url = database.url.clone();
+    let first_name = name.clone();
+    let second_name = name.clone();
+    let first_task =
+        tokio::spawn(
+            async move { ControlStore::open(&first_url, first_name, contract, options).await },
+        );
+    let second_task = tokio::spawn(async move {
+        ControlStore::open(&second_url, second_name, contract, options).await
+    });
+    let index_wait = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let building: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name='inventory-control' AND query ILIKE 'CREATE INDEX CONCURRENTLY%' AND wait_event_type='Lock')",
+            )
+            .fetch_one(&database.pool)
+            .await?;
+            if building {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        Ok::<(), sqlx::Error>(())
+    })
+    .await;
+    if !matches!(index_wait, Ok(Ok(()))) {
+        blocker.commit().await?;
+        let _ = first_task.await;
+        let _ = second_task.await;
+        return Err(std::io::Error::other(
+            "new initializer did not reach its concurrent index build",
+        )
+        .into());
+    }
+
+    let legacy_pool = database.pool.clone();
+    let legacy_name = name.as_str().to_owned();
+    let legacy_insert_name = legacy_name.clone();
+    let legacy_contract = contract.bytes().to_vec();
+    let mut legacy_task = tokio::spawn(async move {
+        let mut tx = legacy_pool.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(21413,1)")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO inventory.fleet_control_services(name,contract) VALUES($1,$2) ON CONFLICT(name) DO NOTHING")
+            .bind(legacy_insert_name)
+            .bind(legacy_contract)
+            .execute(&mut *tx)
+            .await?;
+        let _: Vec<u8> = sqlx::query_scalar(
+            "SELECT contract FROM inventory.fleet_control_services WHERE name=$1",
+        )
+        .bind(legacy_name)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await
+    });
+    let legacy_finished = tokio::time::timeout(Duration::from_secs(2), &mut legacy_task).await;
+    blocker.commit().await?;
+    match legacy_finished {
+        Ok(joined) => joined??,
+        Err(_) => {
+            let _ = legacy_task.await;
+            return Err(std::io::Error::other(
+                "legacy initializer remained blocked by additive index build",
+            )
+            .into());
+        }
+    }
+    let first = first_task.await??;
+    let second = second_task.await??;
     let upgraded_index_valid: bool = sqlx::query_scalar(
         "SELECT COALESCE((SELECT indisvalid FROM pg_index WHERE indexrelid=to_regclass('inventory.fleet_control_event_job')),false)",
     )

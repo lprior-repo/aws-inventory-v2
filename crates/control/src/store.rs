@@ -109,26 +109,14 @@ impl ControlStore {
     }
 
     async fn initialize(&self) -> Result<()> {
-        // A session lock serializes schema upgrades, including the concurrent index build
-        // below, which PostgreSQL forbids inside the schema transaction.
+        // Keep the legacy schema lock key during transactional base DDL and service
+        // registration, so old and new binaries still serialize the same work.
         let mut lock_connection = self.pool.acquire().await?;
         // If initialization is cancelled while the session lock is held, discard this
         // connection rather than returning a lock-bearing session to the pool.
         lock_connection.close_on_drop();
-        // Do not wait inside pg_advisory_lock: the waiting SQL statement itself
-        // would hold a virtual transaction and make CREATE INDEX CONCURRENTLY wait
-        // for the very opener that is blocked behind this lock.
-        loop {
-            let acquired: bool =
-                sqlx::query_scalar("SELECT pg_try_advisory_lock(21413,1)")
-                    .fetch_one(&mut *lock_connection)
-                    .await?;
-            if acquired {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        let initialized = async {
+        acquire_advisory_lock(&mut lock_connection, 1).await?;
+        let schema_initialized = async {
             // schema.sql commits atomically, so its event-service index proves initial installation.
             // Do not replay the full DDL on an existing database: it can queue locks on live
             // job/event tables and deadlock with transactions that read then update a job.
@@ -137,16 +125,12 @@ impl ControlStore {
             )
             .fetch_one(&mut *lock_connection)
             .await?;
+            let mut tx = (&mut *lock_connection).begin().await?;
             if !installed {
-                let mut tx = (&mut *lock_connection).begin().await?;
                 sqlx::raw_sql(include_str!("store/schema.sql"))
                     .execute(&mut *tx)
                     .await?;
-                tx.commit().await?;
             }
-            self.ensure_event_job_index(&mut lock_connection).await?;
-
-            let mut tx = (&mut *lock_connection).begin().await?;
             sqlx::query("INSERT INTO inventory.fleet_control_services(name,contract) VALUES($1,$2) ON CONFLICT(name) DO NOTHING")
                 .bind(self.name.as_str()).bind(self.contract.bytes().as_slice()).execute(&mut *tx).await?;
             let found: Vec<u8> = sqlx::query_scalar(
@@ -162,13 +146,25 @@ impl ControlStore {
             Ok(())
         }
         .await;
-        let unlocked = sqlx::query_scalar::<_, bool>("SELECT pg_advisory_unlock(21413,1)")
-            .fetch_one(&mut *lock_connection)
-            .await;
-        match (initialized, unlocked) {
+        let schema_unlocked = release_advisory_lock(&mut lock_connection, 1).await;
+        match (schema_initialized, schema_unlocked) {
             (Err(error), _) => Err(error),
             (Ok(()), Err(error)) => Err(error.into()),
-            (Ok(()), Ok(true)) => Ok(()),
+            (Ok(()), Ok(true)) => {
+                // Index builds must not retain the legacy schema lock: old daemons
+                // wait on that key inside transactions, and CREATE INDEX CONCURRENTLY
+                // waits for open transactions. New daemons serialize additive index
+                // upgrades on a separate session lock instead.
+                acquire_advisory_lock(&mut lock_connection, 2).await?;
+                let indexed = self.ensure_event_job_index(&mut lock_connection).await;
+                let index_unlocked = release_advisory_lock(&mut lock_connection, 2).await;
+                match (indexed, index_unlocked) {
+                    (Err(error), _) => Err(error),
+                    (Ok(()), Err(error)) => Err(error.into()),
+                    (Ok(()), Ok(true)) => Ok(()),
+                    (Ok(()), Ok(false)) => Err(Error::Invalid("control index lock was not held")),
+                }
+            }
             (Ok(()), Ok(false)) => Err(Error::Invalid("control schema lock was not held")),
         }
     }
@@ -202,4 +198,33 @@ impl ControlStore {
         .await?;
         Ok(())
     }
+}
+
+async fn acquire_advisory_lock(
+    connection: &mut sqlx::pool::PoolConnection<sqlx::Postgres>,
+    key: i32,
+) -> Result<()> {
+    // Poll instead of blocking in PostgreSQL: a lock waiter holds a virtual
+    // transaction, which can otherwise interfere with concurrent index builds.
+    loop {
+        let acquired: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock(21413,$1)")
+            .bind(key)
+            .fetch_one(&mut **connection)
+            .await?;
+        if acquired {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+async fn release_advisory_lock(
+    connection: &mut sqlx::pool::PoolConnection<sqlx::Postgres>,
+    key: i32,
+) -> Result<bool> {
+    sqlx::query_scalar("SELECT pg_advisory_unlock(21413,$1)")
+        .bind(key)
+        .fetch_one(&mut **connection)
+        .await
+        .map_err(Into::into)
 }
