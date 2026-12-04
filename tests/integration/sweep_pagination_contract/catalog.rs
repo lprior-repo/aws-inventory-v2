@@ -388,9 +388,14 @@ impl Fixture {
         memory_shadow: bool,
     ) -> Result<Child> {
         let database_url = if memory_shadow {
+            let separator = if self.database.url().contains('?') {
+                '&'
+            } else {
+                '?'
+            };
             format!(
-                "{}?options=-c%20synchronous_commit%3Doff",
-                self.database.url()
+                "{}{separator}options=-c%20synchronous_commit%3Doff",
+                self.database.url(),
             )
         } else {
             self.database.url().to_owned()
