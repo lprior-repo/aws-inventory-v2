@@ -9,7 +9,7 @@ fn main() -> Result<(), String> {
         return Ok(());
     }
     Err(format!(
-        "missing generated catalog file {}; run `cargo run --locked -p inventory-harness -- catalog bootstrap --root .`",
+        "missing generated catalog file {}; run `cargo run --locked -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .`",
         path.display()
     ))
 }

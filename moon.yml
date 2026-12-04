@@ -4,7 +4,7 @@ taskOptions:
 
 tasks:
   catalog-bootstrap:
-    command: [cargo, run, --locked, --release, -p, inventory-harness, --bin, inventory-harness, --, catalog, bootstrap, --root, '.']
+    command: [cargo, run, --locked, --release, -p, inventory-harness, --no-default-features, --bin, inventory-catalog-bootstrap, --, --root, '.']
   check:
     command: [cargo, check, --locked, --workspace, --all-targets, --all-features]
   clippy:

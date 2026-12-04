@@ -26,7 +26,7 @@ catalog before the first build:
 git lfs install
 git lfs pull
 git submodule update --init --depth 1 -- .local/aws-models
-cargo run --locked --release -p inventory-harness --bin inventory-harness -- catalog bootstrap --root .
+cargo run --locked --release -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
 scripts/regenerate-sdk.sh --models .local/aws-models/models
 cargo build --locked --release --features fleet
 ```
