@@ -133,7 +133,7 @@ mod tests {
                 ],
                 Some(std::slice::from_ref(&east))
             )?,
-            vec![Region::Regional(east)]
+            vec![Region::Regional(east.clone())]
         );
         assert!(
             select_regions(

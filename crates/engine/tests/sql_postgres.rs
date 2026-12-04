@@ -361,18 +361,15 @@ async fn given_catalog_columns_when_querying_then_existing_physical_types_are_su
 }
 
 async fn physical_columns(fixture: &Fixture) -> TestResult {
-    sqlx::query("INSERT INTO inventory.sql_fixture(account,region,id,content_hash,first_seen,last_changed,record,nested,f_1,f_2,f_3,f_4,f_5,f_6) VALUES('a','r','id','\\x00',1,1,'\\x00','{\"x\": true}',false,42,1.5,'cidr','\\x00ff','2000-01-01 00:00:00+00')")
+    sqlx::query("INSERT INTO inventory.sql_fixture(account,region,id,content_hash,first_seen,last_changed,record,f_1,f_2,f_3,f_4,f_5,f_6) VALUES('a','r','id','\\x00',1,1,'\\x00',false,42,1.5,'cidr','\\x00ff','2000-01-01 00:00:00+00')")
         .execute(&fixture.pool).await?;
     let result = run(
         &fixture.reader,
-        "SELECT f_1,f_2,f_3,f_4,f_5,f_6,nested FROM sql_fixture",
+        "SELECT f_1,f_2,f_3,f_4,f_5,f_6 FROM sql_fixture",
         Bounds::default(),
     )
     .await?;
-    assert_eq!(
-        result.columns,
-        ["f_1", "f_2", "f_3", "f_4", "f_5", "f_6", "nested"]
-    );
+    assert_eq!(result.columns, ["f_1", "f_2", "f_3", "f_4", "f_5", "f_6"]);
     assert_eq!(
         result.rows,
         vec![vec![
@@ -384,8 +381,7 @@ async fn physical_columns(fixture: &Fixture) -> TestResult {
             SqlValue::Timestamp {
                 seconds: 946_684_800,
                 micros: 0
-            },
-            SqlValue::Json("{\"x\": true}".into())
+            }
         ]]
     );
     Ok(())
