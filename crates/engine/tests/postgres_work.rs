@@ -200,27 +200,28 @@ async fn resume_pending_claim(store: &PgStore, pool: &PgPool, url: &str) -> Test
         resumer.close().await;
         result
     });
-    if !wait_for_lock_wait(
-        pool,
-        &resume,
-        "SELECT %generation,lease_until FROM work_queue%",
-    )
-    .await?
-    {
-        blocker.rollback().await?;
-        let _ = resume.await;
-        return Err("resume did not block on the deliberately locked expired lease".into());
+    let during_resume: TestResult<Option<WorkLease>> = async {
+        if !wait_for_lock_wait(
+            pool,
+            &resume,
+            "SELECT %generation,lease_until FROM work_queue%",
+        )
+        .await?
+        {
+            return Err("resume did not block on the deliberately locked expired lease".into());
+        }
+        let now = i64::try_from(std::time::UNIX_EPOCH.elapsed()?.as_millis())?;
+        Ok(store.claim(&sweep, now, 60_000).await?)
     }
+    .await;
 
-    let during_resume = store.claim(&sweep, 100, 100).await?;
-    if during_resume.is_some() {
-        blocker.rollback().await?;
-        let _ = resume.await;
+    let unlocked = blocker.rollback().await;
+    let resumed = resume.await;
+    unlocked?;
+    if during_resume?.is_some() {
         return Err("pending claim acquired a row while resume held its all-row lock".into());
     }
-
-    blocker.commit().await?;
-    resume.await??;
+    resumed??;
     let now = i64::try_from(std::time::UNIX_EPOCH.elapsed()?.as_millis())?;
     let current = store
         .claim(&sweep, now, 60_000)
