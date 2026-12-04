@@ -134,6 +134,168 @@ fn given_packaged_archive_when_manifest_is_rehashed_then_every_entry_matches() -
     Ok(())
 }
 
+#[test]
+fn checkout_package_uses_tracked_sources_and_documented_generated_outputs() -> TestResult {
+    use std::process::Command;
+
+    let tree = tempfile::tempdir()?;
+    let output = tempfile::tempdir()?;
+    fs::create_dir_all(tree.path().join("src"))?;
+    fs::create_dir_all(tree.path().join("notes"))?;
+    fs::create_dir_all(tree.path().join("catalog"))?;
+    fs::write(tree.path().join("README.md"), "tracked readme\n")?;
+    fs::write(tree.path().join("src/tracked.txt"), "tracked source\n")?;
+    fs::write(tree.path().join("notes/operator.txt"), "local note\n")?;
+    fs::write(
+        tree.path().join("catalog/.gitignore"),
+        "aws-api.catalog\n/overlay/generated/\n",
+    )?;
+    fs::write(
+        tree.path().join("catalog/aws-api.catalog"),
+        "generated catalog\n",
+    )?;
+    let git = |args: &[&str]| -> TestResult {
+        let result = Command::new("git")
+            .args(args)
+            .current_dir(tree.path())
+            .output()?;
+        if !result.status.success() {
+            return Err(std::io::Error::other(String::from_utf8_lossy(&result.stderr)).into());
+        }
+        Ok(())
+    };
+    git(&["init", "-q"])?;
+    git(&["add", "README.md", "src/tracked.txt", "catalog/.gitignore"])?;
+
+    let destination = output.path().join("bundle.zip");
+    let receipt = package(tree.path(), &destination)?;
+    let expected = [
+        "README.md",
+        "catalog/.gitignore",
+        "catalog/aws-api.catalog",
+        "src/tracked.txt",
+    ];
+    let mut expected_names: Vec<_> = expected
+        .iter()
+        .map(|name| format!("{PREFIX}{name}"))
+        .collect();
+    expected_names.push(format!("{PREFIX}MANIFEST.sha256"));
+    assert_eq!(entry_names(&destination)?, expected_names);
+    assert_eq!(
+        receipt.files,
+        u64::try_from(expected.len() + 1)?,
+        "operator-created untracked text must not enter the release archive",
+    );
+    Ok(())
+}
+
+#[test]
+fn exported_tree_manifest_selects_only_listed_sources() -> TestResult {
+    use std::process::Command;
+
+    let tree = tempfile::tempdir()?;
+    let output = tempfile::tempdir()?;
+    let root = tree.path().join("export");
+    fs::create_dir_all(root.join("catalog"))?;
+    fs::create_dir_all(root.join("local"))?;
+    fs::write(root.join("README.md"), "exported source\n")?;
+    fs::write(
+        root.join("catalog/aws-api.catalog"),
+        "exported generated output\n",
+    )?;
+    fs::write(root.join("local/operator.txt"), "private note\n")?;
+    fs::write(tree.path().join("outer.txt"), "not part of export\n")?;
+    let git = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(tree.path())
+        .output()?;
+    assert!(git.status.success());
+    let git = Command::new("git")
+        .args(["add", "outer.txt"])
+        .current_dir(tree.path())
+        .output()?;
+    assert!(git.status.success());
+    let manifest = format!(
+        "{}  README.md\n{}  catalog/aws-api.catalog\n",
+        sha256_hex(&fs::read(root.join("README.md"))?),
+        sha256_hex(&fs::read(root.join("catalog/aws-api.catalog"))?),
+    );
+    fs::write(root.join("MANIFEST.sha256"), manifest)?;
+
+    let destination = output.path().join("bundle.zip");
+    package(&root, &destination)?;
+    assert_eq!(
+        entry_names(&destination)?,
+        [
+            format!("{PREFIX}README.md"),
+            format!("{PREFIX}catalog/aws-api.catalog"),
+            format!("{PREFIX}MANIFEST.sha256"),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn exported_tree_catalog_receipt_does_not_truncate_source_archive() -> TestResult {
+    let tree = tempfile::tempdir()?;
+    let output = tempfile::tempdir()?;
+    fs::create_dir_all(tree.path().join("src"))?;
+    fs::create_dir_all(tree.path().join("catalog"))?;
+    fs::write(tree.path().join("README.md"), "source docs\n")?;
+    fs::write(tree.path().join("src/main.rs"), "fn main() {}\n")?;
+    fs::write(tree.path().join("catalog/aws-api.catalog"), "catalog\n")?;
+    fs::write(
+        tree.path().join("MANIFEST.sha256"),
+        format!(
+            "# SHA256 hashes of tracked catalog files\n{}  catalog/aws-api.catalog\n",
+            sha256_hex(&fs::read(tree.path().join("catalog/aws-api.catalog"))?),
+        ),
+    )?;
+
+    let destination = output.path().join("bundle.zip");
+    package(tree.path(), &destination)?;
+    assert_eq!(
+        entry_names(&destination)?,
+        [
+            format!("{PREFIX}README.md"),
+            format!("{PREFIX}catalog/aws-api.catalog"),
+            format!("{PREFIX}src/main.rs"),
+            format!("{PREFIX}MANIFEST.sha256"),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn checkout_package_rejects_a_tracked_file_through_an_external_symlinked_parent() -> TestResult {
+    use std::process::Command;
+
+    let fixture = tempfile::tempdir()?;
+    let root = fixture.path().join("source");
+    fs::create_dir_all(root.join("docs"))?;
+    fs::write(root.join("docs/payload.txt"), "tracked content\n")?;
+    let git = |args: &[&str]| -> TestResult {
+        let result = Command::new("git").args(args).current_dir(&root).output()?;
+        if !result.status.success() {
+            return Err(std::io::Error::other(String::from_utf8_lossy(&result.stderr)).into());
+        }
+        Ok(())
+    };
+    git(&["init", "-q"])?;
+    git(&["add", "docs/payload.txt"])?;
+    let outside = fixture.path().join("outside");
+    fs::create_dir(&outside)?;
+    fs::write(outside.join("payload.txt"), "outside content\n")?;
+    fs::remove_dir_all(root.join("docs"))?;
+    std::os::unix::fs::symlink(&outside, root.join("docs"))?;
+
+    let error = package(&root, &fixture.path().join("bundle.zip"))
+        .err()
+        .ok_or("external symlink target was packaged")?;
+    assert!(error.to_string().contains("resolves outside its root"));
+    Ok(())
+}
+
 fn parse_manifest(manifest: &str) -> TestResult<BTreeMap<String, String>> {
     let mut parsed = BTreeMap::new();
     for line in manifest.lines() {
@@ -186,6 +348,68 @@ fn given_packaged_archive_when_inspected_then_every_entry_has_the_fixed_timestam
     for index in 0..archive.len() {
         assert_eq!(archive.by_index(index)?.last_modified(), Some(expected));
     }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn executable_modes_survive_packaging_and_manifest_guided_repack() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = tempfile::tempdir()?;
+    let source = fixture.path().join("source");
+    fs::create_dir_all(source.join("scripts"))?;
+    fs::write(source.join("README.md"), "documentation\n")?;
+    fs::write(source.join("scripts/regenerate-sdk.sh"), "#!/bin/sh\n")?;
+    fs::set_permissions(
+        source.join("scripts/regenerate-sdk.sh"),
+        fs::Permissions::from_mode(0o755),
+    )?;
+    let destination = fixture.path().join("source.zip");
+    package(&source, &destination)?;
+
+    let mut archive = ZipArchive::new(File::open(&destination)?)?;
+    assert_eq!(
+        archive
+            .by_name(&format!("{PREFIX}README.md"))?
+            .unix_mode()
+            .ok_or("README zip mode missing")?
+            & 0o777,
+        0o644,
+    );
+    assert_eq!(
+        archive
+            .by_name(&format!("{PREFIX}scripts/regenerate-sdk.sh"))?
+            .unix_mode()
+            .ok_or("script zip mode missing")?
+            & 0o777,
+        0o755,
+    );
+    drop(archive);
+
+    let extracted = fixture.path().join("extracted");
+    fs::create_dir(&extracted)?;
+    let mut archive = ZipArchive::new(File::open(&destination)?)?;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index)?;
+        let name = entry
+            .name()
+            .strip_prefix(PREFIX)
+            .ok_or("unexpected package prefix")?;
+        let path = extracted.join(name);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut file = File::create(&path)?;
+        std::io::copy(&mut entry, &mut file)?;
+        fs::set_permissions(
+            path,
+            fs::Permissions::from_mode(entry.unix_mode().unwrap_or(0o644) & 0o777),
+        )?;
+    }
+    let repacked = fixture.path().join("repacked.zip");
+    package(&extracted, &repacked)?;
+    assert_eq!(fs::read(destination)?, fs::read(repacked)?);
     Ok(())
 }
 

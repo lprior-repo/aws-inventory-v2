@@ -36,6 +36,12 @@ catalog outputs, and `MANIFEST.sha256`. It requires a clean models submodule at
 the pinned commit. Run `scripts/regenerate-sdk.sh` with `--check` to verify the
 generated SDK dispatch crates are current without overwriting them.
 
+`catalog-tool package` builds a release archive from Git tracked files and the
+fixed set of generated catalog outputs. For an exported source tree without Git
+metadata, an existing `MANIFEST.sha256` supplies the package file list; without
+one, the tool retains its bounded source-tree walk. The catalog bootstrap's
+commented catalog-only receipt is not treated as an archive manifest.
+
 ## Check
 
 ```bash
