@@ -227,8 +227,8 @@ fn shared_config(config: &SeedConfig) -> Result<aws_types::SdkConfig, HarnessErr
     .map_err(|error| HarnessError::invalid(error.to_string()))?;
     let region = aws_types::region::Region::new(config.region().as_str().to_owned());
     let credentials = SharedCredentialsProvider::new(Credentials::new(
-        "TEST_ACCESS_KEY",
-        "TEST_SECRET_KEY",
+        "TEST",
+        "TEST",
         None,
         None,
         "inventory-harness-local-seed",
