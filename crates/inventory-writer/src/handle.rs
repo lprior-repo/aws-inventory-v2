@@ -82,8 +82,8 @@ impl WriterHandle {
             )
             .await?
             .wait()
-            .await?
-            .0
+            .await
+            .map(|(result, _)| result)
     }
 
     pub async fn commit_page_keeping(
