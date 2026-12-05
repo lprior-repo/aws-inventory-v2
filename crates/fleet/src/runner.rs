@@ -355,7 +355,7 @@ impl PgRunner<'_, '_> {
             attempts: None,
         };
         let work = async {
-            let result = match &self.options.writer {
+            match &self.options.writer {
                 Some(writer) => {
                     let store = writer.fleet_store(&lease);
                     let result =
@@ -372,8 +372,7 @@ impl PgRunner<'_, '_> {
                     let store = self.store.fleet_store(&lease);
                     Box::pin(self.collect(target, &account, &store, control, multiplexed)).await
                 }
-            };
-            result
+            }
         };
         // The collector/renewal frame is large. One allocation per admitted
         // account keeps it out of the scheduler's inline future storage.

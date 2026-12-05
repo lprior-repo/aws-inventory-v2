@@ -68,17 +68,40 @@ async fn account_barrier_ignores_unrelated_pending_account_work() -> TestResult 
     let unrelated = AccountBarrier::new();
     healthy.accepted();
     unrelated.accepted();
-    unrelated.settle();
     let waiting = healthy
-        .wait(tokio::time::Instant::now() + Duration::from_millis(50))
+        .wait(
+            tokio::time::Instant::now()
+                .checked_add(Duration::from_millis(50))
+                .ok_or("healthy barrier deadline overflow")?,
+        )
         .await;
+    healthy.settle();
+    healthy
+        .wait(
+            tokio::time::Instant::now()
+                .checked_add(Duration::from_secs(1))
+                .ok_or("healthy barrier deadline overflow")?,
+        )
+        .await?;
     if waiting.is_ok() {
         return Err("healthy account barrier settled without its own work".into());
     }
-    healthy.settle();
-    healthy
-        .wait(tokio::time::Instant::now() + Duration::from_secs(1))
-        .await?;
+    unrelated.settle();
+    let uncertain = AccountBarrier::new();
+    uncertain.accepted();
+    uncertain.uncertain();
+    uncertain.settle();
+    if uncertain
+        .wait(
+            tokio::time::Instant::now()
+                .checked_add(Duration::from_secs(1))
+                .ok_or("uncertain barrier deadline overflow")?,
+        )
+        .await
+        .is_ok()
+    {
+        return Err("accepted uncertain work was reported as settled".into());
+    }
     Ok(())
 }
 

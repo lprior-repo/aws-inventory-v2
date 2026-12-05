@@ -72,8 +72,7 @@ impl WriterHandle {
         page: PageCommit,
         barrier: Arc<AccountBarrier>,
     ) -> Result<CommitResult, StoreError> {
-        Ok(self
-            .producer
+        self.producer
             .enqueue_page_tracked(
                 BatchCommit {
                     page,
@@ -84,7 +83,7 @@ impl WriterHandle {
             .await?
             .wait()
             .await?
-            .0)
+            .0
     }
 
     pub async fn commit_page_keeping(
@@ -107,8 +106,7 @@ impl WriterHandle {
         keep_ms: i64,
         barrier: Arc<AccountBarrier>,
     ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
-        Ok(self
-            .producer
+        self.producer
             .enqueue_page_tracked(
                 BatchCommit {
                     page,
@@ -118,7 +116,7 @@ impl WriterHandle {
             )
             .await?
             .wait()
-            .await?)
+            .await
     }
 
     pub(crate) async fn finish_scope_tracked(

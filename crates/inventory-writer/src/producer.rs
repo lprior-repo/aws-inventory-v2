@@ -85,7 +85,7 @@ impl AccountBarrier {
         }
     }
 
-    fn uncertain(&self) {
+    pub(crate) fn uncertain(&self) {
         self.uncertain.store(true, Ordering::Release);
     }
 }

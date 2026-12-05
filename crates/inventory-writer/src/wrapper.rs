@@ -16,7 +16,7 @@ pub struct BufferedFleetStore<'a> {
 }
 
 impl BufferedFleetStore<'_> {
-    pub(crate) async fn flush_account(&self) -> Result<(), StoreError> {
+    pub async fn flush_account(&self) -> Result<(), StoreError> {
         self.writer.flush_account(&self.account_barrier).await
     }
 
