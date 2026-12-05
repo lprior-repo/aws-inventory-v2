@@ -31,6 +31,8 @@ const DISABLED: &str = "ap-south-1";
 /// The opt-in operation. Sweeps leave it out unless `--include list_resources` names it, so
 /// the clean sweep includes it and later sweeps keep its clean rows.
 const OPT_IN: &str = "resource_explorer_2_list_resources";
+/// A restJson1 operation (its errors carry the code only in a header) denied in step 3.
+const DENIED_RESTJSON: &str = "lambda_list_functions";
 
 /// A PostgreSQL cluster that listens on a unix socket only. Stopped and removed on drop.
 struct Postgres {
@@ -231,6 +233,34 @@ fn start_mock(dir: &Path, name: &str, flags: &[&str]) -> (Mock, Expected) {
     )
 }
 
+/// The mock's own counters, over TLS with its CA: request counts, and how many responses it
+/// sent chunked and gzipped.
+fn mock_stats(mock: &Mock) -> Value {
+    let out = Command::new("curl")
+        .args(["--silent", "--show-error", "--fail", "--cacert"])
+        .arg(&mock.ca)
+        .arg(format!("https://{}/__stats", mock.addr))
+        .output()
+        .expect("run curl");
+    assert!(
+        out.status.success(),
+        "mock stats: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).expect("mock stats JSON")
+}
+
+/// Retries of the operations of `services`, from a sweep report.
+fn retries_of(report: &Value, services: &[&str]) -> i64 {
+    report["operations"]
+        .as_array()
+        .expect("operations")
+        .iter()
+        .filter(|o| o["service"].as_str().is_some_and(|s| services.contains(&s)))
+        .map(|o| o["retries"].as_i64().unwrap_or(0))
+        .sum()
+}
+
 /// Expected rows: table -> region -> rows.
 #[derive(Clone)]
 struct Expected(BTreeMap<String, BTreeMap<String, i64>>);
@@ -420,6 +450,17 @@ fn e2e_single_account_all_regions() {
     );
     assert!(a.status.success(), "clean sweep failed:\n{}", a.stderr);
     assert_eq!(a.report["status"], "complete");
+    // The mock framed responses the real way: ec2 and s3 chunked, and gzip for clients that
+    // asked for it. The rows below prove the client decoded every one of them.
+    let framing = mock_stats(&mock_a)["framing"].clone();
+    assert!(
+        framing["chunked"].as_i64().unwrap_or(0) > 0,
+        "no chunked responses: {framing}"
+    );
+    assert!(
+        framing["gzip"].as_i64().unwrap_or(0) > 0,
+        "no gzipped responses: {framing}"
+    );
     assert_eq!(a.report["totals"]["failed"], 0);
     block_on(async {
         let db = pg.client().await;
@@ -455,6 +496,11 @@ fn e2e_single_account_all_regions() {
         b.report["totals"]["failed"], 0,
         "throttled chains must all complete"
     );
+    // restJson1 throttling is a 429 with Retry-After: those chains must retry and finish.
+    assert!(
+        retries_of(&b.report, &["lambda", "eks"]) > 0,
+        "restJson1 throttling produced no retries"
+    );
     let b_id = block_on(async {
         let db = pg.client().await;
         assert_rows(&db, &exp_b, "throttle").await;
@@ -473,7 +519,14 @@ fn e2e_single_account_all_regions() {
     let (mock_c, exp_c) = start_mock(
         &work,
         "deny",
-        &["--seed", "3", "--deny", "ec2:DescribeVolumes"],
+        &[
+            "--seed",
+            "3",
+            "--deny",
+            "ec2:DescribeVolumes",
+            "--deny",
+            "lambda:ListFunctions",
+        ],
     );
     let c = run_sweep(&work, "deny", &mock_c, &db_url, &[]);
     assert_eq!(
@@ -484,6 +537,7 @@ fn e2e_single_account_all_regions() {
     );
     let want_c = exp_c
         .keeping_table(denied_table, &exp_b)
+        .keeping_table(DENIED_RESTJSON, &exp_b)
         .keeping_table(OPT_IN, &exp_a);
     let c_id = block_on(async {
         let db = pg.client().await;
@@ -494,16 +548,20 @@ fn e2e_single_account_all_regions() {
             sweep_column(&db, id, "resources").await,
             exp_c
                 .without_table(denied_table)
+                .without_table(DENIED_RESTJSON)
                 .without_table(OPT_IN)
                 .total(),
             "resources, deny"
         );
         let outs = outcomes(&db, id).await;
-        let denied: Vec<_> = outs.iter().filter(|o| o.1 == "DescribeVolumes").collect();
+        let denied: Vec<_> = outs
+            .iter()
+            .filter(|o| o.1 == "DescribeVolumes" || o.1 == "ListFunctions")
+            .collect();
         assert_eq!(
             denied.len(),
-            exp_c.0[denied_table].len(),
-            "every region of the denied op"
+            exp_c.0[denied_table].len() + exp_c.0[DENIED_RESTJSON].len(),
+            "every region of the denied ops"
         );
         for o in &denied {
             assert_eq!(o.3, "error", "{o:?}");
@@ -513,9 +571,13 @@ fn e2e_single_account_all_regions() {
                 "{o:?}"
             );
         }
+        // restJson1 denials carry the code in x-amzn-ErrorType only; it must still classify.
+        for o in outs.iter().filter(|o| o.1 == "ListFunctions") {
+            assert_eq!(o.4.as_deref(), Some("AccessDeniedException"), "{o:?}");
+        }
         assert!(
             outs.iter()
-                .filter(|o| o.1 != "DescribeVolumes")
+                .filter(|o| o.1 != "DescribeVolumes" && o.1 != "ListFunctions")
                 .all(|o| o.3 == "ok")
         );
         id
@@ -539,7 +601,7 @@ fn e2e_single_account_all_regions() {
     let mut want_d = exp_d.keeping_table(OPT_IN, &exp_a);
     for (table, regions) in want_d.0.iter_mut() {
         if let Some(n) = regions.get_mut(DISABLED) {
-            *n = if table == denied_table {
+            *n = if table == denied_table || table == DENIED_RESTJSON {
                 exp_b.0[table][DISABLED]
             } else if table == OPT_IN {
                 exp_a.0[table][DISABLED]
