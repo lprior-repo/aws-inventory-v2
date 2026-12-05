@@ -16,7 +16,7 @@ use crate::catalog::{
 use crate::faults::{FaultConfig, Faults, Stats};
 use crate::reply::{Encoding, Reply, Wire, error, region_items, request_id};
 use crate::request::{self, Head, MAX_BODY, check_sigv4, parse_host};
-use crate::shard;
+use crate::shard::{self, NameKind};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -53,6 +53,8 @@ pub struct Config {
     pub shards: usize,
     /// Shards to refuse: (service prefix, operation, shard index).
     pub deny_shards: Vec<(String, String, usize)>,
+    /// A region with fixed counts for some operations (`--hot-region`, `--hot-items`).
+    pub hot: Option<crate::catalog::Hot>,
 }
 
 /// Largest page count a request may produce (the synthesizer's own cap).
@@ -78,6 +80,7 @@ pub fn parse_args(args: &[String]) -> Result<Config, String> {
         gzip: true,
         shards: 16,
         deny_shards: Vec::new(),
+        hot: None,
     };
     let mut have_models = false;
     let mut it = args.iter();
@@ -120,6 +123,14 @@ pub fn parse_args(args: &[String]) -> Result<Config, String> {
             "--chunked" => cfg.chunked = ChunkMode::parse(&value("--chunked")?)?,
             "--gzip" => cfg.gzip = true,
             "--shards" => cfg.shards = num(value("--shards")?, "--shards")? as usize,
+            "--hot-region" => {
+                let region = num(value("--hot-region")?, "--hot-region")? as usize;
+                hot_mut(&mut cfg).region = region;
+            }
+            "--hot-items" => {
+                let items = parse_hot_items(&value("--hot-items")?)?;
+                hot_mut(&mut cfg).items = items;
+            }
             "--deny-shard" => cfg
                 .deny_shards
                 .push(parse_shard_deny(&value("--deny-shard")?)?),
@@ -144,6 +155,27 @@ pub fn parse_args(args: &[String]) -> Result<Config, String> {
         return Err("--shards must be between 2 and 16".into());
     }
     Ok(cfg)
+}
+
+/// The hot region of the config, created on first use (region 0, no items).
+fn hot_mut(cfg: &mut Config) -> &mut crate::catalog::Hot {
+    cfg.hot.get_or_insert(crate::catalog::Hot {
+        region: 0,
+        items: Vec::new(),
+    })
+}
+
+/// `Op=N,Op=N` for `--hot-items`: operation names and their item counts in the hot region.
+fn parse_hot_items(text: &str) -> Result<Vec<(String, u64)>, String> {
+    text.split(',')
+        .map(|pair| {
+            let (name, count) = pair.split_once('=').ok_or("--hot-items takes Op=N,Op=N")?;
+            let count = count
+                .parse::<u64>()
+                .map_err(|_| format!("--hot-items: {count} is not a count"))?;
+            Ok((name.to_owned(), count))
+        })
+        .collect()
 }
 
 /// `svc:Op:k` for `--deny-shard`: the shard index `k` of operation `Op` on service `svc`.
@@ -181,7 +213,13 @@ struct State {
 /// Runs the synth-driven mock until SIGINT or SIGTERM.
 pub fn run(args: &[String]) -> Result<(), String> {
     let cfg = parse_args(args)?;
-    let catalog = Catalog::load(&cfg.models, cfg.regions, cfg.resources, cfg.page_cap)?;
+    let catalog = Catalog::load(
+        &cfg.models,
+        cfg.regions,
+        cfg.resources,
+        cfg.page_cap,
+        cfg.hot.as_ref(),
+    )?;
     let faults = Faults::new(&cfg.faults, cfg.seed)?;
     if let Some(path) = &cfg.expected_out {
         let text = catalog.expected().to_string();
@@ -616,12 +654,13 @@ fn route(st: &State, head: &Head, body: &[u8]) -> Routed {
     }
 }
 
-/// Whether the request's filter values are one shard that `--deny-shard` names.
+/// Whether the request's filter values are one shard that `--deny-shard` names. Only EC2
+/// filters name shards the sweep numbers, so the other kinds are never denied.
 fn shard_denied(st: &State, entry: &Op, body: &[u8]) -> bool {
-    let Some((filter, prefix)) = entry.shard else {
+    let Some(fastpath::shard::Shard::Filter { name, prefix }) = entry.shard else {
         return false;
     };
-    let values = shard::filter_values(body, filter);
+    let values = shard::filter_values(body, name);
     let Some(k) = shard::shard_of(&values, prefix, st.shards) else {
         return false;
     };
@@ -631,16 +670,14 @@ fn shard_denied(st: &State, entry: &Op, body: &[u8]) -> bool {
         .any(|(s, op, shard)| s == svc && *op == entry.name && *shard == k)
 }
 
-/// One page of a sharded EC2 listing. The items are every item of the scope whose ID matches
-/// one of the request's filter values (all of them, without a filter), paged in the request's
-/// page size. Each item carries its ID, so a filtered and an unfiltered list agree.
+/// One page of a sharded listing. The items are every item of the scope that matches the
+/// request's narrowing (all of them, without one), paged in the request's page size. Each item
+/// carries the value its narrowing selects (an ID or a name), so a filtered and an unfiltered
+/// list agree.
 fn sharded_reply(st: &State, entry: &Op, scope: Scope, head: &Head, body: &[u8]) -> Routed {
     let service = &st.catalog.services[entry.service];
-    let Some((filter, prefix)) = entry.shard else {
+    let Some(shard) = entry.shard else {
         return Reply::plain(500, "mockserver: operation is not sharded").into();
-    };
-    let Some(member) = shard::id_member(filter) else {
-        return Reply::plain(500, "mockserver: no ID member for the shard filter").into();
     };
     let Scope::Region(i) = scope else {
         return Reply::plain(500, "mockserver: sharded listings are regional").into();
@@ -648,13 +685,41 @@ fn sharded_reply(st: &State, entry: &Op, scope: Scope, head: &Head, body: &[u8])
     let region = st.catalog.regions[i].as_str();
     let base = mix(st.seed, fnv(region) ^ fnv(entry.table) ^ fnv(&entry.name));
     let total = st.catalog.items(entry, scope);
-    let ids: Vec<String> = (0..total)
-        .map(|g| shard::item_id(prefix, mix(base, g)))
-        .collect();
-    let values = shard::filter_values(body, filter);
-    let matched: Vec<usize> = (0..ids.len())
-        .filter(|&g| values.is_empty() || values.iter().any(|v| shard::glob(v, &ids[g])))
-        .collect();
+    // The item member, the value of each item, and the items the request selects.
+    let (member, values, matched): (&str, Vec<String>, Vec<usize>) = match shard {
+        fastpath::shard::Shard::Filter { name, prefix } => {
+            let Some(member) = shard::id_member(name) else {
+                return Reply::plain(500, "mockserver: no ID member for the shard filter").into();
+            };
+            let ids: Vec<String> = (0..total)
+                .map(|g| shard::item_id(prefix, mix(base, g)))
+                .collect();
+            let filter = shard::filter_values(body, name);
+            let matched = (0..ids.len())
+                .filter(|&g| filter.is_empty() || filter.iter().any(|v| shard::glob(v, &ids[g])))
+                .collect();
+            (member, ids, matched)
+        }
+        fastpath::shard::Shard::Prefix { member, .. } => {
+            let prefixes: Vec<String> = shard::json_string_member(body, member)
+                .filter(|p| !p.is_empty())
+                .into_iter()
+                .collect();
+            let names = name_items(NameKind::LogGroups, base, total);
+            let matched = (0..names.len())
+                .filter(|&g| shard::begins_with_any(&prefixes, &names[g]))
+                .collect();
+            ("logGroupName", names, matched)
+        }
+        fastpath::shard::Shard::BeginsWith { .. } => {
+            let prefixes = shard::parameter_values(body);
+            let names = name_items(NameKind::Parameters, base, total);
+            let matched = (0..names.len())
+                .filter(|&g| shard::begins_with_any(&prefixes, &names[g]))
+                .collect();
+            ("Name", names, matched)
+        }
+    };
     let page = match paginate(head, body, entry, matched.len() as u64, st.catalog.page_cap) {
         Ok(page) => page,
         Err(e) => return Reply::plain(400, &e).into(),
@@ -664,20 +729,20 @@ fn sharded_reply(st: &State, entry: &Op, scope: Scope, head: &Head, body: &[u8])
         Err(e) => return Reply::plain(400, &e).into(),
     };
     let start = (page.index * size) as usize;
-    let page_ids: Vec<String> = matched
+    let page_values: Vec<String> = matched
         .get(start..start + page.items as usize)
         .unwrap_or_default()
         .iter()
-        .map(|&g| ids[g].clone())
+        .map(|&g| values[g].clone())
         .collect();
     let params = SynthParams {
-        items: page_ids.len(),
+        items: page_values.len(),
         page: page.index as usize,
         pages: page.pages as usize,
         seed: mix(st.seed, fnv(entry.table) ^ fnv(region) ^ fnv(&entry.name)),
         items_path_override: entry.items_path,
     };
-    match synth::respond_with_ids(&service.model, &entry.name, &params, member, &page_ids) {
+    match synth::respond_with_ids(&service.model, &entry.name, &params, member, &page_values) {
         Ok(resp) => Routed::Raw(Reply {
             status: resp.status,
             headers: resp.headers,
@@ -685,6 +750,13 @@ fn sharded_reply(st: &State, entry: &Op, scope: Scope, head: &Head, body: &[u8])
         }),
         Err(e) => Reply::plain(500, &format!("mockserver: synthesis failed: {e}")).into(),
     }
+}
+
+/// The names of a scope's items, one per index, from the scope's hash `base`.
+fn name_items(kind: NameKind, base: u64, total: u64) -> Vec<String> {
+    (0..total)
+        .map(|g| shard::item_name(kind, mix(base, g)))
+        .collect()
 }
 
 /// Synthesizes the reply for one page of operation `idx` in `scope`. Its bytes depend only on
@@ -1090,7 +1162,7 @@ mod tests {
             eprintln!("skipped: FASTPATH_MODELS is not set");
             return;
         };
-        let catalog = Catalog::load(Path::new(&models), 2, 400, Some(50)).unwrap();
+        let catalog = Catalog::load(Path::new(&models), 2, 400, Some(50), None).unwrap();
         let st = State {
             catalog,
             faults: Faults::new(&FaultConfig::default(), 1).unwrap(),
@@ -1176,7 +1248,7 @@ mod tests {
             eprintln!("skipped: FASTPATH_MODELS is not set");
             return;
         };
-        let catalog = Catalog::load(Path::new(&models), 1, 400, None).unwrap();
+        let catalog = Catalog::load(Path::new(&models), 1, 400, None, None).unwrap();
         let st = State {
             catalog,
             faults: Faults::new(&FaultConfig::default(), 1).unwrap(),

@@ -268,7 +268,8 @@ fn env_web_identity(ctx: &Ctx) -> Result<Option<Loaded>> {
     let (Some(token_file), Some(role_arn)) = (token_file, role_arn) else {
         if incomplete {
             return Err(Error::Credentials(
-                "web identity requires both AWS_WEB_IDENTITY_TOKEN_FILE and AWS_ROLE_ARN".into(),
+                "incomplete web identity configuration: web identity requires both AWS_WEB_IDENTITY_TOKEN_FILE and AWS_ROLE_ARN"
+                    .into(),
             ));
         }
         return Ok(None);
@@ -939,6 +940,50 @@ mod tests {
             Err(e) => e.to_string(),
         };
         assert!(err.contains("no credentials found"), "{err}");
+    }
+
+    #[test]
+    fn irsa_variables_never_fall_back_to_ambient_metadata() {
+        let paths = Paths {
+            credentials: None,
+            config: None,
+        };
+        let get = env(&[
+            ("AWS_ROLE_ARN", "arn:aws:iam::123456789012:role/pod"),
+            ("AWS_WEB_IDENTITY_TOKEN_FILE", "/var/run/secrets/token"),
+            // If the ordering regresses, this would attempt the endpoint rather
+            // than returning the unsupported-source error.
+            (
+                "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+                "http://127.0.0.1:1/creds",
+            ),
+        ]);
+        // A complete pair is used (here the token file is missing), never the container.
+        let err = match load_with(None, &get, &paths, &no_process) {
+            Err(error) => error.to_string(),
+            Ok(_) => panic!("IRSA must not fall through to container/IMDS"),
+        };
+        assert!(err.contains("web identity token file"), "{err}");
+        // A partial pair is a misconfigured pod: also an error, never the container.
+        for var in ["AWS_ROLE_ARN", "AWS_WEB_IDENTITY_TOKEN_FILE"] {
+            let value = if var == "AWS_ROLE_ARN" {
+                "arn:aws:iam::123456789012:role/pod"
+            } else {
+                "/var/run/secrets/token"
+            };
+            let get = env(&[
+                (var, value),
+                (
+                    "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+                    "http://127.0.0.1:1/creds",
+                ),
+            ]);
+            let err = match load_with(None, &get, &paths, &no_process) {
+                Err(error) => error.to_string(),
+                Ok(_) => panic!("a partial IRSA config must not fall through"),
+            };
+            assert!(err.contains("incomplete web identity"), "{var}: {err}");
+        }
     }
 
     #[test]

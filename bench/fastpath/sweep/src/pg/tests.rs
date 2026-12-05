@@ -456,7 +456,7 @@ async fn blocked_copy_cancelled_before_commit_cannot_write_after_cleanup() {
     drop(control);
     let next = tokio::time::timeout(Duration::from_secs(5), target.control())
         .await
-        .expect("advisory lock reusable") ;
+        .expect("advisory lock reusable");
     let next_id = reserve(&next).await.expect("next reserve");
     assert!(next_id > sweep_id);
 }

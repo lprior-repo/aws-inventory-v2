@@ -38,6 +38,8 @@ pub struct Config {
     pub shard_pages: u32,
     /// Chains per sharded scope (see `--shards`).
     pub shards: usize,
+    /// Leaves per name-split scope (see `--name-shards`).
+    pub name_shards: usize,
     pub forget_scopes_older_than_days: Option<u32>,
     /// Byte budget for batches in flight to the writers.
     pub max_buffer_bytes: usize,
@@ -118,6 +120,9 @@ impl Config {
         if !(crate::shard::MIN_SHARDS..=crate::shard::MAX_SHARDS).contains(&cli.shards) {
             return Err(usage("--shards must be between 2 and 16"));
         }
+        if !(2..=1024).contains(&cli.name_shards) {
+            return Err(usage("--name-shards must be between 2 and 1024"));
+        }
         if let Some(days) = cli.forget_scopes_older_than_days
             && !(1..=36_500).contains(&days)
         {
@@ -151,6 +156,7 @@ impl Config {
             keep: cli.keep,
             shard_pages: cli.shard_pages,
             shards: cli.shards,
+            name_shards: cli.name_shards,
             forget_scopes_older_than_days: cli.forget_scopes_older_than_days,
             max_buffer_bytes: cli.max_buffer_mb * 1024 * 1024,
             pg_ca_file: cli.pg_ca_file,

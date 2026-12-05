@@ -4,7 +4,9 @@
 //! `FASTPATH_MODELS` to another checkout of aws/api-models-aws `models/`.
 //! Each service's model is the newest `service/<date>/` version directory.
 
-use fastpath_codegen::{FixedValue, OpSpec, entry_path, generate, generate_with_warnings};
+use fastpath_codegen::{
+    FixedValue, OpSpec, ShardSpec, entry_path, generate, generate_with_warnings,
+};
 use std::path::{Path, PathBuf};
 
 struct Service {
@@ -64,7 +66,22 @@ const fn sharded(
         fixed: &[],
         page_size: Some((member, size)),
         omit: &[],
-        shard: Some((filter, prefix)),
+        shard: Some(ShardSpec::Filter {
+            name: filter,
+            prefix,
+        }),
+    }
+}
+
+/// An operation whose chain is split by a name prefix or a `BeginsWith` filter (awsJson).
+const fn named(name: &'static str, items: Option<&'static str>, shard: ShardSpec) -> OpSpec {
+    OpSpec {
+        name,
+        items,
+        fixed: &[],
+        page_size: None,
+        omit: &[],
+        shard: Some(shard),
     }
 }
 
@@ -111,7 +128,10 @@ const SERVICES: &[Service] = &[
                 fixed: &[("OwnerIds", FixedValue::List(&["self"]))],
                 page_size: Some(("MaxResults", 1000)),
                 omit: &[],
-                shard: Some(("snapshot-id", "snap")),
+                shard: Some(ShardSpec::Filter {
+                    name: "snapshot-id",
+                    prefix: "snap",
+                }),
             },
             OpSpec {
                 name: "DescribeImages",
@@ -119,7 +139,10 @@ const SERVICES: &[Service] = &[
                 fixed: &[("Owners", FixedValue::List(&["self"]))],
                 page_size: Some(("MaxResults", 1000)),
                 omit: &[],
-                shard: Some(("image-id", "ami")),
+                shard: Some(ShardSpec::Filter {
+                    name: "image-id",
+                    prefix: "ami",
+                }),
             },
             op_items("DescribeKeyPairs", "KeyPairs"),
             sized("DescribeLaunchTemplates", "MaxResults", 200),
@@ -177,7 +200,15 @@ const SERVICES: &[Service] = &[
     Service {
         dir: "cloudwatch-logs",
         module: "cloudwatch_logs",
-        ops: &[op("DescribeLogGroups")],
+        ops: &[named(
+            "DescribeLogGroups",
+            None,
+            ShardSpec::Prefix {
+                member: "logGroupNamePrefix",
+                column: "log_group_name",
+                chars: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-/.#",
+            },
+        )],
     },
     Service {
         dir: "cloudformation",
@@ -208,7 +239,14 @@ const SERVICES: &[Service] = &[
     Service {
         dir: "ssm",
         module: "ssm",
-        ops: &[op_items("DescribeParameters", "Parameters")],
+        ops: &[named(
+            "DescribeParameters",
+            Some("Parameters"),
+            ShardSpec::BeginsWith {
+                column: "name",
+                chars: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-/",
+            },
+        )],
     },
     Service {
         dir: "ecr",

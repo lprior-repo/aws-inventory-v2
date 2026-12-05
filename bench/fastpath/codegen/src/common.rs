@@ -348,9 +348,25 @@ pub(crate) fn emit_meta(w: &mut String, plan: &Plan, protocol: &str) {
     writeln!(w, "            max_page_size: {max},").ok();
     writeln!(w, "            table: {table:?},").ok();
     match plan.shard {
-        Some((filter, prefix)) => {
-            writeln!(w, "            shard: Some(({filter:?}, {prefix:?})),").ok()
-        }
+        Some(crate::ShardSpec::Filter { name, prefix }) => writeln!(
+            w,
+            "            shard: Some(crate::shard::Shard::Filter {{ name: {name:?}, prefix: {prefix:?} }}),"
+        )
+        .ok(),
+        Some(crate::ShardSpec::Prefix {
+            member,
+            column,
+            chars,
+        }) => writeln!(
+            w,
+            "            shard: Some(crate::shard::Shard::Prefix {{ member: {member:?}, column: {column:?}, chars: {chars:?} }}),"
+        )
+        .ok(),
+        Some(crate::ShardSpec::BeginsWith { column, chars }) => writeln!(
+            w,
+            "            shard: Some(crate::shard::Shard::BeginsWith {{ column: {column:?}, chars: {chars:?} }}),"
+        )
+        .ok(),
         None => writeln!(w, "            shard: None,").ok(),
     };
     writeln!(w, "        }};").ok();

@@ -48,6 +48,9 @@ pub struct Span {
     /// an escape. Set by the scanners as they classify the bytes, so text copies need no
     /// second pass. Such spans take the checked copy (see `json::push_text`).
     pub dirty: bool,
+    /// For `Str`: the scanner did not check the bytes for raw control bytes (text keeps them,
+    /// so a jsonb copy must check). Only the plain-string paths off AVX2 set it.
+    pub ctl: bool,
 }
 
 impl Span {
@@ -56,6 +59,7 @@ impl Span {
         end: 0,
         kind: Kind::Missing,
         dirty: false,
+        ctl: false,
     };
 }
 
@@ -273,6 +277,72 @@ pub(crate) mod simd {
             )
         }
     }
+    /// Lanes that are bad for text, as 0xFF: NUL or >= 0x80. `v - 1` wraps, so it lands above
+    /// the good range 0x01..=0x7f exactly for the bad lanes: two ops per vector.
+    #[inline(always)]
+    #[allow(unused_unsafe)]
+    pub fn bad_lanes(v: uint8x16_t) -> uint8x16_t {
+        unsafe { vcgtq_u8(vsubq_u8(v, vdupq_n_u8(1)), vdupq_n_u8(0x7e)) }
+    }
+
+    /// Bad lanes of a 32-byte window, folded into `acc` (no movemask).
+    #[inline(always)]
+    #[allow(unused_unsafe)]
+    pub fn fold_bad(acc: uint8x16_t, p: &[u8; 32]) -> uint8x16_t {
+        unsafe {
+            let a = vld1q_u8(p.as_ptr());
+            let b = vld1q_u8(p.as_ptr().add(16));
+            vorrq_u8(acc, vorrq_u8(bad_lanes(a), bad_lanes(b)))
+        }
+    }
+
+    /// Whether a 32-byte window holds a `"` or a `\`: one lane reduction, no movemask.
+    #[inline(always)]
+    #[allow(unused_unsafe)]
+    pub fn has_quote_or_slash(p: &[u8; 32]) -> bool {
+        unsafe {
+            let a = vld1q_u8(p.as_ptr());
+            let b = vld1q_u8(p.as_ptr().add(16));
+            let q = vdupq_n_u8(b'"');
+            let bs = vdupq_n_u8(b'\\');
+            let hit = vorrq_u8(
+                vorrq_u8(vceqq_u8(a, q), vceqq_u8(a, bs)),
+                vorrq_u8(vceqq_u8(b, q), vceqq_u8(b, bs)),
+            );
+            vmaxvq_u8(hit) != 0
+        }
+    }
+
+    /// Whether any lane of `v` is set: one horizontal reduction at the end of a span.
+    #[inline(always)]
+    #[allow(unused_unsafe)]
+    pub fn any(v: uint8x16_t) -> bool {
+        unsafe { vmaxvq_u8(v) != 0 }
+    }
+
+    /// The all-clear accumulator.
+    #[inline(always)]
+    #[allow(unused_unsafe)]
+    pub fn zero() -> uint8x16_t {
+        unsafe { vdupq_n_u8(0) }
+    }
+
+    /// Quote and backslash bits in a 32-byte window, and the text-bad bits (see `bad_lanes`).
+    #[inline(always)]
+    #[allow(unused_unsafe)]
+    pub fn text_window(p: &[u8; 32]) -> (u32, u32, u32) {
+        unsafe {
+            let a = vld1q_u8(p.as_ptr());
+            let b = vld1q_u8(p.as_ptr().add(16));
+            let q = vdupq_n_u8(b'"');
+            let bs = vdupq_n_u8(b'\\');
+            (
+                mask32(vceqq_u8(a, q), vceqq_u8(b, q)),
+                mask32(vceqq_u8(a, bs), vceqq_u8(b, bs)),
+                mask32(bad_lanes(a), bad_lanes(b)),
+            )
+        }
+    }
 }
 
 /// simdjson's escape scanner: which bytes are escaped by an odd backslash run.
@@ -321,6 +391,88 @@ fn text_bad_bits(x: u64) -> u64 {
 #[inline(always)]
 fn hi_nul_bits(x: u64) -> u64 {
     (x & HI) | (x.wrapping_sub(LO) & !x & HI)
+}
+
+/// Folds one word into `acc` for the flavour (`CTL`: also < 0x20). OR-ing the folds of a
+/// word run leaves the high bit of `acc` set iff some byte is bad. Per lane: `x` keeps bytes
+/// >= 0x80, and the zero-lane test `(x - lo) & !x` flags a NUL (or a byte < 0x20 with `CTL`).
+/// Its borrows only reach lanes above a real hit, so the existence test is exact.
+#[inline(always)]
+fn bad_fold<const CTL: bool>(acc: u64, x: u64) -> u64 {
+    let lo = if CTL { LO * 0x20 } else { LO };
+    acc | x | (x.wrapping_sub(lo) & !x)
+}
+
+/// Whether a span holds a bad byte for the flavour: NUL or >= 0x80, and with `CTL` a raw
+/// control byte (jsonb must escape those; text keeps them). Checked once per
+/// span, after the scan, instead of per word: the scanners only search for their stop bytes.
+/// This is an existence test, so the blocks may overlap: the last block of a span is taken
+/// from its end, and short spans use `span_bad_words`.
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+pub fn span_bad<const CTL: bool>(raw: &[u8]) -> bool {
+    use std::arch::x86_64::{
+        __m128i, _mm_cmplt_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_set1_epi8,
+    };
+    let n = raw.len();
+    if n < 16 {
+        return span_bad_words::<CTL>(raw);
+    }
+    let limit = if CTL { 0x20 } else { 1 };
+    // SAFETY: SSE2 is enabled on every x86_64 target; each 16-byte load starts at an index
+    // `i` with `i + 16 <= n`, so it reads inside `raw`.
+    unsafe {
+        let lim = _mm_set1_epi8(limit);
+        let bad16 = |at: usize| {
+            let v: __m128i = _mm_loadu_si128(raw.as_ptr().add(at).cast());
+            _mm_movemask_epi8(_mm_cmplt_epi8(v, lim)) != 0
+        };
+        let mut i = 0;
+        while i + 16 <= n {
+            if bad16(i) {
+                return true;
+            }
+            i += 16;
+        }
+        // The rest of the span is covered by the block that ends at `n`.
+        i < n && bad16(n - 16)
+    }
+}
+
+/// Portable form of `span_bad`: the same test on words.
+#[cfg(not(target_arch = "x86_64"))]
+#[inline(always)]
+pub fn span_bad<const CTL: bool>(raw: &[u8]) -> bool {
+    span_bad_words::<CTL>(raw)
+}
+
+/// Word form of `span_bad`: eight bytes per step, the last word overlapping. A span under
+/// eight bytes is copied into a word padded with spaces (0x20, which is good for both
+/// flavours), so it takes the same test.
+#[inline(always)]
+fn span_bad_words<const CTL: bool>(raw: &[u8]) -> bool {
+    let n = raw.len();
+    if n < 8 {
+        let mut pad = [b' '; 8];
+        pad[..n].copy_from_slice(raw);
+        return bad_fold::<CTL>(0, u64::from_le_bytes(pad)) & HI != 0;
+    }
+    let mut acc = 0u64;
+    let mut i = 0;
+    while i + 8 <= n {
+        acc = bad_fold::<CTL>(
+            acc,
+            u64::from_le_bytes(raw[i..i + 8].try_into().unwrap_or([0; 8])),
+        );
+        i += 8;
+    }
+    if i < n {
+        acc = bad_fold::<CTL>(
+            acc,
+            u64::from_le_bytes(raw[n - 8..].try_into().unwrap_or([0; 8])),
+        );
+    }
+    acc & HI != 0
 }
 
 /// High bit set in each byte lane of `x` equal to `b`. Lanes above the first
@@ -442,11 +594,116 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
         Ok(&self.b[s..e])
     }
 
-    /// Positioned just after an opening quote. Returns (start, end, escaped, dirty):
+    /// Positioned just after an opening quote. Returns (start, end, escaped, dirty) for a text
+    /// string: `dirty` is set when the bytes before the closing quote hold a NUL or a byte
+    /// >= 0x80 (see `Span::dirty`). Raw control bytes are not flagged: text keeps them.
+    #[inline(always)]
+    fn string_body(&mut self) -> Result<(usize, usize, bool, bool), DecodeError> {
+        #[cfg(target_arch = "aarch64")]
+        if SIMD {
+            return self.string_body_text();
+        }
+        #[cfg(target_arch = "x86_64")]
+        if SIMD {
+            return self.string_body_simd();
+        }
+        let start = self.i;
+        self.string_text(start, start, false, false)
+    }
+
+    /// Portable text string: scans to the closing quote, then checks the span once.
+    /// `dirty` carries the flags of windows already scanned before `at`.
+    #[inline(always)]
+    fn string_text(
+        &mut self,
+        start: usize,
+        at: usize,
+        esc: bool,
+        dirty: bool,
+    ) -> Result<(usize, usize, bool, bool), DecodeError> {
+        let (pos, esc) = self.string_find(at, esc)?;
+        self.i = pos + 1;
+        // Every byte between the quotes is content, escapes included.
+        Ok((
+            start,
+            pos,
+            esc,
+            dirty || span_bad::<false>(&self.b[start..pos]),
+        ))
+    }
+
+    /// Scans to the closing quote of a string whose contents start at `at`, searching only for
+    /// the quote and the backslash. Returns the quote's position and whether an escape was seen.
+    #[inline(always)]
+    fn string_find(&self, at: usize, esc: bool) -> Result<(usize, bool), DecodeError> {
+        let mut at = at;
+        let mut esc = esc;
+        loop {
+            let pos = match self.b.get(at..at + 8) {
+                Some(chunk) => {
+                    let x = u64::from_le_bytes(chunk.try_into().unwrap_or([0; 8]));
+                    let m = eq_mask(x, b'"') | eq_mask(x, b'\\');
+                    if m == 0 {
+                        at += 8;
+                        continue;
+                    }
+                    at + (m.trailing_zeros() / 8) as usize
+                }
+                None => {
+                    let rest = self.b.get(at..).ok_or(DecodeError::Eof)?;
+                    at + memchr2(b'"', b'\\', rest).ok_or(DecodeError::Eof)?
+                }
+            };
+            if self.b[pos] == b'"' {
+                return Ok((pos, esc));
+            }
+            esc = true;
+            at = pos + 2;
+        }
+    }
+
+    /// NEON text string scan. A window without a quote or backslash only folds its bad lanes
+    /// into a vector accumulator (no movemask); the span is tested once, where it ends.
+    #[cfg(target_arch = "aarch64")]
+    #[inline(always)]
+    fn string_body_text(&mut self) -> Result<(usize, usize, bool, bool), DecodeError> {
+        let start = self.i;
+        let mut at = start;
+        let mut esc = false;
+        let mut dirty = false;
+        let mut bad = simd::zero();
+        loop {
+            let Some(w) = self.b.get(at..at + 32) else {
+                let dirty = dirty || simd::any(bad);
+                return self.string_text(start, at, esc, dirty);
+            };
+            let w: &[u8; 32] = w.try_into().unwrap_or(&[0; 32]);
+            if !simd::has_quote_or_slash(w) {
+                bad = simd::fold_bad(bad, w);
+                at += 32;
+                continue;
+            }
+            let (q, bs, bd) = simd::text_window(w);
+            let tq = q.trailing_zeros();
+            let tb = bs.trailing_zeros();
+            if tq < tb {
+                let pos = at + tq as usize;
+                self.i = pos + 1;
+                let dirty = dirty || simd::any(bad) || bd & ((1u32 << tq) - 1) != 0;
+                return Ok((start, pos, esc, dirty));
+            }
+            dirty |= bd & ((1u32 << tb) - 1) != 0;
+            esc = true;
+            at += tb as usize + 2;
+        }
+    }
+
+    /// Container strings (jsonb): HEAD's scan, which also flags raw control bytes.
+    /// Returns (start, end, escaped, dirty):
     /// `dirty` is set when the bytes before the closing quote hold a NUL or a byte
     /// >= 0x80 (see `Span::dirty`). Scans 8 or 32 bytes per step.
     #[inline(always)]
-    fn string_body(&mut self) -> Result<(usize, usize, bool, bool), DecodeError> {
+    fn string_body_ctl(&mut self) -> Result<(usize, usize, bool, bool), DecodeError> {
         #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if SIMD {
             return self.string_body_simd();
@@ -551,6 +808,7 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
             end: e as u32,
             kind,
             dirty: false,
+            ctl: false,
         };
         match c {
             b'"' => {
@@ -558,6 +816,7 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
                 let (s, e, esc, dirty) = self.string_body()?;
                 Ok(Span {
                     dirty,
+                    ctl: !(SIMD && cfg!(target_arch = "x86_64")),
                     ..span(s, e, if esc { Kind::StrEsc } else { Kind::Str })
                 })
             }
@@ -723,7 +982,7 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
             match c {
                 b'"' => {
                     self.i = at;
-                    let (_, _, esc, d) = self.string_body()?;
+                    let (_, _, esc, d) = self.string_body_ctl()?;
                     dirty |= d | esc;
                     at = self.i;
                 }

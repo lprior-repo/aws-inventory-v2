@@ -4,7 +4,7 @@
 
 use crate::endpoints::{self, Override, Route};
 use crate::retry::{self, MAX_ATTEMPTS, Rng, Verdict};
-use crate::shard::Slice;
+use crate::shard::{Slice, apply_narrow};
 use fastpath::copy::{CopyBuf, HEADER, row_prefix};
 use fastpath::http::Conn;
 use fastpath::sigv4::{self, Credentials};
@@ -710,13 +710,8 @@ impl Run {
             let token = (!self.token.is_empty()).then_some(self.token.as_slice());
             (self.entry.encode_request)(token, &mut self.req);
             if let Some(slice) = &self.shard {
-                fastpath::append_filter(
-                    &self.entry.meta,
-                    &mut self.req,
-                    slice.filter,
-                    &slice.values,
-                )
-                .map_err(|_| "ShardFilter".to_owned())?;
+                apply_narrow(&self.entry.meta, &mut self.req, &slice.narrow)
+                    .map_err(|_| "ShardFilter".to_owned())?;
             }
             let more = self.fetch_page().await.map_err(|f| f.code())?;
             // Covers whatever the page wrote beyond its body-sized reservation.
@@ -1427,8 +1422,10 @@ mod tests {
             .swap_remove(0);
         spec.shard = Some(Slice {
             index: 0,
-            filter: "instance-id",
-            values: values.into(),
+            narrow: crate::shard::Narrow::Filter {
+                name: "instance-id",
+                values: values.into(),
+            },
         });
         let result = run(shared(addr, stop_rx, None), spec).await;
 

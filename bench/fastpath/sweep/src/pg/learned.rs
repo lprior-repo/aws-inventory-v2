@@ -1,5 +1,6 @@
-//! Pages of each scope in the previous sweep of an account. A sweep reads them before it
-//! starts its chains, so a scope that needed many pages then is split into shards.
+//! What the previous sweep of an account says about its scopes, read before the sweep starts
+//! its chains. Pages decide which scopes are sharded. For a scope that splits by name, the
+//! names of its rows (their first characters, counted) decide where the shards split.
 
 use super::conn::{SslChoice, connect, db};
 use crate::Result;
@@ -8,9 +9,22 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tokio_postgres::Config;
 
-/// Pages by (service, operation, region). Missing scopes have no learned count.
+/// An operation that splits by name: its table and the column that holds the name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NameScope {
+    pub service: String,
+    pub operation: String,
+    pub table: String,
+    pub column: String,
+}
+
+/// Pages and name heads by (service, operation, region). Missing scopes have no learned count.
 #[derive(Default, Debug, PartialEq, Eq)]
-pub struct Learned(HashMap<(String, String, String), u64>);
+pub struct Learned {
+    pages: HashMap<(String, String, String), u64>,
+    /// `(first fastpath::shard::NAME_DEPTH characters of a name, names with that head)`.
+    heads: HashMap<(String, String, String), Vec<(String, u64)>>,
+}
 
 /// A sharded listing pays one successful response even when its slice is empty.  Remove
 /// those mandatory responses before comparing with the unsharded threshold, then add back
@@ -24,29 +38,52 @@ fn unsharded_pages(sum: i64, responses: i64) -> u64 {
 
 impl Learned {
     pub fn insert(&mut self, service: &str, operation: &str, region: &str, pages: u64) {
-        self.0.insert(
-            (service.to_owned(), operation.to_owned(), region.to_owned()),
-            pages,
-        );
+        self.pages.insert(key(service, operation, region), pages);
     }
 
     /// Pages the scope needed last time, or 0 when it is not known.
     pub fn pages(&self, service: &str, operation: &str, region: &str) -> u64 {
-        self.0
-            .get(&(service.to_owned(), operation.to_owned(), region.to_owned()))
+        self.pages
+            .get(&key(service, operation, region))
             .copied()
             .unwrap_or(0)
     }
+
+    pub fn insert_heads(
+        &mut self,
+        service: &str,
+        operation: &str,
+        region: &str,
+        heads: Vec<(String, u64)>,
+    ) {
+        self.heads.insert(key(service, operation, region), heads);
+    }
+
+    /// The name heads of the scope's previous rows. Empty when they are not known.
+    pub fn heads(&self, service: &str, operation: &str, region: &str) -> &[(String, u64)] {
+        self.heads
+            .get(&key(service, operation, region))
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+}
+
+fn key(service: &str, operation: &str, region: &str) -> (String, String, String) {
+    (service.to_owned(), operation.to_owned(), region.to_owned())
 }
 
 /// Reads the pages of each scope in the latest complete or partial sweep of `account`,
-/// summed over its shards. The result is empty when there is no such sweep, or when the
-/// schema does not exist yet. Uses its own connection, so the control connection is free.
+/// summed over its shards. For each scope of `names` that needed at least `shard_pages`
+/// pages, it also reads the name heads of that sweep's rows. The result is empty when there is
+/// no such sweep, or when the schema does not exist yet. Uses its own connection, so the
+/// control connection is free.
 pub async fn load(
     config: &Config,
     choice: SslChoice,
     tls: Option<Arc<ClientConfig>>,
     account: &str,
+    shard_pages: u64,
+    names: &[NameScope],
 ) -> Result<Learned> {
     let client = connect(config, choice, tls).await?;
     let present: Option<String> = client
@@ -75,12 +112,12 @@ pub async fn load(
                  FROM successful \
                  GROUP BY service, operation, region \
              ) \
-             SELECT o.service, o.operation, o.region, \
+             SELECT o.service, o.operation, o.region, o.sweep_id, \
                     sum(o.pages)::int8, count(*)::int8 \
              FROM fastsweep.outcomes o \
              JOIN latest l ON l.service = o.service AND l.operation = o.operation \
                           AND l.region = o.region AND l.sweep_id = o.sweep_id \
-             GROUP BY o.service, o.operation, o.region",
+             GROUP BY o.service, o.operation, o.region, o.sweep_id",
             &[&account],
         )
         .await
@@ -90,14 +127,41 @@ pub async fn load(
         let service: String = row.get(0);
         let operation: String = row.get(1);
         let region: String = row.get(2);
-        let sum: i64 = row.get(3);
-        let responses: i64 = row.get(4);
-        learned.insert(
-            &service,
-            &operation,
-            &region,
-            unsharded_pages(sum, responses),
+        let sweep_id: i64 = row.get(3);
+        let sum: i64 = row.get(4);
+        let responses: i64 = row.get(5);
+        let pages = unsharded_pages(sum, responses);
+        learned.insert(&service, &operation, &region, pages);
+        if shard_pages == 0 || pages < shard_pages {
+            continue;
+        }
+        let Some(scope) = names
+            .iter()
+            .find(|n| n.service == service && n.operation == operation)
+        else {
+            continue;
+        };
+        let sql = format!(
+            "SELECT left(t.\"{}\", {}), count(*)::int8 FROM fastsweep.\"{}\" t \
+             WHERE t.sweep_id = $1 AND t.region = $2 AND t.\"{}\" IS NOT NULL GROUP BY 1",
+            scope.column,
+            fastpath::shard::NAME_DEPTH,
+            scope.table,
+            scope.column
         );
+        let heads = client
+            .query(sql.as_str(), &[&sweep_id, &region])
+            .await
+            .map_err(db)?;
+        let heads: Vec<(String, u64)> = heads
+            .iter()
+            .map(|h| {
+                let head: String = h.get(0);
+                let count: i64 = h.get(1);
+                (head, u64::try_from(count).unwrap_or(0))
+            })
+            .collect();
+        learned.insert_heads(&service, &operation, &region, heads);
     }
     Ok(learned)
 }
@@ -107,12 +171,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_missing_scope_has_no_learned_pages() {
+    fn a_missing_scope_has_no_learned_pages_or_heads() {
         let mut learned = Learned::default();
         learned.insert("ec2", "DescribeInstances", "us-east-1", 59);
         assert_eq!(learned.pages("ec2", "DescribeInstances", "us-east-1"), 59);
         assert_eq!(learned.pages("ec2", "DescribeInstances", "eu-west-1"), 0);
         assert_eq!(learned.pages("ec2", "DescribeVolumes", "us-east-1"), 0);
+        assert!(
+            learned
+                .heads("logs", "DescribeLogGroups", "us-east-1")
+                .is_empty()
+        );
+        learned.insert_heads(
+            "logs",
+            "DescribeLogGroups",
+            "us-east-1",
+            vec![("/aws/la".into(), 7)],
+        );
+        assert_eq!(
+            learned.heads("logs", "DescribeLogGroups", "us-east-1"),
+            &[("/aws/la".to_owned(), 7)]
+        );
     }
 
     #[test]

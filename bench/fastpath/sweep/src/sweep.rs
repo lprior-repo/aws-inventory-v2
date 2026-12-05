@@ -391,6 +391,7 @@ async fn sweep(
     let sharding = schedule::Sharding {
         shard_pages: cfg.shard_pages,
         shards: cfg.shards,
+        name_shards: cfg.name_shards,
         learn: slot.as_ref().map(|d| d.writers.clone()),
     };
     let collected = schedule::collect(

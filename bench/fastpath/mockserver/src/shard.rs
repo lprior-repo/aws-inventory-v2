@@ -185,3 +185,140 @@ mod tests {
         assert_eq!(shard_of(&[], "vol", 16), None);
     }
 }
+
+/// Which name family a name-split operation lists: CloudWatch Logs log groups, or SSM
+/// parameters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NameKind {
+    LogGroups,
+    Parameters,
+}
+
+const APPS: [&str; 12] = [
+    "checkout", "billing", "ingest", "search", "auth", "orders", "reports", "etl", "api", "worker",
+    "notify", "render",
+];
+const ENVS: [&str; 3] = ["prod", "staging", "dev"];
+const KEYS: [&str; 5] = ["db_host", "api_key", "timeout", "feature.flag", "endpoint"];
+
+/// The name of an item, derived from the hash `h` of its region, operation and index. The
+/// families are realistic: most log groups sit under `/aws/lambda/`, and most parameters under
+/// `/app/<env>/`. The unique hex suffix keeps every name distinct. Names use only characters
+/// the sweep's name charsets allow.
+pub fn item_name(kind: NameKind, h: u64) -> String {
+    let app = APPS[((h >> 4) % APPS.len() as u64) as usize];
+    let env = ENVS[((h >> 12) % ENVS.len() as u64) as usize];
+    let key = KEYS[((h >> 20) % KEYS.len() as u64) as usize];
+    let x = (h >> 32) as u32;
+    let family = (h >> 8) % 100;
+    match kind {
+        NameKind::LogGroups => match family {
+            0..=59 => format!("/aws/lambda/{app}-{env}-{x:08x}"),
+            60..=74 => format!("/aws/ecs/{app}-{x:08x}"),
+            75..=84 => format!("/ecs/{app}-{x:08x}"),
+            85..=92 => format!("/app/{env}/{app}/{x:08x}"),
+            _ => format!("{app}-{env}-{x:08x}"),
+        },
+        NameKind::Parameters => match family {
+            0..=69 => format!("/app/{env}/{app}/{key}-{x:08x}"),
+            70..=89 => format!("/{app}/{env}/{x:08x}"),
+            _ => format!("{app}-{x:08x}.{env}"),
+        },
+    }
+}
+
+/// The string member `key` of a JSON request body, if present.
+pub fn json_string_member(body: &[u8], key: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_slice(body).ok()?;
+    value.get(key)?.as_str().map(str::to_owned)
+}
+
+/// The `Values` of the `Name` `BeginsWith` parameter filters of a JSON request body. Empty
+/// when the body has none.
+pub fn parameter_values(body: &[u8]) -> Vec<String> {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return Vec::new();
+    };
+    let Some(filters) = value.get("ParameterFilters").and_then(|f| f.as_array()) else {
+        return Vec::new();
+    };
+    filters
+        .iter()
+        .filter(|f| {
+            f.get("Key").and_then(|k| k.as_str()) == Some("Name")
+                && f.get("Option").and_then(|o| o.as_str()) == Some("BeginsWith")
+        })
+        .filter_map(|f| f.get("Values")?.as_array())
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect()
+}
+
+/// Whether `name` starts with one of `prefixes`. No prefixes match every name.
+pub fn begins_with_any(prefixes: &[String], name: &str) -> bool {
+    prefixes.is_empty() || prefixes.iter().any(|p| name.starts_with(p.as_str()))
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::*;
+
+    #[test]
+    fn names_use_the_charsets_the_sweep_splits_by() {
+        for h in (0..5000_u64).map(|i| i.wrapping_mul(0x9E37_79B9_7F4A_7C15)) {
+            let log = item_name(NameKind::LogGroups, h);
+            assert!(
+                log.chars()
+                    .all(|c| fastpath::shard::LOG_NAME_CHARS.contains(c)),
+                "{log}"
+            );
+            let param = item_name(NameKind::Parameters, h);
+            assert!(
+                param
+                    .chars()
+                    .all(|c| fastpath::shard::PARAMETER_NAME_CHARS.contains(c)),
+                "{param}"
+            );
+        }
+    }
+
+    #[test]
+    fn log_groups_are_mostly_lambda_and_parameters_are_mostly_app() {
+        let n = 4000_u64;
+        let lambda = (0..n)
+            .filter(|i| {
+                item_name(NameKind::LogGroups, i.wrapping_mul(0x9E37_79B9_7F4A_7C15))
+                    .starts_with("/aws/lambda/")
+            })
+            .count();
+        let app = (0..n)
+            .filter(|i| {
+                item_name(NameKind::Parameters, i.wrapping_mul(0x9E37_79B9_7F4A_7C15))
+                    .starts_with("/app/")
+            })
+            .count();
+        assert!(lambda > 2000 && lambda < 2600, "{lambda}");
+        assert!(app > 2400 && app < 3200, "{app}");
+    }
+
+    #[test]
+    fn json_requests_yield_their_prefix_and_filter_values() {
+        assert_eq!(
+            json_string_member(
+                br#"{"logGroupNamePrefix":"/aws/la","limit":50}"#,
+                "logGroupNamePrefix"
+            )
+            .as_deref(),
+            Some("/aws/la")
+        );
+        assert!(json_string_member(b"{}", "logGroupNamePrefix").is_none());
+        let body = br#"{"ParameterFilters":[{"Key":"Name","Option":"BeginsWith","Values":["/app/","tools-"]}]}"#;
+        assert_eq!(
+            parameter_values(body),
+            vec!["/app/".to_owned(), "tools-".to_owned()]
+        );
+        assert!(parameter_values(b"{}").is_empty());
+        assert!(begins_with_any(&[], "anything"));
+        assert!(!begins_with_any(&["/x".to_owned()], "/aws"));
+    }
+}

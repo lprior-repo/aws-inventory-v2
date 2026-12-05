@@ -435,6 +435,12 @@ sweep runs against a database at a time.
 **Other settings.** `--regions a,b,c` skips discovery. `--services ec2,iam` limits the
 modules, and `--include list_resources` adds the opt-in operation.
 
+**Sharding.** With a database, scopes that met `--shard-pages` in their latest successful
+history can be split across chains. `--shard-pages 0` disables sharding. EC2 splits by
+resource-ID ranges. CloudWatch Logs and SSM use complete one-character name lanes from each
+service's modeled alphabet; if the full alphabet does not fit `--name-shards` or cannot be
+proved complete, the scope uses one unsharded chain. SSM packs up to 50 lanes per request.
+
 **Timeouts and budgets.**
 
 - `--deadline-secs` (default 300, at most 86400) bounds the whole run, credentials included.
@@ -452,6 +458,8 @@ modules, and `--include list_resources` adds the opt-in operation.
   256 KiB steps before decoding a page. HTTP response bodies have separate per-connection
   caps of 64 MiB on the wire and after decompression; this temporary memory is outside the
   row-batch budget.
+- `--name-shards` (default 1024) caps the complete root lanes used for name-split scopes.
+  Scopes whose alphabet exceeds the cap fall back to one chain.
 - `--writers N` (default 4, 1 to 64) sets the connections that load batches into PostgreSQL.
 
 **Retries.** Throttling, 5xx and connection errors are retried with exponential backoff

@@ -853,7 +853,12 @@ fn e2e_second_sweep_shards_the_learned_listings() {
             exp_b.total(),
             "resources, sharded"
         );
-        let shards = shard_outcomes(&db, id).await;
+        // The EC2 scopes only: log groups and parameters split by name, into their own shards.
+        let shards: Vec<_> = shard_outcomes(&db, id)
+            .await
+            .into_iter()
+            .filter(|s| SHARDED_TABLES.contains(&s.0.as_str()))
+            .collect();
         let want: Vec<String> = (0..16).map(|i| i.to_string()).collect();
         for (table, region) in &scopes {
             let mut got: Vec<String> = shards

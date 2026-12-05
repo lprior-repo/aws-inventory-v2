@@ -141,15 +141,16 @@ impl Drop for AbortOnDrop {
 pub struct Sharding {
     pub shard_pages: u32,
     pub shards: usize,
+    pub name_shards: usize,
     /// The database to learn from. `None` without a database, so nothing is sharded.
     pub learn: Option<Writers>,
 }
 
-/// Runs every selected chain. Identity always runs; automatic region discovery
-/// runs only when regions were not supplied explicitly. Explicit regions also
-/// suppress the discovery operation (there is currently no separate
-/// `--operation` selector). Global chains and the selected regions start at
-/// once. The other regions start when discovery answers.
+/// Runs every selected chain. Identity always runs; automatic region discovery runs
+/// only when regions were not supplied explicitly (explicit regions also suppress the
+/// discovery operation). Global chains start at once. The regional chains start once the
+/// account is known (identity answers), so they can be split by the account's learned
+/// shard plan; the other regions start when discovery answers.
 pub async fn collect(
     shared: Shared,
     ops: &[&'static OpEntry],
@@ -236,7 +237,7 @@ pub async fn collect(
     }
     let identity_time = identity_result.elapsed();
     let learning_needed = plain.iter().any(|entry| entry.meta.shard.is_some());
-    let plan = plan_for(&sharding, account.as_deref(), learning_needed).await;
+    let plan = plan_for(&sharding, account.as_deref(), &plain, learning_needed).await;
 
     let home = vec![home_region.to_owned()];
     let started_now = explicit_regions.clone().unwrap_or_else(|| home.clone());
@@ -248,12 +249,12 @@ pub async fn collect(
         (None, Some(discovery_task)) => {
             let found = discovery_task.await.map_err(join_error)?;
             let discovery_time = found.elapsed();
-            let regions = if found.status == Status::Ok {
+            let names = if found.status == Status::Ok {
                 region_names(&found.captured)
             } else {
                 Vec::new()
             };
-            let regions = if regions.is_empty() {
+            let regions = if names.is_empty() {
                 let (status, code) = if found.status == Status::Ok {
                     (Status::Error, Some("NoRegions".to_owned()))
                 } else {
@@ -263,7 +264,7 @@ pub async fn collect(
                 home
             } else {
                 // The home region already runs; start the rest.
-                let mut names = regions;
+                let mut names = names;
                 names.retain(|r| r != home_region);
                 spawn_regional(&mut set, &shared, &plain, &names, &plan);
                 let mut all = names;
@@ -330,10 +331,15 @@ fn unknown_regions(
 
 /// The shard plan of this sweep: the learned pages of the account, when there is a database
 /// to read them from. Without one, or when reading fails, nothing is sharded.
-async fn plan_for(sharding: &Sharding, account: Option<&str>, learning_needed: bool) -> Plan {
+async fn plan_for(
+    sharding: &Sharding,
+    account: Option<&str>,
+    ops: &[&'static OpEntry],
+    learning_needed: bool,
+) -> Plan {
     // Do not open a second database connection (or wait on Postgres) when sharding is
     // disabled. This is also important for --no-db/filtered runs where no learner is needed.
-    if !learning_needed || sharding.shard_pages == 0 || sharding.shards == 0 {
+    if !learning_needed || sharding.shard_pages == 0 {
         return Plan::default();
     }
     let (Some(writers), Some(account)) = (&sharding.learn, account) else {
@@ -342,6 +348,22 @@ async fn plan_for(sharding: &Sharding, account: Option<&str>, learning_needed: b
     // Learning is an optimization; bound it independently of the normal request timeout so a
     // slow or unreachable database cannot hold startup after identity has succeeded.
     const LEARNING_TIMEOUT: Duration = Duration::from_secs(5);
+    let names: Vec<learned::NameScope> = ops
+        .iter()
+        .filter_map(|e| {
+            let column = match e.meta.shard? {
+                fastpath::shard::Shard::Prefix { column, .. }
+                | fastpath::shard::Shard::BeginsWith { column, .. } => column,
+                fastpath::shard::Shard::Filter { .. } => return None,
+            };
+            Some(learned::NameScope {
+                service: module_of(e),
+                operation: e.meta.operation.to_owned(),
+                table: e.meta.table.to_owned(),
+                column: column.to_owned(),
+            })
+        })
+        .collect();
     match tokio::time::timeout(
         LEARNING_TIMEOUT,
         learned::load(
@@ -349,11 +371,18 @@ async fn plan_for(sharding: &Sharding, account: Option<&str>, learning_needed: b
             writers.choice,
             writers.tls.clone(),
             account,
+            u64::from(sharding.shard_pages),
+            &names,
         ),
     )
     .await
     {
-        Ok(Ok(learned)) => Plan::new(sharding.shard_pages, sharding.shards, learned),
+        Ok(Ok(learned)) => Plan::new(
+            sharding.shard_pages,
+            sharding.shards,
+            sharding.name_shards,
+            learned,
+        ),
         Ok(Err(e)) => {
             eprintln!(
                 "fastsweep: warning: no sharding this sweep, the previous sweep could not be read: {e}"
@@ -608,6 +637,7 @@ mod tests {
             Sharding {
                 shard_pages: 0,
                 shards: 0,
+                name_shards: 0,
                 learn: None,
             },
         )
