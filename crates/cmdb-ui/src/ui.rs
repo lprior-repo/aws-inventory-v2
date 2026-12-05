@@ -300,8 +300,7 @@ script_mod! {
                             graph_host := View{
                                     width: Fill height: Fill
                                     flow: Down spacing: theme.space_2
-                                    View{
-                                        new_batch: true
+                                    CachedView{
                                         width: Fill height: Fit flow: Down spacing: theme.space_2
                                         map_filters := View{width: Fill height: Fit flow: Right spacing: 8
                                             map_back := mod.widgets.InspectorAction{text: "Back"}

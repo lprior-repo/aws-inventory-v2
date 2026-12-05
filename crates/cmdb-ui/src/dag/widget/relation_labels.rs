@@ -59,7 +59,7 @@ impl DagView {
         self.draw_node.end_many_instances(cx);
     }
 
-    /// Relation text, drawn after the vector pass.
+    /// Relation text, drawn above the chip backings.
     pub(super) fn paint_relation_text(&mut self, cx: &mut Cx2d) {
         let alpha = self.relation_alpha();
         if alpha <= 0.0 {

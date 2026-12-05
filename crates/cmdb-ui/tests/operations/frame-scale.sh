@@ -52,7 +52,7 @@ for run in "$first_run" warm; do
         exit 1
     fi
     printf '%s: %s\n' "$run" "$report"
-    grep -E 'FIRST PRESENT ON GLASS|^(gpu=|duration_requested_s=|nodes=|draw_cadence_ms:|gpu_busy_ms:)' "$log"
+    grep -E 'FIRST PRESENT ON GLASS|^(gpu=|window_width_height_scale=|harness_start_to_ready_ms=|duration_requested_s=|nodes=|draw_cadence_ms:|gpu_busy_ms:)' "$log"
 done
 
 printf 'Detailed reports: %s/frame-%s.log and %s/frame-warm.log\n' "$artifacts" "$first_run" "$artifacts"

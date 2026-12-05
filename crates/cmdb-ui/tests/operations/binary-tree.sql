@@ -1,5 +1,5 @@
 -- Dense relationship-map workload from the shared operations fixture.
--- Adds child -> parent links for items 2 through 500 (499 edges).
+-- Adds parent -> child links for items 2 through 500 (499 edges).
 INSERT INTO inventory.edges
 SELECT p.account,p.region,p.kind,p.id,
        c.account,c.region,c.kind,c.id,
