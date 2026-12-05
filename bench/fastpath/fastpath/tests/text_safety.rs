@@ -278,3 +278,59 @@ fn a_bad_byte_is_caught_at_every_position_around_the_block_boundaries() {
         }
     }
 }
+
+#[test]
+fn xml_bad_byte_is_caught_at_every_position_around_the_scan_windows() {
+    // The XML text scanner looks at 32-byte windows before the `<` that ends the text.
+    let e = entry("ec2_describe_vpcs");
+    for len in [1usize, 7, 31, 32, 33, 40, 63, 64, 65, 70] {
+        for at in 0..len {
+            for bad in [0u8, 0xff] {
+                let mut raw = vec![b'a'; len];
+                raw[at] = bad;
+                let body = vpc_response(&raw, b"10.0.0.0/16", b"k", b"v");
+                let rows = decode(e, &body);
+                let expected: String = raw
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &c)| if i == at { FFFD } else { c as char })
+                    .collect();
+                assert_eq!(
+                    text_of(&rows[0], column(e, "vpc_id")),
+                    expected,
+                    "len {len} at {at} byte {bad:#x}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn jsonb_container_bad_byte_is_caught_at_every_position_around_the_skip_blocks() {
+    // The Tags array is captured as one container: its bytes are scanned in 64-byte blocks.
+    let e = entry("secrets_manager_list_secrets");
+    for len in [1usize, 7, 8, 40, 63, 64, 65, 100, 127, 128, 129, 200] {
+        for at in 0..len {
+            for bad in [0u8, 0xff] {
+                let mut value = vec![b'a'; len];
+                value[at] = bad;
+                let mut body = secrets_prefix();
+                body.extend_from_slice(br#"{"Name":"n","Tags":[{"Key":"k","Value":""#);
+                body.extend_from_slice(&value);
+                body.extend_from_slice(br#""}]}]}"#);
+                let rows = decode(e, &body);
+                let expected: String = value
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &c)| if i == at { FFFD } else { c as char })
+                    .collect();
+                let tags = jsonb_of(&rows[0], column(e, "tags"));
+                assert_eq!(
+                    tags,
+                    json!([{"Key": "k", "Value": expected}]),
+                    "len {len} at {at} byte {bad:#x}"
+                );
+            }
+        }
+    }
+}

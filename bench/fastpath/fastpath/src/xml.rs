@@ -7,7 +7,7 @@
 //! the five predefined entities and numeric character references, comments
 //! and processing instructions. CDATA and DOCTYPE are rejected, not guessed.
 
-use crate::json::{DecodeError, Kind, Span, needs_text_check, push_text, write_string};
+use crate::json::{DecodeError, Kind, Span, push_text, write_string};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Tag {
@@ -31,16 +31,21 @@ mod simd {
     //! a runtime check; loads read exactly the borrowed 32-byte array.
     use std::arch::x86_64::*;
 
-    /// Bits for `<` and `&` in a 32-byte window.
+    /// Bits for `<`, `&`, and bytes that are >= 0x80 or NUL (`bad`) in a 32-byte window.
     #[inline(always)]
-    pub fn lt_amp(p: &[u8; 32]) -> (u32, u32) {
+    pub fn lt_amp(p: &[u8; 32]) -> (u32, u32, u32) {
         unsafe {
             let v = _mm256_loadu_si256(p.as_ptr().cast());
             let lt =
                 _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'<' as i8))) as u32;
             let amp =
                 _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'&' as i8))) as u32;
-            (lt, amp)
+            // High bit (>= 0x80) or NUL: movemask reads the high bit of each lane.
+            let bad = _mm256_movemask_epi8(_mm256_or_si256(
+                v,
+                _mm256_cmpeq_epi8(v, _mm256_setzero_si256()),
+            )) as u32;
+            (lt, amp, bad)
         }
     }
 
@@ -101,9 +106,19 @@ mod simd {
     }
 
     #[inline(always)]
-    pub fn lt_amp(p: &[u8; 32]) -> (u32, u32) {
+    #[allow(unused_unsafe)]
+    pub fn lt_amp(p: &[u8; 32]) -> (u32, u32, u32) {
         let v = load(p);
-        (eq(v, b'<'), eq(v, b'&'))
+        // Bad = >= 0x80 or NUL.
+        let bad = unsafe {
+            let hi = vdupq_n_u8(0x80);
+            let zero = vdupq_n_u8(0);
+            mask32(
+                vorrq_u8(vcgeq_u8(v.0, hi), vceqq_u8(v.0, zero)),
+                vorrq_u8(vcgeq_u8(v.1, hi), vceqq_u8(v.1, zero)),
+            )
+        };
+        (eq(v, b'<'), eq(v, b'&'), bad)
     }
 
     #[inline(always)]
@@ -145,29 +160,35 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
         &self.b[t.name_start as usize..t.name_end as usize]
     }
 
-    /// Position of the next `<` at or after `from`, and whether a `&` was seen first.
+    /// Position of the next `<` at or after `from`; whether a `&` was seen first; and
+    /// whether a byte before it is NUL or >= 0x80 (the text is then `Span::dirty`).
     #[inline(always)]
-    fn find_lt(&self, from: usize) -> Result<(usize, bool), DecodeError> {
+    fn find_lt(&self, from: usize) -> Result<(usize, bool, bool), DecodeError> {
         let mut at = from;
         let mut amp = false;
+        let mut dirty = false;
         #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if SIMD {
             while let Some(w) = self.b.get(at..at + 32) {
-                let (lt, a) = simd::lt_amp(w.try_into().unwrap_or(&[0; 32]));
+                let (lt, a, bad) = simd::lt_amp(w.try_into().unwrap_or(&[0; 32]));
                 if lt != 0 {
                     let k = lt.trailing_zeros();
-                    amp |= a & ((1u32 << k) - 1) != 0;
-                    return Ok((at + k as usize, amp));
+                    let below = (1u32 << k) - 1;
+                    amp |= a & below != 0;
+                    dirty |= bad & below != 0;
+                    return Ok((at + k as usize, amp, dirty));
                 }
                 amp |= a != 0;
+                dirty |= bad != 0;
                 at += 32;
             }
         }
         while let Some(&c) = self.b.get(at) {
             if c == b'<' {
-                return Ok((at, amp));
+                return Ok((at, amp, dirty));
             }
             amp |= c == b'&';
+            dirty |= c == 0 || c >= 0x80;
             at += 1;
         }
         Err(DecodeError::Eof)
@@ -186,7 +207,7 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
     #[inline(always)]
     pub fn lt(&mut self) -> Result<usize, DecodeError> {
         loop {
-            let (lt, _) = self.find_lt(self.i)?;
+            let (lt, _, _) = self.find_lt(self.i)?;
             match self.b.get(lt + 1) {
                 Some(b'!') => {
                     if self.b.get(lt..lt + 4) == Some(b"<!--") {
@@ -247,7 +268,7 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
                 let special = simd::json_special(w) & (((1u64 << len) - 1) as u32);
                 // Bytes >= 0x80 and NUL are not "special" for JSON, but PostgreSQL needs them
                 // checked (see `json::push_text`).
-                if special == 0 && !needs_text_check(&self.b[a..b]) {
+                if special == 0 && !s.dirty {
                     out.reserve(34 + 32);
                     let at = out.len();
                     // SAFETY: capacity >= at + 66 (reserved above); we write the
@@ -343,10 +364,11 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
                 start: self.i as u32,
                 end: self.i as u32,
                 kind: Kind::Str,
+                dirty: false,
             });
         }
         let start = self.i;
-        let (lt, amp) = self.find_lt(start)?;
+        let (lt, amp, dirty) = self.find_lt(start)?;
         if !self.is_close(lt) {
             return Err(DecodeError::Type(lt));
         }
@@ -362,6 +384,7 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
             start: start as u32,
             end: lt as u32,
             kind: if amp { Kind::StrEsc } else { Kind::Str },
+            dirty,
         })
     }
 
@@ -458,7 +481,7 @@ pub fn unescape_into(raw: &[u8], out: &mut Vec<u8>) -> Result<(), DecodeError> {
 pub fn json_str(out: &mut Vec<u8>, src: &[u8], s: Span) -> Result<(), DecodeError> {
     let raw = &src[s.start as usize..s.end as usize];
     if s.kind != Kind::StrEsc {
-        if needs_text_check(raw) {
+        if s.dirty {
             let mut tmp = Vec::with_capacity(raw.len());
             push_text(&mut tmp, raw);
             write_string(out, &tmp);
@@ -575,6 +598,7 @@ pub fn scratch_span(start: usize, end: usize) -> Result<Span, DecodeError> {
             start: a,
             end: b,
             kind: Kind::Container,
+            dirty: false,
         }),
         _ => Err(DecodeError::TooLarge),
     }
@@ -719,6 +743,7 @@ mod tests {
                 start: 0,
                 end: 10,
                 kind: Kind::StrEsc,
+                dirty: false,
             },
         )
         .unwrap();
@@ -731,6 +756,7 @@ mod tests {
                 start: 11,
                 end: 13,
                 kind: Kind::Str,
+                dirty: false,
             },
         )
         .unwrap();
@@ -741,6 +767,7 @@ mod tests {
                 start: 14,
                 end: 18,
                 kind: Kind::Str,
+                dirty: false,
             },
         )
         .unwrap();
@@ -761,6 +788,7 @@ mod value_tests {
             start: 0,
             end: src.len() as u32,
             kind: Kind::Num,
+            dirty: false,
         };
         let mut out = Vec::new();
         json_num(&mut out, src, s).map(|()| String::from_utf8(out).unwrap())

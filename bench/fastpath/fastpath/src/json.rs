@@ -44,6 +44,10 @@ pub struct Span {
     pub start: u32,
     pub end: u32,
     pub kind: Kind,
+    /// For `Str` and `Container`: the bytes hold a NUL or a byte >= 0x80, or (containers)
+    /// an escape. Set by the scanners as they classify the bytes, so text copies need no
+    /// second pass. Such spans take the checked copy (see `json::push_text`).
+    pub dirty: bool,
 }
 
 impl Span {
@@ -51,6 +55,7 @@ impl Span {
         start: 0,
         end: 0,
         kind: Kind::Missing,
+        dirty: false,
     };
 }
 
@@ -76,10 +81,11 @@ mod simd {
         pub backslash: u64,
         pub open: u64,
         pub close: u64,
+        pub bad: u64,
     }
 
     #[inline(always)]
-    fn half(p: &[u8; 32]) -> (u32, u32, u32, u32) {
+    fn half(p: &[u8; 32]) -> (u32, u32, u32, u32, u32) {
         unsafe {
             let v = _mm256_loadu_si256(p.as_ptr().cast());
             let folded = _mm256_or_si256(v, _mm256_set1_epi8(0x20));
@@ -90,33 +96,44 @@ mod simd {
                 as u32;
             let c = _mm256_movemask_epi8(_mm256_cmpeq_epi8(folded, _mm256_set1_epi8(b'}' as i8)))
                 as u32;
-            (q, b, o, c)
+            let bad = _mm256_movemask_epi8(_mm256_or_si256(
+                v,
+                _mm256_cmpeq_epi8(v, _mm256_setzero_si256()),
+            )) as u32;
+            (q, b, o, c, bad)
         }
     }
 
     #[inline(always)]
     pub fn masks(block: &[u8; 64]) -> Masks {
         let (lo, hi) = block.split_at(32);
-        let (q0, b0, o0, c0) = half(lo.try_into().unwrap_or(&[0; 32]));
-        let (q1, b1, o1, c1) = half(hi.try_into().unwrap_or(&[0; 32]));
+        let (q0, b0, o0, c0, d0) = half(lo.try_into().unwrap_or(&[0; 32]));
+        let (q1, b1, o1, c1, d1) = half(hi.try_into().unwrap_or(&[0; 32]));
         let j = |a: u32, b: u32| a as u64 | ((b as u64) << 32);
         Masks {
             quote: j(q0, q1),
             backslash: j(b0, b1),
             open: j(o0, o1),
             close: j(c0, c1),
+            bad: j(d0, d1),
         }
     }
 
     /// Quote and backslash bits in a 32-byte window.
     #[inline(always)]
-    pub fn string_window(p: &[u8; 32]) -> (u32, u32) {
+    pub fn string_window(p: &[u8; 32]) -> (u32, u32, u32) {
         unsafe {
             let v = _mm256_loadu_si256(p.as_ptr().cast());
             let q = _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'"' as i8))) as u32;
             let b =
                 _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'\\' as i8))) as u32;
-            (q, b)
+            // Bad = high bit (>= 0x80) or NUL: a lane's movemask bit is set for either,
+            // as cmpeq(v, 0) is 0xFF in a NUL lane.
+            let bad = _mm256_movemask_epi8(_mm256_or_si256(
+                v,
+                _mm256_cmpeq_epi8(v, _mm256_setzero_si256()),
+            )) as u32;
+            (q, b, bad)
         }
     }
 }
@@ -135,6 +152,7 @@ pub(crate) mod simd {
         pub backslash: u64,
         pub open: u64,
         pub close: u64,
+        pub bad: u64,
     }
 
     const WEIGHTS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
@@ -193,7 +211,19 @@ pub(crate) mod simd {
                     vceqq_u8(x[3], n),
                 ])
             };
+            // Bad = >= 0x80 or NUL, per byte.
+            let hi = vdupq_n_u8(0x80);
+            let zero = vdupq_n_u8(0);
+            let bad_of = |x: &[uint8x16_t; 4]| {
+                mask64([
+                    vorrq_u8(vcgeq_u8(x[0], hi), vceqq_u8(x[0], zero)),
+                    vorrq_u8(vcgeq_u8(x[1], hi), vceqq_u8(x[1], zero)),
+                    vorrq_u8(vcgeq_u8(x[2], hi), vceqq_u8(x[2], zero)),
+                    vorrq_u8(vcgeq_u8(x[3], hi), vceqq_u8(x[3], zero)),
+                ])
+            };
             Masks {
+                bad: bad_of(&v),
                 quote: eq(&v, b'"'),
                 backslash: eq(&v, b'\\'),
                 open: eq(&f, b'{'),
@@ -204,15 +234,21 @@ pub(crate) mod simd {
 
     #[inline(always)]
     #[allow(unused_unsafe)]
-    pub fn string_window(p: &[u8; 32]) -> (u32, u32) {
+    pub fn string_window(p: &[u8; 32]) -> (u32, u32, u32) {
         unsafe {
             let a = vld1q_u8(p.as_ptr());
             let b = vld1q_u8(p.as_ptr().add(16));
             let q = vdupq_n_u8(b'"');
             let bs = vdupq_n_u8(b'\\');
+            let hi = vdupq_n_u8(0x80);
+            let zero = vdupq_n_u8(0);
+            // Bad = >= 0x80 or NUL (lanes of 0xFF from the compares).
+            let bad_a = vorrq_u8(vcgeq_u8(a, hi), vceqq_u8(a, zero));
+            let bad_b = vorrq_u8(vcgeq_u8(b, hi), vceqq_u8(b, zero));
             (
                 mask32(vceqq_u8(a, q), vceqq_u8(b, q)),
                 mask32(vceqq_u8(a, bs), vceqq_u8(b, bs)),
+                mask32(bad_a, bad_b),
             )
         }
     }
@@ -250,6 +286,14 @@ fn prefix_xor(mut x: u64) -> u64 {
 
 const LO: u64 = 0x0101_0101_0101_0101;
 const HI: u64 = 0x8080_8080_8080_8080;
+
+/// High bit set in each byte lane of `x` that is >= 0x80 or NUL. A NUL can also flag
+/// the byte above it (borrow), so bits are exact only up to the lowest NUL, which is
+/// all callers need: they mask to the bytes before a stop byte.
+#[inline(always)]
+fn text_bad_bits(x: u64) -> u64 {
+    (x & HI) | (x.wrapping_sub(LO) & !x & HI)
+}
 
 /// High bit set in each byte lane of `x` equal to `b`. Lanes above the first
 /// match may also be set (borrow propagation), so only the lowest set lane is
@@ -362,7 +406,7 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
     #[inline(always)]
     pub fn key(&mut self) -> Result<&'a [u8], DecodeError> {
         self.expect(b'"')?;
-        let (s, e, esc) = self.string_body()?;
+        let (s, e, esc, _) = self.string_body()?;
         if esc {
             return Err(DecodeError::Escape(s));
         }
@@ -370,30 +414,33 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
         Ok(&self.b[s..e])
     }
 
-    /// Positioned just after an opening quote. Returns (start, end, escaped)
-    /// and leaves the cursor after the closing quote. Scans 8 bytes per step.
+    /// Positioned just after an opening quote. Returns (start, end, escaped, dirty):
+    /// `dirty` is set when the bytes before the closing quote hold a NUL or a byte
+    /// >= 0x80 (see `Span::dirty`). Scans 8 or 32 bytes per step.
     #[inline(always)]
-    fn string_body(&mut self) -> Result<(usize, usize, bool), DecodeError> {
+    fn string_body(&mut self) -> Result<(usize, usize, bool, bool), DecodeError> {
         #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if SIMD {
             return self.string_body_simd();
         }
         let start = self.i;
-        self.string_tail(start, start, false)
+        self.string_tail(start, start, false, false)
     }
 
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     #[inline(always)]
-    fn string_body_simd(&mut self) -> Result<(usize, usize, bool), DecodeError> {
+    fn string_body_simd(&mut self) -> Result<(usize, usize, bool, bool), DecodeError> {
         let start = self.i;
         let mut at = start;
         let mut esc = false;
+        let mut dirty = false;
         loop {
             let Some(w) = self.b.get(at..at + 32) else {
-                return self.string_tail(start, at, esc);
+                return self.string_tail(start, at, esc, dirty);
             };
-            let (q, bs) = simd::string_window(w.try_into().unwrap_or(&[0; 32]));
+            let (q, bs, bad) = simd::string_window(w.try_into().unwrap_or(&[0; 32]));
             if q == 0 && bs == 0 {
+                dirty |= bad != 0;
                 at += 32;
                 continue;
             }
@@ -401,43 +448,55 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
             let tb = bs.trailing_zeros();
             if tq < tb {
                 let pos = at + tq as usize;
+                dirty |= bad & ((1u32 << tq) - 1) != 0;
                 self.i = pos + 1;
-                return Ok((start, pos, esc));
+                return Ok((start, pos, esc, dirty));
             }
+            // A backslash comes first: the string is escaped (its own decode path checks
+            // the escape). Bytes before the backslash still count for `dirty`.
+            dirty |= bad & ((1u32 << tb) - 1) != 0;
             esc = true;
             at += tb as usize + 2;
         }
     }
 
-    /// Portable (SWAR) string scan; also the AVX2 path's tail under 32 bytes.
+    /// Portable string scan, and the tail of the AVX2/NEON scan (under 32 bytes).
     #[inline(always)]
     fn string_tail(
         &mut self,
         start: usize,
         at: usize,
         esc: bool,
-    ) -> Result<(usize, usize, bool), DecodeError> {
+        dirty: bool,
+    ) -> Result<(usize, usize, bool, bool), DecodeError> {
         let mut at = at;
         let mut esc = esc;
+        let mut dirty = dirty;
         loop {
             let pos = match self.b.get(at..at + 8) {
                 Some(chunk) => {
                     let x = u64::from_le_bytes(chunk.try_into().unwrap_or([0; 8]));
                     let m = eq_mask(x, b'"') | eq_mask(x, b'\\');
                     if m == 0 {
+                        dirty |= text_bad_bits(x) != 0;
                         at += 8;
                         continue;
                     }
-                    at + (m.trailing_zeros() / 8) as usize
+                    let k = (m.trailing_zeros() / 8) as usize;
+                    // Only the bytes before the first quote or backslash are contents.
+                    dirty |= text_bad_bits(x) & ((1u64 << (8 * k)) - 1) != 0;
+                    at + k
                 }
                 None => {
                     let rest = self.b.get(at..).ok_or(DecodeError::Eof)?;
-                    at + memchr2(b'"', b'\\', rest).ok_or(DecodeError::Eof)?
+                    let k = memchr2(b'"', b'\\', rest).ok_or(DecodeError::Eof)?;
+                    dirty |= needs_text_check(&rest[..k]);
+                    at + k
                 }
             };
             if self.b[pos] == b'"' {
                 self.i = pos + 1;
-                return Ok((start, pos, esc));
+                return Ok((start, pos, esc, dirty));
             }
             esc = true;
             at = pos + 2;
@@ -463,16 +522,23 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
             start: s as u32,
             end: e as u32,
             kind,
+            dirty: false,
         };
         match c {
             b'"' => {
                 self.i += 1;
-                let (s, e, esc) = self.string_body()?;
-                Ok(span(s, e, if esc { Kind::StrEsc } else { Kind::Str }))
+                let (s, e, esc, dirty) = self.string_body()?;
+                Ok(Span {
+                    dirty,
+                    ..span(s, e, if esc { Kind::StrEsc } else { Kind::Str })
+                })
             }
             b'{' | b'[' => {
-                self.skip_container()?;
-                Ok(span(start, self.i, Kind::Container))
+                let dirty = self.skip_container()?;
+                Ok(Span {
+                    dirty,
+                    ..span(start, self.i, Kind::Container)
+                })
             }
             b'n' => {
                 self.literal(b"null")?;
@@ -508,9 +574,10 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
 
     /// Skip a balanced object/array 64 bytes per step: classify the block,
     /// mask out bytes inside strings, and only walk bracket bits in a block
-    /// where the depth can return to zero.
+    /// where the depth can return to zero. Returns `dirty`: the container holds a
+    /// NUL, a byte >= 0x80 or a backslash (anything jsonb needs rewritten).
     #[inline(always)]
-    fn skip_container(&mut self) -> Result<(), DecodeError> {
+    fn skip_container(&mut self) -> Result<bool, DecodeError> {
         #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if SIMD {
             return self.skip_container_simd();
@@ -520,11 +587,12 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
 
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     #[inline(always)]
-    fn skip_container_simd(&mut self) -> Result<(), DecodeError> {
+    fn skip_container_simd(&mut self) -> Result<bool, DecodeError> {
         let mut depth: i64 = 0;
         let mut at = self.i;
         let mut in_string: u64 = 0; // all-ones when the previous block ended inside a string
         let mut next_escaped: u64 = 0;
+        let mut dirty = false;
         let mut pad = [b' '; 64];
         loop {
             let block: &[u8; 64] = match self.b.get(at..at + 64) {
@@ -541,6 +609,8 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
                 }
             };
             let m = simd::masks(block);
+            // Bytes that jsonb must rewrite: NUL / >= 0x80 (`bad`) and any escape.
+            let taint = m.bad | m.backslash;
             let escaped = escaped_bits(m.backslash, &mut next_escaped);
             let quotes = m.quote & !escaped;
             let strings = prefix_xor(quotes) ^ in_string;
@@ -550,6 +620,7 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
             let c = closes.count_ones() as i64;
             if depth - c > 0 {
                 depth += opens.count_ones() as i64 - c;
+                dirty |= taint != 0;
                 at += 64;
                 continue;
             }
@@ -566,11 +637,19 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
                         if end > self.b.len() {
                             return Err(DecodeError::Eof);
                         }
+                        // Only the bytes up to the closing bracket belong to the container.
+                        let upto = if i == 63 {
+                            u64::MAX
+                        } else {
+                            (1u64 << (i + 1)) - 1
+                        };
+                        dirty |= taint & upto != 0;
                         self.i = end;
-                        return Ok(());
+                        return Ok(dirty);
                     }
                 }
             }
+            dirty |= taint != 0;
             at += 64;
             if at >= self.b.len() {
                 return Err(DecodeError::Eof);
@@ -579,11 +658,13 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
     }
 
     /// Skip a balanced object/array, 8 bytes per step: only quotes and
-    /// brackets stop the scan, and strings are jumped whole.
+    /// brackets stop the scan, and strings are jumped whole. `dirty` as in
+    /// `skip_container_simd`.
     #[inline(always)]
-    fn skip_container_swar(&mut self) -> Result<(), DecodeError> {
+    fn skip_container_swar(&mut self) -> Result<bool, DecodeError> {
         let mut depth = 0usize;
         let mut at = self.i;
+        let mut dirty = false;
         loop {
             let pos = match self.b.get(at..at + 8) {
                 Some(chunk) => {
@@ -592,10 +673,13 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
                     let folded = x | 0x2020_2020_2020_2020;
                     let m = eq_mask(x, b'"') | eq_mask(folded, b'{') | eq_mask(folded, b'}');
                     if m == 0 {
+                        dirty |= text_bad_bits(x) != 0;
                         at += 8;
                         continue;
                     }
-                    at + (m.trailing_zeros() / 8) as usize
+                    let k = (m.trailing_zeros() / 8) as usize;
+                    dirty |= text_bad_bits(x) & ((1u64 << (8 * k)) - 1) != 0;
+                    at + k
                 }
                 None => {
                     if at >= self.b.len() {
@@ -605,11 +689,13 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
                 }
             };
             let c = self.b[pos];
+            dirty |= c == 0 || c >= 0x80;
             at = pos + 1;
             match c {
                 b'"' => {
                     self.i = at;
-                    self.string_body()?;
+                    let (_, _, esc, d) = self.string_body()?;
+                    dirty |= d | esc;
                     at = self.i;
                 }
                 b'{' | b'[' => depth += 1,
@@ -617,7 +703,7 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
                     depth -= 1;
                     if depth == 0 {
                         self.i = at;
-                        return Ok(());
+                        return Ok(dirty);
                     }
                 }
                 _ => {}
