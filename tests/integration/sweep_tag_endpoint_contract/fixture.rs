@@ -411,10 +411,11 @@ impl Fixture {
             .max_connections(1)
             .connect(database.url())
             .await?;
-        sqlx::query("INSERT INTO inventory.resources(account,region,kind,id,name,content_hash,first_seen,last_changed) VALUES($1,$2,$3,$4,NULL,'\\x00',1,1)")
-            .bind(ACCOUNT).bind(REGION).bind(OTHER).bind("same-id").execute(&pool).await?;
-        sqlx::query("INSERT INTO inventory.resources(account,region,kind,id,name,content_hash,first_seen,last_changed) VALUES($1,$2,$3,$4,NULL,'\\x00',1,1)")
-            .bind(ACCOUNT).bind(REGION).bind(PARENT).bind("same-id").execute(&pool).await?;
+        let content_hash = vec![0_u8; 32];
+        sqlx::query("INSERT INTO inventory.resources(account,region,kind,id,name,content_hash,first_seen,last_changed) VALUES($1,$2,$3,$4,NULL,$5,1,1)")
+            .bind(ACCOUNT).bind(REGION).bind(OTHER).bind("same-id").bind(&content_hash).execute(&pool).await?;
+        sqlx::query("INSERT INTO inventory.resources(account,region,kind,id,name,content_hash,first_seen,last_changed) VALUES($1,$2,$3,$4,NULL,$5,1,1)")
+            .bind(ACCOUNT).bind(REGION).bind(PARENT).bind("same-id").bind(&content_hash).execute(&pool).await?;
         sqlx::query("INSERT INTO inventory.tags(account,region,kind,id,tag_key,tag_value) VALUES($1,$2,$3,$4,'known','old')")
             .bind(ACCOUNT).bind(REGION).bind(PARENT).bind("same-id").execute(&pool).await?;
         sqlx::query("INSERT INTO inventory.tags(account,region,kind,id,tag_key,tag_value) VALUES($1,$2,$3,$4,'other','kept')")
