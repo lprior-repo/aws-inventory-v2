@@ -589,7 +589,7 @@ fn emit_transcoder(
             writeln!(w, "                let lt = c.lt()?;").ok();
             writeln!(
                 w,
-                "                if c.is_close(lt) {{ c.close(lt)?; break; }}"
+                "                if c.is_close(lt) {{ c.close_tag(lt, t)?; break; }}"
             )
             .ok();
             writeln!(w, "                let e = c.open(lt)?;").ok();
@@ -604,7 +604,7 @@ fn emit_transcoder(
             writeln!(w, "                    let lt = c.lt()?;").ok();
             writeln!(
                 w,
-                "                    if c.is_close(lt) {{ if pending {{ return Err(DecodeError::Type(lt)); }} c.close(lt)?; break; }}"
+                "                    if c.is_close(lt) {{ if pending {{ return Err(DecodeError::Type(lt)); }} c.close_tag(lt, e)?; break; }}"
             )
             .ok();
             writeln!(w, "                    let t = c.open(lt)?;").ok();
@@ -747,17 +747,17 @@ fn gen_node(
             EntryKind::Object(child) => {
                 let cid = gen_node(w, plan, child, next_id, g, simd, attr);
                 arms.push_str(&format!(
-                    "                    {key} => {{ if !t2.empty {{ obj{cid}(c, x)?; }} }}\n"
+                    "                    {key} => {{ if !t2.empty {{ obj{cid}(c, t2, x)?; }} }}\n"
                 ));
             }
         }
     }
-    writeln!(w, "        {attr} fn obj{me}(c: &mut XmlCursor<'_, {simd}>, x: &mut Ctx<'_>) -> Result<(), DecodeError> {{").ok();
+    writeln!(w, "        {attr} fn obj{me}(c: &mut XmlCursor<'_, {simd}>, parent: Tag, x: &mut Ctx<'_>) -> Result<(), DecodeError> {{").ok();
     writeln!(w, "            loop {{").ok();
     writeln!(w, "                let lt = c.lt()?;").ok();
     writeln!(
         w,
-        "                if c.is_close(lt) {{ c.close(lt)?; return Ok(()); }}"
+        "                if c.is_close(lt) {{ c.close_tag(lt, parent)?; return Ok(()); }}"
     )
     .ok();
     writeln!(w, "                let t2 = c.open(lt)?;").ok();
@@ -777,7 +777,7 @@ fn items_arm(plan: &Plan, key: &str) -> String {
         return format!("                    {key} => {{ item(c, t2, x)?; x.page.rows += 1; }}\n");
     }
     format!(
-        "                    {key} => {{\n                        if !t2.empty {{\n                            loop {{\n                                let lt = c.lt()?;\n                                if c.is_close(lt) {{ c.close(lt)?; break; }}\n                                let it = match c.open_fixed(lt, {lit}) {{ Some(t) => t, None => c.open(lt)? }};\n                                item(c, it, x)?;\n                                x.page.rows += 1;\n                            }}\n                        }}\n                    }}\n",
+        "                    {key} => {{\n                        if !t2.empty {{\n                            loop {{\n                                let lt = c.lt()?;\n                                if c.is_close(lt) {{ c.close_tag(lt, t2)?; break; }}\n                                let it = match c.open_fixed(lt, {lit}) {{ Some(t) => t, None => c.open(lt)? }};\n                                item(c, it, x)?;\n                                x.page.rows += 1;\n                            }}\n                        }}\n                    }}\n",
         lit = lit(&plan.items_elem)
     )
 }
@@ -808,7 +808,7 @@ fn emit_decode_fn(w: &mut String, plan: &Plan, simd: bool, attr: &str) {
             writeln!(w, "                let lt = c.lt()?;").ok();
             writeln!(
                 w,
-                "                if c.is_close(lt) {{ c.close(lt)?; break; }}"
+                "                if c.is_close(lt) {{ c.close_tag(lt, root)?; break; }}"
             )
             .ok();
             writeln!(w, "                let t = c.open(lt)?;").ok();
@@ -819,7 +819,7 @@ fn emit_decode_fn(w: &mut String, plan: &Plan, simd: bool, attr: &str) {
             } else {
                 writeln!(
                     w,
-                    "                    if !t.empty {{ obj0(&mut c, &mut x)?; }}"
+                    "                    if !t.empty {{ obj0(&mut c, t, &mut x)?; }}"
                 )
                 .ok();
             }
@@ -832,7 +832,7 @@ fn emit_decode_fn(w: &mut String, plan: &Plan, simd: bool, attr: &str) {
                 writeln!(w, "            item(&mut c, root, &mut x)?;").ok();
                 writeln!(w, "            x.page.rows += 1;").ok();
             } else {
-                writeln!(w, "            obj0(&mut c, &mut x)?;").ok();
+                writeln!(w, "            obj0(&mut c, root, &mut x)?;").ok();
             }
         }
     }
