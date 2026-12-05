@@ -1,4 +1,5 @@
-use std::path::Path;
+use sha2::{Digest, Sha256};
+use std::{fs, path::Path};
 
 const REQUIRED: &[&str] = &["../../catalog/aws-api.catalog"];
 
@@ -43,6 +44,17 @@ fn main() {
         .unwrap_or_else(|| "unavailable".into());
     println!("cargo:rustc-env=CMDB_BENCH_RUSTC={version}");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let lockfile = root.join("../../Cargo.lock");
+    println!("cargo:rerun-if-changed={}", lockfile.display());
+    let bytes = fs::read(&lockfile).unwrap_or_else(|error| {
+        panic!("failed to read {}: {error}", lockfile.display())
+    });
+    let digest = Sha256::digest(bytes);
+    let digest = digest
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    println!("cargo:rustc-env=CMDB_BENCH_LOCKFILE_SHA256={digest}");
     for relative in REQUIRED {
         let path = root.join(relative);
         println!("cargo:rerun-if-changed={}", path.display());

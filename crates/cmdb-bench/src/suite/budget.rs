@@ -86,8 +86,9 @@ pub(super) fn validate_observation(workload: &Workload, sample: &Observation) ->
     let maximum = latency_bound(workload)?;
     if sample.latencies_ns.len() > maximum
         || (matches!(workload, Workload::Network(_)) && sample.latencies_ns.len() != maximum)
+        || (matches!(workload, Workload::Database(_)) && sample.latencies_ns.is_empty())
     {
-        return Err("observation latency count violates the preflight workload bound".into());
+        return Err("observation latency count violates the workload measurement contract".into());
     }
     let metadata = ObservationMetadata {
         elapsed_ns: sample.elapsed_ns,

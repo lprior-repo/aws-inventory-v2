@@ -42,7 +42,7 @@ pub(super) async fn run(mut options: Options) -> SuiteResult<ExitCode> {
     manifest::order(&mut manifest.cases, options.seed);
     let started_unix_seconds = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let cancel = CancellationToken::new();
-    let mut journal = std::fs::File::create(options.out.join("results.jsonl"))?;
+    let mut journal = report::create_exclusive(&options.out.join("results.jsonl"))?;
     let results = execute_all(
         &manifest.cases,
         &options,
@@ -84,7 +84,17 @@ pub(super) async fn run(mut options: Options) -> SuiteResult<ExitCode> {
 
 fn prepare(out: &Path) -> SuiteResult<PathBuf> {
     std::fs::create_dir_all(out)?;
-    if out.join("report.json").exists() || out.join("results.jsonl").exists() {
+    if [
+        "manifest.json",
+        "report.json",
+        "results.jsonl",
+        "summary.md",
+    ]
+    .iter()
+    .map(|name| out.join(name))
+    .any(|path| path.exists())
+        || out.join("workers").exists()
+    {
         return Err("output directory already contains a run; use a new --out directory".into());
     }
     let work = out.join("workers");
@@ -253,8 +263,8 @@ fn spawn(
         .env("TOKIO_WORKER_THREADS", workers.to_string())
         .env_remove("INVENTORY_POSTGRES_URL")
         .stdin(Stdio::null())
-        .stdout(std::fs::File::create(scratch.join("stdout.log"))?)
-        .stderr(std::fs::File::create(scratch.join("stderr.log"))?)
+        .stdout(report::create_exclusive(&scratch.join("stdout.log"))?)
+        .stderr(report::create_exclusive(&scratch.join("stderr.log"))?)
         .kill_on_drop(true);
     if let Some(admin) = admin {
         command.env("INVENTORY_POSTGRES_URL", admin);
