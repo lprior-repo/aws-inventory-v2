@@ -44,6 +44,10 @@ pub struct StoredResource {
     pub name: Option<String>,
     pub content_hash: ContentHash,
     pub record: inventory_core::record::Record,
+    /// Epoch milliseconds when this inventory resource was first observed.
+    pub first_seen_ms: i64,
+    /// Epoch milliseconds when its persisted content last changed.
+    pub last_changed_ms: i64,
     pub tags: Vec<ResourceTag>,
     pub tags_truncated: bool,
     pub tag_observation: Option<StoredTagObservation>,
@@ -55,6 +59,10 @@ pub struct ResourceRow {
     pub name: Option<String>,
     pub content_hash: ContentHash,
     pub record_bytes: usize,
+    /// Epoch milliseconds when this inventory resource was first observed.
+    pub first_seen_ms: i64,
+    /// Epoch milliseconds when its persisted content last changed.
+    pub last_changed_ms: i64,
     pub tags: Vec<ResourceTag>,
     pub tags_truncated: bool,
     pub tag_observation: Option<StoredTagObservation>,

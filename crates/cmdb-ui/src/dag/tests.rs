@@ -82,6 +82,8 @@ fn projected_row(account: &str, region: &str, kind: &str, id: &str, key: &str) -
         key: key.to_owned(),
         record_bytes: Some(1),
         content_hash: Some(String::new()),
+        first_seen_ms: None,
+        last_changed_ms: None,
         tags: Vec::new(),
         tags_truncated: false,
         tag_observation: None,
@@ -123,4 +125,120 @@ fn live_neighbor_projection_uses_full_resource_keys_and_hierarchy() {
     let graph = builder::from_data_graph(&data.visual_graph());
     assert_eq!(graph.len(), 6);
     assert_eq!(graph.edges().len(), 6);
+}
+
+#[test]
+fn relationship_projection_omits_synthetic_taxonomy_and_keeps_named_arrows() {
+    let source = crate::data::Graph {
+        nodes: vec![
+            projected_row(
+                "111111111111",
+                "us-east-1",
+                "AWS::EC2::VPC",
+                "vpc-a",
+                "key-vpc",
+            ),
+            projected_row(
+                "111111111111",
+                "us-east-1",
+                "AWS::EC2::Subnet",
+                "subnet-a",
+                "key-subnet",
+            ),
+        ],
+        edges: vec![crate::data::Edge {
+            from: "key-vpc".to_owned(),
+            to: "key-subnet".to_owned(),
+            label: "CONTAINS".to_owned(),
+            provenance: "AWS API".to_owned(),
+        }],
+        ..crate::data::Graph::default()
+    };
+    assert!(builder::relationship_first(&source));
+    let graph = builder::from_relationship_graph(&source);
+    assert_eq!(graph.nodes().len(), 2);
+    assert_eq!(graph.edges().len(), 1);
+    let vpc = graph.index_of("key-vpc").expect("vpc node");
+    let subnet = graph.index_of("key-subnet").expect("subnet node");
+    assert!(
+        graph
+            .node(vpc)
+            .is_some_and(|node| node.label().starts_with("vpc-a\n"))
+    );
+    assert_eq!(graph.edges()[0].relation, "CONTAINS");
+    assert_eq!(graph.edges()[0].provenance, "AWS API");
+    let labels = super::relations::relation_labels(&graph, &[true, true]);
+    assert_eq!(labels.len(), 1);
+    assert_eq!(labels[0].text, "CONTAINS · AWS API");
+    let layout = DagLayout::compute_relationship(&graph);
+    assert!(layout.layer(vpc) < layout.layer(subnet));
+}
+
+#[test]
+fn relationship_projection_lays_out_three_hops_and_breaks_cycles() {
+    let ids = ["resource-a", "resource-b", "resource-c", "resource-d"];
+    let edges = [
+        ("resource-a", "resource-b"),
+        ("resource-b", "resource-c"),
+        ("resource-c", "resource-d"),
+        ("resource-d", "resource-b"),
+    ];
+    let source = crate::data::Graph {
+        nodes: ids
+            .iter()
+            .map(|id| projected_row("111111111111", "us-east-1", "AWS::EC2::Instance", id, id))
+            .collect(),
+        edges: edges
+            .iter()
+            .map(|(from, to)| crate::data::Edge {
+                from: (*from).to_owned(),
+                to: (*to).to_owned(),
+                label: "depends_on".to_owned(),
+                provenance: "fixture".to_owned(),
+            })
+            .collect(),
+        ..crate::data::Graph::default()
+    };
+    let graph = builder::from_relationship_graph(&source);
+    let layout = DagLayout::compute_relationship(&graph);
+    let x = |id| {
+        let index = graph.index_of(id).expect("resource node");
+        layout.rect(index).expect("laid out node").x
+    };
+    assert!(x("resource-a") < x("resource-b"));
+    assert!(x("resource-b") < x("resource-c"));
+    assert!(x("resource-c") < x("resource-d"));
+    assert!(x("resource-b") - x("resource-a") > 320.0);
+    assert_eq!(layout.back_edges(), 1);
+}
+
+#[test]
+fn relationship_layout_keeps_tag_affiliations_beside_resource_edges() {
+    let mut source = crate::data::Graph {
+        nodes: vec![projected_row(
+            "111111111111",
+            "us-east-1",
+            "AWS::EC2::VPC",
+            "vpc-a",
+            "key-vpc",
+        )],
+        ..crate::data::Graph::default()
+    };
+    assert!(!builder::relationship_first(&source));
+    source.edges.push(crate::data::Edge {
+        from: "key-vpc".to_owned(),
+        to: "key-vpc".to_owned(),
+        label: "references".to_owned(),
+        provenance: String::new(),
+    });
+    source.tag_affiliations.push(cmdb_view::TagAffiliation {
+        tag: cmdb_view::ScopedTag {
+            account: "111111111111".to_owned(),
+            region: "us-east-1".to_owned(),
+            key: "env".to_owned(),
+            value: "test".to_owned(),
+        },
+        provenance: "test".to_owned(),
+    });
+    assert!(builder::relationship_first(&source));
 }

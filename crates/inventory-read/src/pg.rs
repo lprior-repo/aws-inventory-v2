@@ -171,11 +171,18 @@ fn decode_resource(
 ) -> Result<StoredResource, StoreError> {
     let content_hash = matching_hash(&row, &detail)?;
     let (tags, tags_truncated, tag_observation) = row_tags(&row)?;
+    let first_seen_ms: i64 = row.try_get("first_seen")?;
+    let last_changed_ms: i64 = row.try_get("last_changed")?;
+    if first_seen_ms < 0 || last_changed_ms < 0 {
+        return Err(StoreError::StoredRow);
+    }
     Ok(StoredResource {
         key,
         name: row.try_get("name")?,
         content_hash,
         record: Record::from_bytes(detail.try_get::<Vec<u8>, _>("record")?)?,
+        first_seen_ms,
+        last_changed_ms,
         tags,
         tags_truncated,
         tag_observation,
@@ -198,25 +205,43 @@ async fn decode_resources(
 
 const ROW_PAGE_BYTES: usize = 10_485_760;
 
-fn row_payload_bytes(record_bytes: usize, name: Option<&str>, tags: &[ResourceTag]) -> usize {
-    tags.iter().fold(
-        record_bytes.saturating_add(name.map_or(0, str::len)),
-        |sum, tag| {
-            sum.saturating_add(tag.key.len())
-                .saturating_add(tag.value.len())
-        },
-    )
+fn row_payload_bytes(key: &ResourceKey, name: Option<&str>, tags: &[ResourceTag]) -> usize {
+    // The list returns the record length as a scalar, without fetching the body.
+    let identity_bytes = [
+        key.account.as_str(),
+        key.region.as_str(),
+        key.kind.as_str(),
+        key.id.as_str(),
+    ]
+    .into_iter()
+    .map(str::len)
+    .sum::<usize>();
+    let row_bytes = size_of::<ResourceRow>()
+        .saturating_add(identity_bytes)
+        .saturating_add(name.map_or(0, str::len));
+    tags.iter().fold(row_bytes, |sum, tag| {
+        sum.saturating_add(size_of::<ResourceTag>())
+            .saturating_add(tag.key.len())
+            .saturating_add(tag.value.len())
+    })
 }
 
 fn decode_keyed_row(row: PgRow, detail: PgRow) -> Result<ResourceRow, StoreError> {
     let record_bytes = usize::try_from(detail.try_get::<i32, _>("record_bytes")?)
         .map_err(|_| StoreError::StoredRow)?;
     let (tags, tags_truncated, tag_observation) = row_tags(&row)?;
+    let first_seen_ms: i64 = row.try_get("first_seen")?;
+    let last_changed_ms: i64 = row.try_get("last_changed")?;
+    if first_seen_ms < 0 || last_changed_ms < 0 {
+        return Err(StoreError::StoredRow);
+    }
     Ok(ResourceRow {
         key: row_key(&row)?,
         name: row.try_get("name")?,
         content_hash: matching_hash(&row, &detail)?,
         record_bytes,
+        first_seen_ms,
+        last_changed_ms,
         tags,
         tags_truncated,
         tag_observation,
@@ -237,7 +262,12 @@ fn decode_rows(
             let record_bytes = *lengths.get(&key).ok_or(StoreError::StoredRow)?;
             let (tags, tags_truncated, tag_observation) = row_tags(&row)?;
             let name: Option<String> = row.try_get("name")?;
-            let row_bytes = row_payload_bytes(record_bytes, name.as_deref(), &tags);
+            let first_seen_ms: i64 = row.try_get("first_seen")?;
+            let last_changed_ms: i64 = row.try_get("last_changed")?;
+            if first_seen_ms < 0 || last_changed_ms < 0 {
+                return Err(StoreError::StoredRow);
+            }
+            let row_bytes = row_payload_bytes(&key, name.as_deref(), &tags);
             let total = bytes.saturating_add(row_bytes);
             if total > ROW_PAGE_BYTES {
                 if result.is_empty() {
@@ -251,6 +281,8 @@ fn decode_rows(
                 name,
                 content_hash: ContentHash::from_bytes(stored_hash(&expected)?),
                 record_bytes,
+                first_seen_ms,
+                last_changed_ms,
                 tags,
                 tags_truncated,
                 tag_observation,

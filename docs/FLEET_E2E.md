@@ -98,11 +98,45 @@ Verify `full-001/checksums.sha256` and inspect `full-001/e2e.json` as in the smo
 
 Documented unavailable AWS service/Region pairs are recorded as unobserved and not called. These exclusions do not make an otherwise complete run partial. Unknown pairs remain eligible; network and authorization failures are not availability evidence.
 
-To browse the collected data, run `cargo run -p cmdb-ui -- --database "$INVENTORY_DATABASE_URL"` against a read-only role on the inventory database. The viewer opens in **Table** and loads all matching pages automatically; filters search the database, not just the rows already loaded. Use **Refresh** to retry a failed load.
+To browse the collected data, set `INVENTORY_DATABASE_URL` to the URL for a read-only role and run `cargo run --locked -p cmdb-ui -- --database-env INVENTORY_DATABASE_URL`. The viewer opens in **Fleet**. **Inventory** loads all matching pages automatically. Filters search the database, including rows beyond the first page. Use **Refresh** to retry a failed load.
+
+- **Fleet** shows the latest stored outcome for each collection scope and the age of its last complete observation. The outcome counts cover all recorded scopes. Search and outcome filters apply to the bounded queue shown on screen. **Open region** applies the selected scope's account and Region to Inventory.
+- **Investigation** fetches the exact resource's typed configuration and lets you search nested paths and copy values. Larger records retain their identity, lifecycle, and hash even when configuration exceeds the interactive decoding limit.
+- **Pin current** keeps one loaded configuration observation while you locate another resource. Investigation shows the field differences and both observed values. **Find path A → B** opens Topology with the pinned and current resources as its endpoints.
+- **Topology** opens the selected resource's relationship neighborhood. Set one selected resource as the start and another as the target, then choose **Find path**. The search follows stored edge direction in PostgreSQL and reports when its bounds prevent a definitive no-path result. **Copy path** includes stable resource identities and relationship provenance.
+- **Map focus** expands the canvas. In a neighborhood, select incoming or outgoing edges relative to the selected resource, or type part of a relationship name. The count shows how many loaded edges match. Select a neighbor to explore its connections and use **Back** to return.
+- **Trace incoming** in Topology counts distinct resources that can reach the selected resource through up to three stored relationships. The graph shows one evidence route for each resource, and **Copy evidence** includes relationship provenance. If the scan hits its limits, the count is a lower bound and the hop groups describe the distances observed.
+- **Saved views** preserves named filters and bookmarks on the local machine. Search either list by its contents, then select the entry you want to reopen. **Investigate bookmark** reads the current record and compares its stored configuration hash and lifecycle evidence with the bookmark. The TSV action copies loaded inventory rows and reports the copied count.
+
+Run the native operations smoke test from the repository root with PostgreSQL
+18+ tools on `PATH`. It starts a disposable database with 1,201 resources,
+drives the five workspaces through Makepad's test interface, and restarts the
+desktop to verify its saved filters and bookmarks. The script prints the
+artifact directory for the event logs and screenshots. A second disposable
+database adds a connected EC2, RDS, and VPC fixture for the map checks.
+See the [topology capability comparison](TOPOLOGY_COMPARISON.md) for the evidence behind each view.
+
+```bash
+cargo build --locked -p cmdb-ui -p inventory-harness --bins
+bash crates/cmdb-ui/tests/operations/run.sh
+```
 
 The inventory total counts rows in `inventory.resources`, identified by `(account, region, kind, id)`. It includes API-only records and service defaults returned by AWS, not just assets you deployed. A partial sweep can populate the table; check its scope outcomes before treating the count as complete coverage.
 
-Add `--graph-url` and `--graph-name` for an existing FalkorDB projection. Select a row and open **Graph** to inspect its recorded neighborhood, not the full inventory. Tag affiliations are separate from recorded AWS relationships.
+Select a resource to inspect its identity, lifecycle timestamps, and tag observation coverage. The account, Region, and kind in the inspector apply exact filters. **Copy ID** copies the complete resource ID. **Show all tags** expands the fetched tags and preserves any database truncation notice. Use **Alt+↑** and **Alt+↓** to move between loaded resources.
+
+New inventory databases include an index for paging resources in key order. For an existing database, reopen it once with the current inventory writer to build the cursor index concurrently. The read-only desktop can open an older database while that index is absent.
+
+Open **Explore graph** in the inspector to see the selected resource's recorded neighborhood. By default, the viewer reads direct relationships from PostgreSQL. Select a neighbor to explore its relationships. Supply both `--graph-url` and `--graph-name` to use an existing FalkorDB projection, which can also provide tag affiliations and deeper neighborhoods. **Trace** centers the selected lineage and **Fit** restores the neighborhood view. **Reduce motion** turns off graph camera tweening, inertia, and animated keyboard scrolling for the session.
+
+From a Linux desktop with PostgreSQL 18+ tools on `PATH`, run the native graph smoke test against a disposable fixture. It starts the desktop executable, checks that Makepad draws four PostgreSQL resources and two relationships, and reports sample counts and timing percentiles.
+
+```bash
+cargo run --locked -p inventory-harness --bin inventory-harness -- postgres fixture -- \
+  cargo test --locked -p cmdb-ui --test no_socket -- --ignored --nocapture
+```
+
+For a hardware presentation trace, set `MAKEPAD_TRACE=frames` when running the frame harness on a desktop that provides presentation timestamps. The harness reports application dispatch and draw cadence separately.
 
 EC2 AMI collection covers images owned by the scanned account, including deprecated and disabled images. An empty AMI result does not imply that public, shared or Marketplace images are unavailable to that account.
 

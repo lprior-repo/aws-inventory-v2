@@ -110,7 +110,7 @@ fn insert_edge(graph: &mut DagGraph, edge: inventory_read::model::GraphEdge) -> 
     let from = graph.index_of(&graph_node_key(&edge.from)?);
     let to = graph.index_of(&graph_node_key(&edge.to)?);
     if let (Some(from), Some(to)) = (from, to) {
-        graph.add_overlay_edge(from, to, edge.relation, edge.provenance);
+        graph.add_relationship_edge(from, to, edge.relation, edge.provenance);
     }
     Ok(())
 }

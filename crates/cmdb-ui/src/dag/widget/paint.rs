@@ -14,6 +14,14 @@ const FALLBACK_ACCENT: u32 = 0x8f98a8;
 const PATH_GLOW: u32 = 0xe8edf7;
 
 const MAX_LABELS: usize = 200;
+const MAX_OVERVIEW_NODES: usize = 320;
+const MAX_OVERVIEW_EDGES: usize = 400;
+const MEDIUM_OVERVIEW_NODES: usize = 150;
+const MEDIUM_OVERVIEW_EDGES: usize = 190;
+const SMALL_OVERVIEW_NODES: usize = 80;
+const SMALL_OVERVIEW_EDGES: usize = 100;
+pub(super) const SAME_TIER_BEND: f32 = 44.0;
+pub(super) const RELATIONSHIP_SAME_TIER_BEND: f32 = 180.0;
 
 #[derive(Clone, Copy)]
 struct NodeGeometry {
@@ -57,6 +65,38 @@ impl DagView {
         self.paint_relation_text(cx);
     }
 
+    /// Render dense relationship maps as a lightweight overview until the
+    /// operator zooms far enough for individual edge treatment to read well.
+    pub(super) fn overview_mode(&self) -> bool {
+        let nodes = self.graph.nodes().len();
+        let edges = self.graph.edges().len();
+        let threshold = if nodes >= MAX_OVERVIEW_NODES || edges >= MAX_OVERVIEW_EDGES {
+            1.15
+        } else if nodes >= MEDIUM_OVERVIEW_NODES || edges >= MEDIUM_OVERVIEW_EDGES {
+            0.98
+        } else if nodes >= SMALL_OVERVIEW_NODES && edges >= SMALL_OVERVIEW_EDGES {
+            0.84
+        } else {
+            return false;
+        };
+        self.view.scale < threshold
+    }
+
+    fn node_emphasized(&self, index: usize) -> bool {
+        self.selection == Some(index)
+            || self.focus_node() == Some(index)
+            || self.hover == Some(index)
+    }
+
+    pub(super) fn edge_emphasized(&self, from: usize, to: usize) -> bool {
+        self.selection
+            .is_some_and(|selected| selected == from || selected == to)
+            || self
+                .hover
+                .is_some_and(|hovered| hovered == from || hovered == to)
+            || self.edge_emphasis(from, to).1
+    }
+
     fn focus_mix(&self) -> f32 {
         as_f32(self.focus_fade.value)
     }
@@ -70,12 +110,12 @@ impl DagView {
                 continue;
             };
             if edge_box(from, to).intersects(visible) {
-                self.paint_edge(edge, from, to);
+                self.paint_edge(edge, from, to, self.overview_mode());
             }
         }
     }
 
-    fn paint_edge(&mut self, edge: LayoutEdge, from: LayoutRect, to: LayoutRect) {
+    fn paint_edge(&mut self, edge: LayoutEdge, from: LayoutRect, to: LayoutRect, overview: bool) {
         let (color, width) = edge_style(edge, self.selection);
         let affiliation = self
             .graph
@@ -83,6 +123,15 @@ impl DagView {
             .is_some_and(|node| node.kind() == crate::dag::graph::NodeKind::Tag);
         let color = if affiliation { 0x60bda5 } else { color };
         let (alpha, on_path) = self.edge_emphasis(edge.from, edge.to);
+        if overview && !self.edge_emphasized(edge.from, edge.to) {
+            let [r, g, b] = rgb(color);
+            let (start, end, _, _) = self.edge_anchors(from, to);
+            self.draw_vector.set_color(r, g, b, alpha * 0.42);
+            self.draw_vector.move_to(as_f32(start.x), as_f32(start.y));
+            self.draw_vector.line_to(as_f32(end.x), as_f32(end.y));
+            self.draw_vector.stroke(0.8);
+            return;
+        }
         let glow = if on_path { self.focus_mix() } else { 0.0 };
         let paint = mix_rgb(color, PATH_GLOW, glow * 0.45);
         let width = width + glow * 0.9;
@@ -111,7 +160,12 @@ impl DagView {
         let start = self.view.to_screen(self.rect, sx, sy);
         let end = self.view.to_screen(self.rect, tx, ty);
         let bend = if same_tier {
-            44.0 * f64::from(self.view.scale)
+            let amount = if self.relationship_mode {
+                RELATIONSHIP_SAME_TIER_BEND
+            } else {
+                SAME_TIER_BEND
+            };
+            f64::from(amount) * f64::from(self.view.scale)
         } else {
             (end.x - start.x) * 0.5
         };
@@ -185,6 +239,23 @@ impl DagView {
     fn paint_node(&mut self, index: usize, rect: LayoutRect) {
         let geometry = self.node_geometry(rect);
         let style = self.node_style(index);
+        if self.overview_mode() && !self.node_emphasized(index) {
+            let color = self
+                .graph
+                .node(index)
+                .map_or(FALLBACK_ACCENT, |node| node.kind().accent());
+            let [r, g, b] = rgb(color);
+            self.draw_vector.set_color(r, g, b, style.alpha * 0.78);
+            self.draw_vector.rounded_rect(
+                geometry.x,
+                geometry.y,
+                geometry.width,
+                geometry.height,
+                0.0,
+            );
+            self.draw_vector.fill();
+            return;
+        }
         let [r, g, b] = style.fill;
         self.draw_vector.set_color(r, g, b, style.alpha);
         self.trace_node(geometry, 0.0);
@@ -265,6 +336,7 @@ impl DagView {
     }
 
     fn paint_labels(&mut self, cx: &mut Cx2d, visible: LayoutRect) {
+        self.drawn_node_labels = 0;
         if self.view.scale < LABEL_MIN_SCALE {
             return;
         }
@@ -283,23 +355,49 @@ impl DagView {
                 }
             }
         }
+        self.drawn_node_labels = drawn;
     }
 
     fn paint_label(&mut self, cx: &mut Cx2d, index: usize, rect: LayoutRect, font: f32) -> bool {
+        if self.overview_mode() && !self.node_emphasized(index) {
+            return false;
+        }
         let Some(node) = self.graph.node(index) else {
             return false;
         };
         let (top_left, width, height) = self.label_metrics(rect);
-        let label = clamp_chars(node.label(), max_chars(width, font));
-        self.draw_text.color = label_color(self.selection == Some(index), self.emphasis(index));
-        self.draw_text.draw_abs(
-            cx,
-            dvec2(
-                top_left.x + 7.0,
-                top_left.y + height * 0.5 - f64::from(font) * 0.5,
-            ),
-            label,
-        );
+        let (title, kind) = node.label().split_once('\n').unwrap_or((node.label(), ""));
+        let selected = self.selection == Some(index);
+        let alpha = self.emphasis(index);
+        let title_font = font;
+        let kind_font = (title_font * 0.68).clamp(5.0, 7.5);
+        let title_line_height = f64::from(title_font) * 1.6;
+        let line_height = title_line_height + f64::from(kind_font) * 1.45;
+        let show_kind = !kind.is_empty() && self.view.scale >= 0.78 && height >= line_height;
+        let label = clamp_chars(title, max_chars(width, title_font));
+        self.draw_text.text_style.font_size = title_font;
+        self.draw_text.color = label_color(selected, alpha);
+        let title_y = top_left.y
+            + (height
+                - if show_kind {
+                    line_height
+                } else {
+                    title_line_height
+                })
+                * 0.5;
+        self.draw_text
+            .draw_abs(cx, dvec2(top_left.x + 7.0, title_y), label);
+        if show_kind {
+            let kind_label = clamp_chars(kind, max_chars(width, kind_font));
+            self.draw_text.text_style.font_size = kind_font;
+            self.draw_text.color = label_color(selected, alpha * 0.82);
+            self.draw_text.draw_abs(
+                cx,
+                dvec2(top_left.x + 7.0, title_y + title_line_height),
+                kind_label,
+            );
+        }
+        self.draw_text.text_style.font_size = font;
         true
     }
 

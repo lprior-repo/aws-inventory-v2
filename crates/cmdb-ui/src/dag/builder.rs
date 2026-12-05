@@ -1,4 +1,5 @@
 use crate::data::{Graph as DataGraph, Row};
+use std::collections::BTreeSet;
 
 use super::graph::{DagGraph, NodeKind, truncate_label};
 
@@ -19,6 +20,72 @@ pub fn from_data_graph(source: &DataGraph) -> DagGraph {
     add_resource_edges(&mut dag, source);
     add_tag_affiliations(&mut dag, source);
     dag
+}
+
+/// Project a relationship subgraph without inserting account, region, or kind
+/// containment nodes. This keeps investigation overlays focused on real
+/// resource-to-resource edges.
+pub fn from_relationship_graph(source: &DataGraph) -> DagGraph {
+    let mut dag = DagGraph::default();
+    let mut rows: Vec<&Row> = source.nodes.iter().collect();
+    rows.sort_by(|left, right| {
+        (&left.account, &left.region, &left.kind, &left.id).cmp(&(
+            &right.account,
+            &right.region,
+            &right.kind,
+            &right.id,
+        ))
+    });
+    for row in rows {
+        dag.add_node(
+            NodeKind::from_facet(&row.kind),
+            &row.key,
+            resource_card_label(row),
+        );
+    }
+    add_relationship_edges(&mut dag, source);
+    add_tag_affiliations(&mut dag, source);
+    dag
+}
+
+fn resource_card_label(row: &Row) -> String {
+    let title = if row.name.trim().is_empty() {
+        &row.id
+    } else {
+        &row.name
+    };
+    let title = title.replace(['\n', '\r'], " ");
+    let kind = row.kind.rsplit("::").next().unwrap_or(&row.kind);
+    let kind = kind.replace(['\n', '\r'], " ");
+    let chars: Vec<char> = kind.chars().collect();
+    let mut subtitle = String::new();
+    for (index, ch) in chars.iter().copied().enumerate() {
+        let previous = index.checked_sub(1).and_then(|i| chars.get(i)).copied();
+        let next = chars.get(index.saturating_add(1)).copied();
+        let word_boundary = ch.is_ascii_uppercase()
+            && previous.is_some_and(|p| {
+                p.is_ascii_lowercase()
+                    || p.is_ascii_digit()
+                    || (p.is_ascii_uppercase() && next.is_some_and(|n| n.is_ascii_lowercase()))
+            });
+        if word_boundary && !subtitle.is_empty() {
+            subtitle.push(' ');
+        }
+        subtitle.extend(ch.to_uppercase());
+    }
+    format!("{title}\n{subtitle}")
+}
+
+pub fn relationship_first(source: &DataGraph) -> bool {
+    let keys = source
+        .nodes
+        .iter()
+        .map(|row| row.key.as_str())
+        .collect::<BTreeSet<_>>();
+    source
+        .edges
+        .iter()
+        .any(|edge| keys.contains(edge.from.as_str()) && keys.contains(edge.to.as_str()))
 }
 
 fn add_row(dag: &mut DagGraph, row: &Row) {
@@ -59,6 +126,16 @@ fn add_resource_edges(dag: &mut DagGraph, source: &DataGraph) {
         let to = dag.index_of(&edge.to);
         if let (Some(from), Some(to)) = (from, to) {
             dag.add_overlay_edge(from, to, edge.label.clone(), edge.provenance.clone());
+        }
+    }
+}
+
+fn add_relationship_edges(dag: &mut DagGraph, source: &DataGraph) {
+    for edge in &source.edges {
+        let from = dag.index_of(&edge.from);
+        let to = dag.index_of(&edge.to);
+        if let (Some(from), Some(to)) = (from, to) {
+            dag.add_relationship_edge(from, to, edge.label.clone(), edge.provenance.clone());
         }
     }
 }

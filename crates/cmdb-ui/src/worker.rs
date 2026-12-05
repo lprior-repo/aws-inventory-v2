@@ -1,7 +1,7 @@
 mod frame_harness;
 mod graph_tasks;
 mod lifecycle;
-mod projection;
+pub(crate) mod projection;
 mod protocol;
 mod queries;
 mod runner;

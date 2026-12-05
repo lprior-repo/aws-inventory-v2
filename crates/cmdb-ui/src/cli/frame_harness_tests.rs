@@ -27,6 +27,6 @@ fn given_harness_without_database_when_parsing_then_missing_target_is_explicit()
     let args = ["--frame-harness", "20"].map(str::to_owned);
     assert_eq!(
         parse(&args),
-        Err("--frame-harness requires --database URL".to_owned())
+        Err("--frame-harness requires --database or --database-env".to_owned())
     );
 }

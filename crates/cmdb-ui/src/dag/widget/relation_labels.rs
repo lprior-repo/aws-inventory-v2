@@ -14,6 +14,7 @@ const CHIP_STROKE: u32 = 0xe8edf7;
 /// Rough glyph advance as a fraction of font size; matches `max_chars`.
 const GLYPH_ADVANCE: f64 = 0.62;
 const PAD_X: f64 = 5.0;
+const VIEWPORT_PADDING: f64 = 4.0;
 
 /// One visible relation chip in screen space.
 struct Chip {
@@ -77,7 +78,11 @@ impl DagView {
         if self.view.scale < LABEL_MIN_SCALE {
             return 0.0;
         }
-        f32_of(self.focus_fade.value)
+        if self.relationship_mode {
+            1.0
+        } else {
+            f32_of(self.focus_fade.value)
+        }
     }
 
     fn relation_font(&self) -> f32 {
@@ -88,15 +93,34 @@ impl DagView {
     /// The focus is lent out for the walk so `draw` may borrow the view
     /// mutably; `draw` must not read focus state.
     fn each_relation(&mut self, mut draw: impl FnMut(&mut Self, Chip, &str, f32)) {
-        let Some(focus) = self.focus.take() else {
+        let focus = self.focus.take();
+        let took_stored_labels = focus.is_none() && self.relationship_mode;
+        let stored_labels = if took_stored_labels {
+            std::mem::take(&mut self.relationship_labels)
+        } else {
+            Vec::new()
+        };
+        let Some(labels) = focus
+            .as_ref()
+            .map(|focus| focus.labels())
+            .or_else(|| (!stored_labels.is_empty()).then_some(stored_labels.as_slice()))
+        else {
+            self.focus = focus;
+            self.relationship_labels = stored_labels;
             return;
         };
         let font = self.relation_font();
         let visible = self.visible_world();
         let mut drawn = 0_usize;
-        for label in focus.labels() {
+        for label in labels {
             if drawn >= MAX_EDGE_LABELS {
                 break;
+            }
+            if self.overview_mode()
+                && focus.is_none()
+                && !self.edge_emphasized(label.from, label.to)
+            {
+                continue;
             }
             let (Some(from), Some(to)) = (self.dag.rect(label.from), self.dag.rect(label.to))
             else {
@@ -108,15 +132,31 @@ impl DagView {
             let text = clamp_chars(&label.text, MAX_LABEL_CHARS);
             let chars = u32::try_from(text.chars().count()).unwrap_or(u32::MAX);
             let (start, end, _, bend) = self.edge_anchors(from, to);
-            let chip = Chip {
+            let mut chip = Chip {
                 centre: curve_midpoint(start, end, bend),
                 width: f64::from(chars) * f64::from(font) * GLYPH_ADVANCE + PAD_X * 2.0,
                 height: f64::from(font) + 6.0,
             };
+            let inset_x = chip.width * 0.5 + VIEWPORT_PADDING;
+            let inset_y = chip.height * 0.5 + VIEWPORT_PADDING;
+            if 2.0 * inset_x > self.rect.size.x || 2.0 * inset_y > self.rect.size.y {
+                continue;
+            }
+            chip.centre.x = chip.centre.x.clamp(
+                self.rect.pos.x + inset_x,
+                self.rect.pos.x + self.rect.size.x - inset_x,
+            );
+            chip.centre.y = chip.centre.y.clamp(
+                self.rect.pos.y + inset_y,
+                self.rect.pos.y + self.rect.size.y - inset_y,
+            );
             draw(self, chip, text, font);
             drawn = drawn.saturating_add(1);
         }
-        self.focus = Some(focus);
+        self.focus = focus;
+        if took_stored_labels {
+            self.relationship_labels = stored_labels;
+        }
     }
 }
 

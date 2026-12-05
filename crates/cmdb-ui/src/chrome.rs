@@ -1,6 +1,6 @@
 use makepad_widgets::*;
 
-use crate::data::{Facet, Filter, Row};
+use crate::data::{Counts, Facet, Filter, Row};
 use crate::table::ResourceTable;
 
 type WidgetPath = &'static [LiveId];
@@ -8,7 +8,7 @@ type WidgetPath = &'static [LiveId];
 pub(crate) struct FacetControls {
     pub facet: Facet,
     pub input: WidgetPath,
-    pub chips: &'static [(WidgetPath, WidgetPath)],
+    pub chips: &'static [(WidgetPath, WidgetPath, WidgetPath)],
 }
 
 pub(crate) const FACET_CONTROLS: [FacetControls; 3] = [
@@ -16,27 +16,51 @@ pub(crate) const FACET_CONTROLS: [FacetControls; 3] = [
         facet: Facet::Account,
         input: ids!(account_filter_input),
         chips: &[
-            (ids!(prod_button), ids!(prod_mark)),
-            (ids!(staging_button), ids!(staging_mark)),
-            (ids!(sandbox_button), ids!(sandbox_mark)),
+            (
+                ids!(prod_button),
+                ids!(prod_mark),
+                ids!(account_option_0_row),
+            ),
+            (
+                ids!(staging_button),
+                ids!(staging_mark),
+                ids!(account_option_1_row),
+            ),
+            (
+                ids!(sandbox_button),
+                ids!(sandbox_mark),
+                ids!(account_option_2_row),
+            ),
         ],
     },
     FacetControls {
         facet: Facet::Region,
         input: ids!(region_filter_input),
         chips: &[
-            (ids!(useast_button), ids!(useast_mark)),
-            (ids!(euwest_button), ids!(euwest_mark)),
+            (
+                ids!(useast_button),
+                ids!(useast_mark),
+                ids!(region_option_0_row),
+            ),
+            (
+                ids!(euwest_button),
+                ids!(euwest_mark),
+                ids!(region_option_1_row),
+            ),
         ],
     },
     FacetControls {
         facet: Facet::Kind,
         input: ids!(kind_filter_input),
         chips: &[
-            (ids!(ec2_button), ids!(ec2_mark)),
-            (ids!(s3_button), ids!(s3_mark)),
-            (ids!(rds_button), ids!(rds_mark)),
-            (ids!(lambda_button), ids!(lambda_mark)),
+            (ids!(ec2_button), ids!(ec2_mark), ids!(kind_option_0_row)),
+            (ids!(s3_button), ids!(s3_mark), ids!(kind_option_1_row)),
+            (ids!(rds_button), ids!(rds_mark), ids!(kind_option_2_row)),
+            (
+                ids!(lambda_button),
+                ids!(lambda_mark),
+                ids!(kind_option_3_row),
+            ),
         ],
     },
 ];
@@ -60,6 +84,7 @@ impl FacetControls {
 }
 
 struct ChromeState {
+    counts: Counts,
     summary: String,
     status: String,
     visible_len: usize,
@@ -72,6 +97,7 @@ fn read_state(ui: &WidgetRef, cx: &mut Cx) -> Option<ChromeState> {
     let table_widget = ui.widget(cx, ids!(table));
     let table = table_widget.borrow::<ResourceTable>()?;
     Some(ChromeState {
+        counts: table.counts(),
         summary: table.summary(),
         status: table.status_line(),
         visible_len: table.visible_len(),
@@ -81,28 +107,38 @@ fn read_state(ui: &WidgetRef, cx: &mut Cx) -> Option<ChromeState> {
     })
 }
 
-pub(crate) fn sync_chrome(ui: &WidgetRef, cx: &mut Cx) {
+pub(crate) fn sync_chrome(ui: &WidgetRef, cx: &mut Cx, expanded_tags: Option<&str>) {
     let Some(state) = read_state(ui, cx) else {
         return;
     };
     write_summary(ui, cx, &state);
     for (controls, options) in FACET_CONTROLS.iter().zip(&state.options) {
         let active = controls.value(&state.filter);
-        for (index, &(button, mark)) in controls.chips.iter().enumerate() {
+        for (index, &(button, mark, row)) in controls.chips.iter().enumerate() {
+            let option = options.get(index);
+            ui.widget(cx, row).set_visible(cx, option.is_some());
             write_chip(
                 ui.widget(cx, button),
                 ui.widget(cx, mark),
                 cx,
-                options.get(index),
+                option,
                 active,
             );
         }
     }
-    write_details(ui, cx, state.selected);
+    write_details(ui, cx, state.selected, expanded_tags);
     script_eval!(cx, { mod.state.visible_count = #(state.visible_len) });
 }
 
 fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
+    for (id, count) in [
+        (ids!(metric_resources), state.counts.resources),
+        (ids!(metric_accounts), state.counts.accounts),
+        (ids!(metric_regions), state.counts.regions),
+        (ids!(metric_services), state.counts.services),
+    ] {
+        ui.label(cx, id).set_text(cx, &count.to_string());
+    }
     ui.label(cx, ids!(summary)).set_text(cx, &state.summary);
     ui.label(cx, ids!(table_status)).set_text(cx, &state.status);
     ui.label(cx, ids!(all_mark))
@@ -137,47 +173,101 @@ fn write_chip(
     }
 }
 
-fn write_details(ui: &WidgetRef, cx: &mut Cx, selected: Option<Row>) {
+fn write_details(ui: &WidgetRef, cx: &mut Cx, selected: Option<Row>, expanded_tags: Option<&str>) {
     match selected {
-        Some(row) => show_details(ui, cx, row),
+        Some(row) => {
+            let expanded = expanded_tags == Some(row.key.as_str());
+            show_details(ui, cx, row, expanded);
+        }
         None => hide_details(ui, cx),
     }
 }
 
-fn show_details(ui: &WidgetRef, cx: &mut Cx, row: Row) {
+fn show_details(ui: &WidgetRef, cx: &mut Cx, row: Row, expanded: bool) {
     ui.view(cx, ids!(detail_body)).set_visible(cx, true);
     ui.label(cx, ids!(detail_empty)).set_visible(cx, false);
     let detail = ui.widget(cx, ids!(detail_body));
     detail.label(cx, ids!(detail_name)).set_text(cx, &row.name);
     detail
-        .label(cx, ids!(detail_account))
+        .button(cx, ids!(detail_account))
         .set_text(cx, &row.account);
     detail
-        .label(cx, ids!(detail_region))
+        .button(cx, ids!(detail_region))
         .set_text(cx, &row.region);
-    detail.label(cx, ids!(detail_kind)).set_text(cx, &row.kind);
+    detail.button(cx, ids!(detail_kind)).set_text(cx, &row.kind);
     detail.label(cx, ids!(detail_id)).set_text(cx, &row.id);
     let record = row.record_bytes.map_or_else(
         || "Graph neighbor · record not loaded".to_owned(),
-        |bytes| format!("{bytes} bytes"),
+        |bytes| {
+            let unit = if bytes == 1 { "byte" } else { "bytes" };
+            format!("{bytes} {unit}")
+        },
     );
     let hash = row.content_hash.as_deref().map_or_else(
         || "not loaded".to_owned(),
         |value| format!("BLAKE3 {value}"),
     );
     detail.label(cx, ids!(detail_record)).set_text(cx, &record);
+    detail.label(cx, ids!(detail_first_seen)).set_text(
+        cx,
+        &row.first_seen_ms
+            .map_or_else(|| "not recorded".to_owned(), format_utc_millis),
+    );
+    detail.label(cx, ids!(detail_last_changed)).set_text(
+        cx,
+        &row.last_changed_ms
+            .map_or_else(|| "not recorded".to_owned(), format_utc_millis),
+    );
     detail.label(cx, ids!(detail_hash)).set_text(cx, &hash);
     ui.label(cx, ids!(detail_tags))
-        .set_text(cx, &tag_summary(&row));
+        .set_text(cx, &tag_summary(&row, expanded));
+    let toggle = ui.button(cx, ids!(detail_all_tags));
+    toggle.set_visible(cx, row.tags.len() > 8);
+    toggle.set_text(
+        cx,
+        if expanded {
+            "Show fewer tags"
+        } else {
+            "Show all tags"
+        },
+    );
+}
+
+fn format_utc_millis(milliseconds: i64) -> String {
+    let nanoseconds = i128::from(milliseconds).saturating_mul(1_000_000);
+    time::OffsetDateTime::from_unix_timestamp_nanos(nanoseconds)
+        .ok()
+        .and_then(|datetime| {
+            datetime
+                .format(&time::format_description::well_known::Rfc3339)
+                .ok()
+        })
+        .unwrap_or_else(|| format!("{milliseconds} ms since Unix epoch"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_utc_millis;
+
+    #[test]
+    fn lifecycle_timestamps_render_as_utc_iso_values() {
+        assert_eq!(format_utc_millis(0), "1970-01-01T00:00:00Z");
+        assert_eq!(format_utc_millis(-1), "1969-12-31T23:59:59.999Z");
+        assert_eq!(
+            format_utc_millis(1_709_164_800_123),
+            "2024-02-29T00:00:00.123Z"
+        );
+    }
 }
 
 fn hide_details(ui: &WidgetRef, cx: &mut Cx) {
     ui.view(cx, ids!(detail_body)).set_visible(cx, false);
     ui.label(cx, ids!(detail_empty)).set_visible(cx, true);
     ui.label(cx, ids!(detail_tags)).set_text(cx, "");
+    ui.widget(cx, ids!(detail_all_tags)).set_visible(cx, false);
 }
 
-fn tag_summary(row: &Row) -> String {
+fn tag_summary(row: &Row, expanded: bool) -> String {
     use std::fmt::Write;
 
     if row.record_bytes.is_none() {
@@ -189,15 +279,16 @@ fn tag_summary(row: &Row) -> String {
         return text;
     }
     text.push('\n');
+    let limit = if expanded { row.tags.len() } else { 8 };
     let result = row
         .tags
         .iter()
-        .take(8)
+        .take(limit)
         .try_for_each(|tag| writeln!(&mut text, "{:?} = {:?}", tag.key, tag.value));
     if let Err(error) = result {
         return format!("Tag display unavailable · {error}");
     }
-    let remaining = row.tags.len().saturating_sub(8);
+    let remaining = row.tags.len().saturating_sub(limit);
     if remaining > 0 {
         text.push_str(&format!("… {remaining} more tags\n"));
     }
@@ -217,11 +308,17 @@ fn tag_observation_summary(row: &Row) -> String {
         cmdb_view::TagCoverage::Failed => "Failed observation · retained known tags",
         cmdb_view::TagCoverage::Unobserved => "Not observed · retained known tags",
     };
-    let mut text = format!("{coverage} · at {} ms UTC", observation.observed_at_ms);
+    let mut text = format!(
+        "{coverage} · at {}",
+        format_utc_millis(observation.observed_at_ms)
+    );
     if observation.coverage != cmdb_view::TagCoverage::Complete
         && let Some(last_complete) = observation.last_complete_at_ms
     {
-        text.push_str(&format!("\nLast complete at {last_complete} ms UTC"));
+        text.push_str(&format!(
+            "\nLast complete at {}",
+            format_utc_millis(last_complete)
+        ));
     }
     text
 }

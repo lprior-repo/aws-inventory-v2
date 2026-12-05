@@ -158,6 +158,8 @@ fn facet_chips_and_exact_inputs_use_the_displayed_facet() -> TestResult {
                 key: id.into(),
                 record_bytes: None,
                 content_hash: None,
+                first_seen_ms: None,
+                last_changed_ms: None,
                 tags: Vec::new(),
                 tags_truncated: false,
                 tag_observation: None,
@@ -228,6 +230,8 @@ fn graph_pane_sync_preserves_selection_counts_and_offline_status() -> TestResult
             key: "fixture-key".into(),
             record_bytes: None,
             content_hash: None,
+            first_seen_ms: None,
+            last_changed_ms: None,
             tags: Vec::new(),
             tags_truncated: false,
             tag_observation: None,
@@ -243,7 +247,7 @@ fn graph_pane_sync_preserves_selection_counts_and_offline_status() -> TestResult
             };
             assert!(state.apply_graph(&mut cx, graph, None));
         }
-        crate::graph_view::sync(&app.ui, &mut cx);
+        crate::graph_view::sync(&app.ui, &mut cx, "PostgreSQL", None, Default::default());
         let dag = app.ui.widget(&mut cx, ids!(dag));
         {
             let state = dag
@@ -254,7 +258,11 @@ fn graph_pane_sync_preserves_selection_counts_and_offline_status() -> TestResult
             assert_eq!(state.edge_count(), 3);
         }
         let counts = app.ui.label(&mut cx, ids!(graph_counts));
-        assert!(counts.text().starts_with("4 visual nodes · 3 visual edges"));
+        assert!(
+            counts
+                .text()
+                .starts_with("PostgreSQL · 1 node · 0 relationships")
+        );
         {
             let mut state = table.borrow_mut::<ResourceTable>().ok_or("missing table")?;
             assert!(state.clear_selection(&mut cx));
@@ -264,8 +272,11 @@ fn graph_pane_sync_preserves_selection_counts_and_offline_status() -> TestResult
                 Some("fixture graph outage".into()),
             ));
         }
-        crate::graph_view::sync(&app.ui, &mut cx);
-        assert_eq!(counts.text(), "Graph offline · fixture graph outage");
+        crate::graph_view::sync(&app.ui, &mut cx, "PostgreSQL", None, Default::default());
+        assert_eq!(
+            counts.text(),
+            "PostgreSQL · Graph offline · fixture graph outage"
+        );
         let state = dag
             .borrow::<crate::dag::widget::DagView>()
             .ok_or("missing DAG")?;

@@ -9,22 +9,22 @@ fn graph_status(app: &App, cx: &mut Cx) -> String {
 
 #[test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-fn given_successful_empty_database_when_startup_page_commits_then_graph_access_diagnostic_survives()
+fn given_successful_empty_database_when_startup_page_commits_then_postgres_graph_and_config_diagnostics_are_correct()
 -> TestResult {
     supervised(|| {
         let runtime = runtime()?;
         let fixture = runtime.block_on(Fixture::new())?;
         for (url, name, diagnostic) in [
-            (None, None, "not configured (--graph-url and --graph-name)"),
+            (None, None, None),
             (
                 Some("redis://127.0.0.1:6379"),
                 None,
-                "configure both --graph-url and --graph-name",
+                Some("configure both --graph-url and --graph-name"),
             ),
             (
                 Some("redis://127.0.0.1:6379"),
                 Some(""),
-                "invalid graph configuration · graph name",
+                Some("invalid graph configuration · graph name"),
             ),
         ] {
             let (mut cx, mut app) = app()?;
@@ -38,7 +38,10 @@ fn given_successful_empty_database_when_startup_page_commits_then_graph_access_d
                     ..WorkerConfig::default()
                 },
             );
-            let expected = format!("Graph offline · {diagnostic}");
+            let expected = diagnostic.map_or_else(
+                || "Select a resource to expand its graph neighbors".to_owned(),
+                |diagnostic| format!("Graph offline · {diagnostic}"),
+            );
             wait_for(&mut app, &mut cx, |app, cx| {
                 status(app, cx) == "Database opened · no resources yet"
                     && graph_status(app, cx) == expected
@@ -137,11 +140,12 @@ fn given_cached_access_failure_and_current_selection_when_stale_success_arrives_
             &mut cx,
             WorkerConfig {
                 database: Some(fixture.url().to_owned()),
+                graph_url: Some("redis://127.0.0.1:6379".into()),
                 graph_limits: DEFAULT_GRAPH_LIMITS,
                 ..WorkerConfig::default()
             },
         );
-        let access = "not configured (--graph-url and --graph-name)";
+        let access = "configure both --graph-url and --graph-name";
         let offline = format!("Graph offline · {access}");
         wait_for(&mut app, &mut cx, |app, cx| {
             selected(app, cx).is_some() && graph_status(app, cx) == offline

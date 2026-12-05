@@ -192,7 +192,7 @@ impl Fixture {
                 )?)
             })
             .collect::<TestResult<Vec<_>>>()?;
-        let expected = observations
+        let mut expected = observations
             .iter()
             .map(|value| {
                 let key = value.key();
@@ -208,6 +208,8 @@ impl Fixture {
                     key: hex(key.digest().as_bytes())?,
                     record_bytes: Some(value.record().as_bytes().len()),
                     content_hash: Some(hex(value.content_hash().as_bytes())?),
+                    first_seen_ms: None,
+                    last_changed_ms: None,
                     tags: tags
                         .iter()
                         .filter(|snapshot| snapshot.resource() == key)
@@ -276,6 +278,32 @@ impl Fixture {
                 observed_at_ms: at,
             })
             .await?;
+        let pool = sqlx::PgPool::connect(self.url()).await?;
+        let lifecycle = sqlx::query("SELECT id,first_seen,last_changed FROM inventory.resources WHERE account=$1 AND region=$2 AND kind=$3 AND id=ANY($4)")
+            .bind(account)
+            .bind(region)
+            .bind(KIND)
+            .bind(rows.iter().map(|(id, _)| *id).collect::<Vec<_>>())
+            .fetch_all(&pool)
+            .await?
+            .into_iter()
+            .map(|row| {
+                Ok::<_, sqlx::Error>((
+                    row.try_get::<String, _>("id")?,
+                    row.try_get::<i64, _>("first_seen")?,
+                    row.try_get::<i64, _>("last_changed")?,
+                ))
+            })
+            .collect::<Result<BTreeMap<_, _>, _>>()?;
+        expected.iter_mut().try_for_each(|row| {
+            let (first_seen, last_changed) = lifecycle
+                .get(&row.id)
+                .ok_or_else(|| format!("missing lifecycle metadata for {}", row.id))?;
+            row.first_seen_ms = Some(*first_seen);
+            row.last_changed_ms = Some(*last_changed);
+            Ok::<_, String>(())
+        })?;
+        pool.close().await;
         Ok(expected)
     }
 

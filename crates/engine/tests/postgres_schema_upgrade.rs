@@ -123,6 +123,26 @@ async fn lookup_index(pool: &PgPool) -> TestResult<i64> {
     Ok(oid)
 }
 
+async fn cursor_index(pool: &PgPool) -> TestResult<i64> {
+    let (oid, valid): (i64, bool) = sqlx::query_as(
+        "SELECT indexrelid::bigint,indisvalid FROM pg_index WHERE indexrelid='inventory.resources_cursor_order'::regclass",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert!(valid, "resource cursor index is invalid");
+    Ok(oid)
+}
+
+async fn edge_endpoint_order_index(pool: &PgPool) -> TestResult<i64> {
+    let (oid, valid): (i64, bool) = sqlx::query_as(
+        "SELECT indexrelid::bigint,indisvalid FROM pg_index WHERE indexrelid='inventory.edges_to_ordered_endpoint'::regclass",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert!(valid, "ordered edge endpoint index is invalid");
+    Ok(oid)
+}
+
 async fn reopen(url: &DatabaseUrl) -> TestResult {
     let (_, catalog) = registry(1, None)?;
     let runtime = RuntimeCatalog::from_bytes(&catalog)?;
@@ -153,6 +173,42 @@ async fn missing_lookup_index_is_restored_without_changing_valid_data() -> TestR
         reopen(url).await?;
         assert_preserved(pool, expected).await?;
         assert_idempotent_reopen(pool, url, expected).await
+    })
+    .await
+}
+
+#[tokio::test]
+async fn missing_resource_cursor_index_is_restored_without_changing_valid_data() -> TestResult {
+    run(async |pool, url, expected| {
+        sqlx::query("DROP INDEX inventory.resources_cursor_order")
+            .execute(pool)
+            .await?;
+        reopen(url).await?;
+        assert_preserved(pool, expected).await?;
+        let before = cursor_index(pool).await?;
+        reopen(url).await?;
+        assert_eq!(cursor_index(pool).await?, before, "index was recreated");
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn missing_ordered_edge_endpoint_index_is_restored_and_reopen_is_idempotent() -> TestResult {
+    run(async |pool, url, expected| {
+        sqlx::query("DROP INDEX inventory.edges_to_ordered_endpoint")
+            .execute(pool)
+            .await?;
+        reopen(url).await?;
+        assert_preserved(pool, expected).await?;
+        let before = edge_endpoint_order_index(pool).await?;
+        reopen(url).await?;
+        assert_eq!(
+            edge_endpoint_order_index(pool).await?,
+            before,
+            "index was recreated"
+        );
+        Ok(())
     })
     .await
 }
