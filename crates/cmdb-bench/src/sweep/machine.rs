@@ -41,6 +41,7 @@ pub(crate) fn headers(workspace: &Path) -> Vec<(String, String)> {
         ),
     ]
 }
+#[cfg(test)]
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     base16ct::lower::encode_string(&Sha256::digest(bytes))
 }
