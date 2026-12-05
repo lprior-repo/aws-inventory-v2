@@ -32,38 +32,40 @@ script_mod! {
                     margin: 0
 
 
-                    SolidView{
-                        width: Fill height: 62
-                        flow: Right spacing: 14
-                        align: Align{y: 0.5}
-                        padding: Inset{left: 22 right: 22}
-                        draw_bg.color: #111a2b
-                        RoundedView{
-                            width: 32 height: 32 align: Align{x: 0.5 y: 0.5}
-                            draw_bg.color: #263d66
-                            draw_bg.border_radius: 9
-                            Label{text: "I" draw_text.color: #e2efff draw_text.text_style: theme.font_bold}
+                    CachedView{width: Fill height: 62
+                        SolidView{
+                            width: Fill height: 62
+                            flow: Right spacing: 14
+                            align: Align{y: 0.5}
+                            padding: Inset{left: 22 right: 22}
+                            draw_bg.color: #111a2b
+                            RoundedView{
+                                width: 32 height: 32 align: Align{x: 0.5 y: 0.5}
+                                draw_bg.color: #263d66
+                                draw_bg.border_radius: 9
+                                Label{text: "I" draw_text.color: #e2efff draw_text.text_style: theme.font_bold}
+                            }
+                            Label{
+                                width: Fit height: Fit
+                                text: "Inventory Operations"
+                                draw_text.color: #eef5ff
+                                draw_text.text_style: theme.font_bold{font_size: 13}
+                            }
+                            View{width: 1 height: 22 show_bg: true draw_bg.color: #2b3a52}
+                            View{
+                                width: Fit height: Fit flow: Right spacing: 4
+                                fleet_tab := WorkspaceTab{text: "Fleet"}
+                                table_tab := WorkspaceTab{text: "Inventory"}
+                                graph_tab := WorkspaceTab{text: "Topology"}
+                                map_focus := WorkspaceTab{visible: false text: "Map focus"}
+                                investigate_tab := WorkspaceTab{text: "Investigation"}
+                                saved_tab := WorkspaceTab{text: "Saved views"}
+                            }
+                            Filler{}
+                            locate_resource := WorkspaceTab{text: "Find resource   Ctrl K"}
+                            StatusChip{}
+                            summary := Label{visible: false text: ""}
                         }
-                        Label{
-                            width: Fit height: Fit
-                            text: "Inventory Operations"
-                            draw_text.color: #eef5ff
-                            draw_text.text_style: theme.font_bold{font_size: 13}
-                        }
-                        View{width: 1 height: 22 show_bg: true draw_bg.color: #2b3a52}
-                        View{
-                            width: Fit height: Fit flow: Right spacing: 4
-                            fleet_tab := WorkspaceTab{text: "Fleet"}
-                            table_tab := WorkspaceTab{text: "Inventory"}
-                            graph_tab := WorkspaceTab{text: "Topology"}
-                            map_focus := WorkspaceTab{visible: false text: "Map focus"}
-                            investigate_tab := WorkspaceTab{text: "Investigation"}
-                            saved_tab := WorkspaceTab{text: "Saved views"}
-                        }
-                        Filler{}
-                        locate_resource := WorkspaceTab{text: "Find resource   Ctrl K"}
-                        StatusChip{}
-                        summary := Label{visible: false text: ""}
                     }
                     scene_motion := SolidView{width: Fill height: 2 draw_bg.color: #233044}
 
@@ -298,81 +300,86 @@ script_mod! {
                             graph_host := View{
                                     width: Fill height: Fill
                                     flow: Down spacing: theme.space_2
-                                    map_filters := View{width: Fill height: Fit flow: Right spacing: 8
-                                        map_back := mod.widgets.InspectorAction{text: "Back"}
-                                        map_direction := mod.widgets.InspectorAction{text: "All directions"}
-                                        map_relation := mod.widgets.FilterInput{width: 220 height: 30 empty_text: "Filter relationship"}
-                                    }
-                                    graph_counts := Label{
-                                        width: Fill height: Fit
-                                        max_lines: 3
-                                        text: ""
-                                        draw_text.color: theme.color_text_meta
-                                        draw_text.text_style: theme.font_body_s
-                                    }
                                     View{
-                                        width: Fill height: Fit flow: Right spacing: 8
-                                        fit_graph := mod.widgets.InspectorAction{text: "Fit"}
-                                        trace_graph := mod.widgets.InspectorAction{text: "Trace"}
-                                    }
-                                    Label{
-                                        width: Fill height: Fit
-                                        max_lines: 2
-                                        text: "Drag to pan · Scroll to zoom · Double-click to trace a node"
-                                        draw_text.color: theme.color_text_meta
-                                        draw_text.text_style: theme.font_body_s
-                                    }
-                                    path_controls := RoundedView{
-                                        width: Fill height: Fit
-                                        flow: Down spacing: 7
-                                        padding: Inset{left: 13 right: 13 top: 10 bottom: 10}
-                                        draw_bg.color: #152538
-                                        draw_bg.border_radius: 9
-                                        View{
-                                            width: Fill height: Fit flow: Right spacing: 7 align: Align{y: 0.5}
-                                            Label{text: "Dependency path" draw_text.color: #eef4ff draw_text.text_style: theme.font_bold}
-                                            Filler{}
-                                            path_start := mod.widgets.InspectorAction{text: "Set start"}
-                                            path_target := mod.widgets.InspectorAction{text: "Set target"}
-                                            path_run := mod.widgets.InspectorAction{text: "Find path"}
-                                            path_clear := mod.widgets.InspectorAction{text: "Clear"}
+                                        new_batch: true
+                                        width: Fill height: Fit flow: Down spacing: theme.space_2
+                                        map_filters := View{width: Fill height: Fit flow: Right spacing: 8
+                                            map_back := mod.widgets.InspectorAction{text: "Back"}
+                                            map_direction := mod.widgets.InspectorAction{text: "All directions"}
+                                            map_relation := mod.widgets.FilterInput{width: 220 height: 30 empty_text: "Filter relationship"}
                                         }
-                                        View{width: Fill height: Fit flow: Right spacing: 10
-                                            path_from_label := Label{width: Fill height: Fit text: "Start · not set" text_overflow: Ellipsis draw_text.color: #9acaff}
-                                            path_to_label := Label{width: Fill height: Fit text: "Target · not set" text_overflow: Ellipsis draw_text.color: #9acaff}
-                                        }
-                                        View{width: Fill height: Fit flow: Right spacing: 8
-                                            path_status := Label{width: Fill height: Fit text: "" draw_text.color: #a4b7cc}
-                                            path_copy := mod.widgets.InspectorAction{text: "Copy path"}
-                                        }
-                                        path_chain := Label{
-                                            width: Fill height: Fit visible: false
-                                            text_overflow: Ellipsis text: ""
-                                            draw_text.color: #a4e3dc
-                                            draw_text.text_style: theme.font_code
-                                        }
-                                    }
-                                    impact_controls := RoundedView{
-                                        width: Fill height: Fit flow: Down spacing: 4
-                                        padding: Inset{left: 13 right: 13 top: 7 bottom: 8}
-                                        draw_bg.color: #102934
-                                        draw_bg.border_radius: 9
-                                        View{
-                                            width: Fill height: Fit flow: Right spacing: 7 align: Align{y: 0.5}
-                                            Label{text: "Impact" draw_text.color: #e1f6f2 draw_text.text_style: theme.font_bold}
-                                            Filler{}
-                                            impact_run := mod.widgets.InspectorAction{text: "Trace incoming"}
-                                            impact_copy := mod.widgets.InspectorAction{text: "Copy evidence"}
-                                            impact_clear := mod.widgets.InspectorAction{text: "Clear"}
-                                        }
-                                        impact_status := Label{
-                                            width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis
-                                            text: "" draw_text.color: #a4e3dc
+                                        graph_counts := Label{
+                                            width: Fill height: Fit
+                                            max_lines: 3
+                                            text: ""
+                                            draw_text.color: theme.color_text_meta
                                             draw_text.text_style: theme.font_body_s
                                         }
+                                        View{
+                                            width: Fill height: Fit flow: Right spacing: 8
+                                            fit_graph := mod.widgets.InspectorAction{text: "Fit"}
+                                            trace_graph := mod.widgets.InspectorAction{text: "Trace"}
+                                        }
+                                        Label{
+                                            width: Fill height: Fit
+                                            max_lines: 2
+                                            text: "Drag to pan · Scroll to zoom · Double-click to trace a node"
+                                            draw_text.color: theme.color_text_meta
+                                            draw_text.text_style: theme.font_body_s
+                                        }
+                                        path_controls := RoundedView{
+                                            width: Fill height: Fit
+                                            flow: Down spacing: 7
+                                            padding: Inset{left: 13 right: 13 top: 10 bottom: 10}
+                                            draw_bg.color: #152538
+                                            draw_bg.border_radius: 9
+                                            View{
+                                                width: Fill height: Fit flow: Right spacing: 7 align: Align{y: 0.5}
+                                                Label{text: "Dependency path" draw_text.color: #eef4ff draw_text.text_style: theme.font_bold}
+                                                Filler{}
+                                                path_start := mod.widgets.InspectorAction{text: "Set start"}
+                                                path_target := mod.widgets.InspectorAction{text: "Set target"}
+                                                path_run := mod.widgets.InspectorAction{text: "Find path"}
+                                                path_clear := mod.widgets.InspectorAction{text: "Clear"}
+                                            }
+                                            View{width: Fill height: Fit flow: Right spacing: 10
+                                                path_from_label := Label{width: Fill height: Fit text: "Start · not set" text_overflow: Ellipsis draw_text.color: #9acaff}
+                                                path_to_label := Label{width: Fill height: Fit text: "Target · not set" text_overflow: Ellipsis draw_text.color: #9acaff}
+                                            }
+                                            View{width: Fill height: Fit flow: Right spacing: 8
+                                                path_status := Label{width: Fill height: Fit text: "" draw_text.color: #a4b7cc}
+                                                path_copy := mod.widgets.InspectorAction{text: "Copy path"}
+                                            }
+                                            path_chain := Label{
+                                                width: Fill height: Fit visible: false
+                                                text_overflow: Ellipsis text: ""
+                                                draw_text.color: #a4e3dc
+                                                draw_text.text_style: theme.font_code
+                                            }
+                                        }
+                                        impact_controls := RoundedView{
+                                            width: Fill height: Fit flow: Down spacing: 4
+                                            padding: Inset{left: 13 right: 13 top: 7 bottom: 8}
+                                            draw_bg.color: #102934
+                                            draw_bg.border_radius: 9
+                                            View{
+                                                width: Fill height: Fit flow: Right spacing: 7 align: Align{y: 0.5}
+                                                Label{text: "Impact" draw_text.color: #e1f6f2 draw_text.text_style: theme.font_bold}
+                                                Filler{}
+                                                impact_run := mod.widgets.InspectorAction{text: "Trace incoming"}
+                                                impact_copy := mod.widgets.InspectorAction{text: "Copy evidence"}
+                                                impact_clear := mod.widgets.InspectorAction{text: "Clear"}
+                                            }
+                                            impact_status := Label{
+                                                width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis
+                                                text: "" draw_text.color: #a4e3dc
+                                                draw_text.text_style: theme.font_body_s
+                                            }
+                                        }
                                     }
-                                    dag := mod.widgets.DagView{
-                                        width: Fill height: Fill
+                                    View{
+                                        width: Fill height: Fill new_batch: true
+                                        dag := mod.widgets.DagView{width: Fill height: Fill}
                                     }
                                 }
                             }

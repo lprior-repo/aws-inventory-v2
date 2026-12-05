@@ -4,6 +4,33 @@ script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
+    // Inventory controls use a flat face. A single distance evaluation preserves
+    // their rounded border and animated states at desktop scale.
+    let InventoryButton = ButtonFlatter{
+        draw_bg +: {
+            pixel: fn() {
+                let half_size = self.rect_size * 0.5
+                let radius = min(self.border_radius, min(half_size.x, half_size.y))
+                let q = abs(self.pos * self.rect_size - half_size) - half_size + vec2(radius)
+                let distance = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radius
+                let aa = max(abs(dFdx(distance)) + abs(dFdy(distance)), 0.001)
+                let coverage = clamp(0.5 - distance / aa, 0.0, 1.0)
+                let interior = clamp(0.5 - (distance + self.border_size) / aa, 0.0, 1.0)
+                let fill = Pal.premul(self.color)
+                    .mix(Pal.premul(self.color_focus), self.focus)
+                    .mix(Pal.premul(self.color_hover), self.hover)
+                    .mix(Pal.premul(self.color_down), self.down)
+                    .mix(Pal.premul(self.color_disabled), self.disabled)
+                let border = Pal.premul(self.border_color)
+                    .mix(Pal.premul(self.border_color_focus), self.focus)
+                    .mix(Pal.premul(self.border_color_hover), self.hover)
+                    .mix(Pal.premul(self.border_color_down), self.down)
+                    .mix(Pal.premul(self.border_color_disabled), self.disabled)
+                return fill * interior + border * (coverage - interior)
+            }
+        }
+    }
+
     mod.widgets.StatusChip = RoundedView{
         width: Fit height: Fit
         flow: Right spacing: 6
@@ -50,7 +77,7 @@ script_mod! {
         draw_text.text_style: theme.font_code
     }
 
-    mod.widgets.DetailLink = ButtonFlatter{
+    mod.widgets.DetailLink = InventoryButton{
         width: Fill height: 22
         align: Align{x: 0.0 y: 0.5}
         label_align: Align{x: 0.0 y: 0.5}
@@ -63,7 +90,7 @@ script_mod! {
         }
     }
 
-    mod.widgets.InspectorAction = ButtonFlatter{
+    mod.widgets.InspectorAction = InventoryButton{
         width: Fit height: 26
         padding: Inset{left: 10 right: 10 top: 0 bottom: 0}
         align: Align{x: 0.5 y: 0.5}
@@ -103,7 +130,7 @@ script_mod! {
         draw_bg.color: theme.color_focus
     }
 
-    mod.widgets.FilterChip = ButtonFlatter{
+    mod.widgets.FilterChip = InventoryButton{
         width: Fill height: 26
         align: Align{x: 0.0 y: 0.5}
         label_align: Align{x: 0.0 y: 0.5}
@@ -153,7 +180,7 @@ script_mod! {
         draw_cursor +: {color: #55d9cb}
     }
 
-    mod.widgets.ViewTab = ButtonFlatter{
+    mod.widgets.ViewTab = InventoryButton{
         width: Fit height: 24
         padding: Inset{left: 8 right: 8 top: 0 bottom: 0}
         align: Align{x: 0.5 y: 0.5}

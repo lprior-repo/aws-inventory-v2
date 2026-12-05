@@ -121,6 +121,25 @@ cargo build --locked -p cmdb-ui -p inventory-harness --bins
 bash crates/cmdb-ui/tests/operations/run.sh
 ```
 
+The dense frame test drives the optimized desktop through a 500-resource,
+502-edge graph. Each run checks the scene counts and selections on three
+scripted hits. Run these commands from the repository root.
+
+```bash
+cargo build --locked --profile fast -p cmdb-ui
+cargo build --locked -p inventory-harness --bin inventory-harness
+bash crates/cmdb-ui/tests/operations/frame-scale.sh
+```
+
+The script prints the renderer, startup trace, draw cadence and GPU-busy
+percentiles. The first run starts with an empty cache by default. The second
+reuses it. Set `CMDB_FRAME_CACHE` to compare against an existing cache,
+`CMDB_FRAME_SECONDS` to change the capture duration, or `CMDB_FRAME_ARTIFACTS`
+to keep reports in a chosen directory. `CMDB_UI_BIN` and `INVENTORY_HARNESS_BIN`
+override the binary paths. Use the same build profile, display size, device,
+and cache state when comparing changes. The offscreen backend measures
+completed draws. A physical display is required to measure presentation cadence.
+
 The inventory total counts rows in `inventory.resources`, identified by `(account, region, kind, id)`. It includes API-only records and service defaults returned by AWS, not just assets you deployed. A partial sweep can populate the table; check its scope outcomes before treating the count as complete coverage.
 
 Select a resource to inspect its identity, lifecycle timestamps, and tag observation coverage. The account, Region, and kind in the inspector apply exact filters. **Copy ID** copies the complete resource ID. **Show all tags** expands the fetched tags and preserves any database truncation notice. Use **Alt+↑** and **Alt+↓** to move between loaded resources.

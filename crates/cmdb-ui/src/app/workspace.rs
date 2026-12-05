@@ -24,9 +24,14 @@ impl App {
             .or_else(|| self.topology_path.graph())
     }
 
-    pub(super) fn sync_workspace(&self, cx: &mut Cx) {
+    pub(super) fn sync_workspace(&mut self, cx: &mut Cx) {
         let graph = self.view_mode == ViewMode::Graph;
         let focused = graph && self.map_focus;
+        let state = (self.view_mode, self.map_focus);
+        if self.workspace_chrome_state == Some(state) {
+            return;
+        }
+        self.workspace_chrome_state = Some(state);
         for (pane, visible) in [
             (
                 ids!(inventory_workspace),
@@ -78,7 +83,6 @@ impl App {
         self.ui
             .widget(cx, ids!(impact_controls))
             .set_visible(cx, !focused);
-        self.ui.widget(cx, ids!(map_filters)).set_visible(cx, graph);
     }
 
     pub(super) fn handle_workspace_tabs(&mut self, cx: &mut Cx, actions: &Actions) {

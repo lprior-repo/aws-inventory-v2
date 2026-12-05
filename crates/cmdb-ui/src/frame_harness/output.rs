@@ -2,6 +2,12 @@ use super::{FrameHarness, report};
 
 impl FrameHarness {
     pub(super) fn print_totals(&self) {
+        if let Some(started) = self.started {
+            println!(
+                "harness_start_to_ready_ms={:.3}",
+                started.duration_since(self.created).as_secs_f64() * 1_000.0
+            );
+        }
         let presented = self.presented;
         println!(
             "duration_requested_s={} duration_observed_s={}",

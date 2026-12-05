@@ -1,3 +1,11 @@
+\if :{?items}
+\else
+\set items 1201
+\endif
+\if :{?dense_map}
+\else
+\set dense_map off
+\endif
 CREATE SCHEMA inventory;
 CREATE TABLE inventory.metadata(key text PRIMARY KEY,value bytea NOT NULL);
 CREATE TABLE inventory.resources(account text NOT NULL,region text NOT NULL,kind text NOT NULL,id text NOT NULL,name text,content_hash bytea NOT NULL,first_seen bigint NOT NULL,last_changed bigint NOT NULL,PRIMARY KEY(account,region,kind,id));
@@ -13,7 +21,7 @@ SELECT CASE WHEN i%2=0 THEN '111111111111' ELSE '222222222222' END,
        CASE WHEN i%3=0 THEN 'eu-west-1' ELSE 'us-east-1' END,
        'AWS::EC2::Instance', 'i-' || lpad(i::text,6,'0'), 'Checkout worker ' || i,
        decode(repeat('aa',32),'hex'), 1764700000000, 1764709000000
-FROM generate_series(1,1201) AS i;
+FROM generate_series(1, :items) AS i;
 INSERT INTO inventory.kind_0 SELECT account,region,id,decode('a0','hex'),content_hash FROM inventory.resources;
 UPDATE inventory.kind_0 SET record=decode('a161785a00a80000' || repeat('00',11010048),'hex') WHERE id='i-000001';
 INSERT INTO inventory.tags SELECT account,region,kind,id,'Environment', CASE WHEN account='111111111111' THEN 'staging' ELSE 'production' END FROM inventory.resources;
@@ -52,6 +60,8 @@ INSERT INTO inventory.edges
 SELECT a.account,a.region,a.kind,a.id,b.account,b.region,b.kind,b.id,'routes_to','fixture'
 FROM inventory.resources a CROSS JOIN inventory.resources b
 WHERE a.id='i-000003' AND b.id='i-000004';
+\if :dense_map
+\else
 -- Alternate evidence for the same relationship must not inflate reachability.
 INSERT INTO inventory.edges
 SELECT from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation,'fixture-secondary'
@@ -61,6 +71,7 @@ INSERT INTO inventory.edges
 SELECT a.account,a.region,a.kind,a.id,b.account,b.region,b.kind,b.id,'connects_to','fixture'
 FROM inventory.resources a CROSS JOIN inventory.resources b
 WHERE a.id BETWEEN 'i-000150' AND 'i-000214' AND b.id='i-000100';
+\endif
 UPDATE inventory.kind_0 SET record=decode('a36d636f6e66696775726174696f6ea369656e63727970746564f56c696e7374616e636554797065696d37672e6c61726765687265706c6963617303676e6574776f726ba2677375626e657473826b7375626e65742d626c75656c7375626e65742d677265656e637670636c7670632d636f6d6d65726365656f776e65726b506c6174666f726d20cea9','hex') WHERE id='i-000002';
 UPDATE inventory.kind_0 SET record=decode('a36d636f6e66696775726174696f6ea369656e63727970746564f56c696e7374616e636554797065696d37672e6c61726765687265706c6963617305676e6574776f726ba2677375626e657473826b7375626e65742d626c75656c7375626e65742d616d626572637670636c7670632d636f6d6d65726365656f776e6572f6','hex') WHERE id='i-000006';
 UPDATE inventory.resources SET content_hash=decode(repeat('bb',32),'hex') WHERE id='i-000006';
