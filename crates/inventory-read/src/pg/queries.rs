@@ -2,7 +2,7 @@ use super::*;
 
 type Query<'q> = sqlx::query::Query<'q, Postgres, sqlx::postgres::PgArguments>;
 
-const FILTER: &str = "($1::text IS NULL OR r.account=$1) AND ($2::text IS NULL OR r.region=$2) AND ($3::text IS NULL OR r.kind=$3) AND ($4::text IS NULL OR (coalesce(r.name,'') || ' ' || r.id || ' ' || r.kind) COLLATE \"C\" ILIKE $4 ESCAPE '!') AND ($5::text IS NULL OR EXISTS(SELECT 1 FROM inventory.tags t WHERE (t.account,t.region,t.kind,t.id)=(r.account,r.region,r.kind,r.id) AND t.tag_key=$5 AND ($6::text IS NULL OR t.tag_value=$6)))";
+const FILTER: &str = " AND ($2::text IS NULL OR r.region=$2) AND ($3::text IS NULL OR r.kind=$3) AND ($4::text IS NULL OR (coalesce(r.name,'') || ' ' || r.id || ' ' || r.kind) COLLATE \"C\" ILIKE $4 ESCAPE '!') AND ($5::text IS NULL OR EXISTS(SELECT 1 FROM inventory.tags t WHERE (t.account,t.region,t.kind,t.id)=(r.account,r.region,r.kind,r.id) AND t.tag_key=$5 AND ($6::text IS NULL OR t.tag_value=$6)))";
 const METADATA_COLUMNS: &str = "SELECT r.account,r.region,r.kind,r.id,r.name,r.content_hash,r.first_seen,r.last_changed,tags.tag_pairs,o.coverage,o.observed_at,o.last_complete_at FROM ";
 const RESOURCE_SOURCE: &str = "inventory.resources r";
 const METADATA_JOINS: &str = " LEFT JOIN LATERAL (SELECT coalesce(array_agg((t.tag_key,t.tag_value) ORDER BY t.tag_key COLLATE \"C\"),ARRAY[]::record[]) AS tag_pairs FROM (SELECT tag_key,tag_value FROM inventory.tags t WHERE (t.account,t.region,t.kind,t.id)=(r.account,r.region,r.kind,r.id) ORDER BY tag_key COLLATE \"C\" LIMIT 1001) t) tags ON true LEFT JOIN inventory.tag_observations o USING(account,region,kind,id)";
@@ -30,6 +30,16 @@ pub(super) fn pattern(text: &str) -> String {
     pattern
 }
 
+// Keep the account equality visible to generic prepared plans. The optional
+// predicate still handles unscoped reads without changing bind positions.
+fn account_filter(filter: &ResourceFilter) -> &'static str {
+    if filter.account.is_some() {
+        "r.account=$1"
+    } else {
+        "($1::text IS NULL OR r.account=$1)"
+    }
+}
+
 fn bind_filter<'q>(query: Query<'q>, filter: &'q ResourceFilter) -> Query<'q> {
     query
         .bind(filter.account.as_deref())
@@ -47,7 +57,7 @@ pub(super) async fn count_filtered(
     let mut builder = sqlx::QueryBuilder::<Postgres>::new(
         "SELECT count(*) AS count FROM inventory.resources r WHERE ",
     );
-    builder.push(FILTER);
+    builder.push(account_filter(filter)).push(FILTER);
     #[cfg(test)]
     probes::query();
     let row = bind_filter(builder.build(), filter)
@@ -68,6 +78,7 @@ pub(super) async fn fetch_page(
         .push("(SELECT r.account,r.region,r.kind,r.id,r.name,r.content_hash,r.first_seen,r.last_changed FROM ")
         .push(RESOURCE_SOURCE)
         .push(" WHERE ")
+        .push(account_filter(filter))
         .push(FILTER);
     // A distinct continuation statement lets even a generic plan seek on the tuple.
     if cursor.is_some() {
