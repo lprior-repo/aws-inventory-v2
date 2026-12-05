@@ -102,9 +102,8 @@ pub struct Cli {
     #[arg(long)]
     pub adaptive_name_shards: bool,
 
-    /// Every Nth sweep of an account runs its name-split scopes unsharded, so a name the shard
-    /// plan cannot reach is listed at least that often. The sweeps of the account are counted
-    /// from the database. 0 turns reconciliation off.
+    /// Every Nth successful observation of each selected name-split scope runs that scope
+    /// unsharded. Unselected scopes do not advance their cadence. 0 turns reconciliation off.
     #[arg(long, value_name = "N", default_value_t = crate::shard::DEFAULT_RECONCILE_EVERY)]
     pub shard_reconcile_every: u32,
 

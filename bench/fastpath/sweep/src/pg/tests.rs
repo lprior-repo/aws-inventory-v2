@@ -261,6 +261,16 @@ async fn scope_currency_follows_each_region_and_never_keeps_incomplete_rows() {
         count(&check, &format!("SELECT count(*) FROM fastsweep.{TABLE}_current WHERE region = 'eu-west-1' AND sweep_id = {s2}")).await,
         3
     );
+    assert_eq!(
+        count(&check, "SELECT reconcile_count FROM fastsweep.scope_state WHERE account = '123456789012' AND table_name = 'ecr_describe_repositories' AND region = 'eu-west-1'").await,
+        2,
+        "a whole scope advances even in a globally partial sweep"
+    );
+    assert_eq!(
+        count(&check, "SELECT reconcile_count FROM fastsweep.scope_state WHERE account = '123456789012' AND table_name = 'ecr_describe_repositories' AND region = 'us-east-1'").await,
+        1,
+        "the failed scope does not advance"
+    );
 
     // Sweep 3 with --keep 1 completes us-east-1 only. Retention drops sweep 1 for both scopes.
     let s3 = sweep_with(&target, ACCOUNT, 1, &[("us-east-1", Status::Ok)]).await;
@@ -276,6 +286,11 @@ async fn scope_currency_follows_each_region_and_never_keeps_incomplete_rows() {
     assert_eq!(
         count(&check, &format!("SELECT count(*) FROM fastsweep.{TABLE}_current WHERE region = 'eu-west-1' AND sweep_id = {s2}")).await,
         3
+    );
+    assert_eq!(
+        count(&check, "SELECT reconcile_count FROM fastsweep.scope_state WHERE account = '123456789012' AND table_name = 'ecr_describe_repositories' AND region = 'eu-west-1'").await,
+        2,
+        "an omitted filtered scope keeps its prior observation cadence"
     );
 
     // A failed sweep leaves nothing visible: its rows are deleted and it is marked failed.
@@ -1103,11 +1118,39 @@ async fn a_sweep_at_the_reconcile_interval_takes_the_unsharded_name_lane() {
     target.reset().await;
     for _ in 0..9 {
         sweep_with(&target, ACCOUNT, 2, &[("us-west-1", Status::Ok)]).await;
+        sweep_with(&target, ACCOUNT, 2, &[("us-east-1", Status::Ok)]).await;
     }
-    // Nine sweeps are counted in the database, so the tenth sweep reconciles. The scope's
-    // pages and name heads are set as a previous sweep would have measured them.
-    let mut learned = learned_of(&target).await;
-    assert_eq!(learned.sweeps(), 9);
+    // Alternate the selected region under retention. The account is at 18 sweeps, but the
+    // next west-region observation is its tenth.
+    let mut learned = learned::load(
+        &target.config,
+        target.choice,
+        target.tls.clone(),
+        ACCOUNT,
+        1,
+        &[learned::NameScope {
+            service: "ecr".to_owned(),
+            operation: "DescribeRepositories".to_owned(),
+            table: TABLE.to_owned(),
+            column: "repository_name".to_owned(),
+        }],
+    )
+    .await
+    .expect("read persisted observations");
+    assert_eq!(learned.sweeps(), 18);
+    let west_observations = learned.observations("ecr", "DescribeRepositories", "us-west-1");
+    assert_eq!(west_observations, 9);
+    assert_eq!(
+        learned.observations("ecr", "DescribeRepositories", "us-east-1"),
+        9
+    );
+    // Drive the Logs shard planner with the observation count read through the real loader.
+    learned.insert_observations(
+        "cloudwatch_logs",
+        "DescribeLogGroups",
+        "us-west-1",
+        west_observations,
+    );
     learned.insert("cloudwatch_logs", "DescribeLogGroups", "us-west-1", 60);
     let mut heads = std::collections::BTreeMap::new();
     for i in 0..400 {

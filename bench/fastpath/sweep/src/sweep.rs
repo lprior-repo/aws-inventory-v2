@@ -17,6 +17,7 @@ use crate::pg::writer::{self, Queue, Setup};
 use crate::pg::{self, Finish, SslChoice, Writers};
 use crate::report::{self, Header, Report, Timeline};
 use crate::schedule::{self, Selection};
+use crate::verify::VerifierBudget;
 use crate::{Error, Result};
 use rustls::RootCertStore;
 use rustls::pki_types::CertificateDer;
@@ -380,6 +381,14 @@ async fn sweep(
         budget_units,
         pool: pool.clone(),
         dns: Arc::new(DnsCache::default()),
+        verifier_budget: Some(Arc::new(VerifierBudget::new(
+            budget_units
+                .saturating_mul(1024)
+                // Include transient overlap between the collection vector and
+                // the growing scope hash table, including small allocations.
+                .saturating_div(8 * 256)
+                .max(1),
+        ))),
     };
 
     let selection = Selection {

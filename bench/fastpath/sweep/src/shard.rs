@@ -24,7 +24,7 @@
 
 use crate::chain::ChainSpec;
 use crate::pg::learned::Learned;
-use crate::verify::{Matcher, ScopeNames, Verify};
+use crate::verify::{Matcher, ScopeNames, VerifierBudget, Verify};
 use fastpath::shard::{
     Leaf, MAX_BEGINS_WITH, Shard, expanded_prefixes, name_leaves, pack_begins_with,
 };
@@ -157,6 +157,7 @@ pub enum Split {
 /// Which scopes are sharded, decided from the previous sweep of the account.
 #[derive(Default)]
 pub struct Plan {
+    verifier_budget: Option<Arc<VerifierBudget>>,
     /// Sharding threshold and chains per EC2 scope. A threshold of zero turns sharding off.
     shard_pages: u32,
     shards: usize,
@@ -180,6 +181,7 @@ impl Plan {
         learned: Learned,
     ) -> Self {
         Self {
+            verifier_budget: None,
             shard_pages,
             shards,
             name_shards,
@@ -189,11 +191,23 @@ impl Plan {
         }
     }
 
+    pub fn with_verifier_budget(mut self, budget: Option<Arc<VerifierBudget>>) -> Self {
+        self.verifier_budget = budget;
+        self
+    }
+
     /// Whether this sweep reconciles: it is every `reconcile_every`th sweep of the account,
     /// counting the sweeps before it.
     pub fn reconciles(&self) -> bool {
         self.reconcile_every > 0
             && (self.learned.sweeps() + 1) % u64::from(self.reconcile_every) == 0
+    }
+
+    fn reconciles_scope(&self, service: &str, operation: &str, region: &str) -> bool {
+        self.reconcile_every > 0
+            && (self.learned.observations(service, operation, region) + 1)
+                % u64::from(self.reconcile_every)
+                == 0
     }
 
     /// How the scope of `entry` in `region` runs.
@@ -232,7 +246,7 @@ impl Plan {
                 let Some(leaves) = self.leaves(entry, &service, region, chars) else {
                     return Split::Whole;
                 };
-                if self.reconciles() {
+                if self.reconciles_scope(&service, entry.meta.operation, region) {
                     return Split::Reconcile;
                 }
                 // Every leaf, then one exact-name shard per expanded prefix.
@@ -255,7 +269,7 @@ impl Plan {
                 let Some(leaves) = self.leaves(entry, &service, region, chars) else {
                     return Split::Whole;
                 };
-                if self.reconciles() {
+                if self.reconciles_scope(&service, entry.meta.operation, region) {
                     return Split::Reconcile;
                 }
                 let mut narrows: Vec<Narrow> = pack_begins_with(&leaves)
@@ -317,7 +331,7 @@ impl Plan {
             Split::Reconcile => vec![make(None, true, None)],
             Split::Slices(slices) => {
                 // The slices of one scope share its names, so a name listed twice is caught.
-                let scope = Arc::new(ScopeNames::default());
+                let scope = Arc::new(ScopeNames::new(self.verifier_budget.clone()));
                 slices
                     .into_iter()
                     .map(|slice| {
@@ -608,6 +622,12 @@ mod tests {
             "us-west-1",
             heads_of(&names),
         );
+        learned.insert_observations(
+            "cloudwatch_logs",
+            "DescribeLogGroups",
+            "us-west-1",
+            9,
+        );
         learned.insert("ec2", "DescribeInstances", "us-west-1", 60);
         // The ninth sweep of the account is the tenth with this one, which reconciles.
         learned.set_sweeps(9);
@@ -805,6 +825,12 @@ mod tests {
             "DescribeLogGroups",
             "us-west-1",
             heads_of(&names),
+        );
+        learned.insert_observations(
+            "cloudwatch_logs",
+            "DescribeLogGroups",
+            "us-west-1",
+            9,
         );
         // Reconciling and having no heads both give one chain, but only the reconcile is marked.
         learned.set_sweeps(9);

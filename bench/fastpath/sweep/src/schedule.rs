@@ -244,7 +244,9 @@ pub async fn collect(
     }
     let identity_time = identity_result.elapsed();
     let learning_needed = plain.iter().any(|entry| entry.meta.shard.is_some());
-    let plan = plan_for(&sharding, account.as_deref(), &plain, learning_needed).await;
+    let plan = plan_for(&sharding, account.as_deref(), &plain, learning_needed)
+        .await
+        .with_verifier_budget(shared.verifier_budget.clone());
 
     let home = vec![home_region.to_owned()];
     let started_now = explicit_regions.clone().unwrap_or_else(|| home.clone());
@@ -635,6 +637,7 @@ mod tests {
             sink: None,
             budget: Arc::new(Semaphore::new(1024)),
             budget_units: 1024,
+            verifier_budget: None,
             pool: Arc::new(BufferPool::default()),
             dns: Arc::new(DnsCache::default()),
         };

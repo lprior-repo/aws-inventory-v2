@@ -1,20 +1,22 @@
 //! Checks that a name-split listing returned what its shard asked for. The shard plan assumes
-//! three things of the service, and each one is verified here:
+//! three things of the service:
 //!
 //! - order: CloudWatch Logs documents that its results are ASCII-sorted by name, so every page
 //!   of a Logs shard, and every page across a chain, must be strictly ascending by bytes;
 //! - match: every row's name must match the filter that listed it, by bytes. A service that
 //!   matches case-insensitively, for example, would return names outside their leaf and make
 //!   two leaves list the same name;
-//! - uniqueness: no name is listed twice in one scope (a name shard set may not overlap).
+//! - uniqueness: a bounded sweep-wide budget supports duplicate checks across each scope.
 //!
 //! A violated assumption fails the shard with a code that names it. The scope then keeps its
-//! previous rows, through the same rule as any failed chain. Nothing is dropped or duplicated
-//! silently.
+//! previous rows through the same rule as any failed chain. When hash storage fills, a scope
+//! reports that duplicate checking is incomplete and continues matching and order validation.
 
 use fastpath::copy::visit_field;
 use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::mem;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// A page's names are not strictly ascending, or a chain's names fall below its last page.
@@ -25,6 +27,48 @@ pub const MISMATCH: &str = "ShardMismatch";
 pub const DUPLICATE: &str = "ShardDuplicate";
 /// A page's name column does not decode.
 pub const MALFORMED: &str = "MalformedResponse";
+// The only ordered name listing is DescribeLogGroups. LogGroupName's modeled
+// alphabet is ASCII and its length is 1..=512.
+const MAX_ORDERED_NAME_BYTES: usize = 512;
+
+pub struct VerifierBudget {
+    used: AtomicUsize,
+    limit: usize,
+}
+impl VerifierBudget {
+    pub fn new(limit: usize) -> Self {
+        Self {
+            used: AtomicUsize::new(0),
+            limit,
+        }
+    }
+    fn reserve(&self) -> bool {
+        let mut used = self.used.load(Ordering::Relaxed);
+        loop {
+            if used >= self.limit {
+                return false;
+            }
+            match self.used.compare_exchange_weak(
+                used,
+                used + 1,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return true,
+                Err(current) => used = current,
+            }
+        }
+    }
+    fn release(&self, count: usize) {
+        if count != 0 {
+            self.used.fetch_sub(count, Ordering::Relaxed);
+        }
+    }
+    #[cfg(test)]
+    fn used(&self) -> usize {
+        self.used.load(Ordering::Relaxed)
+    }
+}
 
 /// What a shard's rows must match, by bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,15 +104,60 @@ impl Matcher {
 }
 
 /// The name hashes of one scope, shared by the scope's shards.
-#[derive(Default)]
-pub struct ScopeNames(Mutex<HashSet<u128>>);
+pub struct ScopeNames {
+    names: Mutex<HashSet<u128>>,
+    budget: Option<Arc<VerifierBudget>>,
+    dedup_disabled: AtomicBool,
+}
+
+impl Default for ScopeNames {
+    fn default() -> Self {
+        Self::new(None)
+    }
+}
 
 impl ScopeNames {
+    pub fn new(budget: Option<Arc<VerifierBudget>>) -> Self {
+        Self {
+            names: Mutex::new(HashSet::new()),
+            budget,
+            dedup_disabled: AtomicBool::new(false),
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, HashSet<u128>> {
         // A poisoned lock still holds plain hashes; keep using it.
-        self.0
+        self.names
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn reserve(&self) -> bool {
+        self.budget.as_ref().is_none_or(|budget| budget.reserve())
+    }
+    fn release(&self, count: usize) {
+        if let Some(budget) = &self.budget {
+            budget.release(count);
+        }
+    }
+    fn disable_dedup(&self) {
+        if !self.dedup_disabled.swap(true, Ordering::AcqRel) {
+            eprintln!(
+                "fastsweep: verifier hash budget exhausted; duplicate diagnostics disabled for one scope"
+            );
+        }
+    }
+    fn is_dedup_disabled(&self) -> bool {
+        self.dedup_disabled.load(Ordering::Acquire)
+    }
+}
+
+impl Drop for ScopeNames {
+    fn drop(&mut self) {
+        let names = self.names.get_mut().unwrap_or_else(|p| p.into_inner());
+        let count = names.len();
+        drop(std::mem::take(names));
+        self.release(count);
     }
 }
 
@@ -89,6 +178,23 @@ pub struct Verify {
 pub struct Seen {
     last: Vec<u8>,
     hashes: Vec<u128>,
+    scope: Option<Arc<ScopeNames>>,
+    reserved: usize,
+}
+
+impl Drop for Seen {
+    fn drop(&mut self) {
+        self.discard_hashes();
+    }
+}
+
+impl Seen {
+    fn discard_hashes(&mut self) {
+        drop(mem::take(&mut self.hashes));
+        if let Some(scope) = self.scope.take() {
+            scope.release(mem::take(&mut self.reserved));
+        }
+    }
 }
 
 impl Verify {
@@ -110,16 +216,28 @@ impl Verify {
                 failure = Some(MISMATCH);
                 return false;
             }
+            if self.ordered && name.len() > MAX_ORDERED_NAME_BYTES {
+                failure = Some(MALFORMED);
+                return false;
+            }
             // A name is never empty, so an empty `last` means no name has been seen yet.
             if self.ordered && !seen.last.is_empty() && name <= seen.last.as_slice() {
                 failure = Some(ORDER);
                 return false;
             }
-            if self.matcher.keeps(name) {
-                seen.hashes.push(name_hash(name));
+            if self.matcher.keeps(name) && !self.scope.is_dedup_disabled() {
+                if self.scope.reserve() {
+                    seen.scope.get_or_insert_with(|| self.scope.clone());
+                    seen.reserved += 1;
+                    seen.hashes.push(name_hash(name));
+                } else {
+                    self.scope.disable_dedup();
+                }
             }
-            seen.last.clear();
-            seen.last.extend_from_slice(name);
+            if self.ordered {
+                seen.last.clear();
+                seen.last.extend_from_slice(name);
+            }
             true
         });
         match (failure, visited) {
@@ -130,19 +248,29 @@ impl Verify {
         }
     }
 
-    /// Ends a chain that finished all its pages. Its kept names must be distinct, and distinct
-    /// from every name the scope's other chains kept. They are then recorded for the scope.
+    /// Checks the kept names from a completed chain against each other and the other
+    /// chains, while the scope has enough hash credits.
     pub fn settle(&self, seen: &mut Seen) -> Result<(), &'static str> {
+        if self.scope.is_dedup_disabled() {
+            seen.discard_hashes();
+            return Ok(());
+        }
         seen.hashes.sort_unstable();
         if seen.hashes.windows(2).any(|w| w[0] == w[1]) {
             return Err(DUPLICATE);
         }
         let mut names = self.scope.lock();
-        for hash in seen.hashes.drain(..) {
-            if !names.insert(hash) {
-                return Err(DUPLICATE);
-            }
+        if self.scope.is_dedup_disabled() {
+            seen.discard_hashes();
+            return Ok(());
         }
+        if seen.hashes.iter().any(|hash| names.contains(hash)) {
+            return Err(DUPLICATE);
+        }
+        names.extend(mem::take(&mut seen.hashes));
+        // The scope now owns the allocated hashes and their credits.
+        seen.reserved = 0;
+        seen.scope = None;
         Ok(())
     }
 }
@@ -232,6 +360,79 @@ mod tests {
             Err(ORDER),
             "the order holds across the pages of one chain"
         );
+    }
+
+    #[test]
+    fn verifier_budget_disables_only_duplicate_hashes_and_keeps_order_checks() {
+        let scope = Arc::new(ScopeNames::new(Some(Arc::new(VerifierBudget::new(1)))));
+        let verify = Verify::new(1, prefix("/aws/la"), true, scope);
+        let mut seen = Seen::default();
+        verify
+            .check_page(
+                &rows(&[Some(b"/aws/lambda/a"), Some(b"/aws/lambda/b")]),
+                &mut seen,
+            )
+            .expect("hash exhaustion does not disable mandatory checks");
+        assert_eq!(
+            verify.check_page(&rows(&[Some(b"/aws/lambda/a")]), &mut seen),
+            Err(ORDER)
+        );
+        verify.settle(&mut seen).expect("scope remains durable");
+    }
+
+    #[test]
+    fn an_oversized_ordered_name_is_rejected_without_retaining_it() {
+        let verify = verify(prefix("/"), true);
+        let mut seen = Seen::default();
+        let name = vec![b'/'; MAX_ORDERED_NAME_BYTES + 1];
+        assert_eq!(
+            verify.check_page(&rows(&[Some(&name)]), &mut seen),
+            Err(MALFORMED)
+        );
+        assert!(seen.last.is_empty());
+        assert!(seen.hashes.is_empty());
+    }
+
+    #[test]
+    fn verifier_credits_are_shared_and_reusable_after_scope_drop() {
+        let budget = Arc::new(VerifierBudget::new(1));
+        let first = Arc::new(ScopeNames::new(Some(budget.clone())));
+        let verify = Verify::new(1, prefix("/aws/la"), true, first.clone());
+        let mut seen = Seen::default();
+        verify
+            .check_page(&rows(&[Some(b"/aws/lambda/a")]), &mut seen)
+            .unwrap();
+        verify.settle(&mut seen).unwrap();
+        assert_eq!(seen.hashes.len(), 0);
+        assert_eq!(budget.used(), 1);
+        drop(verify);
+        let second = Arc::new(ScopeNames::new(Some(budget.clone())));
+        let verify_second = Verify::new(1, prefix("/aws/la"), true, second.clone());
+        let mut second_seen = Seen::default();
+        verify_second
+            .check_page(&rows(&[Some(b"/aws/lambda/b")]), &mut second_seen)
+            .unwrap();
+        assert!(
+            second.is_dedup_disabled(),
+            "shared exhaustion is scope-local"
+        );
+        drop(verify_second);
+        drop(second_seen);
+        drop(second);
+        drop(first);
+        assert_eq!(budget.used(), 0);
+        let third = Arc::new(ScopeNames::new(Some(budget.clone())));
+        let verify_third = Verify::new(1, prefix("/aws/la"), true, third);
+        let mut third_seen = Seen::default();
+        verify_third
+            .check_page(&rows(&[Some(b"/aws/lambda/c")]), &mut third_seen)
+            .unwrap();
+        assert_eq!(third_seen.hashes.len(), 1);
+        assert!(!verify_third.scope.is_dedup_disabled());
+        assert_eq!(budget.used(), 1);
+        drop(third_seen);
+        drop(verify_third);
+        assert_eq!(budget.used(), 0);
     }
 
     #[test]
