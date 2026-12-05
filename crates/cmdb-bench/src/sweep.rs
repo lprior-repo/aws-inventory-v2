@@ -99,26 +99,23 @@ fn snapshot_catalog(source: &Path, work: &Path) -> Result<(PathBuf, String), Str
 
     let destination = work.join("catalog.snapshot");
     let mut input = std::fs::File::open(source).map_err(text)?;
-    let mut output = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&destination)
-        .map_err(text)?;
+    let mut output = tempfile::NamedTempFile::new_in(work).map_err(text)?;
     let limit = u64::try_from(inventory_core::catalog::MAX_CATALOG_BYTES)
         .map_err(|error| error.to_string())?
         .saturating_add(1);
     let copied = std::io::copy(
         &mut std::io::Read::by_ref(&mut input).take(limit),
-        &mut output,
+        output.as_file_mut(),
     )
     .map_err(text)?;
     if copied == 0 || copied >= limit {
-        let _ = std::fs::remove_file(&destination);
         return Err("catalog snapshot is empty or exceeds the size limit".into());
     }
-    output.flush().map_err(text)?;
-    drop(output);
-    let digest = machine::sha256_file(&destination)?;
+    output.as_file_mut().flush().map_err(text)?;
+    let digest = machine::sha256_file(output.path())?;
+    output
+        .persist_noclobber(&destination)
+        .map_err(|error| error.to_string())?;
     Ok((destination, digest))
 }
 
