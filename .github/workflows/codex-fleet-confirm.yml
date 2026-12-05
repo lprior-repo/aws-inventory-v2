@@ -1,0 +1,142 @@
+name: Fleet ARM64 integration confirmation
+
+on:
+  push:
+    branches: [codex/confirm-fleet-arm-ci]
+
+permissions:
+  contents: read
+
+jobs:
+  fleet:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: never
+      RUST_VERSION: 1.100.0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c1e5e83205952016fc92436e5b0c837b178b9593
+          lfs: true
+          persist-credentials: false
+
+      - name: Restore pinned models and compiler
+        run: |
+          git submodule update --init --depth 1 -- .local/aws-models
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+          rustc --version
+          git rev-parse HEAD
+
+      - name: Bootstrap SDK-free catalog and verify manifest
+        run: |
+          cargo run --locked -j 2 -p inventory-harness --no-default-features \
+            --bin inventory-catalog-bootstrap -- --root .
+          sha256sum --check MANIFEST.sha256
+
+      - name: Install PostgreSQL 18
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          curl --fail --silent --show-error https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+            | sudo tee /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc >/dev/null
+          echo 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -q
+          sudo apt-get install -y -q postgresql-18 openssl cmake pkg-config lld
+          echo '/usr/lib/postgresql/18/bin' >> "$GITHUB_PATH"
+
+      - name: Restore compiled fleet test dependencies
+        id: fleet_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: target/debug
+          key: fleet-arm-test-rust-1.100-locked-${{ hashFiles('Cargo.lock') }}
+
+      - name: Compile the AWS Inventory integration target
+        env:
+          RUSTFLAGS: "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--threads=1"
+        run: |
+          set -euo pipefail
+          df -h "$GITHUB_WORKSPACE"
+          cargo test --locked -j 1 --features fleet,memory-shadow --test integration --no-run
+          du -sh target/debug
+
+      - name: Retain the built dependencies for exact follow-up runs
+        if: always() && steps.fleet_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: target/debug
+          key: fleet-arm-test-rust-1.100-locked-${{ hashFiles('Cargo.lock') }}
+
+      - name: Start disposable PostgreSQL 18 TLS loopback
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/fleet-pg.XXXXXX")
+          chmod 700 "$work"
+          echo "FLEET_PG_WORK=$work" >> "$GITHUB_ENV"
+          port=$(python3 - <<'PY'
+          import socket
+          with socket.socket() as s:
+              s.bind(("127.0.0.1", 0))
+              print(s.getsockname()[1])
+          PY
+          )
+          echo "FLEET_PG_PORT=$port" >> "$GITHUB_ENV"
+          initdb -D "$work/data" --no-locale --encoding=UTF8 \
+            --username=inventory_review --auth=trust >/dev/null
+          openssl req -x509 -newkey rsa:2048 -sha256 -days 2 -nodes \
+            -keyout "$work/ca.key" -out "$work/ca.pem" \
+            -subj '/CN=Inventory CI Fixture CA' \
+            -addext 'basicConstraints=critical,CA:TRUE' \
+            -addext 'keyUsage=critical,keyCertSign,cRLSign' >/dev/null 2>&1
+          openssl req -newkey rsa:2048 -nodes -keyout "$work/server.key" \
+            -out "$work/server.csr" -subj '/CN=localhost' >/dev/null 2>&1
+          cat > "$work/extensions" <<'EOF'
+          basicConstraints=critical,CA:FALSE
+          keyUsage=critical,digitalSignature,keyEncipherment
+          extendedKeyUsage=serverAuth
+          subjectAltName=DNS:localhost,IP:127.0.0.1
+          EOF
+          openssl x509 -req -in "$work/server.csr" -CA "$work/ca.pem" \
+            -CAkey "$work/ca.key" -CAcreateserial -out "$work/server.pem" \
+            -days 2 -sha256 -extfile "$work/extensions" >/dev/null 2>&1
+          chmod 600 "$work/server.key"
+          cat >> "$work/data/postgresql.conf" <<EOF
+          listen_addresses = '127.0.0.1'
+          unix_socket_directories = ''
+          port = $port
+          ssl = on
+          ssl_cert_file = '$work/server.pem'
+          ssl_key_file = '$work/server.key'
+          fsync = on
+          full_page_writes = on
+          synchronous_commit = on
+          EOF
+          pg_ctl -D "$work/data" -l "$work/postgres.log" -w start >/dev/null
+          export INVENTORY_POSTGRES_URL="postgresql://inventory_review@127.0.0.1:$port/postgres?sslmode=verify-full&sslrootcert=$work/ca.pem"
+          printf 'INVENTORY_POSTGRES_URL=%s\n' "$INVENTORY_POSTGRES_URL" >> "$GITHUB_ENV"
+          psql "$INVENTORY_POSTGRES_URL" -X -tAqc "SELECT current_setting('server_version_num'), ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()"
+
+      - name: Run fleet contracts against PostgreSQL 18 and signed loopback AWS endpoints
+        env:
+          INVENTORY_FLEET_PROBE_ACCOUNTS: "1"
+          INVENTORY_FLEET_PROBE_ROOTS: "8"
+          INVENTORY_FLEET_PROBE_PAGES: "4"
+          INVENTORY_FLEET_PROBE_ROWS: "64"
+          RUSTFLAGS: "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--threads=1"
+        run: |
+          set -euo pipefail
+          df -h "$GITHUB_WORKSPACE"
+          cargo test --locked -j 1 --features fleet,memory-shadow --test integration -- \
+            --ignored --nocapture --test-threads=1 \
+            fleet_e2e:: sweep_pagination_contract:: sweep_tag_endpoint_contract:: sweep_ctrl_c::
+
+      - name: Stop disposable PostgreSQL
+        if: always()
+        run: |
+          if [[ -n "${FLEET_PG_WORK:-}" && -f "$FLEET_PG_WORK/data/postmaster.pid" ]]; then
+            pg_ctl -D "$FLEET_PG_WORK/data" -m fast -w stop || true
+          fi
