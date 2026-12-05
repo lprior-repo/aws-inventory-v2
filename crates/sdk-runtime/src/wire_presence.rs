@@ -1,3 +1,5 @@
+mod query_tags;
+
 use std::sync::{Arc, Mutex};
 
 use aws_smithy_runtime_api::box_error::BoxError;
@@ -74,11 +76,26 @@ impl Intercept for WirePresenceInterceptor {
             .body()
             .bytes()
             .map_or(&[][..], |bytes| bytes);
-        let present = match self.protocol {
+        let mut present = match self.protocol {
             WireProtocol::Json => json_members(body, &self.names),
             WireProtocol::Xml => xml_members(body, &self.names, false),
             WireProtocol::QueryXml => xml_members(body, &self.names, true),
         };
+        if self.protocol == WireProtocol::QueryXml
+            && self.names.iter().any(|name| name == "Tags")
+            && context.output_or_error().is_ok()
+        {
+            // The Query SDK can fill omitted required members with empty strings.
+            // Only a complete wire collection can replace the durable snapshot.
+            let evidence = query_tags::scan(body)?;
+            for (name, found) in self.names.iter().zip(&mut present) {
+                match name.as_str() {
+                    "Tags" => *found = evidence.tags,
+                    "IsTruncated" => *found = evidence.truncated,
+                    _ => {}
+                }
+            }
+        }
         match self.present.lock() {
             Ok(mut captured) => *captured = present,
             Err(poisoned) => *poisoned.into_inner() = present,
@@ -324,6 +341,48 @@ mod tests {
     fn capture_starts_absent() {
         let (presence, _interceptor) = wire_presence(WireProtocol::Json, &["Tags"]);
         assert!(!presence.contains("Tags"));
+    }
+
+    #[test]
+    fn query_tag_capture_uses_direct_wire_evidence_after_sdk_decoding() -> TestResult {
+        let runtime = RuntimeComponentsBuilder::for_tests()
+            .build()
+            .map_err(std::io::Error::other)?;
+        let (presence, interceptor) =
+            wire_presence(WireProtocol::QueryXml, &["Tags", "IsTruncated"]);
+        for (xml, tags, truncated) in [
+            (
+                "<Tags><member><Key>owner</Key><Value/></member></Tags><IsTruncated>false</IsTruncated>",
+                true,
+                true,
+            ),
+            (
+                "<Tags><member><Key>owner</Key><!-- > <Value/> --></member></Tags><IsTruncated>false</IsTruncated>",
+                false,
+                true,
+            ),
+            (
+                "<Tags/><!-- > <IsTruncated>false</IsTruncated> -->",
+                true,
+                false,
+            ),
+        ] {
+            let body = format!(
+                "<ListRoleTagsResponse><ListRoleTagsResult>{xml}</ListRoleTagsResult></ListRoleTagsResponse>"
+            );
+            let response = Response::new(StatusCode::try_from(200_u16)?, SdkBody::from(body));
+            let mut context = InterceptorContext::new(Input::erase(()));
+            context.set_response(response);
+            context.set_output_or_error(Ok(Output::erase(())));
+            interceptor.read_after_deserialization(
+                &AfterDeserializationInterceptorContextRef::from(&context),
+                &runtime,
+                &mut ConfigBag::base(),
+            )?;
+            assert_eq!(presence.contains("Tags"), tags, "{xml}");
+            assert_eq!(presence.contains("IsTruncated"), truncated, "{xml}");
+        }
+        Ok(())
     }
 
     #[tokio::test]

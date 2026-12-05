@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 9c84948d963a2c03400be6c74b603fc173253a28
+          ref: 3f24e0716b58667e518e38ef7df3bb0ecd7a006f
           lfs: true
           persist-credentials: false
 
@@ -29,7 +29,7 @@ jobs:
           rustup default "$RUST_VERSION"
           rustc --version
           git rev-parse HEAD
-          test "$(git rev-parse HEAD)" = "9c84948d963a2c03400be6c74b603fc173253a28"
+          test "$(git rev-parse HEAD)" = "3f24e0716b58667e518e38ef7df3bb0ecd7a006f"
 
       - name: Bootstrap SDK-free catalog and verify manifest
         run: |
@@ -140,3 +140,32 @@ jobs:
           path: ${{ runner.temp }}/fleet-native-results.log
           if-no-files-found: ignore
           retention-days: 3
+
+      - name: Save the rebuilt transport dependencies for full fleet verification
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: target/debug
+          key: fleet-arm-test-rust-1.100-query-tag-3f24e0716b58667e518e38ef7df3bb0ecd7a006f
+
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 3f24e0716b58667e518e38ef7df3bb0ecd7a006f
+          lfs: true
+          persist-credentials: false
+      - name: Install the pinned compiler
+        run: rustup toolchain install 1.100.0 --profile minimal --component clippy
+      - name: Verify Query wire evidence and existing transport regressions
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "3f24e0716b58667e518e38ef7df3bb0ecd7a006f"
+          cargo +1.100.0 clippy --locked -j 2 -p inventory-sdk-runtime --lib -- -D warnings
+          cargo +1.100.0 test --locked -j 2 -p inventory-sdk-runtime wire_presence::
+          cargo +1.100.0 test --locked -j 2 -p inventory-sdk-runtime transport
