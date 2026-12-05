@@ -99,6 +99,8 @@ async fn given_malformed_absent_or_partial_tags_when_collected_then_previous_kno
     for (map, mode, code, max_pages, expected_calls, outcome) in [
         (false, Mode::MissingKey, 0, 20, 1, None),
         (false, Mode::MissingValue, 0, 20, 1, None),
+        (false, Mode::MixedMissingValue, 0, 20, 1, None),
+        (false, Mode::CommentMissingValue, 0, 20, 1, None),
         (false, Mode::NullEntry, 2, 20, 1, Some("failed")),
         (false, Mode::MixedNullEntry, 2, 20, 1, Some("failed")),
         (true, Mode::NullMap, 2, 20, 1, Some("failed")),
@@ -163,34 +165,54 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
     let fixture = Fixture::create(false).await?;
     let peer = Peer::start(fixture.root.path(), Mode::Gate).await?;
     let mut child = fixture.spawn(&peer, false, 20)?;
-    if let Err(error) = peer.wait_for_checkpoint().await {
-        child.kill().await?;
-        return Err(error);
-    }
-    child.kill().await?;
     let pool = connect(&fixture.database).await?;
-    let pending: Vec<Vec<u8>> = sqlx::query_scalar(
-        "SELECT token FROM inventory.work_queue WHERE token IS NOT NULL AND state IN(0,1)",
-    )
-    .fetch_all(&pool)
-    .await?;
+    let checkpoint = tokio::time::timeout(DEADLINE, async {
+        peer.wait_for_checkpoint().await?;
+        // The next wire request can start while the current page is committing.
+        // Prove publication independently before interrupting the process.
+        loop {
+            let pending = pending_tag_checkpoints(&pool).await?;
+            if !pending.is_empty() {
+                anyhow::ensure!(pending.len() == 1, "expected one durable tag checkpoint");
+                return pending.into_iter().next().context("missing tag checkpoint");
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    });
+    let (sweep, scope, token) = tokio::select! {
+        checkpoint = checkpoint => checkpoint.context("tag page did not durably checkpoint")??,
+        status = child.wait() => {
+            let status = status?;
+            let output = child.wait_with_output().await?;
+            anyhow::bail!(
+                "tag collector exited before publication ({status}): {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    };
+    child.kill().await?;
     assert_eq!(
-        pending.len(),
-        1,
-        "first page must atomically checkpoint its tag accumulator"
+        pending_tag_checkpoints(&pool).await?,
+        vec![(sweep.clone(), scope.clone(), token.clone())],
+        "SIGKILL must preserve the complete committed cursor"
     );
-    let value = inventory_core::record::Record::from_bytes(
-        pending
-            .into_iter()
-            .next()
-            .ok_or_else(|| anyhow::anyhow!("pending tag checkpoint missing"))?,
-    )?;
+    let scope_key = inventory_engine::inventory::decode_scope_key(&scope)?;
+    assert_eq!(scope_key.operation().as_str(), "ListRoleTags");
+    let owner = scope_key
+        .parent()
+        .context("checkpoint scope has no tag owner")?;
+    assert_eq!((owner.kind.as_str(), owner.id.as_str()), (PARENT, OWNER));
+    let value = inventory_core::record::Record::from_bytes(token)?;
     let Some(inventory_core::record::ValueRef::Map(accumulation)) = value
         .root()
         .get_field(inventory_core::record::FieldId::new(65_529)?)?
     else {
         anyhow::bail!("pending tag snapshot absent from durable cursor");
     };
+    assert!(matches!(
+        accumulation.get_field(inventory_core::record::FieldId::new(1)?)?,
+        Some(inventory_core::record::ValueRef::Bytes(digest)) if digest == owner.digest().as_bytes()
+    ));
     let Some(inventory_core::record::ValueRef::List(pairs)) =
         accumulation.get_field(inventory_core::record::FieldId::new(2)?)?
     else {
@@ -201,6 +223,21 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
         1,
         "pending pairs must be durable work, not authoritative tags"
     );
+    let pair = pairs
+        .iter()?
+        .next()
+        .context("checkpoint contains no tag pair")??;
+    let inventory_core::record::ValueRef::List(pair) = pair else {
+        anyhow::bail!("checkpoint tag pair is not a list");
+    };
+    let values = pair.iter()?.collect::<std::result::Result<Vec<_>, _>>()?;
+    assert!(matches!(
+        values.as_slice(),
+        [
+            inventory_core::record::ValueRef::Text("alpha"),
+            inventory_core::record::ValueRef::Text("one")
+        ]
+    ));
     pool.close().await;
     assert_identity_isolation(&fixture.database, &[("known", "old")]).await?;
     let refused = fixture.collect(&peer, true, 20).await?;
@@ -215,10 +252,20 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
     );
     assert_identity_isolation(&fixture.database, &[("known", "old")]).await?;
     let pool = connect(&fixture.database).await?;
-    sqlx::query("UPDATE inventory.work_queue SET lease_until=0 WHERE state=1")
-        .execute(&pool)
-        .await?;
+    let expired = sqlx::query(
+        "UPDATE inventory.work_queue SET lease_until=0 WHERE sweep_id=$1 AND scope_key=$2 AND state=1",
+    )
+    .bind(&sweep)
+    .bind(&scope)
+    .execute(&pool)
+    .await?;
+    assert_eq!(
+        expired.rows_affected(),
+        1,
+        "resumption requires an expired checkpoint lease"
+    );
     pool.close().await;
+    peer.allow_resume();
     let output = fixture.collect(&peer, true, 20).await?;
     assert!(
         output.status.success(),
@@ -230,4 +277,12 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
     assert_identity_isolation(&fixture.database, &[("alpha", "one"), ("omega", "")]).await?;
     peer.stop().await?;
     Ok(fixture.database.finish().await?)
+}
+
+async fn pending_tag_checkpoints(pool: &sqlx::PgPool) -> Result<Vec<(String, Vec<u8>, Vec<u8>)>> {
+    Ok(sqlx::query_as(
+        "SELECT sweep_id,scope_key,token FROM inventory.work_queue WHERE token IS NOT NULL AND state IN(0,1)",
+    )
+    .fetch_all(pool)
+    .await?)
 }

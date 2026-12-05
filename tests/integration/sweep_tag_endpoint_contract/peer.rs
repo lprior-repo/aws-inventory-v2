@@ -23,6 +23,8 @@ pub(super) enum Mode {
     MapComplete,
     MissingKey,
     MissingValue,
+    MixedMissingValue,
+    CommentMissingValue,
     MissingCompletion,
     NullEntry,
     MixedNullEntry,
@@ -39,6 +41,7 @@ struct State {
     tags: AtomicUsize,
     roots: AtomicUsize,
     arrived: AtomicBool,
+    resumed: AtomicBool,
     gate: Notify,
     failures: Mutex<Vec<String>>,
 }
@@ -127,7 +130,7 @@ impl Peer {
                             .find_map(|line| {
                                 line.split_once(':')
                                     .filter(|(name, _)| name.eq_ignore_ascii_case("authorization"))
-                                    .map(|(_, value)| value)
+                                    .map(|(_, value)| value.trim())
                             })
                             .ok_or_else(|| anyhow::anyhow!("unsigned request"))?;
                         let Some((status, content_type, payload)) =
@@ -166,7 +169,7 @@ impl Peer {
         })
     }
     pub async fn wait_for_checkpoint(&self) -> Result<()> {
-        tokio::time::timeout(DEADLINE, async {
+        let result = tokio::time::timeout(DEADLINE, async {
             while !self.state.arrived.load(Ordering::SeqCst) {
                 let notified = self.state.gate.notified();
                 tokio::pin!(notified);
@@ -176,8 +179,25 @@ impl Peer {
                 }
             }
         })
-        .await?;
+        .await;
+        if let Err(error) = result {
+            anyhow::bail!(
+                "checkpoint wait failed: {error}; peer diagnostics: {}",
+                self.diagnostics().await
+            );
+        }
         Ok(())
+    }
+    async fn diagnostics(&self) -> String {
+        let failures = self.state.failures.lock().await;
+        if failures.is_empty() {
+            "none".into()
+        } else {
+            failures.join("; ")
+        }
+    }
+    pub fn allow_resume(&self) {
+        self.state.resumed.store(true, Ordering::SeqCst);
     }
     pub fn tag_calls(&self) -> usize {
         self.state.tags.load(Ordering::SeqCst)
@@ -328,8 +348,10 @@ async fn iam_response(
     );
     state.tags.fetch_add(1, Ordering::SeqCst);
     if request.contains("Marker=next") {
-        if matches!(mode, Mode::Gate) && !state.arrived.swap(true, Ordering::SeqCst) {
-            state.gate.notify_waiters();
+        if matches!(mode, Mode::Gate) && !state.resumed.load(Ordering::SeqCst) {
+            if !state.arrived.swap(true, Ordering::SeqCst) {
+                state.gate.notify_waiters();
+            }
             let mut byte = [0];
             match socket.read(&mut byte).await {
                 Ok(0) => {}
@@ -374,6 +396,16 @@ async fn iam_response(
 fn first_iam_page(mode: Mode) -> Result<Vec<u8>> {
     let (members, truncated, marker) = match mode {
         Mode::MissingValue => ("<member><Key>owner</Key></member>", false, ""),
+        Mode::MixedMissingValue => (
+            "<member><Key>owner</Key></member><member><Key>valid</Key><Value>pair</Value></member>",
+            false,
+            "",
+        ),
+        Mode::CommentMissingValue => (
+            "<member><Key>owner</Key><!-- > <Value/> --></member>",
+            false,
+            "",
+        ),
         Mode::MissingKey => ("<member><Value>owner</Value></member>", false, ""),
         Mode::MissingCompletion => ("", false, ""),
         Mode::NullEntry => ("<member/>", false, ""),
@@ -467,6 +499,8 @@ fn appregistry_response(
         Mode::Complete
         | Mode::MissingKey
         | Mode::MissingValue
+        | Mode::MixedMissingValue
+        | Mode::CommentMissingValue
         | Mode::MissingCompletion
         | Mode::NullEntry
         | Mode::MixedNullEntry

@@ -30,9 +30,24 @@ pub(crate) fn exact_resume(script: &peer::Script) -> Result<()> {
 }
 
 pub(crate) async fn checkpoint(session: &Session) -> Result<Checkpoint> {
-    Ok(sqlx::query_as(
-        "SELECT s.sweep_id,w.token,w.state,w.generation,w.lease_until,s.completed FROM inventory.sweeps s JOIN inventory.work_queue w USING(sweep_id) WHERE s.account=$1 ORDER BY s.started_at DESC,s.sweep_id DESC LIMIT 1",
-    ).bind(FIRST).fetch_one(&session.pool).await?)
+    // A sweep owns one queue row per root operation. Select the fixture's
+    // DescribeInstances root explicitly; ordering alone can pick S3 on a
+    // parallel run and report the wrong cursor.
+    let rows: Vec<(Vec<u8>, String, Option<Vec<u8>>, i64, i64, i64, i64)> = sqlx::query_as(
+        "SELECT w.scope_key,s.sweep_id,w.token,w.state,w.generation,w.lease_until,s.completed FROM inventory.sweeps s JOIN inventory.work_queue w USING(sweep_id) WHERE s.account=$1 ORDER BY s.started_at DESC,s.sweep_id DESC",
+    )
+    .bind(FIRST)
+    .fetch_all(&session.pool)
+    .await?;
+    let (_, sweep, token, state, generation, lease_until, completed) = rows
+        .into_iter()
+        .find(|(scope, ..)| {
+            scope
+                .windows(b"DescribeInstances".len())
+                .any(|part| part == b"DescribeInstances")
+        })
+        .context("DescribeInstances checkpoint row missing")?;
+    Ok((sweep, token, state, generation, lease_until, completed))
 }
 
 pub(crate) async fn sibling_completed(session: &Session) -> Result<()> {
@@ -311,9 +326,49 @@ pub(crate) async fn artifact(
     summary: &Value,
     image: Image,
 ) -> Result<()> {
-    let expected = records(session, account).await?;
     let content = tokio::fs::read(path).await?;
-    verify_export(account, &expected, image, summary, &content)
+    read::verify_account_export(session, account, summary, &content).await?;
+    verify_account_ec2_records(session, account, image, &content).await
+}
+
+async fn verify_account_ec2_records(
+    session: &Session,
+    account: &str,
+    image: Image,
+    content: &[u8],
+) -> Result<()> {
+    let expected = records(session, account).await?;
+    let lines = std::str::from_utf8(content)?
+        .lines()
+        .skip(1)
+        .map(serde_json::from_str)
+        .collect::<std::result::Result<Vec<Value>, _>>()?;
+    let mut found = BTreeSet::new();
+    for line in lines {
+        if text(&line, "kind")? != catalog::KIND {
+            continue;
+        }
+        let id = text(&line, "id")?;
+        let stored = expected
+            .iter()
+            .find(|row| row.id == id)
+            .context("account export missing EC2 identity")?;
+        let record = decode_hex(text(&line, "record_cbor_hex")?)?;
+        verify_record(&record, account, id, image)?;
+        ensure!(
+            record == stored.record,
+            "account export EC2 record mismatch"
+        );
+        ensure!(
+            found.insert(id.to_owned()),
+            "duplicate EC2 account export row"
+        );
+    }
+    ensure!(
+        found.len() == expected.len(),
+        "account export omitted EC2 rows"
+    );
+    Ok(())
 }
 
 fn verify_export(
@@ -393,7 +448,7 @@ fn verify_header(row: &Value, account: &str, stored: &Stored) -> Result<()> {
     Ok(())
 }
 
-fn verify_record(bytes: &[u8], account: &str, id: &str, image: Image) -> Result<()> {
+pub(crate) fn verify_record(bytes: &[u8], account: &str, id: &str, image: Image) -> Result<()> {
     let record = MapRef::from_bytes(bytes)?;
     ensure!(
         matches!(record.get_field(catalog::field("InstanceId")?)?, Some(ValueRef::Text(value)) if value == id),
