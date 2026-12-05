@@ -1,10 +1,9 @@
 use std::{
-    collections::HashMap,
-    sync::atomic::{AtomicUsize, Ordering},
-    sync::{Arc, Mutex},
+    sync::Arc,
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
-use inventory_core::inventory::{AccountId, ScopeKey};
+use inventory_core::inventory::ScopeKey;
 use inventory_engine::inventory::{
     BatchCommit, BatchCounts, ChangeStats, ScopeFinish, StoreError, WorkCommit, WorkCommitResult,
 };
@@ -48,6 +47,7 @@ impl FinishTicket {
 
 pub(crate) struct AccountBarrier {
     accepted: AtomicUsize,
+    uncertain: AtomicBool,
     settled: Notify,
 }
 
@@ -55,6 +55,7 @@ impl AccountBarrier {
     pub(crate) fn new() -> Self {
         Self {
             accepted: AtomicUsize::new(0),
+            uncertain: AtomicBool::new(false),
             settled: Notify::new(),
         }
     }
@@ -68,14 +69,24 @@ impl AccountBarrier {
         self.settled.notify_waiters();
     }
 
-    pub(crate) async fn wait(&self) {
+    pub(crate) async fn wait(&self, deadline: Instant) -> Result<(), StoreError> {
         loop {
             let notified = self.settled.notified();
             if self.accepted.load(Ordering::Acquire) == 0 {
-                return;
+                return if self.uncertain.load(Ordering::Acquire) {
+                    Err(error::unknown())
+                } else {
+                    Ok(())
+                };
             }
-            notified.await;
+            timeout_at(deadline, notified)
+                .await
+                .map_err(|_| error::unknown())?;
         }
+    }
+
+    fn uncertain(&self) {
+        self.uncertain.store(true, Ordering::Release);
     }
 }
 
@@ -95,7 +106,7 @@ pub(crate) struct Delivery {
     kind: Kind,
     _payload: OwnedSemaphorePermit,
     counters: Arc<Counters>,
-    account_barrier: Arc<AccountBarrier>,
+    account_barrier: Option<Arc<AccountBarrier>>,
 }
 
 enum Reply {
@@ -112,7 +123,15 @@ impl Delivery {
         let Some(sender) = self.sender.take() else {
             return;
         };
-        self.account_barrier.settle();
+        if let Err(error) = &result
+            && !crate::error::definitely_rejected(error)
+            && let Some(barrier) = &self.account_barrier
+        {
+            barrier.uncertain();
+        }
+        if let Some(barrier) = &self.account_barrier {
+            barrier.settle();
+        }
         let dropped = match sender {
             Reply::Page(sender) => sender
                 .send(result.and_then(|result| match result {
@@ -138,7 +157,10 @@ impl Delivery {
 impl Drop for Delivery {
     fn drop(&mut self) {
         if self.sender.is_some() {
-            self.account_barrier.settle();
+            if let Some(barrier) = &self.account_barrier {
+                barrier.uncertain();
+                barrier.settle();
+            }
             let counters = self.counters.outcomes(self.kind);
             stats::add(&counters.aborted, 1);
             stats::add(&counters.ambiguous, 1);
@@ -151,7 +173,6 @@ pub(crate) struct Shared {
     pub bytes: Arc<Semaphore>,
     pub closing: CancellationToken,
     pub counters: Arc<Counters>,
-    pub account_barriers: Mutex<HashMap<AccountId, Arc<AccountBarrier>>>,
 }
 
 #[derive(Clone)]
@@ -161,38 +182,56 @@ pub(crate) struct Producer {
 }
 
 impl Producer {
-    fn account_barrier(&self, account: &AccountId) -> Arc<AccountBarrier> {
-        let mut barriers = match self.shared.account_barriers.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        Arc::clone(
-            barriers
-                .entry(account.clone())
-                .or_insert_with(|| Arc::new(AccountBarrier::new())),
-        )
-    }
-
-    pub async fn flush_account(&self, account: &AccountId) -> Result<(), StoreError> {
-        self.account_barrier(account).wait().await;
-        Ok(())
+    pub(crate) async fn flush_account(&self, barrier: &AccountBarrier) -> Result<(), StoreError> {
+        barrier.wait(self.deadline()?).await
     }
 
     pub async fn enqueue(&self, item: BatchCommit) -> Result<CommitTicket, StoreError> {
         let (sender, receiver) = oneshot::channel();
-        self.enqueue_item(WorkCommit::Page(item), Reply::Page(sender))
+        self.enqueue_item(WorkCommit::Page(item), Reply::Page(sender), None)
             .await?;
         Ok(CommitTicket { receiver })
     }
 
     pub async fn enqueue_finish(&self, item: ScopeFinish) -> Result<FinishTicket, StoreError> {
         let (sender, receiver) = oneshot::channel();
-        self.enqueue_item(WorkCommit::Finish(item), Reply::Finish(sender))
+        self.enqueue_item(WorkCommit::Finish(item), Reply::Finish(sender), None)
             .await?;
         Ok(FinishTicket { receiver })
     }
 
-    async fn enqueue_item(&self, item: WorkCommit, sender: Reply) -> Result<(), StoreError> {
+    pub(crate) async fn enqueue_page_tracked(
+        &self,
+        item: BatchCommit,
+        barrier: Arc<AccountBarrier>,
+    ) -> Result<CommitTicket, StoreError> {
+        let (sender, receiver) = oneshot::channel();
+        self.enqueue_item(WorkCommit::Page(item), Reply::Page(sender), Some(barrier))
+            .await?;
+        Ok(CommitTicket { receiver })
+    }
+
+    pub(crate) async fn enqueue_finish_tracked(
+        &self,
+        item: ScopeFinish,
+        barrier: Arc<AccountBarrier>,
+    ) -> Result<FinishTicket, StoreError> {
+        let (sender, receiver) = oneshot::channel();
+        self.enqueue_item(
+            WorkCommit::Finish(item),
+            Reply::Finish(sender),
+            Some(barrier),
+        )
+        .await?;
+        Ok(FinishTicket { receiver })
+    }
+
+    async fn enqueue_item(
+        &self,
+        item: WorkCommit,
+        sender: Reply,
+        account_barrier: Option<Arc<AccountBarrier>>,
+    ) -> Result<(), StoreError> {
         let mut counts = BatchCounts::default();
         counts.try_add_work(&item)?;
         let bytes = counts.payload_bytes().max(1);
@@ -210,8 +249,9 @@ impl Producer {
             return Err(error::closed());
         }
         let kind = Kind::of(&item);
-        let account_barrier = self.account_barrier(item.lease().scope().account());
-        account_barrier.accepted();
+        if let Some(barrier) = &account_barrier {
+            barrier.accepted();
+        }
         stats::add(&self.shared.counters.outcomes(kind).accepted, 1);
         slot.send(Queued::new(
             Command::Work(Box::new(Envelope {

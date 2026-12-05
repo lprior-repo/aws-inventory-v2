@@ -69,12 +69,16 @@ async fn account_barrier_ignores_unrelated_pending_account_work() -> TestResult 
     healthy.accepted();
     unrelated.accepted();
     unrelated.settle();
-    let waiting = tokio::time::timeout(Duration::from_millis(50), healthy.wait()).await;
+    let waiting = healthy
+        .wait(tokio::time::Instant::now() + Duration::from_millis(50))
+        .await;
     if waiting.is_ok() {
         return Err("healthy account barrier settled without its own work".into());
     }
     healthy.settle();
-    tokio::time::timeout(Duration::from_secs(1), healthy.wait()).await?;
+    healthy
+        .wait(tokio::time::Instant::now() + Duration::from_secs(1))
+        .await?;
     Ok(())
 }
 
