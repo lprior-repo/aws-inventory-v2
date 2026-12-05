@@ -158,13 +158,17 @@ fn committed_models(source: &Path, commit: &str) -> Result<(), CompileError> {
         &["ls-tree", "-r", "-z", "--full-tree", commit, "--", "models"],
     )?;
     let mut expected = committed_model_objects(&tree)?;
-    let mut files =
+    let files =
         crate::model_source::discover_models(&source.join("models")).map_err(commit_error)?;
-    files.sort_unstable_by_key(|path| portable_relative_path(path, source).unwrap_or_default());
     for batch in files.chunks(32) {
-        let relative = batch
+        let paths = batch
             .iter()
-            .map(|path| path.strip_prefix(source).map_err(commit_error))
+            .map(|path| {
+                Ok((
+                    path.strip_prefix(source).map_err(commit_error)?,
+                    portable_relative_path(path, source)?,
+                ))
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let output = Command::new("git")
             .env("GIT_OPTIONAL_LOCKS", "0")
@@ -172,7 +176,7 @@ fn committed_models(source: &Path, commit: &str) -> Result<(), CompileError> {
             .arg("-C")
             .arg(source)
             .args(["hash-object", "--no-filters", "--"])
-            .args(&relative)
+            .args(paths.iter().map(|(path, _)| path))
             .output()
             .map_err(commit_error)?;
         if !output.status.success() {
@@ -182,8 +186,7 @@ fn committed_models(source: &Path, commit: &str) -> Result<(), CompileError> {
         }
         let output = String::from_utf8(output.stdout).map_err(commit_error)?;
         let mut objects = output.lines();
-        for path in relative {
-            let path_text = portable_relative_path(path, source)?;
+        for (path, path_text) in paths {
             let object = objects
                 .next()
                 .ok_or_else(|| CompileError::Commit("missing model object digest".into()))?;

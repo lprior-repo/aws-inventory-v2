@@ -6,6 +6,7 @@ on:
       - '.github/workflows/windows-inventory.yml'
       - '.gitattributes'
       - '.gitmodules'
+      - 'rust-toolchain.toml'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'build.rs'
@@ -64,21 +65,22 @@ jobs:
       - name: Generate the embedded catalog
         run: cargo +1.100.0-x86_64-pc-windows-msvc run --locked --release -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
 
-      - name: Verify the catalog bootstrap offline
-        run: '& ./target/release/inventory-catalog-bootstrap.exe --root .'
-
       - name: Build the Windows release CLI
         run: cargo +1.100.0-x86_64-pc-windows-msvc build --locked --release --features fleet,memory-shadow --bin aws-inventory
 
       - name: Smoke-test the executable without AWS
         run: |
-          $cli = './target/release/aws-inventory.exe'
+          $cli = Join-Path $env:GITHUB_WORKSPACE 'target/release/aws-inventory.exe'
           & $cli --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $cli sweep --help
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $cli fleet --help
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location $env:RUNNER_TEMP
+          & $cli catalog --models
+          if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
+          Pop-Location
           Get-FileHash $cli -Algorithm SHA256
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
