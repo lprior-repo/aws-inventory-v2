@@ -1,6 +1,9 @@
 use super::*;
+use inventory_read::model::EdgePageRequest;
+use std::collections::HashSet;
 
 enum GraphConfig {
+    Postgres,
     Unavailable(String),
     Configured { url: String, name: String },
 }
@@ -13,7 +16,7 @@ pub(super) struct GraphAccess {
 }
 
 struct GraphSession {
-    connection: GraphConnection,
+    connection: Option<GraphConnection>,
     access_error: Option<String>,
 }
 
@@ -26,33 +29,38 @@ fn connect_graph(
     config: &GraphConfig,
     access_error: Option<&str>,
 ) -> Result<GraphSession, GraphFailure> {
-    let result = match config {
-        GraphConfig::Unavailable(error) => Err(error.clone()),
-        GraphConfig::Configured { url, name } => {
-            GraphConnection::connect(url, name).map_err(classify_graph_error)
-        }
-    };
-    result
-        .map(|connection| GraphSession {
-            connection,
-            access_error: access_error.map(str::to_owned),
-        })
-        .map_err(|error| GraphFailure {
-            error,
+    match config {
+        GraphConfig::Unavailable(error) => Err(GraphFailure {
+            error: error.clone(),
             access_failure: true,
-        })
+        }),
+        GraphConfig::Postgres => Ok(GraphSession {
+            connection: None,
+            access_error: access_error.map(str::to_owned),
+        }),
+        GraphConfig::Configured { url, name } => GraphConnection::connect(url, name)
+            .map(|connection| GraphSession {
+                connection: Some(connection),
+                access_error: access_error.map(str::to_owned),
+            })
+            .map_err(|error| GraphFailure {
+                error: classify_graph_error(error),
+                access_failure: true,
+            }),
+    }
 }
 
 impl GraphAccess {
     pub fn new(url: Option<String>, name: Option<String>, limits: GraphLimits) -> Self {
         let config = match (url, name) {
-            (None, None) => {
-                GraphConfig::Unavailable("not configured (--graph-url and --graph-name)".to_owned())
-            }
+            (None, None) => GraphConfig::Postgres,
             (Some(url), Some(name)) => GraphConfig::Configured { url, name },
             _ => GraphConfig::Unavailable("configure both --graph-url and --graph-name".to_owned()),
         };
-        let state = connect_graph(&config, Some("connection not yet checked"));
+        let state = connect_graph(
+            &config,
+            (!matches!(&config, GraphConfig::Postgres)).then_some("connection not yet checked"),
+        );
         Self {
             config,
             state,
@@ -85,6 +93,7 @@ impl GraphAccess {
         }
     }
 
+    #[cfg(test)]
     pub async fn refresh(&mut self) -> WorkerEvent {
         self.reconnect();
         if let Some(node) = self.last_node.take() {
@@ -93,36 +102,88 @@ impl GraphAccess {
         self.status()
     }
 
+    pub(super) async fn refresh_with_database(&mut self, database: &Database) -> WorkerEvent {
+        self.reconnect();
+        if let Some(node) = self.last_node.take() {
+            return self.expand_inner(Some(database), node).await;
+        }
+        self.status()
+    }
+
+    #[cfg(test)]
     pub async fn expand(&mut self, node: GraphNode) -> WorkerEvent {
+        self.expand_inner(None, node).await
+    }
+
+    pub(super) async fn expand_with_database(
+        &mut self,
+        database: &Database,
+        node: GraphNode,
+    ) -> WorkerEvent {
+        self.expand_inner(Some(database), node).await
+    }
+
+    async fn expand_inner(&mut self, database: Option<&Database>, node: GraphNode) -> WorkerEvent {
         if self.state.is_err() {
             self.reconnect();
         }
         self.last_node = Some(node.clone());
-        let connection = match &self.state {
-            Ok(session) => &session.connection,
+        let session = match &self.state {
+            Ok(session) => session,
             Err(failure) => return scoped_graph_failure(&node, failure.error.clone()),
         };
-        let result = tokio::time::timeout(
-            Duration::from_secs(8),
-            connection.neighbors_with_tags(&node, self.limits, TAG_LIMIT),
-        )
-        .await;
-        let (event, access_failure) = match result {
-            Ok(Ok((neighborhood, tags))) => (neighborhood_event(&node, neighborhood, tags), false),
-            Ok(Err(error)) => {
-                let access_failure = graph_access_failure(&error);
-                (
-                    scoped_graph_failure(&node, classify_graph_error(error)),
-                    access_failure,
+        let (event, access_failure) = match (&self.config, &session.connection) {
+            (GraphConfig::Postgres, None) => {
+                let Some(database) = database else {
+                    return scoped_graph_failure(
+                        &node,
+                        "PostgreSQL graph fallback requires an inventory database".to_owned(),
+                    );
+                };
+                let result = tokio::time::timeout(
+                    Duration::from_secs(8),
+                    postgres_neighborhood(database, &node, self.limits),
                 )
+                .await;
+                match result {
+                    Ok(Ok(graph)) => (WorkerEvent::Graph { graph, error: None }, false),
+                    Ok(Err(error)) => (scoped_graph_failure(&node, error), true),
+                    Err(_) => (
+                        scoped_graph_failure(
+                            &node,
+                            "PostgreSQL neighborhood query timed out after 8 seconds".to_owned(),
+                        ),
+                        true,
+                    ),
+                }
             }
-            Err(_) => (
-                scoped_graph_failure(
-                    &node,
-                    "connection/query timed out after 8 seconds".to_owned(),
-                ),
-                true,
-            ),
+            (GraphConfig::Configured { .. }, Some(connection)) => {
+                let result = tokio::time::timeout(
+                    Duration::from_secs(8),
+                    connection.neighbors_with_tags(&node, self.limits, TAG_LIMIT),
+                )
+                .await;
+                match result {
+                    Ok(Ok((neighborhood, tags))) => {
+                        (neighborhood_event(&node, neighborhood, tags), false)
+                    }
+                    Ok(Err(error)) => {
+                        let access_failure = graph_access_failure(&error);
+                        (
+                            scoped_graph_failure(&node, classify_graph_error(error)),
+                            access_failure,
+                        )
+                    }
+                    Err(_) => (
+                        scoped_graph_failure(
+                            &node,
+                            "connection/query timed out after 8 seconds".to_owned(),
+                        ),
+                        true,
+                    ),
+                }
+            }
+            _ => return graph_failure("graph configuration state is inconsistent".to_owned()),
         };
         self.record(&event, access_failure);
         event
@@ -146,6 +207,110 @@ impl GraphAccess {
             _ => {}
         }
     }
+}
+
+const POSTGRES_MAX_DEPTH: u8 = 3;
+const POSTGRES_MAX_NODES: usize = 500;
+const POSTGRES_MAX_EDGES: usize = 2_000;
+const POSTGRES_MAX_EDGE_SCAN_FACTOR: usize = 2;
+
+async fn postgres_neighborhood(
+    database: &Database,
+    root: &GraphNode,
+    limits: GraphLimits,
+) -> Result<Graph, String> {
+    if limits.depth == 0
+        || limits.depth > POSTGRES_MAX_DEPTH
+        || limits.nodes == 0
+        || limits.nodes > POSTGRES_MAX_NODES
+        || limits.edges == 0
+        || limits.edges > POSTGRES_MAX_EDGES
+    {
+        return Err("invalid PostgreSQL graph limits".to_owned());
+    }
+    root.resource_key().map_err(|error| error.to_string())?;
+    let mut snapshot = database
+        .snapshot()
+        .await
+        .map_err(|error| format!("PostgreSQL graph snapshot failed · {error}"))?;
+    let result = async {
+        let mut edges = Vec::new();
+        let mut known_nodes = HashSet::from([projection::graph_node_key(root)?]);
+        let mut after = None;
+        let mut scanned = 0_usize;
+        let scan_limit = limits.edges.saturating_mul(POSTGRES_MAX_EDGE_SCAN_FACTOR);
+        let mut truncated = false;
+
+        // PostgreSQL fallback intentionally stays one hop. Paginate the root's
+        // edge list in key order; this keeps the fallback bounded without a
+        // partial BFS that could skip later edges after endpoint deduplication.
+        loop {
+            let scan_remaining = scan_limit.saturating_sub(scanned);
+            if scan_remaining == 0 || edges.len() >= limits.edges {
+                truncated = true;
+                break;
+            }
+            let page_limit = scan_remaining.min(inventory_read::model::MAX_PAGE_LIMIT);
+            let page = snapshot
+                .edges_page(
+                    root,
+                    EdgePageRequest {
+                        limit: page_limit,
+                        after,
+                    },
+                )
+                .await
+                .map_err(|error| format!("PostgreSQL graph edge read failed · {error}"))?;
+            scanned = scanned.saturating_add(page.edges.len());
+            let mut stopped = false;
+            let mut page_edges = page.edges.into_iter();
+            while let Some(edge) = page_edges.next() {
+                let neighbor = if edge.from == *root {
+                    edge.to.clone()
+                } else if edge.to == *root {
+                    edge.from.clone()
+                } else {
+                    return Err("PostgreSQL returned a non-incident graph edge".to_owned());
+                };
+                let neighbor_key = projection::graph_node_key(&neighbor)?;
+                if !known_nodes.contains(&neighbor_key) && known_nodes.len() >= limits.nodes {
+                    truncated = true;
+                    continue;
+                }
+                known_nodes.insert(neighbor_key);
+                edges.push(edge);
+                if edges.len() >= limits.edges {
+                    truncated |= page.next.is_some() || page_edges.len() > 0;
+                    stopped = true;
+                    break;
+                }
+            }
+            if stopped {
+                break;
+            }
+            match page.next {
+                Some(next) if scanned < scan_limit => after = Some(next),
+                Some(_) => {
+                    truncated = true;
+                    break;
+                }
+                None => break,
+            }
+        }
+
+        let mut graph = graph_from_edges(root, edges)?;
+        graph.truncated = truncated;
+        graph.postgres_fallback = true;
+        super::queries::enrich_graph(&mut snapshot, &mut graph)
+            .await
+            .map_err(|error| format!("PostgreSQL graph detail read failed · {error}"))?;
+        Ok::<_, String>(graph)
+    }
+    .await;
+    let finish = snapshot.finish().await;
+    let graph = result?;
+    finish.map_err(|error| format!("PostgreSQL graph snapshot finish failed · {error}"))?;
+    Ok(graph)
 }
 
 fn graph_access_failure(error: &cmdb_view::ViewError) -> bool {

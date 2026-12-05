@@ -1,4 +1,4 @@
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Row {
     pub account: String,
     pub region: String,
@@ -8,6 +8,8 @@ pub struct Row {
     pub key: String,
     pub record_bytes: Option<usize>,
     pub content_hash: Option<String>,
+    pub first_seen_ms: Option<i64>,
+    pub last_changed_ms: Option<i64>,
     pub tags: Vec<inventory_read::model::ResourceTag>,
     pub tags_truncated: bool,
     pub tag_observation: Option<inventory_read::model::StoredTagObservation>,
@@ -26,6 +28,7 @@ pub struct Graph {
     pub nodes: Vec<Row>,
     pub edges: Vec<Edge>,
     pub truncated: bool,
+    pub postgres_fallback: bool,
     pub tag_root: Option<String>,
     pub tag_affiliations: Vec<cmdb_view::TagAffiliation>,
     pub tags_truncated: bool,
@@ -67,6 +70,10 @@ pub struct Data {
 }
 
 impl Data {
+    pub fn loaded_rows(&self) -> &[Row] {
+        &self.rows
+    }
+
     pub fn replace_page(&mut self, rows: Vec<Row>, total_matching: u64, has_more: bool) {
         let previous = self.selected.as_ref().map(|row| row.key.clone());
         self.observe_facets(&rows);
@@ -107,6 +114,7 @@ impl Data {
             return false;
         }
         self.more_pending = false;
+        self.has_more = has_more;
         if let Some(error) = error {
             self.set_error(Some(format!(
                 "could not finish loading ({} of {} loaded) · {error} · Refresh to retry",
@@ -118,7 +126,6 @@ impl Data {
         self.set_error(None);
         self.observe_facets(&rows);
         self.rows.extend(rows);
-        self.has_more = has_more;
         true
     }
 
@@ -132,6 +139,10 @@ impl Data {
 
     pub fn set_counts(&mut self, counts: Counts) {
         self.counts = counts;
+    }
+
+    pub fn counts(&self) -> &Counts {
+        &self.counts
     }
 
     pub fn set_loading(&mut self, loading: bool) {
@@ -268,6 +279,11 @@ impl Data {
             Some(error) => format!("Graph offline · {error}"),
             None => self.graph_summary(),
         };
+        let status = if self.graph.postgres_fallback {
+            format!("{status} · direct relationships only")
+        } else {
+            status
+        };
         let status = if self.graph.truncated {
             format!("{status} · neighborhood truncated by query limits")
         } else {
@@ -290,8 +306,9 @@ impl Data {
         let edges = &self.graph.edges;
         let nodes = self.graph.nodes.len();
         let count = edges.len();
+        let node_label = if nodes == 1 { "node" } else { "nodes" };
         if edges.is_empty() {
-            return format!("{nodes} nodes · 0 relationships");
+            return format!("{nodes} {node_label} · 0 relationships");
         }
         let mut counts = std::collections::HashMap::new();
         edges.iter().for_each(|edge| {
@@ -305,17 +322,26 @@ impl Data {
             .map(|(name, count)| format!("{name}({count})"))
             .collect::<Vec<_>>()
             .join(" · ");
-        format!("{nodes} nodes · {count} relationships · {labels}")
+        let edge_label = if count == 1 {
+            "relationship"
+        } else {
+            "relationships"
+        };
+        format!("{nodes} {node_label} · {count} {edge_label} · {labels}")
     }
 
     pub fn visual_graph(&self) -> Graph {
-        let mut graph = self.graph.clone();
+        self.visual_graph_ref().into_owned()
+    }
+
+    pub fn visual_graph_ref(&self) -> std::borrow::Cow<'_, Graph> {
+        let mut graph = std::borrow::Cow::Borrowed(&self.graph);
         if let Some(selected) = self
             .selected
             .as_ref()
             .filter(|row| !graph.nodes.iter().any(|node| node.key == row.key))
         {
-            graph.nodes.push(selected.clone());
+            graph.to_mut().nodes.push(selected.clone());
         }
         graph
     }

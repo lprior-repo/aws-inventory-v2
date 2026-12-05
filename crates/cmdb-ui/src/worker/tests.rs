@@ -309,12 +309,13 @@ fn given_saturated_queue_when_terminal_graph_failure_is_blocked_then_it_is_deliv
 }
 
 #[test]
-fn given_unconfigured_graph_when_retried_then_configuration_error_remains_visible() {
+fn given_unconfigured_graph_when_retried_then_postgres_fallback_is_available() {
     let mut access = GraphAccess::new(None, None, DEFAULT_GRAPH_LIMITS);
     access.reconnect();
-    assert!(
-        matches!(access.status(), WorkerEvent::GraphStatus { error: Some(error) } if error.contains("not configured"))
-    );
+    assert!(matches!(
+        access.status(),
+        WorkerEvent::GraphStatus { error: None }
+    ));
 }
 
 #[test]
@@ -383,7 +384,7 @@ async fn given_unconfigured_graph_when_user_refreshes_then_database_counts_stay_
         data.set_graph(graph, error);
     }
     assert_eq!(data.total_len(), 12);
-    assert!(data.graph_status().contains("not configured"));
+    assert!(data.graph_status().contains("Select a resource to expand"));
     Ok(())
 }
 

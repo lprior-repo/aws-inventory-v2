@@ -8,6 +8,12 @@ const SECONDS_PER_DAY: u64 = 86_400;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FreshnessRow {
+    pub account: String,
+    pub region: String,
+    pub service: String,
+    pub operation: String,
+    pub sweep_id: String,
+    pub has_parent: bool,
     pub scope: String,
     pub outcome: &'static str,
     pub age: String,
@@ -47,6 +53,12 @@ pub fn format_age(age_ms: u64) -> String {
 fn row(scope: &ScopeFreshness) -> FreshnessRow {
     let children = if scope.has_parent { " (children)" } else { "" };
     FreshnessRow {
+        account: scope.account.clone(),
+        region: scope.region.clone(),
+        service: scope.service.clone(),
+        operation: scope.operation.clone(),
+        sweep_id: scope.sweep_id.clone(),
+        has_parent: scope.has_parent,
         scope: format!(
             "{}/{} {}:{}{children}",
             scope.account, scope.region, scope.service, scope.operation
@@ -141,12 +153,24 @@ mod tests {
             panel.rows,
             vec![
                 FreshnessRow {
+                    account: "111111111111".to_owned(),
+                    region: "us-east-1".to_owned(),
+                    service: "ec2".to_owned(),
+                    operation: "DescribeVpcs".to_owned(),
+                    sweep_id: "sweep-1".to_owned(),
+                    has_parent: false,
                     scope: "111111111111/us-east-1 ec2:DescribeVpcs".to_owned(),
                     outcome: "partial",
                     age: "2m".to_owned(),
                     last_complete: "1h 00m".to_owned(),
                 },
                 FreshnessRow {
+                    account: "111111111111".to_owned(),
+                    region: "us-east-1".to_owned(),
+                    service: "ec2".to_owned(),
+                    operation: "DescribeVpcs".to_owned(),
+                    sweep_id: "sweep-1".to_owned(),
+                    has_parent: false,
                     scope: "111111111111/us-east-1 ec2:DescribeVpcs".to_owned(),
                     outcome: "failed",
                     age: "1s".to_owned(),

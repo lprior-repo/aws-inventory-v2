@@ -109,4 +109,21 @@ impl ViewTransform {
             offset: dvec2(self.offset.x + delta.x, self.offset.y + delta.y),
         }
     }
+
+    /// Resize the viewport while keeping the same world point under its centre.
+    pub fn resized(self, old_rect: Rect, new_rect: Rect) -> Self {
+        let old_centre = dvec2(
+            old_rect.pos.x + old_rect.size.x * 0.5,
+            old_rect.pos.y + old_rect.size.y * 0.5,
+        );
+        let (world_x, world_y) = self.to_world(old_rect, old_centre);
+        let scale = f64::from(self.scale);
+        Self {
+            scale: self.scale,
+            offset: dvec2(
+                new_rect.size.x * 0.5 - f64::from(world_x) * scale,
+                new_rect.size.y * 0.5 - f64::from(world_y) * scale,
+            ),
+        }
+    }
 }

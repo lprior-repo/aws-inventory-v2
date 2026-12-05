@@ -45,6 +45,66 @@ async fn postgres_given_swept_rows_when_worker_refreshes_then_table_counts_and_m
             rows.first().and_then(|row| row.record_bytes),
             Some(pg::record("new", 50)?.as_bytes().len())
         );
+        let created = rows.first().ok_or("missing newly committed row")?;
+        assert_eq!(created.first_seen_ms, Some(50));
+        assert_eq!(created.last_changed_ms, Some(50));
+        assert_eq!(created.tag_observation, None);
+        let updated = rows
+            .iter()
+            .find(|row| row.region == "global" && row.id == "shared")
+            .ok_or("missing updated resource")?;
+        assert_eq!(updated.first_seen_ms, Some(10));
+        assert_eq!(updated.last_changed_ms, Some(50));
+        Ok(())
+    }
+    .await;
+    drop(worker);
+    fixture.finish().await?;
+    result
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_given_no_falkordb_when_expanding_then_direct_inventory_edges_and_metadata_are_shown()
+-> TestResult {
+    let fixture = pg::Fixture::new().await?;
+    let worker = DataWorker::start(
+        WorkerConfig {
+            database: Some(fixture.url().to_owned()),
+            ..WorkerConfig::default()
+        },
+        SignalToUI::default(),
+    );
+    let result: TestResult = async {
+        let (_, _, _) = snapshot(&worker).await?;
+        let root = pg::root();
+        worker.expand(root.clone())?;
+        let graph = graph(&worker).await?;
+        assert!(graph.postgres_fallback);
+        assert_edges(
+            &graph,
+            &[
+                pg::edge(
+                    &root,
+                    &pg::node("111111111111", "us-east-1", 0, "shared"),
+                    "replica",
+                    "catalog",
+                ),
+                pg::edge(
+                    &root,
+                    &pg::node("222222222222", "eu-west-1", 0, "shared"),
+                    "replica",
+                    "catalog",
+                ),
+            ],
+        )?;
+        assert_eq!(graph.nodes.len(), 3);
+        assert!(graph.nodes.iter().all(|row| {
+            row.record_bytes.is_some()
+                && row.content_hash.is_some()
+                && row.first_seen_ms.is_some()
+                && row.last_changed_ms.is_some()
+        }));
         Ok(())
     }
     .await;

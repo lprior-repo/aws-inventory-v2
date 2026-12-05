@@ -3,14 +3,13 @@ use super::*;
 use cmdb_view::{DatabaseSnapshot, ViewError};
 use inventory_read::model::{PageCursor, ResourceRow, resource_key};
 
-async fn enrich_graph(
-    mut snapshot: cmdb_view::DatabaseSnapshot,
+pub(super) async fn enrich_graph(
+    snapshot: &mut DatabaseSnapshot,
     graph: &mut Graph,
 ) -> Result<(), String> {
     let keys = graph
         .nodes
         .iter()
-        .take(DEFAULT_GRAPH_LIMITS.nodes)
         .map(|row| resource_key([&row.account, &row.region, &row.kind, &row.id]))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())?;
@@ -28,8 +27,7 @@ async fn enrich_graph(
                 apply_resource_row(node, stored)?;
             }
             Ok::<_, String>(())
-        })?;
-    snapshot.finish().await.map_err(|error| error.to_string())
+        })
 }
 
 fn resource_filter(filter: Filter) -> ResourceFilter {
@@ -152,25 +150,34 @@ pub(super) async fn load_more(state: &mut WorkerState, filter: Filter) -> Worker
                 error: None,
             }
         }
-        Ok(Err(error)) => WorkerEvent::PageMore {
+        Ok(Err(error)) => failed_page(filter, state.page.next.is_some(), error),
+        Err(_) => failed_page(
             filter,
-            rows: Vec::new(),
-            has_more: false,
-            error: Some(error),
-        },
-        Err(_) => WorkerEvent::PageMore {
-            filter,
-            rows: Vec::new(),
-            has_more: false,
-            error: Some("inventory query timed out after 10 seconds".to_owned()),
-        },
+            state.page.next.is_some(),
+            "inventory query timed out after 10 seconds".to_owned(),
+        ),
+    }
+}
+
+fn failed_page(filter: Filter, has_more: bool, error: String) -> WorkerEvent {
+    // The caller keeps its cursor after a failed read, allowing a retry.
+    WorkerEvent::PageMore {
+        filter,
+        rows: Vec::new(),
+        has_more,
+        error: Some(error),
     }
 }
 
 pub(super) async fn query_graph(state: &mut WorkerState, node: Option<GraphNode>) -> WorkerEvent {
     let event = match node {
-        Some(node) => state.graph.expand(node).await,
-        None => state.graph.refresh().await,
+        Some(node) => {
+            state
+                .graph
+                .expand_with_database(&state.database, node)
+                .await
+        }
+        None => state.graph.refresh_with_database(&state.database).await,
     };
     let WorkerEvent::Graph {
         mut graph,
@@ -179,7 +186,10 @@ pub(super) async fn query_graph(state: &mut WorkerState, node: Option<GraphNode>
     else {
         return event;
     };
-    let snapshot = match state.database.snapshot().await {
+    if graph.postgres_fallback {
+        return WorkerEvent::Graph { graph, error: None };
+    }
+    let mut snapshot = match state.database.snapshot().await {
         Ok(s) => s,
         Err(error) => {
             return WorkerEvent::Graph {
@@ -188,8 +198,11 @@ pub(super) async fn query_graph(state: &mut WorkerState, node: Option<GraphNode>
             };
         }
     };
-    let result =
-        tokio::time::timeout(Duration::from_secs(2), enrich_graph(snapshot, &mut graph)).await;
+    let result = tokio::time::timeout(Duration::from_secs(2), async {
+        enrich_graph(&mut snapshot, &mut graph).await?;
+        snapshot.finish().await.map_err(|error| error.to_string())
+    })
+    .await;
     let error = match result {
         Ok(Ok(())) => None,
         Ok(Err(error)) => Some(format!("Database snapshot detail query failed · {error}")),

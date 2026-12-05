@@ -81,6 +81,7 @@ pub struct DagEdge {
     pub relation: String,
     pub provenance: String,
     pub overlay: bool,
+    pub layout: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -120,7 +121,7 @@ impl DagGraph {
 
     #[cfg(test)]
     pub fn add_edge(&mut self, from: usize, to: usize) -> bool {
-        self.insert_edge(from, to, String::new(), String::new(), false)
+        self.insert_edge(from, to, String::new(), String::new(), false, true)
     }
 
     pub fn add_overlay_edge(
@@ -130,11 +131,21 @@ impl DagGraph {
         relation: String,
         provenance: String,
     ) -> bool {
-        self.insert_edge(from, to, relation, provenance, true)
+        self.insert_edge(from, to, relation, provenance, true, false)
     }
 
     pub fn add_hierarchy_edge(&mut self, from: usize, to: usize, relation: String) -> bool {
-        self.insert_edge(from, to, relation, String::new(), false)
+        self.insert_edge(from, to, relation, String::new(), false, true)
+    }
+
+    pub fn add_relationship_edge(
+        &mut self,
+        from: usize,
+        to: usize,
+        relation: String,
+        provenance: String,
+    ) -> bool {
+        self.insert_edge(from, to, relation, provenance, true, true)
     }
 
     fn insert_edge(
@@ -144,6 +155,7 @@ impl DagGraph {
         relation: String,
         provenance: String,
         overlay: bool,
+        layout: bool,
     ) -> bool {
         if self.nodes.get(from).is_none() || self.nodes.get(to).is_none() {
             return false;
@@ -163,6 +175,7 @@ impl DagGraph {
             relation,
             provenance,
             overlay,
+            layout,
         });
         true
     }

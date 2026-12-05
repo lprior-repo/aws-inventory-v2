@@ -163,8 +163,8 @@ fn run_frame_harness(database_url: &str) -> TestResult {
         return Err("the frame harness opens a window: set DISPLAY or WAYLAND_DISPLAY".into());
     }
     let mut child = Command::new(env!("CARGO_BIN_EXE_cmdb-ui"))
-        .arg("--database")
-        .arg(database_url)
+        .args(["--database-env", "CMDB_FRAME_TEST_URL"])
+        .env("CMDB_FRAME_TEST_URL", database_url)
         .arg("--frame-harness")
         .arg(HARNESS_SECONDS)
         .stdin(Stdio::null())
@@ -192,6 +192,22 @@ fn run_frame_harness(database_url: &str) -> TestResult {
         )
         .into());
     }
+    let expected_scene = format!("nodes={EXPECTED_RESOURCES} edges={EXPECTED_EDGES} ");
+    if !report.lines().any(|line| line.starts_with(&expected_scene)) {
+        return Err(format!("frame harness did not draw the seeded graph: {report}").into());
+    }
+    for prefix in ["ui_app_dispatch_ms: n=", "draw_cadence_ms: n="] {
+        if !report.lines().any(|line| {
+            line.strip_prefix(prefix)
+                .and_then(|metrics| metrics.split_whitespace().next())
+                .and_then(|count| count.parse::<usize>().ok())
+                .is_some_and(|count| count > 0)
+        }) {
+            return Err(
+                format!("frame harness report has no samples for {prefix}: {report}").into(),
+            );
+        }
+    }
     if observed.attributed.is_empty() {
         return Err("no child-owned TCP socket was observed; socket attribution is unproven (INVENTORY_POSTGRES_URL must be a TCP URL)".into());
     }
@@ -201,6 +217,12 @@ fn run_frame_harness(database_url: &str) -> TestResult {
             observed.listeners
         )
         .into());
+    }
+    for line in report
+        .lines()
+        .filter(|line| !line.starts_with("frame_sample,"))
+    {
+        println!("{line}");
     }
     Ok(())
 }

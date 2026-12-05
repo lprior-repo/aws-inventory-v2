@@ -9,6 +9,22 @@ const HOVER_RATE: f64 = 18.0;
 const FOCUS_RATE: f64 = 9.0;
 
 impl DagView {
+    pub fn set_reduced_motion(&mut self, cx: &mut Cx, reduced: bool) {
+        self.reduced_motion = reduced;
+        if reduced {
+            self.camera.stop();
+            self.pulse = None;
+            self.hover_fade.value = self.hover_fade.target;
+            self.focus_fade.value = self.focus_fade.target;
+            if self.focus_fade.target == 0.0 {
+                self.focus = None;
+            }
+            self.next_frame = NextFrame::default();
+            self.last_tick = None;
+            self.redraw(cx);
+        }
+    }
+
     /// Request a frame tick. Safe to call repeatedly: only the latest request
     /// is matched, and the tick clamps its step after any gap.
     pub(super) fn kick(&mut self, cx: &mut Cx) {
@@ -50,15 +66,19 @@ impl DagView {
 
     pub(super) fn hover_changed(&mut self, cx: &mut Cx) {
         self.hover_fade = Fade {
-            value: 0.0,
+            value: if self.reduced_motion { 1.0 } else { 0.0 },
             target: 1.0,
         };
         self.redraw(cx);
-        self.kick(cx);
+        if !self.reduced_motion {
+            self.kick(cx);
+        }
     }
 
     pub(super) fn start_pulse(&mut self, cx: &mut Cx, node: usize) {
-        self.pulse = Some(Pulse::start(node));
-        self.kick(cx);
+        if !self.reduced_motion {
+            self.pulse = Some(Pulse::start(node));
+            self.kick(cx);
+        }
     }
 }

@@ -1,0 +1,128 @@
+wait_frame
+wait_gpu
+expect_text path=ops_resources "1201"
+expect_text path=ops_edges "69"
+expect_text path=outcome_partial "1  PARTIAL"
+query ui
+expect "6 scopes"
+snapshot fleet-operations
+click path=outcome_partial
+query ui
+expect "6 scopes · 1 shown"
+click path=open_scope
+expect_text path=table_status "400 matching · 400 loaded"
+expect_text path=detail_name "Checkout worker 2"
+snapshot scoped-inventory
+click path=inspect_configuration
+expect_text path=record_title "Checkout worker 2"
+click path=record_search @ 12 12
+text "subnet-green"
+query ui
+expect "4 visible entries"
+expect "└ subnets"
+expect "└ [1]"
+snapshot resource-investigation
+click path=pin_comparison
+expect_text path=comparison_summary "Same resource selected · choose another in Inventory"
+click path=saved_tab
+click path=save_name @ 12 12
+text "East checkout"
+click path=save_view
+expect_text path=view_count "1"
+query ui
+expect "East checkout"
+click path=bookmark_current
+expect_text path=bookmark_count "1"
+snapshot saved-investigations
+click path=table_tab
+click path=all_button
+expect_text path=table_status "1201 matching · 1201 loaded"
+key k ctrl
+sleep_frames 4
+click path=search_input @ 8 12
+text "i-000006"
+expect_text path=detail_id "i-000006"
+click path=inspect_configuration
+expect_text path=record_title "Checkout worker 6"
+expect_text path=comparison_summary "Field differences · 0 added · 0 removed · 3 changed"
+expect_text path=diff_position "Changed · $/n:configuration/n:replicas · 1 / 3"
+expect_text path=comparison_before "A · Pinned value: 3"
+expect_text path=comparison_after "B · Current value: 5"
+snapshot configuration-comparison
+click path=diff_next
+expect_text path=diff_position "Changed · $/n:network/n:subnets/i:1 · 2 / 3"
+click path=diff_next
+expect_text path=diff_position "Changed · $/n:owner · 3 / 3"
+expect_text path=comparison_before "A · Pinned value: \"Platform Ω\""
+expect_text path=comparison_after "B · Current value: null"
+click path=trace_comparison
+expect_text path=path_status "No directed path exists in the recorded relationships"
+click path=investigate_tab
+click path=clear_comparison
+click path=locate_resource
+sleep_frames 4
+click path=search_input @ 8 12
+key a ctrl
+text "i-000001"
+expect_text path=table_status "1 matching · 1 loaded"
+expect_text path=detail_id "i-000001"
+click path=graph_tab
+click path=path_start
+expect_text path=path_from_label "Start · Checkout worker 1   i-000001"
+click path=locate_resource
+sleep_frames 4
+click path=search_input @ 8 12
+key a ctrl
+text "i-000004"
+expect_text path=detail_id "i-000004"
+click path=graph_tab
+click path=path_target
+click path=path_run
+expect_text path=path_status "Directed path found · 2 hops"
+expect_text path=path_chain "i-000001  — depends_on →  i-000003  — routes_to →  i-000004"
+sleep_frames 30
+snapshot directed-topology
+click path=impact_run
+expect_text path=impact_status "i-000004 · 2 reachable within 3 hops · H1 1 / H2 1 / H3 0"
+expect_text path=graph_counts "PostgreSQL · incoming reachability evidence"
+sleep_frames 20
+snapshot incoming-impact
+click path=impact_clear
+click path=path_start
+expect_text path=path_status "Ready to search outgoing relationships"
+click path=path_run
+expect_text path=path_status "Directed path found · 0 hops"
+click path=locate_resource
+sleep_frames 4
+click path=search_input @ 8 12
+key a ctrl
+text "i-000001"
+expect_text path=detail_id "i-000001"
+click path=graph_tab
+click path=path_target
+click path=path_run
+expect_text path=path_status "No directed path exists in the recorded relationships"
+key k ctrl
+sleep_frames 4
+expect_text path=table_status "1 matching · 1 loaded"
+click path=inspect_configuration
+expect_text path=record_title "Checkout worker 1"
+expect_text path=record_action_status "Metadata ready · value too large"
+click path=locate_resource
+sleep_frames 4
+click path=search_input @ 8 12
+key a ctrl
+text "i-000100"
+expect_text path=search_input "i-000100"
+expect_text path=detail_id "i-000100"
+click path=graph_tab
+click path=impact_run
+expect_text path=impact_status "i-000100 · at least 64 reachable within 3 hops · observed H1 64 / H2 0 / H3 0 · scan limited"
+resize 1100 760
+click path=fleet_tab
+expect_text path=ops_resources "1201"
+snapshot fleet-compact
+click path=saved_tab
+expect_text path=view_count "1"
+expect_text path=bookmark_count "1"
+snapshot saved-compact

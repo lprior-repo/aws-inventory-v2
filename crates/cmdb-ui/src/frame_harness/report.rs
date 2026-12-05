@@ -61,7 +61,7 @@ fn metric(value: Option<f64>) -> String {
 }
 
 pub fn metadata(cx: &Cx, window: Option<(f64, f64, f64)>) {
-    println!("frame_harness: makepad=506ec05105b9adb08d1d21f9879df181b5244ea7");
+    println!("frame_harness: makepad=15cf31c3a0f67f762acf7c382b8322554b6415d3");
     println!(
         "gpu={:?} vendor={:?} backend={}",
         cx.gpu_info().renderer,
@@ -94,13 +94,14 @@ pub fn stated(variable: &str) -> String {
 }
 
 pub fn limitations() {
-    println!("presented_timestamp_ms=unavailable: pinned HAL discards FrameDone.present_ns");
+    println!(
+        "presented_timestamp_ms=unavailable: Makepad keeps per-frame timestamps inside the HAL"
+    );
     println!(
         "presented_missed_count=unavailable presented_missed_share=unavailable: no per-frame present timestamps"
     );
-    println!("present_trace_1hz=unavailable: pinned present_trace has no producers");
     println!(
-        "present_gap_aggregate=unavailable: pinned FrameTrace histogram has no active callers"
+        "present_gap_aggregate=Makepad native trace (MAKEPAD_TRACE=frames); requires a backend that supplies present timestamps"
     );
     println!(
         "ui_ms_scope=app event dispatch through perf_monitor app channel; excludes backend encoding and framework work outside App::handle_event"

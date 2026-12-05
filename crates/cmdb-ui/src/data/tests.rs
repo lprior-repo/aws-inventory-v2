@@ -10,6 +10,8 @@ fn row(account: &str, kind: &str, id: &str) -> Row {
         key: format!("{account}:{kind}:{id}"),
         record_bytes: Some(8),
         content_hash: Some("stored-hash".to_owned()),
+        first_seen_ms: None,
+        last_changed_ms: None,
         tags: Vec::new(),
         tags_truncated: false,
         tag_observation: None,
@@ -147,12 +149,30 @@ fn graph_state_reports_actual_edges_and_offline_error_separately() {
     );
     assert_eq!(
         data.graph_status(),
-        "2 nodes · 1 relationships · collector(1)"
+        "2 nodes · 1 relationship · collector(1)"
     );
     let mut truncated = data.visual_graph();
     truncated.truncated = true;
     data.set_graph(truncated, None);
     assert!(data.graph_status().contains("neighborhood truncated"));
+}
+
+#[test]
+fn postgres_graph_fallback_is_identified_as_direct_relationships() {
+    let mut data = Data::default();
+    data.select_row(row("111111111111", "AWS::EC2::VPC", "vpc-a"));
+    data.set_graph(
+        Graph {
+            nodes: vec![row("111111111111", "AWS::EC2::VPC", "vpc-a")],
+            postgres_fallback: true,
+            ..Graph::default()
+        },
+        None,
+    );
+    assert_eq!(
+        data.graph_status(),
+        "1 node · 0 relationships · direct relationships only"
+    );
 }
 
 #[test]
@@ -212,6 +232,8 @@ fn graph_neighbor_can_become_the_selected_resource_without_fabricated_sql_metada
         key: "neighbor-key".to_owned(),
         record_bytes: None,
         content_hash: None,
+        first_seen_ms: None,
+        last_changed_ms: None,
         tags: Vec::new(),
         tags_truncated: false,
         tag_observation: None,
@@ -393,12 +415,13 @@ fn given_partial_page_when_next_page_answers_current_filter_then_rows_append_onc
 }
 
 #[test]
-fn given_next_page_fails_then_loaded_rows_remain_and_status_explains_recovery()
+fn given_next_page_fails_then_loaded_rows_and_continuation_state_are_preserved()
 -> Result<(), &'static str> {
     let mut data = Data::default();
     data.replace_page(vec![row("111111111111", "AWS::EC2::VPC", "vpc-a")], 2, true);
     let filter = data.begin_more().ok_or("more rows should be requested")?;
-    assert!(data.apply_more(&filter, Vec::new(), false, Some("query timed out".into())));
+    assert!(data.apply_more(&filter, Vec::new(), true, Some("query timed out".into())));
+    assert!(data.has_more());
     assert_eq!(
         data.visible_row(0).map(|row| row.id.as_str()),
         Some("vpc-a")
@@ -407,6 +430,7 @@ fn given_next_page_fails_then_loaded_rows_remain_and_status_explains_recovery()
         data.status_line(),
         "Database error · could not finish loading (1 of 2 loaded) · query timed out · Refresh to retry"
     );
+    assert_eq!(data.begin_more(), Some(filter));
     Ok(())
 }
 

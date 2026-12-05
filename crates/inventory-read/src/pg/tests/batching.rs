@@ -1,5 +1,5 @@
 use super::*;
-use inventory_core::record::{Exclusions, Value};
+use inventory_core::record::{Exclusions, Key, Value};
 
 async fn populated_database() -> TestResult<(TestDatabase, Record)> {
     let database = TestDatabase::create(&admin_url()?)
@@ -42,6 +42,72 @@ fn request() -> PageRequest {
         limit: 500,
         after: None,
     }
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_row_page_includes_a_large_record_and_continues_to_the_next_key() -> TestResult {
+    let (database, _) = populated_database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    let record = Record::encode(&Value::Map(BTreeMap::from([(
+        Key::Name("payload".into()),
+        Value::Bytes(vec![0; ROW_PAGE_BYTES + 1]),
+    )])))?;
+    let hash = record.content_hash(&Exclusions::default())?;
+    let mut tx = writer.begin().await?;
+    sqlx::query("UPDATE inventory.kind_0 SET record=$1,content_hash=$2 WHERE id='id-1'")
+        .bind(record.as_bytes())
+        .bind(hash.as_bytes().as_slice())
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE inventory.resources SET content_hash=$1 WHERE kind='AWS::Example::Kind0' AND id='id-1'")
+        .bind(hash.as_bytes().as_slice())
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    writer.close().await;
+
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let filter = ResourceFilter::default();
+    let first = snapshot
+        .page_row_slice(
+            &filter,
+            PageRequest {
+                limit: 1,
+                after: None,
+            },
+        )
+        .await?;
+    let row = first.rows.first().ok_or("expected large-record metadata")?;
+    assert_eq!(row.key.id.as_str(), "id-1");
+    assert_eq!(row.record_bytes, record.as_bytes().len());
+    let cursor = first
+        .next
+        .ok_or("expected continuation after large record")?;
+    let second = snapshot
+        .page_row_slice(
+            &filter,
+            PageRequest {
+                limit: 1,
+                after: Some(cursor),
+            },
+        )
+        .await?;
+    assert_eq!(
+        second
+            .rows
+            .first()
+            .ok_or("expected next row")?
+            .key
+            .id
+            .as_str(),
+        "id-10"
+    );
+    snapshot.finish().await?;
+    drop(reader);
+    database.finish().await?;
+    Ok(())
 }
 
 #[tokio::test]
@@ -165,6 +231,8 @@ async fn postgres_given_mixed_graph_keys_when_reading_headers_then_order_and_met
                 name: detail.name,
                 content_hash: detail.content_hash,
                 record_bytes: detail.record.as_bytes().len(),
+                first_seen_ms: 1,
+                last_changed_ms: 1,
                 tags: detail.tags,
                 tags_truncated: detail.tags_truncated,
                 tag_observation: detail.tag_observation,

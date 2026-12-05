@@ -50,6 +50,53 @@ script_mod! {
         draw_text.text_style: theme.font_code
     }
 
+    mod.widgets.DetailLink = ButtonFlatter{
+        width: Fill height: 22
+        align: Align{x: 0.0 y: 0.5}
+        label_align: Align{x: 0.0 y: 0.5}
+        padding: Inset{left: 0 right: 2 top: 0 bottom: 0}
+        draw_text +: {
+            color: #55d9cb
+            color_hover: theme.color_white
+            color_down: theme.color_white
+            text_style +: {font_size: theme.font_size_p}
+        }
+    }
+
+    mod.widgets.InspectorAction = ButtonFlatter{
+        width: Fit height: 26
+        padding: Inset{left: 10 right: 10 top: 0 bottom: 0}
+        align: Align{x: 0.5 y: 0.5}
+        draw_bg +: {
+            color: #102b3b
+            color_hover: #1b4352
+            color_down: #245d69
+            border_color: #214454
+            border_color_hover: #42d6c4
+            border_color_down: #55d9cb
+            border_radius: theme.radius_s
+        }
+        draw_text +: {
+            color: #c5d6dc
+            color_hover: #f3fbfa
+            color_down: #ffffff
+            text_style +: {font_size: theme.font_size_p}
+        }
+    }
+
+    mod.widgets.MetricValue = Label{
+        height: Fit
+        text: "—"
+        draw_text.color: #f0f7f7
+        draw_text.text_style: theme.font_title_s
+    }
+
+    mod.widgets.MetricCaption = Label{
+        height: Fit
+        draw_text.color: #8fa6b0
+        draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
+    }
+
     mod.widgets.RailMark = SolidView{
         width: 2 height: 18
         visible: false
@@ -67,6 +114,43 @@ script_mod! {
             color_down: theme.color_white
             text_style +: {font_size: theme.font_size_p}
         }
+        draw_bg +: {
+            color: #0d2431
+            color_hover: #122e3d
+            color_focus: #0b1d2b
+            color_down: #1a3e4b
+            color_empty: #0d2431
+            border_color: #203d4c
+            border_color_hover: #2d5663
+            border_color_focus: #55d9cb
+            border_color_empty: #203d4c
+            border_radius: theme.radius_s
+        }
+    }
+
+    mod.widgets.FilterInput = TextInput{
+        width: Fill height: 32
+        padding: Inset{left: 9 right: 8 top: 6 bottom: 0}
+        label_align: Align{y: 0.5}
+        draw_bg +: {
+            color: #0d2431
+            color_hover: #122e3d
+            color_focus: #0b1d2b
+            color_empty: #0d2431
+            border_color: #203d4c
+            border_color_hover: #2d5663
+            border_color_focus: #55d9cb
+            border_color_empty: #203d4c
+            border_radius: theme.radius_s
+        }
+        draw_text +: {
+            color: #d2e0e3
+            color_hover: #edf6f6
+            color_focus: #edf6f6
+            color_empty: #849aa3
+            color_empty_hover: #aabdc2
+        }
+        draw_cursor +: {color: #55d9cb}
     }
 
     mod.widgets.ViewTab = ButtonFlatter{
@@ -79,27 +163,38 @@ script_mod! {
             color_down: theme.color_white
             text_style +: {font_size: theme.font_size_p}
         }
+        draw_bg +: {
+            color: #0b1d2b
+            color_hover: #122e3d
+            color_down: #1a3e4b
+            border_radius: theme.radius_s
+        }
     }
 
     mod.widgets.DetailFields = View{
         width: Fill height: Fit
-        flow: Down spacing: theme.space_3
+        flow: Down spacing: theme.space_2
         padding: Inset{top: theme.space_2}
         detail_name := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: theme.color_white draw_text.text_style: theme.font_title_s}
         View{
+            width: Fill height: Fit flow: Right spacing: 8
+            copy_resource_id := mod.widgets.InspectorAction{text: "Copy ID"}
+            open_resource_graph := mod.widgets.InspectorAction{text: "Explore graph"}
+        }
+        View{
             width: Fill height: Fit flow: Down spacing: 1
             mod.widgets.FieldKey{text: "ACCOUNT"}
-            detail_account := mod.widgets.FieldValue{text: ""}
+            detail_account := mod.widgets.DetailLink{text: ""}
         }
         View{
             width: Fill height: Fit flow: Down spacing: 1
             mod.widgets.FieldKey{text: "REGION"}
-            detail_region := mod.widgets.FieldValue{text: ""}
+            detail_region := mod.widgets.DetailLink{text: ""}
         }
         View{
             width: Fill height: Fit flow: Down spacing: 1
             mod.widgets.FieldKey{text: "KIND"}
-            detail_kind := mod.widgets.FieldValue{text: ""}
+            detail_kind := mod.widgets.DetailLink{text: ""}
         }
         View{
             width: Fill height: Fit flow: Down spacing: 1
@@ -110,6 +205,16 @@ script_mod! {
             width: Fill height: Fit flow: Down spacing: 1
             mod.widgets.FieldKey{text: "RECORD"}
             detail_record := mod.widgets.FieldValue{text: ""}
+        }
+        View{
+            width: Fill height: Fit flow: Down spacing: 1
+            mod.widgets.FieldKey{text: "FIRST SEEN · UTC"}
+            detail_first_seen := mod.widgets.FieldValue{text: ""}
+        }
+        View{
+            width: Fill height: Fit flow: Down spacing: 1
+            mod.widgets.FieldKey{text: "LAST CHANGED · UTC"}
+            detail_last_changed := mod.widgets.FieldValue{text: ""}
         }
         View{
             width: Fill height: Fit flow: Down spacing: 1

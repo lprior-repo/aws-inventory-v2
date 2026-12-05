@@ -86,6 +86,29 @@ impl Snapshot {
         })
     }
 
+    /// Reads a bounded set of outgoing relationships without counting the
+    /// full set. The flag indicates additional outgoing relationships exist.
+    pub async fn outgoing_edges(
+        &mut self,
+        node: &GraphNode,
+        limit: usize,
+    ) -> Result<(Vec<GraphEdge>, bool), StoreError> {
+        validate_page_limit(limit)?;
+        super::queries::fetch_outgoing_edges(&mut self.tx, node, limit).await
+    }
+
+    /// Reads a bounded set of incoming relationships without counting the
+    /// full set. Returned edges retain their stored from/to direction. The flag
+    /// indicates additional incoming relationships exist.
+    pub async fn incoming_edges(
+        &mut self,
+        node: &GraphNode,
+        limit: usize,
+    ) -> Result<(Vec<GraphEdge>, bool), StoreError> {
+        validate_page_limit(limit)?;
+        super::queries::fetch_incoming_edges(&mut self.tx, node, limit).await
+    }
+
     /// Reads metadata and record sizes in key order, omitting absent resources.
     ///
     /// Empty input returns an empty result. Duplicate keys repeat their row.

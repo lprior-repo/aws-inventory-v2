@@ -20,6 +20,8 @@ pub const NODE_H: f32 = 32.0;
 pub const H_GAP: f32 = 72.0;
 pub const V_GAP: f32 = 8.0;
 pub const PADDING: f32 = 20.0;
+const RELATIONSHIP_H_GAP: f32 = 248.0;
+const RELATIONSHIP_V_GAP: f32 = 24.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LayoutRect {
@@ -78,6 +80,14 @@ pub struct DagLayout {
 
 impl DagLayout {
     pub fn compute(graph: &DagGraph) -> Self {
+        Self::compute_with_spacing(graph, H_GAP, V_GAP)
+    }
+
+    pub fn compute_relationship(graph: &DagGraph) -> Self {
+        Self::compute_with_spacing(graph, RELATIONSHIP_H_GAP, RELATIONSHIP_V_GAP)
+    }
+
+    fn compute_with_spacing(graph: &DagGraph, h_gap: f32, v_gap: f32) -> Self {
         let node_count = graph.nodes().len().min(MAX_LAYOUT_NODES);
         let dropped_nodes = graph.nodes().len().saturating_sub(node_count);
         if node_count == 0 {
@@ -86,17 +96,27 @@ impl DagLayout {
                 ..Self::default()
             };
         }
-        Self::placed(graph, node_count, dropped_nodes)
+        Self::placed_with_spacing(graph, node_count, dropped_nodes, h_gap, v_gap)
     }
 
     pub fn placed(graph: &DagGraph, node_count: usize, dropped_nodes: usize) -> Self {
+        Self::placed_with_spacing(graph, node_count, dropped_nodes, H_GAP, V_GAP)
+    }
+
+    fn placed_with_spacing(
+        graph: &DagGraph,
+        node_count: usize,
+        dropped_nodes: usize,
+        h_gap: f32,
+        v_gap: f32,
+    ) -> Self {
         let out = adjacency::outgoing(graph, node_count);
         let broken = order::break_cycles(&out, graph.edges().len());
         let (edges, dropped_edges) = collect_edges(graph, node_count, &broken.kept);
         let layer_of = order::assign_layers(&out, &broken);
         let adj = adjacency::Adjacency::between_layers(&out, &layer_of);
         let layers = order::order_layers(node_count, &layer_of, &adj);
-        let placement = place::place(&layers, node_count);
+        let placement = place::place_with_spacing(&layers, node_count, h_gap, v_gap);
         Self {
             rects: placement.rects,
             edges,

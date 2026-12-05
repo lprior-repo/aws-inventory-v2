@@ -126,13 +126,10 @@ fn given_worker_without_graph_when_starting_then_first_snapshot_is_not_a_graph_f
 
 #[test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-fn given_unconsumed_refresh_output_when_enqueuing_next_command_then_leftover_is_named() -> TestResult
-{
+fn given_postgres_graph_output_when_enqueuing_next_command_then_leftover_is_named() -> TestResult {
     supervised_async(|| async {
-        let expected_graph = Graph {
-            tag_root: Some(fixtures::digest(&root())?),
-            ..Graph::default()
-        };
+        let mut expected_graph = projection::graph_from_edges(&root(), Vec::new())?;
+        expected_graph.postgres_fallback = true;
         for consumed_snapshot in [true, false] {
             for next_refresh in [false, true] {
                 let fixture = Fixture::new().await?;
@@ -142,9 +139,8 @@ fn given_unconsumed_refresh_output_when_enqueuing_next_command_then_leftover_is_
                 let initial = fixtures::await_event(&worker, false).await?;
                 assert!(matches!(
                     initial,
-                    WorkerEvent::Graph { graph, error: Some(error) }
-                        if graph == expected_graph
-                            && error == "not configured (--graph-url and --graph-name)"
+                    WorkerEvent::Graph { graph, error: None }
+                        if graph == expected_graph && graph.postgres_fallback
                 ));
                 worker.refresh(Filter::default())?;
                 let consumed = fixtures::await_event(&worker, consumed_snapshot).await?;

@@ -186,6 +186,8 @@ fn given_divergent_stores_and_concurrent_sweep_when_expanding_then_native_topolo
                     key: digest(&c)?,
                     record_bytes: None,
                     content_hash: None,
+                    first_seen_ms: None,
+                    last_changed_ms: None,
                     tags: Vec::new(),
                     tags_truncated: false,
                     tag_observation: None
