@@ -3,7 +3,7 @@ name: AWS Inventory release verification
 on:
   push:
     branches:
-      - codex/aws-inventory-release-verification-11893780
+      - codex/aws-inventory-release-verification-3ddf7f50
 
 permissions:
   contents: read
@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1189378060c1b83175800cab2df18ccd386a18d5
+          ref: 3ddf7f5045b937d953176d2b7bcae0c2240619e2
           lfs: true
           persist-credentials: false
       - name: Restore pinned model input and Rust compiler
