@@ -54,22 +54,48 @@ fn every_name_length_matches_itself_and_nothing_else() {
 }
 
 #[test]
-fn trailing_whitespace_before_gt_keeps_the_lenient_rule() {
+fn trailing_xml_whitespace_before_gt_is_accepted() {
     assert!(close_with(b"Id", b"</Id >").is_ok());
+    assert!(close_with(b"Id", b"</Id\t>").is_ok());
+    assert!(close_with(b"Id", b"</Id\r>").is_ok());
     assert!(close_with(b"Id", b"</Id\n>").is_ok());
-    assert!(close_with(b"Id", b"</Id x=\"1\">").is_ok());
 }
 
 #[test]
-fn scalar_text_checks_the_end_tag_length_only() {
+fn trailing_junk_and_non_xml_whitespace_are_rejected() {
+    for close in [
+        b"</Id x=\"1\">".as_slice(),
+        b"</Id/>",
+        b"</Id\x0b>",
+        b"</Id\x0c>",
+        b"</Id\0>",
+        b"</Id",
+    ] {
+        assert!(close_with(b"Id", close).is_err(), "{close:?}");
+    }
+    let doc = b"<Id>v</I";
+    let mut c: XmlCursor<'_, false> = XmlCursor::new(doc);
+    let lt = c.lt().expect("start tag");
+    let t = c.open(lt).expect("open");
+    assert!(matches!(c.text(t), Err(DecodeError::Eof)));
+}
+
+#[test]
+fn scalar_text_checks_the_complete_end_tag_name() {
     // Wrong length: rejected.
     let doc = b"<Name>value</Nme><z/>";
     let mut c: XmlCursor<'_, false> = XmlCursor::new(doc);
     let lt = c.lt().expect("start tag");
     let t = c.open(lt).expect("open");
     assert!(matches!(c.text(t), Err(DecodeError::Type(_))));
-    // Same length, other name: structural check only, so accepted (documented choice).
+    // Same length, other name: scalar values use the same name validation as containers.
     let doc = b"<Name>value</Namx><z/>";
+    let mut c: XmlCursor<'_, false> = XmlCursor::new(doc);
+    let lt = c.lt().expect("start tag");
+    let t = c.open(lt).expect("open");
+    assert!(matches!(c.text(t), Err(DecodeError::Type(_))));
+
+    let doc = b"<Name>value</Name\n><z/>";
     let mut c: XmlCursor<'_, false> = XmlCursor::new(doc);
     let lt = c.lt().expect("start tag");
     let t = c.open(lt).expect("open");
