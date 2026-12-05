@@ -1,0 +1,78 @@
+name: Paired PostgreSQL writer lane measurements
+on:
+  push:
+    branches: [codex/writer-lane-measure]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+      REVISION_BASE: cec359fe5cd6d67a751b856254abedfc6920ebbc
+      REVISION_REVISED: 71da15abb389be58ea7e1a4033380ead596972ce
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          lfs: true
+          persist-credentials: false
+      - name: Install the pinned compiler and PostgreSQL 18
+        run: |
+          curl --fail --silent --show-error --retry 3 https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$RUNNER_TEMP/pgdg.asc"
+          gpg --show-keys --with-colons "$RUNNER_TEMP/pgdg.asc" | grep -Fq 'B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8'
+          sudo install -m 0644 "$RUNNER_TEMP/pgdg.asc" /usr/share/keyrings/writer-pgdg.asc
+          printf '%s\n' 'deb [signed-by=/usr/share/keyrings/writer-pgdg.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/writer-pgdg.list >/dev/null
+          sudo apt-get -qq update
+          sudo apt-get -qq install postgresql-18
+          printf '%s\n' '/usr/lib/postgresql/18/bin' >> "$GITHUB_PATH"
+          rustup toolchain install 1.100.0 --profile minimal
+      - name: Build each exact writer with the shared measurement fixture
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/writer-measure-target"
+          matrix="$RUNNER_TEMP/writer-measure"
+          mkdir "$matrix"
+          for variant in base revised; do
+            if [[ "$variant" == base ]]; then revision="$REVISION_BASE"; else revision="$REVISION_REVISED"; fi
+            checkout="$RUNNER_TEMP/writer-source-$variant"
+            git worktree add --detach "$checkout" "$revision"
+            test "$(git -C "$checkout" rev-parse HEAD)" = "$revision"
+            git -C "$checkout" show -s --format='%H %T' >> "$matrix/source.txt"
+            cp .github/proofs/writer-lane-measure.rs "$checkout/crates/inventory-writer/tests/postgres_writer/codex_writer_lanes.rs"
+            printf '\nmod codex_writer_lanes;\n' >> "$checkout/crates/inventory-writer/tests/postgres_writer/mod.rs"
+            sed -i 's|inventory-harness = { path = "../harness" }|inventory-harness = { path = "../harness", default-features = false, features = ["postgres"] }|' "$checkout/crates/inventory-writer/Cargo.toml"
+            git -C "$checkout" diff --exit-code HEAD -- crates/inventory-writer/src crates/engine/src Cargo.lock
+            (cd "$checkout" && cargo +1.100.0 test --locked --release -j 2 -p inventory-writer --test postgres_writer --no-run --message-format json) > "$matrix/$variant-compiler.jsonl"
+            python3 - "$matrix" "$variant" <<'PY'
+          import json
+          from pathlib import Path
+          import shutil
+          import sys
+          matrix, variant = Path(sys.argv[1]), sys.argv[2]
+          with (matrix / f'{variant}-compiler.jsonl').open() as file:
+              messages = [json.loads(line) for line in file]
+          paths = [row['executable'] for row in messages if row.get('reason') == 'compiler-artifact' and row['target']['name'] == 'postgres_writer' and row.get('executable')]
+          assert len(paths) == 1, paths
+          shutil.copy2(paths[0], matrix / variant)
+          PY
+          done
+      - name: Measure alternating durable commits and verify identical stored rows
+        run: |
+          set -euo pipefail
+          matrix="$RUNNER_TEMP/writer-measure"
+          .github/proofs/writer-pg-fixture.sh postgres fixture -- \
+            python3 .github/proofs/writer-lane-measure.py "$matrix/base" "$matrix/revised" "$matrix/measurements.json" \
+            2>&1 | tee "$matrix/summary.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: paired-writer-lane-measurements
+          path: |
+            ${{ runner.temp }}/writer-measure/measurements.json
+            ${{ runner.temp }}/writer-measure/summary.log
+            ${{ runner.temp }}/writer-measure/source.txt
+          if-no-files-found: ignore
+          retention-days: 3
