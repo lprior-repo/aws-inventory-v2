@@ -6,7 +6,6 @@
 //! (seed, page cap, models), which is fixed for the life of the process.
 
 use crate::catalog::{Page, Scope};
-use crate::reply::Reply;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -24,20 +23,27 @@ pub struct Key {
     pub page: Page,
 }
 
-/// The memoized responses of one server.
-pub struct Cache {
-    shards: Vec<RwLock<HashMap<Key, Arc<Reply>>>>,
+/// Memoized values by key. The server keeps one for synthesized pages and one for their
+/// encoded forms (gzip, chunked framing).
+pub struct Cache<K, V> {
+    shards: Vec<RwLock<HashMap<K, Arc<V>>>>,
     hits: AtomicU64,
     misses: AtomicU64,
 }
 
-impl Default for Cache {
+impl<K, V> Default for Cache<K, V>
+where
+    K: Hash + Eq + Copy,
+{
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Cache {
+impl<K, V> Cache<K, V>
+where
+    K: Hash + Eq + Copy,
+{
     pub fn new() -> Self {
         Self {
             shards: (0..SHARDS).map(|_| RwLock::new(HashMap::new())).collect(),
@@ -51,9 +57,9 @@ impl Cache {
     /// first insert wins.
     pub fn get_or_build<E>(
         &self,
-        key: Key,
-        build: impl FnOnce() -> Result<Reply, E>,
-    ) -> Result<Arc<Reply>, E> {
+        key: K,
+        build: impl FnOnce() -> Result<V, E>,
+    ) -> Result<Arc<V>, E> {
         let shard = self.shard(&key);
         if let Some(hit) = shard
             .read()
@@ -87,21 +93,21 @@ impl Cache {
             .sum()
     }
 
-    /// Stored bytes (bodies only), for the warm-up report.
-    pub fn body_bytes(&self) -> u64 {
+    /// Stored bytes, as `size` measures each value, for the warm-up report.
+    pub fn bytes(&self, size: impl Fn(&V) -> u64) -> u64 {
         self.shards
             .iter()
             .map(|s| {
                 s.read()
                     .unwrap_or_else(PoisonError::into_inner)
                     .values()
-                    .map(|r| r.body.len() as u64)
+                    .map(|v| size(v))
                     .sum::<u64>()
             })
             .sum()
     }
 
-    fn shard(&self, key: &Key) -> &RwLock<HashMap<Key, Arc<Reply>>> {
+    fn shard(&self, key: &K) -> &RwLock<HashMap<K, Arc<V>>> {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         key.hash(&mut hasher);
         &self.shards[(hasher.finish() as usize) % SHARDS]
@@ -124,22 +130,18 @@ mod tests {
         }
     }
 
-    fn reply(text: &str) -> Reply {
-        Reply {
-            status: 200,
-            headers: vec![("Content-Type".into(), "text/xml".into())],
-            body: text.as_bytes().to_vec(),
-        }
+    fn reply(text: &str) -> Vec<u8> {
+        text.as_bytes().to_vec()
     }
 
     #[test]
     fn second_lookup_is_a_hit_and_builds_nothing() {
-        let cache = Cache::new();
+        let cache: Cache<Key, Vec<u8>> = Cache::new();
         let first = cache
             .get_or_build(key(0), || Ok::<_, String>(reply("one")))
             .unwrap();
         let second = cache
-            .get_or_build(key(0), || Err::<Reply, _>("built again".to_owned()))
+            .get_or_build(key(0), || Err::<Vec<u8>, _>("built again".to_owned()))
             .unwrap();
         assert!(Arc::ptr_eq(&first, &second));
         assert_eq!((cache.misses(), cache.hits()), (1, 1));
@@ -148,23 +150,23 @@ mod tests {
 
     #[test]
     fn failed_builds_are_not_stored() {
-        let cache = Cache::new();
+        let cache: Cache<Key, Vec<u8>> = Cache::new();
         assert!(
             cache
-                .get_or_build(key(1), || Err::<Reply, _>("boom".to_owned()))
+                .get_or_build(key(1), || Err::<Vec<u8>, _>("boom".to_owned()))
                 .is_err()
         );
         assert_eq!(cache.len(), 0);
         let ok = cache
             .get_or_build(key(1), || Ok::<_, String>(reply("two")))
             .unwrap();
-        assert_eq!(ok.body, b"two");
-        assert_eq!(cache.body_bytes(), 3);
+        assert_eq!(*ok, b"two".to_vec());
+        assert_eq!(cache.bytes(|v| v.len() as u64), 3);
     }
 
     #[test]
     fn keys_differ_by_page_and_scope() {
-        let cache = Cache::new();
+        let cache: Cache<Key, Vec<u8>> = Cache::new();
         let mut other = key(0);
         other.scope = Scope::Global;
         cache

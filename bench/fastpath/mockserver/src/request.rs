@@ -18,6 +18,8 @@ pub struct Head {
     pub amz_date: Option<String>,
     pub content_type: Option<String>,
     pub content_sha256: bool,
+    /// `Accept-Encoding` lists gzip (and does not refuse it with `q=0`).
+    pub accept_gzip: bool,
     pub content_length: usize,
     pub close: bool,
     pub chunked: bool,
@@ -52,6 +54,8 @@ pub fn parse_head(buf: &[u8]) -> Result<Option<(Head, usize)>, String> {
                     head.content_type = Some(value.to_owned());
                 } else if name.eq_ignore_ascii_case("x-amz-content-sha256") {
                     head.content_sha256 = true;
+                } else if name.eq_ignore_ascii_case("accept-encoding") {
+                    head.accept_gzip = accepts_gzip(value);
                 } else if name.eq_ignore_ascii_case("content-length") {
                     head.content_length = value
                         .parse()
@@ -65,6 +69,19 @@ pub fn parse_head(buf: &[u8]) -> Result<Option<(Head, usize)>, String> {
             Ok(Some((head, len)))
         }
     }
+}
+
+/// Whether an `Accept-Encoding` value offers gzip: a `gzip` coding that is not `q=0`.
+pub fn accepts_gzip(value: &str) -> bool {
+    value.split(',').any(|item| {
+        let mut parts = item.split(';');
+        let coding = parts.next().unwrap_or("").trim();
+        coding.eq_ignore_ascii_case("gzip")
+            && !parts.any(|p| {
+                let p = p.trim().replace(' ', "");
+                p.eq_ignore_ascii_case("q=0") || p.eq_ignore_ascii_case("q=0.0")
+            })
+    })
 }
 
 /// The fields of a SigV4 `Authorization` header and `X-Amz-Date` that the mock checks.
@@ -376,5 +393,15 @@ mod tests {
         assert!(head.close);
         assert_eq!(&raw[len..], b"body");
         assert_eq!(parse_head(&raw[..20]).unwrap(), None);
+    }
+
+    #[test]
+    fn accept_encoding_offers_gzip_unless_refused() {
+        assert!(accepts_gzip("gzip"));
+        assert!(accepts_gzip("deflate, gzip;q=0.8"));
+        assert!(accepts_gzip("GZIP"));
+        assert!(!accepts_gzip("identity"));
+        assert!(!accepts_gzip("gzip;q=0"));
+        assert!(!accepts_gzip(""));
     }
 }

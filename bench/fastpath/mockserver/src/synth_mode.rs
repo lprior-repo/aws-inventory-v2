@@ -15,7 +15,8 @@ use crate::catalog::{
 };
 use crate::faults::{FaultConfig, Faults, Stats};
 use crate::reply::{
-    Reply, error, region_items, replace_element_content, request_id, set_element_texts,
+    Encoding, Reply, Wire, error, region_items, replace_element_content, request_id,
+    set_element_texts,
 };
 use crate::request::{self, Head, MAX_BODY, check_sigv4, parse_host};
 use std::path::PathBuf;
@@ -46,6 +47,10 @@ pub struct Config {
     pub warm: bool,
     /// Cap every page at this many items.
     pub page_cap: Option<u64>,
+    /// Which responses are chunked.
+    pub chunked: ChunkMode,
+    /// Gzip responses for clients that accept it.
+    pub gzip: bool,
 }
 
 /// Largest page count a request may produce (the synthesizer's own cap).
@@ -67,6 +72,8 @@ pub fn parse_args(args: &[String]) -> Result<Config, String> {
         expected_out: None,
         warm: false,
         page_cap: None,
+        chunked: ChunkMode::Real,
+        gzip: true,
     };
     let mut have_models = false;
     let mut it = args.iter();
@@ -106,6 +113,9 @@ pub fn parse_args(args: &[String]) -> Result<Config, String> {
             "--stats" => cfg.stats = true,
             "--expected-out" => cfg.expected_out = Some(value("--expected-out")?.into()),
             "--warm" => cfg.warm = true,
+            "--chunked" => cfg.chunked = ChunkMode::parse(&value("--chunked")?)?,
+            "--gzip" => cfg.gzip = true,
+            "--no-gzip" => cfg.gzip = false,
             "--page-cap" => {
                 let cap = num(value("--page-cap")?, "--page-cap")?;
                 if cap == 0 {
@@ -132,7 +142,15 @@ struct State {
     stats: Stats,
     seed: u64,
     requests: AtomicU64,
-    cache: Cache,
+    /// Synthesized pages, plain.
+    cache: Cache<Key, Reply>,
+    /// Pages as sent: per framing, memoized like `cache`.
+    encoded: Cache<(Key, Encoding), Wire>,
+    chunked: ChunkMode,
+    gzip: bool,
+    /// Responses sent chunked, and gzipped.
+    framed_chunked: AtomicU64,
+    framed_gzip: AtomicU64,
 }
 
 /// Runs the synth-driven mock until SIGINT or SIGTERM.
@@ -158,12 +176,17 @@ pub fn run(args: &[String]) -> Result<(), String> {
         seed: cfg.seed,
         requests: AtomicU64::new(0),
         cache: Cache::new(),
+        encoded: Cache::new(),
+        chunked: cfg.chunked,
+        gzip: cfg.gzip,
+        framed_chunked: AtomicU64::new(0),
+        framed_gzip: AtomicU64::new(0),
     });
     if cfg.warm {
         let (count, took) = warm(&state, cfg.threads)?;
         eprintln!(
             "warm: {count} responses, {} MiB, in {} ms",
-            state.cache.body_bytes() / (1 << 20),
+            state.cache.bytes(|r| r.body.len() as u64) / (1 << 20),
             took.as_millis()
         );
     }
@@ -174,9 +197,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         .map_err(|e| format!("runtime: {e}"))?;
     let print_stats = cfg.stats;
     rt.block_on(async move {
-        let listener = TcpListener::bind(&cfg.listen)
-            .await
-            .map_err(|e| format!("bind {}: {e}", cfg.listen))?;
+        let listener = listen(&cfg.listen).map_err(|e| format!("bind {}: {e}", cfg.listen))?;
         let local = listener.local_addr().map_err(|e| e.to_string())?;
         println!("listening {local}");
         let mut term = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
@@ -285,6 +306,12 @@ where
             }
         }
         let reply = handle(&state, &head, &buf[head_len..total]);
+        if reply.chunked {
+            state.framed_chunked.fetch_add(1, Ordering::Relaxed);
+        }
+        if reply.headers.iter().any(|(k, _)| k == "Content-Encoding") {
+            state.framed_gzip.fetch_add(1, Ordering::Relaxed);
+        }
         buf.drain(..total);
         if !head.target.starts_with("/__") {
             let delay = state.faults.latency();
@@ -304,32 +331,128 @@ async fn reject<S: AsyncWrite + Unpin>(sock: &mut S, reply: Reply) -> std::io::R
     sock.write_all(&reply.frame(true)).await
 }
 
-/// A response for one request: built for it, or shared from the cache.
-enum Answer {
-    Built(Reply),
-    Shared(Arc<Reply>),
+/// Which responses are sent chunked (`--chunked`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChunkMode {
+    /// Every response.
+    All,
+    /// ec2 and s3 responses, as AWS sends them.
+    Real,
+    /// Never.
+    None,
 }
 
-impl From<Reply> for Answer {
-    fn from(reply: Reply) -> Self {
-        Answer::Built(reply)
+impl ChunkMode {
+    fn parse(text: &str) -> Result<Self, String> {
+        match text {
+            "all" => Ok(Self::All),
+            "real" => Ok(Self::Real),
+            "none" => Ok(Self::None),
+            other => Err(format!("--chunked must be all, real or none, not {other}")),
+        }
     }
-}
 
-impl std::ops::Deref for Answer {
-    type Target = Reply;
-
-    fn deref(&self) -> &Reply {
+    /// Whether responses of endpoint `prefix` are chunked.
+    pub fn applies(self, prefix: &str) -> bool {
         match self {
-            Answer::Built(reply) => reply,
-            Answer::Shared(reply) => reply.as_ref(),
+            Self::All => true,
+            Self::Real => matches!(prefix, "ec2" | "s3"),
+            Self::None => false,
         }
     }
 }
 
-/// Answers one request. Pure apart from the counters: the caller applies the latency. Faults
-/// are decided here, per request; only a successful page is looked up in the cache.
+/// A response for one request: a fresh one, or a shared one from the cache.
+enum Answer {
+    Built(Wire),
+    Shared(Arc<Wire>),
+}
+
+impl std::ops::Deref for Answer {
+    type Target = Wire;
+
+    fn deref(&self) -> &Wire {
+        match self {
+            Answer::Built(wire) => wire,
+            Answer::Shared(wire) => wire.as_ref(),
+        }
+    }
+}
+
+/// What routing decided: a reply built for this request, or a page that is cached.
+enum Routed {
+    Raw(Reply),
+    Cached(Arc<Reply>, Key),
+}
+
+impl From<Reply> for Routed {
+    fn from(reply: Reply) -> Self {
+        Routed::Raw(reply)
+    }
+}
+
+/// Answers one request: routes it, then frames the reply for this client.
 fn handle(st: &State, head: &Head, body: &[u8]) -> Answer {
+    let encoding = encoding_for(st, head);
+    match route(st, head, body) {
+        Routed::Raw(reply) => match reply.to_wire(encoding, fnv(&head.target)) {
+            Ok(wire) => Answer::Built(wire),
+            Err(e) => Answer::Built(plain_wire(500, &e)),
+        },
+        Routed::Cached(reply, key) => {
+            match st.encoded.get_or_build((key, encoding), || {
+                reply.to_wire(encoding, key_seed(st.seed, &key))
+            }) {
+                Ok(wire) => Answer::Shared(wire),
+                Err(e) => Answer::Built(plain_wire(500, &e)),
+            }
+        }
+    }
+}
+
+/// The framing for this request: gzip when the client accepts it and the server gzips, and
+/// chunked when the endpoint's chunk mode says so.
+fn encoding_for(st: &State, head: &Head) -> Encoding {
+    let chunked = head
+        .host
+        .as_deref()
+        .and_then(parse_host)
+        .is_some_and(|ep| st.chunked.applies(&ep.prefix));
+    Encoding {
+        gzip: st.gzip && head.accept_gzip,
+        chunked,
+    }
+}
+
+/// A plain-text error that is not a protocol error (a serialization failure).
+fn plain_wire(status: u16, message: &str) -> Wire {
+    Wire {
+        status,
+        headers: vec![("Content-Type".into(), "text/plain".into())],
+        body: message.as_bytes().to_vec(),
+        chunked: false,
+    }
+}
+
+/// Chunk seed of a cached page: fixed by the server seed and the page, so every request for
+/// it gets the same framing.
+fn key_seed(seed: u64, key: &Key) -> u64 {
+    let scope = match key.scope {
+        Scope::Global => u64::MAX,
+        Scope::Region(i) => i as u64,
+    };
+    mix(
+        mix(seed, key.op as u64),
+        mix(
+            scope,
+            key.page.index ^ (key.page.pages << 24) ^ (key.page.items << 44),
+        ),
+    )
+}
+
+/// Routes one request. Pure apart from the counters: the caller applies the latency. Faults
+/// are decided here, per request; only a successful page is looked up in the cache.
+fn route(st: &State, head: &Head, body: &[u8]) -> Routed {
     let path = head.target.split('?').next().unwrap_or("");
     if head.method == "GET" && path == "/__stats" {
         return Reply::json(200, &stats_with_cache(st)).into();
@@ -339,6 +462,9 @@ fn handle(st: &State, head: &Head, body: &[u8]) -> Answer {
     }
     let counter = st.requests.fetch_add(1, Ordering::Relaxed);
     let rid = request_id(counter);
+    // Every other error carries the namespace (awsJson `__type`), as real services do for
+    // some of them.
+    let prefixed = rid.ends_with(['1', '3', '5', '7', '9', 'b', 'd', 'f']);
     let sig = match check_sigv4(head) {
         Ok(sig) => sig,
         Err(e) => {
@@ -354,6 +480,9 @@ fn handle(st: &State, head: &Head, body: &[u8]) -> Answer {
     };
     let model = &st.catalog.services[svc].model;
     let proto = model.protocol();
+    let fail = |status: u16, code: &str, message: &str| {
+        error(&ep.prefix, proto, status, code, message, &rid, prefixed)
+    };
     let action = request::form_action(head, body);
     let op = match model.operation_for_request(
         &head.method,
@@ -374,12 +503,10 @@ fn handle(st: &State, head: &Head, body: &[u8]) -> Answer {
         Scope::Global
     } else {
         let Some(label) = ep.region.as_deref() else {
-            return error(
-                proto,
+            return fail(
                 400,
                 "InvalidParameterValue",
                 "a regional operation needs a regional endpoint",
-                &rid,
             )
             .into();
         };
@@ -407,41 +534,39 @@ fn handle(st: &State, head: &Head, body: &[u8]) -> Answer {
         } else {
             "UnrecognizedClientException"
         };
-        return error(
-            proto,
-            403,
-            code,
-            "the region is not enabled for this account",
-            &rid,
-        )
-        .into();
+        return fail(403, code, "the region is not enabled for this account").into();
     }
     if st.faults.denied(&ep.prefix, &op) {
         st.stats.denied.fetch_add(1, Ordering::Relaxed);
-        return error(proto, 403, "AccessDenied", "injected denial", &rid).into();
+        let code = if proto == Protocol::RestJson1 {
+            "AccessDeniedException"
+        } else {
+            "AccessDenied"
+        };
+        return fail(403, code, "injected denial").into();
     }
     if st.faults.throttled() {
         st.stats.throttled.fetch_add(1, Ordering::Relaxed);
         return match proto {
-            Protocol::Ec2Query => error(
-                proto,
-                503,
-                "RequestLimitExceeded",
-                "Request limit exceeded.",
-                &rid,
-            ),
-            Protocol::AwsQuery | Protocol::RestXml => {
-                error(proto, 400, "Throttling", "Rate exceeded", &rid)
+            Protocol::RestJson1 => {
+                let mut reply = fail(429, "TooManyRequestsException", "Rate exceeded");
+                reply.headers.push(("Retry-After".into(), "1".into()));
+                reply.into()
             }
-            _ => error(proto, 400, "ThrottlingException", "Rate exceeded", &rid),
-        }
-        .into();
+            Protocol::Ec2Query => {
+                fail(503, "RequestLimitExceeded", "Request limit exceeded.").into()
+            }
+            Protocol::AwsQuery | Protocol::RestXml => {
+                fail(400, "Throttling", "Rate exceeded").into()
+            }
+            _ => fail(400, "ThrottlingException", "Rate exceeded").into(),
+        };
     }
 
     let total = st.catalog.items(entry, scope);
     let page = match paginate(head, body, entry, total, st.catalog.page_cap) {
         Ok(page) => page,
-        Err(e) => return error(proto, 400, "InvalidParameterValue", &e, &rid).into(),
+        Err(e) => return fail(400, "InvalidParameterValue", &e).into(),
     };
     let key = Key {
         op: idx,
@@ -452,7 +577,7 @@ fn handle(st: &State, head: &Head, body: &[u8]) -> Answer {
         .cache
         .get_or_build(key, || build_reply(&st.catalog, st.seed, idx, scope, page))
     {
-        Ok(reply) => Answer::Shared(reply),
+        Ok(reply) => Routed::Cached(reply, key),
         Err(e) => Reply::plain(500, &e).into(),
     }
 }
@@ -537,9 +662,14 @@ fn warm(st: &State, threads: usize) -> Result<(usize, Duration), String> {
                             scope,
                             page,
                         };
-                        st.cache.get_or_build(key, || {
+                        let plain = st.cache.get_or_build(key, || {
                             build_reply(&st.catalog, st.seed, idx, scope, page)
                         })?;
+                        for encoding in warm_encodings(st, idx) {
+                            st.encoded.get_or_build((key, encoding), || {
+                                plain.to_wire(encoding, key_seed(st.seed, &key))
+                            })?;
+                        }
                     }
                     Ok(())
                 })
@@ -555,6 +685,20 @@ fn warm(st: &State, threads: usize) -> Result<(usize, Duration), String> {
     Ok((jobs.len(), started.elapsed()))
 }
 
+/// The framings a client can ask for from operation `idx`: plain, and gzipped when the server
+/// gzips, each chunked when the endpoint's chunk mode says so.
+fn warm_encodings(st: &State, idx: usize) -> Vec<Encoding> {
+    let entry = &st.catalog.ops[idx];
+    let chunked = st
+        .chunked
+        .applies(&st.catalog.services[entry.service].prefix);
+    let gzips: &[bool] = if st.gzip { &[false, true] } else { &[false] };
+    gzips
+        .iter()
+        .map(|&gzip| Encoding { gzip, chunked })
+        .collect()
+}
+
 /// The request counters, with the cache counters beside them.
 fn stats_with_cache(st: &State) -> serde_json::Value {
     let mut value = st.stats.snapshot();
@@ -562,7 +706,15 @@ fn stats_with_cache(st: &State) -> serde_json::Value {
         "hits": st.cache.hits(),
         "misses": st.cache.misses(),
         "entries": st.cache.len(),
-        "body_bytes": st.cache.body_bytes(),
+        "body_bytes": st.cache.bytes(|r| r.body.len() as u64),
+    });
+    value["framing"] = serde_json::json!({
+        "chunked": st.framed_chunked.load(Ordering::Relaxed),
+        "gzip": st.framed_gzip.load(Ordering::Relaxed),
+    });
+    value["encoded"] = serde_json::json!({
+        "entries": st.encoded.len(),
+        "body_bytes": st.encoded.bytes(|w| w.body.len() as u64),
     });
     value
 }
@@ -813,6 +965,11 @@ mod tests {
             seed: 1,
             requests: AtomicU64::new(0),
             cache: Cache::new(),
+            encoded: Cache::new(),
+            chunked: ChunkMode::Real,
+            gzip: true,
+            framed_chunked: AtomicU64::new(0),
+            framed_gzip: AtomicU64::new(0),
         };
         let body = b"Action=DescribeVolumes&Version=2016-11-15";
         let head = Head {
@@ -838,7 +995,27 @@ mod tests {
             String::from_utf8_lossy(&first.body)
         );
         assert!(!first.body.is_empty());
-        assert_eq!(first.frame(false), second.frame(false));
+        assert_eq!(first.head(false), second.head(false));
+        assert_eq!(first.body, second.body);
         assert_eq!((st.cache.misses(), st.cache.hits()), (1, 1));
+        assert_eq!((st.encoded.misses(), st.encoded.hits()), (1, 1));
     }
+}
+
+/// Bind with a deep accept queue: a sweep opens hundreds of connections at once,
+/// and an overflowing queue makes the kernel drop SYNs (1 s client retransmit).
+fn listen(addr: &str) -> std::io::Result<TcpListener> {
+    use std::net::ToSocketAddrs;
+    let addr = addr
+        .to_socket_addrs()?
+        .next()
+        .ok_or_else(|| std::io::Error::other("no address"))?;
+    let socket = if addr.is_ipv4() {
+        tokio::net::TcpSocket::new_v4()?
+    } else {
+        tokio::net::TcpSocket::new_v6()?
+    };
+    socket.set_reuseaddr(true)?;
+    socket.bind(addr)?;
+    socket.listen(4096)
 }
