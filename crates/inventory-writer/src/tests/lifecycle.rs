@@ -1,4 +1,5 @@
 use super::*;
+use inventory_core::inventory::AccountId;
 use inventory_engine::inventory::StoreError;
 
 #[tokio::test]
@@ -221,7 +222,15 @@ async fn barrier_timeout_does_not_cancel_or_claim_rollback_of_inflight_commit() 
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn one_account_scopes_progress_on_independent_lanes() -> TestResult {
+async fn account_shards_make_independent_progress_and_remain_stable() -> TestResult {
+    let even = support::leases("123456789012", 1)
+        .await?
+        .pop()
+        .ok_or("missing lease")?;
+    let odd = support::leases("123456789013", 1)
+        .await?
+        .pop()
+        .ok_or("missing lease")?;
     let (owner, backend) = actor(
         Mode::Success,
         0,
@@ -230,110 +239,14 @@ async fn one_account_scopes_progress_on_independent_lanes() -> TestResult {
             ..options(1)
         },
     )?;
-    let mut leases = support::leases("123456789012", 8).await?;
-    let first = leases.pop().ok_or("missing lease")?;
-    let lane = owner.producer.lane(first.scope())?;
-    let mut other = None;
-    for lease in leases {
-        if owner.producer.lane(lease.scope())? != lane {
-            other = Some(lease);
-            break;
-        }
-    }
-    let other = other.ok_or("every scope of the account shares one lane")?;
-    let one = owner.producer.enqueue(support::page(first, 1)).await?;
-    let two = owner.producer.enqueue(support::page(other, 2)).await?;
+    assert_eq!(owner.producer.lane(&AccountId::parse("123456789012")?)?, 0);
+    assert_eq!(owner.producer.lane(&AccountId::parse("123456789013")?)?, 1);
+    let one = owner.producer.enqueue(support::page(even, 1)).await?;
+    let two = owner.producer.enqueue(support::page(odd, 2)).await?;
     backend.started(2).await?;
     assert_eq!(backend.active(), 2);
     backend.release(2);
     assert_eq!(acknowledged(vec![one, two]).await?, vec![1, 2]);
-    owner.drain(GRACE).await?;
-    Ok(())
-}
-
-#[tokio::test]
-#[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn account_barrier_completes_while_an_unrelated_writer_lane_is_blocked() -> TestResult {
-    use crate::producer::AccountBarrier;
-
-    let (owner, backend) = actor(
-        Mode::BlockSequence(1),
-        0,
-        WriterOptions {
-            lanes: 2,
-            ..options(1)
-        },
-    )?;
-    let blocked = support::leases("123456789012", 1)
-        .await?
-        .pop()
-        .ok_or("missing blocked lease")?;
-    let blocked_lane = owner.producer.lane(blocked.scope())?;
-    let mut healthy = None;
-    for lease in support::leases("210987654321", 8).await? {
-        if owner.producer.lane(lease.scope())? != blocked_lane {
-            healthy = Some(lease);
-            break;
-        }
-    }
-    let healthy = healthy.ok_or("missing healthy lease on an independent lane")?;
-    let blocked_barrier = Arc::new(AccountBarrier::new());
-    let healthy_barrier = Arc::new(AccountBarrier::new());
-    let blocked_ticket = owner
-        .producer
-        .enqueue_page_tracked(support::page(blocked, 1), Arc::clone(&blocked_barrier))
-        .await?;
-    backend.started(1).await?;
-    let healthy_ticket = owner
-        .producer
-        .enqueue_page_tracked(support::page(healthy, 2), Arc::clone(&healthy_barrier))
-        .await?;
-    let healthy_ack = tokio::time::timeout(GRACE, healthy_ticket.wait()).await??;
-    assert_eq!(healthy_ack.0.stats.resources_inserted, 2);
-    owner.producer.flush_account(&healthy_barrier).await?;
-    assert_eq!(backend.active(), 1);
-    assert_eq!(backend.durable()?, vec![2]);
-    assert!(
-        tokio::time::timeout(
-            Duration::from_millis(10),
-            owner.producer.flush_account(&blocked_barrier),
-        )
-        .await
-        .is_err()
-    );
-    backend.release(1);
-    blocked_ticket.wait().await?;
-    owner.producer.flush_account(&blocked_barrier).await?;
-    assert_eq!(owner.drain(GRACE).await?.committed_pages, 2);
-    Ok(())
-}
-
-#[tokio::test]
-#[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn raw_submission_reuses_live_account_tracker() -> TestResult {
-    let (owner, backend) = actor(Mode::BlockSequence(1), 0, options(1))?;
-    let lease = support::leases("123456789012", 1)
-        .await?
-        .pop()
-        .ok_or("missing lease")?;
-    let account = lease.scope().account().clone();
-    let ticket = owner.producer.enqueue(support::page(lease, 1)).await?;
-    backend.started(1).await?;
-    let tracker = owner.producer.account_barrier(&account);
-    let reused = owner.producer.account_barrier(&account);
-    assert!(Arc::ptr_eq(&tracker, &reused));
-    assert!(
-        tokio::time::timeout(
-            Duration::from_millis(20),
-            owner.producer.flush_account(&tracker),
-        )
-        .await
-        .is_err()
-    );
-    backend.release(1);
-    ticket.wait().await?;
-    owner.producer.flush_account(&reused).await?;
-    assert_eq!(backend.durable()?, vec![1]);
     owner.drain(GRACE).await?;
     Ok(())
 }

@@ -173,7 +173,7 @@ async fn cancelling_a_finish_receiver_does_not_cancel_its_database_obligation() 
         assert_eq!(handle.statistics().committed_finishes, 0);
         assert_eq!(fixture.counts().await?, (0, 0, 0, 0));
         guard.rollback().await?;
-        handle.flush().await?;
+        handle.flush_account(&AccountId::parse(ACCOUNT)?).await?;
         assert_eq!(fixture.counts().await?, (0, 0, 1, 0));
         let stats = writer.drain(GRACE).await?;
         assert_eq!(

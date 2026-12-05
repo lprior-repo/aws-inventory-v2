@@ -203,20 +203,13 @@ impl PgStore {
                 .pool
                 .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED")
                 .await?;
-            let Some(held) = plan.acquire(&mut tx, prepared).await? else {
+            let Some(drains) = plan.acquire(&mut tx, prepared).await? else {
                 tx.rollback().await?;
                 continue;
             };
             let mut pending = outbox::Pending::default();
-            let Some(outcomes) = persist_and_drain(
-                self,
-                &mut tx,
-                prepared,
-                &mut plan,
-                &mut pending,
-                held.drains,
-            )
-            .await?
+            let Some(outcomes) =
+                persist_and_drain(self, &mut tx, prepared, &mut plan, &mut pending, drains).await?
             else {
                 tx.rollback().await?;
                 continue;
@@ -225,13 +218,6 @@ impl PgStore {
             // All fallible result shaping happens before COMMIT. Semantic errors
             // therefore never masquerade as an uncertain acknowledgement.
             let outcomes = C::collect(outcomes)?;
-            if let Some(deferred) = held.deferred
-                && !deferred.settle(&mut tx).await?
-            {
-                plan.fallback();
-                tx.rollback().await?;
-                continue;
-            }
             tx.commit().await?;
             return Ok(outcomes);
         }

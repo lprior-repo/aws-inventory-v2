@@ -1,16 +1,13 @@
 use std::{fmt, sync::Arc};
 
 use futures_util::{TryStreamExt, stream};
-use inventory_core::inventory::{ScopeKey, ScopeOutcome};
+use inventory_core::inventory::{AccountId, ScopeOutcome};
 use inventory_engine::inventory::{
     BatchCommit, ChangeStats, CommitResult, FleetLease, MAX_OUTCOME_DETAIL_BYTES, PageCommit,
     PgStore, ScopeFinish, StoreError, WorkLease,
 };
 
-use crate::{
-    BufferedFleetStore, CommitTicket, FinishTicket, WriterStats,
-    producer::{AccountBarrier, Producer},
-};
+use crate::{BufferedFleetStore, CommitTicket, FinishTicket, WriterStats, producer::Producer};
 
 #[derive(Clone)]
 pub struct WriterHandle {
@@ -67,25 +64,6 @@ impl WriterHandle {
             .0)
     }
 
-    pub(crate) async fn commit_page_tracked(
-        &self,
-        page: PageCommit,
-        barrier: Arc<AccountBarrier>,
-    ) -> Result<CommitResult, StoreError> {
-        self.producer
-            .enqueue_page_tracked(
-                BatchCommit {
-                    page,
-                    keep_ms: None,
-                },
-                barrier,
-            )
-            .await?
-            .wait()
-            .await
-            .map(|(result, _)| result)
-    }
-
     pub async fn commit_page_keeping(
         &self,
         page: PageCommit,
@@ -100,64 +78,8 @@ impl WriterHandle {
         .await
     }
 
-    pub(crate) async fn commit_page_keeping_tracked(
-        &self,
-        page: PageCommit,
-        keep_ms: i64,
-        barrier: Arc<AccountBarrier>,
-    ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
-        self.producer
-            .enqueue_page_tracked(
-                BatchCommit {
-                    page,
-                    keep_ms: Some(keep_ms),
-                },
-                barrier,
-            )
-            .await?
-            .wait()
-            .await
-    }
-
-    pub(crate) async fn finish_scope_tracked(
-        &self,
-        lease: WorkLease,
-        outcome: ScopeOutcome,
-        observed_at_ms: i64,
-        detail: Option<&str>,
-        barrier: Arc<AccountBarrier>,
-    ) -> Result<ChangeStats, StoreError> {
-        if detail.is_some_and(|text| text.len() > MAX_OUTCOME_DETAIL_BYTES) {
-            return Err(StoreError::Invalid("scope outcome detail exceeds bounds"));
-        }
-        self.enqueue_finish_tracked(
-            ScopeFinish {
-                lease,
-                outcome,
-                observed_at_ms,
-                detail: detail.map(str::to_owned),
-            },
-            barrier,
-        )
-        .await?
-        .wait()
-        .await
-    }
-
-    async fn enqueue_finish_tracked(
-        &self,
-        item: ScopeFinish,
-        barrier: Arc<AccountBarrier>,
-    ) -> Result<FinishTicket, StoreError> {
-        self.producer.enqueue_finish_tracked(item, barrier).await
-    }
-
-    pub async fn flush_scope(&self, scope: &ScopeKey) -> Result<(), StoreError> {
-        self.producer.flush_lane(self.producer.lane(scope)?).await
-    }
-
-    pub(crate) async fn flush_account(&self, barrier: &AccountBarrier) -> Result<(), StoreError> {
-        self.producer.flush_account(barrier).await
+    pub async fn flush_account(&self, account: &AccountId) -> Result<(), StoreError> {
+        self.producer.flush_lane(self.producer.lane(account)?).await
     }
 
     pub async fn flush(&self) -> Result<(), StoreError> {
@@ -173,7 +95,6 @@ impl WriterHandle {
             inner: self.store.fleet_store(lease),
             writer: self,
             account: lease.account().clone(),
-            account_barrier: self.producer.account_barrier(lease.account()),
         }
     }
 }

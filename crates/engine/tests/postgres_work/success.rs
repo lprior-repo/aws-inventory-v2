@@ -1,7 +1,7 @@
 use super::postgres_support::TestResult;
 use super::{claim, run, work};
 use inventory_core::inventory::ScopeOutcome;
-use inventory_engine::inventory::{PageCommit, PgStore, SweepId};
+use inventory_engine::inventory::{PgStore, SweepId};
 use sqlx::PgPool;
 
 const ACCOUNT: &str = "123456789012";
@@ -107,76 +107,4 @@ async fn freshness(pool: &PgPool, sweep: &str) -> TestResult<(i64, i64)> {
     .bind(sweep)
     .fetch_one(pool)
     .await?)
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn postgres_work_given_last_scopes_finish_concurrently_when_drained_then_sweep_completes()
--> TestResult {
-    run(concurrent_drain).await
-}
-
-async fn concurrent_drain(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
-    for round in 0..24 {
-        let sweep = format!("s{round}");
-        manifest(
-            store,
-            &sweep,
-            &["us-east-1", "us-west-2", "eu-west-1", "ap-south-1"],
-        )
-        .await?;
-        let first = claim(store, &sweep, 100).await?;
-        let second = claim(store, &sweep, 100).await?;
-        let third = claim(store, &sweep, 100).await?;
-        let fourth = claim(store, &sweep, 100).await?;
-        tokio::try_join!(
-            store.finish_scope(first, ScopeOutcome::Complete, 101, None),
-            store.finish_scope(second, ScopeOutcome::Complete, 102, None),
-            store.finish_scope(third, ScopeOutcome::Complete, 103, None),
-            store.finish_scope(fourth, ScopeOutcome::Complete, 104, None),
-        )?;
-        assert_eq!(freshness(pool, &sweep).await?, (1, 104), "sweep {sweep}");
-    }
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn postgres_work_given_child_inserted_beside_last_terminal_when_drained_then_child_runs_first()
--> TestResult {
-    run(child_beside_last_terminal).await
-}
-
-async fn child_beside_last_terminal(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
-    for round in 0..24 {
-        let sweep = format!("c{round}");
-        manifest(store, &sweep, &["us-east-1", "us-west-2"]).await?;
-        let parent = claim(store, &sweep, 100).await?;
-        let last = claim(store, &sweep, 100).await?;
-        let child = work(&sweep, "eu-west-1")?;
-        let expected = child.scope().clone();
-        tokio::try_join!(
-            store.commit_page(PageCommit {
-                lease: parent,
-                observations: Vec::new(),
-                edges: Vec::new(),
-                unresolved: Vec::new(),
-                tags: Vec::new(),
-                next_token: None,
-                continuation_digest: None,
-                children: vec![child],
-                done: true,
-                observed_at_ms: 101,
-            }),
-            store.finish_scope(last, ScopeOutcome::Complete, 102, None),
-        )?;
-        assert_eq!(freshness(pool, &sweep).await?, (0, 0), "sweep {sweep}");
-        let lease = claim(store, &sweep, 200).await?;
-        assert_eq!(lease.scope(), &expected);
-        store
-            .finish_scope(lease, ScopeOutcome::Complete, 201, None)
-            .await?;
-        assert_eq!(freshness(pool, &sweep).await?, (1, 201), "sweep {sweep}");
-    }
-    Ok(())
 }

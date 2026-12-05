@@ -5,21 +5,15 @@ use inventory_engine::inventory::{
     StoreError, SweepId, SweepSummary, WorkLease, WorkSpec,
 };
 
-use crate::{WriterHandle, producer::AccountBarrier};
-use std::sync::Arc;
+use crate::WriterHandle;
 
 pub struct BufferedFleetStore<'a> {
     pub(crate) inner: PgFleetStore<'a>,
     pub(crate) writer: &'a WriterHandle,
     pub(crate) account: AccountId,
-    pub(crate) account_barrier: Arc<AccountBarrier>,
 }
 
 impl BufferedFleetStore<'_> {
-    pub async fn flush_account(&self) -> Result<(), StoreError> {
-        self.writer.flush_account(&self.account_barrier).await
-    }
-
     fn require_account(&self, account: &AccountId) -> Result<(), StoreError> {
         if account != &self.account {
             return Err(StoreError::AccountMismatch(
@@ -82,9 +76,7 @@ impl InventoryStore for BufferedFleetStore<'_> {
     }
     async fn commit_page(&self, page: PageCommit) -> Result<CommitResult, StoreError> {
         self.require_account(page.lease.scope().account())?;
-        self.writer
-            .commit_page_tracked(page, Arc::clone(&self.account_barrier))
-            .await
+        self.writer.commit_page(page).await
     }
     async fn commit_page_keeping(
         &self,
@@ -92,9 +84,7 @@ impl InventoryStore for BufferedFleetStore<'_> {
         lease_ms: i64,
     ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
         self.require_account(page.lease.scope().account())?;
-        self.writer
-            .commit_page_keeping_tracked(page, lease_ms, Arc::clone(&self.account_barrier))
-            .await
+        self.writer.commit_page_keeping(page, lease_ms).await
     }
     async fn finish_scope(
         &self,
@@ -105,23 +95,17 @@ impl InventoryStore for BufferedFleetStore<'_> {
     ) -> Result<ChangeStats, StoreError> {
         self.require_account(lease.scope().account())?;
         self.writer
-            .finish_scope_tracked(
-                lease,
-                outcome,
-                observed_at_ms,
-                detail,
-                Arc::clone(&self.account_barrier),
-            )
+            .finish_scope(lease, outcome, observed_at_ms, detail)
             .await
     }
     async fn renew_lease(&self, lease: &WorkLease, lease_ms: i64) -> Result<(), StoreError> {
         self.require_account(lease.scope().account())?;
-        self.writer.flush_scope(lease.scope()).await?;
+        self.writer.flush_account(&self.account).await?;
         self.inner.renew_lease(lease, lease_ms).await
     }
     async fn release_lease(&self, lease: WorkLease) -> Result<(), StoreError> {
         self.require_account(lease.scope().account())?;
-        self.writer.flush_scope(lease.scope()).await?;
+        self.writer.flush_account(&self.account).await?;
         self.inner.release_lease(lease).await
     }
     async fn discover_active_sweep(&self) -> Result<Option<SweepId>, StoreError> {
@@ -144,7 +128,7 @@ impl InventoryStore for BufferedFleetStore<'_> {
         self.inner.resume_sweep(sweep, account).await
     }
     async fn sweep_summary(&self, sweep: &SweepId) -> Result<SweepSummary, StoreError> {
-        self.writer.flush_account(&self.account_barrier).await?;
+        self.writer.flush_account(&self.account).await?;
         self.inner.sweep_summary(sweep).await
     }
 
