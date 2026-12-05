@@ -310,21 +310,38 @@ fn unknown_regions(
 /// The shard plan of this sweep: the learned pages of the account, when there is a database
 /// to read them from. Without one, or when reading fails, nothing is sharded.
 async fn plan_for(sharding: &Sharding, account: Option<&str>) -> Plan {
+    // Do not open a second database connection (or wait on Postgres) when sharding is
+    // disabled. This is also important for --no-db/filtered runs where no learner is needed.
+    if sharding.shard_pages == 0 || sharding.shards == 0 {
+        return Plan::default();
+    }
     let (Some(writers), Some(account)) = (&sharding.learn, account) else {
         return Plan::default();
     };
-    match learned::load(
-        &writers.config,
-        writers.choice,
-        writers.tls.clone(),
-        account,
+    // Learning is an optimization; bound it independently of the normal request timeout so a
+    // slow or unreachable database cannot hold startup after identity has succeeded.
+    const LEARNING_TIMEOUT: Duration = Duration::from_secs(5);
+    match tokio::time::timeout(
+        LEARNING_TIMEOUT,
+        learned::load(
+            &writers.config,
+            writers.choice,
+            writers.tls.clone(),
+            account,
+        ),
     )
     .await
     {
-        Ok(learned) => Plan::new(sharding.shard_pages, sharding.shards, learned),
-        Err(e) => {
+        Ok(Ok(learned)) => Plan::new(sharding.shard_pages, sharding.shards, learned),
+        Ok(Err(e)) => {
             eprintln!(
                 "fastsweep: warning: no sharding this sweep, the previous sweep could not be read: {e}"
+            );
+            Plan::default()
+        }
+        Err(_) => {
+            eprintln!(
+                "fastsweep: warning: no sharding this sweep, reading the previous sweep timed out"
             );
             Plan::default()
         }

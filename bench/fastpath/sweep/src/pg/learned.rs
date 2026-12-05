@@ -12,6 +12,16 @@ use tokio_postgres::Config;
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct Learned(HashMap<(String, String, String), u64>);
 
+/// A sharded listing pays one successful response even when its slice is empty.  Remove
+/// those mandatory responses before comparing with the unsharded threshold, then add back
+/// the one response an unsharded chain would need.
+fn unsharded_pages(sum: i64, responses: i64) -> u64 {
+    if sum <= 0 || responses <= 0 {
+        return 0;
+    }
+    u64::try_from(sum.saturating_sub(responses).saturating_add(1)).unwrap_or(0)
+}
+
 impl Learned {
     pub fn insert(&mut self, service: &str, operation: &str, region: &str, pages: u64) {
         self.0.insert(
@@ -47,12 +57,26 @@ pub async fn load(
     if present.is_none() {
         return Ok(Learned::default());
     }
+    // Pick the newest successful measurement independently for every scope.  A filtered
+    // sweep may omit operations from a service, so choosing one latest sweep globally would
+    // erase their previous measurements.  Aggregate all shards of that selected sweep before
+    // removing their mandatory (possibly empty) first responses.
     let rows = client
         .query(
-            "SELECT o.service, o.operation, o.region, sum(o.pages)::int8 \
+            "WITH latest AS ( \
+                 SELECT o.service, o.operation, o.region, max(o.sweep_id) AS sweep_id \
+                 FROM fastsweep.outcomes o \
+                 JOIN fastsweep.sweeps f ON f.id = o.sweep_id \
+                 WHERE f.account = $1 AND f.status IN ('complete', 'partial') \
+                   AND o.status = 'ok' \
+                 GROUP BY o.service, o.operation, o.region \
+             ) \
+             SELECT o.service, o.operation, o.region, \
+                    sum(o.pages)::int8, count(*)::int8 \
              FROM fastsweep.outcomes o \
-             WHERE o.sweep_id = (SELECT max(f.id) FROM fastsweep.sweeps f \
-             WHERE f.account = $1 AND f.status IN ('complete', 'partial')) \
+             JOIN latest l ON l.service = o.service AND l.operation = o.operation \
+                          AND l.region = o.region AND l.sweep_id = o.sweep_id \
+             WHERE o.status = 'ok' \
              GROUP BY o.service, o.operation, o.region",
             &[&account],
         )
@@ -63,12 +87,13 @@ pub async fn load(
         let service: String = row.get(0);
         let operation: String = row.get(1);
         let region: String = row.get(2);
-        let pages: i64 = row.get(3);
+        let sum: i64 = row.get(3);
+        let responses: i64 = row.get(4);
         learned.insert(
             &service,
             &operation,
             &region,
-            u64::try_from(pages).unwrap_or(0),
+            unsharded_pages(sum, responses),
         );
     }
     Ok(learned)
@@ -85,5 +110,12 @@ mod tests {
         assert_eq!(learned.pages("ec2", "DescribeInstances", "us-east-1"), 59);
         assert_eq!(learned.pages("ec2", "DescribeInstances", "eu-west-1"), 0);
         assert_eq!(learned.pages("ec2", "DescribeVolumes", "us-east-1"), 0);
+    }
+
+    #[test]
+    fn empty_shards_do_not_make_an_empty_scope_large() {
+        assert_eq!(unsharded_pages(16, 16), 1);
+        assert_eq!(unsharded_pages(32, 16), 17);
+        assert_eq!(unsharded_pages(0, 16), 0);
     }
 }

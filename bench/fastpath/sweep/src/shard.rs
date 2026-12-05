@@ -209,6 +209,28 @@ mod tests {
     }
 
     #[test]
+    fn a_scope_that_shrinks_below_the_threshold_is_unsharded() {
+        let mut learned = Learned::default();
+        // This is the normalized estimate from a prior 16-way run whose slices were empty.
+        learned.insert("ec2", "DescribeInstances", "eu-west-1", 1);
+        let plan = Plan::new(4, 16, learned);
+        assert!(plan.slices(instances(), "eu-west-1").is_none());
+        assert_eq!(
+            plan.specs(
+                instances(),
+                crate::endpoints::Route {
+                    region: "eu-west-1".to_owned(),
+                    host: "ec2.eu-west-1.amazonaws.com".to_owned(),
+                    signing_region: "eu-west-1".to_owned(),
+                },
+                true
+            )
+            .len(),
+            1
+        );
+    }
+
+    #[test]
     fn operations_without_a_shard_spec_are_never_split() {
         let mut learned = Learned::default();
         learned.insert("ec2", "DescribeRegions", "us-east-1", 99);
