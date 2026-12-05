@@ -10,8 +10,9 @@ on:
   workflow_dispatch:
   pull_request:
     paths: ["bench/fastpath/**", ".github/workflows/fastpath-platforms.yml"]
+  # PRs run through pull_request; push on main records a baseline after each merge.
   push:
-    branches: [perf/fastsweep]
+    branches: [main]
     paths: ["bench/fastpath/**", ".github/workflows/fastpath-platforms.yml"]
 
 permissions:
