@@ -327,7 +327,48 @@ pub(crate) async fn artifact(
     image: Image,
 ) -> Result<()> {
     let content = tokio::fs::read(path).await?;
-    read::verify_account_export(session, account, summary, &content, image).await
+    read::verify_account_export(session, account, summary, &content).await?;
+    verify_account_ec2_records(session, account, image, &content).await
+}
+
+async fn verify_account_ec2_records(
+    session: &Session,
+    account: &str,
+    image: Image,
+    content: &[u8],
+) -> Result<()> {
+    let expected = records(session, account).await?;
+    let lines = std::str::from_utf8(content)?
+        .lines()
+        .skip(1)
+        .map(serde_json::from_str)
+        .collect::<std::result::Result<Vec<Value>, _>>()?;
+    let mut found = BTreeSet::new();
+    for line in lines {
+        if text(&line, "kind")? != catalog::KIND {
+            continue;
+        }
+        let id = text(&line, "id")?;
+        let stored = expected
+            .iter()
+            .find(|row| row.id == id)
+            .context("account export missing EC2 identity")?;
+        let record = decode_hex(text(&line, "record_cbor_hex")?)?;
+        verify_record(&record, account, id, image)?;
+        ensure!(
+            record == stored.record,
+            "account export EC2 record mismatch"
+        );
+        ensure!(
+            found.insert(id.to_owned()),
+            "duplicate EC2 account export row"
+        );
+    }
+    ensure!(
+        found.len() == expected.len(),
+        "account export omitted EC2 rows"
+    );
+    Ok(())
 }
 
 fn verify_export(
