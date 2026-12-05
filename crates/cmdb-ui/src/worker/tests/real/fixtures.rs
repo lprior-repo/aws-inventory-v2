@@ -12,6 +12,7 @@ use inventory_engine::inventory::{
     DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec,
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
+use sqlx::Row as _;
 use std::{collections::BTreeMap, error::Error, fmt::Write, time::SystemTime};
 
 pub(crate) type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -290,8 +291,10 @@ impl Fixture {
             .map(|row| {
                 Ok::<_, sqlx::Error>((
                     row.try_get::<String, _>("id")?,
-                    row.try_get::<i64, _>("first_seen")?,
-                    row.try_get::<i64, _>("last_changed")?,
+                    (
+                        row.try_get::<i64, _>("first_seen")?,
+                        row.try_get::<i64, _>("last_changed")?,
+                    ),
                 ))
             })
             .collect::<Result<BTreeMap<_, _>, _>>()?;

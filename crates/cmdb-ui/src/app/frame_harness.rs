@@ -24,8 +24,13 @@ impl App {
                 .table(cx)
                 .borrow::<crate::table::ResourceTable>()
                 .and_then(|table| table.selected_row())
-                .filter(|old| old.key != row.key && self.topology_graph().is_none());
-            if self.request_selection(cx, row)
+                .filter(|old| old.key != row.key);
+            let accepted = if self.topology_graph().is_some() {
+                self.request_graph_selection(cx, row)
+            } else {
+                self.request_selection(cx, row)
+            };
+            if accepted
                 && let Some(previous) = previous
             {
                 if self.map_history.len() == 32 {

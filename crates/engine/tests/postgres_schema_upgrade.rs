@@ -14,6 +14,7 @@ use inventory_engine::inventory::{
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use postgres_support::{TestResult, registry};
 use sqlx::PgPool;
+use std::time::Duration;
 
 struct Expected {
     record: Vec<u8>,
@@ -209,6 +210,30 @@ async fn missing_ordered_edge_endpoint_index_is_restored_and_reopen_is_idempoten
             "index was recreated"
         );
         Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn concurrent_reopen_does_not_deadlock_index_upgrade() -> TestResult {
+    run(async |pool, url, expected| {
+        sqlx::query("DROP INDEX inventory.resources_cursor_order")
+            .execute(pool)
+            .await?;
+        sqlx::query("DROP INDEX inventory.edges_to_ordered_endpoint")
+            .execute(pool)
+            .await?;
+
+        // Both openers must converge while each index is built concurrently. A
+        // blocking advisory-lock waiter retains a snapshot and deadlocks the
+        // owner's CREATE INDEX CONCURRENTLY on affected PostgreSQL versions.
+        tokio::time::timeout(
+            Duration::from_secs(30),
+            async { tokio::try_join!(reopen(url), reopen(url)) },
+        )
+        .await
+        .map_err(|_| "concurrent schema upgrade timed out")??;
+        assert_preserved(pool, expected).await
     })
     .await
 }

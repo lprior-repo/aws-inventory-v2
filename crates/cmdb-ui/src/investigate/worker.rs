@@ -33,7 +33,7 @@ pub(super) enum ReaderEvent {
 }
 
 pub(super) struct InvestigationReader {
-    request: watch::Sender<Option<Request>>,
+    request: Option<watch::Sender<Option<Request>>>,
     events: Receiver<ReaderEvent>,
     join: Option<JoinHandle<()>>,
 }
@@ -47,14 +47,17 @@ impl InvestigationReader {
             .spawn(move || run(receiver, events_tx, signal))
             .ok();
         Self {
-            request,
+            request: Some(request),
             events,
             join,
         }
     }
 
     pub fn request(&self, request: Option<RequestData>) {
-        self.request.send_replace(request.map(|request| Request {
+        let Some(sender) = self.request.as_ref() else {
+            return;
+        };
+        sender.send_replace(request.map(|request| Request {
             generation: request.generation,
             database_url: request.database_url,
             node: request.node,
@@ -74,7 +77,7 @@ pub(super) struct RequestData {
 
 impl Drop for InvestigationReader {
     fn drop(&mut self) {
-        self.request.send_replace(None);
+        drop(self.request.take());
         if let Some(join) = self.join.take() {
             match join.join() {
                 Ok(()) | Err(_) => {}
@@ -101,80 +104,97 @@ fn run(
     };
     runtime.block_on(async move {
         let mut database: Option<(String, Database)> = None;
-        loop {
+        'run: loop {
             if receiver.changed().await.is_err() {
                 break;
             }
-            let Some(request) = receiver.borrow_and_update().clone() else {
-                break;
-            };
-            let Some(node) = request.node.clone() else {
-                publish(
-                    &events,
-                    &signal,
-                    ReaderEvent::Cleared {
-                        generation: request.generation,
-                    },
-                );
-                continue;
-            };
-            let Some(database_url) = request.database_url.clone() else {
-                publish(
-                    &events,
-                    &signal,
-                    ReaderEvent::Failed {
-                        generation: request.generation,
-                        error: "PostgreSQL is not configured".to_owned(),
-                    },
-                );
-                continue;
-            };
+            'request: loop {
+                let Some(request) = receiver.borrow_and_update().clone() else {
+                    break 'run;
+                };
+                let Some(node) = request.node.clone() else {
+                    publish(
+                        &events,
+                        &signal,
+                        ReaderEvent::Cleared {
+                            generation: request.generation,
+                        },
+                    );
+                    break 'request;
+                };
+                let Some(database_url) = request.database_url.clone() else {
+                    publish(
+                        &events,
+                        &signal,
+                        ReaderEvent::Failed {
+                            generation: request.generation,
+                            error: "PostgreSQL is not configured".to_owned(),
+                        },
+                    );
+                    break 'request;
+                };
 
-            if database
-                .as_ref()
-                .is_none_or(|(url, _)| url != &database_url)
-            {
-                let opened = tokio::select! {
-                    result = Database::open(&database_url) => result,
+                if database
+                    .as_ref()
+                    .is_none_or(|(url, _)| url != &database_url)
+                {
+                    let opened = tokio::select! {
+                        result = Database::open(&database_url) => result,
+                        changed = receiver.changed() => {
+                            if changed.is_err() { break 'run; }
+                            continue 'request;
+                        }
+                    };
+                    match opened {
+                        Ok(opened) => database = Some((database_url.clone(), opened)),
+                        Err(error) => {
+                            publish(
+                                &events,
+                                &signal,
+                                ReaderEvent::Failed {
+                                    generation: request.generation,
+                                    error: error.to_string(),
+                                },
+                            );
+                            break 'request;
+                        }
+                    }
+                }
+
+                let Some((_, database)) = database.as_ref() else {
+                    break 'request;
+                };
+                let result = tokio::select! {
+                    result = database.detail(&node) => result,
                     changed = receiver.changed() => {
-                        if changed.is_err() { break; }
-                        continue;
+                        if changed.is_err() { break 'run; }
+                        continue 'request;
                     }
                 };
-                match opened {
-                    Ok(opened) => database = Some((database_url.clone(), opened)),
-                    Err(error) => {
-                        publish(
+                match result {
+                    Ok(Some(stored)) => match InvestigationRecord::from_stored(stored) {
+                        Ok(record) => publish(
+                            &events,
+                            &signal,
+                            ReaderEvent::Loaded {
+                                generation: request.generation,
+                                record,
+                            },
+                        ),
+                        Err(error) => publish(
                             &events,
                             &signal,
                             ReaderEvent::Failed {
                                 generation: request.generation,
-                                error: error.to_string(),
+                                error,
                             },
-                        );
-                        continue;
-                    }
-                }
-            }
-
-            let Some((_, database)) = database.as_ref() else {
-                continue;
-            };
-            let result = tokio::select! {
-                result = database.detail(&node) => result,
-                changed = receiver.changed() => {
-                    if changed.is_err() { break; }
-                    continue;
-                }
-            };
-            match result {
-                Ok(Some(stored)) => match InvestigationRecord::from_stored(stored) {
-                    Ok(record) => publish(
+                        ),
+                    },
+                    Ok(None) => publish(
                         &events,
                         &signal,
-                        ReaderEvent::Loaded {
+                        ReaderEvent::Missing {
                             generation: request.generation,
-                            record,
                         },
                     ),
                     Err(error) => publish(
@@ -182,25 +202,11 @@ fn run(
                         &signal,
                         ReaderEvent::Failed {
                             generation: request.generation,
-                            error,
+                            error: error.to_string(),
                         },
                     ),
-                },
-                Ok(None) => publish(
-                    &events,
-                    &signal,
-                    ReaderEvent::Missing {
-                        generation: request.generation,
-                    },
-                ),
-                Err(error) => publish(
-                    &events,
-                    &signal,
-                    ReaderEvent::Failed {
-                        generation: request.generation,
-                        error: error.to_string(),
-                    },
-                ),
+                }
+                break 'request;
             }
         }
     });
@@ -209,5 +215,38 @@ fn run(
 fn publish(events: &Sender<ReaderEvent>, signal: &SignalToUI, event: ReaderEvent) {
     if events.send(event).is_ok() {
         signal.set();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Request;
+    use tokio::sync::watch;
+
+    #[tokio::test]
+    async fn a_new_request_is_observable_after_cancelling_the_previous_one() {
+        let (sender, mut receiver) = watch::channel(None::<Request>);
+        sender.send_replace(Some(Request {
+            generation: 1,
+            database_url: Some("postgres://first".into()),
+            node: None,
+        }));
+        receiver.changed().await.expect("first request");
+        assert_eq!(receiver.borrow_and_update().as_ref().unwrap().generation, 1);
+
+        sender.send_replace(Some(Request {
+            generation: 2,
+            database_url: Some("postgres://second".into()),
+            node: None,
+        }));
+        receiver.changed().await.expect("replacement request");
+        assert_eq!(receiver.borrow_and_update().as_ref().unwrap().generation, 2);
+    }
+
+    #[tokio::test]
+    async fn closing_the_request_sender_unblocks_shutdown() {
+        let (sender, mut receiver) = watch::channel(None::<Request>);
+        drop(sender);
+        assert!(receiver.changed().await.is_err());
     }
 }

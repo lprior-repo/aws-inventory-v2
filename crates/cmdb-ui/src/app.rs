@@ -55,6 +55,10 @@ pub struct App {
     topology_impact: crate::topology_impact::TopologyImpact,
     #[rust]
     comparison_path_queued: bool,
+    /// Explicit neighborhood exploration temporarily hides path/impact overlays
+    /// without discarding their endpoints or pending state.
+    #[rust]
+    topology_overlay_hidden: bool,
     #[rust]
     investigation_override: Option<crate::workflows::Bookmark>,
     #[rust]

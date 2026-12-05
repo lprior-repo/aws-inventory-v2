@@ -4,6 +4,10 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 const MAX_VISIBLE_NODES: usize = 30_000;
+// Keep every displayed path lossless, but do not retain an enormous ancestor
+// prefix once it would make descendant materialization unbounded.
+const MAX_TREE_PATH_BYTES: usize = 64 * 1024;
+const MAX_TREE_PATH_MATERIALIZED_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_DETAIL_TEXT_BYTES: usize = 96 * 1024;
 pub const MAX_RECORD_DETAIL_BYTES: usize = 256 * 1024;
 const MAX_JSON_OUTPUT_BYTES: usize = 2 * 1024 * 1024;
@@ -202,7 +206,7 @@ impl InvestigationRecord {
         let Some(value) = self.value.as_ref() else {
             return Vec::new();
         };
-        let mut rows = Vec::new();
+        let mut output = FlattenOutput::default();
         flatten(
             value,
             "Record",
@@ -210,8 +214,13 @@ impl InvestigationRecord {
             0,
             search.trim().to_lowercase().as_str(),
             expanded,
-            &mut rows,
+            &mut output,
         );
+        let FlattenOutput {
+            mut rows,
+            path_truncated,
+            ..
+        } = output;
         if rows.len() >= MAX_VISIBLE_NODES {
             rows.truncate(MAX_VISIBLE_NODES.saturating_sub(1));
             rows.push(VisibleNode {
@@ -219,6 +228,16 @@ impl InvestigationRecord {
                 label: "Tree display limited".to_owned(),
                 kind: "limit",
                 preview: format!("Showing the first {MAX_VISIBLE_NODES} visible fields"),
+                depth: 0,
+                expandable: false,
+                expanded: false,
+            });
+        } else if path_truncated {
+            rows.push(VisibleNode {
+                path: String::new(),
+                label: "Some paths omitted".to_owned(),
+                kind: "limit",
+                preview: "A path exceeded the safe display bound".to_owned(),
                 depth: 0,
                 expandable: false,
                 expanded: false,
@@ -270,6 +289,13 @@ impl InvestigationRecord {
     }
 }
 
+#[derive(Default)]
+struct FlattenOutput {
+    rows: Vec<VisibleNode>,
+    path_bytes: usize,
+    path_truncated: bool,
+}
+
 fn flatten(
     value: &Value,
     label: &str,
@@ -277,11 +303,18 @@ fn flatten(
     depth: usize,
     search: &str,
     expanded: &BTreeSet<String>,
-    output: &mut Vec<VisibleNode>,
+    output: &mut FlattenOutput,
 ) -> bool {
-    if output.len() >= MAX_VISIBLE_NODES {
+    if output.rows.len() >= MAX_VISIBLE_NODES {
         return false;
     }
+    if path.len() > MAX_TREE_PATH_BYTES
+        || output.path_bytes > MAX_TREE_PATH_MATERIALIZED_BYTES.saturating_sub(path.len())
+    {
+        output.path_truncated = true;
+        return false;
+    }
+    output.path_bytes = output.path_bytes.saturating_add(path.len());
     let (kind, preview, child_count) = describe_value(value);
     let expandable = child_count > 0;
     let search_here = search.is_empty()
@@ -289,8 +322,8 @@ fn flatten(
         || path.to_lowercase().contains(search)
         || preview.to_lowercase().contains(search)
         || kind.to_lowercase().contains(search);
-    let row_index = output.len();
-    output.push(VisibleNode {
+    let row_index = output.rows.len();
+    output.rows.push(VisibleNode {
         path: path.clone(),
         label: label.to_owned(),
         kind,
@@ -303,7 +336,7 @@ fn flatten(
     let mut descendant_matches = false;
     if expandable && (expanded.contains(&path) || !search.is_empty()) {
         let mut visit_child = |key: String, child_value: &Value, child_path: String| {
-            let before = output.len();
+            let before = output.rows.len();
             if flatten(
                 child_value,
                 &key,
@@ -315,7 +348,7 @@ fn flatten(
             ) {
                 descendant_matches = true;
             } else if !search.is_empty() {
-                output.drain(before..);
+                output.rows.drain(before..);
             }
         };
         match value {
@@ -343,7 +376,7 @@ fn flatten(
         }
     }
     if !search.is_empty() && !search_here && !descendant_matches {
-        output.remove(row_index);
+        output.rows.remove(row_index);
         return false;
     }
     search_here || descendant_matches
@@ -542,5 +575,38 @@ mod comparison_tests {
             .find(|diff| diff.path.ends_with("gone"));
         assert_eq!(removed.map(|diff| diff.kind), Some(DiffKind::Removed));
         assert_eq!(removed.map(|diff| diff.before.as_str()), Some("true"));
+    }
+}
+
+#[cfg(test)]
+mod tree_tests {
+    use super::{InvestigationRecord, MAX_TREE_PATH_BYTES};
+    use inventory_core::record::{Key, Value};
+    use std::collections::{BTreeMap, BTreeSet};
+
+    #[test]
+    fn oversized_ancestor_path_does_not_materialize_thousands_of_descendants() {
+        let huge_name = "n".repeat(200 * 1024);
+        let value = Value::Map(BTreeMap::from([(
+            Key::Name(huge_name),
+            Value::List(vec![Value::Null; 30_000]),
+        )]));
+        let record = InvestigationRecord {
+            account: "account".into(),
+            region: "region".into(),
+            kind: "kind".into(),
+            id: "id".into(),
+            name: None,
+            content_hash: String::new(),
+            record_bytes: 0,
+            first_seen_ms: 0,
+            last_changed_ms: 0,
+            value: Some(value),
+        };
+        let rows = record.visible_nodes("", &BTreeSet::from(["$".into()]));
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1].kind, "limit");
+        assert_eq!(rows[1].path, "");
+        assert!(rows.iter().all(|row| row.path.len() <= MAX_TREE_PATH_BYTES));
     }
 }

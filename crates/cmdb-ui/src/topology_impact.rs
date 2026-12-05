@@ -69,6 +69,12 @@ impl TopologyImpact {
         self.report = None;
     }
 
+    /// Hide completed evidence while retaining the selected root so the trace
+    /// can be run again after deliberately returning to neighborhood view.
+    pub fn invalidate_result(&mut self) {
+        self.report = None;
+    }
+
     pub fn available(&self) -> bool {
         self.pending.is_none()
     }
