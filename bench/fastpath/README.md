@@ -385,7 +385,11 @@ export FASTSWEEP_DATABASE_URL='postgres://sweep@db.example.internal:5432/invento
 1. `--profile NAME`, when given. Only that profile is tried, with no fallback.
 2. `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, with an optional `AWS_SESSION_TOKEN`.
    Setting only one of the two is an error.
-3. The profile named by `AWS_PROFILE`, or a `default` profile that the shared files define.
+3. The profile named by `AWS_PROFILE`, or the `default` profile when the shared files give it
+   something to sign with: an access key ID, `credential_process`, `role_arn`,
+   `source_profile`, or any `sso_*` setting. A `default` profile that holds only a region
+   does not count, so an EC2 or ECS host falls through to steps 4 and 5. An explicit
+   `--profile` or `AWS_PROFILE` must resolve, or the sweep fails.
 4. Container credentials: ECS task roles (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`) and
    EKS Pod Identity (`AWS_CONTAINER_CREDENTIALS_FULL_URI`), with an optional
    `AWS_CONTAINER_AUTHORIZATION_TOKEN` or `..._TOKEN_FILE`. Only plain HTTP to a
@@ -418,27 +422,49 @@ which shows the URL in the process list. The URL must carry an `sslmode`:
 - `require`: encrypted, but the server certificate is not verified. A warning is printed.
 - `verify-full`: encrypted and verified, against `--pg-ca-file` or the system roots.
 
-Other values, such as `prefer`, are refused. With no `sslmode`, a Unix socket or a loopback
+Other values, such as `prefer`, are refused. Every PostgreSQL connection enables TCP
+keepalives, starting after 30 s idle, so a silent network path is noticed within a few
+probes. With no `sslmode`, a Unix socket or a loopback
 host means `disable`, and any other host is an error. Use a direct connection or
 session-mode pooling only: the sweep holds a session advisory lock for its whole run, so
 a transaction-mode pooler (such as pgbouncer in transaction mode) breaks it. Only one
 sweep runs against a database at a time.
 
 **Other settings.** `--regions a,b,c` skips discovery. `--services ec2,iam` limits the
-modules, and `--include list_resources` adds the opt-in operation. Retries use exponential
-backoff with jitter, 8 attempts per page, and a 50 ms base and 5 s cap. A
-`Retry-After` header is honored. `--deadline-secs` (default 300) bounds the whole run;
-chains still running at the deadline are recorded as `timeout`.
+modules, and `--include list_resources` adds the opt-in operation.
 
-**Exit status.** 0 for a `complete` sweep, 3 for `partial` (some chains did not finish
-OK, and their scopes keep the previous sweep's rows), 1 when the sweep fails outright
-(nothing is committed), and 2 for a bad argument or configuration.
+**Timeouts and budgets.**
+
+- `--deadline-secs` (default 300, at most 86400) bounds the whole run, credentials included.
+  Chains still running at the deadline are recorded as `timeout`, and the sweep is `partial`.
+- `--chain-budget-secs` (default 240, 1 to 3600) bounds one chain: one operation in one
+  region, retries included. A chain past its budget is recorded as `timeout` with code
+  `ChainBudget`. Time spent waiting for a writer or for the memory budget (`--max-buffer-mb`)
+  is not charged to the chain. It must be less than `--deadline-secs`, and the sweep refuses
+  to start otherwise. The budget is not clamped automatically.
+- `--request-timeout-secs` (default 15, 1 to 600) bounds each send and each wait for bytes
+  on a connection. An exchange as a whole is capped at 5 times that value. TCP and TLS
+  connects have their own fixed 5 s cap. Connect and read timeouts are each retried at most
+  twice per page.
+- `--writers N` (default 4, 1 to 64) sets the connections that load batches into PostgreSQL.
+
+**Retries.** Throttling, 5xx and connection errors are retried with exponential backoff
+and jitter: 8 attempts per page, a 50 ms base and a 5 s cap. A `Retry-After` header is
+honored. Other errors end the chain at once.
+
+**Exit status.** 0 for a `complete` sweep. 3 for `partial`: some scope ended with an error,
+timeout or abort, and that scope keeps the previous sweep's rows. A scope whose service is
+`unavailable` does not make the sweep partial. 1 when the sweep fails outright (nothing is
+committed). 2 for a bad argument or configuration.
 
 **Report.** Without `--json-report` the report goes to stdout. The file has the fields
 `status`, `sweep_id`, `account`, `credentials_source`, `regions`, `timeline_ms`
 (credentials, setup, identity, discovery, collection, commit, total), `totals`
 (requests, retries, rows, failed, timed_out, unavailable), `cpu_ms`, `operations`,
-`failures`, `critical_path`, and `slowest`. The output below is from the synth mock, not a
+`failures`, `critical_path`, `slowest`, `stale_scopes` (the number of scopes of this
+account whose current sweep is older than the third most recent completed sweep of the
+account, so they have not been refreshed for two sweeps), and `unavailable_by_service` (a
+count of `unavailable` chains per service). The output below is from the synth mock, not a
 real account. It is `--no-db` against 2,000 resources, run without `--warm`, so its wall
 time is not a benchmark:
 
@@ -557,8 +583,9 @@ Everything lives in schema `fastsweep`, created on the first run.
 - `outcomes(sweep_id, service, operation, region, status, error_code, pages, rows, bytes,
   retries, ms)`: one row per chain (operation and region). `status` is `ok`, `error`,
   `timeout`, `aborted`, or `unavailable`. `unavailable` is a DNS NXDOMAIN for the regional
-  endpoint, meaning the service is not offered there: it is a complete scope with no rows.
-  `timeout` covers the deadline and the per-chain budget (`ChainBudget`).
+  endpoint, meaning the service is not offered there. An `unavailable` chain keeps its
+  scope's previous rows and pointer, and it does not make the sweep partial. `timeout`
+  covers the deadline and the per-chain budget (`ChainBudget`).
 - One table per operation, named `<module>_<operation in snake case>`, for example
   `ec2_describe_volumes` or `resource_explorer_2_list_resources`. Every table starts with
   `sweep_id int8` and `region text`, then one column per top-level member of the item
@@ -569,20 +596,23 @@ Everything lives in schema `fastsweep`, created on the first run.
   scope.
 - `<table>_current` views show the rows of the latest complete sweep for each scope. A view
   has the table's columns, then `scope_finished_at`, the time its scope was last completed.
-  Query the views, not the tables. A view is not filtered by account and has no `account`
+  `scope_finished_at` stays last: when a table gains a column, its view is dropped and
+  recreated (grants are re-applied, with a warning), and it fails if other objects depend
+  on it. Query the views, not the tables. A view is not filtered by account and has no `account`
   column: when a database holds more than one account, join `fastsweep.sweeps` on `sweep_id`
   to get `account`.
 
-**Currency is per scope.** A scope is one (account, table, region). A chain that ends `ok`
-or `unavailable` moves its scope to the new sweep, even when it returned no rows. A chain
-that ends `error`, `timeout` or `aborted` leaves its scope on the previous sweep, so
-`partial` does not blank the data it could not refresh. Rows are loaded during the sweep,
+**Currency is per scope.** A scope is one (account, table, region). Only a chain that ends
+`ok` moves its scope to the new sweep, even when it returned no rows. A chain that ends
+`error`, `timeout`, `aborted` or `unavailable` leaves its scope on the previous sweep's rows
+and pointer, so `partial` does not blank the data it could not refresh. Rows are loaded during the sweep,
 but they stay invisible until the final transaction moves the scope pointers. That
 transaction commits every move at once. A failed or interrupted sweep leaves no visible
 change.
 
-**Retention.** `--keep N` (default 2) keeps the newest N OK sweeps per scope in
-`scope_history`, and their rows. Older rows are deleted after the commit, in a separate
+**Retention.** `--keep N` (default 2, 1 to 1000) keeps the newest N OK sweeps per scope in
+`scope_history`, and their rows. The newest 10 sweeps that are not `complete` or `partial`
+(`failed`, `abandoned` or `running`) keep their sweep and outcome rows for diagnosis. Older rows are deleted after the commit, in a separate
 transaction whose failure does not fail the sweep. `--forget-scopes-older-than-days D`
 (off by default) also drops scopes whose last OK sweep is older than D days, with their
 rows.
