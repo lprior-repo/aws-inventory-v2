@@ -253,8 +253,19 @@ impl PgStore {
                     WorkCommit::Page(item) => item.page.lease = lease,
                     WorkCommit::Finish(item) => item.lease = lease,
                 }
-                let prepared =
-                    batching::Prepared::work(&self.registry, std::slice::from_ref(work))?;
+            }
+            // Distinct-scope claim windows can share lock and lease checks.
+            // Keep terminal and child-admitting work on the original path.
+            let width = if window.iter().all(|work| {
+                matches!(work, WorkCommit::Page(item)
+                    if !item.page.done && item.page.children.is_empty())
+            }) {
+                len
+            } else {
+                1
+            };
+            for group in window.chunks(width) {
+                let prepared = batching::Prepared::work(&self.registry, group)?;
                 let mut plan = locking::Plan::new(&prepared);
                 plan.fallback();
                 let Some(_drains) = plan.acquire(tx, &prepared).await? else {
@@ -264,20 +275,23 @@ impl PgStore {
                 };
                 // Future seed events are not admitted yet. Queue emptiness at
                 // this point does not permit completion or an outbox flush.
-                let Some(mut results) =
+                let Some(results) =
                     persist_and_drain(self, tx, &prepared, &mut plan, pending, Vec::new()).await?
                 else {
                     return Err(StoreError::Invalid(
                         "memory shadow exclusive persistence failed",
                     ));
                 };
-                let result = results
-                    .pop()
-                    .filter(|result| results.is_empty() && !result.repeated_token)
-                    .ok_or(StoreError::Invalid(
+                if results.len() != group.len()
+                    || results.iter().any(|result| result.repeated_token)
+                {
+                    return Err(StoreError::Invalid(
                         "memory shadow missing result or repeated cursor",
-                    ))?;
-                completion::add(&mut stats, result.stats)?;
+                    ));
+                }
+                for result in results {
+                    completion::add(&mut stats, result.stats)?;
+                }
             }
             offset = offset
                 .checked_add(len)
