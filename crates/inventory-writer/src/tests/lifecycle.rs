@@ -251,6 +251,63 @@ async fn one_account_scopes_progress_on_independent_lanes() -> TestResult {
     Ok(())
 }
 
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn account_barrier_completes_while_an_unrelated_writer_lane_is_blocked() -> TestResult {
+    use crate::producer::AccountBarrier;
+
+    let (owner, backend) = actor(
+        Mode::BlockSequence(1),
+        0,
+        WriterOptions {
+            lanes: 2,
+            ..options(1)
+        },
+    )?;
+    let blocked = support::leases("123456789012", 1)
+        .await?
+        .pop()
+        .ok_or("missing blocked lease")?;
+    let blocked_lane = owner.producer.lane(blocked.scope())?;
+    let mut healthy = None;
+    for lease in support::leases("210987654321", 8).await? {
+        if owner.producer.lane(lease.scope())? != blocked_lane {
+            healthy = Some(lease);
+            break;
+        }
+    }
+    let healthy = healthy.ok_or("missing healthy lease on an independent lane")?;
+    let blocked_barrier = Arc::new(AccountBarrier::new());
+    let healthy_barrier = Arc::new(AccountBarrier::new());
+    let blocked_ticket = owner
+        .producer
+        .enqueue_page_tracked(support::page(blocked, 1), Arc::clone(&blocked_barrier))
+        .await?;
+    backend.started(1).await?;
+    let healthy_ticket = owner
+        .producer
+        .enqueue_page_tracked(support::page(healthy, 2), Arc::clone(&healthy_barrier))
+        .await?;
+    let healthy_ack = tokio::time::timeout(GRACE, healthy_ticket.wait()).await??;
+    assert_eq!(healthy_ack.0.stats.resources_inserted, 2);
+    owner.producer.flush_account(&healthy_barrier).await?;
+    assert_eq!(backend.active(), 1);
+    assert_eq!(backend.durable()?, vec![2]);
+    assert!(
+        tokio::time::timeout(
+            Duration::from_millis(10),
+            owner.producer.flush_account(&blocked_barrier),
+        )
+        .await
+        .is_err()
+    );
+    backend.release(1);
+    blocked_ticket.wait().await?;
+    owner.producer.flush_account(&blocked_barrier).await?;
+    assert_eq!(owner.drain(GRACE).await?.committed_pages, 2);
+    Ok(())
+}
+
 #[test]
 fn starting_without_runtime_returns_error_without_spawning() -> TestResult {
     let backend = Controlled::new(Mode::Success, 0);
