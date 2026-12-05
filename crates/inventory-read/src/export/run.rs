@@ -12,10 +12,9 @@ use super::{
     writer::Writer,
 };
 use crate::{
-    Cursor, Query, ReadError, Reader, ResourceHeader, StoredResource, cursor,
+    Cursor, Query, ReadError, Reader, ResourceHeader, cursor,
     error::{cancel_read, check_cancel},
     reader::native_page,
-    wire,
 };
 
 pub(super) async fn export(
@@ -296,46 +295,9 @@ async fn write_rows(
             if row.key != detail.key || row.content_hash != detail.content_hash {
                 return Err(ReadError::InconsistentDetail);
             }
-            writer
-                .line(&detail_line(&row, &detail), true, cancel)
-                .await?;
+            writer.line(&detail, true, cancel).await?;
             Ok::<_, ReadError>(writer)
         })
         .await?;
     Ok(())
-}
-
-#[derive(Serialize)]
-struct DetailLine<'a> {
-    #[serde(flatten)]
-    header: wire::Header<'a>,
-    record_cbor_hex: String,
-    tags: Vec<(&'a str, &'a str)>,
-    tags_truncated: bool,
-    tag_observation: Option<TagObservation>,
-}
-
-#[derive(Serialize)]
-struct TagObservation {
-    coverage: &'static str,
-    observed_at_ms: i64,
-    last_complete_at_ms: Option<i64>,
-}
-
-fn detail_line<'a>(header: &'a ResourceHeader, detail: &'a StoredResource) -> DetailLine<'a> {
-    DetailLine {
-        header: wire::header(header),
-        record_cbor_hex: base16ct::lower::encode_string(detail.record.as_bytes()),
-        tags: detail
-            .tags
-            .iter()
-            .map(|tag| (tag.key.as_str(), tag.value.as_str()))
-            .collect(),
-        tags_truncated: detail.tags_truncated,
-        tag_observation: detail.tag_observation.map(|value| TagObservation {
-            coverage: value.coverage.as_str(),
-            observed_at_ms: value.observed_at_ms,
-            last_complete_at_ms: value.last_complete_at_ms,
-        }),
-    }
 }
