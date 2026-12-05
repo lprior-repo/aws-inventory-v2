@@ -44,6 +44,10 @@ pub struct Cli {
     #[arg(long, default_value_t = 1024)]
     pub max_connections: usize,
 
+    /// Reuse idle keep-alive connections between chains. Experimental and off by default.
+    #[arg(long)]
+    pub reuse_connections: bool,
+
     /// Sweep deadline in seconds. Unfinished chains are recorded as timeouts.
     #[arg(long, default_value_t = 300)]
     pub deadline_secs: u64,
@@ -135,6 +139,7 @@ impl std::fmt::Debug for Cli {
             .field("endpoint_override", &self.endpoint_override)
             .field("ca_file", &self.ca_file)
             .field("max_connections", &self.max_connections)
+            .field("reuse_connections", &self.reuse_connections)
             .field("deadline_secs", &self.deadline_secs)
             .field("request_timeout_secs", &self.request_timeout_secs)
             .field("chain_budget_secs", &self.chain_budget_secs)

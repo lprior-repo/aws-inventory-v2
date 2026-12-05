@@ -381,7 +381,15 @@ async fn sweep(
         budget: Arc::new(Semaphore::new(budget_units)),
         budget_units,
         pool: pool.clone(),
-        conns: Arc::new(ConnPool::default()),
+        conns: Arc::new(ConnPool::with_capacity(
+            if cfg.reuse_connections {
+                crate::pool::MAX_IDLE_PER_HOST
+            } else {
+                0
+            },
+            crate::pool::MAX_IDLE,
+            cfg.max_connections,
+        )),
         dns: Arc::new(DnsCache::default()),
         verifier_budget: Some(Arc::new(VerifierBudget::new(
             budget_units

@@ -684,3 +684,7 @@ access and encrypt it at rest.
   latency behavior of real AWS are only simulated.
 - Benchmark numbers in this section are measured against a loopback mock with simulated
   latency. They describe the pipeline, not AWS.
+Connection reuse is experimental and disabled by default. The benchmark script opts in with
+`--reuse-connections`; constrained local measurements cover per-host idle reuse and
+cap-one matching reuse. A reused connection that is immediately stale is reconnected once without
+counting a retry; normal retry classification still applies to ordinary transport failures.

@@ -26,7 +26,8 @@
 # JITTER_MS (20), ACCEPT_DELAY_MS (0: delay per new connection, standing in for the TLS handshake
 # round trips), MOCK_CPU (1: CPU the mock is pinned to, empty for none), OUT (results dir),
 # BENCH_TMP (/tmp: where the database cluster lives), MOCK_PORT, PG_PORT, SWEEP_BIN (a
-# prebuilt fastsweep to measure instead of the one built here: the before arm).
+# prebuilt fastsweep to measure instead of the one built here). MAX_CONNECTIONS is optional.
+# Set REUSE_CONNECTIONS=1 when measuring a binary that supports the opt-in pool.
 # The mock is loopback and its latency is simulated: see bench/fastpath/README.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -133,6 +134,8 @@ unset AWS_SESSION_TOKEN
 # earlier measurements (the sweep runs it only when asked).
 SWEEP_ARGS=(--endpoint-override "https://127.0.0.1:$MOCK_PORT" --ca-file "$WORK/ca.pem" --include list_resources)
 if [ -n "$SHARD_PAGES" ]; then SWEEP_ARGS+=(--shard-pages "$SHARD_PAGES"); fi
+if [ -n "${MAX_CONNECTIONS:-}" ]; then SWEEP_ARGS+=(--max-connections "$MAX_CONNECTIONS"); fi
+if [ "${REUSE_CONNECTIONS:-0}" = 1 ]; then SWEEP_ARGS+=(--reuse-connections); fi
 
 for i in $(seq "$RUNS"); do
   rc=0
