@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 3f24e0716b58667e518e38ef7df3bb0ecd7a006f
+          ref: 370ae96a12b6ab79d34dc8d7e416a6ad156c420b
           lfs: true
           persist-credentials: false
 
@@ -29,7 +29,7 @@ jobs:
           rustup default "$RUST_VERSION"
           rustc --version
           git rev-parse HEAD
-          test "$(git rev-parse HEAD)" = "3f24e0716b58667e518e38ef7df3bb0ecd7a006f"
+          test "$(git rev-parse HEAD)" = "370ae96a12b6ab79d34dc8d7e416a6ad156c420b"
 
       - name: Bootstrap SDK-free catalog and verify manifest
         run: |
@@ -146,7 +146,7 @@ jobs:
         continue-on-error: true
         with:
           path: target/debug
-          key: fleet-arm-test-rust-1.100-query-tag-3f24e0716b58667e518e38ef7df3bb0ecd7a006f
+          key: fleet-arm-test-rust-1.100-query-tag-370ae96a12b6ab79d34dc8d7e416a6ad156c420b
 
   runtime:
     runs-on: ubuntu-24.04
@@ -157,7 +157,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 3f24e0716b58667e518e38ef7df3bb0ecd7a006f
+          ref: 370ae96a12b6ab79d34dc8d7e416a6ad156c420b
           lfs: true
           persist-credentials: false
       - name: Install the pinned compiler
@@ -165,7 +165,7 @@ jobs:
       - name: Verify Query wire evidence and existing transport regressions
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "3f24e0716b58667e518e38ef7df3bb0ecd7a006f"
+          test "$(git rev-parse HEAD)" = "370ae96a12b6ab79d34dc8d7e416a6ad156c420b"
           cargo +1.100.0 clippy --locked -j 2 -p inventory-sdk-runtime --lib -- -D warnings
           cargo +1.100.0 test --locked -j 2 -p inventory-sdk-runtime wire_presence::
           cargo +1.100.0 test --locked -j 2 -p inventory-sdk-runtime transport
