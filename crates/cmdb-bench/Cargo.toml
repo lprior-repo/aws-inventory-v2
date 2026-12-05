@@ -47,5 +47,8 @@ hyper-util = { version = "0.1.21", features = ["tokio"] }
 [dev-dependencies]
 inventory-graph = { workspace = true, features = ["test-fixtures"] }
 
+[build-dependencies]
+sha2.workspace = true
+
 [lints]
 workspace = true

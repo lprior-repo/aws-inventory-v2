@@ -164,6 +164,7 @@ fn validate_case(
 ) -> SuiteResult {
     if case.status != Status::Passed
         || case.error.is_some()
+        || case.process_wall_ns == 0
         || case.samples.len() < minimum_samples
         || case.samples.len() != expected_samples
     {
@@ -256,7 +257,7 @@ fn regressed(base: u64, candidate: u64, percent: u64, absolute: u64) -> SuiteRes
 }
 
 fn markdown(result: &Comparison, path: &std::path::Path) -> SuiteResult {
-    let mut out = std::fs::File::create(path)?;
+    let mut out = report::create_exclusive(path)?;
     writeln!(
         out,
         "# Performance comparison\n\n{} cases; {} threshold regressions.\n\n{}\n\n| Scenario | Baseline ns | Candidate ns | Change (basis points) | Regression |\n|---|---:|---:|---:|---|",

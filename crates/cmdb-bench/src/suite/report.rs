@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
+    fs::OpenOptions,
     io::{Read, Write},
     path::Path,
 };
@@ -116,8 +117,12 @@ pub(super) fn write_json(path: &Path, value: &impl Serialize) -> SuiteResult {
     serde_json::to_writer_pretty(temporary.as_file_mut(), value)?;
     temporary.as_file_mut().write_all(b"\n")?;
     temporary.as_file_mut().sync_all()?;
-    temporary.persist(path)?;
+    temporary.persist_noclobber(path)?;
     Ok(())
+}
+
+pub(super) fn create_exclusive(path: &Path) -> SuiteResult<std::fs::File> {
+    Ok(OpenOptions::new().write(true).create_new(true).open(path)?)
 }
 
 pub(super) fn read_json<T: DeserializeOwned>(path: &Path) -> SuiteResult<T> {
@@ -274,7 +279,7 @@ pub(super) fn provenance(catalog: &Path) -> SuiteResult<Provenance> {
         ),
         worktree_diff_sha256: diff.map(|value| super::manifest::digest(value.as_bytes())),
         binary_sha256: fingerprint(&std::env::current_exe()?)?,
-        lockfile_sha256: fingerprint(&root.join("Cargo.lock"))?,
+        lockfile_sha256: env!("CMDB_BENCH_LOCKFILE_SHA256").into(),
         catalog_sha256: fingerprint(catalog)?,
     })
 }
@@ -330,7 +335,7 @@ pub(super) fn counts(manifest: &Manifest, results: &[CaseResult]) -> SuiteResult
 
 pub(super) fn finish(report: &Report) -> SuiteResult {
     write_json(&report.options.out.join("report.json"), report)?;
-    let mut output = std::fs::File::create(report.options.out.join("summary.md"))?;
+    let mut output = create_exclusive(&report.options.out.join("summary.md"))?;
     writeln!(
         output,
         "# Inventory performance suite\n\nSchema: {SCHEMA_VERSION}. Profile: {:?}.\n\nCatalogued: {}. Selected: {}. Executed: {}. Passed: {}. Failed: {}. Timed out: {}. Skipped: {}. Cancelled: {}.\n",
