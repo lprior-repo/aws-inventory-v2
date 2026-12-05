@@ -10,7 +10,7 @@ use inventory_core::catalog::runtime::RuntimeCatalog;
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::Write,
+    io::{self, Write},
     path::Path,
 };
 use thiserror::Error;
@@ -366,8 +366,8 @@ fn check_artifact(path: &Path, expected: &str) -> Result<(), Error> {
 
 struct Staged {
     path: std::path::PathBuf,
-    fresh: tempfile::NamedTempFile,
-    original: Option<tempfile::NamedTempFile>,
+    fresh: tempfile::TempPath,
+    original: Option<tempfile::TempPath>,
 }
 
 fn stage(path: &Path, text: &str) -> Result<Staged, Error> {
@@ -375,17 +375,20 @@ fn stage(path: &Path, text: &str) -> Result<Staged, Error> {
         path: path.to_owned(),
     })?;
     std::fs::create_dir_all(parent)?;
-    let fresh = tempfile::NamedTempFile::new_in(parent)?;
-    crate::package::atomic_write(fresh.path(), |file| -> Result<(), Error> {
+    let fresh = tempfile::NamedTempFile::new_in(parent)?.into_temp_path();
+    crate::package::atomic_write(&fresh, |file| -> Result<(), Error> {
         file.write_all(text.as_bytes())?;
         Ok(file.sync_all()?)
     })?;
     let original = match std::fs::metadata(path) {
         Ok(metadata) if metadata.is_file() => {
-            let backup = tempfile::NamedTempFile::new_in(parent)?;
-            std::fs::copy(path, backup.path())?;
-            backup.as_file().sync_all()?;
-            Some(backup)
+            let mut backup = tempfile::NamedTempFile::new_in(parent)?;
+            let mut source = std::fs::File::open(path)?;
+            io::copy(&mut source, backup.as_file_mut())?;
+            backup.as_file_mut().sync_all()?;
+            std::fs::set_permissions(backup.path(), metadata.permissions())?;
+            backup.as_file_mut().sync_all()?;
+            Some(backup.into_temp_path())
         }
         Ok(_) => {
             return Err(Error::OutputNotFile {
@@ -404,14 +407,14 @@ fn stage(path: &Path, text: &str) -> Result<Staged, Error> {
 
 fn install(staged: &[Staged]) -> Result<(), Error> {
     staged.iter().enumerate().try_for_each(|(index, file)| {
-        if let Err(error) = std::fs::rename(file.fresh.path(), &file.path) {
+        if let Err(error) = std::fs::rename(&*file.fresh, &file.path) {
             let rollback = staged
                 .iter()
                 .take(index)
                 .rev()
                 .filter_map(|old| {
                     let result = match &old.original {
-                        Some(backup) => std::fs::rename(backup.path(), &old.path),
+                        Some(backup) => std::fs::rename(&*backup, &old.path),
                         None => std::fs::remove_file(&old.path),
                     };
                     result.err().map(|source| RollbackFailure {
