@@ -135,6 +135,17 @@ fn load_unchecked(
     if named || profile_defined(&name, paths)? {
         return from_profile(&name, paths, run);
     }
+    // IRSA's web-identity variables look like an available credential source,
+    // but this binary deliberately does not implement STS AssumeRoleWithWebIdentity.
+    // Fail before probing ambient container/IMDS credentials: silently switching
+    // identities is both surprising and unsafe in a pod with a misconfigured IRSA
+    // token file.
+    if get("AWS_ROLE_ARN").is_some() || get("AWS_WEB_IDENTITY_TOKEN_FILE").is_some() {
+        return Err(Error::Credentials(
+            "web identity credentials (AWS_ROLE_ARN/AWS_WEB_IDENTITY_TOKEN_FILE) are not supported; configure static credentials, a supported profile, or remove these variables"
+                .into(),
+        ));
+    }
     if let Some(loaded) = remote::container_credentials(get)? {
         return Ok(loaded);
     }
@@ -626,6 +637,26 @@ mod tests {
             Err(e) => e.to_string(),
         };
         assert!(err.contains("no credentials found"), "{err}");
+    }
+
+    #[test]
+    fn unsupported_irsa_variables_fail_before_ambient_metadata_fallback() {
+        let paths = Paths {
+            credentials: None,
+            config: None,
+        };
+        let get = env(&[
+            ("AWS_ROLE_ARN", "arn:aws:iam::123456789012:role/pod"),
+            ("AWS_WEB_IDENTITY_TOKEN_FILE", "/var/run/secrets/token"),
+            // If the ordering regresses, this would attempt the endpoint rather
+            // than returning the unsupported-source error.
+            ("AWS_CONTAINER_CREDENTIALS_FULL_URI", "http://127.0.0.1:1/creds"),
+        ]);
+        let err = match load_with(None, &get, &paths, &no_process) {
+            Err(error) => error.to_string(),
+            Ok(_) => panic!("IRSA must not fall through to container/IMDS"),
+        };
+        assert!(err.contains("web identity credentials"), "{err}");
     }
 
     #[test]
