@@ -1,0 +1,69 @@
+name: Writer and PostgreSQL concurrency contracts
+
+on:
+  push:
+    branches: [codex/writer-native-proof]
+
+permissions:
+  contents: read
+
+jobs:
+  writer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 2
+          lfs: true
+          persist-credentials: false
+      - name: Install PostgreSQL 18 and the pinned compiler
+        run: |
+          curl --fail --silent --show-error --retry 3 https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$RUNNER_TEMP/pgdg.asc"
+          gpg --show-keys --with-colons "$RUNNER_TEMP/pgdg.asc" | grep -Fq 'B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8'
+          sudo install -m 0644 "$RUNNER_TEMP/pgdg.asc" /usr/share/keyrings/writer-pgdg.asc
+          printf '%s\n' 'deb [signed-by=/usr/share/keyrings/writer-pgdg.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/writer-pgdg.list >/dev/null
+          sudo apt-get -qq update
+          sudo apt-get -qq install postgresql-18
+          printf '%s\n' '/usr/lib/postgresql/18/bin' >> "$GITHUB_PATH"
+          rustup toolchain install 1.100.0 --profile minimal --component clippy
+      - name: Select only the PostgreSQL helper feature for test dependencies
+        run: |
+          git show -s --format='%H %T' HEAD^
+          git diff --exit-code HEAD^ HEAD -- crates Cargo.lock
+          python3 - <<'PY'
+          from pathlib import Path
+          old = 'inventory-harness = { path = "../harness" }'
+          new = 'inventory-harness = { path = "../harness", default-features = false, features = ["postgres"] }'
+          for path in ('crates/engine/Cargo.toml', 'crates/inventory-writer/Cargo.toml'):
+              manifest = Path(path)
+              text = manifest.read_text()
+              assert text.count(old) == 1
+              manifest.write_text(text.replace(old, new))
+          PY
+          git diff --exit-code HEAD^ -- crates/engine/src crates/inventory-writer/src crates/fleet/src Cargo.lock
+      - name: Run writer and engine tests against a disposable TLS database
+        run: |
+          set -o pipefail
+          .github/proofs/writer-pg-fixture.sh postgres fixture -- bash -c '
+            set -euo pipefail
+            cargo +1.100.0 test --locked -p inventory-engine --features memory-shadow --test it -- postgres_work --include-ignored --test-threads=1
+            cargo +1.100.0 test --locked -p inventory-writer -- --include-ignored --test-threads=1
+          ' 2>&1 | tee "$RUNNER_TEMP/writer-native-results.log"
+      - name: Check the writer and memory-shadow engine with strict Clippy
+        run: |
+          set -o pipefail
+          cargo +1.100.0 clippy --locked -p inventory-writer -p inventory-engine \
+            --features inventory-engine/memory-shadow --lib -- -D warnings \
+            2>&1 | tee -a "$RUNNER_TEMP/writer-native-results.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: writer-native-results
+          path: ${{ runner.temp }}/writer-native-results.log
+          retention-days: 3
+          if-no-files-found: ignore
