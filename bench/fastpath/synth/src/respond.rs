@@ -106,17 +106,15 @@ pub(crate) fn build_output(
             // The page index is part of each item's key, so pages differ.
             let items = (0..p.items)
                 .map(|i| {
-                    let item_generator =
-                        ids.and_then(|values| values.get(i))
-                            .map_or(generator, |id| Gen {
-                                model,
-                                seed: stable_seed(p.seed, id),
-                            });
-                    let key = ids.and_then(|values| values.get(i)).map_or_else(
-                        || format!("{path}#p{}[{i}]", p.page),
-                        |id| format!("{path}#id[{id}]"),
-                    );
-                    item_generator.item(item_shape, &key)
+                    if let Some(id) = ids.and_then(|values| values.get(i)) {
+                        Gen {
+                            model,
+                            seed: stable_seed(p.seed, id),
+                        }
+                        .item(item_shape, &format!("{path}#id[{id}]"))
+                    } else {
+                        generator.item(item_shape, &format!("{path}#p{}[{i}]", p.page))
+                    }
                 })
                 .collect::<Result<Vec<_>>>()?;
             set_member(&mut out, &segs, V::List(items))?;
@@ -174,7 +172,7 @@ fn respond_inner(
     ids: Option<(&str, &[String])>,
 ) -> Result<Response> {
     let operation = model.operation(op)?;
-    let built = build_output(model, op, p, ids)?;
+    let built = build_output(model, op, p, ids.map(|(_, values)| values))?;
     let protocol = model.protocol();
     let request_id = request_id(p.seed);
     let status_code = status_default(operation);
