@@ -92,6 +92,12 @@ pub struct Cli {
     #[arg(long, value_name = "K", default_value_t = crate::shard::DEFAULT_SHARDS)]
     pub shards: usize,
 
+    /// Leaves per scope split by name (CloudWatch Logs, SSM), from 2 to 1024. The first level
+    /// has one leaf per character of the name set, so the budget bounds only the expansion of
+    /// heavy prefixes.
+    #[arg(long, value_name = "N", default_value_t = crate::shard::DEFAULT_NAME_SHARDS)]
+    pub name_shards: usize,
+
     /// Delete scopes (account, table and region) whose last OK sweep is older than this many
     /// days, with their rows. Off by default.
     #[arg(long, value_name = "DAYS")]
@@ -133,6 +139,7 @@ impl std::fmt::Debug for Cli {
             .field("keep", &self.keep)
             .field("shard_pages", &self.shard_pages)
             .field("shards", &self.shards)
+            .field("name_shards", &self.name_shards)
             .field(
                 "forget_scopes_older_than_days",
                 &self.forget_scopes_older_than_days,

@@ -9,6 +9,10 @@
 #
 # SCENARIO selects the workload:
 #   default  10,000 resources, the model's own page sizes (~700 requests); one sweep per run
+#   bigaccount  about 20,000 resources in 17 regions at the model's page sizes, no page cap. Region
+#            0 is hot: 6,000 instances (1000 per page), 5,000 log groups, 3,000 SSM parameters and 2,000
+#            Lambda functions. The rest is spread over the other cells. Latency 80 +/- 30 ms. Two
+#            sweeps per run, as in deep.
 #   deep     100,000 resources in 5 regions, every page capped at 100 items (--page-cap 100):
 #            ~1200 pages, 28 chains of 20 or more pages, the deepest 59. (At 17 regions the
 #            same resources split into 673 chains and no chain is deeper than 17 pages.)
@@ -16,7 +20,8 @@
 #            page counts that shard the deep chains; the second is the measured one.
 # Knobs (environment): SCENARIO (default), RUNS (5 for default, 3 for deep), RESOURCES, REGIONS
 # and PAGE_CAP (set by SCENARIO; PAGE_CAP= empty for none), PRIME_SWEEPS (0 for default, 1 for
-# deep: unrecorded sweeps before each measured one), SHARD_PAGES (unset: the sweep's default;
+# deep and bigaccount: unrecorded sweeps before each measured one), HOT_ITEMS (set by SCENARIO
+# for bigaccount), SHARD_PAGES (unset: the sweep's default;
 # 0 turns sharding off, for the before arm), LATENCY_MS (50),
 # JITTER_MS (20), MOCK_CPU (1: CPU the mock is pinned to, empty for none), OUT (results dir),
 # BENCH_TMP (/tmp: where the database cluster lives), MOCK_PORT, PG_PORT.
@@ -26,9 +31,12 @@ cd "$(dirname "$0")/.."
 : "${FASTPATH_MODELS:?set FASTPATH_MODELS to the models directory}"
 SCENARIO=${SCENARIO:-default}
 case "$SCENARIO" in
-  default) SCENARIO_RESOURCES=10000; SCENARIO_REGIONS=17; SCENARIO_PAGE_CAP=; SCENARIO_RUNS=5; SCENARIO_PRIME=0 ;;
-  deep) SCENARIO_RESOURCES=100000; SCENARIO_REGIONS=5; SCENARIO_PAGE_CAP=100; SCENARIO_RUNS=3; SCENARIO_PRIME=1 ;;
-  *) echo "SCENARIO must be default or deep, not '$SCENARIO'" >&2; exit 2 ;;
+  default) SCENARIO_RESOURCES=10000; SCENARIO_REGIONS=17; SCENARIO_PAGE_CAP=; SCENARIO_RUNS=5; SCENARIO_PRIME=0; SCENARIO_HOT=; SCENARIO_LATENCY=50; SCENARIO_JITTER=20 ;;
+  bigaccount) SCENARIO_RESOURCES=20000; SCENARIO_REGIONS=17; SCENARIO_PAGE_CAP=; SCENARIO_RUNS=3; SCENARIO_PRIME=1
+    SCENARIO_HOT="DescribeInstances=6000,DescribeLogGroups=5000,DescribeParameters=3000,ListFunctions=2000"
+    SCENARIO_LATENCY=80; SCENARIO_JITTER=30 ;;
+  deep) SCENARIO_RESOURCES=100000; SCENARIO_REGIONS=5; SCENARIO_PAGE_CAP=100; SCENARIO_RUNS=3; SCENARIO_PRIME=1; SCENARIO_HOT=; SCENARIO_LATENCY=50; SCENARIO_JITTER=20 ;;
+  *) echo "SCENARIO must be default, deep or bigaccount, not '$SCENARIO'" >&2; exit 2 ;;
 esac
 RUNS=${RUNS:-$SCENARIO_RUNS}
 RESOURCES=${RESOURCES:-$SCENARIO_RESOURCES}
@@ -36,8 +44,9 @@ PAGE_CAP=${PAGE_CAP-$SCENARIO_PAGE_CAP}
 PRIME_SWEEPS=${PRIME_SWEEPS:-$SCENARIO_PRIME}
 SHARD_PAGES=${SHARD_PAGES-}
 REGIONS=${REGIONS:-$SCENARIO_REGIONS}
-LATENCY_MS=${LATENCY_MS:-50}
-JITTER_MS=${JITTER_MS:-20}
+LATENCY_MS=${LATENCY_MS:-$SCENARIO_LATENCY}
+JITTER_MS=${JITTER_MS:-$SCENARIO_JITTER}
+HOT_ITEMS=${HOT_ITEMS-$SCENARIO_HOT}
 MOCK_CPU=${MOCK_CPU-1}
 PGBIN=${PGBIN:-/usr/lib/postgresql/16/bin}
 PG_PORT=${PG_PORT:-55433}
@@ -81,6 +90,7 @@ DB="postgres://postgres@localhost/postgres?host=$SOCK&port=$PG_PORT&sslmode=disa
 # Mock: TLS, the requested scale, cached responses (warmed up front), latency, no faults.
 MOCK_EXTRA=()
 if [ -n "$PAGE_CAP" ]; then MOCK_EXTRA=(--page-cap "$PAGE_CAP"); fi
+if [ -n "$HOT_ITEMS" ]; then MOCK_EXTRA+=(--hot-region 0 --hot-items "$HOT_ITEMS"); fi
 "${PIN[@]}" "$MOCK" synth --models "$FASTPATH_MODELS" --listen "127.0.0.1:$MOCK_PORT" \
   --cert-out "$WORK/ca.pem" --resources "$RESOURCES" --regions-count "$REGIONS" \
   --latency-ms "$LATENCY_MS" --jitter-ms "$JITTER_MS" --stats --warm "${MOCK_EXTRA[@]}" \

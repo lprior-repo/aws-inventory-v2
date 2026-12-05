@@ -141,6 +141,7 @@ impl Drop for AbortOnDrop {
 pub struct Sharding {
     pub shard_pages: u32,
     pub shards: usize,
+    pub name_shards: usize,
     /// The database to learn from. `None` without a database, so nothing is sharded.
     pub learn: Option<Writers>,
 }
@@ -218,7 +219,7 @@ pub async fn collect(
         .cloned()
         .filter(|a| a.len() == 12);
     let identity_time = identity_result.elapsed();
-    let plan = plan_for(&sharding, account.as_deref()).await;
+    let plan = plan_for(&sharding, account.as_deref(), ops).await;
 
     let home = vec![home_region.to_owned()];
     let started_now = explicit_regions.clone().unwrap_or_else(|| home.clone());
@@ -309,19 +310,42 @@ fn unknown_regions(
 
 /// The shard plan of this sweep: the learned pages of the account, when there is a database
 /// to read them from. Without one, or when reading fails, nothing is sharded.
-async fn plan_for(sharding: &Sharding, account: Option<&str>) -> Plan {
+async fn plan_for(sharding: &Sharding, account: Option<&str>, ops: &[&'static OpEntry]) -> Plan {
     let (Some(writers), Some(account)) = (&sharding.learn, account) else {
         return Plan::default();
     };
+    let names: Vec<learned::NameScope> = ops
+        .iter()
+        .filter_map(|e| {
+            let column = match e.meta.shard? {
+                fastpath::shard::Shard::Prefix { column, .. }
+                | fastpath::shard::Shard::BeginsWith { column, .. } => column,
+                fastpath::shard::Shard::Filter { .. } => return None,
+            };
+            Some(learned::NameScope {
+                service: module_of(e),
+                operation: e.meta.operation.to_owned(),
+                table: e.meta.table.to_owned(),
+                column: column.to_owned(),
+            })
+        })
+        .collect();
     match learned::load(
         &writers.config,
         writers.choice,
         writers.tls.clone(),
         account,
+        u64::from(sharding.shard_pages),
+        &names,
     )
     .await
     {
-        Ok(learned) => Plan::new(sharding.shard_pages, sharding.shards, learned),
+        Ok(learned) => Plan::new(
+            sharding.shard_pages,
+            sharding.shards,
+            sharding.name_shards,
+            learned,
+        ),
         Err(e) => {
             eprintln!(
                 "fastsweep: warning: no sharding this sweep, the previous sweep could not be read: {e}"
@@ -569,6 +593,7 @@ mod tests {
             Sharding {
                 shard_pages: 0,
                 shards: 0,
+                name_shards: 0,
                 learn: None,
             },
         )

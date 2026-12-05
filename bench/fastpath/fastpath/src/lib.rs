@@ -72,9 +72,8 @@ pub struct OpMeta {
     pub max_page_size: Option<i64>,
     /// Default table name, `<service>_<operation>` in snake case.
     pub table: &'static str,
-    /// Sharding by resource ID: `(filter name, ID prefix)`, for ec2Query and awsQuery
-    /// operations that [`append_filter`] can split. `None` for other operations.
-    pub shard: Option<(&'static str, &'static str)>,
+    /// How the operation splits into shards, see [`shard::Shard`]. `None` when it cannot be split.
+    pub shard: Option<shard::Shard>,
 }
 
 /// One encoded request, without signing: `write_parts` adds the headers and the
@@ -369,6 +368,8 @@ pub enum FilterError {
     NotQueryProtocol,
     /// A filter needs at least one value.
     NoValues,
+    /// A JSON member needs an awsJson1_0 or awsJson1_1 body, which is one object.
+    NotJsonProtocol,
 }
 
 /// Appends one filter to a query-protocol request body:
@@ -394,6 +395,73 @@ pub fn append_filter(
         push_member(body, &format!("Filter.{n}.Value.{}", i + 1), value);
     }
     Ok(())
+}
+
+/// Appends `"key":fragment` to the JSON object of an awsJson request body. `fragment` is JSON
+/// text the caller built (see [`json_string`] and [`begins_with_fragment`]); the key is quoted
+/// here. Use this for the members a shard adds, after the operation's own members.
+pub fn append_json_member(
+    meta: &OpMeta,
+    parts: &mut RequestParts,
+    key: &str,
+    fragment: &[u8],
+) -> Result<(), FilterError> {
+    if !matches!(meta.protocol, "awsJson1_0" | "awsJson1_1") {
+        return Err(FilterError::NotJsonProtocol);
+    }
+    let body = &mut parts.body;
+    if body.first() != Some(&b'{') || body.last() != Some(&b'}') {
+        return Err(FilterError::NotJsonProtocol);
+    }
+    let empty = body.as_slice() == b"{}";
+    body.pop();
+    if !empty {
+        body.push(b',');
+    }
+    json_string(body, key);
+    body.push(b':');
+    body.extend_from_slice(fragment);
+    body.push(b'}');
+    Ok(())
+}
+
+/// Appends `s` as a JSON string literal: quotes, backslashes and control characters escaped.
+pub fn json_string(out: &mut Vec<u8>, s: &str) {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    out.push(b'"');
+    for c in s.chars() {
+        match c {
+            '"' => out.extend_from_slice(b"\\\""),
+            '\\' => out.extend_from_slice(b"\\\\"),
+            '\n' => out.extend_from_slice(b"\\n"),
+            '\r' => out.extend_from_slice(b"\\r"),
+            '\t' => out.extend_from_slice(b"\\t"),
+            c if (c as u32) < 0x20 => {
+                let v = c as u32;
+                out.extend_from_slice(b"\\u00");
+                out.push(HEX[(v >> 4) as usize]);
+                out.push(HEX[(v & 15) as usize]);
+            }
+            c => {
+                let mut buf = [0u8; 4];
+                out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+            }
+        }
+    }
+    out.push(b'"');
+}
+
+/// The `ParameterFilters` fragment for one `Name` `BeginsWith` filter over `values`.
+pub fn begins_with_fragment(values: &[String]) -> Vec<u8> {
+    let mut out = b"[{\"Key\":\"Name\",\"Option\":\"BeginsWith\",\"Values\":[".to_vec();
+    for (i, value) in values.iter().enumerate() {
+        if i > 0 {
+            out.push(b',');
+        }
+        json_string(&mut out, value);
+    }
+    out.extend_from_slice(b"]}]");
+    out
 }
 
 /// One more than the highest `Filter.N.` number in a form body (1 when there is none).
@@ -495,5 +563,71 @@ mod filter_tests {
             Err(FilterError::NoValues)
         );
         assert!(parts.body.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod json_member_tests {
+    use super::*;
+
+    fn meta(protocol: &'static str) -> OpMeta {
+        OpMeta {
+            operation: "DescribeLogGroups",
+            service_endpoint_prefix: "logs",
+            signing_name: "logs",
+            protocol,
+            method: "POST",
+            path: "/",
+            target: Some("Logs_20140328.DescribeLogGroups"),
+            content_type: "application/x-amz-json-1.1",
+            paginated: true,
+            max_page_size: Some(50),
+            table: "cloudwatch_logs_describe_log_groups",
+            shard: None,
+        }
+    }
+
+    fn parts(body: &[u8]) -> RequestParts {
+        RequestParts {
+            body: body.to_vec(),
+            ..RequestParts::default()
+        }
+    }
+
+    #[test]
+    fn a_member_goes_into_an_empty_object_or_after_the_last_member() {
+        let m = meta("awsJson1_1");
+        let mut p = parts(b"{}");
+        append_json_member(&m, &mut p, "logGroupNamePrefix", b"\"/aws/\"").unwrap();
+        assert_eq!(p.body, br#"{"logGroupNamePrefix":"/aws/"}"#);
+        let mut q = parts(br#"{"limit":50}"#);
+        append_json_member(&m, &mut q, "logGroupNamePrefix", b"\"a\"").unwrap();
+        assert_eq!(q.body, br#"{"limit":50,"logGroupNamePrefix":"a"}"#);
+    }
+
+    #[test]
+    fn strings_are_escaped_and_the_filter_fragment_is_exact() {
+        let mut out = Vec::new();
+        json_string(&mut out, "a\"b\\c\nd\u{1}é");
+        assert_eq!(out, "\"a\\\"b\\\\c\\nd\\u0001é\"".as_bytes());
+        let frag = begins_with_fragment(&["/app/".to_owned(), "x\"y".to_owned()]);
+        assert_eq!(
+            frag,
+            br#"[{"Key":"Name","Option":"BeginsWith","Values":["/app/","x\"y"]}]"#
+        );
+    }
+
+    #[test]
+    fn only_json_bodies_take_members() {
+        let mut p = parts(b"Action=DescribeVolumes");
+        assert_eq!(
+            append_json_member(&meta("awsJson1_1"), &mut p, "k", b"1"),
+            Err(FilterError::NotJsonProtocol)
+        );
+        let mut q = parts(b"{}");
+        assert_eq!(
+            append_json_member(&meta("awsQuery"), &mut q, "k", b"1"),
+            Err(FilterError::NotJsonProtocol)
+        );
     }
 }

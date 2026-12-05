@@ -179,7 +179,7 @@ pub(crate) struct Plan {
     /// Top-level item members left out of the row (`OpSpec::omit`).
     pub omit: Vec<String>,
     /// Shard filter and ID prefix (`OpSpec::shard`), for META.
-    pub shard: Option<(&'static str, &'static str)>,
+    pub shard: Option<crate::ShardSpec>,
     /// Build warnings: page-size overrides that the model's range maximum contradicts.
     pub warnings: Vec<String>,
 }
@@ -476,11 +476,26 @@ pub(crate) fn plan_op(
         ));
     }
 
-    if let Some((filter, prefix)) = spec.shard {
-        let query = matches!(m.protocol, Protocol::Ec2Query | Protocol::AwsQuery);
-        if !query || !paginated || filter.is_empty() || prefix.is_empty() {
+    if let Some(shard) = spec.shard {
+        let ok = match shard {
+            crate::ShardSpec::Filter { name, prefix } => {
+                matches!(m.protocol, Protocol::Ec2Query | Protocol::AwsQuery)
+                    && !name.is_empty()
+                    && !prefix.is_empty()
+            }
+            crate::ShardSpec::Prefix { member, column, .. } => {
+                matches!(m.protocol, Protocol::AwsJson10 | Protocol::AwsJson11)
+                    && !member.is_empty()
+                    && !column.is_empty()
+            }
+            crate::ShardSpec::BeginsWith { column, .. } => {
+                matches!(m.protocol, Protocol::AwsJson10 | Protocol::AwsJson11)
+                    && !column.is_empty()
+            }
+        };
+        if !ok || !paginated {
             return Err(format!(
-                "{id}: shard needs a paginated ec2Query or awsQuery operation and a filter name and ID prefix"
+                "{id}: shard needs a paginated operation of the protocol its spec names (ec2Query or awsQuery filter; awsJson name prefix or BeginsWith)"
             ));
         }
     }
