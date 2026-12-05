@@ -243,6 +243,19 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
         Ok(())
     }
 
+    /// Consume a common, exact end tag without inspecting the dynamic start tag.
+    /// A miss leaves the cursor untouched so callers can use the full validator.
+    #[inline(always)]
+    pub fn close_fixed<const L: usize>(&mut self, lt: usize, lit: &[u8; L]) -> bool {
+        match self.b.get(lt..lt + L) {
+            Some(bytes) if bytes == lit => {
+                self.i = lt + L;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Consume the end tag at `lt`, which must close element `t`: `</name>` with the
     /// same name as the start tag. The usual shape (`>` straight after the name) is
     /// checked with fixed-width compares and inlined; anything else takes
@@ -400,11 +413,49 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
         }
         let start = self.i;
         let (lt, amp, dirty) = self.find_lt(start)?;
-        if !self.is_close(lt) {
-            return Err(DecodeError::Type(lt));
+        self.finish_text(t, start, lt, amp, dirty, false)
+    }
+
+    /// Text content with an exact end-tag fast path for generated scalar fields.
+    /// A literal miss uses the same validation as [`Self::text`].
+    #[inline(always)]
+    pub fn text_fixed<const L: usize>(
+        &mut self,
+        t: Tag,
+        lit: &[u8; L],
+    ) -> Result<Span, DecodeError> {
+        if t.empty {
+            return Ok(Span {
+                start: self.i as u32,
+                end: self.i as u32,
+                kind: Kind::Str,
+                dirty: false,
+                ctl: true,
+            });
         }
-        // The end tag must close `t` like every other end tag.
-        self.close_tag(lt, t)?;
+        let start = self.i;
+        let (lt, amp, dirty) = self.find_lt(start)?;
+        let fixed = self.close_fixed(lt, lit);
+        self.finish_text(t, start, lt, amp, dirty, fixed)
+    }
+
+    #[inline(always)]
+    fn finish_text(
+        &mut self,
+        t: Tag,
+        start: usize,
+        lt: usize,
+        amp: bool,
+        dirty: bool,
+        fixed: bool,
+    ) -> Result<Span, DecodeError> {
+        if !fixed {
+            if !self.is_close(lt) {
+                return Err(DecodeError::Type(lt));
+            }
+            // The end tag must close `t` like every other end tag.
+            self.close_tag(lt, t)?;
+        }
         Ok(Span {
             start: start as u32,
             end: lt as u32,
@@ -784,6 +835,38 @@ mod tests {
             #[cfg(target_arch = "aarch64")]
             assert_eq!(walk::<true>(doc.as_bytes()), expect);
         }
+    }
+
+    #[test]
+    fn fixed_text_fast_path_preserves_span_and_fallback_validation() {
+        let doc = b"<Root><Value>x</Value></Root>";
+        let mut c: XmlCursor<'_, false> = XmlCursor::new(doc);
+        let root = c.root().unwrap();
+        let value = c.open(c.lt().unwrap()).unwrap();
+        let span = c.text_fixed(value, b"</Value>").unwrap();
+        assert_eq!(&doc[span.start as usize..span.end as usize], b"x");
+        assert_eq!(&doc[c.lt().unwrap()..][..7], b"</Root>");
+        let root_close = c.lt().unwrap();
+        c.close_tag(root_close, root).unwrap();
+
+        let doc = b"<Root><Value>x</Value ></Root>";
+        let mut c: XmlCursor<'_, false> = XmlCursor::new(doc);
+        let root = c.root().unwrap();
+        let value = c.open(c.lt().unwrap()).unwrap();
+        let span = c.text_fixed(value, b"</Value>").unwrap();
+        assert_eq!(&doc[span.start as usize..span.end as usize], b"x");
+        c.close_tag(c.lt().unwrap(), root).unwrap();
+
+        let doc = b"<Root><Value>x</Other></Root>";
+        let mut c: XmlCursor<'_, false> = XmlCursor::new(doc);
+        let _root = c.root().unwrap();
+        let value = c.open(c.lt().unwrap()).unwrap();
+        let close = c.lt().unwrap();
+        assert_eq!(
+            c.text_fixed(value, b"</Value>"),
+            Err(DecodeError::Type(close))
+        );
+        assert_eq!(c.lt().unwrap(), close);
     }
 
     #[cfg(target_arch = "x86_64")]

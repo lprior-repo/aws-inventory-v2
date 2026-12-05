@@ -682,7 +682,10 @@ fn emit_item_fn(
                     "let a = scratch.len(); {body} s[{i}] = crate::xml::scratch_span(a, scratch.len())?;"
                 )
             }
-            _ => format!("s[{i}] = c.text(t)?;"),
+            _ => format!(
+                "s[{i}] = c.text_fixed(t, b{:?})?;",
+                format!("</{}>", mm.elem)
+            ),
         },
     );
     writeln!(w, "            }}").ok();
