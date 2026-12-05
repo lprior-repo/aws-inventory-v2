@@ -127,7 +127,7 @@ impl Peer {
                             .find_map(|line| {
                                 line.split_once(':')
                                     .filter(|(name, _)| name.eq_ignore_ascii_case("authorization"))
-                                    .map(|(_, value)| value)
+                                    .map(|(_, value)| value.trim())
                             })
                             .ok_or_else(|| anyhow::anyhow!("unsigned request"))?;
                         let Some((status, content_type, payload)) =
@@ -166,7 +166,7 @@ impl Peer {
         })
     }
     pub async fn wait_for_checkpoint(&self) -> Result<()> {
-        tokio::time::timeout(DEADLINE, async {
+        let result = tokio::time::timeout(DEADLINE, async {
             while !self.state.arrived.load(Ordering::SeqCst) {
                 let notified = self.state.gate.notified();
                 tokio::pin!(notified);
@@ -176,8 +176,22 @@ impl Peer {
                 }
             }
         })
-        .await?;
+        .await;
+        if let Err(error) = result {
+            anyhow::bail!(
+                "checkpoint wait failed: {error}; peer diagnostics: {}",
+                self.diagnostics().await
+            );
+        }
         Ok(())
+    }
+    async fn diagnostics(&self) -> String {
+        let failures = self.state.failures.lock().await;
+        if failures.is_empty() {
+            "none".into()
+        } else {
+            failures.join("; ")
+        }
     }
     pub fn tag_calls(&self) -> usize {
         self.state.tags.load(Ordering::SeqCst)
