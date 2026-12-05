@@ -49,7 +49,7 @@ pub struct Span {
     /// second pass. Such spans take the checked copy (see `json::push_text`).
     pub dirty: bool,
     /// For `Str`: the scanner did not check the bytes for raw control bytes (text keeps them,
-    /// so a jsonb copy must check). Only the plain-string paths off AVX2 set it.
+    /// so a jsonb copy must check). Only the plain-string paths without a SIMD scan set it.
     pub ctl: bool,
 }
 
@@ -285,34 +285,6 @@ pub(crate) mod simd {
         unsafe { vcgtq_u8(vsubq_u8(v, vdupq_n_u8(1)), vdupq_n_u8(0x7e)) }
     }
 
-    /// Bad lanes of a 32-byte window, folded into `acc` (no movemask).
-    #[inline(always)]
-    #[allow(unused_unsafe)]
-    pub fn fold_bad(acc: uint8x16_t, p: &[u8; 32]) -> uint8x16_t {
-        unsafe {
-            let a = vld1q_u8(p.as_ptr());
-            let b = vld1q_u8(p.as_ptr().add(16));
-            vorrq_u8(acc, vorrq_u8(bad_lanes(a), bad_lanes(b)))
-        }
-    }
-
-    /// Whether a 32-byte window holds a `"` or a `\`: one lane reduction, no movemask.
-    #[inline(always)]
-    #[allow(unused_unsafe)]
-    pub fn has_quote_or_slash(p: &[u8; 32]) -> bool {
-        unsafe {
-            let a = vld1q_u8(p.as_ptr());
-            let b = vld1q_u8(p.as_ptr().add(16));
-            let q = vdupq_n_u8(b'"');
-            let bs = vdupq_n_u8(b'\\');
-            let hit = vorrq_u8(
-                vorrq_u8(vceqq_u8(a, q), vceqq_u8(a, bs)),
-                vorrq_u8(vceqq_u8(b, q), vceqq_u8(b, bs)),
-            );
-            vmaxvq_u8(hit) != 0
-        }
-    }
-
     /// Whether any lane of `v` is set: one horizontal reduction at the end of a span.
     #[inline(always)]
     #[allow(unused_unsafe)]
@@ -325,23 +297,6 @@ pub(crate) mod simd {
     #[allow(unused_unsafe)]
     pub fn zero() -> uint8x16_t {
         unsafe { vdupq_n_u8(0) }
-    }
-
-    /// Quote and backslash bits in a 32-byte window, and the text-bad bits (see `bad_lanes`).
-    #[inline(always)]
-    #[allow(unused_unsafe)]
-    pub fn text_window(p: &[u8; 32]) -> (u32, u32, u32) {
-        unsafe {
-            let a = vld1q_u8(p.as_ptr());
-            let b = vld1q_u8(p.as_ptr().add(16));
-            let q = vdupq_n_u8(b'"');
-            let bs = vdupq_n_u8(b'\\');
-            (
-                mask32(vceqq_u8(a, q), vceqq_u8(b, q)),
-                mask32(vceqq_u8(a, bs), vceqq_u8(b, bs)),
-                mask32(bad_lanes(a), bad_lanes(b)),
-            )
-        }
     }
 }
 
@@ -595,15 +550,12 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
     }
 
     /// Positioned just after an opening quote. Returns (start, end, escaped, dirty) for a text
-    /// string: `dirty` is set when the bytes before the closing quote hold a NUL or a byte
-    /// >= 0x80 (see `Span::dirty`). Raw control bytes are not flagged: text keeps them.
+    /// string: `dirty` is set when the bytes before the closing quote hold a NUL, a byte
+    /// < 0x20 or a byte >= 0x80 (see `Span::dirty`). The NEON scan (aarch64) and the AVX2 scan
+    /// (x86_64) both flag raw control bytes this way, as #174 did.
     #[inline(always)]
     fn string_body(&mut self) -> Result<(usize, usize, bool, bool), DecodeError> {
-        #[cfg(target_arch = "aarch64")]
-        if SIMD {
-            return self.string_body_text();
-        }
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if SIMD {
             return self.string_body_simd();
         }
@@ -662,46 +614,8 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
         }
     }
 
-    /// NEON text string scan. A window without a quote or backslash only folds its bad lanes
-    /// into a vector accumulator (no movemask); the span is tested once, where it ends.
-    #[cfg(target_arch = "aarch64")]
-    #[inline(always)]
-    fn string_body_text(&mut self) -> Result<(usize, usize, bool, bool), DecodeError> {
-        let start = self.i;
-        let mut at = start;
-        let mut esc = false;
-        let mut dirty = false;
-        let mut bad = simd::zero();
-        loop {
-            let Some(w) = self.b.get(at..at + 32) else {
-                let dirty = dirty || simd::any(bad);
-                return self.string_text(start, at, esc, dirty);
-            };
-            let w: &[u8; 32] = w.try_into().unwrap_or(&[0; 32]);
-            if !simd::has_quote_or_slash(w) {
-                bad = simd::fold_bad(bad, w);
-                at += 32;
-                continue;
-            }
-            let (q, bs, bd) = simd::text_window(w);
-            let tq = q.trailing_zeros();
-            let tb = bs.trailing_zeros();
-            if tq < tb {
-                let pos = at + tq as usize;
-                self.i = pos + 1;
-                let dirty = dirty || simd::any(bad) || bd & ((1u32 << tq) - 1) != 0;
-                return Ok((start, pos, esc, dirty));
-            }
-            dirty |= bd & ((1u32 << tb) - 1) != 0;
-            esc = true;
-            at += tb as usize + 2;
-        }
-    }
-
-    /// Container strings (jsonb): HEAD's scan, which also flags raw control bytes.
-    /// Returns (start, end, escaped, dirty):
-    /// `dirty` is set when the bytes before the closing quote hold a NUL or a byte
-    /// >= 0x80 (see `Span::dirty`). Scans 8 or 32 bytes per step.
+    /// Container strings (jsonb): the same scan as `string_body`, which also flags raw control
+    /// bytes. Returns (start, end, escaped, dirty); scans 8 or 32 bytes per step.
     #[inline(always)]
     fn string_body_ctl(&mut self) -> Result<(usize, usize, bool, bool), DecodeError> {
         #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -816,7 +730,7 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
                 let (s, e, esc, dirty) = self.string_body()?;
                 Ok(Span {
                     dirty,
-                    ctl: !(SIMD && cfg!(target_arch = "x86_64")),
+                    ctl: !(SIMD && cfg!(any(target_arch = "x86_64", target_arch = "aarch64"))),
                     ..span(s, e, if esc { Kind::StrEsc } else { Kind::Str })
                 })
             }
