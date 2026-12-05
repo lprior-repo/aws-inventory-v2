@@ -108,6 +108,31 @@ impl App {
         changed
     }
 
+    /// Select a node from the graph and explicitly expand its neighborhood.
+    /// Normal selection deliberately does not enqueue while a graph is shown,
+    /// so tab resumes and ordinary row restoration do not unexpectedly replace
+    /// the graph. A graph click/back action is an explicit explore instead.
+    pub(super) fn request_graph_selection(
+        &mut self,
+        cx: &mut Cx,
+        row: crate::data::Row,
+    ) -> bool {
+        if self.shutting_down {
+            return false;
+        }
+        let result = self.enqueue_expansion(&row);
+        let changed = self
+            .table(cx)
+            .borrow_mut::<ResourceTable>()
+            .is_some_and(|mut table| table.apply_selection_result(cx, row, result));
+        if changed {
+            self.investigation_override = None;
+            self.reset_copy_feedback(cx);
+        }
+        self.refresh(cx);
+        changed
+    }
+
     fn enqueue_expansion(&self, row: &crate::data::Row) -> Result<(), String> {
         let request = inventory_read::model::GraphNode {
             account: row.account.clone(),

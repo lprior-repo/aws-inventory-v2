@@ -340,6 +340,9 @@ impl InvestigationPanel {
     pub fn reload(&mut self, cx: &mut Cx) {
         self.generation = self.generation.wrapping_add(1);
         self.record = None;
+        self.differences.clear();
+        self.difference_index = 0;
+        self.comparison_complete = false;
         self.rows.clear();
         self.expanded.clear();
         self.selected_path = "$".to_owned();

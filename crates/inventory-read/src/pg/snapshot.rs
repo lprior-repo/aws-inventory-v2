@@ -3,6 +3,15 @@ use super::queries::{
 };
 use super::*;
 
+const MAX_BOUNDED_EDGE_LIMIT: usize = 4_000;
+
+fn validate_bounded_edge_limit(limit: usize) -> Result<(), StoreError> {
+    if limit == 0 || limit > MAX_BOUNDED_EDGE_LIMIT {
+        return Err(StoreError::PageLimit);
+    }
+    Ok(())
+}
+
 impl Snapshot {
     pub async fn finish(self) -> Result<(), StoreError> {
         self.tx.commit().await?;
@@ -97,6 +106,17 @@ impl Snapshot {
         super::queries::fetch_outgoing_edges(&mut self.tx, node, limit).await
     }
 
+    /// Bounded endpoint prefix for graph expansion. Unlike the public page API this
+    /// permits the graph's larger scan cap, while still issuing a LIMIT query.
+    pub async fn outgoing_edges_bounded(
+        &mut self,
+        node: &GraphNode,
+        limit: usize,
+    ) -> Result<(Vec<GraphEdge>, bool), StoreError> {
+        validate_bounded_edge_limit(limit)?;
+        super::queries::fetch_outgoing_edges(&mut self.tx, node, limit).await
+    }
+
     /// Reads a bounded set of incoming relationships without counting the
     /// full set. Returned edges retain their stored from/to direction. The flag
     /// indicates additional incoming relationships exist.
@@ -106,6 +126,16 @@ impl Snapshot {
         limit: usize,
     ) -> Result<(Vec<GraphEdge>, bool), StoreError> {
         validate_page_limit(limit)?;
+        super::queries::fetch_incoming_edges(&mut self.tx, node, limit).await
+    }
+
+    /// Bounded incoming endpoint prefix for graph expansion beyond the public page cap.
+    pub async fn incoming_edges_bounded(
+        &mut self,
+        node: &GraphNode,
+        limit: usize,
+    ) -> Result<(Vec<GraphEdge>, bool), StoreError> {
+        validate_bounded_edge_limit(limit)?;
         super::queries::fetch_incoming_edges(&mut self.tx, node, limit).await
     }
 

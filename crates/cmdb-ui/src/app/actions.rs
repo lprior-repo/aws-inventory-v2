@@ -14,8 +14,16 @@ impl MatchEvent for App {
             if self.ui.button(cx, ids!(map_back)).clicked(actions)
                 && let Some(previous) = self.map_history.pop_back()
             {
-                if !self.request_selection(cx, previous.clone()) {
-                    self.map_history.push_back(previous);
+                let already_selected = self
+                    .table(cx)
+                    .borrow::<ResourceTable>()
+                    .and_then(|table| table.selected_row())
+                    .is_some_and(|selected| selected.key == previous.key);
+                if !already_selected {
+                    let accepted = self.request_selection(cx, previous.clone());
+                    if !accepted {
+                        self.map_history.push_back(previous);
+                    }
                 }
                 self.sync_view(cx);
             }
@@ -81,7 +89,16 @@ impl App {
             .button(cx, ids!(open_resource_graph))
             .clicked(actions)
         {
+            // Explore is an explicit return to the selected resource's
+            // neighborhood. Keep path/impact endpoints/root available for a
+            // deliberate rerun, but hide their old graph overlay first.
+            self.topology_path.invalidate_result();
+            self.topology_impact.invalidate_result();
+            self.topology_overlay_hidden = true;
+            self.comparison_path_queued = false;
             self.set_view_mode(cx, ViewMode::Graph);
+            self.sync_view(cx);
+            self.request_expansion(cx);
         }
         let copy = self.ui.button(cx, ids!(copy_resource_id));
         let show_tags = self.ui.button(cx, ids!(detail_all_tags)).clicked(actions);

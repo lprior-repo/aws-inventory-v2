@@ -16,6 +16,9 @@ const DESTINATIONS: [(ViewMode, &[LiveId]); 5] = [
 
 impl App {
     pub(super) fn topology_graph(&self) -> Option<&crate::data::Graph> {
+        if self.topology_overlay_hidden {
+            return None;
+        }
         self.topology_impact
             .graph()
             .or_else(|| self.topology_path.graph())
@@ -305,6 +308,7 @@ impl App {
         self.topology_impact.clear();
         self.topology_path.update(start, true);
         self.topology_path.update(target, false);
+        self.topology_overlay_hidden = false;
         self.comparison_path_queued = true;
         self.launch_comparison_path();
         self.set_view_mode(cx, ViewMode::Graph);
@@ -433,6 +437,7 @@ impl App {
                 .and_then(|config| config.database.as_deref())
         {
             self.comparison_path_queued = false;
+            self.topology_overlay_hidden = false;
             let displaying_path = self.topology_graph().is_some();
             self.topology_impact.clear();
             self.topology_path.launch(database, self.signal.clone());
@@ -461,6 +466,7 @@ impl App {
                 .and_then(|config| config.database.as_deref())
         {
             self.comparison_path_queued = false;
+            self.topology_overlay_hidden = false;
             self.topology_path.invalidate_result();
             self.topology_impact
                 .launch(database, row.into(), self.signal.clone());

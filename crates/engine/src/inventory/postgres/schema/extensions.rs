@@ -105,8 +105,9 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
 }
 
 /// Build this potentially large index without blocking inventory writes.
-/// Session-level serialization uses the same advisory key as schema DDL. The
-/// dedicated connection is closed on drop so cancellation cannot return a
+/// Session-level serialization uses a dedicated advisory key, separate from
+/// schema DDL, so old blocking schema-lock waiters cannot deadlock this CIC.
+/// The dedicated connection is closed on drop so cancellation cannot return a
 /// session holding the lock to the pool.
 async fn ensure_concurrent_index(
     pool: &PgPool,
@@ -116,9 +117,20 @@ async fn ensure_concurrent_index(
 ) -> Result<(), StoreError> {
     let mut connection = pool.acquire().await?;
     connection.close_on_drop();
-    sqlx::query("SELECT pg_advisory_lock(hashtextextended('inventory.schema_init',0))")
-        .execute(&mut *connection)
+    // Never queue a blocking advisory-lock query here. A waiter would hold an
+    // open transaction snapshot while the owner runs CREATE INDEX CONCURRENTLY;
+    // PostgreSQL then makes the owner wait for that very waiter to finish.
+    loop {
+        let acquired: bool = sqlx::query_scalar(
+            "SELECT pg_try_advisory_lock(hashtextextended('inventory.schema_index_init',0))",
+        )
+        .fetch_one(&mut *connection)
         .await?;
+        if acquired {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
 
     let ready_sql =
         "SELECT COALESCE((SELECT indisvalid FROM pg_index WHERE indexrelid=to_regclass($1)),false)";
@@ -146,7 +158,7 @@ async fn ensure_concurrent_index(
     .await;
 
     let unlock = sqlx::query_scalar::<_, bool>(
-        "SELECT pg_advisory_unlock(hashtextextended('inventory.schema_init',0))",
+        "SELECT pg_advisory_unlock(hashtextextended('inventory.schema_index_init',0))",
     )
     .fetch_one(&mut *connection)
     .await;

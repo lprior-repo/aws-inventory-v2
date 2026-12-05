@@ -506,6 +506,8 @@ impl OperationsPanel {
         }
         self.database_target = target.map(str::to_owned);
         self.report = None;
+        self.in_flight = None;
+        self.refresh_after_current = false;
         self.loaded = false;
         self.loading = false;
         self.state = if target.is_some() {
@@ -657,7 +659,7 @@ impl OperationsPanel {
                 }
             }
         }
-        if self.refresh_after_current {
+        if was_current && self.refresh_after_current {
             self.refresh_after_current = false;
             self.loading = false;
             self.refresh(cx);
