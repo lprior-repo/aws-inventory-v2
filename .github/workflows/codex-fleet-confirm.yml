@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 86a0e76dd7adb67baa41a3b29b3d716ba44c343a
+          ref: 1de4e0031ff196b40f9c6255a6ad66c388e0da6d
           lfs: true
           persist-credentials: false
 
@@ -55,12 +55,13 @@ jobs:
           fail-on-cache-miss: true
 
       - name: Compile the AWS Inventory integration target
+        id: fleet_compile
         env:
           RUSTFLAGS: "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--threads=1"
         run: |
           set -euo pipefail
           df -h "$GITHUB_WORKSPACE"
-          cargo test --locked -j 1 --features fleet,memory-shadow --test integration --no-run
+          cargo test --locked -j 2 --features fleet,memory-shadow --test integration --no-run
           du -sh target/debug
 
       - name: Start disposable PostgreSQL 18 TLS loopback
@@ -122,7 +123,7 @@ jobs:
         run: |
           set -euo pipefail
           df -h "$GITHUB_WORKSPACE"
-          cargo test --locked -j 1 --features fleet,memory-shadow --test integration -- \
+          cargo test --locked -j 2 --features fleet,memory-shadow --test integration -- \
             --ignored --nocapture --test-threads=1 \
             fleet_e2e:: sweep_pagination_contract:: sweep_tag_endpoint_contract:: sweep_ctrl_c:: read_get:: \
             2>&1 | tee "$RUNNER_TEMP/fleet-native-results.log"
@@ -142,3 +143,11 @@ jobs:
           path: ${{ runner.temp }}/fleet-native-results.log
           if-no-files-found: ignore
           retention-days: 3
+
+      - name: Retain the freshly built dependencies for exact release follow-ups
+        if: ${{ !cancelled() && steps.fleet_compile.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: target/debug
+          key: fleet-arm-test-rust-1.100-release-base-1de4e0031ff196b40f9c6255a6ad66c388e0da6d
