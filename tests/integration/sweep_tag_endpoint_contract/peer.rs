@@ -177,12 +177,12 @@ impl Peer {
             }
         })
         .await;
-        result.map_err(|error| {
-            anyhow::anyhow!(
+        if let Err(error) = result {
+            anyhow::bail!(
                 "checkpoint wait failed: {error}; peer diagnostics: {}",
                 self.diagnostics().await
-            )
-        })??;
+            );
+        }
         Ok(())
     }
     async fn diagnostics(&self) -> String {
