@@ -80,8 +80,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           sudo apt-get install -y lld
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Add-Content -Path $env:GITHUB_ENV -Value 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=ld.lld'
-          Add-Content -Path $env:GITHUB_ENV -Value 'RUSTFLAGS=-C link-arg=--threads=1'
 
       - name: Generate the embedded catalog
         run: cargo "+$env:RUST_TOOLCHAIN" run --locked --release -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
@@ -89,7 +87,11 @@ jobs:
       - name: Build the native release CLI
         run: |
           $timer = [Diagnostics.Stopwatch]::StartNew()
-          cargo "+$env:RUST_TOOLCHAIN" build --locked --release --features fleet,memory-shadow --bin aws-inventory
+          if ('${{ matrix.platform }}' -eq 'linux-x64') {
+            cargo "+$env:RUST_TOOLCHAIN" rustc --locked --release --features fleet,memory-shadow --bin aws-inventory -- -C 'link-arg=-fuse-ld=lld' -C 'link-arg=-Wl,--threads=1'
+          } else {
+            cargo "+$env:RUST_TOOLCHAIN" build --locked --release --features fleet,memory-shadow --bin aws-inventory
+          }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $timer.Stop()
           "Release build: $($timer.Elapsed.TotalSeconds.ToString('F3')) seconds" >> $env:GITHUB_STEP_SUMMARY
