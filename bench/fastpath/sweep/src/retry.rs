@@ -85,11 +85,22 @@ pub fn wait_for(retry: u32, retry_after: Option<Duration>, roll: u64) -> Duratio
     }
 }
 
-/// Reads a `Retry-After` header given in delta-seconds. HTTP-dates and garbage
-/// are ignored.
-pub fn parse_retry_after(value: &str) -> Option<Duration> {
-    let seconds: u64 = value.trim().parse().ok()?;
-    Some(Duration::from_secs(seconds))
+/// Uses the `x-amzn-errortype` header when the body named no error code. JSON
+/// protocols send the code only there; `sanitize` drops the `:<uri>` suffix.
+/// `code` is the body's answer, or `HTTP<status>` when it had none.
+pub fn code_with_header(status: u16, code: String, header: Option<&str>) -> String {
+    if code != format!("HTTP{status}") {
+        return code;
+    }
+    let Some(header) = header.filter(|h| !h.trim().is_empty()) else {
+        return code;
+    };
+    let raw = sanitize(header);
+    if clock_skew(&raw, None) {
+        CLOCK_SKEW.to_owned()
+    } else {
+        canonical(raw)
+    }
 }
 
 /// SplitMix64: a small generator for retry jitter. Not for anything secret.
@@ -300,10 +311,28 @@ mod tests {
     }
 
     #[test]
+    fn header_code_is_used_only_when_the_body_named_none() {
+        assert_eq!(
+            code_with_header(
+                400,
+                "HTTP400".to_owned(),
+                Some("ThrottlingException:http://x")
+            ),
+            "ThrottlingException"
+        );
+        assert_eq!(
+            code_with_header(400, "ValidationError".to_owned(), Some("Other")),
+            "ValidationError"
+        );
+        assert_eq!(
+            code_with_header(403, "HTTP403".to_owned(), Some("RequestExpired:uri")),
+            CLOCK_SKEW
+        );
+        assert_eq!(code_with_header(500, "HTTP500".to_owned(), None), "HTTP500");
+    }
+
+    #[test]
     fn retry_after_is_honored_up_to_the_backoff_cap() {
-        assert_eq!(parse_retry_after(" 2 "), Some(Duration::from_secs(2)));
-        assert_eq!(parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT"), None);
-        assert_eq!(parse_retry_after("-3"), None);
         assert_eq!(
             wait_for(1, Some(Duration::from_secs(2)), 0),
             Duration::from_secs(2)

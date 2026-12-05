@@ -399,6 +399,8 @@ enum Failure {
     Http {
         status: u16,
         code: String,
+        /// `Retry-After` in seconds, when the server sent a number.
+        retry_after: Option<Duration>,
     },
     /// A 2xx body that does not decode, or a response too large to read.
     Malformed,
@@ -448,7 +450,7 @@ impl Failure {
     fn retryable(&self) -> bool {
         match self {
             Failure::Transport | Failure::ConnectTimeout | Failure::ReadTimeout => true,
-            Failure::Http { status, code } => retry::classify(*status, code) == Verdict::Retry,
+            Failure::Http { status, code, .. } => retry::classify(*status, code) == Verdict::Retry,
             Failure::Stale
             | Failure::Malformed
             | Failure::Tls
@@ -637,8 +639,12 @@ impl Run {
             if timeout {
                 timeouts += 1;
             }
-            let ceiling = retry::backoff_ceiling(retries);
-            tokio::time::sleep(retry::jittered(ceiling, self.rng.next_u64())).await;
+            let after = match &failure {
+                Failure::Http { retry_after, .. } => *retry_after,
+                _ => None,
+            };
+            let wait = retry::wait_for(retries, after, self.rng.next_u64());
+            tokio::time::sleep(wait).await;
         }
     }
 
@@ -660,7 +666,7 @@ impl Run {
             self.session.as_deref(),
             &mut self.signer,
         );
-        let outcome = match conn.roundtrip().await {
+        let mut outcome = match conn.roundtrip().await {
             Ok((status, body)) if (200..300).contains(&status) => {
                 match self.reserve(body.len()).await {
                     Ok(()) => self.handle(status, body),
@@ -671,6 +677,17 @@ impl Run {
             Err(e) if reused && is_stale(e.kind()) => Err(Failure::Stale),
             Err(e) => Err(Failure::from_io(e)),
         };
+        // The body is no longer borrowed, so the response headers can be read now.
+        if let Err(Failure::Http {
+            status,
+            code,
+            retry_after,
+        }) = &mut outcome
+        {
+            let meta = conn.response_meta();
+            *code = retry::code_with_header(*status, std::mem::take(code), meta.error_type());
+            *retry_after = meta.retry_after().map(Duration::from_secs);
+        }
         // Keep the connection only when the exchange left it in a known state.
         if matches!(outcome, Ok(_) | Err(Failure::Http { .. })) {
             self.conn = Some(conn);
@@ -684,6 +701,7 @@ impl Run {
             return Err(Failure::Http {
                 status,
                 code: retry::error_code(status, body),
+                retry_after: None,
             });
         }
         let more = self.decode(body)?;
