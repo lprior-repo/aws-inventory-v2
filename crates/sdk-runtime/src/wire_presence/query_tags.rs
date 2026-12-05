@@ -18,6 +18,7 @@ enum Element {
     Member { key: bool, value: bool },
     Field,
     Truncated,
+    Marker,
     Other,
 }
 
@@ -36,6 +37,7 @@ struct Scan<'a> {
     tags: bool,
     incomplete: bool,
     truncated: bool,
+    marker: bool,
 }
 
 pub(super) fn scan(body: &[u8]) -> Result<Evidence, Malformed> {
@@ -66,6 +68,7 @@ pub(super) fn scan(body: &[u8]) -> Result<Evidence, Malformed> {
                                 | Element::Member { .. }
                                 | Element::Field
                                 | Element::Truncated
+                                | Element::Marker
                         )
                     }) =>
             {
@@ -114,6 +117,10 @@ impl<'a> Scan<'a> {
                 mark_once(&mut self.truncated)?;
                 Element::Truncated
             }
+            Some(Element::Result) if name == "Marker" => {
+                mark_once(&mut self.marker)?;
+                Element::Marker
+            }
             Some(Element::Tags) if name == "member" => Element::Member {
                 key: false,
                 value: false,
@@ -126,7 +133,9 @@ impl<'a> Scan<'a> {
                 mark_once(value)?;
                 Element::Field
             }
-            Some(Element::Tags | Element::Field | Element::Truncated) => return Err(Malformed),
+            Some(Element::Tags | Element::Field | Element::Truncated | Element::Marker) => {
+                return Err(Malformed);
+            }
             _ => Element::Other,
         };
         self.path.push(Frame {
@@ -143,11 +152,11 @@ impl<'a> Scan<'a> {
             return Ok(());
         };
         match frame.element {
-            Element::Field | Element::Truncated if !text.is_empty() => {
+            Element::Field | Element::Truncated | Element::Marker if !text.is_empty() => {
                 // Smithy reads the first Text token and ignores CDATA. Do
                 // not authorize a value whose XML text it cannot preserve.
                 if cdata || std::mem::replace(&mut frame.text_seen, true) {
-                    if matches!(frame.element, Element::Truncated) {
+                    if matches!(frame.element, Element::Truncated | Element::Marker) {
                         return Err(Malformed);
                     }
                     self.incomplete = true;
@@ -191,6 +200,7 @@ mod tests {
     fn query_tags_accept_explicit_empty_values_and_collections() -> Result<(), super::Malformed> {
         for suffix in [
             "<Tags/><IsTruncated>false</IsTruncated>",
+            "<Tags/><IsTruncated>true</IsTruncated><Marker>next&amp;part</Marker>",
             "<Tags><member><Key>owner</Key><Value/></member></Tags><IsTruncated>false</IsTruncated>",
             "<q:Tags><q:member><q:Key>owner</q:Key><q:Value></q:Value></q:member></q:Tags><q:IsTruncated>false</q:IsTruncated>",
         ] {
@@ -234,6 +244,9 @@ mod tests {
             "<Tags><member><Key>owner</Key><Key>again</Key><Value/></member></Tags>",
             "<Tags><member><Key>owner</Value><Value/></member></Tags>",
             "<Tags/><Tags/>",
+            "<Tags/><IsTruncated>true</IsTruncated><Marker>first<!--split-->second</Marker>",
+            "<Tags/><IsTruncated>true</IsTruncated><Marker><![CDATA[next]]></Marker>",
+            "<Tags/><IsTruncated>true</IsTruncated><Marker>first</Marker><Marker>second</Marker>",
         ] {
             let body = format!(
                 "<ListRoleTagsResponse><ListRoleTagsResult>{suffix}</ListRoleTagsResult></ListRoleTagsResponse>"
