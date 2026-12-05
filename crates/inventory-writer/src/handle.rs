@@ -79,7 +79,7 @@ impl WriterHandle {
     }
 
     pub async fn flush_scope(&self, scope: &ScopeKey) -> Result<(), StoreError> {
-        self.producer.flush_lane(self.producer.lane(scope)?).await
+        self.producer.flush_account(scope.account()).await
     }
 
     pub async fn flush(&self) -> Result<(), StoreError> {

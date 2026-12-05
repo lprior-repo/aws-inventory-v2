@@ -128,7 +128,7 @@ impl InventoryStore for BufferedFleetStore<'_> {
         self.inner.resume_sweep(sweep, account).await
     }
     async fn sweep_summary(&self, sweep: &SweepId) -> Result<SweepSummary, StoreError> {
-        self.writer.flush().await?;
+        self.writer.flush_account(&self.account).await?;
         self.inner.sweep_summary(sweep).await
     }
 

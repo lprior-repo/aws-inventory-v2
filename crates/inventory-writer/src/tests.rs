@@ -60,6 +60,24 @@ async fn acknowledged(tickets: Vec<CommitTicket>) -> TestResult<Vec<u64>> {
 
 const GRACE: Duration = Duration::from_secs(3);
 
+#[tokio::test]
+async fn account_barrier_ignores_unrelated_pending_account_work() -> TestResult {
+    use crate::producer::AccountBarrier;
+
+    let healthy = AccountBarrier::new();
+    let unrelated = AccountBarrier::new();
+    healthy.accepted();
+    unrelated.accepted();
+    unrelated.settle();
+    let waiting = tokio::time::timeout(Duration::from_millis(50), healthy.wait()).await;
+    if waiting.is_ok() {
+        return Err("healthy account barrier settled without its own work".into());
+    }
+    healthy.settle();
+    tokio::time::timeout(Duration::from_secs(1), healthy.wait()).await?;
+    Ok(())
+}
+
 #[test]
 fn options_reject_unbounded_queues_bytes_lanes_and_waits() {
     for options in [
