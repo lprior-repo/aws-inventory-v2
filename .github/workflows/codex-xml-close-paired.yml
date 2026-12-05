@@ -18,13 +18,13 @@ jobs:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     env:
       BASE: 85b7d2b92a0da5c20683072fddc6212fd8c11fcb
-      CANDIDATE: 52d493a17eca7ce5e0a5d7544b69a32d380a716d
+      CANDIDATE: 14bc2e187ce8155a7405f40c9feb0db1dcc9d6cb
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: never
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - name: Install pinned compiler and models
         run: |

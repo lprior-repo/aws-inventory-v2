@@ -246,7 +246,7 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
     /// Consume a common, exact end tag without inspecting the dynamic start tag.
     /// A miss leaves the cursor untouched so callers can use the full validator.
     #[inline(always)]
-    pub fn close_fixed<const L: usize>(&mut self, lt: usize, lit: &[u8; L]) -> bool {
+    fn close_fixed<const L: usize>(&mut self, lt: usize, lit: &[u8; L]) -> bool {
         match self.b.get(lt..lt + L) {
             Some(bytes) if bytes == lit => {
                 self.i = lt + L;
@@ -417,6 +417,7 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
     }
 
     /// Text content with an exact end-tag fast path for generated scalar fields.
+    /// The caller must establish that the literal is the complete closing tag for `t`.
     /// A literal miss uses the same validation as [`Self::text`].
     #[inline(always)]
     pub fn text_fixed<const L: usize>(
@@ -842,7 +843,8 @@ mod tests {
         let doc = b"<Root><Value>x</Value></Root>";
         let mut c: XmlCursor<'_, false> = XmlCursor::new(doc);
         let root = c.root().unwrap();
-        let value = c.open(c.lt().unwrap()).unwrap();
+        let value_start = c.lt().unwrap();
+        let value = c.open(value_start).unwrap();
         let span = c.text_fixed(value, b"</Value>").unwrap();
         assert_eq!(&doc[span.start as usize..span.end as usize], b"x");
         assert_eq!(&doc[c.lt().unwrap()..][..7], b"</Root>");
@@ -852,15 +854,18 @@ mod tests {
         let doc = b"<Root><Value>x</Value ></Root>";
         let mut c: XmlCursor<'_, false> = XmlCursor::new(doc);
         let root = c.root().unwrap();
-        let value = c.open(c.lt().unwrap()).unwrap();
+        let value_start = c.lt().unwrap();
+        let value = c.open(value_start).unwrap();
         let span = c.text_fixed(value, b"</Value>").unwrap();
         assert_eq!(&doc[span.start as usize..span.end as usize], b"x");
-        c.close_tag(c.lt().unwrap(), root).unwrap();
+        let root_close = c.lt().unwrap();
+        c.close_tag(root_close, root).unwrap();
 
         let doc = b"<Root><Value>x</Other></Root>";
         let mut c: XmlCursor<'_, false> = XmlCursor::new(doc);
         let _root = c.root().unwrap();
-        let value = c.open(c.lt().unwrap()).unwrap();
+        let value_start = c.lt().unwrap();
+        let value = c.open(value_start).unwrap();
         let close = c.lt().unwrap();
         assert_eq!(
             c.text_fixed(value, b"</Value>"),
