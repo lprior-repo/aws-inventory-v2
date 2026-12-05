@@ -64,6 +64,7 @@ pub fn spawn(
         .map(|(index, _)| {
             let work = run(
                 writers.config.clone(),
+                sweep_id,
                 super::writer_fence_key(sweep_id, index),
                 writers.choice,
                 writers.tls.clone(),
@@ -91,6 +92,7 @@ pub fn spawn(
 
 async fn run(
     config: Config,
+    sweep_id: i64,
     fence_key: i64,
     choice: SslChoice,
     tls: Option<Arc<ClientConfig>>,

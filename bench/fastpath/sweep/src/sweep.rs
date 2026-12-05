@@ -361,9 +361,10 @@ async fn sweep(
                 .into(),
         ));
     }
+    let report_sweep_id = slot.as_ref().map(|d| d.sweep_id);
     let header = |commit, error| Header {
         status,
-        sweep_id: slot.as_ref().map(|d| d.sweep_id),
+        sweep_id: report_sweep_id,
         account: collected.account.clone(),
         credentials_source: loaded.source.to_string(),
         regions: collected.regions.clone(),
@@ -399,11 +400,15 @@ async fn sweep(
             outcomes: &collected.results,
         };
         stale = pg::finalize(&db.control, &finish).await?;
+    }
+    // Record publication before optional retention. If the grace timeout interrupts
+    // prune, run() can return this confirmed report instead of claiming failure.
+    if slot.is_some() {
         let mut published = Report::build(header(commit_started.elapsed(), None), &collected.results);
         published.stale_scopes = stale;
-        if let Some(db) = slot.as_mut() {
-            db.published_report = Some(published);
-        }
+        slot.as_mut().expect("database slot").published_report = Some(published);
+    }
+    if let Some(db) = slot.as_ref() {
         // Retention runs after the commit. Its failure does not fail the sweep.
         let tables: Vec<&str> = ops.iter().map(|e| e.meta.table).collect();
         let forget = cfg
