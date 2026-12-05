@@ -12,17 +12,13 @@ pub(super) async fn connect(
         .acquire_timeout(Duration::from_secs(5))
         .after_connect(|connection, _| {
             Box::pin(async move {
-                sqlx::query("SET search_path = inventory")
-                    .execute(&mut *connection)
-                    .await?;
-                sqlx::query("SET application_name = 'aws-inventory'")
-                    .execute(&mut *connection)
-                    .await?;
                 // Lifecycle and reference protocols recheck state in fresh
                 // statements after lock waits. Snapshot readers explicitly
                 // choose REPEATABLE READ inside their own transaction.
-                sqlx::query(
-                    "SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL READ COMMITTED",
+                sqlx::raw_sql(
+                    "SET search_path = inventory; \
+                     SET application_name = 'aws-inventory'; \
+                     SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL READ COMMITTED",
                 )
                 .execute(connection)
                 .await?;
