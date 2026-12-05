@@ -10,8 +10,13 @@ use super::{Error, Loaded, Result, now_unix};
 use super::{Options, Paths, Source, load_with_options, run_process};
 use fastpath::sigv4::Credentials;
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
+
+/// Authenticates a credential set and returns its AWS account ID. The caller owns the
+/// transport and should enforce its own bounded deadline; refresh invokes it only on the
+/// dedicated blocking refresher thread, before publishing a generation.
+pub type AccountValidator = Arc<dyn Fn(&Credentials) -> Result<String> + Send + Sync>;
 
 /// Shortest wait between two refreshes.
 const MIN_REFRESH_WAIT: Duration = Duration::from_secs(1);
@@ -48,7 +53,7 @@ impl Current {
 pub struct CredentialsHandle {
     rx: watch::Receiver<Arc<Current>>,
     /// Sends the generation a caller saw expire. `None` when no refresher runs.
-    nudge: Option<mpsc::Sender<u64>>,
+    nudge: Option<mpsc::SyncSender<u64>>,
 }
 
 impl CredentialsHandle {
@@ -71,7 +76,7 @@ impl CredentialsHandle {
     /// reloads at once, unless it has already replaced them. Does nothing when no refresher runs.
     pub fn report_expired(&self, generation: u64) {
         if let Some(nudge) = &self.nudge {
-            let _ = nudge.send(generation);
+            let _ = nudge.try_send(generation);
         }
     }
 
@@ -103,6 +108,19 @@ pub(super) fn open_with(
     paths: Paths,
     opts: Options,
 ) -> Result<CredentialsHandle> {
+    open_with_account_validator(profile, get, paths, opts, None, None)
+}
+
+/// Open with an established account and an injectable authenticated identity check. A
+/// refreshed set is never published unless the validator returns the established account.
+pub(super) fn open_with_account_validator(
+    profile: Option<String>,
+    get: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
+    paths: Paths,
+    opts: Options,
+    expected_account: Option<String>,
+    validator: Option<AccountValidator>,
+) -> Result<CredentialsHandle> {
     let loaded = load_with_options(profile.as_deref(), &*get, &paths, &run_process, &opts)?;
     let Some(expires) = loaded.expires_at else {
         // Nothing expires. Dropping the sender lets waiters return at once.
@@ -110,7 +128,7 @@ pub(super) fn open_with(
         return Ok(CredentialsHandle { rx, nudge: None });
     };
     let (tx, rx) = watch::channel(Arc::new(Current::new(loaded, 0)));
-    let (nudge_tx, nudge_rx) = mpsc::channel();
+    let (nudge_tx, nudge_rx) = mpsc::sync_channel(1);
     let refresher = Refresher {
         profile,
         get,
@@ -118,6 +136,8 @@ pub(super) fn open_with(
         opts,
         tx,
         expires,
+        expected_account,
+        validator,
     };
     std::thread::Builder::new()
         .name("fastsweep-creds".into())
@@ -144,6 +164,8 @@ struct Refresher {
     tx: watch::Sender<Arc<Current>>,
     /// Expiry of the credentials in place when the thread started.
     expires: i64,
+    expected_account: Option<String>,
+    validator: Option<AccountValidator>,
 }
 
 impl Refresher {
@@ -156,8 +178,30 @@ impl Refresher {
                 0 => refresh_wait(expires, now_unix(), self.opts.refresh_margin_secs),
                 n => retry_wait(n),
             };
+            let deadline = Instant::now() + wait;
             let due = match nudges.recv_timeout(wait) {
-                Ok(seen) => seen == current.generation,
+                // A burst of reports for the same generation is one nudge.  Once a
+                // refresh has failed, do not let that burst bypass the retry timer.
+                Ok(seen) if failures == 0 && seen == current.generation => {
+                    while nudges.try_recv().is_ok() {}
+                    true
+                }
+                Ok(_) if failures != 0 => {
+                    while nudges.try_recv().is_ok() {}
+                    // Keep the failure backoff anchored to its original deadline;
+                    // a continuous nudge stream must not starve the retry.
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        true
+                    } else {
+                        std::thread::sleep(remaining);
+                        true
+                    }
+                }
+                Ok(_) => {
+                    while nudges.try_recv().is_ok() {}
+                    false
+                }
                 Err(mpsc::RecvTimeoutError::Timeout) => true,
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
             };
@@ -173,6 +217,30 @@ impl Refresher {
             );
             match loaded {
                 Ok(loaded) => {
+                    // A provider reload must not silently change credential source while
+                    // collectors are still scoped to the original identity. Keep the old
+                    // generation and enter the normal bounded backoff instead.
+                    if loaded.source != current.source {
+                        failures += 1;
+                        if failures >= MAX_REFRESH_FAILURES {
+                            return;
+                        }
+                        continue;
+                    }
+                    if let (Some(expected), Some(validate)) =
+                        (self.expected_account.as_deref(), self.validator.as_ref())
+                    {
+                        match validate(&loaded.credentials) {
+                            Ok(actual) if actual == expected => {}
+                            Ok(_) | Err(_) => {
+                                failures += 1;
+                                if failures >= MAX_REFRESH_FAILURES {
+                                    return;
+                                }
+                                continue;
+                            }
+                        }
+                    }
                     failures = 0;
                     let Some(next) = loaded.expires_at else {
                         self.tx

@@ -228,10 +228,15 @@ fn load_unchecked(profile: Option<&str>, ctx: &Ctx) -> Result<Loaded> {
 /// Web identity from `AWS_WEB_IDENTITY_TOKEN_FILE` and `AWS_ROLE_ARN` (as the SDK reads
 /// them, both required). The token file is read on every call, since EKS rotates it.
 fn env_web_identity(ctx: &Ctx) -> Result<Option<Loaded>> {
-    let (Some(token_file), Some(role_arn)) = (
-        (ctx.get)("AWS_WEB_IDENTITY_TOKEN_FILE"),
-        (ctx.get)("AWS_ROLE_ARN"),
-    ) else {
+    let token_file = (ctx.get)("AWS_WEB_IDENTITY_TOKEN_FILE");
+    let role_arn = (ctx.get)("AWS_ROLE_ARN");
+    let incomplete = token_file.is_some() != role_arn.is_some();
+    let (Some(token_file), Some(role_arn)) = (token_file, role_arn) else {
+        if incomplete {
+            return Err(Error::Credentials(
+                "web identity requires both AWS_WEB_IDENTITY_TOKEN_FILE and AWS_ROLE_ARN".into(),
+            ));
+        }
         return Ok(None);
     };
     let profile = (ctx.get)("AWS_PROFILE").unwrap_or_else(|| "default".to_owned());
@@ -839,6 +844,24 @@ mod tests {
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
         move |k| map.get(k).cloned()
+    }
+
+    #[test]
+    fn incomplete_irsa_environment_fails_closed() {
+        let paths = Paths {
+            credentials: None,
+            config: None,
+        };
+        let err = match load_with(
+            None,
+            &env(&[("AWS_ROLE_ARN", "arn:aws:iam::1:role/irsa")]),
+            &paths,
+            &run_process,
+        ) {
+            Ok(_) => panic!("partial IRSA must not fall through to another provider"),
+            Err(err) => err,
+        };
+        assert!(err.to_string().contains("requires both"), "{err}");
     }
 
     fn no_process(_: &[String]) -> Result<String> {

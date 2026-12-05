@@ -129,7 +129,7 @@ fn call(
         }
         let mut signer_state = Signer::new(copy_credentials(creds), region, "sts");
         let mut out = Vec::with_capacity(256);
-        signer_state.authorization("POST", "/", "", &signed, &payload, &amz, &mut out);
+        signer_state.authorization("POST", &target.path, "", &signed, &payload, &amz, &mut out);
         authorization = String::from_utf8(out)
             .map_err(|_| Error::Credentials("the signature is not ASCII".into()))?;
         session_token = token;
@@ -181,12 +181,27 @@ fn endpoint(opts: &Options, region: &str) -> Result<(Target, Option<Arc<rustls::
         };
         return Ok((target, Some(tls)));
     };
-    let (tls, plain) = match url.strip_prefix("https://") {
-        Some(rest) => (true, format!("http://{rest}")),
-        None => (false, url.clone()),
+    let (tls, plain, explicit_port) = match url.strip_prefix("https://") {
+        Some(rest) => (true, format!("http://{rest}"), endpoint_has_port(rest)),
+        None => match url.strip_prefix("http://") {
+            Some(rest) => (false, url.clone(), endpoint_has_port(rest)),
+            None => {
+                return Err(Error::Endpoint(
+                    "the STS test endpoint is not a valid URL".into(),
+                ));
+            }
+        },
     };
-    let target = remote::parse_http(&plain)
+    let mut target = remote::parse_http(&plain)
         .ok_or_else(|| Error::Endpoint("the STS test endpoint is not a valid URL".into()))?;
+    if tls && !explicit_port {
+        target.port = 443;
+    }
+    if target.path != "/" {
+        return Err(Error::Endpoint(
+            "the STS test endpoint must use the root path".into(),
+        ));
+    }
     let config = match (tls, &opts.tls) {
         (false, _) => None,
         (true, Some(config)) => Some(Arc::clone(config)),
@@ -197,6 +212,18 @@ fn endpoint(opts: &Options, region: &str) -> Result<(Target, Option<Arc<rustls::
         }
     };
     Ok((target, config))
+}
+
+fn endpoint_has_port(rest: &str) -> bool {
+    let authority = rest.split('/').next().unwrap_or_default();
+    if let Some(after) = authority.strip_prefix('[') {
+        return after
+            .split_once(']')
+            .is_some_and(|(_, tail)| tail.starts_with(':'));
+    }
+    authority
+        .rsplit_once(':')
+        .is_some_and(|(_, port)| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// TLS for production STS calls: the system roots, loaded once per process.
