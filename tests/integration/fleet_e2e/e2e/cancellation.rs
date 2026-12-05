@@ -36,12 +36,13 @@ async fn cancellation_case(workers: u16) -> Result<()> {
             &json!({}),
         )?;
     }
-    let result = exercise(&session, &script).await;
+    let expected_buckets = if workers > 1 { 0 } else { 6 };
+    let result = exercise(&session, &script, expected_buckets).await;
     script.release();
     session.finish(result).await
 }
 
-async fn exercise(session: &Session, script: &Script) -> Result<()> {
+async fn exercise(session: &Session, script: &Script, expected_buckets: i64) -> Result<()> {
     let baseline = session
         .fixture
         .collect(&session.peer, session.database.url())
@@ -92,7 +93,7 @@ async fn exercise(session: &Session, script: &Script) -> Result<()> {
             && after.5 == 0,
         "SIGTERM lost or falsely completed durable continuation"
     );
-    assertions::sql_state(session, Image::Changed).await?;
+    assertions::sql_state_with_buckets(session, Image::Changed, expected_buckets).await?;
     ensure!(
         assertions::missing(session).await? == Some(0),
         "SIGTERM authorized absence"
