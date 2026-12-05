@@ -30,6 +30,10 @@ pub struct SweepMetrics {
     pub store_commit_ns: u64,
     pub store_commits: u64,
     pub claims: u64,
+    pub claim_calls: u64,
+    pub claim_empty: u64,
+    pub claim_reserve_ns: u64,
+    pub claim_store_ns: u64,
     pub cpu_user_ms: u64,
     pub cpu_system_ms: u64,
     pub peak_rss_kb: u64,
@@ -111,6 +115,10 @@ pub(crate) struct Accumulators {
     store_commit_ns: AtomicU64,
     store_commits: AtomicU64,
     claims: AtomicU64,
+    claim_calls: AtomicU64,
+    claim_empty: AtomicU64,
+    claim_reserve_ns: AtomicU64,
+    claim_store_ns: AtomicU64,
     child_requests_skipped: AtomicU64,
     scope_calls: Mutex<HashMap<String, ScopeTotals>>,
     phases: OnceLock<PhaseInstants>,
@@ -196,6 +204,16 @@ impl Accumulators {
         add(&self.claims, leases);
     }
 
+    pub(crate) fn claim_timed(&self, waiting: Instant, claiming: Instant, empty: bool) {
+        add(&self.claim_calls, 1);
+        add(&self.claim_empty, u64::from(empty));
+        add(
+            &self.claim_reserve_ns,
+            bounded(claiming.saturating_duration_since(waiting).as_nanos()),
+        );
+        add(&self.claim_store_ns, bounded(claiming.elapsed().as_nanos()));
+    }
+
     pub(crate) fn skipped_children(&self, count: u64) {
         add(&self.child_requests_skipped, count);
     }
@@ -206,6 +224,10 @@ impl Accumulators {
         metrics.store_commits = self.store_commits.load(Ordering::Relaxed);
         metrics.pages = metrics.store_commits;
         metrics.claims = self.claims.load(Ordering::Relaxed);
+        metrics.claim_calls = self.claim_calls.load(Ordering::Relaxed);
+        metrics.claim_empty = self.claim_empty.load(Ordering::Relaxed);
+        metrics.claim_reserve_ns = self.claim_reserve_ns.load(Ordering::Relaxed);
+        metrics.claim_store_ns = self.claim_store_ns.load(Ordering::Relaxed);
         metrics.child_requests_skipped = self.child_requests_skipped.load(Ordering::Relaxed);
         metrics.phase_timing = phase_snapshot(&self.phases);
         metrics.slowest_scopes = slowest_scopes(&self.scope_calls);
