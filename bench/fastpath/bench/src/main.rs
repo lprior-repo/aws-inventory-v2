@@ -742,22 +742,3 @@ fn main() {
         _ => eprintln!("usage: bench verify|run|live|cpu|sigv4 ..."),
     }
 }
-
-#[cfg(test)]
-mod size {
-    #[test]
-    fn bytes_per_row() {
-        for (op, n) in [
-            ("ListViews", 16),
-            ("ListResources", 16),
-            ("ListResources", 1000),
-        ] {
-            let b = fixtures::body(op, n, 1).unwrap();
-            println!(
-                "{op} {n}: body={} bytes, {:.0} bytes/row",
-                b.len(),
-                b.len() as f64 / n as f64
-            );
-        }
-    }
-}
