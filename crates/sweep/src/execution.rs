@@ -293,6 +293,7 @@ fn connection_limit(limit: Option<descriptors::SoftLimit>) -> usize {
     }
 }
 
+#[cfg(unix)]
 fn raise_nofile_soft_limit(
     configured: Option<descriptors::SoftLimit>,
 ) -> Option<descriptors::SoftLimit> {
@@ -326,6 +327,13 @@ fn raise_nofile_soft_limit(
         }
         _ => Some(descriptors::SoftLimit::Files(after)),
     }
+}
+
+#[cfg(not(unix))]
+fn raise_nofile_soft_limit(
+    configured: Option<descriptors::SoftLimit>,
+) -> Option<descriptors::SoftLimit> {
+    configured
 }
 
 fn pool_settings(config: &SweepConfig) -> Result<(Duration, usize), SweepError> {
