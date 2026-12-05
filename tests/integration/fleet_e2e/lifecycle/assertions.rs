@@ -324,10 +324,10 @@ pub(crate) async fn artifact(
     account: &str,
     path: &std::path::Path,
     summary: &Value,
-    _image: Image,
+    image: Image,
 ) -> Result<()> {
     let content = tokio::fs::read(path).await?;
-    read::verify_account_export(session, account, summary, &content).await
+    read::verify_account_export(session, account, summary, &content, image).await
 }
 
 fn verify_export(
@@ -407,7 +407,7 @@ fn verify_header(row: &Value, account: &str, stored: &Stored) -> Result<()> {
     Ok(())
 }
 
-fn verify_record(bytes: &[u8], account: &str, id: &str, image: Image) -> Result<()> {
+pub(crate) fn verify_record(bytes: &[u8], account: &str, id: &str, image: Image) -> Result<()> {
     let record = MapRef::from_bytes(bytes)?;
     ensure!(
         matches!(record.get_field(catalog::field("InstanceId")?)?, Some(ValueRef::Text(value)) if value == id),

@@ -4,6 +4,8 @@ use sqlx::Row;
 use std::{collections::BTreeSet, process::Stdio};
 use tokio::process::Command;
 
+use crate::fleet_e2e::lifecycle::assertions::{self, Image};
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
 async fn native_reader_cli_paginates_and_exports_the_actual_collected_database() -> Result<()> {
@@ -124,7 +126,7 @@ async fn native_reader_cli_paginates_and_exports_the_actual_collected_database()
         let summary: Value = serde_json::from_slice(&bytes)?;
         ensure!(number(&summary, "/rows")? == 12, "export row count");
         let content = tokio::fs::read(&output).await?;
-        verify_export(FIRST, &content, &expected, &summary)?;
+        verify_export(FIRST, &content, &expected, &summary, Image::Original)?;
         let digest = sha2::Sha256::digest(&content)
             .iter()
             .map(|byte| format!("{byte:02x}"))
@@ -203,9 +205,10 @@ pub(crate) async fn verify_account_export(
     account: &str,
     summary: &Value,
     content: &[u8],
+    image: Image,
 ) -> Result<()> {
     let expected = account_rows(session, account).await?;
-    verify_export(account, content, &expected, summary)
+    verify_export(account, content, &expected, summary, image)
 }
 
 fn verify_export(
@@ -213,7 +216,9 @@ fn verify_export(
     content: &[u8],
     expected: &[Expected],
     summary: &Value,
+    image: Image,
 ) -> Result<()> {
+    ensure!(content.len() <= 65_536, "fixture export exceeded bound");
     ensure!(
         number(summary, "/rows")? == u64::try_from(expected.len())?,
         "account export rows differ from SQL"
@@ -231,8 +236,15 @@ fn verify_export(
         .lines()
         .map(serde_json::from_str)
         .collect::<std::result::Result<Vec<Value>, _>>()?;
+    let header = lines.first().context("export header missing")?;
     ensure!(
-        lines.len() == expected.len() + 1,
+        text(header, "artifact")? == "aws-inventory.native-export"
+            && text(header, "mode")? == "snapshot"
+            && text(header, "projection")? == "records",
+        "export artifact contract"
+    );
+    ensure!(
+        lines.len().checked_sub(1) == Some(expected.len()),
         "account export line count"
     );
     let mut found = BTreeSet::new();
@@ -276,6 +288,9 @@ fn verify_export(
             )? == row.record,
             "export record mismatch"
         );
+        if row.kind == catalog::KIND {
+            assertions::verify_record(&row.record, account, &row.id, image)?;
+        }
         ensure!(found.insert(key), "duplicate account export row");
     }
     ensure!(found.len() == expected.len(), "account export omitted rows");
@@ -284,6 +299,13 @@ fn verify_export(
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn text<'a>(value: &'a Value, field: &str) -> Result<&'a str> {
+    value
+        .get(field)
+        .and_then(Value::as_str)
+        .with_context(|| format!("missing export field {field}"))
 }
 
 fn decode_hex(value: &str) -> Result<Vec<u8>> {
