@@ -73,10 +73,11 @@ fn trailing_junk_and_non_xml_whitespace_are_rejected() {
     ] {
         assert!(close_with(b"Id", close).is_err(), "{close:?}");
     }
-    assert!(matches!(
-        close_with(b"Id", b"</I"),
-        Err(DecodeError::Eof)
-    ));
+    let doc = b"<Id>v</I";
+    let mut c: XmlCursor<'_, false> = XmlCursor::new(doc);
+    let lt = c.lt().expect("start tag");
+    let t = c.open(lt).expect("open");
+    assert!(matches!(c.text(t), Err(DecodeError::Eof)));
 }
 
 #[test]
@@ -93,6 +94,15 @@ fn scalar_text_checks_the_complete_end_tag_name() {
     let lt = c.lt().expect("start tag");
     let t = c.open(lt).expect("open");
     assert!(matches!(c.text(t), Err(DecodeError::Type(_))));
+
+    let doc = b"<Name>value</Name\n><z/>";
+    let mut c: XmlCursor<'_, false> = XmlCursor::new(doc);
+    let lt = c.lt().expect("start tag");
+    let t = c.open(lt).expect("open");
+    assert_eq!(c.text(t).map(|s| (s.start, s.end)).ok(), Some((6, 11)));
+    let lt = c.lt().expect("next element");
+    let z = c.open(lt).expect("z");
+    assert_eq!(c.name(z), b"z");
 }
 
 #[test]
