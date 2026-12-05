@@ -41,6 +41,7 @@ struct State {
     tags: AtomicUsize,
     roots: AtomicUsize,
     arrived: AtomicBool,
+    resumed: AtomicBool,
     gate: Notify,
     failures: Mutex<Vec<String>>,
 }
@@ -195,6 +196,9 @@ impl Peer {
             failures.join("; ")
         }
     }
+    pub fn allow_resume(&self) {
+        self.state.resumed.store(true, Ordering::SeqCst);
+    }
     pub fn tag_calls(&self) -> usize {
         self.state.tags.load(Ordering::SeqCst)
     }
@@ -344,8 +348,10 @@ async fn iam_response(
     );
     state.tags.fetch_add(1, Ordering::SeqCst);
     if request.contains("Marker=next") {
-        if matches!(mode, Mode::Gate) && !state.arrived.swap(true, Ordering::SeqCst) {
-            state.gate.notify_waiters();
+        if matches!(mode, Mode::Gate) && !state.resumed.load(Ordering::SeqCst) {
+            if !state.arrived.swap(true, Ordering::SeqCst) {
+                state.gate.notify_waiters();
+            }
             let mut byte = [0];
             match socket.read(&mut byte).await {
                 Ok(0) => {}
