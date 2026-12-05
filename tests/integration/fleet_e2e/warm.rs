@@ -54,7 +54,7 @@ async fn warm_daemon_reuses_catalog_transport_and_credentials_and_drains() -> Re
         .await?;
         ensure!(
             number(&first_report, "/fleet/totals/resource_writes")? == 24,
-            "first writes"
+            "first writes: {first_report}"
         );
         for account in [FIRST, SECOND] {
             ensure!(
@@ -98,39 +98,39 @@ async fn warm_daemon_reuses_catalog_transport_and_credentials_and_drains() -> Re
         );
         ensure!(
             number(&second_report, "/fleet/totals/resource_writes")? == 0,
-            "unchanged writes"
+            "unchanged writes: {second_report}"
         );
         ensure!(
             number(&second_report, "/fleet/totals/rows")? == 24,
-            "unchanged row accounting"
+            "unchanged row accounting: {second_report}"
         );
         ensure!(
             number(&first_report, "/writer_cumulative_after/committed_pages")? == 8,
-            "first warm job bypassed group commit"
+            "first warm job bypassed group commit: {first_report}"
         );
         ensure!(
             number(&second_report, "/writer_cumulative_before/committed_pages")? == 8
                 && number(&second_report, "/writer_cumulative_after/committed_pages")? == 16,
-            "warm writer counters reset or committed pages were omitted"
+            "warm writer counters reset or committed pages were omitted: {second_report}"
         );
         ensure!(
             number(
                 &second_report,
                 "/writer_cumulative_after/payload_bytes_reserved"
             )? == 0,
-            "job published before writer payloads settled"
+            "job published before writer payloads settled: {second_report}"
         );
         ensure!(
-            number(&first_report, "/fleet/transport/requests_sent")? > 0
-                && number(&first_report, "/fleet/transport/bytes_read")? > 0
-                && number(&first_report, "/fleet/transport/request_errors")? == 0,
-            "first job transport counters"
+            transport_delta(&first_report, "requests_sent")? > 0
+                && transport_delta(&first_report, "bytes_read")? > 0
+                && transport_delta(&first_report, "request_errors")? == 0,
+            "first job transport counters: {first_report}"
         );
         ensure!(
-            number(&second_report, "/fleet/transport/requests_sent")? > 0
-                && number(&second_report, "/fleet/transport/bytes_read")? > 0
-                && number(&second_report, "/fleet/transport/request_errors")? == 0,
-            "warm job transport counters"
+            transport_delta(&second_report, "requests_sent")? > 0
+                && transport_delta(&second_report, "bytes_read")? > 0
+                && transport_delta(&second_report, "request_errors")? == 0,
+            "warm job transport counters: {second_report}"
         );
         ensure!(
             number(&second_report, "/credential_refresh_cumulative/admitted")?
@@ -201,6 +201,14 @@ async fn warm_daemon_reuses_catalog_transport_and_credentials_and_drains() -> Re
         "daemon summary count"
     );
     session.finish(Ok(())).await
+}
+
+fn transport_delta(report: &Value, field: &str) -> Result<u64> {
+    let before = number(report, &format!("/transport_cumulative_before/{field}"))?;
+    let after = number(report, &format!("/transport_cumulative_after/{field}"))?;
+    after
+        .checked_sub(before)
+        .with_context(|| format!("transport counter regressed for {field}: {report}"))
 }
 
 async fn ready(client: &Client, cancel: &CancellationToken) -> Result<()> {

@@ -1,7 +1,9 @@
 use super::*;
 use catalog_tool::{endpoints, kind_map, names, overlay, runtime_catalog, smithy};
+use inventory_core::catalog::runtime::RuntimeCatalog;
+use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     process::{Output, Stdio},
 };
 use tokio::process::{Child, Command};
@@ -40,29 +42,44 @@ fn copy_official_model(
             .then(|| name.clone())
         })
         .context("official service shape")?;
-    let operations_list = shapes
-        .get_mut(&service_shape)
-        .and_then(|shape| shape.get_mut("operations"))
-        .and_then(serde_json::Value::as_array_mut)
-        .context("official service operations")?;
-    *operations_list = operations_list
-        .iter()
-        .filter(|reference| {
-            reference
-                .get("target")
-                .and_then(serde_json::Value::as_str)
-                .is_some_and(|target| {
-                    operations
-                        .iter()
-                        .any(|operation| target.ends_with(&format!("#{operation}")))
-                })
-        })
-        .cloned()
-        .collect();
-    anyhow::ensure!(
-        operations_list.len() == operations.len(),
-        "selected official operations missing for {service}"
-    );
+    let selected_targets: HashSet<String> = {
+        let operations_list = shapes
+            .get_mut(&service_shape)
+            .and_then(|shape| shape.get_mut("operations"))
+            .and_then(serde_json::Value::as_array_mut)
+            .context("official service operations")?;
+        let selected: Vec<serde_json::Value> = operations_list
+            .iter()
+            .filter(|reference| {
+                reference
+                    .get("target")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|target| {
+                        operations
+                            .iter()
+                            .any(|operation| target.ends_with(&format!("#{operation}")))
+                    })
+            })
+            .cloned()
+            .collect();
+        anyhow::ensure!(
+            selected.len() == operations.len(),
+            "selected official operations missing for {service}"
+        );
+        let targets = selected
+            .iter()
+            .filter_map(|reference| reference.get("target").and_then(serde_json::Value::as_str))
+            .map(str::to_owned)
+            .collect();
+        *operations_list = selected;
+        targets
+    };
+    // Overlay validation walks operation shapes, not only the service operation list. Keep the
+    // chosen operations and all supporting non-operation shapes in this copied fixture.
+    shapes.retain(|name, shape| {
+        shape.get("type").and_then(serde_json::Value::as_str) != Some("operation")
+            || selected_targets.contains(name)
+    });
     let destination = destination
         .join("models")
         .join(service)
@@ -108,6 +125,42 @@ const APPREGISTRY_OPERATIONS: &[kind_map::OperationMapping] = &[
         kind: PARENT,
     },
 ];
+
+fn bootstrap_plan(
+    scope: overlay::Scope,
+    items: &str,
+    identity: &str,
+) -> Result<overlay::OperationOverlay> {
+    let mut plan = overlay::OperationOverlay::default();
+    plan.class = Some(overlay::OverlayClass::Enumerate);
+    plan.scope = Some(scope);
+    plan.items = Some(overlay::ItemSelector::parse(items)?);
+    plan.identity = Some(overlay::Identity::Key(vec![overlay::MemberPath::new(
+        identity,
+    )?]));
+    plan.paginator = Some(overlay::Paginator::None);
+    Ok(plan)
+}
+
+fn sts_fixture_policy() -> Result<overlay::ServiceOverlay> {
+    Ok(overlay::ServiceOverlay::new(
+        "sts",
+        vec![(
+            "GetCallerIdentity",
+            bootstrap_plan(overlay::Scope::Account, "$", "Account")?,
+        )],
+    )?)
+}
+
+fn ec2_fixture_policy() -> Result<overlay::ServiceOverlay> {
+    Ok(overlay::ServiceOverlay::new(
+        "ec2",
+        vec![(
+            "DescribeRegions",
+            bootstrap_plan(overlay::Scope::Region, "Regions", "RegionName")?,
+        )],
+    )?)
+}
 
 fn kind_source(map: bool) -> kind_map::MappingSource<'static> {
     kind_map::MappingSource {
@@ -310,7 +363,7 @@ impl Fixture {
         }
         let checked = overlay::check_policies(
             &source,
-            &[policy(map)?],
+            &[policy(map)?, sts_fixture_policy()?, ec2_fixture_policy()?],
             &catalog_tool::classes::DenyList::builtin(),
         )?;
         let registry_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("catalog/field-ids.txt");
@@ -344,14 +397,25 @@ impl Fixture {
         )?;
         std::fs::write(&config, "[profile tags]\nregion=us-east-1\n")?;
         let database = TestDatabase::create(&admin_url()?).await?;
+        let catalog_bytes = std::fs::read(&catalog)?;
+        let runtime = RuntimeCatalog::from_bytes(&catalog_bytes)?;
+        let registry = SchemaRegistry::new(&catalog_bytes, runtime.schemas().to_vec())?;
+        let store = PgStore::create(
+            &DatabaseUrl::parse(database.url())?,
+            registry,
+            PgWriteConfig::default(),
+        )
+        .await?;
+        store.close().await;
         let pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(1)
             .connect(database.url())
             .await?;
-        sqlx::query("INSERT INTO inventory.resources(account,region,kind,id,name,content_hash,first_seen,last_changed) VALUES($1,$2,$3,$4,NULL,'\\x00',1,1)")
-            .bind(ACCOUNT).bind(REGION).bind(OTHER).bind("same-id").execute(&pool).await?;
-        sqlx::query("INSERT INTO inventory.resources(account,region,kind,id,name,content_hash,first_seen,last_changed) VALUES($1,$2,$3,$4,NULL,'\\x00',1,1)")
-            .bind(ACCOUNT).bind(REGION).bind(PARENT).bind("same-id").execute(&pool).await?;
+        let content_hash = vec![0_u8; 32];
+        sqlx::query("INSERT INTO inventory.resources(account,region,kind,id,name,content_hash,first_seen,last_changed) VALUES($1,$2,$3,$4,NULL,$5,1,1)")
+            .bind(ACCOUNT).bind(REGION).bind(OTHER).bind("same-id").bind(&content_hash).execute(&pool).await?;
+        sqlx::query("INSERT INTO inventory.resources(account,region,kind,id,name,content_hash,first_seen,last_changed) VALUES($1,$2,$3,$4,NULL,$5,1,1)")
+            .bind(ACCOUNT).bind(REGION).bind(PARENT).bind("same-id").bind(&content_hash).execute(&pool).await?;
         sqlx::query("INSERT INTO inventory.tags(account,region,kind,id,tag_key,tag_value) VALUES($1,$2,$3,$4,'known','old')")
             .bind(ACCOUNT).bind(REGION).bind(PARENT).bind("same-id").execute(&pool).await?;
         sqlx::query("INSERT INTO inventory.tags(account,region,kind,id,tag_key,tag_value) VALUES($1,$2,$3,$4,'other','kept')")
@@ -393,19 +457,19 @@ impl Fixture {
         command.spawn().context("launching signed tag collector")
     }
     pub async fn collect(&self, peer: &peer::Peer, resume: bool, max_pages: u32) -> Result<Output> {
-        let mut child = self.spawn(peer, resume, max_pages)?;
-        match tokio::time::timeout(DEADLINE, child.wait()).await {
-            Ok(status) => {
-                status?;
-            }
+        let child = self.spawn(peer, resume, max_pages)?;
+        let output = match tokio::time::timeout(DEADLINE, child.wait_with_output()).await {
+            Ok(output) => output?,
             Err(error) => {
-                child.kill().await?;
+                // `wait_with_output` owns the child; dropping its future
+                // triggers the configured kill-on-drop guard.
                 return Err(error.into());
             }
-        }
-        Ok(tokio::time::timeout(DEADLINE, child.wait_with_output()).await??)
+        };
+        Ok(output)
     }
 }
+
 fn endpoint(service: &str, signing_name: &str) -> Result<endpoints::VerifiedEndpoint> {
     let url = "https://fixture.invalid";
     let properties =
