@@ -22,6 +22,24 @@ const MAX_TOKEN_FILE: u64 = 64 << 10;
 const MAX_CODE: usize = 64;
 const FORM_TYPE: &str = "application/x-www-form-urlencoded; charset=utf-8";
 
+/// Authenticate `credentials` with one signed GetCallerIdentity request.
+pub(super) fn caller_identity(
+    opts: &Options,
+    region: &str,
+    credentials: &Credentials,
+) -> Result<String> {
+    let body = form(&[("Action", "GetCallerIdentity"), ("Version", API_VERSION)]);
+    let xml = call(opts, region, "GetCallerIdentity", &body, Some(credentials))?;
+    let bad = || Error::Credentials("STS GetCallerIdentity returned no account".into());
+    let text = std::str::from_utf8(&xml).map_err(|_| bad())?;
+    let raw = element(text, "Account").ok_or_else(bad)?;
+    let account = xml_text(raw).ok_or_else(bad)?;
+    if account.len() != 12 || !account.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(bad());
+    }
+    Ok(account)
+}
+
 /// Credentials issued by STS, with their expiry as Unix seconds.
 pub(super) struct Issued {
     pub(super) credentials: Credentials,
@@ -94,7 +112,7 @@ fn call(
     body: &str,
     signer: Option<&Credentials>,
 ) -> Result<Vec<u8>> {
-    let (target, tls) = endpoint(opts, region)?;
+    let (target, dial, tls) = endpoint(opts, region)?;
     let host = remote::host_header(&target);
     let amz = sigv4::amz_date(super::now_unix());
     let amz_text = std::str::from_utf8(&amz)
@@ -138,8 +156,9 @@ fn call(
     if let Some(token) = session_token {
         headers.push(("x-amz-security-token", token));
     }
-    let reply = remote::request_with(
+    let reply = remote::request_with_authority(
         &target,
+        dial.as_ref(),
         "POST",
         &headers,
         body.as_bytes(),
@@ -168,7 +187,10 @@ fn copy_credentials(c: &Credentials) -> Credentials {
 
 /// The regional STS endpoint, or the test override. The override is `http://` or
 /// `https://` (the latter needs `Options::tls`); production always uses HTTPS.
-fn endpoint(opts: &Options, region: &str) -> Result<(Target, Option<Arc<rustls::ClientConfig>>)> {
+fn endpoint(
+    opts: &Options,
+    region: &str,
+) -> Result<(Target, Option<Target>, Option<Arc<rustls::ClientConfig>>)> {
     let Some(url) = &opts.sts_endpoint else {
         let tls = match &opts.tls {
             Some(config) => Arc::clone(config),
@@ -179,7 +201,20 @@ fn endpoint(opts: &Options, region: &str) -> Result<(Target, Option<Arc<rustls::
             port: 443,
             path: "/".to_owned(),
         };
-        return Ok((target, Some(tls)));
+        let dial = opts
+            .sts_connect_authority
+            .as_ref()
+            .map(|authority| {
+                remote::parse_http(&format!("http://{authority}"))
+                    .ok_or_else(|| Error::Endpoint("the STS dial authority is invalid".into()))
+            })
+            .transpose()?;
+        let tls = if opts.sts_override_tls == Some(false) {
+            None
+        } else {
+            Some(tls)
+        };
+        return Ok((target, dial, tls));
     };
     let (tls, plain, explicit_port) = match url.strip_prefix("https://") {
         Some(rest) => (true, format!("http://{rest}"), endpoint_has_port(rest)),
@@ -211,7 +246,7 @@ fn endpoint(opts: &Options, region: &str) -> Result<(Target, Option<Arc<rustls::
             ));
         }
     };
-    Ok((target, config))
+    Ok((target, None, config))
 }
 
 fn endpoint_has_port(rest: &str) -> bool {
@@ -401,6 +436,37 @@ fn error_code(body: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn caller_identity_is_one_signed_sts_request() {
+        let server = crate::creds::testkit::serve(|_| {
+            (
+                200,
+                "<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account></GetCallerIdentityResult></GetCallerIdentityResponse>".to_owned(),
+            )
+        });
+        let credentials = Credentials {
+            access_key_id: "AKIAEXAMPLE".to_owned(),
+            secret_access_key: "secret".to_owned(),
+            session_token: Some("session".to_owned()),
+        };
+        let opts = Options {
+            sts_endpoint: Some(server.url.clone()),
+            ..Options::default()
+        };
+        assert_eq!(
+            caller_identity(&opts, "us-east-1", &credentials).expect("identity"),
+            "123456789012"
+        );
+        let requests = server.requests();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(
+            requests[0].param("Action").as_deref(),
+            Some("GetCallerIdentity")
+        );
+        assert!(requests[0].header("authorization").is_some());
+        assert_eq!(requests[0].header("x-amz-security-token"), Some("session"));
+    }
 
     #[test]
     fn form_values_are_rfc3986_encoded() {

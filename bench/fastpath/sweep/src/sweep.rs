@@ -180,14 +180,35 @@ async fn prepare_schema(
 }
 
 /// Opens the credentials. Their refresher runs in a background thread after this returns.
-async fn open_credentials(profile: Option<String>) -> Result<(creds::CredentialsHandle, Duration)> {
+async fn open_credentials(
+    profile: Option<String>,
+    identity: Arc<std::sync::OnceLock<String>>,
+    provider_opts: creds::Options,
+    verifier_opts: creds::Options,
+) -> Result<(creds::CredentialsHandle, Duration)> {
     let started = Instant::now();
     let handle = tokio::task::spawn_blocking(move || {
-        creds::open(profile.as_deref(), creds::Options::default())
+        creds::open_bound(profile.as_deref(), provider_opts, verifier_opts, identity)
     })
     .await
     .map_err(|_| Error::Credentials("credential loading panicked".into()))??;
     Ok((handle, started.elapsed()))
+}
+
+fn credential_options(
+    tls: Option<Arc<rustls::ClientConfig>>,
+    over: Option<&crate::endpoints::Override>,
+) -> (creds::Options, creds::Options) {
+    let provider = creds::Options::default();
+    let mut verifier = creds::Options {
+        tls,
+        ..creds::Options::default()
+    };
+    if let Some(over) = over {
+        verifier.sts_connect_authority = Some(over.authority.clone());
+        verifier.sts_override_tls = Some(over.tls);
+    }
+    (provider, verifier)
 }
 
 /// The chains read the refreshing handle directly. Each method is a thin pass-through.
@@ -255,16 +276,24 @@ async fn sweep(
     stop_rx: watch::Receiver<Stop>,
     slot: &mut Option<Db>,
 ) -> Result<Report> {
-    // Credentials, TLS roots and the database open run together.
-    let (opened, loaded, tls) = tokio::join!(
-        open_database(cfg),
-        open_credentials(cfg.profile.clone()),
-        load_tls(cfg.ca_file.clone()),
-    );
+    // TLS roots and the database open together. Credential refresh is opened after TLS
+    // so its account verifier uses the same roots as the collector chains.
+    let (opened, tls) = tokio::join!(open_database(cfg), load_tls(cfg.ca_file.clone()));
     let (db, setup_time) = opened?;
     *slot = db;
-    let (handle, credentials_time) = loaded?;
     let tls = tls?;
+    let identity = Arc::new(std::sync::OnceLock::new());
+    // Credential-provider STS calls keep their own default AWS endpoint and system
+    // trust roots. Only the post-refresh account verifier uses the collector route.
+    let (provider_opts, verifier_opts) =
+        credential_options(tls.clone(), cfg.endpoint_override.as_ref());
+    let (handle, credentials_time) = open_credentials(
+        cfg.profile.clone(),
+        identity.clone(),
+        provider_opts,
+        verifier_opts,
+    )
+    .await?;
     let first = handle.snapshot();
     warn_if_expiring(first.expires_at, cfg.deadline);
     let ops = fastpath::ops::ALL;
@@ -291,6 +320,7 @@ async fn sweep(
         sweep_id: slot.as_ref().map_or(0, |d| d.sweep_id),
         t0,
         creds: Arc::new(handle),
+        identity,
         tls,
         over: cfg.endpoint_override.clone(),
         request_timeout: cfg.request_timeout,
@@ -484,6 +514,21 @@ fn read_bounded(path: &Path) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credential_provider_options_are_independent_of_collector_override() {
+        let over = crate::endpoints::Override::parse("http://127.0.0.1:9999").expect("override");
+        let (provider, verifier) = credential_options(None, Some(&over));
+        assert!(provider.sts_endpoint.is_none());
+        assert!(provider.sts_connect_authority.is_none());
+        assert!(provider.sts_override_tls.is_none());
+        assert!(provider.tls.is_none());
+        assert_eq!(
+            verifier.sts_connect_authority.as_deref(),
+            Some("127.0.0.1:9999")
+        );
+        assert_eq!(verifier.sts_override_tls, Some(false));
+    }
 
     fn scratch_file(name: &str, text: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("fastsweep-tls-{}", std::process::id()));

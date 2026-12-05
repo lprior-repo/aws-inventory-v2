@@ -291,6 +291,8 @@ pub struct Shared {
     /// Sweep start; chain offsets in the report count from here.
     pub t0: Instant,
     pub creds: Arc<dyn CredentialSource>,
+    /// Account established by GetCallerIdentity. Refresh validation reads this binding.
+    pub identity: Arc<std::sync::OnceLock<String>>,
     /// Required when any route uses TLS.
     pub tls: Option<Arc<rustls::ClientConfig>>,
     pub over: Option<Override>,
@@ -1241,6 +1243,7 @@ mod tests {
     ) -> Shared {
         Shared {
             sweep_id: 9,
+            identity: Arc::new(std::sync::OnceLock::new()),
             creds: Arc::new(Fixed(Arc::new(Credentials {
                 access_key_id: "AKIDEXAMPLE".into(),
                 secret_access_key: "secret".into(),

@@ -22,6 +22,7 @@ fn opts(url: &str) -> Options {
         sts_endpoint: Some(url.to_owned()),
         tls: None,
         refresh_margin_secs: REFRESH_MARGIN_SECS,
+        ..Options::default()
     }
 }
 
@@ -352,6 +353,7 @@ fn the_https_path_verifies_the_certificate_and_sends_the_request() {
         sts_endpoint: Some(stub.url.clone()),
         tls: Some(trusted),
         refresh_margin_secs: REFRESH_MARGIN_SECS,
+        ..Options::default()
     };
     let loaded = load_with_options(None, &get, &no_files(), &no_run, &with_roots)
         .expect("the trusted certificate is accepted");
@@ -366,6 +368,7 @@ fn the_https_path_verifies_the_certificate_and_sends_the_request() {
         sts_endpoint: Some(stub.url.clone()),
         tls: None,
         refresh_margin_secs: REFRESH_MARGIN_SECS,
+        ..Options::default()
     };
     assert!(load_with_options(None, &get, &no_files(), &no_run, &system).is_err());
 }
