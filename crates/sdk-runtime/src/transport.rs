@@ -21,7 +21,7 @@ use aws_smithy_runtime_api::client::{
 };
 use aws_smithy_types::body::SdkBody;
 use http::header::ACCEPT_ENCODING;
-use http::{HeaderValue, Uri};
+use http::{Extensions, HeaderValue, Uri};
 use hyper::rt::{Read, ReadBufCursor, Write};
 use hyper_rustls::HttpsConnectorBuilder;
 use hyper_util::client::legacy::Client;
@@ -339,6 +339,7 @@ impl HttpConnector for SdkConnector {
 struct ConnectionState {
     idle: AtomicBool,
     closing: AtomicBool,
+    protocol: AtomicU64,
     read_waker: Mutex<Option<Waker>>,
     pool: Option<Arc<PoolGeneration>>,
 }
@@ -353,6 +354,7 @@ impl ConnectionState {
         Self {
             idle: AtomicBool::new(false),
             closing: AtomicBool::new(false),
+            protocol: AtomicU64::new(0),
             read_waker: Mutex::new(None),
             pool,
         }
@@ -373,6 +375,36 @@ impl ConnectionState {
         if let Some(waker) = waker {
             waker.wake();
         }
+    }
+
+    fn is_http1(&self) -> bool {
+        self.protocol.load(Ordering::Acquire) == 1
+    }
+}
+
+#[derive(Clone)]
+struct ConnectionMarker {
+    lifecycle: Weak<ConnectionState>,
+    idle: Weak<IdleRegistry>,
+}
+
+impl ConnectionMarker {
+    fn report(&self, h2: bool) {
+        let Some(idle) = self.idle.upgrade() else {
+            return;
+        };
+        let registry = lock(&idle.state);
+        let Some(connection) = self.lifecycle.upgrade() else {
+            return;
+        };
+        if !connection.closing.load(Ordering::Acquire)
+            && !connection.pool.as_ref().is_some_and(|pool| pool.retired())
+        {
+            connection
+                .protocol
+                .store(if h2 { 2 } else { 1 }, Ordering::Release);
+        }
+        drop(registry);
     }
 }
 
@@ -571,13 +603,17 @@ impl IdleRegistry {
             }
         });
         let removed = if let Some(pool) = evicted.as_ref().and_then(|socket| socket.pool.as_ref()) {
-            pool.retire();
-            if registry
-                .clients
-                .get(&pool.origin)
-                .is_some_and(|client| Arc::ptr_eq(&client.pool, pool))
-            {
-                registry.clients.remove(&pool.origin)
+            if evicted.as_ref().is_some_and(|socket| !socket.is_http1()) {
+                pool.retire();
+                if registry
+                    .clients
+                    .get(&pool.origin)
+                    .is_some_and(|client| Arc::ptr_eq(&client.pool, pool))
+                {
+                    registry.clients.remove(&pool.origin)
+                } else {
+                    None
+                }
             } else {
                 None
             }
@@ -813,12 +849,17 @@ impl Service<Uri> for LimitedTcpConnector {
                 .into_inner();
             telemetry.opened();
             let lifecycle = Arc::new(ConnectionState::in_pool(pool));
+            let marker = ConnectionMarker {
+                lifecycle: Arc::downgrade(&lifecycle),
+                idle: Arc::downgrade(&idle),
+            };
             idle.register_connection(host, &lifecycle);
             let connection = PermittedIo {
                 inner: TokioIo::new(CountingStream {
                     inner: stream,
                     telemetry: Arc::clone(&telemetry),
                     lifecycle: Arc::clone(&lifecycle),
+                    marker: Some(marker),
                 }),
                 _permit: permit,
                 telemetry,
@@ -835,11 +876,15 @@ struct CountingStream {
     inner: TcpStream,
     telemetry: Arc<SocketTelemetry>,
     lifecycle: Arc<ConnectionState>,
+    marker: Option<ConnectionMarker>,
 }
 
 impl Connection for CountingStream {
     fn connected(&self) -> Connected {
-        Connected::new()
+        match &self.marker {
+            Some(marker) => Connected::new().extra(marker.clone()),
+            None => Connected::new(),
+        }
     }
 }
 impl AsyncRead for CountingStream {
@@ -1146,6 +1191,11 @@ where
                 }
             };
             let connected = connection.connected();
+            let mut extras = Extensions::new();
+            connected.get_extras(&mut extras);
+            if let Some(marker) = extras.get::<ConnectionMarker>() {
+                marker.report(connected.is_negotiated_h2());
+            }
             let version = if connected.is_negotiated_h2() {
                 http::Version::HTTP_2
             } else {

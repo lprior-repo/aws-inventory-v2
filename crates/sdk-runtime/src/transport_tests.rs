@@ -44,12 +44,21 @@ mod generations {
         Ok(connection)
     }
 
+    fn mark_http1(connection: &ConnectionState) {
+        connection.protocol.store(1, Ordering::Release);
+    }
+
+    fn mark_h2(connection: &ConnectionState) {
+        connection.protocol.store(2, Ordering::Release);
+    }
+
     #[test]
     fn eviction_replaces_only_victim_origin_before_next_admission() -> TestResult {
         let client = client()?;
         let (_first, first) = client.idle.client_for_request(A.into(), &client.factory);
         let old = generation(&client, A)?;
         let first_socket = socket(&client, A)?;
+        mark_h2(&first_socket);
         first.finish();
         let (_other, other) = client.idle.client_for_request(B.into(), &client.factory);
         let other_pool = generation(&client, B)?;
@@ -76,6 +85,39 @@ mod generations {
         ensure(
             !other_socket.closing.load(Ordering::Acquire),
             "unrelated socket was closed",
+        )
+    }
+
+    #[test]
+    fn http1_idle_eviction_preserves_sibling_pool_connections() -> TestResult {
+        let client = client()?;
+        let (_request, activity) = client.idle.client_for_request(A.into(), &client.factory);
+        let first = socket(&client, A)?;
+        let sibling = socket(&client, A)?;
+        mark_http1(&first);
+        mark_http1(&sibling);
+        let pool = generation(&client, A)?;
+        activity.finish();
+
+        ensure(
+            client.idle.evict_one(None, None)?,
+            "HTTP/1.1 idle socket was not evicted",
+        )?;
+        ensure(
+            first.closing.load(Ordering::Acquire),
+            "selected HTTP/1.1 socket stayed open",
+        )?;
+        ensure(
+            !sibling.closing.load(Ordering::Acquire),
+            "HTTP/1.1 sibling was closed",
+        )?;
+        ensure(
+            !pool.retired(),
+            "HTTP/1.1 idle eviction retired the whole pool",
+        )?;
+        ensure(
+            Arc::ptr_eq(&pool, &generation(&client, A)?),
+            "HTTP/1.1 idle eviction replaced the origin pool",
         )
     }
 
@@ -358,6 +400,7 @@ async fn transport_control_writes_do_not_revive_unused_connections() -> TestResu
         inner: socket,
         telemetry: Arc::new(super::SocketTelemetry::default()),
         lifecycle,
+        marker: None,
     };
     stream.write_all(b"control").await?;
     ensure(
