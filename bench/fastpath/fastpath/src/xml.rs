@@ -261,28 +261,37 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
         self.close_tag_slow(lt, t)
     }
 
-    /// The full end-tag rule: the name runs to the first `>` or whitespace, must equal
-    /// the start tag's name, and anything up to the `>` is skipped.
+    /// The full end-tag rule: the name must equal the start tag's name, followed by
+    /// XML `S` whitespace (space, tab, CR, or LF) and `>`, or by `>` directly.
     #[cold]
     #[inline(never)]
     fn close_tag_slow(&mut self, lt: usize, t: Tag) -> Result<(), DecodeError> {
         let start = lt + 2;
-        let mut end = start;
-        while let Some(&c) = self.b.get(end) {
-            if c == b'>' || c <= b' ' {
-                break;
-            }
-            end += 1;
-        }
         let expected = self
             .b
             .get(t.name_start as usize..t.name_end as usize)
             .ok_or(DecodeError::Eof)?;
+        let end = start
+            .checked_add(expected.len())
+            .ok_or(DecodeError::Eof)?;
+        if self.b.len() < end {
+            return Err(DecodeError::Eof);
+        }
         if self.b.get(start..end) != Some(expected) {
             return Err(DecodeError::Type(lt));
         }
-        self.i = self.find_byte(end, b'>')? + 1;
-        Ok(())
+        let mut at = end;
+        loop {
+            match self.b.get(at).copied() {
+                Some(b'>') => {
+                    self.i = at + 1;
+                    return Ok(());
+                }
+                Some(b' ' | b'\t' | b'\r' | b'\n') => at += 1,
+                Some(_) => return Err(DecodeError::Type(lt)),
+                None => return Err(DecodeError::Eof),
+            }
+        }
     }
 
     /// XML text span -> JSON string. Values up to 32 bytes with nothing to
@@ -403,16 +412,7 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
         if !self.is_close(lt) {
             return Err(DecodeError::Type(lt));
         }
-        // Scalar end tags get a structural check only: `</`, then `>` right after the
-        // start tag's name length. The name bytes are not compared, because the value is
-        // already bounded by this `<`; a same-length misspelled end tag such as `</Ix>` for
-        // `<Id>` therefore passes, while a wrong length fails. Container end tags keep the
-        // full name compare in `close_tag`.
-        let gt = lt + 2 + (t.name_end - t.name_start) as usize;
-        if self.b.get(gt) != Some(&b'>') {
-            return Err(DecodeError::Type(lt));
-        }
-        self.i = gt + 1;
+        self.close_tag(lt, t)?;
         Ok(Span {
             start: start as u32,
             end: lt as u32,

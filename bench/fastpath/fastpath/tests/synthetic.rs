@@ -280,22 +280,16 @@ fn a_mismatched_close_on_a_structure_is_rejected() {
 }
 
 #[test]
-fn scalar_closing_tags_get_a_structural_check() {
+fn scalar_closing_tags_require_the_same_name() {
     assert!(
         list_things_q_accepts("<Id>a</Id>"),
         "matching close is accepted"
     );
+    assert!(!list_things_q_accepts("<Id>a</Ix>"), "same length, other name");
+    assert!(!list_things_q_accepts("<Id>a</ID>"), "same length, other case");
     assert!(
-        list_things_q_accepts("<Id>a</Ix>"),
-        "same length, other name: structural check only, so accepted"
-    );
-    assert!(
-        list_things_q_accepts("<Id>a</ID>"),
-        "same length, other case: structural check only, so accepted"
-    );
-    assert!(
-        !list_things_q_accepts("<Id>a</Id >"),
-        "whitespace before > is not the structural form, so rejected"
+        list_things_q_accepts("<Id>a</Id >"),
+        "XML space before > is accepted"
     );
     assert!(!list_things_q_accepts("<Id>a</Idx>"), "longer close name");
     assert!(!list_things_q_accepts("<Id>a</I>"), "shorter close name");
