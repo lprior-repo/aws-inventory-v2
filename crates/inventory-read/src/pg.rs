@@ -45,12 +45,12 @@ impl Database {
             .acquire_timeout(acquire_timeout)
             .after_connect(|connection, _| {
                 Box::pin(async move {
-                    sqlx::query("SET search_path = inventory")
-                        .execute(&mut *connection)
-                        .await?;
-                    sqlx::query("SET default_transaction_read_only = on")
-                        .execute(connection)
-                        .await?;
+                    // These session settings are static and need no binds.
+                    sqlx::raw_sql(
+                        "SET search_path = inventory; SET default_transaction_read_only = on",
+                    )
+                    .execute(connection)
+                    .await?;
                     Ok(())
                 })
             })
