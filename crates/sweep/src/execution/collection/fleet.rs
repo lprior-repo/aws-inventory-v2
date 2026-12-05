@@ -95,12 +95,13 @@ fn select_regions(
     let Some(requested) = requested else {
         return Ok(regions);
     };
-    let requested: std::collections::BTreeSet<_> = requested.iter().map(RegionId::as_str).collect();
+    let mut remaining: std::collections::BTreeSet<_> =
+        requested.iter().map(RegionId::as_str).collect();
     let selected: Vec<_> = regions
         .into_iter()
-        .filter(|region| requested.contains(region.as_str()))
+        .filter(|region| remaining.remove(region.as_str()))
         .collect();
-    if selected.len() != requested.len() {
+    if !remaining.is_empty() {
         return Err(SweepError::Operation(
             "a fleet region was not returned by enabled-region discovery",
         ));
@@ -126,10 +127,35 @@ mod tests {
         );
         assert_eq!(
             select_regions(
-                vec![Region::Regional(east.clone()), Region::Regional(west)],
+                vec![
+                    Region::Regional(east.clone()),
+                    Region::Regional(west.clone()),
+                ],
                 Some(std::slice::from_ref(&east))
             )?,
-            vec![Region::Regional(east)]
+            vec![Region::Regional(east.clone())]
+        );
+        assert!(
+            select_regions(
+                vec![
+                    Region::Regional(east.clone()),
+                    Region::Regional(east.clone())
+                ],
+                Some(&[east.clone(), west.clone()])
+            )
+            .is_err()
+        );
+        assert_eq!(
+            select_regions(
+                vec![
+                    Region::Regional(east.clone()),
+                    Region::Regional(east.clone()),
+                    Region::Regional(west.clone()),
+                    Region::Regional(west.clone()),
+                ],
+                Some(&[west.clone(), east.clone()])
+            )?,
+            vec![Region::Regional(east), Region::Regional(west)]
         );
         Ok(())
     }

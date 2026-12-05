@@ -51,7 +51,6 @@ pub(super) fn augment(
     );
     let (augmented, relations) =
         runtime_catalog::augment_with_sources(bytes, &checked, &kinds, &endpoints, &sources)?;
-    inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&augmented)?;
     if report::read_text(&root.join("catalog/cloudcontrol-universal.json"))? != cfn {
         return Err(RuntimeInputsError::SourceChanged);
     }

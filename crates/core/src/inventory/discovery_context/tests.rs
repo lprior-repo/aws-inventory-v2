@@ -19,6 +19,45 @@ fn projection() -> Result<ContextProjectionPlan, RecordError> {
 }
 
 #[test]
+fn cached_page_projection_matches_individual_frames() -> TestResult {
+    let plan = projection()?;
+    let first_row = record("one", "secret")?;
+    let second_row = record("two", "secret")?;
+    let rows = [(0, &first_row), (1, &second_row)];
+    let response = record("response", "secret")?;
+    let request = record("request", "secret")?;
+    let service = ServiceId::parse("transfer")?;
+    let operation = OperationId::parse("ListAccesses")?;
+    let expected = rows
+        .iter()
+        .map(|(ordinal, row)| {
+            DiscoveryFrame::project(
+                service.clone(),
+                operation.clone(),
+                *ordinal,
+                &plan,
+                row,
+                &response,
+                &request,
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let (first, cache) = DiscoveryFrame::project_first(
+        (service.clone(), operation.clone(), None),
+        0,
+        &plan,
+        &first_row,
+        &response,
+        &request,
+    )?;
+    let second =
+        DiscoveryFrame::project_with((service, operation, None), 1, &plan, &second_row, &cache)?;
+    let actual = vec![first, second];
+    assert_eq!(actual, expected);
+    Ok(())
+}
+
+#[test]
 fn durable_restart_preserves_correlated_namespaces_and_all_ancestors() -> TestResult {
     let first = DiscoveryFrame::project(
         ServiceId::parse("transfer")?,

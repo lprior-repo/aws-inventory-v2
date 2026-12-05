@@ -5,6 +5,13 @@ pub use batch::{
 };
 mod commit;
 mod facets;
+#[cfg(feature = "memory-shadow")]
+pub mod memory_queue;
+#[cfg(feature = "memory-shadow")]
+mod memory_sweep;
+mod page_admission;
+#[cfg(feature = "memory-shadow")]
+pub use memory_sweep::{MemorySeed, MemorySweep, MemorySweepLimits, MemoryTrace};
 pub mod postgres;
 pub use postgres::{
     DatabaseUrl, FleetLease, FleetOwner, PgFleetRenewal, PgFleetStore, PgStore, PgWriteConfig,
@@ -17,6 +24,8 @@ mod reference_candidates;
 mod registry;
 pub use registry::CompleteCatalog;
 mod relation_permissions;
+#[cfg(feature = "memory-shadow")]
+mod staged_work;
 mod store_api;
 mod sweep_history;
 mod unobserved;
@@ -38,6 +47,8 @@ pub use projection_types::{
     ProjectionEdgeCursor, ProjectionEdgeHeader, ProjectionEdgePage, ProjectionResource,
     ProjectionState, ProjectionTag, ProjectionTagCursor, ProjectionTagPage,
 };
+#[cfg(feature = "memory-shadow")]
+pub use staged_work::{PreparedStage, StageError, StageLimits, StagedWork};
 pub use store_api::{InventoryStore, ProjectionDelivery, ProjectionSnapshotRead, ProjectionStore};
 pub use sweep_history::{LastSweep, RunStart, decide_start, last_completed_sweep, plan_run};
 pub use unobserved::UnobservedScope;
@@ -74,6 +85,9 @@ pub enum StoreError {
     CatalogMismatch,
     #[error("stale or invalid work lease")]
     StaleLease,
+    #[cfg(feature = "memory-shadow")]
+    #[error("operation cancelled before durable publication")]
+    Cancelled,
     #[error("fleet coordinator lease was lost or expired")]
     FleetLeaseLost,
     #[error("fleet scan contract does not match its coordinator or unfinished account work")]

@@ -31,12 +31,21 @@ pub(super) fn write(
     let options = SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated)
         .compression_level(Some(COMPRESSION_LEVEL))
-        .last_modified_time(fixed_timestamp()?)
-        .unix_permissions(0o644);
-    payloads
-        .iter()
-        .try_for_each(|(name, data)| write_entry(&mut writer, name, data, options))?;
-    write_entry(&mut writer, MANIFEST_NAME, manifest.as_bytes(), options)?;
+        .last_modified_time(fixed_timestamp()?);
+    payloads.iter().try_for_each(|payload| {
+        write_entry(
+            &mut writer,
+            &payload.name,
+            &payload.data,
+            options.unix_permissions(payload.mode),
+        )
+    })?;
+    write_entry(
+        &mut writer,
+        MANIFEST_NAME,
+        manifest.as_bytes(),
+        options.unix_permissions(0o644),
+    )?;
     writer.finish().map_err(zip_error)?;
     Ok(())
 }
@@ -68,9 +77,9 @@ pub(super) fn verify(
     if archive.len() != expected {
         return Err(invalid("ZIP entry count mismatch"));
     }
-    payloads
-        .iter()
-        .try_for_each(|(name, data)| verify_entry(&mut archive, name, data))?;
+    payloads.iter().try_for_each(|payload| {
+        verify_entry(&mut archive, &payload.name, &payload.data, payload.mode)
+    })?;
     let manifest_bytes = read_entry(&mut archive, &format!("{ARCHIVE_PREFIX}{MANIFEST_NAME}"))?;
     if manifest_bytes != manifest.as_bytes() {
         return Err(invalid("packaged manifest mismatch"));
@@ -82,8 +91,15 @@ fn verify_entry(
     archive: &mut ZipArchive<&mut File>,
     name: &str,
     data: &[u8],
+    mode: u32,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let bytes = read_entry(archive, &format!("{ARCHIVE_PREFIX}{name}"))?;
+    let entry_name = format!("{ARCHIVE_PREFIX}{name}");
+    let mut entry = archive.by_name(&entry_name).map_err(zip_error)?;
+    if entry.unix_mode().map(|actual| actual & 0o777) != Some(mode) {
+        return Err(invalid(format!("packaged mode mismatch: {name}")));
+    }
+    let mut bytes = Vec::new();
+    entry.read_to_end(&mut bytes)?;
     if sha256_hex(&bytes) != sha256_hex(data) {
         return Err(invalid(format!("packaged content hash mismatch: {name}")));
     }

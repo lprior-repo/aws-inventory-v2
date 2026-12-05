@@ -154,10 +154,17 @@ enum Worse {
     Neither,
 }
 fn direction(name: &str) -> Worse {
-    match name.split('.').next() {
-        Some("P1" | "P2" | "P3" | "P6" | "P7" | "P8") => Worse::Higher,
-        Some("P5" | "P9") => Worse::Lower,
-        _ => Worse::Neither,
+    match name {
+        "P9.cold_store_commits"
+        | "P4.cold_sdk_request_errors"
+        | "proxy.throttle_ppm_after_30s"
+        | "proxy.ms_to_90_percent_of_limit" => Worse::Higher,
+        "P9.cold_writer_rows_per_second" | "proxy.steady_requests_per_second" => Worse::Lower,
+        _ => match name.split('.').next() {
+            Some("P1" | "P2" | "P3" | "P6" | "P7" | "P8") => Worse::Higher,
+            Some("P5") => Worse::Lower,
+            _ => Worse::Neither,
+        },
     }
 }
 fn regressed(before: &Row, after: &Row, options: &Options) -> bool {
@@ -204,6 +211,7 @@ fn settings(table: &Table) -> BTreeSet<(&str, &str)> {
                     key.as_str(),
                     "profile"
                         | "proxy"
+                        | "proxy_measurement_semantics"
                         | "server_kind"
                         | "volume"
                         | "services"
@@ -214,9 +222,12 @@ fn settings(table: &Table) -> BTreeSet<(&str, &str)> {
                         | "idle_timeout_ms"
                         | "pool_idle_per_host"
                         | "catalog_sha256"
+                        | "collector.synchronous_commit"
+                        | "collector.synchronous_commit_source"
                         | "emulator_version"
                         | "seed_resources_and_edges"
                         | "seed_steps"
+                        | "seed_observation_semantics"
                         | "machine"
                         | "cores"
                         | "memory"
@@ -227,6 +238,13 @@ fn settings(table: &Table) -> BTreeSet<(&str, &str)> {
         .map(|(key, value)| (key.as_str(), value.as_str()))
         .collect()
 }
+fn proxy_measurement(table: &Table) -> Option<&str> {
+    table
+        .headers
+        .iter()
+        .find_map(|(key, value)| (key == "proxy_measurement_semantics").then_some(value.as_str()))
+}
+
 pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Result<Report, String> {
     for (label, table) in [("before", before), ("after", after)] {
         if let Some((_, status)) = table
@@ -237,7 +255,38 @@ pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Resul
             return Err(format!("{label} collector.success={status}; expected yes"));
         }
     }
+    if proxy_measurement(before) != proxy_measurement(after) {
+        return Err("proxy measurement semantics differ between reports".into());
+    }
     let mut report = Report::default();
+    let is_sweep = |table: &Table| {
+        table.rows.iter().any(|row| {
+            matches!(
+                row.name.as_str(),
+                "P1.cold_wall_ms" | "P9.cold_store_commits"
+            )
+        })
+    };
+    let evidence = |table: &Table| {
+        table
+            .headers
+            .iter()
+            .any(|(key, value)| key == "seed_fixture_parity" && value == "verified")
+            && table
+                .headers
+                .iter()
+                .any(|(key, value)| key == "publishable" && value == "yes")
+    };
+    let sweep_evidence_verified = match (is_sweep(before), is_sweep(after)) {
+        (false, false) => true,
+        (true, true) => evidence(before) && evidence(after),
+        _ => false,
+    };
+    if !sweep_evidence_verified {
+        report.lines.push(
+            "note: timing comparison only; one or both sweep tables lack required publication evidence, so timing changes are informational".into(),
+        );
+    }
     if settings(before) != settings(after) {
         if !options.allow_different_server {
             return Err(
@@ -272,10 +321,15 @@ pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Resul
         let measured = found
             .range
             .ok_or_else(|| format!("measurement {} unavailable in after", row.name))?;
-        let verdict = match (direction(&row.name), regressed(row, found, options)) {
-            (Worse::Neither, _) => "info",
-            (_, true) => "regressed",
-            (_, false) => "ok",
+        let verdict = match (
+            sweep_evidence_verified,
+            direction(&row.name),
+            regressed(row, found, options),
+        ) {
+            (false, _, _) => "info",
+            (_, Worse::Neither, _) => "info",
+            (_, _, true) => "regressed",
+            (_, _, false) => "ok",
         };
         report.regressed |= verdict == "regressed";
         report.lines.push(format!(
@@ -296,6 +350,25 @@ mod tests {
             name: name.into(),
             range: Some(Range { min, median, max }),
         }
+    }
+    #[test]
+    fn different_proxy_quota_definitions_cannot_be_compared() -> Result<(), String> {
+        let receipt = "measurement\tmin\tmedian\tmax\nproxy.rate\t1\t1\t1\n";
+        let legacy = parse_table(receipt)?;
+        let mut current = parse_table(receipt)?;
+        current.headers.push((
+            "proxy_measurement_semantics".into(),
+            "shared_decisions_v1".into(),
+        ));
+        for allow_different_server in [false, true] {
+            let options = Options {
+                allow_different_server,
+                ..Options::default()
+            };
+            assert!(compare(&legacy, &current, &options).is_err());
+            assert!(compare(&current, &current, &options).is_ok());
+        }
+        Ok(())
     }
     #[test]
     fn failed_collector_tables_are_not_regression_evidence() -> Result<(), String> {
@@ -348,18 +421,51 @@ mod tests {
                 assert!(!regressed(&before, &row(name, 105, 105, 105), &fixed));
                 assert!(regressed(&before, &row(name, 106, 106, 106), &fixed));
             });
-        ["P5", "P9"].iter().for_each(|name| {
+        [
+            "P5",
+            "P9.cold_writer_rows_per_second",
+            "proxy.steady_requests_per_second",
+        ]
+        .iter()
+        .for_each(|name| {
             assert!(regressed(
                 &row(name, 100, 100, 100),
                 &row(name, 94, 94, 94),
                 &Options::default()
             ))
         });
-        assert!(!regressed(
-            &row("P4", 1, 1, 1),
-            &row("P4", 9, 9, 9),
-            &Options::default()
-        ));
+        [
+            "P9.cold_store_commits",
+            "proxy.throttle_ppm_after_30s",
+            "proxy.ms_to_90_percent_of_limit",
+            "P4.cold_sdk_request_errors",
+        ]
+        .iter()
+        .for_each(|name| {
+            assert!(regressed(
+                &row(name, 100, 100, 100),
+                &row(name, 106, 106, 106),
+                &Options::default()
+            ))
+        });
+    }
+    #[test]
+    fn unverified_seed_parity_keeps_timing_comparison_informational() -> Result<(), String> {
+        let before = parse_table(
+            "# collector.success\tyes\n# seed_fixture_parity\tunverified: no row reconciliation\n# publishable\tnot publishable\nmeasurement\tmin\tmedian\tmax\nP1.cold_wall_ms\t100\t100\t100\n",
+        )?;
+        let after = parse_table(
+            "# collector.success\tyes\n# seed_fixture_parity\tunverified: no row reconciliation\n# publishable\tnot publishable\nmeasurement\tmin\tmedian\tmax\nP1.cold_wall_ms\t200\t200\t200\n",
+        )?;
+        let report = compare(&before, &after, &Options::default())?;
+        assert!(!report.regressed);
+        assert!(
+            report
+                .lines
+                .iter()
+                .any(|line| line.contains("timing comparison only"))
+        );
+        Ok(())
     }
     #[test]
     fn settings_and_missing_measurements_are_refused() -> Result<(), String> {
@@ -429,6 +535,7 @@ mod tests {
             "emulator_version",
             "seed_resources_and_edges",
             "seed_steps",
+            "seed_observation_semantics",
             "machine",
             "cores",
             "memory",

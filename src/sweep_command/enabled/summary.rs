@@ -3,11 +3,22 @@ use anyhow::Result;
 use inventory_sweep::{SweepMetrics, SweepSummary};
 use std::io::Write;
 
-pub(super) fn print_summary(summary: SweepSummary) -> Result<()> {
-    write_summary(&mut std::io::stdout().lock(), summary)
+pub(super) fn print_summary(
+    summary: SweepSummary,
+    writer_synchronous_commit: Option<&str>,
+) -> Result<()> {
+    write_summary(
+        &mut std::io::stdout().lock(),
+        summary,
+        writer_synchronous_commit,
+    )
 }
 
-fn write_summary(output: &mut impl Write, summary: SweepSummary) -> Result<()> {
+fn write_summary(
+    output: &mut impl Write,
+    summary: SweepSummary,
+    writer_synchronous_commit: Option<&str>,
+) -> Result<()> {
     let outcomes = summary.outcomes;
     writeln!(
         output,
@@ -26,7 +37,11 @@ fn write_summary(output: &mut impl Write, summary: SweepSummary) -> Result<()> {
     )?;
     write_metrics(output, &summary.metrics)?;
     write_timing_diagnostics(output, &summary.metrics)?;
-    write_aws_throttling(output, &summary.aws_limits)
+    write_aws_throttling(output, &summary.aws_limits)?;
+    if let Some(value) = writer_synchronous_commit {
+        writeln!(output, "collector_writer_synchronous_commit={value}")?;
+    }
+    Ok(())
 }
 
 fn write_timing_diagnostics(output: &mut impl Write, metrics: &SweepMetrics) -> Result<()> {

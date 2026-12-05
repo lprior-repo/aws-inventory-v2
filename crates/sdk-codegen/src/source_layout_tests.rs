@@ -54,6 +54,9 @@ fn member(name: &str) -> crate::model::FieldModel {
     crate::model::FieldModel {
         id: 0,
         name: name.to_owned(),
+        json_name: None,
+        xml_name: None,
+        http_payload: false,
         sdk_name: None,
         sdk_field_name: String::new(),
         sdk_field_optional: false,

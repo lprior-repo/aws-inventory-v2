@@ -900,3 +900,108 @@ async fn given_retryable_sdk_response_when_request_is_retried_then_signed_bodies
     assert!(!second.headers.contains_key("x-amz-content-sha256"));
     Ok(())
 }
+
+#[tokio::test]
+async fn given_apigatewayv2_json_tags_when_present_empty_or_populated_then_wire_presence_is_retained()
+-> TestResult {
+    use inventory_core::record::{FieldId, Key, Record, Value, ValueRef};
+
+    let compiled = fixture::compile("apigatewayv2", "2018-11-29", &["GetApi"])?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup("apigatewayv2", "GetApi")
+        .ok_or("GetApi plan absent")?;
+    let input = Record::encode(&Value::Map(std::collections::BTreeMap::from([(
+        Key::Field(FieldId::new(1313)?),
+        Value::Text("a123".to_owned()),
+    )])))?;
+    for (body, expected) in [
+        (
+            r#"{"apiId":"a123","name":"example","protocolType":"HTTP"}"#,
+            None,
+        ),
+        (
+            r#"{"apiId":"a123","name":"example","protocolType":"HTTP","tags":{}}"#,
+            Some(None),
+        ),
+        (
+            r#"{"apiId":"a123","name":"example","protocolType":"HTTP","tags":{"Team":"ops"}}"#,
+            Some(Some("ops")),
+        ),
+    ] {
+        let (result, _) = crate::sdk_test_support::invoke_replay_result(
+            plan,
+            "us-east-1",
+            &input,
+            body.as_bytes().to_vec(),
+        )
+        .await?;
+        let record = result?.record;
+        let actual = match record.root().get_field(FieldId::new(27120)?)? {
+            Some(ValueRef::Map(map)) => Some(match map.get_name("Team")? {
+                Some(ValueRef::Text(value)) => Some(value),
+                None => None,
+                other => return Err(format!("unexpected Team tag value: {other:?}").into()),
+            }),
+            None => None,
+            other => return Err(format!("unexpected tags value: {other:?}").into()),
+        };
+        assert_eq!(actual, expected);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn given_cloudfront_http_payload_collection_when_empty_or_populated_then_payload_and_pagination_decode()
+-> TestResult {
+    use inventory_core::record::{FieldId, Record, Value, ValueRef};
+
+    let compiled = fixture::compile("cloudfront", "2020-05-31", &["ListAnycastIpLists"])?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup("cloudfront", "ListAnycastIpLists")
+        .ok_or("ListAnycastIpLists plan absent")?;
+    for (body, expected_items, expected_marker) in [
+        (
+            r#"<AnycastIpListCollection xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Marker></Marker><MaxItems>100</MaxItems><Quantity>0</Quantity><IsTruncated>false</IsTruncated></AnycastIpListCollection>"#,
+            0,
+            None,
+        ),
+        (
+            r#"<AnycastIpListCollection xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Marker></Marker><MaxItems>100</MaxItems><Quantity>1</Quantity><IsTruncated>true</IsTruncated><NextMarker>page2</NextMarker><Items><AnycastIpListSummary><Id>example-id</Id><Name>example</Name><Status>Deployed</Status><Arn>arn:aws:cloudfront::123456789012:anycast-ip-list/example-id</Arn><IpCount>21</IpCount><LastModifiedTime>2026-12-04T00:00:00Z</LastModifiedTime></AnycastIpListSummary></Items></AnycastIpListCollection>"#,
+            1,
+            Some("page2"),
+        ),
+    ] {
+        let input = Record::encode(&Value::Map(std::collections::BTreeMap::new()))?;
+        let (result, _) = crate::sdk_test_support::invoke_replay_result(
+            plan,
+            "us-east-1",
+            &input,
+            body.as_bytes().to_vec(),
+        )
+        .await?;
+        let record = result?.record;
+        let Some(ValueRef::Map(payload)) = record.root().get_field(FieldId::new(1291)?)? else {
+            return Err("HTTP payload collection was absent".into());
+        };
+        let truncated = match payload.get_field(FieldId::new(13838)?)? {
+            Some(ValueRef::Bool(value)) => value,
+            other => return Err(format!("unexpected IsTruncated value: {other:?}").into()),
+        };
+        assert_eq!(truncated, expected_marker.is_some());
+        let item_count = match payload.get_field(FieldId::new(13911)?)? {
+            Some(ValueRef::List(items)) => items.count()?,
+            None => 0,
+            other => return Err(format!("unexpected payload Items value: {other:?}").into()),
+        };
+        assert_eq!(item_count, expected_items);
+        let marker = match payload.get_field(FieldId::new(17452)?)? {
+            Some(ValueRef::Text(value)) => Some(value),
+            None => None,
+            other => return Err(format!("unexpected NextMarker value: {other:?}").into()),
+        };
+        assert_eq!(marker, expected_marker);
+    }
+    Ok(())
+}

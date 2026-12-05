@@ -22,7 +22,12 @@ const ARCHIVE_PREFIX: &str = "aws-inventory-rs/";
 
 const HASH_BUFFER_BYTES: usize = 8192;
 
-pub(super) type Payload = (String, Vec<u8>);
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Payload {
+    pub name: String,
+    pub data: Vec<u8>,
+    pub mode: u32,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackageReceipt {
@@ -105,7 +110,25 @@ fn read_payload(
             absolute.display()
         )));
     }
-    Ok(((slash_path(relative), data), next))
+    Ok((
+        Payload {
+            name: slash_path(relative),
+            data,
+            mode: package_mode(&before),
+        },
+        next,
+    ))
+}
+
+fn package_mode(metadata: &Metadata) -> u32 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o111 != 0 {
+            return 0o755;
+        }
+    }
+    0o644
 }
 
 fn read_snapshot(file: &mut File, length: u64) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
@@ -120,10 +143,10 @@ fn read_snapshot(file: &mut File, length: u64) -> Result<Vec<u8>, Box<dyn std::e
 fn build_manifest(payloads: &[Payload]) -> String {
     payloads
         .iter()
-        .fold(String::new(), |mut manifest, (name, data)| {
-            manifest.push_str(&sha256_hex(data));
+        .fold(String::new(), |mut manifest, payload| {
+            manifest.push_str(&sha256_hex(&payload.data));
             manifest.push_str("  ");
-            manifest.push_str(name);
+            manifest.push_str(&payload.name);
             manifest.push('\n');
             manifest
         })

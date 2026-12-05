@@ -155,18 +155,33 @@ pub(in crate::inventory) fn overlay(
         .iter()
         .filter(|path| !current.contains_key(*path))
         .for_each(|path| {
-            merged.retain(|candidate, _| !candidate.starts_with(path));
-            owners.retain(|candidate, _| !candidate.starts_with(path));
+            remove_prefix(merged, path);
+            remove_prefix(owners, path);
         });
     current.into_iter().for_each(|(path, value)| {
         if !matches!(value, Value::Map(_)) {
-            merged.retain(|candidate, _| !candidate.starts_with(&path));
-            owners.retain(|candidate, _| !candidate.starts_with(&path));
+            remove_prefix(merged, &path);
+            remove_prefix(owners, &path);
         }
         merged.insert(path.clone(), value);
         owners.insert(path, facet);
     });
     Ok(())
+}
+
+fn remove_prefix<V>(map: &mut BTreeMap<Path, V>, prefix: &[Key]) {
+    // Lexicographic path ordering keeps every descendant in one contiguous range.
+    let keys = map
+        .range::<[Key], _>((
+            std::ops::Bound::Included(prefix),
+            std::ops::Bound::Unbounded,
+        ))
+        .take_while(|(candidate, _)| candidate.starts_with(prefix))
+        .map(|(candidate, _)| candidate.clone())
+        .collect::<Vec<_>>();
+    keys.into_iter().for_each(|key| {
+        drop(map.remove(&key));
+    });
 }
 
 pub(in crate::inventory) fn record(fields: Fields) -> Result<Record, StoreError> {
@@ -205,4 +220,122 @@ pub(in crate::inventory) fn record(fields: Fields) -> Result<Record, StoreError>
         None => Value::Map(BTreeMap::new()),
     };
     Ok(Record::encode(&root)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn path(parts: &[&str]) -> Path {
+        parts
+            .iter()
+            .map(|part| Key::Name((*part).to_owned()))
+            .collect()
+    }
+
+    fn field(parts: &[&str], value: &str) -> (Path, Value) {
+        (path(parts), Value::Text(value.to_owned()))
+    }
+
+    #[test]
+    fn prefix_removal_keeps_adjacent_nonmatching_paths() {
+        let mut fields = BTreeMap::from([
+            field(&["a"], "container"),
+            field(&["a", "b"], "child"),
+            field(&["a", "b", "c"], "nested"),
+            field(&["aa"], "adjacent"),
+            field(&["b"], "later"),
+        ]);
+        remove_prefix(&mut fields, &path(&["a"]));
+        assert_eq!(
+            fields.keys().cloned().collect::<Vec<_>>(),
+            [path(&["aa"]), path(&["b"])]
+        );
+    }
+
+    #[test]
+    fn scalar_overlay_removes_existing_descendants_and_ownership() -> Result<(), StoreError> {
+        let mut merged = BTreeMap::from([
+            (path(&["a"]), Value::Map(BTreeMap::new())),
+            field(&["a", "b"], "old child"),
+            field(&["a", "c"], "old sibling"),
+            field(&["z"], "unrelated"),
+        ]);
+        let mut owners = BTreeMap::from([
+            (path(&["a"]), 0),
+            (path(&["a", "b"]), 0),
+            (path(&["a", "c"]), 0),
+            (path(&["z"]), 0),
+        ]);
+        let owned = encode_paths(std::iter::empty::<&[Key]>())?;
+        overlay(
+            &mut merged,
+            &mut owners,
+            &owned,
+            BTreeMap::from([field(&["a"], "new scalar")]),
+            1,
+        )?;
+        assert_eq!(
+            merged.get(&path(&["a"])),
+            Some(&Value::Text("new scalar".into()))
+        );
+        assert!(!merged.contains_key(&path(&["a", "b"])));
+        assert!(!merged.contains_key(&path(&["a", "c"])));
+        assert_eq!(owners.get(&path(&["a"])), Some(&1));
+        assert!(!owners.contains_key(&path(&["a", "b"])));
+        assert!(!owners.contains_key(&path(&["a", "c"])));
+        assert!(merged.contains_key(&path(&["z"])));
+        Ok(())
+    }
+
+    #[test]
+    fn tombstone_removes_only_the_owned_subtree() -> Result<(), StoreError> {
+        let mut merged = BTreeMap::from([
+            (path(&["a"]), Value::Map(BTreeMap::new())),
+            field(&["a", "b"], "removed"),
+            field(&["a", "c"], "retained"),
+            field(&["z"], "unrelated"),
+        ]);
+        let mut owners = BTreeMap::from([
+            (path(&["a"]), 0),
+            (path(&["a", "b"]), 0),
+            (path(&["a", "c"]), 0),
+            (path(&["z"]), 0),
+        ]);
+        let removed = path(&["a", "b"]);
+        let owned = encode_paths([removed.as_slice()])?;
+        overlay(&mut merged, &mut owners, &owned, Fields::new(), 1)?;
+        assert!(!merged.contains_key(&removed));
+        assert!(!owners.contains_key(&removed));
+        assert_eq!(
+            merged.get(&path(&["a", "c"])),
+            Some(&Value::Text("retained".into()))
+        );
+        assert_eq!(owners.get(&path(&["a", "c"])), Some(&0));
+        assert!(merged.contains_key(&path(&["a"])));
+        assert!(merged.contains_key(&path(&["z"])));
+        Ok(())
+    }
+
+    #[test]
+    fn container_overlay_preserves_lower_facet_children() -> Result<(), StoreError> {
+        let mut merged = BTreeMap::from([field(&["a", "b"], "child")]);
+        let mut owners = BTreeMap::from([(path(&["a", "b"]), 0)]);
+        let owned = encode_paths(std::iter::empty::<&[Key]>())?;
+        overlay(
+            &mut merged,
+            &mut owners,
+            &owned,
+            BTreeMap::from([(path(&["a"]), Value::Map(BTreeMap::new()))]),
+            1,
+        )?;
+        assert!(matches!(merged.get(&path(&["a"])), Some(Value::Map(fields)) if fields.is_empty()));
+        assert_eq!(
+            merged.get(&path(&["a", "b"])),
+            Some(&Value::Text("child".into()))
+        );
+        assert_eq!(owners.get(&path(&["a"])), Some(&1));
+        assert_eq!(owners.get(&path(&["a", "b"])), Some(&0));
+        Ok(())
+    }
 }

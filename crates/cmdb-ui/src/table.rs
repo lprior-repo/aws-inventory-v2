@@ -182,6 +182,10 @@ impl ResourceTable {
         self.data.visual_graph()
     }
 
+    pub(crate) fn graph_node_count(&self) -> usize {
+        self.data.visual_node_count()
+    }
+
     pub fn apply_snapshot(
         &mut self,
         cx: &mut Cx,

@@ -59,6 +59,8 @@ pub struct SharedSweepConfig {
     pub idle_timeout: Duration,
     pub idle_per_host: usize,
     pub ca_bundle: Option<std::path::PathBuf>,
+    /// Materialize per bucket observations into each account summary.
+    pub report_aws_limits: bool,
 }
 
 impl Default for SharedSweepConfig {
@@ -69,6 +71,7 @@ impl Default for SharedSweepConfig {
             idle_timeout: Duration::from_secs(2),
             idle_per_host: 2,
             ca_bundle: None,
+            report_aws_limits: true,
         }
     }
 }
@@ -82,6 +85,7 @@ pub struct SharedSweep<'a, 'catalog> {
     pub(super) client: SharedHttpClient,
     statistics: StatisticsHandle,
     response_body_limit: usize,
+    report_aws_limits: bool,
     pub(super) pages: PageSlots,
 }
 
@@ -139,6 +143,7 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
             client,
             statistics,
             response_body_limit: options.response_body_limit,
+            report_aws_limits: options.report_aws_limits,
             pages: PageSlots::new(options.page_slots),
         })
     }
@@ -254,7 +259,9 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
         ));
         let mut summary =
             super::supervise(&runtime.executor, collection, control.cancel.cancelled()).await?;
-        summary.aws_limits = runtime.executor.bucket_limits();
+        if self.report_aws_limits {
+            summary.aws_limits = runtime.executor.bucket_limits();
+        }
         Ok(progress.finish(summary).into())
     }
 

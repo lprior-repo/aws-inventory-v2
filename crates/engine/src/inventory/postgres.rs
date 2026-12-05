@@ -142,6 +142,14 @@ impl PgStore {
         self.config
     }
 
+    /// Reads the effective session setting from the writer pool. This is a
+    /// diagnostic for benchmark publication, not a collection hot-path check.
+    pub async fn synchronous_commit_setting(&self) -> Result<String, StoreError> {
+        Ok(sqlx::query_scalar("SHOW synchronous_commit")
+            .fetch_one(&self.pool)
+            .await?)
+    }
+
     pub fn validate_catalog(&self, catalog: &[u8]) -> std::future::Ready<Result<(), StoreError>> {
         let result = if catalog.len() > MAX_CATALOG_BYTES {
             Err(StoreError::Invalid("catalog size exceeds bounds"))

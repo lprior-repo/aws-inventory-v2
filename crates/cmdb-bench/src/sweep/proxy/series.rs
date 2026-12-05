@@ -7,7 +7,7 @@ fn validate(samples: &[Sample]) -> Result<(), String> {
         let mut pair = pair.iter();
         let a = pair.next().ok_or("missing sample")?;
         let b = pair.next().ok_or("missing sample")?;
-        if b.0 <= a.0 || b.1 < a.1 || b.2 < a.2 {
+        if b.0 <= a.0 || b.1 < a.1 || b.2 < a.2 || b.2 > b.1 {
             return Err("nonmonotonic proxy recording".into());
         }
         Ok(())
@@ -61,11 +61,11 @@ pub(super) fn measurements(
     };
     let share = if end.0 > 30_000 {
         let start = at(samples, 30_000)?;
-        let responses = end.1.saturating_sub(start.1);
-        if responses == 0 {
+        let decisions = end.1.saturating_sub(start.1);
+        if decisions == 0 {
             None
         } else {
-            Some(scale(end.2.saturating_sub(start.2), 1_000_000, responses)?)
+            Some(scale(end.2.saturating_sub(start.2), 1_000_000, decisions)?)
         }
     } else {
         None
@@ -140,6 +140,15 @@ mod tests {
         assert_eq!(
             measurements(&[(0, 0, 0), (31_000, 0, 0)], 20)?.get(1),
             Some(&("proxy.throttle_ppm_after_30s", None))
+        );
+        assert!(measurements(&[(0, 0, 0), (31_000, 1, 2)], 20).is_err());
+        assert_eq!(
+            measurements(&[(0, 5, 1)], 20)?,
+            vec![
+                ("proxy.steady_requests_per_second", None),
+                ("proxy.throttle_ppm_after_30s", None),
+                ("proxy.ms_to_90_percent_of_limit", None),
+            ]
         );
         assert!(measurements(&[(0, 0, 0)], 0).is_err());
         assert!(measurements(&[], 20).is_err());

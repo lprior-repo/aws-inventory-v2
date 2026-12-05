@@ -65,6 +65,12 @@ async fn run_open(
         return Err(Error::Invalid("warm service requires if-present resume"));
     }
     let shard = options.shard;
+    // Bucket-limit samples are useful to the one-shot CLI only. They are
+    // excluded from warm job reports, so do not retain them across jobs.
+    let options = RunnerOptions {
+        collect_aws_limits: false,
+        ..options
+    };
     let runner = PgRunner::new(plan, catalog, store, options)
         .await
         .map_err(|_| Error::Invalid("fleet runner initialization"))?;

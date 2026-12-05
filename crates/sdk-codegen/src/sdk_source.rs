@@ -89,6 +89,9 @@ fn parse_client_operation(source: &str) -> Option<(String, String, String)> {
 }
 
 fn client_method_is_deprecated(source: &str, method: &str) -> bool {
+    if !source.contains("deprecated") {
+        return false;
+    }
     syn::parse_file(source).ok().is_some_and(|file| {
         file.items.iter().any(|item| {
             let syn::Item::Impl(item) = item else {
@@ -225,6 +228,10 @@ mod tests {
         ));
         assert!(!client_method_is_deprecated(
             "impl Client { #[deprecated] pub fn old_api(&self) {} pub fn current(&self) {} }",
+            "current"
+        ));
+        assert!(!client_method_is_deprecated(
+            "impl Client { pub fn current(&self) {} }",
             "current"
         ));
     }
