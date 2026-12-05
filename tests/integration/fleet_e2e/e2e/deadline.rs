@@ -18,12 +18,18 @@ async fn fleet_parallel_worker_deadline_releases_claims_and_preserves_resume_cur
 }
 
 async fn exercise(session: &mut Session, script: &Script) -> Result<()> {
+    // Keep the selected roots stable across baseline and deadline runs. The deadline
+    // scenario intentionally gates only the EC2 continuation; changing selectors after
+    // baseline would make the sibling outcome depend on a different plan.
+    parallel_budget(session, 40)?;
     let baseline = session
         .fixture
         .collect(&session.peer, session.database.url())
         .await?;
     ensure!(baseline.code == Some(0), "deadline baseline failed");
-    parallel_budget(session, 1)?;
+    // Leave enough room for debug ARM worker scheduling while staying inside
+    // the test's bounded cancellation/reporting budget.
+    parallel_budget(session, 4)?;
     script.set_phase(Phase::Blocked)?;
     let directory = session.fixture.root.path().join("deadline-partial-e2e");
     let (collected, checkpoint) = tokio::join!(run(session, &directory), async {
@@ -43,12 +49,21 @@ async fn exercise(session: &mut Session, script: &Script) -> Result<()> {
     );
     let report = artifacts::receipt(&directory, &output).await?;
     artifacts::status(&report, "partial", 2, false, true, true)?;
-    artifacts::fleet_outcomes(&directory, &report, "timed_out", "complete").await?;
+    artifacts::fleet_outcomes(&directory, &report, "timed_out", "complete")
+        .await
+        .with_context(|| {
+            let history = script.history().unwrap_or_default();
+            let tail = history.iter().rev().take(8).collect::<Vec<_>>();
+            format!(
+                "deadline account outcome mismatch: receipt={report}; stderr={}; script_tail={tail:?}",
+                String::from_utf8_lossy(&output.stderr)
+            )
+        })?;
     ensure!(
         fixture::number(&report, "/phases/durable_collection_elapsed_ms")? < 8_000,
         "parallel deadline failed to cancel blocked work promptly"
     );
-    assertions::sql_state(session, Image::Changed).await?;
+    assertions::sql_state_with_buckets(session, Image::Changed, 0).await?;
     artifacts::exports(session, &directory, &report, Image::Changed).await?;
     let checkpoint = assertions::checkpoint(session).await?;
     ensure!(

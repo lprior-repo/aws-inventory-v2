@@ -97,8 +97,8 @@ async fn fleet_contract_profiles_pages_and_unchanged_rows_are_account_isolated()
 
         let before = session.snapshots().await?;
         ensure!(
-            before.iter().all(|row| row.1 == "global"),
-            "global root gained a regional identity"
+            before.iter().all(|row| row.1 == REGION),
+            "regional EC2 root lost its regional identity"
         );
         let second = session
             .fixture

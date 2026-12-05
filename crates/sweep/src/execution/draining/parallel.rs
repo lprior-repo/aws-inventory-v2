@@ -6,6 +6,10 @@ use super::*;
 mod activity;
 pub(super) use activity::Activity;
 
+// Debug page-worker futures exceed the platform's default thread stack.
+#[cfg(debug_assertions)]
+const DEBUG_PAGE_WORKER_STACK_SIZE: usize = 8_388_608;
+
 pub(super) async fn run(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     sweep: &SweepId,
@@ -144,28 +148,29 @@ fn scoped(
         let mut failure = None;
         for (ordinal, (ledger, width)) in owned.iter().zip(widths).enumerate() {
             let activity = &activity;
-            let spawned = std::thread::Builder::new()
-                .name(format!("inventory-page-{ordinal}"))
-                .spawn_scoped(scope, move || {
-                    let mut guard = CancelOnDrop::new(executor);
-                    let result = handle.block_on(run_active(
-                        context,
-                        sweep,
-                        budget,
-                        exhausted,
-                        Worker {
-                            ledger,
-                            all: owned,
-                            concurrency: *width,
-                            activity: Some(activity),
-                        },
-                    ));
-                    if result.is_err() {
-                        executor.cancel();
-                    }
-                    guard.armed = false;
-                    result
-                });
+            let builder = std::thread::Builder::new().name(format!("inventory-page-{ordinal}"));
+            #[cfg(debug_assertions)]
+            let builder = builder.stack_size(DEBUG_PAGE_WORKER_STACK_SIZE);
+            let spawned = builder.spawn_scoped(scope, move || {
+                let mut guard = CancelOnDrop::new(executor);
+                let result = handle.block_on(run_active(
+                    context,
+                    sweep,
+                    budget,
+                    exhausted,
+                    Worker {
+                        ledger,
+                        all: owned,
+                        concurrency: *width,
+                        activity: Some(activity),
+                    },
+                ));
+                if result.is_err() {
+                    executor.cancel();
+                }
+                guard.armed = false;
+                result
+            });
             match spawned {
                 Ok(worker) => workers.push(worker),
                 Err(error) => {
