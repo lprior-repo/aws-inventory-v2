@@ -41,7 +41,8 @@ pub enum Shard {
         prefix: &'static str,
     },
     /// awsJson: one string member holding a name prefix (CloudWatch Logs
-    /// `logGroupNamePrefix`). `column` is the table column that holds the name.
+    /// `logGroupNamePrefix`). `column` is the table column that holds the name. Logs sorts
+    /// its results by name, so the sweep also checks the order of every page of this shard.
     Prefix {
         member: &'static str,
         column: &'static str,
@@ -58,12 +59,19 @@ pub enum Shard {
 
 /// Values one `BeginsWith` parameter filter accepts (SSM DescribeParameters).
 pub const MAX_BEGINS_WITH: usize = 50;
-/// Characters a CloudWatch Logs log group name may use.
+/// Characters a CloudWatch Logs log group name may use. The pinned model's `LogGroupName` pattern
+/// is `^[\.\-_/#A-Za-z0-9]+$`; a test checks this set against that pattern, so a changed pattern
+/// fails the build's tests.
 pub const LOG_NAME_CHARS: &str =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-/.#";
-/// Characters an SSM parameter name may use.
+/// Characters an SSM parameter name may use. The pinned model gives `PSParameterName` a length
+/// limit and no pattern, so this set comes from the AWS Systems Manager documentation: letters,
+/// digits, `_`, `.`, `-` and `/`. A name with another first character is listed unsharded.
 pub const PARAMETER_NAME_CHARS: &str =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-/";
+/// The shortest name either service accepts (`smithy.api#length` min 1 on `LogGroupName` and
+/// `PSParameterName`). The name tree has no empty prefix because no name is empty.
+pub const MIN_NAME_LENGTH: usize = 1;
 /// Characters of each name the name histogram keeps. Prefixes are expanded only up to this length.
 pub const NAME_DEPTH: usize = 32;
 
@@ -77,18 +85,21 @@ pub struct Leaf {
 /// A complete, prefix-free set of name prefixes, counted from the previous sweep's histogram.
 ///
 /// `heads` holds `(first NAME_DEPTH characters of a name, names with that head)`. The tree
-/// starts with one lane per character of `chars`. A lane whose count exceeds `heavy` is
-/// replaced by one child per character, heaviest first, while the total stays within `budget`.
-/// A prefix whose exact name the histogram has seen is never expanded, and nothing expands
-/// past `NAME_DEPTH` characters.
+/// starts with one leaf per character of `chars`. A leaf whose count exceeds `heavy` is
+/// replaced by one child leaf per character, heaviest first, while the cost stays within `budget`.
+/// The cost of a tree is its leaves plus its expanded prefixes, which are the exact-name shards
+/// [`expanded_prefixes`] lists. So a tree of cost at most `budget` needs at most `budget`
+/// requests, with or without the `Equals` chunks of SSM. A prefix whose exact name the
+/// histogram has seen is never expanded, and nothing expands past `NAME_DEPTH` characters.
 ///
 /// Every name whose characters all come from `chars` matches exactly one leaf, except a name
 /// equal to an expanded prefix. No leaf can select that name, so [`expanded_prefixes`] lists
 /// those prefixes and each needs its own exact-name shard.
 ///
 /// Returns `None` when the alphabet is unusable (empty, repeated, or with a head outside it)
-/// or when `budget` cannot hold one lane per character. The caller then runs one unsharded
-/// request.
+/// or when `budget` cannot hold one leaf per character. The caller then runs one unsharded
+/// request. The returned tree costs at most `budget` requests: `leaves.len()` plus
+/// `expanded_prefixes(&leaves).len()`.
 pub fn name_leaves(
     chars: &str,
     heads: &[(String, u64)],
@@ -124,6 +135,9 @@ pub fn name_leaves(
             }
         })
         .collect();
+    // Leaves plus expanded prefixes. Expanding one leaf replaces it by `chars.len()` leaves
+    // and adds one expanded prefix, so the cost grows by `chars.len()`.
+    let mut cost = chars.len();
     loop {
         let heaviest = (0..leaves.len())
             .filter(|&i| {
@@ -132,9 +146,10 @@ pub fn name_leaves(
             })
             .max_by_key(|&i| leaves[i].count);
         let Some(i) = heaviest else { break };
-        if leaves.len() - 1 + chars.len() > budget {
+        if cost + chars.len() > budget {
             break;
         }
+        cost += chars.len();
         let node = leaves.swap_remove(i).prefix;
         for c in &chars {
             let prefix = format!("{node}{c}");
@@ -320,10 +335,23 @@ mod name_tests {
             };
             let leaves = name_leaves(&chars_text, &heads, budget, 10).expect("complete alphabet");
             assert!(leaves.len() >= chars.len());
-            assert!(leaves.len() <= budget);
+            assert!(leaves.len() + expanded_prefixes(&leaves).len() <= budget);
+            assert!(
+                leaves.iter().all(|l| l.prefix.len() >= MIN_NAME_LENGTH),
+                "no leaf is the empty name"
+            );
             // Every name is probed, plus every short string over the charset and the stress set.
             let mut probes = names.clone();
             probes.extend(stress_names(&mut rng, &chars, &leaves, &names));
+            // Case variants of every name. A variant is a valid name only when the charset
+            // covers its characters, so the others are left out of the property.
+            for name in &names {
+                for variant in [name.to_ascii_uppercase(), name.to_ascii_lowercase()] {
+                    if variant.chars().all(|c| chars.contains(&c)) {
+                        probes.push(variant);
+                    }
+                }
+            }
             for len in 1..=2 {
                 let mut stack = vec![String::new()];
                 while let Some(s) = stack.pop() {
@@ -375,7 +403,7 @@ mod name_tests {
     fn a_hot_family_expands_under_budget_and_exact_shards_cover_every_probe() {
         let names: Vec<String> = (0..2000).map(|i| format!("/aws/lambda/fn-{i}")).collect();
         let heads = histogram(&names);
-        // Each expansion adds one lane per character (65 more here), so reaching the family
+        // Each expansion adds one leaf per character (65 more here), so reaching the family
         // takes about a dozen expansions: the production budget (1024) is enough for that.
         let budget = 1024;
         let leaves = name_leaves(LOG_NAME_CHARS, &heads, budget, 100).expect("complete alphabet");
@@ -443,14 +471,114 @@ mod name_tests {
     fn budget_limits_the_expansions_but_never_the_root() {
         let names: Vec<String> = (0..2000).map(|i| format!("/aws/lambda/fn-{i}")).collect();
         let heads = histogram(&names);
-        // A budget below one lane per character is refused.
+        // A budget below one leaf per character is refused.
         assert!(name_leaves(LOG_NAME_CHARS, &heads, LOG_NAME_CHARS.len() - 1, 20).is_none());
         let small = name_leaves(LOG_NAME_CHARS, &heads, LOG_NAME_CHARS.len(), 20)
             .expect("complete alphabet");
         assert_eq!(small.len(), LOG_NAME_CHARS.len());
         let big = name_leaves(LOG_NAME_CHARS, &heads, 300, 20).expect("complete alphabet");
         assert!(big.len() > small.len() && big.len() <= 300, "{}", big.len());
+        // The cap counts the exact-name shards too: leaves plus expanded prefixes.
+        assert!(big.len() + expanded_prefixes(&big).len() <= 300);
         assert_partition(&big, &names);
+    }
+
+    /// The pinned model file of a service, from `$FASTPATH_MODELS`. Panics with the reason when
+    /// the variable or the file is missing, so a test cannot pass without the model it checks.
+    fn pinned_model(service: &str) -> serde_json::Value {
+        let root = std::env::var("FASTPATH_MODELS")
+            .unwrap_or_else(|_| panic!("FASTPATH_MODELS must name the models directory"));
+        let dir = std::path::Path::new(&root).join(service).join("service");
+        let version = std::fs::read_dir(&dir)
+            .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .min()
+            .unwrap_or_else(|| panic!("no version under {}", dir.display()));
+        let file = std::fs::read_dir(&version)
+            .unwrap_or_else(|e| panic!("{}: {e}", version.display()))
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .find(|p| p.extension().is_some_and(|x| x == "json"))
+            .unwrap_or_else(|| panic!("no model json under {}", version.display()));
+        let text =
+            std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+        serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+    }
+
+    /// The traits of a shape of the model, by its full id (`namespace#Name`).
+    fn shape_traits(model: &serde_json::Value, id: &str) -> serde_json::Value {
+        model["shapes"][id]["traits"].clone()
+    }
+
+    /// The characters a Smithy pattern of the form `^[...]+$` admits, with `\x` escapes and
+    /// `a-z` ranges expanded. Panics on any other shape of pattern, so a changed pattern fails.
+    fn charset_of_class_pattern(pattern: &str) -> BTreeSet<char> {
+        let body = pattern
+            .strip_prefix("^[")
+            .and_then(|p| p.strip_suffix("]+$"))
+            .unwrap_or_else(|| panic!("unexpected pattern shape: {pattern}"));
+        let mut chars = Vec::new();
+        let mut it = body.chars().peekable();
+        while let Some(c) = it.next() {
+            let (literal, escaped) = if c == '\\' {
+                (it.next().expect("escape has a character"), true)
+            } else {
+                (c, false)
+            };
+            if !escaped && it.peek() == Some(&'-') {
+                it.next();
+                let end = it
+                    .next()
+                    .unwrap_or_else(|| panic!("open range in {pattern}"));
+                chars.extend(literal..=end);
+            } else {
+                chars.push(literal);
+            }
+        }
+        chars.into_iter().collect()
+    }
+
+    #[test]
+    fn log_name_charset_is_the_pinned_logs_pattern() {
+        let model = pinned_model("cloudwatch-logs");
+        let traits = shape_traits(&model, "com.amazonaws.cloudwatchlogs#LogGroupName");
+        let pattern = traits["smithy.api#pattern"]
+            .as_str()
+            .expect("LogGroupName has a pattern");
+        let want = charset_of_class_pattern(pattern);
+        let have: BTreeSet<char> = LOG_NAME_CHARS.chars().collect();
+        assert_eq!(
+            have, want,
+            "LOG_NAME_CHARS must equal the characters of {pattern}"
+        );
+        assert_eq!(
+            LOG_NAME_CHARS.chars().count(),
+            have.len(),
+            "no character is listed twice"
+        );
+    }
+
+    #[test]
+    fn parameter_charset_is_documented_and_unique() {
+        assert_eq!(
+            PARAMETER_NAME_CHARS.chars().count(),
+            PARAMETER_NAME_CHARS.chars().collect::<BTreeSet<_>>().len()
+        );
+        // The pinned SSM model has no pattern to compare with, only the length limit.
+        let model = pinned_model("ssm");
+        let traits = shape_traits(&model, "com.amazonaws.ssm#PSParameterName");
+        assert!(traits.get("smithy.api#pattern").is_none(), "{traits}");
+    }
+
+    #[test]
+    fn both_services_allow_names_of_length_one_and_no_shorter() {
+        let logs = shape_traits(
+            &pinned_model("cloudwatch-logs"),
+            "com.amazonaws.cloudwatchlogs#LogGroupName",
+        );
+        let ssm = shape_traits(&pinned_model("ssm"), "com.amazonaws.ssm#PSParameterName");
+        for traits in [logs, ssm] {
+            assert_eq!(traits["smithy.api#length"]["min"], MIN_NAME_LENGTH as u64);
+        }
     }
 
     #[test]

@@ -96,6 +96,15 @@ async fn finalize_in_txn(c: &Client, f: &Finish<'_>) -> Result<u64> {
     )
     .await
     .map_err(db)?;
+    // The account's ordinal counts this sweep. Retention deletes old sweep rows, so the
+    // reconcile decision reads this counter instead of counting `sweeps`.
+    c.execute(
+        "INSERT INTO fastsweep.accounts (account, sweeps) VALUES ($1, 1) \
+         ON CONFLICT (account) DO UPDATE SET sweeps = fastsweep.accounts.sweeps + 1",
+        &[&f.account],
+    )
+    .await
+    .map_err(db)?;
     // Scopes this sweep selected and reached (an unavailable scope is not counted).
     let candidates: BTreeSet<(String, String)> = recorded
         .iter()
@@ -207,10 +216,11 @@ async fn point_scopes(
         .map(|s| i64::try_from(s.rows).unwrap_or(i64::MAX))
         .collect();
     c.execute(
-        "INSERT INTO fastsweep.scope_state (account, table_name, region, sweep_id, finished_at, rows) \
-         SELECT $1, d.t, d.r, $2, now(), d.n FROM unnest($3::text[], $4::text[], $5::int8[]) AS d(t, r, n) \
+        "INSERT INTO fastsweep.scope_state (account, table_name, region, sweep_id, finished_at, rows, reconcile_count) \
+         SELECT $1, d.t, d.r, $2, now(), d.n, 1 FROM unnest($3::text[], $4::text[], $5::int8[]) AS d(t, r, n) \
          ON CONFLICT (account, table_name, region) DO UPDATE SET sweep_id = EXCLUDED.sweep_id, \
-         finished_at = EXCLUDED.finished_at, rows = EXCLUDED.rows",
+         finished_at = EXCLUDED.finished_at, rows = EXCLUDED.rows, \
+         reconcile_count = fastsweep.scope_state.reconcile_count + 1",
         &[&account, &sweep_id, &tables, &regions, &rows],
     )
     .await
@@ -245,6 +255,7 @@ async fn insert_outcomes(c: &Client, sweep_id: i64, chains: &[&ChainResult]) -> 
         .iter()
         .map(|c| c.shard.map(|i| i.to_string()))
         .collect();
+    let kinds: Vec<Option<String>> = chains.iter().map(|c| c.kind.map(str::to_owned)).collect();
     let codes: Vec<Option<String>> = chains.iter().map(|c| c.error_code.clone()).collect();
     let pages: Vec<i32> = chains
         .iter()
@@ -268,11 +279,11 @@ async fn insert_outcomes(c: &Client, sweep_id: i64, chains: &[&ChainResult]) -> 
         .collect();
     c.execute(
         "INSERT INTO fastsweep.outcomes (sweep_id, service, operation, region, status, error_code, \
-         pages, rows, bytes, retries, ms, shard) \
-         SELECT $1, d.svc, d.op, d.reg, d.st, d.code, d.pg, d.rw, d.by, d.re, d.ms, d.sh \
+         pages, rows, bytes, retries, ms, shard, shard_kind) \
+         SELECT $1, d.svc, d.op, d.reg, d.st, d.code, d.pg, d.rw, d.by, d.re, d.ms, d.sh, d.kd \
          FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int4[], \
-         $8::int8[], $9::int8[], $10::int4[], $11::int8[], $12::text[]) \
-         AS d(svc, op, reg, st, code, pg, rw, by, re, ms, sh)",
+         $8::int8[], $9::int8[], $10::int4[], $11::int8[], $12::text[], $13::text[]) \
+         AS d(svc, op, reg, st, code, pg, rw, by, re, ms, sh, kd)",
         &[
             &sweep_id,
             &services,
@@ -286,6 +297,7 @@ async fn insert_outcomes(c: &Client, sweep_id: i64, chains: &[&ChainResult]) -> 
             &retries,
             &ms,
             &shards,
+            &kinds,
         ],
     )
     .await

@@ -52,6 +52,7 @@ fn batch_for(sweep_id: i64, region: &str, page: &str) -> Batch {
 
 fn outcome(region: &str, status: Status) -> ChainResult {
     ChainResult {
+        kind: None,
         shard: None,
         entry: ecr(),
         region: region.to_owned(),
@@ -260,6 +261,16 @@ async fn scope_currency_follows_each_region_and_never_keeps_incomplete_rows() {
         count(&check, &format!("SELECT count(*) FROM fastsweep.{TABLE}_current WHERE region = 'eu-west-1' AND sweep_id = {s2}")).await,
         3
     );
+    assert_eq!(
+        count(&check, "SELECT reconcile_count FROM fastsweep.scope_state WHERE account = '123456789012' AND table_name = 'ecr_describe_repositories' AND region = 'eu-west-1'").await,
+        2,
+        "a whole scope advances even in a globally partial sweep"
+    );
+    assert_eq!(
+        count(&check, "SELECT reconcile_count FROM fastsweep.scope_state WHERE account = '123456789012' AND table_name = 'ecr_describe_repositories' AND region = 'us-east-1'").await,
+        1,
+        "the failed scope does not advance"
+    );
 
     // Sweep 3 with --keep 1 completes us-east-1 only. Retention drops sweep 1 for both scopes.
     let s3 = sweep_with(&target, ACCOUNT, 1, &[("us-east-1", Status::Ok)]).await;
@@ -275,6 +286,11 @@ async fn scope_currency_follows_each_region_and_never_keeps_incomplete_rows() {
     assert_eq!(
         count(&check, &format!("SELECT count(*) FROM fastsweep.{TABLE}_current WHERE region = 'eu-west-1' AND sweep_id = {s2}")).await,
         3
+    );
+    assert_eq!(
+        count(&check, "SELECT reconcile_count FROM fastsweep.scope_state WHERE account = '123456789012' AND table_name = 'ecr_describe_repositories' AND region = 'eu-west-1'").await,
+        2,
+        "an omitted filtered scope keeps its prior observation cadence"
     );
 
     // A failed sweep leaves nothing visible: its rows are deleted and it is marked failed.
@@ -1075,4 +1091,105 @@ fn identifiers_in_generated_sql_are_quoted_once() {
         "{sql}"
     );
     assert!(!sql.contains("\"\"fastsweep"), "{sql}");
+}
+
+#[tokio::test]
+#[ignore = "needs FASTSWEEP_TEST_DATABASE_URL pointing at a scratch database"]
+async fn the_account_sweep_count_reaches_the_reconcile_interval_under_default_keep() {
+    let target = Target::new(&env_url()).await;
+    target.reset().await;
+    // Twelve complete sweeps with the default --keep 2. Prune trims the sweep rows, so the
+    // reconcile decision must read the account's ordinal instead of counting them.
+    for _ in 0..12 {
+        sweep_with(&target, ACCOUNT, 2, &[("us-east-1", Status::Ok)]).await;
+    }
+    let learned = learned_of(&target).await;
+    assert!(
+        learned.sweeps() >= 12,
+        "12 sweeps ran but the account counts {}, so sweeps()+1 never reaches a multiple of 10",
+        learned.sweeps()
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs FASTSWEEP_TEST_DATABASE_URL pointing at a scratch database"]
+async fn a_sweep_at_the_reconcile_interval_takes_the_unsharded_name_lane() {
+    let target = Target::new(&env_url()).await;
+    target.reset().await;
+    for _ in 0..9 {
+        sweep_with(&target, ACCOUNT, 2, &[("us-west-1", Status::Ok)]).await;
+        sweep_with(&target, ACCOUNT, 2, &[("us-east-1", Status::Ok)]).await;
+    }
+    // Alternate the selected region under retention. The account is at 18 sweeps, but the
+    // next west-region observation is its tenth.
+    let mut learned = learned::load(
+        &target.config,
+        target.choice,
+        target.tls.clone(),
+        ACCOUNT,
+        1,
+        &[learned::NameScope {
+            service: "ecr".to_owned(),
+            operation: "DescribeRepositories".to_owned(),
+            table: TABLE.to_owned(),
+            column: "repository_name".to_owned(),
+        }],
+    )
+    .await
+    .expect("read persisted observations");
+    assert_eq!(learned.sweeps(), 18);
+    let west_observations = learned.observations("ecr", "DescribeRepositories", "us-west-1");
+    assert_eq!(west_observations, 9);
+    assert_eq!(
+        learned.observations("ecr", "DescribeRepositories", "us-east-1"),
+        9
+    );
+    // Drive the Logs shard planner with the observation count read through the real loader.
+    learned.insert_observations(
+        "cloudwatch_logs",
+        "DescribeLogGroups",
+        "us-west-1",
+        west_observations,
+    );
+    learned.insert("cloudwatch_logs", "DescribeLogGroups", "us-west-1", 60);
+    let mut heads = std::collections::BTreeMap::new();
+    for i in 0..400 {
+        let name = format!("/aws/lambda/fn-{i:05}");
+        let head: String = name.chars().take(fastpath::shard::NAME_DEPTH).collect();
+        *heads.entry(head).or_insert(0_u64) += 1;
+    }
+    learned.insert_heads(
+        "cloudwatch_logs",
+        "DescribeLogGroups",
+        "us-west-1",
+        heads.into_iter().collect(),
+    );
+    let plan = crate::shard::Plan::new_with_adaptive(4, 16, 256, 10, false, learned);
+    let entry = fastpath::ops::ALL
+        .iter()
+        .copied()
+        .find(|e| e.meta.operation == "DescribeLogGroups")
+        .expect("DescribeLogGroups");
+    let route = crate::endpoints::Route {
+        region: "us-west-1".to_owned(),
+        host: "logs.us-west-1.amazonaws.com".to_owned(),
+        signing_region: "us-west-1".to_owned(),
+    };
+    let specs = plan.specs(entry, route, true);
+    assert_eq!(specs.len(), 1, "one unsharded chain");
+    assert!(specs[0].reconcile && specs[0].shard.is_none());
+}
+
+/// The learned state the next sweep of [`ACCOUNT`] would read.
+async fn learned_of(target: &Target) -> learned::Learned {
+    learned::load(
+        &target.config,
+        target.choice,
+        target.tls.clone(),
+        ACCOUNT,
+        1,
+        &[],
+    )
+    .await
+    .expect("learned")
 }

@@ -442,6 +442,7 @@ mod tests {
             .find(|e| e.meta.operation == op)
             .expect("op");
         ChainResult {
+            kind: None,
             shard: None,
             entry,
             region: region.to_owned(),

@@ -16,6 +16,7 @@ pub mod retry;
 pub mod schedule;
 pub mod shard;
 pub mod sweep;
+pub mod verify;
 
 /// Errors a sweep reports to the user. Messages never include credentials.
 #[derive(Debug, Clone, PartialEq, Eq)]

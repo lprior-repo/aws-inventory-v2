@@ -14,7 +14,7 @@ use tokio_postgres::Client;
 use tokio_postgres::error::SqlState;
 
 /// Bumped when the bookkeeping layout changes by hand.
-const LAYOUT_VERSION: u32 = 3;
+const LAYOUT_VERSION: u32 = 4;
 /// Applied to DDL so a blocked catalog lock fails instead of hanging.
 const DDL_LOCK_TIMEOUT: &str = "5s";
 
@@ -34,11 +34,18 @@ const OUTCOMES_DDL: &str = "CREATE TABLE IF NOT EXISTS fastsweep.outcomes (\
 const OUTCOMES_SHARD_DDL: &str =
     "ALTER TABLE fastsweep.outcomes ADD COLUMN IF NOT EXISTS shard text";
 
+/// How the chain listed its scope: `filter`, `prefix`, `begins`, `exact` or `equals` for a
+/// shard, `reconcile` for an unsharded chain of a reconcile sweep, NULL for a whole scope.
+const OUTCOMES_SHARD_KIND_DDL: &str =
+    "ALTER TABLE fastsweep.outcomes ADD COLUMN IF NOT EXISTS shard_kind text";
+
 /// Current sweep per scope: one row per (account, table, region).
 const SCOPE_STATE_DDL: &str = "CREATE TABLE IF NOT EXISTS fastsweep.scope_state (\
     account text NOT NULL, table_name text NOT NULL, region text NOT NULL, sweep_id int8 NOT NULL, \
-    finished_at timestamptz NOT NULL, rows int8 NOT NULL, \
+    finished_at timestamptz NOT NULL, rows int8 NOT NULL, reconcile_count int8 NOT NULL DEFAULT 0, \
     CONSTRAINT scope_state_pkey PRIMARY KEY (account, table_name, region))";
+const SCOPE_STATE_COUNTER_DDL: &str =
+    "ALTER TABLE fastsweep.scope_state ADD COLUMN IF NOT EXISTS reconcile_count int8 NOT NULL DEFAULT 0";
 
 /// Sweeps in which each scope finished OK. Retention keeps the newest `--keep` per scope.
 const SCOPE_HISTORY_DDL: &str = "CREATE TABLE IF NOT EXISTS fastsweep.scope_history (\
@@ -47,6 +54,15 @@ const SCOPE_HISTORY_DDL: &str = "CREATE TABLE IF NOT EXISTS fastsweep.scope_hist
 
 /// Marks sweeps whose orphaned operation rows were deleted, so later setups skip them.
 const SWEEPS_PURGED_DDL: &str = "ALTER TABLE fastsweep.sweeps ADD COLUMN IF NOT EXISTS rows_purged boolean NOT NULL DEFAULT false";
+
+/// Per account, the sweeps finalized so far. Retention trims `sweeps`, so this ordinal is what
+/// the reconcile decision counts. Seeded from the sweeps still kept when it is first created.
+const ACCOUNTS_DDL: &str = "CREATE TABLE IF NOT EXISTS fastsweep.accounts (\
+    account text PRIMARY KEY, sweeps int8 NOT NULL)";
+
+const ACCOUNTS_SEED: &str = "INSERT INTO fastsweep.accounts (account, sweeps) \
+    SELECT account, count(*) FROM fastsweep.sweeps WHERE account IS NOT NULL GROUP BY account \
+    ON CONFLICT (account) DO NOTHING";
 
 const MARKER_DDL: &str = "CREATE TABLE IF NOT EXISTS fastsweep.schema_marker (\
     id int PRIMARY KEY CHECK (id = 1), marker text NOT NULL)";
@@ -81,9 +97,13 @@ pub fn schema_marker(ops: &[&'static OpEntry]) -> String {
         SWEEPS_DDL,
         OUTCOMES_DDL,
         OUTCOMES_SHARD_DDL,
+        OUTCOMES_SHARD_KIND_DDL,
         SCOPE_STATE_DDL,
+        SCOPE_STATE_COUNTER_DDL,
         SCOPE_HISTORY_DDL,
         SWEEPS_PURGED_DDL,
+        ACCOUNTS_DDL,
+        ACCOUNTS_SEED,
         MARKER_DDL,
         OUTCOMES_INDEX,
         SCOPE_STATE_MIGRATION,
@@ -162,10 +182,13 @@ async fn stored_marker(control: &Client) -> Result<Option<String>> {
 async fn apply(control: &Client, ops: &[&'static OpEntry], marker: &str) -> Result<()> {
     control
         .batch_execute(&format!(
-            "{OUTCOMES_DDL}; {OUTCOMES_SHARD_DDL}; {SCOPE_STATE_DDL}; {SCOPE_HISTORY_DDL}; {SWEEPS_PURGED_DDL}; {MARKER_DDL}"
+            "{OUTCOMES_DDL}; {OUTCOMES_SHARD_DDL}; {OUTCOMES_SHARD_KIND_DDL}; {SCOPE_STATE_DDL}; {SCOPE_STATE_COUNTER_DDL}; {SCOPE_HISTORY_DDL}; {SWEEPS_PURGED_DDL}; {ACCOUNTS_DDL}; {MARKER_DDL}"
         ))
         .await
         .map_err(db)?;
+    // The seed reads `sweeps`, so it runs after the bookkeeping tables exist and is a no-op
+    // for accounts that already have an ordinal.
+    control.batch_execute(ACCOUNTS_SEED).await.map_err(db)?;
     migrate_scope_tables(control).await?;
     for entry in ops {
         evolve_table(control, entry).await?;
@@ -504,7 +527,7 @@ mod tests {
     fn the_marker_changes_with_the_operation_set_and_is_stable() {
         let all = fastpath::ops::ALL;
         assert_eq!(schema_marker(all), schema_marker(all));
-        assert!(schema_marker(all).starts_with("v3-"));
+        assert!(schema_marker(all).starts_with(&format!("v{LAYOUT_VERSION}-")));
         let fewer = &all[..all.len() - 1];
         assert_ne!(schema_marker(all), schema_marker(fewer));
     }

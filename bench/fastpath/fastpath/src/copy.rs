@@ -455,6 +455,26 @@ pub fn retain_tuples_where(
     Ok(())
 }
 
+/// Calls `visit` with the bytes of field `field` of every tuple in `data`, without copying them.
+/// `data` is tuples only (no header, no trailer), such as a span of a [`CopyBuf`] that a page
+/// just appended. A NULL field is visited as empty bytes. Stops at the first `false` from
+/// `visit` and returns `Ok(false)`; `Ok(true)` when every tuple was visited.
+pub fn visit_field(
+    data: &[u8],
+    field: usize,
+    mut visit: impl FnMut(&[u8]) -> bool,
+) -> Result<bool, DecodeError> {
+    let mut at = 0;
+    while at < data.len() {
+        let (next, body) = tuple_field(data, at, field)?;
+        if !visit(body.unwrap_or(&[])) {
+            return Ok(false);
+        }
+        at = next;
+    }
+    Ok(true)
+}
+
 /// Returns whether any decoded COPY tuple has a non-null `field` lexically greater than `value`.
 /// This uses the resolved typed row field rather than searching response JSON.
 pub fn any_tuple_field_greater(
@@ -491,6 +511,19 @@ fn scan_tuple_order(
     field: usize,
     value: &[u8],
 ) -> Result<(usize, Ordering), DecodeError> {
+    let (next, body) = tuple_field(data, at, field)?;
+    // NULL: no bytes, and never equal to a value.
+    let ordering = body.map_or(Ordering::Less, |b| b.cmp(value));
+    Ok((next, ordering))
+}
+
+/// The end of the tuple at `at`, and the bytes of its field `field`: `None` for a NULL field.
+/// The bytes are borrowed from `data`, so nothing is copied.
+fn tuple_field(
+    data: &[u8],
+    at: usize,
+    field: usize,
+) -> Result<(usize, Option<&[u8]>), DecodeError> {
     let fields = data
         .get(at..at + 2)
         .map(|b| i16::from_be_bytes([b[0], b[1]]))
@@ -500,7 +533,7 @@ fn scan_tuple_order(
         return Err(DecodeError::Unexpected(at));
     }
     let mut p = at + 2;
-    let mut ordering = Ordering::Less;
+    let mut found = None;
     for i in 0..fields {
         let len = data
             .get(p..p + 4)
@@ -508,17 +541,16 @@ fn scan_tuple_order(
             .ok_or(DecodeError::Eof)?;
         p += 4;
         if len < 0 {
-            // NULL: no bytes, and never equal to a value.
             continue;
         }
         let n = len as usize;
         let body = data.get(p..p + n).ok_or(DecodeError::Eof)?;
         if i == field {
-            ordering = body.cmp(value);
+            found = Some(body);
         }
         p += n;
     }
-    Ok((p, ordering))
+    Ok((p, found))
 }
 
 /// Optionally signed decimal integer. Accumulates negatively so `i64::MIN` parses.
@@ -702,6 +734,36 @@ mod tests {
         let mut want = tuple(&[Some(b"x"), Some(b"/aws/lambda/")]);
         want.extend(tuple(&[None, Some(b"/aws/lambda/")]));
         assert_eq!(dst.tuples(), want.as_slice());
+    }
+
+    #[test]
+    fn visit_field_sees_every_name_in_order_and_stops_on_false() {
+        let mut data = tuple(&[Some(b"x"), Some(b"/aws/a")]);
+        data.extend(tuple(&[Some(b"y"), None]));
+        data.extend(tuple(&[Some(b"z"), Some(b"/aws/c")]));
+        let mut seen: Vec<Vec<u8>> = Vec::new();
+        let all = visit_field(&data, 1, |n| {
+            seen.push(n.to_vec());
+            true
+        })
+        .expect("well formed");
+        assert!(all);
+        assert_eq!(
+            seen,
+            vec![b"/aws/a".to_vec(), Vec::new(), b"/aws/c".to_vec()],
+            "a NULL field is visited as empty bytes"
+        );
+        let mut count = 0;
+        let stopped = visit_field(&data, 1, |_| {
+            count += 1;
+            count < 2
+        })
+        .expect("well formed");
+        assert!(!stopped);
+        assert_eq!(count, 2);
+        // A field the tuples do not have is an error, not a silent pass.
+        assert!(visit_field(&data, 2, |_| true).is_err());
+        assert!(visit_field(&data[..data.len() - 1], 1, |_| true).is_err());
     }
 
     #[test]

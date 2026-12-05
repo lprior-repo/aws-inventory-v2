@@ -38,8 +38,10 @@ pub struct Config {
     pub shard_pages: u32,
     /// Chains per sharded scope (see `--shards`).
     pub shards: usize,
-    /// Leaves per name-split scope (see `--name-shards`).
+    /// Requests per name-split scope (see `--name-shards`).
     pub name_shards: usize,
+    /// Every this many sweeps of an account runs its name scopes unsharded. 0 is off.
+    pub shard_reconcile_every: u32,
     pub adaptive_name_shards: bool,
     pub forget_scopes_older_than_days: Option<u32>,
     /// Byte budget for batches in flight to the writers.
@@ -158,6 +160,7 @@ impl Config {
             shard_pages: cli.shard_pages,
             shards: cli.shards,
             name_shards: cli.name_shards,
+            shard_reconcile_every: cli.shard_reconcile_every,
             adaptive_name_shards: cli.adaptive_name_shards,
             forget_scopes_older_than_days: cli.forget_scopes_older_than_days,
             max_buffer_bytes: cli.max_buffer_mb * 1024 * 1024,

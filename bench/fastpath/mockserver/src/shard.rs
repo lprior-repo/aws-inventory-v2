@@ -259,6 +259,14 @@ pub fn begins_with_any(prefixes: &[String], name: &str) -> bool {
     prefixes.is_empty() || prefixes.iter().any(|p| name.starts_with(p.as_str()))
 }
 
+/// Like [`begins_with_any`], but comparing ASCII case-insensitively (`--ci-prefix`).
+pub fn begins_with_any_ci(prefixes: &[String], name: &str) -> bool {
+    prefixes.is_empty()
+        || prefixes.iter().any(|p| {
+            name.len() >= p.len() && name.as_bytes()[..p.len()].eq_ignore_ascii_case(p.as_bytes())
+        })
+}
+
 #[cfg(test)]
 mod name_tests {
     use super::*;
@@ -299,6 +307,22 @@ mod name_tests {
             .count();
         assert!(lambda > 2000 && lambda < 2600, "{lambda}");
         assert!(app > 2400 && app < 3200, "{app}");
+    }
+
+    #[test]
+    fn the_case_insensitive_mode_matches_prefixes_in_any_case_and_the_default_does_not() {
+        let prefixes = vec!["/aws/la".to_owned()];
+        assert!(begins_with_any_ci(&prefixes, "/AWS/LAMBDA/x"));
+        assert!(!begins_with_any(&prefixes, "/AWS/LAMBDA/x"));
+        assert!(begins_with_any(&prefixes, "/aws/lambda/x"));
+        assert!(
+            !begins_with_any_ci(&prefixes, "/aws"),
+            "shorter than the prefix"
+        );
+        assert!(
+            begins_with_any_ci(&[], "anything"),
+            "no prefixes match every name"
+        );
     }
 
     #[test]

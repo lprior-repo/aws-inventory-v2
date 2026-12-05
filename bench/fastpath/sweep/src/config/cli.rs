@@ -102,6 +102,11 @@ pub struct Cli {
     #[arg(long)]
     pub adaptive_name_shards: bool,
 
+    /// Every Nth successful observation of each selected name-split scope runs that scope
+    /// unsharded. Unselected scopes do not advance their cadence. 0 turns reconciliation off.
+    #[arg(long, value_name = "N", default_value_t = crate::shard::DEFAULT_RECONCILE_EVERY)]
+    pub shard_reconcile_every: u32,
+
     /// Delete scopes (account, table and region) whose last OK sweep is older than this many
     /// days, with their rows. Off by default.
     #[arg(long, value_name = "DAYS")]
@@ -144,6 +149,7 @@ impl std::fmt::Debug for Cli {
             .field("shard_pages", &self.shard_pages)
             .field("shards", &self.shards)
             .field("name_shards", &self.name_shards)
+            .field("shard_reconcile_every", &self.shard_reconcile_every)
             .field(
                 "forget_scopes_older_than_days",
                 &self.forget_scopes_older_than_days,
