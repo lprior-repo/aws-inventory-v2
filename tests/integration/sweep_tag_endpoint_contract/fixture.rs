@@ -1,5 +1,7 @@
 use super::*;
 use catalog_tool::{endpoints, kind_map, names, overlay, runtime_catalog, smithy};
+use inventory_core::catalog::runtime::RuntimeCatalog;
+use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry};
 use std::{
     collections::{BTreeMap, HashSet},
     process::{Output, Stdio},
@@ -359,6 +361,16 @@ impl Fixture {
         )?;
         std::fs::write(&config, "[profile tags]\nregion=us-east-1\n")?;
         let database = TestDatabase::create(&admin_url()?).await?;
+        let catalog_bytes = std::fs::read(&catalog)?;
+        let runtime = RuntimeCatalog::from_bytes(&catalog_bytes)?;
+        let registry = SchemaRegistry::new(&catalog_bytes, runtime.schemas().to_vec())?;
+        let store = PgStore::create(
+            &DatabaseUrl::parse(database.url())?,
+            registry,
+            PgWriteConfig::default(),
+        )
+        .await?;
+        store.close().await;
         let pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(1)
             .connect(database.url())
