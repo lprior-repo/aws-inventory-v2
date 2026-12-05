@@ -1,6 +1,7 @@
 use crate::ViewError;
 
 use inventory_core::inventory::ResourceKey;
+use inventory_read::model::GraphEdge;
 use inventory_read::model::{
     DatabaseCounts, EdgePage, EdgePageRequest, GraphNode, LodSummary, PageRequest, ResourceFilter,
     ResourcePage, ResourceRow, ResourceRowPage, ResourceRowSlice, ScopeFreshnessReport,
@@ -133,6 +134,42 @@ impl DatabaseSnapshot {
 
     pub async fn detail(&mut self, node: &GraphNode) -> Result<Option<StoredResource>, ViewError> {
         Ok(self.inner.detail(node).await?)
+    }
+
+    pub async fn outgoing_edges(
+        &mut self,
+        node: &GraphNode,
+        limit: usize,
+    ) -> Result<(Vec<GraphEdge>, bool), ViewError> {
+        Ok(self.inner.outgoing_edges(node, limit).await?)
+    }
+
+    /// Bounded endpoint prefix used by the PostgreSQL graph fallback.
+    pub async fn outgoing_edges_bounded(
+        &mut self,
+        node: &GraphNode,
+        limit: usize,
+    ) -> Result<(Vec<GraphEdge>, bool), ViewError> {
+        Ok(self.inner.outgoing_edges_bounded(node, limit).await?)
+    }
+
+    /// Reads a bounded set of incoming relationships without counting the
+    /// full set. Returned edges retain their stored from/to direction.
+    pub async fn incoming_edges(
+        &mut self,
+        node: &GraphNode,
+        limit: usize,
+    ) -> Result<(Vec<GraphEdge>, bool), ViewError> {
+        Ok(self.inner.incoming_edges(node, limit).await?)
+    }
+
+    /// Bounded incoming endpoint prefix used by the PostgreSQL graph fallback.
+    pub async fn incoming_edges_bounded(
+        &mut self,
+        node: &GraphNode,
+        limit: usize,
+    ) -> Result<(Vec<GraphEdge>, bool), ViewError> {
+        Ok(self.inner.incoming_edges_bounded(node, limit).await?)
     }
 
     pub async fn edges_page(

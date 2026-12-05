@@ -1,4 +1,9 @@
+use crate::inventory_seed::SeedConfig;
+use aws_config::BehaviorVersion;
+use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
+use inventory_sdk_runtime::{HttpClientOptions, shared_http_client};
 use serde_json::{Value, json};
+use std::path::Path;
 
 use crate::HarnessError;
 
@@ -78,10 +83,9 @@ fn topic_report(
 
 pub async fn cloud_control_topics(prefix: &str, count: usize) -> Result<Value, HarnessError> {
     require_seed(prefix, count)?;
-    let shared = aws_config::defaults(aws_config::BehaviorVersion::latest())
-        .load()
-        .await;
-    let client = aws_sdk_cloudcontrol::Client::new(&shared);
+    let config = local_seed_config_from_environment()?;
+    let shared = shared_config(&config).await?;
+    let client = cloud_control_client(&config, &shared);
     let mut topics = Vec::with_capacity(count);
     for index in 0..count {
         let name = format!("{prefix}-{index}");
@@ -145,12 +149,26 @@ async fn wait_until_available(
     ))
 }
 
-async fn s3_client() -> aws_sdk_s3::Client {
-    let shared = aws_config::defaults(aws_config::BehaviorVersion::latest())
-        .load()
-        .await;
+async fn s3_client(config: &SeedConfig) -> Result<aws_sdk_s3::Client, HarnessError> {
+    let shared = shared_config(config).await?;
+    Ok(s3_client_with_config(config, &shared))
+}
+
+fn cloud_control_client(
+    config: &SeedConfig,
+    shared: &aws_types::SdkConfig,
+) -> aws_sdk_cloudcontrol::Client {
+    aws_sdk_cloudcontrol::Client::from_conf(
+        aws_sdk_cloudcontrol::config::Builder::from(shared)
+            .endpoint_url(config.endpoint())
+            .build(),
+    )
+}
+
+fn s3_client_with_config(config: &SeedConfig, shared: &aws_types::SdkConfig) -> aws_sdk_s3::Client {
     aws_sdk_s3::Client::from_conf(
-        aws_sdk_s3::config::Builder::from(&shared)
+        aws_sdk_s3::config::Builder::from(shared)
+            .endpoint_url(config.endpoint())
             .force_path_style(true)
             .build(),
     )
@@ -166,7 +184,8 @@ fn require_bucket(name: &str, buckets: &[&str]) -> Result<(), HarnessError> {
 }
 
 pub async fn s3_bucket(name: &str) -> Result<Value, HarnessError> {
-    let client = s3_client().await;
+    let config = local_seed_config_from_environment()?;
+    let client = s3_client(&config).await?;
     client
         .create_bucket()
         .bucket(name)
@@ -181,6 +200,130 @@ pub async fn s3_bucket(name: &str) -> Result<Value, HarnessError> {
         .collect();
     require_bucket(name, &buckets)?;
     Ok(json!({"bucket": name, "buckets": buckets}))
+}
+
+fn local_seed_config_from_environment() -> Result<SeedConfig, HarnessError> {
+    let endpoint = std::env::var("AWS_ENDPOINT_URL").ok();
+    let ca_bundle = std::env::var("AWS_CA_BUNDLE")
+        .or_else(|_| std::env::var("SSL_CERT_FILE"))
+        .ok();
+    let region = std::env::var("AWS_REGION")
+        .or_else(|_| std::env::var("AWS_DEFAULT_REGION"))
+        .ok();
+    local_seed_config(endpoint.as_deref(), ca_bundle.as_deref(), region.as_deref())
+}
+
+fn local_seed_config(
+    endpoint: Option<&str>,
+    ca_bundle: Option<&str>,
+    region: Option<&str>,
+) -> Result<SeedConfig, HarnessError> {
+    let endpoint = endpoint.ok_or_else(|| {
+        HarnessError::invalid("seed requires loopback AWS_ENDPOINT_URL from the emulator")
+    })?;
+    let ca_bundle = ca_bundle.ok_or_else(|| {
+        HarnessError::invalid(
+            "seed requires emulator TLS CA through AWS_CA_BUNDLE or SSL_CERT_FILE",
+        )
+    })?;
+    let region = region.ok_or_else(|| HarnessError::invalid("seed requires AWS_REGION"))?;
+    SeedConfig::new(endpoint, Path::new(ca_bundle), region)
+        .map_err(|error| HarnessError::invalid(error.to_string()))
+}
+
+async fn shared_config(config: &SeedConfig) -> Result<aws_types::SdkConfig, HarnessError> {
+    let credentials = fixture_profile_credentials()?;
+    shared_config_for_credentials(config, credentials).await
+}
+
+async fn shared_config_for_credentials(
+    config: &SeedConfig,
+    credentials: Credentials,
+) -> Result<aws_types::SdkConfig, HarnessError> {
+    let http = shared_http_client(HttpClientOptions {
+        native_roots: false,
+        extra_ca_pem: Some(config.ca_bundle().to_vec()),
+        ..HttpClientOptions::default()
+    })
+    .map_err(|error| HarnessError::invalid(error.to_string()))?;
+    Ok(aws_config::defaults(BehaviorVersion::latest())
+        .region(aws_types::region::Region::new(
+            config.region().as_str().to_owned(),
+        ))
+        .credentials_provider(SharedCredentialsProvider::new(credentials))
+        .http_client(http)
+        .load()
+        .await)
+}
+
+fn fixture_profile_credentials() -> Result<Credentials, HarnessError> {
+    let path = std::env::var_os("AWS_SHARED_CREDENTIALS_FILE")
+        .ok_or_else(|| HarnessError::invalid("emulator credentials file is required"))?;
+    fixture_profile_credentials_at(Path::new(&path))
+}
+
+fn fixture_profile_credentials_at(path: &Path) -> Result<Credentials, HarnessError> {
+    let bytes = crate::files::read_bytes(path, 65_536)
+        .map_err(|_| HarnessError::invalid("cannot read bounded emulator credentials file"))?;
+    let text = std::str::from_utf8(&bytes)
+        .map_err(|_| HarnessError::invalid("emulator credentials file must be UTF-8"))?;
+    credentials_from_default_profile(text)
+}
+
+fn credentials_from_default_profile(text: &str) -> Result<Credentials, HarnessError> {
+    let mut in_default = false;
+    let mut access_key = None;
+    let mut secret_key = None;
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            in_default = line == "[default]";
+            continue;
+        }
+        if !in_default {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            return Err(HarnessError::invalid(
+                "malformed emulator credentials profile",
+            ));
+        };
+        let key = key.trim();
+        let value = value.trim();
+        match key {
+            "aws_access_key_id" if !value.is_empty() && access_key.is_none() => {
+                access_key = Some(value.to_owned());
+            }
+            "aws_secret_access_key" if !value.is_empty() && secret_key.is_none() => {
+                secret_key = Some(value.to_owned());
+            }
+            // Refuse token-based or provider-backed profiles for this local-only command.
+            "aws_session_token" | "aws_security_token" | "credential_process" | "role_arn" => {
+                return Err(HarnessError::invalid(
+                    "emulator credentials must be static fixture credentials",
+                ));
+            }
+            _ => {
+                return Err(HarnessError::invalid(
+                    "invalid emulator credentials profile",
+                ));
+            }
+        }
+    }
+    let (Some(access_key), Some(secret_key)) = (access_key, secret_key) else {
+        return Err(HarnessError::invalid(
+            "emulator credentials profile lacks static default keys",
+        ));
+    };
+    Ok(Credentials::new(
+        access_key,
+        secret_key,
+        None,
+        None,
+        "emulator-fixture-profile",
+    ))
 }
 
 fn sdk(error: impl std::fmt::Display) -> HarnessError {

@@ -45,6 +45,7 @@ impl ContinuationPause {
 
 pub(super) enum Mode {
     Normal,
+    AlternateAccount,
     Reject(Arc<Rejections>),
     PauseFirstContinuation(Arc<ContinuationPause>),
     Fanout(Arc<Fanout>),
@@ -124,7 +125,7 @@ async fn handle(socket: tokio::net::TcpStream, acceptor: &TlsAcceptor, mode: &Mo
     let Some((status, body)) = response(&request, mode).await? else {
         return Ok(());
     };
-    write(&mut socket, status, body).await
+    write(&mut socket, status, &body).await
 }
 
 async fn read_request(socket: &mut (impl AsyncReadExt + Unpin)) -> TestResult<Vec<u8>> {
@@ -176,7 +177,7 @@ async fn read_request(socket: &mut (impl AsyncReadExt + Unpin)) -> TestResult<Ve
     Err("control peer request exceeds fixed body budget".into())
 }
 
-async fn response(bytes: &[u8], mode: &Mode) -> TestResult<Option<(&'static str, &'static str)>> {
+async fn response(bytes: &[u8], mode: &Mode) -> TestResult<Option<(&'static str, String)>> {
     let request = std::str::from_utf8(bytes)?;
     let line = request.lines().next().ok_or("request line absent")?;
     if !line.starts_with("POST ") || !line.ends_with(" HTTP/1.1") {
@@ -195,7 +196,7 @@ async fn response(bytes: &[u8], mode: &Mode) -> TestResult<Option<(&'static str,
     if let Mode::Fanout(state) = mode
         && let Some(body) = state.response(request, operation).await?
     {
-        return Ok(Some(("200 OK", body)));
+        return Ok(Some(("200 OK", body.to_owned())));
     }
     if let Mode::Reject(failures) = mode {
         match operation {
@@ -207,7 +208,7 @@ async fn response(bytes: &[u8], mode: &Mode) -> TestResult<Option<(&'static str,
             {
                 return Ok(Some((
                     "500 Internal Server Error",
-                    "<Response><Errors><Error><Code>InternalFailure</Code><Message>retry</Message></Error></Errors></Response>",
+                    "<Response><Errors><Error><Code>InternalFailure</Code><Message>retry</Message></Error></Errors></Response>".to_owned(),
                 )));
             }
             "ListQueues" => {
@@ -215,34 +216,46 @@ async fn response(bytes: &[u8], mode: &Mode) -> TestResult<Option<(&'static str,
                 failures.release.notified().await;
                 return Ok(Some((
                     "403 Forbidden",
-                    r#"{"__type":"AccessDenied","message":"not authorized"}"#,
+                    r#"{"__type":"AccessDenied","message":"not authorized"}"#.to_owned(),
                 )));
             }
             _ => {}
         }
     }
+    let account = response_account(mode);
     let body = match operation {
+        "GetCallerIdentity" if matches!(mode, Mode::AlternateAccount) => {
+            "<GetCallerIdentityResponse><GetCallerIdentityResult><Account>210987654321</Account><Arn>arn:aws:sts::210987654321:assumed-role/test/session</Arn><UserId>test</UserId></GetCallerIdentityResult></GetCallerIdentityResponse>".to_owned()
+        }
         "GetCallerIdentity" => {
-            "<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account><Arn>arn:aws:sts::123456789012:assumed-role/test/session</Arn><UserId>test</UserId></GetCallerIdentityResult></GetCallerIdentityResponse>"
+            "<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account><Arn>arn:aws:sts::123456789012:assumed-role/test/session</Arn><UserId>test</UserId></GetCallerIdentityResult></GetCallerIdentityResponse>".to_owned()
         }
         "DescribeRegions" => {
-            "<DescribeRegionsResponse><regionInfo><item><regionName>us-east-1</regionName><endpoint>ec2.us-east-1.amazonaws.com</endpoint><optInStatus>opt-in-not-required</optInStatus></item></regionInfo></DescribeRegionsResponse>"
+            "<DescribeRegionsResponse><regionInfo><item><regionName>us-east-1</regionName><endpoint>ec2.us-east-1.amazonaws.com</endpoint><optInStatus>opt-in-not-required</optInStatus></item></regionInfo></DescribeRegionsResponse>".to_owned()
         }
         "ListQueues" if request_body(request).contains(r#""NextToken":"next""#) => {
-            r#"{"QueueUrls":["https://sqs.us-east-1.amazonaws.com/123456789012/queue-two"]}"#
+            format!(r#"{{"QueueUrls":["https://sqs.us-east-1.amazonaws.com/{account}/queue-two"]}}"#)
         }
         "ListQueues" => {
-            r#"{"QueueUrls":["https://sqs.us-east-1.amazonaws.com/123456789012/queue-one"],"NextToken":"next"}"#
+            format!(r#"{{"QueueUrls":["https://sqs.us-east-1.amazonaws.com/{account}/queue-one"],"NextToken":"next"}}"#)
         }
         "GetQueueAttributes" if request_body(request).contains("queue-one") => {
-            r#"{"Attributes":{"QueueArn":"arn:aws:sqs:us-east-1:123456789012:queue-one","VisibilityTimeout":"30","ApproximateNumberOfMessages":"3","LastModifiedTimestamp":"42"}}"#
+            format!(r#"{{"Attributes":{{"QueueArn":"arn:aws:sqs:us-east-1:{account}:queue-one","VisibilityTimeout":"30","ApproximateNumberOfMessages":"3","LastModifiedTimestamp":"42"}}}}"#)
         }
         "GetQueueAttributes" => {
-            r#"{"Attributes":{"QueueArn":"arn:aws:sqs:us-east-1:123456789012:queue-two","VisibilityTimeout":"30","ApproximateNumberOfMessages":"3","LastModifiedTimestamp":"42"}}"#
+            format!(r#"{{"Attributes":{{"QueueArn":"arn:aws:sqs:us-east-1:{account}:queue-two","VisibilityTimeout":"30","ApproximateNumberOfMessages":"3","LastModifiedTimestamp":"42"}}}}"#)
         }
         _ => return Err(format!("unexpected SDK operation: {operation}").into()),
     };
     Ok(Some(("200 OK", body)))
+}
+
+fn response_account(mode: &Mode) -> &'static str {
+    if matches!(mode, Mode::AlternateAccount) {
+        "210987654321"
+    } else {
+        "123456789012"
+    }
 }
 
 fn operation_name(request: &str) -> TestResult<&str> {

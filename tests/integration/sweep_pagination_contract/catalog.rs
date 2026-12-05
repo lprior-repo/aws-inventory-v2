@@ -272,6 +272,21 @@ pub(super) struct Fixture {
 }
 
 impl Fixture {
+    #[cfg(feature = "memory-shadow")]
+    pub(super) async fn initialize_schema(&self) -> Result<()> {
+        let bytes = std::fs::read(&self.catalog)?;
+        let runtime = RuntimeCatalog::from_bytes(&bytes)?;
+        let registry = SchemaRegistry::new(&bytes, runtime.schemas().to_vec())?;
+        let store = PgStore::create(
+            &inventory_engine::inventory::DatabaseUrl::parse(self.database.url())?,
+            registry,
+            PgWriteConfig::default(),
+        )
+        .await?;
+        store.close().await;
+        Ok(())
+    }
+
     pub(super) async fn create() -> Result<Self> {
         let root = tempfile::tempdir()?;
         let source = root.path().join("source");
@@ -363,6 +378,28 @@ impl Fixture {
     }
 
     pub(super) fn spawn(&self, peer: &Peer, resume: bool) -> Result<Child> {
+        self.spawn_mode(peer, resume, false)
+    }
+
+    pub(super) fn spawn_mode(
+        &self,
+        peer: &Peer,
+        resume: bool,
+        memory_shadow: bool,
+    ) -> Result<Child> {
+        let database_url = if memory_shadow {
+            let separator = if self.database.url().contains('?') {
+                '&'
+            } else {
+                '?'
+            };
+            format!(
+                "{}{separator}options=-c%20synchronous_commit%3Doff",
+                self.database.url(),
+            )
+        } else {
+            self.database.url().to_owned()
+        };
         let mut command = Command::new(env!("CARGO_BIN_EXE_aws-inventory"));
         command
             .env_clear()
@@ -371,7 +408,7 @@ impl Fixture {
             .env("AWS_SHARED_CREDENTIALS_FILE", &self.credentials)
             .env("AWS_EC2_METADATA_DISABLED", "true")
             .args(["sweep", "--database"])
-            .arg(self.database.url())
+            .arg(database_url)
             .arg("--catalog")
             .arg(&self.catalog)
             .args(["--profile", "pagination", "--region", REGION, "--endpoint"])
@@ -386,11 +423,25 @@ impl Fixture {
         if resume {
             command.arg("--resume");
         }
+        if memory_shadow {
+            command
+                .arg("--memory-shadow")
+                .env("INVENTORY_BENCH_REPORT_WRITER_SYNC_COMMIT", "1");
+        }
         command.spawn().context("launching public sweep binary")
     }
 
     pub(super) async fn collect(&self, peer: &Peer, resume: bool) -> Result<Output> {
-        let mut child = self.spawn(peer, resume)?;
+        self.collect_mode(peer, resume, false).await
+    }
+
+    pub(super) async fn collect_mode(
+        &self,
+        peer: &Peer,
+        resume: bool,
+        memory_shadow: bool,
+    ) -> Result<Output> {
+        let mut child = self.spawn_mode(peer, resume, memory_shadow)?;
         match tokio::time::timeout(DEADLINE, child.wait()).await {
             Ok(status) => {
                 status?;

@@ -87,7 +87,7 @@ mod simd {
 mod simd {
     //! SAFETY (whole module): NEON is part of the aarch64 baseline; loads read
     //! exactly the borrowed 32-byte array.
-    use crate::json::simd::{bad_lanes, mask32};
+    use crate::json::simd::mask32;
     use std::arch::aarch64::*;
 
     #[inline(always)]
@@ -105,41 +105,20 @@ mod simd {
         }
     }
 
-    /// Whether a 32-byte window holds a `<` (one lane reduction, no movemask).
-    #[inline(always)]
-    #[allow(unused_unsafe)]
-    pub fn has_lt(p: &[u8; 32]) -> bool {
-        let v = load(p);
-        unsafe {
-            let lt = vdupq_n_u8(b'<');
-            let hit = vorrq_u8(vceqq_u8(v.0, lt), vceqq_u8(v.1, lt));
-            vmaxvq_u8(hit) != 0
-        }
-    }
-
-    /// Folds a window's `&` lanes and bad lanes into vector accumulators (no movemask).
-    #[inline(always)]
-    #[allow(unused_unsafe)]
-    pub fn fold_amp_bad(
-        amp: uint8x16_t,
-        bad: uint8x16_t,
-        p: &[u8; 32],
-    ) -> (uint8x16_t, uint8x16_t) {
-        let v = load(p);
-        unsafe {
-            let a = vdupq_n_u8(b'&');
-            let amp = vorrq_u8(amp, vorrq_u8(vceqq_u8(v.0, a), vceqq_u8(v.1, a)));
-            let bad = vorrq_u8(bad, vorrq_u8(bad_lanes(v.0), bad_lanes(v.1)));
-            (amp, bad)
-        }
-    }
-
     /// `<`, `&` and bad (NUL or >= 0x80) lanes of a window, as masks.
     #[inline(always)]
     #[allow(unused_unsafe)]
     pub fn lt_amp(p: &[u8; 32]) -> (u32, u32, u32) {
         let v = load(p);
-        let bad = unsafe { mask32(bad_lanes(v.0), bad_lanes(v.1)) };
+        // Bad = >= 0x80 or NUL.
+        let bad = unsafe {
+            let hi = vdupq_n_u8(0x80);
+            let zero = vdupq_n_u8(0);
+            mask32(
+                vorrq_u8(vcgeq_u8(v.0, hi), vceqq_u8(v.0, zero)),
+                vorrq_u8(vcgeq_u8(v.1, hi), vceqq_u8(v.1, zero)),
+            )
+        };
         (eq(v, b'<'), eq(v, b'&'), bad)
     }
 
@@ -189,7 +168,7 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
         let mut at = from;
         let mut amp = false;
         let mut dirty = false;
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if SIMD {
             while let Some(w) = self.b.get(at..at + 32) {
                 let (lt, a, bad) = simd::lt_amp(w.try_into().unwrap_or(&[0; 32]));
@@ -205,38 +184,12 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
                 at += 32;
             }
         }
-        // NEON: windows without a `<` fold their `&` and bad lanes into vectors, reduced
-        // once. Only the window holding the `<` takes masks, and only its bytes before the
-        // `<` count.
-        #[cfg(target_arch = "aarch64")]
-        if SIMD {
-            let (mut amp_acc, mut bad_acc) = (crate::json::simd::zero(), crate::json::simd::zero());
-            while let Some(w) = self.b.get(at..at + 32) {
-                let w: &[u8; 32] = w.try_into().unwrap_or(&[0; 32]);
-                if !simd::has_lt(w) {
-                    (amp_acc, bad_acc) = simd::fold_amp_bad(amp_acc, bad_acc, w);
-                    at += 32;
-                    continue;
-                }
-                let (lt, a, bad) = simd::lt_amp(w);
-                let k = lt.trailing_zeros();
-                let below = (1u32 << k) - 1;
-                amp |= crate::json::simd::any(amp_acc) || a & below != 0;
-                dirty |= crate::json::simd::any(bad_acc) || bad & below != 0;
-                return Ok((at + k as usize, amp, dirty));
-            }
-            amp |= crate::json::simd::any(amp_acc);
-            dirty |= crate::json::simd::any(bad_acc);
-        }
-        // Scalar tail: only `&` is tracked per byte; the bad-byte check runs once over the
-        // span that the scalar bytes cover (the windows above already checked theirs).
-        let tail = at;
         while let Some(&c) = self.b.get(at) {
             if c == b'<' {
-                let dirty = dirty || crate::json::span_bad::<false>(&self.b[tail..at]);
                 return Ok((at, amp, dirty));
             }
             amp |= c == b'&';
+            dirty |= c == 0 || c >= 0x80;
             at += 1;
         }
         Err(DecodeError::Eof)
@@ -290,10 +243,29 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
         Ok(())
     }
 
-    /// Consume the end tag at `lt` for element `t`: jumps `</name>` directly
-    /// when it is the exact length, otherwise searches for `>`.
+    /// Consume the end tag at `lt`, which must close element `t`: `</name>` with the
+    /// same name as the start tag. The usual shape (`>` straight after the name) is
+    /// checked with fixed-width compares and inlined; anything else takes
+    /// `close_tag_slow`, which applies the full rule.
     #[inline(always)]
     pub fn close_tag(&mut self, lt: usize, t: Tag) -> Result<(), DecodeError> {
+        let (ns, ne) = (t.name_start as usize, t.name_end as usize);
+        let n = ne.saturating_sub(ns);
+        let at = lt + 2;
+        if let (Some(expected), Some(got)) = (self.b.get(ns..ne), self.b.get(at..at + n + 1)) {
+            if got[n] == b'>' && same_name(&got[..n], expected) {
+                self.i = at + n + 1;
+                return Ok(());
+            }
+        }
+        self.close_tag_slow(lt, t)
+    }
+
+    /// The full end-tag rule: the name runs to the first `>` or whitespace, must equal
+    /// the start tag's name, and anything up to the `>` is skipped.
+    #[cold]
+    #[inline(never)]
+    fn close_tag_slow(&mut self, lt: usize, t: Tag) -> Result<(), DecodeError> {
         let start = lt + 2;
         let mut end = start;
         while let Some(&c) = self.b.get(end) {
@@ -302,7 +274,10 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
             }
             end += 1;
         }
-        let expected = &self.b[t.name_start as usize..t.name_end as usize];
+        let expected = self
+            .b
+            .get(t.name_start as usize..t.name_end as usize)
+            .ok_or(DecodeError::Eof)?;
         if self.b.get(start..end) != Some(expected) {
             return Err(DecodeError::Type(lt));
         }
@@ -428,14 +403,8 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
         if !self.is_close(lt) {
             return Err(DecodeError::Type(lt));
         }
-        // Fast close: `</` + name + `>` right after the text.
-        let name_len = (t.name_end - t.name_start) as usize;
-        let gt = lt + 2 + name_len;
-        if self.b.get(gt) == Some(&b'>') {
-            self.i = gt + 1;
-        } else {
-            self.close(lt)?;
-        }
+        // The end tag must close `t` like every other end tag.
+        self.close_tag(lt, t)?;
         Ok(Span {
             start: start as u32,
             end: lt as u32,
@@ -473,6 +442,39 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
         }
         self.open(lt)
     }
+}
+
+/// Whether `a` and `b` hold the same bytes. Names of 8 bytes or more are compared in
+/// 8-byte words (the last word overlaps the previous one), 4..=7 bytes in two 4-byte
+/// words, shorter ones byte by byte. No memcmp call.
+#[inline(always)]
+fn same_name(a: &[u8], b: &[u8]) -> bool {
+    let n = a.len();
+    if n != b.len() {
+        return false;
+    }
+    match n {
+        0 => true,
+        1..=3 => (0..n).all(|i| a.get(i) == b.get(i)),
+        4..=7 => eq_at::<4>(a, b, 0) && eq_at::<4>(a, b, n - 4),
+        _ => {
+            let mut i = 0;
+            while i + 8 < n {
+                if !eq_at::<8>(a, b, i) {
+                    return false;
+                }
+                i += 8;
+            }
+            eq_at::<8>(a, b, n - 8)
+        }
+    }
+}
+
+/// Whether the `W` bytes at `at` are equal in both slices (false if either is too short).
+#[inline(always)]
+fn eq_at<const W: usize>(a: &[u8], b: &[u8], at: usize) -> bool {
+    let word = |s: &[u8]| s.get(at..at + W).and_then(|w| <[u8; W]>::try_from(w).ok());
+    matches!((word(a), word(b)), (Some(x), Some(y)) if x == y)
 }
 
 /// Decode one entity starting at `raw[i] == b'&'`; returns (char, bytes consumed).

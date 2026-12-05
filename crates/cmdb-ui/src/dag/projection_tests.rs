@@ -16,6 +16,8 @@ fn projected_row(account: &str, region: &str, kind: &str, id: &str, key: &str) -
         key: key.to_owned(),
         record_bytes: Some(1),
         content_hash: Some(String::new()),
+        first_seen_ms: None,
+        last_changed_ms: None,
         tags: Vec::new(),
         tags_truncated: false,
         tag_observation: None,
@@ -102,6 +104,35 @@ fn fit_centres_and_zoom_keeps_the_anchor() {
     assert!((panned.offset.x - zoomed.offset.x - 15.0).abs() < f64::EPSILON);
 }
 
+#[test]
+fn resize_keeps_the_same_world_point_at_the_canvas_centre() {
+    let before_rect = Rect {
+        pos: dvec2(10.0, 20.0),
+        size: dvec2(800.0, 600.0),
+    };
+    let after_rect = Rect {
+        pos: dvec2(30.0, 40.0),
+        size: dvec2(1100.0, 760.0),
+    };
+    let view = ViewTransform {
+        scale: 1.3,
+        offset: dvec2(-120.0, 85.0),
+    };
+    let before_screen = dvec2(
+        before_rect.pos.x + before_rect.size.x * 0.5,
+        before_rect.pos.y + before_rect.size.y * 0.5,
+    );
+    let before_world = view.to_world(before_rect, before_screen);
+    let resized = view.resized(before_rect, after_rect);
+    let after_screen = dvec2(
+        after_rect.pos.x + after_rect.size.x * 0.5,
+        after_rect.pos.y + after_rect.size.y * 0.5,
+    );
+    let after_world = resized.to_world(after_rect, after_screen);
+    assert!((before_world.0 - after_world.0).abs() < 0.5);
+    assert!((before_world.1 - after_world.1).abs() < 0.5);
+}
+
 fn native_tag_graph(account: &str, region: &str) -> Graph {
     let mut root = projected_row(account, region, "AWS::EC2::VPC", "vpc-a", "root");
     root.tags.push(inventory_read::model::ResourceTag {
@@ -125,6 +156,39 @@ fn native_tag_graph(account: &str, region: &str) -> Graph {
         }],
         ..Graph::default()
     }
+}
+
+#[test]
+fn tagged_resource_neighborhood_keeps_ranked_resource_edges_and_tag_affiliation() {
+    let mut source = native_tag_graph("111111111111", "us-east-1");
+    source.edges.push(crate::data::Edge {
+        from: "root".to_owned(),
+        to: "neighbor".to_owned(),
+        label: "references".to_owned(),
+        provenance: "service graph".to_owned(),
+    });
+    assert!(builder::relationship_first(&source));
+    let graph = builder::from_relationship_graph(&source);
+    assert_eq!(graph.nodes().len(), 3);
+    let root = graph.index_of("root").expect("resource root");
+    let neighbor = graph.index_of("neighbor").expect("neighbor resource");
+    assert_eq!(
+        graph.node(root).map(|node| node.kind()),
+        Some(NodeKind::Ec2)
+    );
+    assert!(
+        graph.edges().iter().any(|edge| {
+            edge.from == root && edge.to == neighbor && edge.layout && edge.overlay
+        })
+    );
+    assert!(graph.edges().iter().any(|edge| {
+        graph
+            .node(edge.to)
+            .is_some_and(|node| node.kind() == NodeKind::Tag)
+            && !edge.layout
+    }));
+    let layout = DagLayout::compute_relationship(&graph);
+    assert!(layout.layer(root) < layout.layer(neighbor));
 }
 
 #[test]

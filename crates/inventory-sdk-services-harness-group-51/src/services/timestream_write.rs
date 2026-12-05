@@ -5,7 +5,7 @@ mod shared;
 mod op_create_database;
 
 fn client_without_discovery(context: &Context) -> Result<aws_sdk_timestreamwrite::Client, SdkServiceError> {
-    context.sdk_client::<aws_sdk_timestreamwrite::Client>("aws_sdk_timestreamwrite", context.max_body_bytes(), || {
+    context.sdk_client::<aws_sdk_timestreamwrite::Client>("aws_sdk_timestreamwrite:without-endpoint-discovery", context.max_body_bytes(), || {
         let config = aws_sdk_timestreamwrite::config::Builder::from(context.sdk_config())
             .region(context.region().clone());
         let config = match context.endpoint_url() {

@@ -2,10 +2,11 @@ use crate::worker::{WorkerConfig, parse_lod_config};
 use std::sync::OnceLock;
 
 pub const USAGE: &str = "\
-usage: cmdb-ui --database URL [--frame-harness SECONDS] [--graph-url URL --graph-name NAME] [--linux-backend=BACKEND]
+usage: cmdb-ui [--database URL | --database-env NAME] [--frame-harness SECONDS] [--graph-url URL --graph-name NAME] [--linux-backend=BACKEND]
 
 Options:
-  --database URL           PostgreSQL URL: postgres:// or postgresql:// (required)
+  --database URL           PostgreSQL URL: postgres:// or postgresql://
+  --database-env NAME      Read the PostgreSQL URL from an environment variable
   --frame-harness SECONDS  Scripted frame capture (1..600 seconds); reports and exits
   --graph-url URL          FalkorDB endpoint; use with --graph-name
   --graph-name NAME        FalkorDB graph name; use with --graph-url
@@ -54,6 +55,13 @@ pub fn startup_config() -> WorkerConfig {
 }
 
 pub fn parse(arguments: &[String]) -> Result<Command, String> {
+    parse_with_env(arguments, |name| std::env::var(name).ok())
+}
+
+fn parse_with_env(
+    arguments: &[String],
+    read_env: impl Fn(&str) -> Option<String>,
+) -> Result<Command, String> {
     if arguments
         .iter()
         .any(|argument| argument == "-h" || argument == "--help")
@@ -61,14 +69,18 @@ pub fn parse(arguments: &[String]) -> Result<Command, String> {
         return Ok(Command::Help);
     }
     let mut config = WorkerConfig::default();
-    parse_arguments(arguments, &mut config)?;
+    parse_arguments(arguments, &mut config, read_env)?;
     if config.frame_harness.is_some() && config.database.is_none() {
-        return Err("--frame-harness requires --database URL".to_owned());
+        return Err("--frame-harness requires --database or --database-env".to_owned());
     }
     Ok(Command::Run(config))
 }
 
-fn parse_arguments(arguments: &[String], config: &mut WorkerConfig) -> Result<(), String> {
+fn parse_arguments(
+    arguments: &[String],
+    config: &mut WorkerConfig,
+    read_env: impl Fn(&str) -> Option<String>,
+) -> Result<(), String> {
     if arguments.len() > 64 {
         return Err("at most 64 command-line arguments are accepted".to_owned());
     }
@@ -83,7 +95,22 @@ fn parse_arguments(arguments: &[String], config: &mut WorkerConfig) -> Result<()
         match flag.as_str() {
             "--hot" | "--stdin-loop" => {}
             flag if flag.starts_with("--linux-backend=") => {}
-            "--database" => config.database = Some(database_url(value()?)?),
+            "--database" => {
+                check_database_target(config)?;
+                config.database = Some(database_url(value()?)?);
+            }
+            "--database-env" => {
+                check_database_target(config)?;
+                let target = read_env(value()?)
+                    .ok_or("--database-env requires a readable environment variable")?;
+                if !inventory_read::model::is_postgres_url(&target) {
+                    return Err(
+                        "--database-env requires a PostgreSQL URL in the environment variable"
+                            .to_owned(),
+                    );
+                }
+                config.database = Some(target);
+            }
             "--graph-url" => config.graph_url = Some(value()?.to_owned()),
             "--graph-name" => config.graph_name = Some(value()?.to_owned()),
             "--frame-harness" => {
@@ -91,6 +118,15 @@ fn parse_arguments(arguments: &[String], config: &mut WorkerConfig) -> Result<()
             }
             _ => return Err(unknown_argument(flag)),
         }
+    }
+    Ok(())
+}
+
+fn check_database_target(config: &WorkerConfig) -> Result<(), String> {
+    if config.database.is_some() {
+        return Err(
+            "specify only one database target with --database or --database-env".to_owned(),
+        );
     }
     Ok(())
 }
@@ -170,6 +206,47 @@ mod tests {
     }
 
     #[test]
+    fn database_environment_target_uses_the_named_value_and_redacts_invalid_values() {
+        let arguments = args(&[
+            "--database-env",
+            "INVENTORY_DATABASE_URL",
+            "--frame-harness",
+            "1",
+        ]);
+        let url = "postgres://reader:secret@localhost/inventory";
+        let command = parse_with_env(&arguments, |name| {
+            assert_eq!(name, "INVENTORY_DATABASE_URL");
+            Some(url.to_owned())
+        });
+        assert!(
+            matches!(command, Ok(Command::Run(config)) if config.database.as_deref() == Some(url))
+        );
+        assert_eq!(
+            parse_with_env(&arguments, |_| Some("secret".to_owned())),
+            Err("--database-env requires a PostgreSQL URL in the environment variable".to_owned())
+        );
+        assert_eq!(
+            parse_with_env(&arguments, |_| None),
+            Err("--database-env requires a readable environment variable".to_owned())
+        );
+    }
+
+    #[test]
+    fn database_target_rejects_conflicting_flags_in_either_order() {
+        let direct = ["--database", "postgres://localhost/inventory"];
+        let environment = ["--database-env", "INVENTORY_DATABASE_URL"];
+        for values in [[direct, environment], [environment, direct]] {
+            let arguments = args(&values.concat());
+            assert_eq!(
+                parse_with_env(&arguments, |_| Some(direct[1].to_owned())),
+                Err(
+                    "specify only one database target with --database or --database-env".to_owned()
+                )
+            );
+        }
+    }
+
+    #[test]
     fn given_linux_backend_equals_value_when_parsed_then_passed_through() {
         assert_eq!(
             parse(&args(&[
@@ -229,6 +306,7 @@ mod tests {
     fn given_usage_when_read_then_every_supported_flag_is_listed() {
         for flag in [
             "--database",
+            "--database-env",
             "--graph-url",
             "--graph-name",
             "--linux-backend=",

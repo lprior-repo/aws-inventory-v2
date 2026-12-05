@@ -304,8 +304,8 @@ fn operation_converter_callback(operation: &OperationModel) -> String {
 }
 
 fn presence_setup(operation: &OperationModel) -> Result<String, CodegenError> {
-    let mut members = operation.snapshot_source_fields.clone();
-    if let Some(completion) = operation.completion_flag_field.as_ref()
+    let mut members = operation.snapshot_wire_fields.clone();
+    if let Some(completion) = operation.completion_wire_field.as_ref()
         && !members.contains(completion)
     {
         members.push(completion.clone());
@@ -384,7 +384,7 @@ fn client_cache_source(service: &ServiceModel) -> String {
     if uses_timestream_endpoint_discovery(service) {
         return format!(
             "fn client_without_discovery(context: &Context) -> Result<{client_type}, SdkServiceError> {{\n    context.sdk_client::<{client_type}>({}, context.max_body_bytes(), || {{\n        let config = {config_builder}::from(context.sdk_config())\n            .region(context.region().clone()){service_config}\n        let config = match context.endpoint_url() {{\n            {endpoint_builder}\n        }};\n        {client_type}::from_conf(config.build())\n    }})\n}}\nasync fn client(context: &Context) -> Result<{client_type}, SdkServiceError> {{\n    if context.endpoint_url().is_some() {{\n        return client_without_discovery(context);\n    }}\n    context.sdk_client_with_reloader({}, context.max_body_bytes(), || async {{\n        let config = {config_builder}::from(context.sdk_config())\n            .region(context.region().clone()){service_config}\n        let client = {client_type}::from_conf(config.build());\n        let (client, reloader) = client.with_endpoint_discovery_enabled().await\n            .map_err(|error| SdkServiceError::internal(error.to_string()))?;\n        Ok((client, reloader.reload_task()))\n    }}).await\n}}\n",
-            rust_literal(&service.sdk_crate),
+            rust_literal(&format!("{}:without-endpoint-discovery", service.sdk_crate)),
             rust_literal(&service.sdk_crate),
         );
     }
@@ -428,8 +428,10 @@ mod tests {
                 fields: Vec::new(),
                 deprecated: false,
             },
+            snapshot_wire_fields: Vec::new(),
             snapshot_source_fields: Vec::new(),
             completion_flag_field: None,
+            completion_wire_field: None,
             wire_protocol: None,
         }
     }
@@ -450,6 +452,9 @@ mod tests {
         FieldModel {
             id,
             name: name.to_owned(),
+            json_name: None,
+            xml_name: None,
+            http_payload: false,
             sdk_name: None,
             sdk_field_name: sdk_field_name.to_owned(),
             sdk_field_optional: true,
@@ -471,6 +476,9 @@ mod tests {
         FieldModel {
             id,
             name: name.to_owned(),
+            json_name: None,
+            xml_name: None,
+            http_payload: false,
             sdk_name: None,
             sdk_field_name: sdk_field_name.to_owned(),
             sdk_field_optional: false,
@@ -507,19 +515,23 @@ mod tests {
             deprecated: false,
         });
         let mut operation = operation();
+        let mut tags = optional_string_field(1, "Tags", "tags");
+        tags.xml_name = Some("tags-wire".to_owned());
         operation.output.fields = vec![
-            optional_string_field(1, "Tags", "tags"),
+            tags,
             optional_string_field(2, "NextToken", "next_token"),
             required_bool_field(3, "IsTruncated", "is_truncated"),
         ];
         operation.snapshot_source_fields = vec!["Tags".to_owned()];
+        operation.snapshot_wire_fields = vec!["tags-wire".to_owned()];
         operation.completion_flag_field = Some("IsTruncated".to_owned());
+        operation.completion_wire_field = Some("IsTruncated".to_owned());
         operation.wire_protocol = Some("QueryXml".to_owned());
         service.operations = vec![operation.clone()];
         let conversion = crate::outputs::emit_output_conversion(&service, &operation)?;
         let source = operation_source(&service, &operation)?.source;
         assert!(conversion.contains("presence: &inventory_sdk_runtime::WirePresence"));
-        assert!(conversion.contains("if presence.contains(\"Tags\")"));
+        assert!(conversion.contains("if presence.contains(\"tags-wire\")"));
         assert!(conversion.contains("if presence.contains(\"IsTruncated\")"));
         assert!(source.contains("WireProtocol::QueryXml"));
         assert!(!source.contains("output.next_token.is_some()"));
@@ -541,6 +553,8 @@ mod tests {
         let module_source = service_source(&service, false)?;
         assert!(operation_source.contains("super::client_without_discovery(context)?"));
         assert!(module_source.contains("fn client_without_discovery(context: &Context)"));
+        assert!(module_source.contains("aws_sdk_example:without-endpoint-discovery"));
+        assert!(module_source.contains("sdk_client_with_reloader(\"aws_sdk_example\""));
         assert!(!operation_source.contains("super::client(context).await?"));
         Ok(())
     }

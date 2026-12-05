@@ -15,9 +15,9 @@ script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
-    mod.widgets.cmdb_col_account = 96
-    mod.widgets.cmdb_col_region = 112
-    mod.widgets.cmdb_col_kind = 96
+    mod.widgets.cmdb_col_account = 88
+    mod.widgets.cmdb_col_region = 96
+    mod.widgets.cmdb_col_kind = 128
 
     let TableRow = View{
         width: Fill height: 37
@@ -27,8 +27,8 @@ script_mod! {
             flow: Right spacing: 0
             align: Align{y: 0.5}
             draw_bg.color: theme.color_u_hidden
-            sel_mark := SolidView{width: 3 height: 36 draw_bg.color: theme.color_focus visible: false}
-            hover_mark := SolidView{width: 2 height: 36 draw_bg.color: theme.color_u_3 visible: false}
+            sel_mark := SolidView{width: 3 height: 36 draw_bg.color: #42d6c4 visible: false}
+            hover_mark := SolidView{width: 2 height: 36 draw_bg.color: #426c78 visible: false}
             View{
                 width: Fill height: Fill
                 flow: Right spacing: 0
@@ -36,7 +36,7 @@ script_mod! {
                 padding: Inset{left: 19 right: 24 top: 0 bottom: 0}
                 account := Label{width: mod.widgets.cmdb_col_account height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text_meta draw_text.text_style: theme.font_body_s}
                 region := Label{width: mod.widgets.cmdb_col_region height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text_meta draw_text.text_style: theme.font_body_s}
-                kind := Label{width: mod.widgets.cmdb_col_kind height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_info draw_text.text_style: theme.font_body_s}
+                kind := Label{width: mod.widgets.cmdb_col_kind height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #55d9cb draw_text.text_style: theme.font_body_s}
                 View{
                     width: Fill height: Fit
                     padding: Inset{right: 12}
@@ -83,9 +83,16 @@ pub struct ResourceTable {
 
     #[rust]
     hover: Option<usize>,
+
+    #[rust]
+    selected_index: Option<usize>,
 }
 
 impl ResourceTable {
+    pub(crate) fn loaded_rows(&self) -> &[Row] {
+        self.data.loaded_rows()
+    }
+
     pub fn apply_filter_result(
         &mut self,
         cx: &mut Cx,
@@ -100,6 +107,7 @@ impl ResourceTable {
     pub fn clicked_row(&mut self, cx: &mut Cx, actions: &Actions) -> Option<Row> {
         self.track_hover(cx, actions);
         let index = self.click_index(cx, actions)?;
+        self.selected_index = Some(index);
         let row = self.data.visible_row(index)?;
         (!self
             .data
@@ -154,6 +162,10 @@ impl ResourceTable {
         self.data.summary()
     }
 
+    pub fn counts(&self) -> crate::data::Counts {
+        self.data.counts().clone()
+    }
+
     pub fn status_line(&self) -> String {
         self.data.status_line()
     }
@@ -164,6 +176,66 @@ impl ResourceTable {
 
     pub fn visible_len(&self) -> usize {
         self.data.visible_len()
+    }
+
+    pub fn adjacent_visible_row(&mut self, direction: i32) -> Option<(usize, Row)> {
+        let len = self.data.visible_len();
+        let last = len.checked_sub(1)?;
+        if direction == 0 {
+            return None;
+        }
+        let selected = self.data.selected_row().and_then(|selected| {
+            self.selected_index
+                .filter(|&index| {
+                    self.data
+                        .visible_row(index)
+                        .is_some_and(|row| row.key == selected.key)
+                })
+                .or_else(|| {
+                    (0..len).find(|&index| {
+                        self.data
+                            .visible_row(index)
+                            .is_some_and(|row| row.key == selected.key)
+                    })
+                })
+        });
+        let index = match (selected, direction.signum()) {
+            (Some(index), 1) => index.saturating_add(1).min(last),
+            (Some(index), -1) => index.saturating_sub(1),
+            (None, 1) => 0,
+            (None, -1) => last,
+            _ => return None,
+        };
+        if selected == Some(index) {
+            return None;
+        }
+        self.data
+            .visible_row(index)
+            .cloned()
+            .map(|row| (index, row))
+    }
+
+    pub fn record_selected_visible_index(&mut self, index: usize) {
+        if self.data.visible_row(index).is_some() {
+            self.selected_index = Some(index);
+        }
+    }
+
+    pub fn scroll_selection_into_view(&mut self, cx: &mut Cx, index: usize, reduced_motion: bool) {
+        let list = self.view.portal_list(cx, ids!(list));
+        let first = list.first_id();
+        let end = first.saturating_add(list.visible_items());
+        if index < first || index >= end {
+            if reduced_motion {
+                list.keep_index_visible(cx, index);
+            } else {
+                list.smooth_scroll_to(cx, index, 12.0, Some(8), 12.0);
+            }
+        }
+    }
+
+    pub fn stop_scrolling(&mut self, cx: &mut Cx) {
+        self.view.portal_list(cx, ids!(list)).stop_scrolling();
     }
 
     pub(crate) fn selected_key(&self) -> Option<String> {
@@ -178,8 +250,17 @@ impl ResourceTable {
         self.data.options(facet)
     }
 
+    #[cfg(test)]
     pub fn graph(&self) -> crate::data::Graph {
         self.data.visual_graph()
+    }
+
+    pub(crate) fn graph_node_count(&self) -> usize {
+        self.data.visual_node_count()
+    }
+
+    pub fn visual_graph_ref(&self) -> std::borrow::Cow<'_, crate::data::Graph> {
+        self.data.visual_graph_ref()
     }
 
     pub fn apply_snapshot(
@@ -199,6 +280,13 @@ impl ResourceTable {
             has_more,
             error,
         );
+        self.selected_index = self.data.selected_row().and_then(|selected| {
+            (0..self.data.visible_len()).find(|&index| {
+                self.data
+                    .visible_row(index)
+                    .is_some_and(|row| row.key == selected.key)
+            })
+        });
         self.pressed = None;
         self.hover = None;
         self.view.redraw(cx);
@@ -305,9 +393,9 @@ impl ResourceTable {
     fn tint_row(&self, cx: &mut Cx2d, item: &WidgetRef, selected: bool, hovered: bool) {
         let mut head = item.view(cx, ids!(row_head));
         if selected {
-            script_apply_eval!(cx, head, { draw_bg +: { color: mod.theme.color_u_2 } });
+            script_apply_eval!(cx, head, { draw_bg +: { color: #123b47 } });
         } else if hovered {
-            script_apply_eval!(cx, head, { draw_bg +: { color: mod.theme.color_u_1 } });
+            script_apply_eval!(cx, head, { draw_bg +: { color: #102a38 } });
         } else {
             script_apply_eval!(cx, head, { draw_bg +: { color: mod.theme.color_u_hidden } });
         }

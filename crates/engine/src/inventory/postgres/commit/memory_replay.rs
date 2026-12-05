@@ -1,0 +1,396 @@
+mod claims;
+
+use super::{batching, locking, persist_and_drain};
+use crate::inventory::postgres::{PgStore, accounts, completion, lease, outbox, work::seed};
+use crate::inventory::{
+    BatchCounts, ChangeStats, MemoryTrace, StoreError, SweepId, WorkCommit, WorkSpec,
+    work::transitions::{encode_scope, put_text},
+};
+use inventory_core::inventory::{AccountId, ScopeOutcome};
+use sqlx::{Postgres, Row, Transaction};
+use tokio_util::sync::CancellationToken;
+
+const TRACE_ITEMS: usize = 100_000;
+const TRACE_BYTES: usize = 536_870_912;
+const SEED_CHUNK: usize = 512;
+const FRESH: &str = "SELECT NOT (\
+    EXISTS(SELECT 1 FROM inventory.sweeps WHERE account=$1 OR sweep_id=$2) OR \
+    EXISTS(SELECT 1 FROM inventory.fleet_accounts WHERE account=$1) OR \
+    EXISTS(SELECT 1 FROM inventory.resources WHERE account=$1) OR \
+    EXISTS(SELECT 1 FROM inventory.resource_scopes WHERE account=$1) OR \
+    EXISTS(SELECT 1 FROM inventory.scope_members WHERE account=$1) OR \
+    EXISTS(SELECT 1 FROM inventory.work_queue WHERE sweep_id=$2 OR (scope_key>=$3 AND scope_key<$4)) OR \
+    EXISTS(SELECT 1 FROM inventory.scope_outcomes WHERE sweep_id=$2 OR (scope_key>=$3 AND scope_key<$4)))";
+const VERIFIED: &str = "SELECT \
+    (SELECT completed FROM inventory.sweeps WHERE sweep_id=$1) AS published, \
+    (SELECT count(*) FROM inventory.work_queue WHERE sweep_id=$1 AND state IN(0,1)) AS pending, \
+    count(*) FILTER (WHERE outcome='complete') AS complete, \
+    count(*) FILTER (WHERE outcome<>'complete' AND NOT (outcome='unobserved' AND detail IS NOT DISTINCT FROM $2)) AS incomplete, \
+    (SELECT count(*) FROM (SELECT account,region,kind,id FROM inventory.resource_scopes WHERE observed_sweep=$1 GROUP BY account,region,kind,id) r) AS resources \
+    FROM inventory.scope_outcomes WHERE sweep_id=$1";
+
+impl PgStore {
+    /// Reject persisted account history before an expensive volatile scan.
+    /// `publish_memory_shadow` rechecks this admission under its transaction locks.
+    pub async fn validate_memory_shadow_account(
+        &self,
+        account: &AccountId,
+    ) -> Result<(), StoreError> {
+        let mut lower = Vec::with_capacity(16);
+        put_text(&mut lower, account.as_str())?;
+        let mut upper = lower.clone();
+        upper.push(u8::MAX);
+        let fresh: bool = sqlx::query_scalar(FRESH)
+            .bind(account.as_str())
+            .bind("__memory_shadow_preflight__")
+            .bind(lower)
+            .bind(upper)
+            .fetch_one(&self.pool)
+            .await?;
+        if !fresh {
+            return Err(StoreError::Invalid(
+                "memory shadow requires a fresh unfenced account and sweep",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Experimental complete-only shadow publication for an account with no
+    /// persisted inventory history. The normal durable writer is unchanged.
+    /// This replays existing per-page COPY/merge effects, not a bulk loader.
+    /// Manifest start and explicit regional exclusions use the captured
+    /// volatile sweep start timestamp.
+    /// A transport failure at COMMIT is ambiguous; do not auto-replay.
+    pub async fn publish_memory_shadow(
+        &self,
+        trace: MemoryTrace,
+    ) -> Result<ChangeStats, StoreError> {
+        self.publish_memory_shadow_with_cancel(trace, &CancellationToken::new())
+            .await
+    }
+
+    /// Replay a complete volatile trace. Cancellation is honored until the
+    /// final COMMIT starts; once COMMIT is in flight, await it and report its
+    /// outcome because dropping that future would make the result ambiguous.
+    pub async fn publish_memory_shadow_with_cancel(
+        &self,
+        mut trace: MemoryTrace,
+        cancellation: &CancellationToken,
+    ) -> Result<ChangeStats, StoreError> {
+        let (first, last) = self.validate_shadow(&trace)?;
+        let prepare = async {
+            if sqlx::query_scalar::<_, String>("SHOW fsync")
+                .fetch_one(&self.pool)
+                .await?
+                != "on"
+            {
+                return Err(StoreError::Invalid(
+                    "memory shadow durable publication requires fsync=on",
+                ));
+            }
+            let mut tx = self
+                .pool
+                .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED")
+                .await?;
+            // Same lock order as the normal commit plan. Its account-wide
+            // retirement is safe only under the exclusive reference fence.
+            lease::references(&mut tx, true).await?;
+            lease::lock(&mut tx).await?;
+            sqlx::query("SET LOCAL synchronous_commit=on")
+                .execute(&mut *tx)
+                .await?;
+            admit(&mut tx, &trace.account, &trace.sweep, first).await?;
+            let mut pending = outbox::Pending::default();
+            let mut stats = self
+                .replay_shadow(&mut tx, &mut trace, &mut pending, first)
+                .await?;
+            let completed = completion::drain(
+                self,
+                &mut tx,
+                &trace.sweep,
+                &trace.account,
+                last,
+                &mut pending,
+            )
+            .await?;
+            completion::add(&mut stats, completed)?;
+            verify(&mut tx, &trace).await?;
+            pending.flush(&mut tx).await?;
+            Ok::<_, StoreError>((tx, stats))
+        };
+        let (tx, stats) = tokio::select! {
+            biased;
+            () = cancellation.cancelled() => return Err(StoreError::Cancelled),
+            result = prepare => result?,
+        };
+        if cancellation.is_cancelled() {
+            return Err(StoreError::Cancelled);
+        }
+        // Never race cancellation with COMMIT: cancellation during COMMIT
+        // cannot establish whether PostgreSQL committed. Await its result.
+        tx.commit().await?;
+        Ok(stats)
+    }
+
+    fn validate_shadow(&self, trace: &MemoryTrace) -> Result<(i64, i64), StoreError> {
+        if self.registry.digest() != &trace.catalog_digest {
+            return Err(StoreError::CatalogMismatch);
+        }
+        let summary = &trace.summary;
+        let excluded_only = trace.work.is_empty()
+            && !trace.seeds.is_empty()
+            && trace
+                .seeds
+                .iter()
+                .flat_map(|event| &event.work)
+                .all(WorkSpec::is_region_unavailable);
+        if trace.seeds.is_empty()
+            || (trace.work.is_empty() && !excluded_only)
+            || (summary.complete_scopes == 0 && !excluded_only)
+            || [
+                summary.partial_scopes,
+                summary.failed_scopes,
+                summary.inaccessible_scopes,
+                summary.unsupported_scopes,
+                summary.unobserved_scopes,
+                summary.work_pending,
+            ]
+            .into_iter()
+            .any(|count| count != 0)
+        {
+            return Err(StoreError::Invalid(
+                "memory shadow requires complete collection",
+            ));
+        }
+        let mut items = add_bound(0, trace.work.len(), TRACE_ITEMS)?;
+        let mut bytes = 0;
+        let mut prior = 0;
+        for event in &trace.seeds {
+            if event.before_item < prior
+                || event.before_item > trace.work.len()
+                || event.work.is_empty()
+            {
+                return Err(StoreError::Invalid(
+                    "memory shadow seed offset or contents invalid",
+                ));
+            }
+            prior = event.before_item;
+            items = add_bound(items, event.work.len(), TRACE_ITEMS)?;
+            for work in &event.work {
+                work.validate_context()?;
+                if work.scope().account() != &trace.account
+                    || work.sweep() != &trace.sweep
+                    || !self.registry.allows(work.scope())
+                {
+                    return Err(StoreError::Invalid(
+                        "memory shadow contains a foreign or unknown seed",
+                    ));
+                }
+                for len in [
+                    encode_scope(work.scope())?.len(),
+                    work.bindings.len(),
+                    work.context.len(),
+                    work.token.as_ref().map_or(0, Vec::len),
+                    work.scope_member.as_ref().map_or(0, |id| id.as_str().len()),
+                ] {
+                    bytes = add_bound(bytes, len, TRACE_BYTES)?;
+                }
+            }
+        }
+        let mut first = trace.started_at_ms;
+        let mut last = trace.started_at_ms;
+        for item in &trace.work {
+            BatchCounts::default().try_add_work(item)?;
+            bytes = add_bound(bytes, item.payload_bytes()?, TRACE_BYTES)?;
+            let input = as_item(item);
+            if input.lease().scope().account() != &trace.account
+                || input.lease().sweep() != &trace.sweep
+                || !self.registry.allows(input.lease().scope())
+                || matches!(input, batching::Item::Finish(finish)
+                    if finish.outcome != ScopeOutcome::Complete
+                        && !(finish.outcome == ScopeOutcome::Unobserved
+                            && finish.detail.as_deref() == Some(WorkSpec::REGION_UNAVAILABLE_DETAIL)))
+            {
+                return Err(StoreError::Invalid(
+                    "memory shadow contains foreign or incomplete work",
+                ));
+            }
+            input.prepare(&self.registry)?;
+            first = first.min(input.observed_at());
+            last = last.max(input.observed_at());
+        }
+        claims::validate_continuity(&trace.work)?;
+        Ok((first, last))
+    }
+
+    async fn replay_shadow(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        trace: &mut MemoryTrace,
+        pending: &mut outbox::Pending,
+        seed_at: i64,
+    ) -> Result<ChangeStats, StoreError> {
+        let work_count = trace.work.len();
+        let mut seeds = trace.seeds.iter().peekable();
+        let mut stats = ChangeStats::default();
+        let mut offset = 0;
+        let mut claim_windows = 0usize;
+        while offset < work_count {
+            seed_at_offset(tx, &trace.sweep, &mut seeds, offset, seed_at).await?;
+            let next_seed = seeds.peek().map_or(work_count, |seed| seed.before_item);
+            let available = trace
+                .work
+                .get_mut(offset..next_seed)
+                .ok_or(StoreError::Invalid("invalid memory shadow claim window"))?;
+            let len = claims::window_len(available)?;
+            let window = available.get_mut(..len).ok_or(StoreError::Invalid(
+                "invalid bounded memory shadow claim window",
+            ))?;
+            let leases = claims::acquire(tx, &trace.sweep, window).await?;
+            claim_windows = claim_windows.saturating_add(1);
+            for (work, lease) in window.iter_mut().zip(leases) {
+                match work {
+                    WorkCommit::Page(item) => item.page.lease = lease,
+                    WorkCommit::Finish(item) => item.lease = lease,
+                }
+            }
+            // Distinct-scope claim windows can share lock and lease checks.
+            // Keep terminal and child-admitting work on the original path.
+            let width = if window.iter().all(|work| {
+                matches!(work, WorkCommit::Page(item)
+                    if !item.page.done && item.page.children.is_empty())
+            }) {
+                len
+            } else {
+                1
+            };
+            for group in window.chunks(width) {
+                let prepared = batching::Prepared::work(&self.registry, group)?;
+                let mut plan = locking::Plan::new(&prepared);
+                plan.fallback();
+                let Some(_drains) = plan.acquire(tx, &prepared).await? else {
+                    return Err(StoreError::Invalid(
+                        "memory shadow exclusive lock plan failed",
+                    ));
+                };
+                // Future seed events are not admitted yet. Queue emptiness at
+                // this point does not permit completion or an outbox flush.
+                let Some(results) =
+                    persist_and_drain(self, tx, &prepared, &mut plan, pending, Vec::new()).await?
+                else {
+                    return Err(StoreError::Invalid(
+                        "memory shadow exclusive persistence failed",
+                    ));
+                };
+                if results.len() != group.len()
+                    || results.iter().any(|result| result.repeated_token)
+                {
+                    return Err(StoreError::Invalid(
+                        "memory shadow missing result or repeated cursor",
+                    ));
+                }
+                for result in results {
+                    completion::add(&mut stats, result.stats)?;
+                }
+            }
+            offset = offset
+                .checked_add(len)
+                .ok_or(StoreError::Invalid("memory shadow claim offset overflow"))?;
+        }
+        tracing::debug!(
+            work_items = work_count,
+            claim_statements = claim_windows,
+            "memory shadow replay exact lease claim windows"
+        );
+        seed_at_offset(tx, &trace.sweep, &mut seeds, work_count, seed_at).await?;
+        Ok(stats)
+    }
+}
+
+fn add_bound(value: usize, next: usize, bound: usize) -> Result<usize, StoreError> {
+    value
+        .checked_add(next)
+        .filter(|sum| *sum <= bound)
+        .ok_or(StoreError::Invalid("memory shadow trace exceeds bounds"))
+}
+
+fn as_item(item: &WorkCommit) -> batching::Item<'_> {
+    match item {
+        WorkCommit::Page(page) => batching::Item::Page(page),
+        WorkCommit::Finish(finish) => batching::Item::Finish(finish),
+    }
+}
+
+async fn admit(
+    tx: &mut Transaction<'_, Postgres>,
+    account: &AccountId,
+    sweep: &SweepId,
+    at: i64,
+) -> Result<(), StoreError> {
+    accounts::validate(tx, sweep, account, false).await?;
+    accounts::active(tx, account, Some(sweep)).await?;
+    let mut lower = Vec::with_capacity(16);
+    put_text(&mut lower, account.as_str())?;
+    let mut upper = lower.clone();
+    upper.push(u8::MAX);
+    let fresh: bool = sqlx::query_scalar(FRESH)
+        .bind(account.as_str())
+        .bind(sweep.as_str())
+        .bind(lower)
+        .bind(upper)
+        .fetch_one(&mut **tx)
+        .await?;
+    if !fresh {
+        return Err(StoreError::Invalid(
+            "memory shadow requires a fresh unfenced account and sweep",
+        ));
+    }
+    sqlx::query("INSERT INTO inventory.sweeps(sweep_id,account,started_at) VALUES($1,$2,$3)")
+        .bind(sweep.as_str())
+        .bind(account.as_str())
+        .bind(at)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+async fn seed_at_offset<'a>(
+    tx: &mut Transaction<'_, Postgres>,
+    sweep: &SweepId,
+    seeds: &mut std::iter::Peekable<impl Iterator<Item = &'a crate::inventory::MemorySeed>>,
+    offset: usize,
+    at: i64,
+) -> Result<(), StoreError> {
+    while seeds.peek().is_some_and(|seed| seed.before_item == offset) {
+        let event = seeds
+            .next()
+            .ok_or(StoreError::Invalid("memory shadow seed cursor lost"))?;
+        for chunk in event.work.chunks(SEED_CHUNK) {
+            seed::insert(tx, sweep, chunk, at, true).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn verify(tx: &mut Transaction<'_, Postgres>, trace: &MemoryTrace) -> Result<(), StoreError> {
+    let row = sqlx::query(VERIFIED)
+        .bind(trace.sweep.as_str())
+        .bind(WorkSpec::REGION_UNAVAILABLE_DETAIL)
+        .fetch_one(&mut **tx)
+        .await?;
+    let complete = u64::try_from(row.try_get::<i64, _>("complete")?)
+        .map_err(|_| StoreError::Invalid("memory shadow returned negative complete count"))?;
+    let resources = u64::try_from(row.try_get::<i64, _>("resources")?)
+        .map_err(|_| StoreError::Invalid("memory shadow returned negative resource count"))?;
+    if row.try_get::<i64, _>("published")? != 1
+        || row.try_get::<i64, _>("pending")? != 0
+        || row.try_get::<i64, _>("incomplete")? != 0
+        || complete != trace.summary.complete_scopes
+        || resources != trace.summary.resources_observed
+    {
+        return Err(StoreError::Invalid(
+            "memory shadow durable summary did not match trace",
+        ));
+    }
+    Ok(())
+}

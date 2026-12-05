@@ -14,6 +14,7 @@ use super::builder;
 use super::graph::{DagGraph, DagNode};
 use super::layout::DagLayout;
 use super::motion::{Camera, Fade, Pulse};
+use super::relations::{EdgeLabel, relation_labels};
 use super::view::ViewTransform;
 use focus::Focus;
 
@@ -25,7 +26,7 @@ script_mod! {
     mod.widgets.DagView = set_type_default() do mod.widgets.DagViewBase{
         width: Fill
         height: Fill
-        draw_bg +: { color: theme.color_bg_app }
+        draw_bg +: { color: #071522 }
         draw_vector +: { draw_depth: 2.0 }
         draw_text +: { color: theme.color_text, draw_depth: 3.0 }
     }
@@ -54,6 +55,8 @@ pub struct DagView {
     #[live]
     draw_text: DrawText,
     #[rust]
+    drawn_node_labels: usize,
+    #[rust]
     graph: DagGraph,
     #[rust]
     dag: DagLayout,
@@ -72,9 +75,15 @@ pub struct DagView {
     #[rust]
     camera: Camera,
     #[rust]
+    reduced_motion: bool,
+    #[rust]
     hover_fade: Fade,
     #[rust]
     focus: Option<Focus>,
+    #[rust]
+    relationship_mode: bool,
+    #[rust]
+    relationship_labels: Vec<EdgeLabel>,
     #[rust]
     focus_fade: Fade,
     #[rust]
@@ -99,16 +108,36 @@ struct DragState {
 
 impl DagView {
     pub fn set_graph(&mut self, cx: &mut Cx, source: &DataGraph) {
-        let graph = builder::from_data_graph(source);
-        self.set_dag(cx, graph);
+        let relationship_first = builder::relationship_first(source);
+        let graph = if relationship_first {
+            builder::from_relationship_graph(source)
+        } else {
+            builder::from_data_graph(source)
+        };
+        self.apply_dag(cx, graph, relationship_first);
     }
 
     pub fn set_dag(&mut self, cx: &mut Cx, graph: DagGraph) {
-        if self.graph == graph {
+        let relationship_first = graph.edges().iter().any(|edge| edge.layout && edge.overlay);
+        self.apply_dag(cx, graph, relationship_first);
+    }
+
+    fn apply_dag(&mut self, cx: &mut Cx, graph: DagGraph, relationship_first: bool) {
+        if self.graph == graph && self.relationship_mode == relationship_first {
             return;
         }
+        self.relationship_mode = relationship_first;
+        self.relationship_labels = if relationship_first {
+            relation_labels(&graph, &vec![true; graph.nodes().len()])
+        } else {
+            Vec::new()
+        };
         let reframe = !self.needs_fit && self.rect.size.x >= 1.0 && self.dag.node_count() > 0;
-        self.dag = DagLayout::compute(&graph);
+        self.dag = if self.relationship_mode {
+            DagLayout::compute_relationship(&graph)
+        } else {
+            DagLayout::compute(&graph)
+        };
         self.graph = graph;
         self.selection = None;
         self.hover = None;
@@ -177,6 +206,12 @@ impl DagView {
 }
 
 impl DagView {
+    pub fn fit_after_resize(&mut self, cx: &mut Cx) {
+        self.camera.stop();
+        self.needs_fit = true;
+        self.redraw(cx);
+    }
+
     fn fit_once(&mut self) {
         if self.needs_fit {
             self.view = self.home_view();
@@ -203,9 +238,23 @@ impl DagView {
 
 impl Widget for DagView {
     fn draw_walk(&mut self, cx: &mut Cx2d, _scope: &mut Scope, walk: Walk) -> DrawStep {
+        let previous_rect = self.rect;
         self.rect = cx.walk_turtle(walk);
         if self.rect.size.x < 1.0 || self.rect.size.y < 1.0 {
             return DrawStep::done();
+        }
+        if !self.needs_fit
+            && previous_rect.size.x > 1.0
+            && previous_rect.size.y > 1.0
+            && (previous_rect.size.x != self.rect.size.x
+                || previous_rect.size.y != self.rect.size.y)
+        {
+            self.camera.stop();
+            self.view = if self.focused_id().is_some() {
+                self.home_view()
+            } else {
+                self.view.resized(previous_rect, self.rect)
+            };
         }
         self.fit_once();
         self.draw_bg.draw_abs(cx, self.rect);

@@ -26,6 +26,8 @@ fn isolated_graph_root_is_preserved_without_fabricated_sql_metadata() -> Result<
             key,
             record_bytes: None,
             content_hash: None,
+            first_seen_ms: None,
+            last_changed_ms: None,
             tags: Vec::new(),
             tags_truncated: false,
             tag_observation: None,

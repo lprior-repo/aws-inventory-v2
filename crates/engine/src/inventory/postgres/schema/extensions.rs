@@ -29,7 +29,19 @@ pub(super) const DISPERSED_INDEX: &str = "CREATE INDEX IF NOT EXISTS work_queue_
 pub(super) const PENDING_INDEX: &str = "CREATE INDEX IF NOT EXISTS work_queue_pending_scope \
      ON inventory.work_queue(sweep_id,scope_key) WHERE state<>2";
 
-// Inspect the three additive migrations in one round trip on normal opens.
+// Matches the C-collated resource keyset ordering. The primary key uses the
+// database default collation and cannot satisfy this order on non-C databases.
+pub(super) const RESOURCE_CURSOR_INDEX: &str = "CREATE INDEX IF NOT EXISTS resources_cursor_order \
+     ON inventory.resources(account COLLATE \"C\",region COLLATE \"C\",kind COLLATE \"C\",id COLLATE \"C\")";
+
+// The target prefix narrows incoming edges to one endpoint. The remaining
+// columns match the edge page's C-collated order; the complete key is the same
+// ten endpoint/relation/source values as the edges primary key.
+pub(super) const EDGE_ENDPOINT_ORDER_INDEX: &str = "CREATE INDEX IF NOT EXISTS edges_to_ordered_endpoint \
+     ON inventory.edges(to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\",from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\")";
+
+// Inspect additive migrations in one round trip on normal opens. A missing or
+// invalid cursor index is not ready and is repaired with concurrent DDL below.
 const READY: &str = "SELECT \
     (to_regclass('inventory.work_queue_active_account') IS NOT NULL \
     AND to_regclass('inventory.fleet_accounts') IS NOT NULL \
@@ -45,14 +57,23 @@ const READY: &str = "SELECT \
     AND a.attname='nested' AND NOT a.attisdropped)) AS legacy_ready, \
     EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
     AND a.attname='dedicated_coverage' AND NOT a.attisdropped) AS tag_source_ready, \
-    to_regclass('inventory.work_queue_pending_dispersed') IS NOT NULL";
+    to_regclass('inventory.work_queue_pending_dispersed') IS NOT NULL, \
+    COALESCE((SELECT indisvalid FROM pg_index \
+    WHERE indexrelid=to_regclass('inventory.resources_cursor_order')),false), \
+    COALESCE((SELECT indisvalid FROM pg_index \
+    WHERE indexrelid=to_regclass('inventory.edges_to_ordered_endpoint')),false)";
 
 /// Schema-14 additive upgrades keep established installations compatible.
 /// Kind tables only receive safe column removal for the unused, NULL-only JSONB.
 /// Existing databases install these once; later opens only inspect the catalog.
 pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
-    let (legacy_ready, tag_source_ready, dispersed_ready): (bool, bool, bool) =
-        sqlx::query_as(READY).fetch_one(pool).await?;
+    let (legacy_ready, tag_source_ready, dispersed_ready, cursor_ready, edge_order_ready): (
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+    ) = sqlx::query_as(READY).fetch_one(pool).await?;
     if !legacy_ready {
         ensure_legacy(pool).await?;
     }
@@ -61,6 +82,89 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
     }
     if !dispersed_ready {
         ensure_dispersed(pool).await?;
+    }
+    if !cursor_ready {
+        ensure_concurrent_index(
+            pool,
+            "inventory.resources_cursor_order",
+            "CREATE INDEX CONCURRENTLY resources_cursor_order ON inventory.resources(account COLLATE \"C\",region COLLATE \"C\",kind COLLATE \"C\",id COLLATE \"C\")",
+            "DROP INDEX CONCURRENTLY inventory.resources_cursor_order",
+        )
+        .await?;
+    }
+    if !edge_order_ready {
+        ensure_concurrent_index(
+            pool,
+            "inventory.edges_to_ordered_endpoint",
+            "CREATE INDEX CONCURRENTLY edges_to_ordered_endpoint ON inventory.edges(to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\",from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\")",
+            "DROP INDEX CONCURRENTLY inventory.edges_to_ordered_endpoint",
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// Build this potentially large index without blocking inventory writes.
+/// Session-level serialization uses a dedicated advisory key, separate from
+/// schema DDL, so old blocking schema-lock waiters cannot deadlock this CIC.
+/// The dedicated connection is closed on drop so cancellation cannot return a
+/// session holding the lock to the pool.
+async fn ensure_concurrent_index(
+    pool: &PgPool,
+    index_name: &str,
+    create_statement: &'static str,
+    drop_statement: &'static str,
+) -> Result<(), StoreError> {
+    let mut connection = pool.acquire().await?;
+    connection.close_on_drop();
+    // Never queue a blocking advisory-lock query here. A waiter would hold an
+    // open transaction snapshot while the owner runs CREATE INDEX CONCURRENTLY;
+    // PostgreSQL then makes the owner wait for that very waiter to finish.
+    loop {
+        let acquired: bool = sqlx::query_scalar(
+            "SELECT pg_try_advisory_lock(hashtextextended('inventory.schema_index_init',0))",
+        )
+        .fetch_one(&mut *connection)
+        .await?;
+        if acquired {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+
+    let ready_sql =
+        "SELECT COALESCE((SELECT indisvalid FROM pg_index WHERE indexrelid=to_regclass($1)),false)";
+    let result = async {
+        let ready: bool = sqlx::query_scalar(ready_sql)
+            .bind(index_name)
+            .fetch_one(&mut *connection)
+            .await?;
+        if !ready {
+            let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
+                .bind(index_name)
+                .fetch_one(&mut *connection)
+                .await?;
+            if exists {
+                sqlx::query(drop_statement)
+                    .execute(&mut *connection)
+                    .await?;
+            }
+            sqlx::query(create_statement)
+                .execute(&mut *connection)
+                .await?;
+        }
+        Ok::<(), sqlx::Error>(())
+    }
+    .await;
+
+    let unlock = sqlx::query_scalar::<_, bool>(
+        "SELECT pg_advisory_unlock(hashtextextended('inventory.schema_index_init',0))",
+    )
+    .fetch_one(&mut *connection)
+    .await;
+    result?;
+    if !unlock? {
+        return Err(StoreError::Invalid("resource cursor index lock was lost"));
     }
     Ok(())
 }
@@ -86,7 +190,7 @@ async fn ensure_legacy(pool: &PgPool) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
     super::kinds::lock(&mut tx).await?;
     // Another opener may have finished the migration while this one waited.
-    let (legacy_ready, _, _): (bool, bool, bool) =
+    let (legacy_ready, _, _, _, _): (bool, bool, bool, bool, bool) =
         sqlx::query_as(READY).fetch_one(&mut *tx).await?;
     if legacy_ready {
         tx.commit().await?;

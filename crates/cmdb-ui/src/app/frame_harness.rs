@@ -12,12 +12,33 @@ impl App {
     }
 
     pub(super) fn select_graph_resource(&mut self, cx: &mut Cx, id: &str) {
-        let row = self
-            .table(cx)
-            .borrow::<crate::table::ResourceTable>()
-            .and_then(|table| table.row_for_id(id));
+        let row = if let Some(graph) = self.topology_graph() {
+            graph.nodes.iter().find(|row| row.key == id).cloned()
+        } else {
+            self.table(cx)
+                .borrow::<crate::table::ResourceTable>()
+                .and_then(|table| table.row_for_id(id))
+        };
         if let Some(row) = row {
-            self.request_selection(cx, row);
+            let previous = self
+                .table(cx)
+                .borrow::<crate::table::ResourceTable>()
+                .and_then(|table| table.selected_row())
+                .filter(|old| old.key != row.key);
+            let accepted = if self.topology_graph().is_some() {
+                self.request_graph_selection(cx, row)
+            } else {
+                self.request_selection(cx, row)
+            };
+            if accepted
+                && let Some(previous) = previous
+            {
+                if self.map_history.len() == 32 {
+                    self.map_history.pop_front();
+                }
+                self.map_history.push_back(previous);
+                self.sync_view(cx);
+            }
         }
     }
 

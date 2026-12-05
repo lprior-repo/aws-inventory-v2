@@ -28,6 +28,9 @@ fn operation() -> OperationModel {
             fields: vec![FieldModel {
                 id: 1,
                 name: "Value".to_owned(),
+                json_name: None,
+                xml_name: None,
+                http_payload: false,
                 sdk_name: None,
                 sdk_field_name: "value".to_owned(),
                 sdk_field_optional: false,
@@ -45,8 +48,10 @@ fn operation() -> OperationModel {
                 setter_deprecated: false,
             }],
         },
+        snapshot_wire_fields: Vec::new(),
         snapshot_source_fields: Vec::new(),
         completion_flag_field: None,
+        completion_wire_field: None,
         wire_protocol: None,
     }
 }

@@ -7,7 +7,7 @@ use super::{
     collector::{self, Finished},
 };
 use futures_util::{StreamExt, TryStreamExt, stream};
-use inventory_harness::proxy::{Config, Proxy, RateLimit, ScopeFilter};
+use inventory_harness::proxy::{Config, Proxy, ScopeFilter};
 use std::{
     path::{Path, PathBuf},
     time::Duration,
@@ -50,16 +50,12 @@ impl Front {
         let acceptor = transport::certificate(work).await?;
         let listener = TcpListener::bind("127.0.0.1:0").await.map_err(text)?;
         let endpoint = format!("https://{}", listener.local_addr().map_err(text)?);
-        let mut config = Config::new(upstream, SEED);
+        let mut config = Config::new(upstream, SEED).with_shared_rate_limit(spec.rps);
         config.ca_bundle = Some(ca.into());
         config.latency = vec![(
             ScopeFilter::default(),
             Duration::from_millis(spec.latency_ms),
         )];
-        config.rate_limits = vec![RateLimit {
-            filter: ScopeFilter::default(),
-            requests_per_second: spec.rps,
-        }];
         config.log_capacity = 1;
         let proxy = Proxy::start(config).await.map_err(text)?;
         let cancel = CancellationToken::new();
@@ -142,7 +138,7 @@ fn capture(proxy: &Proxy, started: Instant) -> Result<series::Sample, String> {
     let elapsed = u64::try_from(started.elapsed().as_millis()).map_err(text)?;
     Ok((
         elapsed,
-        snapshot.counters.responses_written,
+        snapshot.counters.requests,
         snapshot.counters.rate_limited,
     ))
 }

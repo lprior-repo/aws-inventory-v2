@@ -93,6 +93,10 @@ pub struct Config {
 
     pub rate_limits: Vec<RateLimit>,
 
+    /// Optional token bucket shared by every scope. When set, this replaces
+    /// per-scope rate limits and is intended for coordinated load benchmarks.
+    pub shared_rate_limit: Option<u32>,
+
     pub refusal_duration: Duration,
 
     pub log_capacity: usize,
@@ -112,10 +116,15 @@ impl Config {
             default_style: BodyStyle::Json,
             latency: Vec::new(),
             rate_limits: Vec::new(),
+            shared_rate_limit: None,
             refusal_duration: Duration::from_secs(1),
             log_capacity: MAX_LOG_ENTRIES,
             scope_capacity: MAX_SCOPES,
         }
+    }
+    pub fn with_shared_rate_limit(mut self, requests_per_second: u32) -> Self {
+        self.shared_rate_limit = Some(requests_per_second);
+        self
     }
     pub(crate) fn validate(&self) -> Result<(), ProxyError> {
         self.validate_capacities()?;
@@ -149,6 +158,9 @@ impl Config {
                 .rate_limits
                 .iter()
                 .any(|r| r.requests_per_second == 0 || r.requests_per_second > MAX_RATE)
+            || self
+                .shared_rate_limit
+                .is_some_and(|rate| rate == 0 || rate > MAX_RATE)
         {
             return Err(ProxyError::Configuration("duration or rate"));
         }

@@ -129,6 +129,9 @@ impl PgStore {
     }
 }
 
+#[cfg(test)]
+mod tests;
+
 async fn authorize(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,

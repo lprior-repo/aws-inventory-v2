@@ -1,0 +1,85 @@
+//! Cursor-level checks of the end-tag rule (`XmlCursor::close_tag`): the fixed-width
+//! name compare must agree with a plain byte comparison for every name length.
+
+use fastpath::json::DecodeError;
+use fastpath::xml::XmlCursor;
+
+/// `<open>` then `close` then `<z/>`. Returns the result of closing `open` with `close`.
+fn close_with(open: &[u8], close: &[u8]) -> Result<(), DecodeError> {
+    let doc = [b"<", open, b">", close, b"<z/>"].concat();
+    let mut c: XmlCursor<'_, false> = XmlCursor::new(&doc);
+    let lt = c.lt()?;
+    let t = c.open(lt)?;
+    let lt = c.lt()?;
+    c.close_tag(lt, t)?;
+    // The next element must be the one after the close tag.
+    let lt = c.lt()?;
+    let z = c.open(lt)?;
+    assert_eq!(c.name(z), b"z", "cursor resumes after the end tag");
+    Ok(())
+}
+
+fn name(len: usize, fill: u8) -> Vec<u8> {
+    (0..len).map(|i| fill + (i % 7) as u8).collect()
+}
+
+#[test]
+fn every_name_length_matches_itself_and_nothing_else() {
+    for len in 1..=40 {
+        let open = name(len, b'a');
+        let close = [b"</", open.as_slice(), b">"].concat();
+        assert!(close_with(&open, &close).is_ok(), "len {len} matches");
+        // Flip one byte at each position: every such close must be rejected.
+        for k in 0..len {
+            let mut wrong = open.clone();
+            wrong[k] = if wrong[k] == b'z' { b'y' } else { b'z' };
+            let close = [b"</", wrong.as_slice(), b">"].concat();
+            assert!(
+                matches!(close_with(&open, &close), Err(DecodeError::Type(_))),
+                "len {len}, byte {k} differs"
+            );
+        }
+        // Same length, shifted: a prefix of the name followed by a different tail.
+        let mut shifted = open.clone();
+        shifted.rotate_left(1);
+        if shifted != open {
+            let close = [b"</", shifted.as_slice(), b">"].concat();
+            assert!(close_with(&open, &close).is_err(), "len {len} rotated");
+        }
+        let close = [b"</", &open[..len - 1], b">"].concat();
+        assert!(close_with(&open, &close).is_err(), "len {len} one short");
+        let close = [b"</", open.as_slice(), b"x>"].concat();
+        assert!(close_with(&open, &close).is_err(), "len {len} one long");
+    }
+}
+
+#[test]
+fn trailing_whitespace_before_gt_keeps_the_lenient_rule() {
+    assert!(close_with(b"Id", b"</Id >").is_ok());
+    assert!(close_with(b"Id", b"</Id\n>").is_ok());
+    assert!(close_with(b"Id", b"</Id x=\"1\">").is_ok());
+}
+
+#[test]
+fn text_content_checks_the_end_tag_name() {
+    let doc = b"<Name>value</Nme><z/>";
+    let mut c: XmlCursor<'_, false> = XmlCursor::new(doc);
+    let lt = c.lt().expect("start tag");
+    let t = c.open(lt).expect("open");
+    assert!(matches!(c.text(t), Err(DecodeError::Type(_))));
+}
+
+#[test]
+fn bytes_past_the_end_are_an_error_not_a_panic() {
+    for doc in [
+        &b"<Name>v</Name"[..],
+        b"<Name>v</Na",
+        b"<Name>v</",
+        b"<Name>v<",
+    ] {
+        let mut c: XmlCursor<'_, false> = XmlCursor::new(doc);
+        let lt = c.lt().expect("start tag");
+        let t = c.open(lt).expect("open");
+        assert!(c.text(t).is_err(), "{:?}", String::from_utf8_lossy(doc));
+    }
+}

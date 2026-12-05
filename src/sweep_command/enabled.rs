@@ -19,6 +19,7 @@ async fn finish(
     store: &PgStore,
     options: &SweepArgs,
     mut summary: SweepSummary,
+    shadow_synchronous_commit: Option<&str>,
 ) -> Result<std::process::ExitCode> {
     if options.rebuild {
         store.request_graph_rebuild().await?;
@@ -29,7 +30,23 @@ async fn finish(
     }
     let state = store.projection_state().await?;
     summary.graph_pending = state.pending;
-    report(options, summary, projection_attempted, &state)
+    let writer_synchronous_commit = if std::env::var_os("INVENTORY_BENCH_REPORT_WRITER_SYNC_COMMIT")
+        .is_some_and(|value| value == "1")
+    {
+        match shadow_synchronous_commit {
+            Some(value) => Some(value.to_owned()),
+            None => Some(store.synchronous_commit_setting().await?),
+        }
+    } else {
+        None
+    };
+    report(
+        options,
+        summary,
+        projection_attempted,
+        &state,
+        writer_synchronous_commit.as_deref(),
+    )
 }
 
 fn report(
@@ -37,6 +54,7 @@ fn report(
     summary: SweepSummary,
     attempted: bool,
     state: &inventory_engine::inventory::ProjectionState,
+    writer_synchronous_commit: Option<&str>,
 ) -> Result<std::process::ExitCode> {
     let code = exit_code(
         &summary.outcomes,
@@ -45,7 +63,7 @@ fn report(
         attempted,
         state,
     );
-    summary::print_summary(summary)?;
+    summary::print_summary(summary, writer_synchronous_commit)?;
     Ok(code)
 }
 

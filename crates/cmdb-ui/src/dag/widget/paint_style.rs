@@ -45,7 +45,11 @@ pub(super) fn clamp_chars(text: &str, max_chars: usize) -> &str {
 
 pub(super) fn max_chars(width: f64, font: f32) -> usize {
     let capacity = width / (f64::from(font) * 0.62);
-    if capacity >= 22.0 {
+    if capacity >= 48.0 {
+        48
+    } else if capacity >= 36.0 {
+        36
+    } else if capacity >= 22.0 {
         22
     } else if capacity >= 16.0 {
         16

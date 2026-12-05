@@ -11,8 +11,8 @@ mod sql_name;
 mod tag;
 
 pub use discovery_context::{
-    ContextError, DiscoveryContext, DiscoveryFrame, MAX_DISCOVERY_CONTEXT_BYTES,
-    MAX_DISCOVERY_FRAMES,
+    ContextError, DiscoveryContext, DiscoveryFrame, DiscoveryProjection,
+    MAX_DISCOVERY_CONTEXT_BYTES, MAX_DISCOVERY_FRAMES,
 };
 pub use error::InventoryError;
 pub use iam_principal::{IamPrincipalKind, iam_principal_resource_kind};

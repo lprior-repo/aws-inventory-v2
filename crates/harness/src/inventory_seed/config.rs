@@ -62,6 +62,14 @@ impl SeedConfig {
             permit: MutationPermit { _private: () },
         })
     }
+
+    pub fn endpoint(&self) -> &str {
+        &self.endpoint
+    }
+
+    pub fn ca_bundle(&self) -> &[u8] {
+        &self.ca_bundle
+    }
 }
 impl SeedConfig {
     pub fn region(&self) -> &inventory_core::inventory::Region {

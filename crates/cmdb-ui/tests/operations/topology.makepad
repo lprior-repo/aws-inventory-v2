@@ -1,0 +1,43 @@
+wait_frame
+wait_gpu
+click path=table_tab
+click path=search_input @ 12 12
+text "subnet-0bb002"
+expect_text path=table_status "1 matching · 1 loaded"
+expect_text path=detail_id "subnet-0bb002"
+click path=graph_tab
+click path=map_relation @ 12 12
+text "in_"
+sleep_frames 8
+query ui
+expect "showing 3 matching edges"
+click path=map_focus
+expect_text path=map_focus "Exit map focus"
+sleep_frames 24
+snapshot connection-map-focus
+click 1072 584
+sleep_frames 20
+click path=map_focus
+expect_text path=detail_id "vpc-0cc003"
+click path=map_back
+expect_text path=detail_id "subnet-0bb002"
+click path=map_focus
+expect_text path=map_focus "Exit map focus"
+click path=map_direction
+expect_text path=map_direction "Incoming to selection"
+query ui
+expect "showing 2 matching edges"
+click path=map_direction
+expect_text path=map_direction "Outgoing from selection"
+query ui
+expect "showing 1 matching edge"
+click path=map_direction
+expect_text path=map_direction "All directions"
+query ui
+expect "showing 3 matching edges"
+click path=map_relation @ 12 12
+key a ctrl
+text "in_subnet"
+query ui
+expect "showing 2 matching edges"
+snapshot relation-filtered-map

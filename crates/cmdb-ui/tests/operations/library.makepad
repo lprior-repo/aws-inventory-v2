@@ -1,0 +1,40 @@
+wait_frame
+click path=saved_tab
+expect_text path=view_count "1"
+click path=save_name @ 12 12
+text "Global catalog"
+click path=save_view
+expect_text path=view_count "2"
+click path=saved_search @ 12 12
+text "Global"
+query ui
+expect "static_text \"Global catalog\""
+click path=saved_rows @ 50 24
+click path=saved_search @ 12 12
+key a ctrl
+text "missing-filter"
+expect_text path=saved_search "missing-filter"
+query ui
+expect "No matching entries"
+key a ctrl
+text "East"
+query ui
+expect "East checkout"
+click path=apply_view
+expect_text path=table_status "400 matching · 400 loaded"
+key k ctrl
+sleep_frames 4
+click path=search_input @ 8 12
+text "i-000100"
+expect_text path=detail_id "i-000100"
+click path=saved_tab
+click path=bookmark_current
+expect_text path=bookmark_count "2"
+click path=bookmark_search @ 12 12
+text "i-000100"
+query ui
+expect "Checkout worker 100 · i-000100"
+click path=compare_bookmark
+expect_text path=record_title "Checkout worker 100"
+click path=saved_tab
+snapshot saved-library

@@ -1,19 +1,24 @@
 use crate::postgres_store_config::{open_current, write_config_from_env};
 use anyhow::Result;
-use inventory_core::catalog::runtime::RuntimeCatalog;
-use inventory_engine::inventory::{DatabaseUrl, PgStore, SchemaRegistry};
+use inventory_engine::inventory::{CompleteCatalog, DatabaseUrl, PgStore, SchemaRegistry};
 
-pub async fn open_store(database: &str, catalog_bytes: &[u8]) -> Result<PgStore> {
+pub async fn open_store<'a>(
+    database: &str,
+    catalog_bytes: &'a [u8],
+) -> Result<(PgStore, CompleteCatalog<'a>)> {
     let url = DatabaseUrl::parse(database)?;
     let config = write_config_from_env()?;
-    let catalog = RuntimeCatalog::from_bytes(catalog_bytes)
+    let catalog = CompleteCatalog::from_bytes(catalog_bytes)
         .map_err(|e| anyhow::anyhow!("building runtime catalog: {e}"))?;
-    if let Some(store) = PgStore::is_ready(&url, config, &catalog).await? {
-        return open_current(store, &catalog).await;
-    }
-    let registry = SchemaRegistry::new(catalog_bytes, catalog.schemas().to_vec())
-        .map_err(|e| anyhow::anyhow!("building schema registry: {e}"))?;
-    Ok(PgStore::create(&url, registry, config).await?)
+    let store = match PgStore::is_ready(&url, config, &catalog).await? {
+        Some(store) => open_current(store, &catalog).await?,
+        None => {
+            let registry = SchemaRegistry::from_complete(&catalog)
+                .map_err(|e| anyhow::anyhow!("building schema registry: {e}"))?;
+            PgStore::create(&url, registry, config).await?
+        }
+    };
+    Ok((store, catalog))
 }
 
 #[cfg(test)]

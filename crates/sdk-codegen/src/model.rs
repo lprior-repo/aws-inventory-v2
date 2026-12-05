@@ -79,7 +79,9 @@ pub struct OperationModel {
     pub input: InputShape,
     pub output: OutputShape,
     pub snapshot_source_fields: Vec<String>,
+    pub snapshot_wire_fields: Vec<String>,
     pub completion_flag_field: Option<String>,
+    pub completion_wire_field: Option<String>,
     pub wire_protocol: Option<String>,
 }
 
@@ -113,6 +115,10 @@ pub struct OutputShape {
 pub struct FieldModel {
     pub id: u32,
     pub name: String,
+    /// Protocol-specific Smithy member names used by response-presence scanning.
+    pub json_name: Option<String>,
+    pub xml_name: Option<String>,
+    pub http_payload: bool,
     pub sdk_name: Option<String>,
     pub sdk_field_name: String,
     pub sdk_field_optional: bool,
@@ -266,8 +272,12 @@ fn build_operation(
         &service_name,
     )?;
     let owner = format!("{service_name}/{operation_name}");
-    let (snapshot_source_fields, completion_flag_field) =
-        wire_presence_fields(&output_fields, selection, &owner)?;
+    let (
+        snapshot_source_fields,
+        snapshot_wire_fields,
+        completion_flag_field,
+        completion_wire_field,
+    ) = wire_presence_fields(&output_fields, selection, &owner)?;
     Ok(OperationModel {
         service: service_name.clone(),
         operation: operation_name.clone(),
@@ -291,28 +301,76 @@ fn build_operation(
             fields: output_fields,
         },
         snapshot_source_fields,
+        snapshot_wire_fields,
         completion_flag_field,
+        completion_wire_field,
         wire_protocol: selection.wire_protocol.map(str::to_owned),
     })
 }
+
+type WirePresenceFields = (Vec<String>, Vec<String>, Option<String>, Option<String>);
 
 fn wire_presence_fields(
     fields: &[FieldModel],
     selection: &OperationSelection<'_>,
     service: &str,
-) -> Result<(Vec<String>, Option<String>), CodegenError> {
+) -> Result<WirePresenceFields, CodegenError> {
     // Presence scanning is intentionally limited to members on the operation output root.
-    let snapshot = selection
+    fn wire_name<'a>(field: &'a FieldModel, protocol: Option<&str>) -> &'a str {
+        match protocol {
+            Some("Json") => field.json_name.as_deref().unwrap_or(&field.name),
+            Some("Xml") | Some("QueryXml") => field.xml_name.as_deref().unwrap_or(&field.name),
+            _ => &field.name,
+        }
+    }
+    if selection
+        .snapshot_source_ids
+        .iter()
+        .chain(selection.completion_flag_id.iter())
+        .any(|id| {
+            fields
+                .iter()
+                .find(|field| field.id == *id)
+                .is_some_and(|field| field.http_payload && !field.sdk_field_optional)
+        })
+    {
+        return Err(invalid(
+            service,
+            "httpPayload output member must use optional SDK storage to preserve wire presence",
+        ));
+    }
+    let snapshot_fields = selection
         .snapshot_source_ids
         .iter()
         .filter_map(|id| fields.iter().find(|field| field.id == *id))
+        // httpPayload owns the complete response document. SDK output Option storage
+        // already distinguishes absent from empty for these members, so they must not
+        // be looked up as document-root properties.
+        .filter(|field| !field.http_payload)
+        .collect::<Vec<_>>();
+    let snapshot = snapshot_fields
+        .iter()
+        .map(|field| wire_name(field, selection.wire_protocol).to_owned())
+        .collect();
+    let snapshot_source = snapshot_fields
+        .iter()
         .map(|field| field.name.clone())
         .collect();
-    let completion = selection
+    let completion_field = selection
         .completion_flag_id
         .map(|id| root_field_name(fields, id, service))
-        .transpose()?;
-    Ok((snapshot, completion))
+        .transpose()?
+        .filter(|name| {
+            fields
+                .iter()
+                .find(|field| &field.name == name)
+                .is_some_and(|field| !field.http_payload)
+        });
+    let completion_wire = completion_field
+        .as_ref()
+        .and_then(|name| fields.iter().find(|field| &field.name == name))
+        .map(|field| wire_name(field, selection.wire_protocol).to_owned());
+    Ok((snapshot_source, snapshot, completion_field, completion_wire))
 }
 
 fn root_field_name(fields: &[FieldModel], id: u32, service: &str) -> Result<String, CodegenError> {
@@ -883,9 +941,22 @@ fn build_field(
         .ok_or_else(|| invalid(&service_name, &format!("missing member {owner}.{name}")))?;
     let target = text(model_member, "target", owner)?;
     let reference = shape_reference(target, namespace, all_shapes, sdk_crate)?;
+    let traits = model_member.get("traits").and_then(JsonValue::as_object);
+    let json_name = traits
+        .and_then(|traits| traits.get("smithy.api#jsonName"))
+        .and_then(JsonValue::as_str)
+        .map(str::to_owned);
+    let xml_name = traits
+        .and_then(|traits| traits.get("smithy.api#xmlName"))
+        .and_then(JsonValue::as_str)
+        .map(str::to_owned);
+    let http_payload = traits.is_some_and(|traits| traits.contains_key("smithy.api#httpPayload"));
     Ok(FieldModel {
         id: member.id.value(),
         name: name.clone(),
+        json_name,
+        xml_name,
+        http_payload,
         sdk_name: None,
         sdk_field_name: String::new(),
         sdk_field_optional: false,

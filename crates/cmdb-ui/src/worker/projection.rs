@@ -20,6 +20,8 @@ pub(super) fn row_from_resource(resource: &StoredResource) -> Result<Row, String
         key: resource_key_text(key)?,
         record_bytes: Some(resource.record.as_bytes().len()),
         content_hash: Some(hash),
+        first_seen_ms: Some(resource.first_seen_ms),
+        last_changed_ms: Some(resource.last_changed_ms),
         tags: resource.tags.clone(),
         tags_truncated: resource.tags_truncated,
         tag_observation: resource.tag_observation,
@@ -41,13 +43,15 @@ pub(super) fn row_from_row(row: &ResourceRow) -> Result<Row, String> {
         key: resource_key_text(key)?,
         record_bytes: Some(row.record_bytes),
         content_hash: Some(hash),
+        first_seen_ms: Some(row.first_seen_ms),
+        last_changed_ms: Some(row.last_changed_ms),
         tags: row.tags.clone(),
         tags_truncated: row.tags_truncated,
         tag_observation: row.tag_observation,
     })
 }
 
-pub(super) fn apply_resource_row(node: &mut Row, row: ResourceRow) -> Result<(), String> {
+pub(crate) fn apply_resource_row(node: &mut Row, row: ResourceRow) -> Result<(), String> {
     let hash = hex_digest(row.content_hash.as_bytes())?;
     if let Some(name) = row.name {
         node.name = name;
@@ -56,13 +60,15 @@ pub(super) fn apply_resource_row(node: &mut Row, row: ResourceRow) -> Result<(),
     }
     node.record_bytes = Some(row.record_bytes);
     node.content_hash = Some(hash);
+    node.first_seen_ms = Some(row.first_seen_ms);
+    node.last_changed_ms = Some(row.last_changed_ms);
     node.tags = row.tags;
     node.tags_truncated = row.tags_truncated;
     node.tag_observation = row.tag_observation;
     Ok(())
 }
 
-pub(super) fn graph_from_edges(root: &GraphNode, edges: Vec<GraphEdge>) -> Result<Graph, String> {
+pub(crate) fn graph_from_edges(root: &GraphNode, edges: Vec<GraphEdge>) -> Result<Graph, String> {
     let key = graph_node_key(root)?;
     let mut graph = Graph {
         tag_root: Some(key.clone()),
@@ -97,6 +103,8 @@ fn insert_graph_node(graph: &mut Graph, node: &GraphNode, key: String) {
             key,
             record_bytes: None,
             content_hash: None,
+            first_seen_ms: None,
+            last_changed_ms: None,
             tags: Vec::new(),
             tags_truncated: false,
             tag_observation: None,

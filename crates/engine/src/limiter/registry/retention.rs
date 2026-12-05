@@ -68,7 +68,8 @@ impl Registry {
         let keys = self
             .buckets
             .iter()
-            .filter_map(|(key, bucket)| bucket.idle(now).map(|_| key.clone()))
+            .filter(|(_, bucket)| bucket.cooldown_elapsed(now))
+            .map(|(key, _)| key.clone())
             .collect::<Vec<_>>();
         keys.iter()
             .try_fold(Evicted::default(), |evicted, key| self.remove(evicted, key))?;

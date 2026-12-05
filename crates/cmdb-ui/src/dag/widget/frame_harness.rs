@@ -1,6 +1,6 @@
 use super::{DagView, input};
 use crate::dag::layout::LayoutRect;
-use crate::dag::view::{FIT_MARGIN, LABEL_MIN_SCALE, MAX_SCALE, ViewTransform, f32_of};
+use crate::dag::view::{FIT_MARGIN, MAX_SCALE, ViewTransform, f32_of};
 use crate::frame_harness::{path::PathState, report::Scene};
 use makepad_widgets::{Cx, WidgetNode, dvec2};
 
@@ -78,27 +78,10 @@ impl DagView {
     }
 
     pub fn harness_scene(&self) -> Scene {
-        let visible = self.harness_bounds(48.0);
-        let labels = if self.view.scale < LABEL_MIN_SCALE {
-            0
-        } else {
-            self.dag
-                .order()
-                .iter()
-                .filter(|&&index| {
-                    self.graph.node(index).is_some()
-                        && self
-                            .dag
-                            .rect(index)
-                            .is_some_and(|rect| rect.intersects(visible))
-                })
-                .take(200)
-                .count()
-        };
         Scene {
             nodes: self.node_count(),
             edges: self.edge_count(),
-            labels,
+            labels: self.drawn_node_labels,
         }
     }
 

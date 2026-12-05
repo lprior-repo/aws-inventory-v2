@@ -1,6 +1,7 @@
 use makepad_widgets::*;
 
 use super::DagView;
+use super::paint::{RELATIONSHIP_SAME_TIER_BEND, SAME_TIER_BEND};
 use crate::dag::motion::Fade;
 use crate::dag::relations::{EdgeLabel, lineage, relation_labels};
 use crate::dag::view::ViewTransform;
@@ -38,6 +39,11 @@ impl Focus {
 }
 
 impl DagView {
+    pub fn fit_graph(&mut self, cx: &mut Cx) {
+        self.focus_fade.target = 0.0;
+        self.glide_home(cx);
+    }
+
     /// Focus the relationships of the node with `id`. Returns `false` when
     /// the node is not in the current graph.
     pub fn focus_id(&mut self, cx: &mut Cx, id: &str) -> bool {
@@ -126,21 +132,41 @@ impl DagView {
             .focused_id()
             .and(self.focus.as_ref())
             .and_then(|focus| self.lineage_bounds(&focus.related));
+        let edge_room = if self.graph.edges().is_empty() {
+            0.0
+        } else if self.relationship_mode {
+            RELATIONSHIP_SAME_TIER_BEND
+        } else {
+            SAME_TIER_BEND
+        };
         match bounds {
-            Some(bounds) => ViewTransform::frame(self.rect, bounds, FOCUS_MAX_SCALE),
-            None => ViewTransform::fit(self.rect, self.dag.width(), self.dag.height()),
+            Some([x, y, width, height]) => ViewTransform::frame(
+                self.rect,
+                [x, y, width + edge_room, height],
+                FOCUS_MAX_SCALE,
+            ),
+            None => ViewTransform::fit(self.rect, self.dag.width() + edge_room, self.dag.height()),
         }
     }
 
     pub(super) fn glide_home(&mut self, cx: &mut Cx) {
         if self.rect.size.x < 1.0 || self.rect.size.y < 1.0 {
             self.needs_fit = true;
+        } else if self.reduced_motion {
+            self.view = self.home_view();
         } else {
             let home = self.home_view();
             self.camera.glide_to(self.view, home);
         }
+        if self.reduced_motion {
+            self.focus_fade.value = self.focus_fade.target;
+            if self.focus_fade.target == 0.0 {
+                self.focus = None;
+            }
+        } else {
+            self.kick(cx);
+        }
         self.redraw(cx);
-        self.kick(cx);
     }
 
     fn lineage_bounds(&self, related: &[bool]) -> Option<[f32; 4]> {

@@ -21,8 +21,7 @@ fn state() -> Result<SeedState, SeedError> {
 async fn given_unreviewed_mutation_when_scenario_runs_then_preflight_rejects_before_transport()
 -> TestResult {
     let bytes = std::fs::read(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../../aws-inventory-v2/.local/runs/live-full.yusGyrKR/aws-api.catalog"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
     )?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let scenario = SeedScenario::new(vec![SeedStep::auxiliary(
@@ -52,8 +51,7 @@ async fn given_unreviewed_mutation_when_scenario_runs_then_preflight_rejects_bef
 async fn given_unsupported_report_step_when_report_runs_then_preflight_rejects_before_transport()
 -> TestResult {
     let bytes = std::fs::read(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../../aws-inventory-v2/.local/runs/live-full.yusGyrKR/aws-api.catalog"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
     )?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let scenario = SeedScenario::new(vec![SeedStep::auxiliary(

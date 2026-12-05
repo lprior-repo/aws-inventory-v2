@@ -29,9 +29,9 @@ impl App {
         }
     }
 
-    pub(super) fn request_filter(&mut self, cx: &mut Cx, filter: Filter) {
+    pub(super) fn request_filter(&mut self, cx: &mut Cx, filter: Filter) -> bool {
         if self.shutting_down {
-            return;
+            return false;
         }
         if self.retry_worker || self.worker.as_ref().is_none_or(DataWorker::is_closed) {
             self.start_worker(cx);
@@ -50,41 +50,87 @@ impl App {
         if !accepted {
             let accepted_filter = self.filter(cx);
             self.sync_filter_inputs(cx, &accepted_filter);
+        } else {
+            self.map_history.clear();
+            self.investigation_override = None;
+            self.reset_copy_feedback(cx);
         }
         self.refresh(cx);
+        accepted
     }
 
     pub(super) fn sync_filter_inputs(&self, cx: &mut Cx, filter: &Filter) {
-        self.ui
-            .text_input(cx, ids!(search_input))
-            .set_text(cx, &filter.query);
+        let search = self.ui.text_input(cx, ids!(search_input));
+        if search.text() != filter.query {
+            search.set_text(cx, &filter.query);
+        }
         for controls in &FACET_CONTROLS {
-            self.ui
-                .text_input(cx, controls.input)
-                .set_text(cx, controls.value(filter).unwrap_or_default());
+            let input = self.ui.text_input(cx, controls.input);
+            let value = controls.value(filter).unwrap_or_default();
+            if input.text() != value {
+                input.set_text(cx, value);
+            }
         }
         let key = filter.tag.as_ref().map_or("", |tag| tag.key.as_str());
         let value = filter.tag.as_ref().and_then(|tag| tag.value.as_deref());
-        self.ui
-            .text_input(cx, ids!(tag_key_input))
-            .set_text(cx, key);
-        self.ui
-            .text_input(cx, ids!(tag_value_input))
-            .set_text(cx, value.map_or("", |value| value));
+        let tag_key = self.ui.text_input(cx, ids!(tag_key_input));
+        if tag_key.text() != key {
+            tag_key.set_text(cx, key);
+        }
+        let tag_value = self.ui.text_input(cx, ids!(tag_value_input));
+        let tag_value_text = value.unwrap_or_default();
+        if tag_value.text() != tag_value_text {
+            tag_value.set_text(cx, tag_value_text);
+        }
         self.ui
             .check_box(cx, ids!(tag_value_exact))
             .set_active(cx, value.is_some(), Animate::No);
     }
 
-    pub(super) fn request_selection(&mut self, cx: &mut Cx, row: crate::data::Row) {
+    pub(super) fn request_selection(&mut self, cx: &mut Cx, row: crate::data::Row) -> bool {
         if self.shutting_down {
-            return;
+            return false;
         }
-        let result = self.enqueue_expansion(&row);
-        if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
-            table.apply_selection_result(cx, row, result);
+        let result = if self.view_mode == ViewMode::Graph && self.topology_graph().is_some() {
+            Ok(())
+        } else {
+            self.enqueue_expansion(&row)
+        };
+        let changed = self
+            .table(cx)
+            .borrow_mut::<ResourceTable>()
+            .is_some_and(|mut table| table.apply_selection_result(cx, row, result));
+        if changed {
+            self.investigation_override = None;
+            self.reset_copy_feedback(cx);
         }
         self.refresh(cx);
+        changed
+    }
+
+    /// Select a node from the graph and explicitly expand its neighborhood.
+    /// Normal selection deliberately does not enqueue while a graph is shown,
+    /// so tab resumes and ordinary row restoration do not unexpectedly replace
+    /// the graph. A graph click/back action is an explicit explore instead.
+    pub(super) fn request_graph_selection(
+        &mut self,
+        cx: &mut Cx,
+        row: crate::data::Row,
+    ) -> bool {
+        if self.shutting_down {
+            return false;
+        }
+        let result = self.enqueue_expansion(&row);
+        let changed = self
+            .table(cx)
+            .borrow_mut::<ResourceTable>()
+            .is_some_and(|mut table| table.apply_selection_result(cx, row, result));
+        if changed {
+            self.investigation_override = None;
+            self.reset_copy_feedback(cx);
+        }
+        self.refresh(cx);
+        changed
     }
 
     fn enqueue_expansion(&self, row: &crate::data::Row) -> Result<(), String> {

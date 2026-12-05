@@ -32,7 +32,7 @@ impl Adjacency {
 pub(super) fn outgoing(graph: &DagGraph, node_count: usize) -> Vec<Vec<(usize, usize)>> {
     let mut out = vec![Vec::new(); node_count];
     for (edge_index, edge) in graph.edges().iter().enumerate() {
-        if !edge.overlay
+        if edge.layout
             && edge.to < node_count
             && let Some(list) = out.get_mut(edge.from)
         {

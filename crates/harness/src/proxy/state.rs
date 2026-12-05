@@ -62,6 +62,7 @@ struct Bucket {
 }
 pub(crate) struct State {
     scopes: HashMap<Scope, Bucket>,
+    shared_bucket: Option<Bucket>,
     log: VecDeque<DecisionEntry>,
     counters: Counters,
     dropped: u64,
@@ -79,6 +80,7 @@ impl Shared {
             .map_err(|_| ProxyError::Allocation)?;
         Ok(Self(Arc::new(Mutex::new(State {
             scopes,
+            shared_bucket: None,
             log,
             counters: Counters::default(),
             dropped: 0,
@@ -115,8 +117,8 @@ impl Shared {
     ) -> Result<PlannedDecision, ProxyError> {
         let mut state = self.lock()?;
         let now = Instant::now();
-        state.counters.requests = state.counters.requests.saturating_add(1);
         let (ordinal, decision) = state.next_decision(config, scope, now)?;
+        state.counters.requests = state.counters.requests.saturating_add(1);
         state.record(
             config,
             DecisionEntry {
@@ -157,13 +159,34 @@ impl State {
         now: Instant,
     ) -> Result<PlannedDecision, ProxyError> {
         let rate = config.rate(scope);
-        let bucket = self.bucket(config, scope, now, rate)?;
-        let ordinal = bucket.next_ordinal()?;
-        let mut decision = super::plan::decide(config, scope, ordinal);
-        let RatePolicy::Limited(rate) = rate else {
-            return Ok((ordinal, decision));
+        let shared_rate = config.shared_rate_limit();
+        let ordinal = {
+            let ordinal_rate = if shared_rate.is_some() {
+                RatePolicy::Unlimited
+            } else {
+                rate
+            };
+            self.bucket(config, scope, now, ordinal_rate)?
+                .next_ordinal()?
         };
-        if !bucket.admit(rate, now)? {
+        let mut decision = super::plan::decide(config, scope, ordinal);
+        let throttled = if let Some(rate) = shared_rate {
+            if self.shared_bucket.is_none() {
+                self.shared_bucket = Some(Bucket::new(RatePolicy::Limited(rate), now)?);
+            }
+            !self
+                .shared_bucket
+                .as_mut()
+                .ok_or(ProxyError::Limit("shared rate state"))?
+                .admit(rate, now)?
+        } else if let RatePolicy::Limited(rate) = rate {
+            !self
+                .bucket(config, scope, now, RatePolicy::Limited(rate))?
+                .admit(rate, now)?
+        } else {
+            false
+        };
+        if throttled {
             decision.fault = Some(Fault::Throttle);
             self.counters.rate_limited = self.counters.rate_limited.saturating_add(1);
         }

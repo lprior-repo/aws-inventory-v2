@@ -85,7 +85,7 @@ fn release(view: &mut DagView, cx: &mut Cx, fe: &FingerUpEvent) {
         return;
     }
     if drag.moved > CLICK_SLOP {
-        if fe.time - drag.last_time <= FLING_WINDOW {
+        if !view.reduced_motion && fe.time - drag.last_time <= FLING_WINDOW {
             view.camera.fling(drag.velocity);
             view.kick(cx);
         }
@@ -175,6 +175,11 @@ fn zoom_at(view: &mut DagView, cx: &mut Cx, scroll: f64, anchor: DVec2) {
     let steps = (scroll.abs() / 64.0).clamp(0.05, 1.0);
     let base = if scroll > 0.0 { 0.9_f64 } else { 1.0 / 0.9 };
     let factor = f32_of(base.powf(steps));
-    view.camera.zoom_by(view.view, factor, anchor);
-    view.kick(cx);
+    if view.reduced_motion {
+        view.view = view.view.zoomed(factor, anchor, view.rect);
+        view.redraw(cx);
+    } else {
+        view.camera.zoom_by(view.view, factor, anchor);
+        view.kick(cx);
+    }
 }

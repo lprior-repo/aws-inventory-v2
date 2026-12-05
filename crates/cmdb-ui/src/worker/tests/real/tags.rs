@@ -202,6 +202,8 @@ fn given_complete_tags_when_later_observation_fails_then_real_worker_exposes_ret
         let worker = fixture.worker(None);
         let (_, before, _) = snapshot(&worker).await?;
         let complete = before.first().ok_or("initial resource missing")?;
+        assert_eq!(complete.first_seen_ms, Some(1));
+        assert_eq!(complete.last_changed_ms, Some(1));
         assert_eq!(
             complete.tag_observation,
             Some(inventory_read::model::StoredTagObservation {
@@ -229,6 +231,8 @@ fn given_complete_tags_when_later_observation_fails_then_real_worker_exposes_ret
         let retained = after.first().ok_or("retained resource missing")?;
         assert_eq!(total, 1);
         assert_eq!(retained.tags, complete.tags);
+        assert_eq!(retained.first_seen_ms, Some(1));
+        assert_eq!(retained.last_changed_ms, Some(1));
         assert_eq!(
             retained.tag_observation,
             Some(inventory_read::model::StoredTagObservation {

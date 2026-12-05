@@ -231,12 +231,7 @@ async fn respond(
     } else {
         "servicecatalog"
     };
-    anyhow::ensure!(
-        authorization.contains(&format!(
-            "Credential=AKIATAGCONTRACT/{REGION}/{service}/aws4_request"
-        )),
-        "wrong SDK signing scope: {authorization}"
-    );
+    verify_sigv4_scope(authorization, service)?;
     if service == "sts" {
         anyhow::ensure!(
             method == "POST" && target == "/",
@@ -274,6 +269,44 @@ async fn respond(
     }
     anyhow::ensure!(method == "GET", "AppRegistry operation must use GET");
     appregistry_response(target, mode, state)
+}
+
+fn verify_sigv4_scope(authorization: &str, expected_service: &str) -> Result<()> {
+    let fields = authorization
+        .strip_prefix("AWS4-HMAC-SHA256 ")
+        .context("request must use SigV4")?;
+    let credential = fields
+        .split(',')
+        .find_map(|field| field.trim().strip_prefix("Credential="))
+        .context("SigV4 credential missing")?;
+    let mut scope = credential.split('/');
+    anyhow::ensure!(
+        scope.next() == Some("AKIATAGCONTRACT"),
+        "wrong fixture access key"
+    );
+    let date = scope.next().context("SigV4 date missing")?;
+    anyhow::ensure!(
+        date.len() == 8 && date.bytes().all(|byte| byte.is_ascii_digit()),
+        "SigV4 date must be YYYYMMDD"
+    );
+    anyhow::ensure!(scope.next() == Some(REGION), "wrong SigV4 region");
+    anyhow::ensure!(
+        scope.next() == Some(expected_service),
+        "wrong SigV4 service"
+    );
+    anyhow::ensure!(
+        scope.next() == Some("aws4_request") && scope.next().is_none(),
+        "malformed SigV4 credential scope"
+    );
+    let signature = fields
+        .split(',')
+        .find_map(|field| field.trim().strip_prefix("Signature="))
+        .context("SigV4 signature missing")?;
+    anyhow::ensure!(
+        signature.len() == 64 && signature.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        "malformed SigV4 signature"
+    );
+    Ok(())
 }
 
 async fn iam_response(

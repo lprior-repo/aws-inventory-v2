@@ -7,20 +7,177 @@ impl MatchEvent for App {
         self.handle_tabs(cx, actions);
         self.handle_filters(cx, actions);
         self.handle_row_clicks(cx, actions);
+        self.handle_detail_links(cx, actions);
+        self.handle_inspector_actions(cx, actions);
+        self.handle_graph_controls(cx, actions);
+        if self.view_mode == ViewMode::Graph && self.topology_graph().is_none() {
+            if self.ui.button(cx, ids!(map_back)).clicked(actions)
+                && let Some(previous) = self.map_history.pop_back()
+            {
+                let already_selected = self
+                    .table(cx)
+                    .borrow::<ResourceTable>()
+                    .and_then(|table| table.selected_row())
+                    .is_some_and(|selected| selected.key == previous.key);
+                if !already_selected {
+                    let accepted = self.request_selection(cx, previous.clone());
+                    if !accepted {
+                        self.map_history.push_back(previous);
+                    }
+                }
+                self.sync_view(cx);
+            }
+            let cycle = self.ui.button(cx, ids!(map_direction)).clicked(actions);
+            if cycle {
+                self.map_direction = self.map_direction.next();
+            }
+            if cycle
+                || self
+                    .ui
+                    .text_input(cx, ids!(map_relation))
+                    .changed(actions)
+                    .is_some()
+            {
+                self.sync_view(cx);
+            }
+        }
         self.handle_graph_click(cx, actions);
+        self.handle_workspace_actions(cx, actions);
     }
 
     fn handle_timer(&mut self, cx: &mut Cx, event: &TimerEvent) {
+        if self.copy_feedback.is_timer(event).is_some() {
+            self.reset_copy_feedback(cx);
+        }
         if self.completion_poll.is_timer(event).is_some() {
             self.drain_worker(cx);
+            self.poll_workspace(cx);
         }
     }
 }
 
 impl App {
+    pub(super) fn reset_copy_feedback(&mut self, cx: &mut Cx) {
+        if !self.copy_feedback.is_empty() {
+            cx.stop_timer(std::mem::take(&mut self.copy_feedback));
+            self.ui
+                .button(cx, ids!(copy_resource_id))
+                .set_text(cx, "Copy ID");
+        }
+    }
+
+    fn handle_inspector_actions(&mut self, cx: &mut Cx, actions: &Actions) {
+        if let Some(reduced) = self.ui.check_box(cx, ids!(motion_toggle)).changed(actions) {
+            self.reduced_motion = reduced;
+            if reduced {
+                self.scene_frame = NextFrame::default();
+                self.paint_scene_accent(cx, 0.0);
+                if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+                    table.stop_scrolling(cx);
+                }
+            }
+            if let Some(mut dag) = self
+                .ui
+                .widget(cx, ids!(dag))
+                .borrow_mut::<crate::dag::widget::DagView>()
+            {
+                dag.set_reduced_motion(cx, reduced);
+            }
+        }
+        if self
+            .ui
+            .button(cx, ids!(open_resource_graph))
+            .clicked(actions)
+        {
+            // Explore is an explicit return to the selected resource's
+            // neighborhood. Keep path/impact endpoints/root available for a
+            // deliberate rerun, but hide their old graph overlay first.
+            self.topology_path.invalidate_result();
+            self.topology_impact.invalidate_result();
+            self.topology_overlay_hidden = true;
+            self.comparison_path_queued = false;
+            self.set_view_mode(cx, ViewMode::Graph);
+            self.sync_view(cx);
+            self.request_expansion(cx);
+        }
+        let copy = self.ui.button(cx, ids!(copy_resource_id));
+        let show_tags = self.ui.button(cx, ids!(detail_all_tags)).clicked(actions);
+        let copy_id = copy.clicked(actions);
+        if !show_tags && !copy_id {
+            return;
+        }
+        let Some(row) = self
+            .table(cx)
+            .borrow::<ResourceTable>()
+            .and_then(|table| table.selected_row())
+        else {
+            return;
+        };
+        if copy_id {
+            cx.copy_to_clipboard(&row.id);
+            copy.set_text(cx, "Copied");
+            cx.stop_timer(std::mem::take(&mut self.copy_feedback));
+            self.copy_feedback = cx.start_timeout(1.2);
+        }
+        if show_tags {
+            self.expanded_tags =
+                (self.expanded_tags.as_deref() != Some(row.key.as_str())).then_some(row.key);
+            self.refresh(cx);
+        }
+    }
+
+    fn handle_graph_controls(&self, cx: &mut Cx, actions: &Actions) {
+        let fit = self.ui.button(cx, ids!(fit_graph)).clicked(actions);
+        let trace = self.ui.button(cx, ids!(trace_graph)).clicked(actions);
+        if (fit || trace)
+            && let Some(mut dag) = self
+                .ui
+                .widget(cx, ids!(dag))
+                .borrow_mut::<crate::dag::widget::DagView>()
+        {
+            if fit {
+                dag.fit_graph(cx);
+            } else if let Some(id) = dag.selected_id().map(str::to_owned) {
+                dag.focus_id(cx, &id);
+            }
+        }
+    }
+
+    fn handle_detail_links(&mut self, cx: &mut Cx, actions: &Actions) {
+        let detail = self.ui.widget(cx, ids!(detail_body));
+        let links = [ids!(detail_account), ids!(detail_region), ids!(detail_kind)];
+        for (index, (id, controls)) in links.into_iter().zip(FACET_CONTROLS.iter()).enumerate() {
+            if !detail.button(cx, id).clicked(actions) {
+                continue;
+            }
+            let selected = self
+                .table(cx)
+                .borrow::<ResourceTable>()
+                .and_then(|table| table.selected_row());
+            let Some(row) = selected else {
+                continue;
+            };
+            let value = match index {
+                0 => row.account,
+                1 => row.region,
+                _ => row.kind,
+            };
+            let mut filter = self.filter(cx);
+            *controls.value_mut(&mut filter) = Some(value.clone());
+            self.request_filter(cx, filter.clone());
+            if self.filter(cx) == filter {
+                let input = self.ui.text_input(cx, controls.input);
+                if input.text() != value {
+                    input.set_text(cx, &value);
+                }
+            }
+        }
+    }
+
     fn stop_worker(&mut self, cx: &mut Cx) {
         self.shutting_down = true;
         cx.stop_timer(std::mem::take(&mut self.completion_poll));
+        cx.stop_timer(std::mem::take(&mut self.copy_feedback));
         drop(self.worker.take());
         self.retry_worker = false;
     }
@@ -28,6 +185,19 @@ impl App {
     pub(super) fn start_worker_with_config(&mut self, cx: &mut Cx, config: WorkerConfig) {
         if self.shutting_down {
             return;
+        }
+        if self
+            .worker_config
+            .as_ref()
+            .and_then(|old| old.database.as_deref())
+            != config.database.as_deref()
+        {
+            self.map_history.clear();
+            self.topology_path.clear();
+            self.topology_impact.clear();
+            self.comparison_path_queued = false;
+            self.investigation_override = None;
+            self.set_workspace_database(cx, config.database.as_deref());
         }
         self.worker_config = Some(config.clone());
         self.graph_access_error = None;
@@ -43,12 +213,7 @@ impl App {
     }
 
     pub(super) fn handle_tabs(&mut self, cx: &mut Cx, actions: &Actions) {
-        if self.ui.button(cx, ids!(table_tab)).clicked(actions) {
-            self.set_view_mode(cx, ViewMode::Table);
-        }
-        if self.ui.button(cx, ids!(graph_tab)).clicked(actions) {
-            self.set_view_mode(cx, ViewMode::Graph);
-        }
+        self.handle_workspace_tabs(cx, actions);
         if self.ui.button(cx, ids!(all_button)).clicked(actions) {
             self.reset_filters(cx);
         }
@@ -59,7 +224,7 @@ impl App {
 
     pub(super) fn handle_filters(&mut self, cx: &mut Cx, actions: &Actions) {
         for controls in &FACET_CONTROLS {
-            for (index, &(button, _)) in controls.chips.iter().enumerate() {
+            for (index, &(button, _, _)) in controls.chips.iter().enumerate() {
                 if !self.ui.button(cx, button).clicked(actions) {
                     continue;
                 }
@@ -71,7 +236,14 @@ impl App {
                     let mut filter = self.filter(cx);
                     let slot = controls.value_mut(&mut filter);
                     *slot = (slot.as_ref() != Some(&value)).then_some(value);
-                    self.request_filter(cx, filter);
+                    let input_value = controls.value(&filter).unwrap_or_default().to_owned();
+                    self.request_filter(cx, filter.clone());
+                    if self.filter(cx) == filter {
+                        let input = self.ui.text_input(cx, controls.input);
+                        if input.text() != input_value {
+                            input.set_text(cx, &input_value);
+                        }
+                    }
                 }
             }
         }
@@ -111,7 +283,7 @@ impl App {
         };
         if let Some(id) = id {
             self.select_graph_resource(cx, &id);
-        } else {
+        } else if self.topology_graph().is_none() {
             let changed = self
                 .table(cx)
                 .borrow_mut::<ResourceTable>()
@@ -136,6 +308,9 @@ impl AppMain for App {
         crate::table::script_mod(vm);
         crate::dag::script_mod(vm);
         crate::templates::script_mod(vm);
+        crate::operations::script_mod(vm);
+        crate::investigate::script_mod(vm);
+        crate::workflows::script_mod(vm);
         if !vm.is_reload() {
             script_eval!(vm, { mod.state = {visible_count: 0 graph_view: 0} true });
         }
@@ -154,22 +329,75 @@ impl AppMain for App {
             return;
         }
         self.prepare_event(cx, event);
+        self.animate_scene(cx, event);
+        self.handle_keyboard_navigation(cx, event);
         self.step_frame_harness(cx, event);
         self.match_event(cx, event);
         self.ui.handle_event(cx, event, &mut Scope::empty());
+        if matches!(event, Event::Draw(_)) && self.focus_search_after_draw {
+            self.focus_search_after_draw = false;
+            self.focus_search_input(cx);
+        }
         self.finish_harness_event(cx, event, dispatch.elapsed());
     }
 }
 
 impl App {
+    fn handle_keyboard_navigation(&mut self, cx: &mut Cx, event: &Event) {
+        let Event::KeyDown(key) = event else {
+            return;
+        };
+        if key.key_code == KeyCode::KeyK
+            && (key.modifiers.control || key.modifiers.logo)
+            && !key.modifiers.alt
+        {
+            self.focus_resource_search(cx);
+            return;
+        }
+        if cx.key_focus_takes_text() {
+            return;
+        }
+        if !key.modifiers.alt || key.modifiers.control || key.modifiers.logo {
+            return;
+        }
+        let direction = match key.key_code {
+            KeyCode::ArrowDown => 1,
+            KeyCode::ArrowUp => -1,
+            _ => return,
+        };
+        if self.view_mode != ViewMode::Table {
+            return;
+        }
+        let target = self
+            .table(cx)
+            .borrow_mut::<ResourceTable>()
+            .and_then(|mut table| table.adjacent_visible_row(direction));
+        if let Some((index, row)) = target
+            && self.request_selection(cx, row)
+            && let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>()
+        {
+            table.record_selected_visible_index(index);
+            table.scroll_selection_into_view(cx, index, self.reduced_motion);
+        }
+    }
+
     fn prepare_event(&mut self, cx: &mut Cx, event: &Event) {
         if matches!(event, Event::Startup) {
             self.start_frame_recorder();
             self.start_frame_harness(cx);
             self.start_worker(cx);
+            if self.frame_harness.is_none()
+                && self
+                    .worker_config
+                    .as_ref()
+                    .is_some_and(|config| config.database.is_some())
+            {
+                self.set_view_mode(cx, ViewMode::Fleet);
+            }
         }
         if matches!(event, Event::Signal) {
             self.drain_worker(cx);
+            self.poll_workspace(cx);
         }
         if matches!(event, Event::Draw(_)) {
             self.record_frame(cx);
@@ -196,7 +424,7 @@ impl App {
         let node_count = self
             .table(cx)
             .borrow::<ResourceTable>()
-            .map_or(0, |table| table.graph().nodes.len());
+            .map_or(0, |table| table.graph_node_count());
         if let Some(recorder) = self.frame_time_recorder.as_mut() {
             recorder.frame(node_count);
         }
@@ -219,11 +447,17 @@ pub(super) fn tag_filter(
 }
 
 pub(super) fn highlight_tab(cx: &mut Cx, mut button: ButtonRef) {
-    script_apply_eval!(cx, button, { draw_text +: { color: mod.theme.color_text_hl } });
+    script_apply_eval!(cx, button, {
+        draw_text +: { color: #eef7ff }
+        draw_bg +: {color: #263e61, border_color: #547aac}
+    });
 }
 
 pub(super) fn dim_tab(cx: &mut Cx, mut button: ButtonRef) {
-    script_apply_eval!(cx, button, { draw_text +: { color: mod.theme.color_text_meta } });
+    script_apply_eval!(cx, button, {
+        draw_text +: { color: #abbcce }
+        draw_bg +: {color: #182438, border_color: #2b3a52}
+    });
 }
 
 #[cfg(test)]

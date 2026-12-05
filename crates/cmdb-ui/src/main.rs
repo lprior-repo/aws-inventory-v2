@@ -1,6 +1,6 @@
 pub use makepad_widgets;
 
-use cmdb_ui::{dag, data, frame_harness};
+use cmdb_ui::{dag, data, frame_harness, investigate, operations};
 use makepad_widgets::*;
 
 mod app;
@@ -8,10 +8,14 @@ mod chrome;
 mod cli;
 mod frame_time;
 mod graph_view;
+mod map_filter;
 mod table;
 mod templates;
+mod topology_impact;
+mod topology_path;
 mod ui;
 mod worker;
+mod workflows;
 
 use crate::app::App;
 use crate::cli::Command;

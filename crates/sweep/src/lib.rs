@@ -48,6 +48,8 @@ pub use execution::{
     AccountQuotaState, AccountSweepSummary, ResumeMode, SharedSweep, SharedSweepConfig,
     SweepTarget, resolve_account, run, validate_sdk_catalog,
 };
+#[cfg(feature = "memory-shadow")]
+pub use execution::run_fresh_collection;
 pub use inventory_engine::limiter::BucketLimit;
 pub use metrics::{SlowScopeMetric, SweepMetrics, SweepPhaseTiming};
 pub use probe::{

@@ -153,6 +153,14 @@ async fn postgres_given_invalid_page_limits_when_reading_then_every_page_api_rej
             .err()
             .ok_or("expected edge limit error")?;
         assert_eq!(error.to_string(), "page limit must be in 1..=1000");
+        let mut snapshot = db.snapshot().await?;
+        let error = snapshot
+            .incoming_edges(&pg::root(), limit)
+            .await
+            .err()
+            .ok_or("expected incoming edge limit error")?;
+        assert_eq!(error.to_string(), "page limit must be in 1..=1000");
+        snapshot.finish().await?;
         let error = db
             .scope_freshness(100, limit)
             .await
@@ -160,6 +168,67 @@ async fn postgres_given_invalid_page_limits_when_reading_then_every_page_api_rej
             .ok_or("expected freshness limit error")?;
         assert_eq!(error.to_string(), "page limit must be in 1..=1000");
     }
+    drop(db);
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_given_many_incoming_edges_when_reading_bounded_set_then_direction_provenance_and_order_are_preserved()
+-> TestResult {
+    let fixture = pg::Fixture::new().await?;
+    fixture
+        .commit(
+            "incoming-sources",
+            "111111111111",
+            "us-east-1",
+            0,
+            &["source-a", "source-b", "source-c"],
+            50,
+        )
+        .await?;
+    fixture
+        .commit(
+            "incoming-target",
+            "111111111111",
+            "global",
+            1,
+            &["sink"],
+            60,
+        )
+        .await?;
+    let target = pg::node("111111111111", "global", 1, "sink");
+    for (id, relation, provenance) in [
+        ("source-c", "references", "inferred"),
+        ("source-a", "contains", "catalog"),
+        ("source-b", "replica", "reviewed"),
+    ] {
+        let source = pg::node("111111111111", "us-east-1", 0, id);
+        fixture
+            .edge(&pg::edge(&source, &target, relation, provenance))
+            .await?;
+    }
+
+    let db = Database::open(fixture.url()).await?;
+    let mut snapshot = db.snapshot().await?;
+    let (edges, has_more) = snapshot.incoming_edges(&target, 2).await?;
+    assert!(has_more);
+    assert_eq!(
+        edges
+            .iter()
+            .map(|edge| (
+                edge.from.id.as_str(),
+                edge.to.id.as_str(),
+                edge.relation.as_str(),
+                edge.provenance.as_str(),
+            ))
+            .collect::<Vec<_>>(),
+        vec![
+            ("source-a", "sink", "contains", "catalog"),
+            ("source-b", "sink", "replica", "reviewed"),
+        ]
+    );
+    snapshot.finish().await?;
     drop(db);
     fixture.finish().await
 }

@@ -23,6 +23,7 @@ pub(crate) struct ValidatedConfig {
     default_style: BodyStyle,
     latency: Vec<(ScopeFilter, Duration)>,
     rates: Vec<ValidatedRate>,
+    shared_rate_limit: Option<NonZeroU32>,
     refusal_duration: Duration,
     log_capacity: usize,
     scope_capacity: usize,
@@ -35,6 +36,10 @@ impl ValidatedConfig {
     }
     fn freeze(config: Config) -> Result<Self, ProxyError> {
         let rates = rates(config.rate_limits)?;
+        let shared_rate_limit = config
+            .shared_rate_limit
+            .map(|rate| NonZeroU32::new(rate).ok_or(ProxyError::Configuration("duration or rate")))
+            .transpose()?;
         Ok(Self {
             seed: config.seed,
             rules: config.rules,
@@ -44,6 +49,7 @@ impl ValidatedConfig {
             default_style: config.default_style,
             latency: config.latency,
             rates,
+            shared_rate_limit,
             refusal_duration: config.refusal_duration,
             log_capacity: config.log_capacity,
             scope_capacity: config.scope_capacity,
@@ -83,6 +89,9 @@ impl ValidatedConfig {
             .map_or(RatePolicy::Unlimited, |limit| {
                 RatePolicy::Limited(limit.per_second)
             })
+    }
+    pub(crate) fn shared_rate_limit(&self) -> Option<NonZeroU32> {
+        self.shared_rate_limit
     }
     pub(crate) fn style(&self, scope: &Scope) -> BodyStyle {
         match scope {

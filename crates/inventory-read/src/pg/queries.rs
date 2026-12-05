@@ -2,11 +2,11 @@ use super::*;
 
 type Query<'q> = sqlx::query::Query<'q, Postgres, sqlx::postgres::PgArguments>;
 
-const FILTER: &str = "($1::text IS NULL OR r.account=$1) AND ($2::text IS NULL OR r.region=$2) AND ($3::text IS NULL OR r.kind=$3) AND ($4::text IS NULL OR (coalesce(r.name,'') || ' ' || r.id || ' ' || r.kind) COLLATE \"C\" ILIKE $4 ESCAPE '!') AND ($5::text IS NULL OR EXISTS(SELECT 1 FROM inventory.tags t WHERE (t.account,t.region,t.kind,t.id)=(r.account,r.region,r.kind,r.id) AND t.tag_key=$5 AND ($6::text IS NULL OR t.tag_value=$6)))";
-const METADATA_COLUMNS: &str = "SELECT r.account,r.region,r.kind,r.id,r.name,r.content_hash,tags.tag_pairs,o.coverage,o.observed_at,o.last_complete_at FROM ";
+const FILTER: &str = " AND ($2::text IS NULL OR r.region=$2) AND ($3::text IS NULL OR r.kind=$3) AND ($4::text IS NULL OR (coalesce(r.name,'') || ' ' || r.id || ' ' || r.kind) COLLATE \"C\" ILIKE $4 ESCAPE '!') AND ($5::text IS NULL OR EXISTS(SELECT 1 FROM inventory.tags t WHERE (t.account,t.region,t.kind,t.id)=(r.account,r.region,r.kind,r.id) AND t.tag_key=$5 AND ($6::text IS NULL OR t.tag_value=$6)))";
+const METADATA_COLUMNS: &str = "SELECT r.account,r.region,r.kind,r.id,r.name,r.content_hash,r.first_seen,r.last_changed,tags.tag_pairs,o.coverage,o.observed_at,o.last_complete_at FROM ";
 const RESOURCE_SOURCE: &str = "inventory.resources r";
 const METADATA_JOINS: &str = " LEFT JOIN LATERAL (SELECT coalesce(array_agg((t.tag_key,t.tag_value) ORDER BY t.tag_key COLLATE \"C\"),ARRAY[]::record[]) AS tag_pairs FROM (SELECT tag_key,tag_value FROM inventory.tags t WHERE (t.account,t.region,t.kind,t.id)=(r.account,r.region,r.kind,r.id) ORDER BY tag_key COLLATE \"C\" LIMIT 1001) t) tags ON true LEFT JOIN inventory.tag_observations o USING(account,region,kind,id)";
-const RESOURCE_CURSOR: &str = " AND ($7::text IS NULL OR (r.account COLLATE \"C\",r.region COLLATE \"C\",r.kind COLLATE \"C\",r.id COLLATE \"C\")>($7,$8,$9,$10))";
+const RESOURCE_CURSOR: &str = " AND (r.account COLLATE \"C\",r.region COLLATE \"C\",r.kind COLLATE \"C\",r.id COLLATE \"C\")>($7,$8,$9,$10)";
 const RESOURCE_ORDER: &str = " ORDER BY r.account COLLATE \"C\",r.region COLLATE \"C\",r.kind COLLATE \"C\",r.id COLLATE \"C\"";
 const NODE_EDGES: &str = "((from_account,from_region,from_kind,from_id)=($1,$2,$3,$4) OR (to_account,to_region,to_kind,to_id)=($1,$2,$3,$4))";
 const EDGE_PAGE: &str = " AND ($5::text IS NULL OR (from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\")>($5,$6,$7,$8,$9,$10,$11,$12,$13,$14)) ORDER BY from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\" LIMIT $15";
@@ -30,6 +30,24 @@ pub(super) fn pattern(text: &str) -> String {
     pattern
 }
 
+// Keep the account equality visible to generic prepared plans. The optional
+// predicate still handles unscoped reads without changing bind positions.
+fn account_filter(filter: &ResourceFilter, c_seek: bool) -> &'static str {
+    // Account filters coming through QuerySpec are AccountId-validated (12 ASCII
+    // digits). Direct ResourceFilter users may supply arbitrary strings, for which
+    // changing collation could alter matching semantics; keep the old predicate then.
+    let canonical = filter.account.as_deref().is_some_and(|account| {
+        account.len() == 12 && account.bytes().all(|byte| byte.is_ascii_digit())
+    });
+    if !canonical {
+        "($1::text IS NULL OR r.account=$1)"
+    } else if c_seek {
+        "r.account COLLATE \"C\"=$1"
+    } else {
+        "r.account=$1"
+    }
+}
+
 fn bind_filter<'q>(query: Query<'q>, filter: &'q ResourceFilter) -> Query<'q> {
     query
         .bind(filter.account.as_deref())
@@ -47,7 +65,7 @@ pub(super) async fn count_filtered(
     let mut builder = sqlx::QueryBuilder::<Postgres>::new(
         "SELECT count(*) AS count FROM inventory.resources r WHERE ",
     );
-    builder.push(FILTER);
+    builder.push(account_filter(filter, false)).push(FILTER);
     #[cfg(test)]
     probes::query();
     let row = bind_filter(builder.build(), filter)
@@ -62,25 +80,38 @@ pub(super) async fn fetch_page(
     request: &PageRequest,
 ) -> Result<(Vec<PgRow>, bool), StoreError> {
     // Cap the ordered page before its per-resource tag and observation lookups.
+    let cursor = request.after.as_ref();
     let mut builder = sqlx::QueryBuilder::<Postgres>::new(METADATA_COLUMNS);
     builder
-        .push("(SELECT r.account,r.region,r.kind,r.id,r.name,r.content_hash FROM ")
+        .push("(SELECT r.account,r.region,r.kind,r.id,r.name,r.content_hash,r.first_seen,r.last_changed FROM ")
         .push(RESOURCE_SOURCE)
         .push(" WHERE ")
-        .push(FILTER)
-        .push(RESOURCE_CURSOR)
+        .push(account_filter(filter, true))
+        .push(FILTER);
+    // A distinct continuation statement lets even a generic plan seek on the tuple.
+    if cursor.is_some() {
+        builder.push(RESOURCE_CURSOR);
+    }
+    builder
         .push(RESOURCE_ORDER)
-        .push(" LIMIT $11) AS r")
+        .push(if cursor.is_some() {
+            " LIMIT $11) AS r"
+        } else {
+            " LIMIT $7) AS r"
+        })
         .push(METADATA_JOINS)
         .push(RESOURCE_ORDER);
-    let cursor = request.after.as_ref();
     #[cfg(test)]
     probes::query();
-    let mut rows = bind_filter(builder.build(), filter)
-        .bind(cursor.map(|v| v.account.as_str()))
-        .bind(cursor.map(|v| v.region.as_str()))
-        .bind(cursor.map(|v| v.kind.as_str()))
-        .bind(cursor.map(|v| v.id.as_str()))
+    let mut query = bind_filter(builder.build(), filter);
+    if let Some(cursor) = cursor {
+        query = query
+            .bind(&cursor.account)
+            .bind(&cursor.region)
+            .bind(&cursor.kind)
+            .bind(&cursor.id);
+    }
+    let mut rows = query
         .bind(page_limit(request.limit)?)
         .fetch_all(&mut **tx)
         .await?;
@@ -266,6 +297,61 @@ fn decode_edge(row: PgRow) -> Result<GraphEdge, StoreError> {
     })
 }
 
+pub(super) async fn fetch_outgoing_edges(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &GraphNode,
+    limit: usize,
+) -> Result<(Vec<GraphEdge>, bool), StoreError> {
+    fetch_endpoint_edges(
+        tx,
+        node,
+        limit,
+        "(from_account,from_region,from_kind,from_id)",
+        "to_account,to_region,to_kind,to_id,relation,source",
+    )
+    .await
+}
+
+pub(super) async fn fetch_incoming_edges(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &GraphNode,
+    limit: usize,
+) -> Result<(Vec<GraphEdge>, bool), StoreError> {
+    fetch_endpoint_edges(
+        tx,
+        node,
+        limit,
+        "(to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\")",
+        "from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\"",
+    )
+    .await
+}
+
+async fn fetch_endpoint_edges(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &GraphNode,
+    limit: usize,
+    endpoint: &str,
+    order: &str,
+) -> Result<(Vec<GraphEdge>, bool), StoreError> {
+    let mut builder = sqlx::QueryBuilder::<Postgres>::new("SELECT * FROM inventory.edges WHERE ");
+    builder
+        .push(endpoint)
+        .push("=($1,$2,$3,$4) ORDER BY ")
+        .push(order)
+        .push(" LIMIT $5");
+    let query = bind_node(builder.build(), node);
+    let mut rows = query.bind(page_limit(limit)?).fetch_all(&mut **tx).await?;
+    let has_more = rows.len() > limit;
+    rows.truncate(limit);
+    Ok((
+        rows.into_iter()
+            .map(decode_edge)
+            .collect::<Result<_, _>>()?,
+        has_more,
+    ))
+}
+
 pub(super) fn unsigned(row: &PgRow, column: &str) -> Result<u64, StoreError> {
     u64::try_from(row.try_get::<i64, _>(column)?).map_err(|_| StoreError::StoredRow)
 }
@@ -273,4 +359,31 @@ pub(super) fn unsigned(row: &PgRow, column: &str) -> Result<u64, StoreError> {
 fn page_limit(limit: usize) -> Result<i64, StoreError> {
     i64::try_from(limit.checked_add(1).ok_or(StoreError::PageLimit)?)
         .map_err(|_| StoreError::PageLimit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn account_seek_uses_c_collation_only_for_valid_account_ids() {
+        let valid = ResourceFilter {
+            account: Some("111111111111".to_owned()),
+            ..ResourceFilter::default()
+        };
+        assert_eq!(account_filter(&valid, false), "r.account=$1");
+        assert_eq!(account_filter(&valid, true), "r.account COLLATE \"C\"=$1");
+        let arbitrary = ResourceFilter {
+            account: Some("account-b".to_owned()),
+            ..ResourceFilter::default()
+        };
+        assert_eq!(
+            account_filter(&arbitrary, true),
+            "($1::text IS NULL OR r.account=$1)"
+        );
+        assert_eq!(
+            account_filter(&ResourceFilter::default(), true),
+            "($1::text IS NULL OR r.account=$1)"
+        );
+    }
 }

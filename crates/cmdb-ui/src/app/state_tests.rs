@@ -11,6 +11,8 @@ pub(super) fn row(id: &str) -> Row {
         key: format!("key-{id}"),
         record_bytes: Some(8),
         content_hash: Some("stored-hash".to_owned()),
+        first_seen_ms: None,
+        last_changed_ms: None,
         tags: vec![inventory_read::model::ResourceTag {
             key: "Environment".to_owned(),
             value: id.to_owned(),
@@ -200,6 +202,8 @@ fn placeholder(of: &Row) -> Row {
     Row {
         record_bytes: None,
         content_hash: None,
+        first_seen_ms: None,
+        last_changed_ms: None,
         tags: Vec::new(),
         ..of.clone()
     }

@@ -42,6 +42,8 @@ pub struct RunnerOptions {
     pub writer: Option<inventory_writer::WriterHandle>,
     /// Aggregate retained service/region admission keys across this runner.
     pub quota_state_entries: usize,
+    /// Keep the one-shot CLI throttling summary. Warm service jobs omit it.
+    pub collect_aws_limits: bool,
 }
 
 impl Default for RunnerOptions {
@@ -54,6 +56,7 @@ impl Default for RunnerOptions {
             retain_target_credentials: 0,
             writer: None,
             quota_state_entries: 4_194_304,
+            collect_aws_limits: true,
         }
     }
 }
@@ -98,6 +101,7 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
                 idle_timeout: Duration::from_secs(u64::from(spec.max_connection_idle_seconds)),
                 idle_per_host: usize::from(spec.idle_connections_per_host),
                 ca_bundle: options.ca_bundle.clone(),
+                report_aws_limits: options.collect_aws_limits,
             },
         )
         .await
@@ -233,14 +237,11 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
                     }
                 }
             })?;
-        let mut limits = self
-            .aws_limits
-            .lock()
-            .map_err(|_| RunFailure::failed("aws_limits_lock"))?;
-        limits
-            .try_reserve(summary.aws_limits.len())
-            .map_err(|_| RunFailure::failed("aws_limits_capacity"))?;
-        limits.extend(summary.aws_limits.iter().cloned());
+        record_aws_limits(
+            self.options.collect_aws_limits,
+            &self.aws_limits,
+            &summary.aws_limits,
+        )?;
         report(target, summary, started)
     }
 
@@ -269,6 +270,9 @@ impl AccountRunner for PgRunner<'_, '_> {
     }
 
     fn aws_limits_report(&self) -> Vec<inventory_sweep::BucketLimit> {
+        if !self.options.collect_aws_limits {
+            return Vec::new();
+        }
         match self.aws_limits.lock() {
             Ok(limits) => limits.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
@@ -289,6 +293,24 @@ impl AccountRunner for PgRunner<'_, '_> {
     ) -> Result<AccountReport, RunFailure> {
         self.run_account(target, cancel, true).await
     }
+}
+
+fn record_aws_limits(
+    collect: bool,
+    retained: &Mutex<Vec<inventory_sweep::BucketLimit>>,
+    samples: &[inventory_sweep::BucketLimit],
+) -> Result<(), RunFailure> {
+    if !collect {
+        return Ok(());
+    }
+    let mut limits = retained
+        .lock()
+        .map_err(|_| RunFailure::failed("aws_limits_lock"))?;
+    limits
+        .try_reserve(samples.len())
+        .map_err(|_| RunFailure::failed("aws_limits_capacity"))?;
+    limits.extend(samples.iter().cloned());
+    Ok(())
 }
 
 impl PgRunner<'_, '_> {

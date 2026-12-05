@@ -46,3 +46,4 @@ CREATE TABLE IF NOT EXISTS inventory.fleet_control_events (
     FOREIGN KEY(service,job) REFERENCES inventory.fleet_control_jobs(service,id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS fleet_control_event_service ON inventory.fleet_control_events(service,sequence);
+CREATE INDEX IF NOT EXISTS fleet_control_event_job ON inventory.fleet_control_events(service,job);

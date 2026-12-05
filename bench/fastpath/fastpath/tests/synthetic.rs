@@ -243,3 +243,65 @@ fn empty_token_means_no_token_in_json_and_xml() {
     .expect("decode");
     assert!(!page.has_token);
 }
+
+/// Decodes one `ListThingsQ` page whose only member is `<Id>` with the given text
+/// and end tag, inside the usual envelope. Returns whether the decoder accepted it.
+fn list_things_q_accepts(member: &str) -> bool {
+    let body = format!(
+        "<ListThingsQResponse><ListThingsQResult><Page><Things><member>{member}</member></Things></Page></ListThingsQResult></ListThingsQResponse>"
+    );
+    let mut out = CopyBuf::with_capacity(256);
+    let mut token = Vec::new();
+    synth_query::list_things_q::decode_page(
+        body.as_bytes(),
+        &mut out,
+        &mut token,
+        &row_prefix(1, "us-east-1"),
+    )
+    .is_ok()
+}
+
+#[test]
+fn closing_tags_must_name_the_open_element() {
+    assert!(
+        list_things_q_accepts("<Id>a</Id>"),
+        "matching close is accepted"
+    );
+    assert!(
+        list_things_q_accepts("<Id>a</Id >"),
+        "whitespace before > is still accepted"
+    );
+    assert!(
+        !list_things_q_accepts("<Id>a</Ix>"),
+        "same length, other name"
+    );
+    assert!(!list_things_q_accepts("<Id>a</Idx>"), "longer close name");
+    assert!(!list_things_q_accepts("<Id>a</I>"), "shorter close name");
+    assert!(!list_things_q_accepts("<Id>a</ID>"), "case differs");
+    assert!(!list_things_q_accepts("<Id>a</Id/>"), "junk after the name");
+    assert!(!list_things_q_accepts("<Id>a</>"), "empty close name");
+    assert!(!list_things_q_accepts("<Id>a</Id"), "truncated close tag");
+    assert!(!list_things_q_accepts("<Id>a</"), "close cut off after </");
+    assert!(
+        !list_things_q_accepts("<Id>a</Id></Id>"),
+        "extra close tag for the member"
+    );
+}
+
+#[test]
+fn a_mismatched_close_on_a_structure_is_rejected() {
+    let body = b"<ListThingsQResponse><ListThingsQResult><Page>\
+        <Things><member><Id>a</Id></memb></Things></Page></ListThingsQResult></ListThingsQResponse>";
+    let mut out = CopyBuf::with_capacity(256);
+    let mut token = Vec::new();
+    assert!(
+        synth_query::list_things_q::decode_page(
+            body,
+            &mut out,
+            &mut token,
+            &row_prefix(1, "us-east-1"),
+        )
+        .is_err(),
+        "member closed by </memb>"
+    );
+}

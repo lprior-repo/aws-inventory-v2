@@ -1,5 +1,5 @@
 use sha2::{Digest, Sha256};
-use std::path::Path;
+use std::{io::Read, path::Path};
 pub(crate) fn headers(workspace: &Path) -> Vec<(String, String)> {
     let read = |path| match std::fs::read_to_string(path) {
         Ok(text) => text,
@@ -41,8 +41,23 @@ pub(crate) fn headers(workspace: &Path) -> Vec<(String, String)> {
         ),
     ]
 }
+#[cfg(test)]
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     base16ct::lower::encode_string(&Sha256::digest(bytes))
+}
+pub(crate) fn sha256_file(path: &Path) -> Result<String, String> {
+    let mut file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut hash = Sha256::new();
+    let mut buffer = [0_u8; 65_536];
+    loop {
+        let count = file.read(&mut buffer).map_err(|error| error.to_string())?;
+        if count == 0 {
+            break;
+        }
+        let bytes = buffer.get(..count).ok_or("binary read exceeded buffer")?;
+        hash.update(bytes);
+    }
+    Ok(base16ct::lower::encode_string(&hash.finalize()))
 }
 fn revision(workspace: &Path) -> (String, String) {
     let git = |arguments: &[&str]| {
@@ -74,6 +89,17 @@ mod tests {
             super::sha256_hex(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+    #[test]
+    fn binary_digest_streams_the_exact_file_bytes() -> Result<(), Box<dyn std::error::Error>> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("collector");
+        std::fs::write(&path, b"abc")?;
+        assert_eq!(
+            super::sha256_file(&path)?,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        Ok(())
     }
     #[test]
     fn worktree_without_a_commit_cannot_report_clean() -> Result<(), Box<dyn std::error::Error>> {

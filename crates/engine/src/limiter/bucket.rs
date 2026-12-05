@@ -71,6 +71,12 @@ impl Bucket {
         }
     }
 
+    pub(super) fn cooldown_elapsed(&self, now: Instant) -> bool {
+        self.state
+            .lock()
+            .is_ok_and(|state| state.cooldown_until.is_none_or(|due| due <= now))
+    }
+
     pub(super) fn start(&self, now: Instant) -> Result<(), ApiError> {
         let mut state = self.state.lock().map_err(|_| poisoned_pacing())?;
         if state.due_at()?.is_some_and(|due| due > now) {

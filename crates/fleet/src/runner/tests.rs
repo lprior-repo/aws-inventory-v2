@@ -1,4 +1,4 @@
-use super::{AccountSweepSummary, FleetPlan, Instant, Outcome, Target, report};
+use super::{AccountSweepSummary, FleetPlan, Instant, Outcome, Target, record_aws_limits, report};
 use inventory_sweep::ScopeOutcomes;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -84,6 +84,39 @@ fn mixed_incomplete_scopes_keep_valid_counts_and_a_partial_outcome() -> TestResu
     assert_eq!(result.scopes_incomplete, 28);
     assert_eq!(result.work_remaining, 19);
     assert_eq!(result.error_code.as_deref(), Some("incomplete_scopes"));
+    Ok(())
+}
+
+#[test]
+fn warm_job_limit_sampling_retains_zero_samples_while_cli_sampling_is_preserved() -> TestResult {
+    let retained = std::sync::Mutex::new(Vec::new());
+    let sample = inventory_sweep::BucketLimit {
+        bucket: "ec2:DescribeInstances".to_owned(),
+        requests: 12,
+        throttles: 1,
+        peak_in_flight: 2,
+        in_flight_at_first_throttle: Some(2),
+        concurrency_target: Some(1),
+    };
+    for _ in 0..1_000 {
+        record_aws_limits(false, &retained, std::slice::from_ref(&sample))?;
+    }
+    assert_eq!(
+        retained
+            .lock()
+            .map(|samples| samples.len())
+            .unwrap_or(usize::MAX),
+        0
+    );
+
+    record_aws_limits(true, &retained, std::slice::from_ref(&sample))?;
+    assert_eq!(
+        retained
+            .lock()
+            .map(|samples| samples.len())
+            .unwrap_or(usize::MAX),
+        1
+    );
     Ok(())
 }
 

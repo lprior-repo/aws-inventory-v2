@@ -4,6 +4,8 @@ mod actions;
 mod frame_harness;
 #[path = "app/requests.rs"]
 mod requests;
+#[path = "app/workspace.rs"]
+mod workspace;
 use actions::*;
 use makepad_widgets::makepad_platform::thread::SignalToUI;
 use makepad_widgets::*;
@@ -18,6 +20,9 @@ enum ViewMode {
     #[default]
     Table,
     Graph,
+    Fleet,
+    Investigation,
+    Saved,
 }
 
 #[derive(Script, ScriptHook)]
@@ -26,6 +31,36 @@ pub struct App {
     ui: WidgetRef,
     #[rust]
     view_mode: ViewMode,
+    #[rust]
+    map_focus: bool,
+    #[rust]
+    focus_search_after_draw: bool,
+    #[rust]
+    reduced_motion: bool,
+    #[rust]
+    scene_frame: NextFrame,
+    #[rust]
+    scene_started: Option<f64>,
+    #[rust]
+    expanded_tags: Option<String>,
+    #[rust]
+    copy_feedback: Timer,
+    #[rust]
+    map_history: std::collections::VecDeque<crate::data::Row>,
+    #[rust]
+    map_direction: crate::map_filter::Direction,
+    #[rust]
+    topology_path: crate::topology_path::TopologyPath,
+    #[rust]
+    topology_impact: crate::topology_impact::TopologyImpact,
+    #[rust]
+    comparison_path_queued: bool,
+    /// Explicit neighborhood exploration temporarily hides path/impact overlays
+    /// without discarding their endpoints or pending state.
+    #[rust]
+    topology_overlay_hidden: bool,
+    #[rust]
+    investigation_override: Option<crate::workflows::Bookmark>,
     #[rust]
     worker: Option<DataWorker>,
     #[rust]
@@ -70,30 +105,92 @@ impl App {
     }
 
     fn refresh(&mut self, cx: &mut Cx) {
-        crate::chrome::sync_chrome(&self.ui, cx);
+        crate::chrome::sync_chrome(&self.ui, cx, self.expanded_tags.as_deref());
         self.sync_view(cx);
     }
 
     fn set_view_mode(&mut self, cx: &mut Cx, mode: ViewMode) {
         if self.view_mode != mode {
+            if self.view_mode == ViewMode::Graph {
+                self.map_focus = false;
+            }
+            cx.set_key_focus(Area::Empty);
+            self.focus_search_after_draw = false;
             self.view_mode = mode;
             self.sync_view(cx);
+            self.activate_workspace(cx);
+            if !self.reduced_motion {
+                self.scene_started = None;
+                self.paint_scene_accent(cx, 1.0);
+                self.scene_frame = cx.new_next_frame();
+            }
         }
     }
 
+    fn paint_scene_accent(&self, cx: &mut Cx, emphasis: f64) {
+        let mut line = self.ui.view(cx, ids!(scene_motion));
+        let emphasis = crate::dag::view::f32_of(emphasis);
+        let color = vec4(
+            0.14 + 0.25 * emphasis,
+            0.19 + 0.59 * emphasis,
+            0.27 + 0.73 * emphasis,
+            1.0,
+        );
+        script_apply_eval!(cx, line, {draw_bg +: {color: #(color)}});
+        line.redraw(cx);
+    }
+
+    fn animate_scene(&mut self, cx: &mut Cx, event: &Event) {
+        let Some(frame) = self.scene_frame.is_event(event) else {
+            return;
+        };
+        let start = *self.scene_started.get_or_insert(frame.time);
+        let progress = ((frame.time - start) / 0.24).clamp(0.0, 1.0);
+        self.paint_scene_accent(cx, (1.0 - progress).powi(3));
+        self.scene_frame = if progress < 1.0 {
+            cx.new_next_frame()
+        } else {
+            NextFrame::default()
+        };
+    }
+
     fn sync_view(&mut self, cx: &mut Cx) {
+        self.sync_workspace(cx);
         let graph = self.view_mode == ViewMode::Graph;
+        self.ui.label(cx, ids!(inventory_workspace_title)).set_text(
+            cx,
+            if graph {
+                "Resource topology"
+            } else {
+                "Inventory"
+            },
+        );
         self.ui.view(cx, ids!(table_pane)).set_visible(cx, !graph);
         self.ui.view(cx, ids!(graph_pane)).set_visible(cx, graph);
-        let table_tab = self.ui.button(cx, ids!(table_tab));
-        let graph_tab = self.ui.button(cx, ids!(graph_tab));
         if graph {
-            dim_tab(cx, table_tab);
-            highlight_tab(cx, graph_tab);
-            crate::graph_view::sync(&self.ui, cx);
-        } else {
-            highlight_tab(cx, table_tab);
-            dim_tab(cx, graph_tab);
+            let source = match self.worker_config.as_ref() {
+                Some(config) if config.graph_url.is_some() && config.graph_name.is_some() => {
+                    "FalkorDB"
+                }
+                Some(config) if config.graph_url.is_some() || config.graph_name.is_some() => {
+                    "Graph setup"
+                }
+                _ => "PostgreSQL",
+            };
+            let overlay = self.topology_graph().map(|graph| {
+                let label = if self.topology_impact.graph().is_some() {
+                    "PostgreSQL · incoming reachability evidence"
+                } else {
+                    "PostgreSQL · directed path evidence"
+                };
+                (graph, label)
+            });
+            crate::graph_view::sync(&self.ui, cx, source, overlay, self.map_direction);
+            self.ui
+                .button(cx, ids!(map_back))
+                .set_enabled(cx, !self.map_history.is_empty());
+            self.sync_topology_path(cx);
+            self.sync_topology_impact(cx);
         }
         let graph_flag = usize::from(graph);
         script_eval!(cx, { mod.state.graph_view = #(graph_flag) });
@@ -148,7 +245,7 @@ impl App {
                 if accepted && succeeded {
                     self.request_more(cx);
                 }
-                crate::chrome::sync_chrome(&self.ui, cx);
+                crate::chrome::sync_chrome(&self.ui, cx, self.expanded_tags.as_deref());
                 return;
             }
             WorkerEvent::GraphStatus { error } => self.apply_worker_graph_status(cx, error),
@@ -179,6 +276,9 @@ impl App {
         self.retry_worker = error.is_some();
         if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
             table.apply_snapshot(cx, counts, rows, total, has_more, error.clone());
+        }
+        if matches!(self.view_mode, ViewMode::Investigation | ViewMode::Saved) {
+            self.activate_workspace(cx);
         }
         match error {
             Some(error) => {

@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+fixture=$(cd -- "$(dirname -- "$0")" && pwd)
+default_bin_dir=${CARGO_TARGET_DIR:-target}/debug
+ui_bin=${CMDB_UI_BIN:-$default_bin_dir/cmdb-ui}
+harness_bin=${INVENTORY_HARNESS_BIN:-$default_bin_dir/inventory-harness}
+artifacts=$(mktemp -d "${CMDB_OPERATIONS_ARTIFACTS:-${TMPDIR:-/tmp}}/cmdb-operations.XXXXXXXX")
+
+export XDG_STATE_HOME="$artifacts/state"
+export MAKEPAD_HAL_BACKEND="${MAKEPAD_HAL_BACKEND:-offscreen}"
+export MAKEPAD_HAL_SNAPSHOTS="$artifacts/snapshots"
+export MAKEPAD_HAL_FIRST_FRAME_S="${MAKEPAD_HAL_FIRST_FRAME_S:-35}"
+export MAKEPAD_HAL_STEP_TIMEOUT_MS="${MAKEPAD_HAL_STEP_TIMEOUT_MS:-12000}"
+mkdir -p -- "$XDG_STATE_HOME" "$MAKEPAD_HAL_SNAPSHOTS"
+printf 'CMDB operations fixture artifacts: %s\n' "$artifacts"
+
+"$harness_bin" postgres fixture -- bash -c '
+    set -euo pipefail
+    psql -v ON_ERROR_STOP=1 -f "$1/fixture.sql" > "$2/fixture.log"
+    for scenario in operator restart library; do
+        log="$2/$scenario.log"
+        if ! MAKEPAD_HAL_SCRIPT="$1/$scenario.makepad" "$3" \
+            --database-env INVENTORY_POSTGRES_URL > "$log" 2>&1; then
+            tail -n 30 "$log" >&2
+            exit 1
+        fi
+        result=$(awk '\''/"summary":true,"ok":true/ { line = $0 } END { print line }'\'' "$log")
+        if [[ -z "$result" ]] || grep -Eq "^\[E\]|panicked at" "$log"; then
+            tail -n 30 "$log" >&2
+            exit 1
+        fi
+        printf "%s: %s\n" "$scenario" "$result"
+    done
+' bash "$fixture" "$artifacts" "$ui_bin"
+
+"$harness_bin" postgres fixture -- bash -c '
+    set -euo pipefail
+    psql -v ON_ERROR_STOP=1 -f "$1/fixture.sql" > "$2/fixture.log"
+    psql -v ON_ERROR_STOP=1 -f "$1/topology.sql" > "$2/topology-fixture.log"
+    log="$2/topology.log"
+    if ! MAKEPAD_HAL_SCRIPT="$1/topology.makepad" "$3" \
+        --database-env INVENTORY_POSTGRES_URL > "$log" 2>&1; then
+        tail -n 40 "$log" >&2
+        exit 1
+    fi
+    result=$(awk '\''/"summary":true,"ok":true/ { line = $0 } END { print line }'\'' "$log")
+    if [[ -z "$result" ]] || grep -Eq "^\[E\]|panicked at" "$log"; then
+        tail -n 40 "$log" >&2
+        exit 1
+    fi
+    printf "topology: %s\n" "$result"
+' bash "$fixture" "$artifacts" "$ui_bin"
+
+map_snapshot="$artifacts/snapshots/connection-map-focus.txt"
+grep -Fq 'static_text "Resource topology"' "$map_snapshot"
+if grep -En 'static_text "(ACCOUNTS|Resource explorer)"' "$map_snapshot"; then
+    echo "map focus should hide the facet rail and resource-explorer header" >&2
+    exit 1
+fi

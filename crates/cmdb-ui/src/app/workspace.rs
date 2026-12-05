@@ -1,0 +1,543 @@
+use super::*;
+use crate::data::Row;
+use crate::investigate::InvestigationPanel;
+use crate::operations::{OperationsAction, OperationsPanel};
+use crate::topology_path::Endpoint;
+use crate::workflows::{WorkflowAction, WorkflowPanel};
+use inventory_read::model::GraphNode;
+
+const DESTINATIONS: [(ViewMode, &[LiveId]); 5] = [
+    (ViewMode::Fleet, ids!(fleet_tab)),
+    (ViewMode::Table, ids!(table_tab)),
+    (ViewMode::Graph, ids!(graph_tab)),
+    (ViewMode::Investigation, ids!(investigate_tab)),
+    (ViewMode::Saved, ids!(saved_tab)),
+];
+
+impl App {
+    pub(super) fn topology_graph(&self) -> Option<&crate::data::Graph> {
+        if self.topology_overlay_hidden {
+            return None;
+        }
+        self.topology_impact
+            .graph()
+            .or_else(|| self.topology_path.graph())
+    }
+
+    pub(super) fn sync_workspace(&self, cx: &mut Cx) {
+        let graph = self.view_mode == ViewMode::Graph;
+        let focused = graph && self.map_focus;
+        for (pane, visible) in [
+            (
+                ids!(inventory_workspace),
+                matches!(self.view_mode, ViewMode::Table | ViewMode::Graph),
+            ),
+            (ids!(ops_workspace), self.view_mode == ViewMode::Fleet),
+            (
+                ids!(investigation_workspace),
+                self.view_mode == ViewMode::Investigation,
+            ),
+            (ids!(saved_workspace), self.view_mode == ViewMode::Saved),
+        ] {
+            self.ui.widget(cx, pane).set_visible(cx, visible);
+        }
+        for (mode, id) in DESTINATIONS {
+            let tab = self.ui.button(cx, id);
+            if mode == self.view_mode {
+                highlight_tab(cx, tab);
+            } else {
+                dim_tab(cx, tab);
+            }
+        }
+        self.ui.button(cx, ids!(map_focus)).set_visible(cx, graph);
+        self.ui.button(cx, ids!(map_focus)).set_text(
+            cx,
+            if focused {
+                "Exit map focus"
+            } else {
+                "Map focus"
+            },
+        );
+        if focused {
+            highlight_tab(cx, self.ui.button(cx, ids!(map_focus)));
+        } else {
+            dim_tab(cx, self.ui.button(cx, ids!(map_focus)));
+        }
+        self.ui
+            .widget(cx, ids!(facet_rail))
+            .set_visible(cx, !focused);
+        self.ui
+            .widget(cx, ids!(explorer_header))
+            .set_visible(cx, !focused);
+        self.ui
+            .widget(cx, ids!(inspector_rail))
+            .set_visible(cx, !focused);
+        self.ui
+            .widget(cx, ids!(path_controls))
+            .set_visible(cx, !focused);
+        self.ui
+            .widget(cx, ids!(impact_controls))
+            .set_visible(cx, !focused);
+        self.ui.widget(cx, ids!(map_filters)).set_visible(cx, graph);
+    }
+
+    pub(super) fn handle_workspace_tabs(&mut self, cx: &mut Cx, actions: &Actions) {
+        if let Some((mode, _)) = DESTINATIONS
+            .iter()
+            .find(|(_, id)| self.ui.button(cx, id).clicked(actions))
+        {
+            self.set_view_mode(cx, *mode);
+        }
+        if self.view_mode == ViewMode::Graph && self.ui.button(cx, ids!(map_focus)).clicked(actions)
+        {
+            self.map_focus = !self.map_focus;
+            self.sync_view(cx);
+            if let Some(mut dag) = self
+                .ui
+                .widget(cx, ids!(dag))
+                .borrow_mut::<crate::dag::widget::DagView>()
+            {
+                dag.fit_after_resize(cx);
+            }
+        }
+        if self.ui.button(cx, ids!(locate_resource)).clicked(actions) {
+            self.focus_resource_search(cx);
+        }
+        if self
+            .ui
+            .button(cx, ids!(inspect_configuration))
+            .clicked(actions)
+        {
+            self.investigation_override = None;
+            self.set_view_mode(cx, ViewMode::Investigation);
+        }
+    }
+
+    pub(super) fn focus_resource_search(&mut self, cx: &mut Cx) {
+        let revealing_inventory = self.view_mode != ViewMode::Table;
+        self.set_view_mode(cx, ViewMode::Table);
+        if revealing_inventory {
+            self.focus_search_after_draw = true;
+            self.ui.redraw(cx);
+        } else {
+            self.focus_search_input(cx);
+        }
+    }
+
+    pub(super) fn focus_search_input(&self, cx: &mut Cx) {
+        if let Some(mut input) = self.ui.text_input(cx, ids!(search_input)).borrow_mut() {
+            input.take_key_focus(cx);
+            input.select_all(cx);
+        }
+    }
+
+    fn selected_row(&self, cx: &mut Cx) -> Option<Row> {
+        self.table(cx).borrow::<ResourceTable>()?.selected_row()
+    }
+
+    pub(super) fn set_workspace_database(&self, cx: &mut Cx, database: Option<&str>) {
+        if let Some(mut panel) = self
+            .ui
+            .widget(cx, ids!(ops_panel))
+            .borrow_mut::<OperationsPanel>()
+        {
+            panel.set_database(cx, database);
+        }
+        if let Some(mut panel) = self
+            .ui
+            .widget(cx, ids!(investigation_panel))
+            .borrow_mut::<InvestigationPanel>()
+        {
+            panel.set_database_url(cx, database);
+        }
+    }
+
+    pub(super) fn activate_workspace(&mut self, cx: &mut Cx) {
+        match self.view_mode {
+            ViewMode::Fleet => {
+                if let Some(mut panel) = self
+                    .ui
+                    .widget(cx, ids!(ops_panel))
+                    .borrow_mut::<OperationsPanel>()
+                {
+                    panel.activate(cx);
+                }
+            }
+            ViewMode::Investigation => {
+                let node = self
+                    .investigation_override
+                    .as_ref()
+                    .map(|bookmark| GraphNode {
+                        account: bookmark.account.clone(),
+                        region: bookmark.region.clone(),
+                        kind: bookmark.kind.clone(),
+                        id: bookmark.id.clone(),
+                    })
+                    .or_else(|| self.selected_row(cx).map(|row| Endpoint::from(row).node));
+                if let Some(mut panel) = self
+                    .ui
+                    .widget(cx, ids!(investigation_panel))
+                    .borrow_mut::<InvestigationPanel>()
+                {
+                    panel.set_resource(cx, node);
+                }
+            }
+            ViewMode::Saved => {
+                let filter = self.filter(cx);
+                let row = self.selected_row(cx);
+                if let Some(mut panel) = self
+                    .ui
+                    .widget(cx, ids!(saved_panel))
+                    .borrow_mut::<WorkflowPanel>()
+                {
+                    panel.sync(cx, &filter, row.as_ref());
+                }
+            }
+            ViewMode::Graph | ViewMode::Table => {}
+        }
+    }
+
+    pub(super) fn poll_workspace(&mut self, cx: &mut Cx) {
+        if let Some(mut panel) = self
+            .ui
+            .widget(cx, ids!(ops_panel))
+            .borrow_mut::<OperationsPanel>()
+        {
+            panel.poll(cx);
+        }
+        let path_completed = self.topology_path.poll();
+        let impact_completed = self.topology_impact.poll();
+        if path_completed {
+            self.launch_comparison_path();
+        }
+        if (path_completed || impact_completed) && self.view_mode == ViewMode::Graph {
+            self.sync_view(cx);
+        }
+        if self.view_mode == ViewMode::Investigation
+            && let Some(mut panel) = self
+                .ui
+                .widget(cx, ids!(investigation_panel))
+                .borrow_mut::<InvestigationPanel>()
+        {
+            panel.poll(cx);
+            let delta = match (self.investigation_override.as_ref(), panel.current_record()) {
+                (None, _) => String::new(),
+                (Some(_), None) => "Bookmark baseline · waiting for the current record".to_owned(),
+                (Some(bookmark), Some(current)) => {
+                    if bookmark.identity()
+                        != (
+                            current.account.as_str(),
+                            current.region.as_str(),
+                            current.kind.as_str(),
+                            current.id.as_str(),
+                        )
+                    {
+                        String::new()
+                    } else {
+                        let hash = match bookmark.content_hash.as_deref() {
+                            Some(hash) if hash == current.content_hash => {
+                                "configuration hash matches"
+                            }
+                            Some(_) => "configuration hash changed",
+                            None => "bookmark has no configuration hash",
+                        };
+                        let mut differences = vec![hash.to_owned()];
+                        if let Some(bytes) = bookmark.record_bytes
+                            && bytes != current.record_bytes
+                        {
+                            differences.push(format!(
+                                "record size {bytes} → {} bytes",
+                                current.record_bytes
+                            ));
+                        }
+                        if let Some(changed) = bookmark.last_changed_ms
+                            && changed != current.last_changed_ms
+                        {
+                            differences.push("last changed time differs".to_owned());
+                        }
+                        format!("Compared with bookmark · {}", differences.join(" · "))
+                    }
+                }
+            };
+            panel.set_baseline_delta(cx, &delta);
+        }
+    }
+
+    pub(super) fn handle_workspace_actions(&mut self, cx: &mut Cx, actions: &Actions) {
+        match self.view_mode {
+            ViewMode::Fleet => self.handle_fleet_actions(cx, actions),
+            ViewMode::Saved => self.handle_saved_actions(cx, actions),
+            ViewMode::Graph => {
+                self.handle_path_actions(cx, actions);
+                self.handle_impact_actions(cx, actions);
+            }
+            ViewMode::Investigation => self.open_comparison_path(cx, actions),
+            ViewMode::Table => {}
+        }
+    }
+
+    fn open_comparison_path(&mut self, cx: &mut Cx, actions: &Actions) {
+        if !self.ui.button(cx, ids!(trace_comparison)).clicked(actions) {
+            return;
+        }
+        let endpoints = self
+            .ui
+            .widget(cx, ids!(investigation_panel))
+            .borrow::<InvestigationPanel>()
+            .and_then(|panel| {
+                let endpoint = |record: &crate::investigate::InvestigationRecord| Endpoint {
+                    title: record.name.as_deref().unwrap_or(&record.id).to_owned(),
+                    node: GraphNode {
+                        account: record.account.clone(),
+                        region: record.region.clone(),
+                        kind: record.kind.clone(),
+                        id: record.id.clone(),
+                    },
+                };
+                Some((
+                    endpoint(panel.pinned_record()?),
+                    endpoint(panel.current_record()?),
+                ))
+            });
+        let Some((start, target)) = endpoints else {
+            return;
+        };
+        if start.node == target.node {
+            return;
+        }
+        self.topology_impact.clear();
+        self.topology_path.update(start, true);
+        self.topology_path.update(target, false);
+        self.topology_overlay_hidden = false;
+        self.comparison_path_queued = true;
+        self.launch_comparison_path();
+        self.set_view_mode(cx, ViewMode::Graph);
+    }
+
+    fn launch_comparison_path(&mut self) {
+        if !self.comparison_path_queued || !self.topology_path.can_search() {
+            return;
+        }
+        self.comparison_path_queued = false;
+        if let Some(database) = self
+            .worker_config
+            .as_ref()
+            .and_then(|config| config.database.as_deref())
+        {
+            self.topology_path.launch(database, self.signal.clone());
+        }
+    }
+
+    fn handle_fleet_actions(&mut self, cx: &mut Cx, actions: &Actions) {
+        let action = self
+            .ui
+            .widget(cx, ids!(ops_panel))
+            .borrow_mut::<OperationsPanel>()
+            .and_then(|mut panel| panel.handle_actions(cx, actions));
+        if let Some(OperationsAction::OpenScope {
+            account, region, ..
+        }) = action
+        {
+            self.open_inventory_filter(
+                cx,
+                Filter {
+                    account: Some(account),
+                    region: Some(region),
+                    ..Filter::default()
+                },
+            );
+        }
+    }
+
+    fn open_inventory_filter(&mut self, cx: &mut Cx, filter: Filter) {
+        self.set_view_mode(cx, ViewMode::Table);
+        if self.request_filter(cx, filter.clone()) {
+            self.sync_filter_inputs(cx, &filter);
+        }
+    }
+
+    fn handle_saved_actions(&mut self, cx: &mut Cx, actions: &Actions) {
+        let action = self
+            .ui
+            .widget(cx, ids!(saved_panel))
+            .borrow_mut::<WorkflowPanel>()
+            .and_then(|mut panel| panel.take_action(cx, actions));
+        match action {
+            Some(WorkflowAction::ApplyFilter(filter)) => self.open_inventory_filter(cx, filter),
+            Some(WorkflowAction::OpenResource(bookmark)) => {
+                self.investigation_override = Some(bookmark);
+                self.set_view_mode(cx, ViewMode::Investigation);
+            }
+            Some(WorkflowAction::ExportLoadedRows) => self.copy_inventory_rows(cx),
+            None => {}
+        }
+    }
+
+    fn copy_inventory_rows(&self, cx: &mut Cx) {
+        const MAX_CLIPBOARD_ROWS: usize = 5_000;
+        let table = self.table(cx);
+        let Some(table) = table.borrow::<ResourceTable>() else {
+            return;
+        };
+        let rows = table.loaded_rows();
+        let limit = rows.len().min(MAX_CLIPBOARD_ROWS);
+        let (tsv, count) = crate::workflows::export_loaded_tsv_bounded(
+            rows.get(..limit).unwrap_or_default(),
+            2_097_152,
+        );
+        let message = if count == 0 {
+            "There are no loaded resources to copy".to_owned()
+        } else {
+            cx.copy_to_clipboard(&tsv);
+            if count == rows.len() {
+                format!("Copied {count} loaded resources as TSV")
+            } else {
+                format!(
+                    "Copied the first {count} of {} loaded resources as TSV",
+                    rows.len()
+                )
+            }
+        };
+        if let Some(mut panel) = self
+            .ui
+            .widget(cx, ids!(saved_panel))
+            .borrow_mut::<WorkflowPanel>()
+        {
+            panel.set_status(cx, &message);
+        }
+    }
+
+    fn handle_path_actions(&mut self, cx: &mut Cx, actions: &Actions) {
+        let start = self.ui.button(cx, ids!(path_start)).clicked(actions);
+        let target = self.ui.button(cx, ids!(path_target)).clicked(actions);
+        if (start || target)
+            && let Some(row) = self.selected_row(cx)
+        {
+            self.comparison_path_queued = false;
+            let displaying_path = self.topology_path.graph().is_some();
+            self.topology_path.update(row.into(), start);
+            if displaying_path && self.topology_path.graph().is_none() {
+                self.request_expansion(cx);
+            }
+            self.sync_view(cx);
+        }
+        if self.ui.button(cx, ids!(path_clear)).clicked(actions) {
+            self.comparison_path_queued = false;
+            let displaying_path = self.topology_path.graph().is_some();
+            self.topology_path.clear();
+            if displaying_path {
+                self.request_expansion(cx);
+            }
+            self.sync_view(cx);
+        }
+        if self.ui.button(cx, ids!(path_run)).clicked(actions)
+            && let Some(database) = self
+                .worker_config
+                .as_ref()
+                .and_then(|config| config.database.as_deref())
+        {
+            self.comparison_path_queued = false;
+            self.topology_overlay_hidden = false;
+            let displaying_path = self.topology_graph().is_some();
+            self.topology_impact.clear();
+            self.topology_path.launch(database, self.signal.clone());
+            if displaying_path && self.topology_graph().is_none() {
+                self.request_expansion(cx);
+            }
+            self.sync_view(cx);
+        }
+        if self.ui.button(cx, ids!(path_copy)).clicked(actions) {
+            cx.copy_to_clipboard(self.topology_path.evidence());
+        }
+    }
+
+    fn handle_impact_actions(&mut self, cx: &mut Cx, actions: &Actions) {
+        if self.ui.button(cx, ids!(impact_copy)).clicked(actions) {
+            cx.copy_to_clipboard(self.topology_impact.evidence());
+        }
+        let had_graph = self.topology_graph().is_some();
+        if self.ui.button(cx, ids!(impact_clear)).clicked(actions) {
+            self.topology_impact.clear();
+        } else if self.ui.button(cx, ids!(impact_run)).clicked(actions)
+            && let Some(row) = self.selected_row(cx)
+            && let Some(database) = self
+                .worker_config
+                .as_ref()
+                .and_then(|config| config.database.as_deref())
+        {
+            self.comparison_path_queued = false;
+            self.topology_overlay_hidden = false;
+            self.topology_path.invalidate_result();
+            self.topology_impact
+                .launch(database, row.into(), self.signal.clone());
+        } else {
+            return;
+        }
+        if had_graph && self.topology_graph().is_none() {
+            self.request_expansion(cx);
+        }
+        self.sync_view(cx);
+    }
+
+    pub(super) fn sync_topology_impact(&self, cx: &mut Cx) {
+        let can_run = self.topology_impact.available()
+            && self.selected_row(cx).is_some()
+            && self
+                .worker_config
+                .as_ref()
+                .is_some_and(|config| config.database.is_some());
+        self.ui
+            .button(cx, ids!(impact_run))
+            .set_enabled(cx, can_run);
+        self.ui
+            .button(cx, ids!(impact_copy))
+            .set_enabled(cx, !self.topology_impact.evidence().is_empty());
+        self.ui
+            .button(cx, ids!(impact_clear))
+            .set_enabled(cx, self.topology_impact.active());
+        self.ui
+            .label(cx, ids!(impact_status))
+            .set_text(cx, &self.topology_impact.status());
+    }
+
+    pub(super) fn sync_topology_path(&self, cx: &mut Cx) {
+        let has_selection = self.selected_row(cx).is_some();
+        self.ui
+            .button(cx, ids!(path_start))
+            .set_enabled(cx, has_selection);
+        self.ui
+            .button(cx, ids!(path_target))
+            .set_enabled(cx, has_selection);
+        self.ui.button(cx, ids!(path_run)).set_enabled(
+            cx,
+            self.topology_path.can_search()
+                && self
+                    .worker_config
+                    .as_ref()
+                    .is_some_and(|config| config.database.is_some()),
+        );
+        self.ui.button(cx, ids!(path_clear)).set_enabled(
+            cx,
+            self.topology_path.start.is_some() || self.topology_path.target.is_some(),
+        );
+        self.ui
+            .button(cx, ids!(path_copy))
+            .set_enabled(cx, !self.topology_path.evidence().is_empty());
+        for (widget, label, endpoint) in [
+            (ids!(path_from_label), "Start", &self.topology_path.start),
+            (ids!(path_to_label), "Target", &self.topology_path.target),
+        ] {
+            let value = endpoint.as_ref().map_or_else(
+                || format!("{label} · not set"),
+                |node| format!("{label} · {}   {}", node.title, node.node.id),
+            );
+            self.ui.label(cx, widget).set_text(cx, &value);
+        }
+        self.ui
+            .label(cx, ids!(path_status))
+            .set_text(cx, self.topology_path.status());
+        let chain = self.ui.label(cx, ids!(path_chain));
+        chain.set_visible(cx, !self.topology_path.chain().is_empty());
+        chain.set_text(cx, self.topology_path.chain());
+    }
+}
