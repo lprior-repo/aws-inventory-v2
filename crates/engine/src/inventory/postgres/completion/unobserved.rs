@@ -3,7 +3,19 @@ use crate::inventory::{StoreError, SweepId};
 use inventory_core::inventory::AccountId;
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
 
-const HISTORY: &str = "SELECT o.scope_key,max(o.observed_at) AS last FROM scope_outcomes o WHERE o.sweep_id<>$1 AND o.outcome='complete' AND ($2::bytea IS NULL OR o.scope_key>$2) AND o.scope_key>=$3 AND o.scope_key<$4 AND NOT EXISTS(SELECT 1 FROM work_queue w WHERE w.sweep_id=$1 AND w.scope_key=o.scope_key) GROUP BY o.scope_key ORDER BY o.scope_key LIMIT 1000";
+const PAGE_SIZE: usize = 1000;
+
+macro_rules! history_query {
+    ($cursor:literal) => {
+        concat!(
+            "SELECT o.scope_key,max(o.observed_at) AS last FROM scope_outcomes o WHERE o.sweep_id<>$1 AND o.outcome='complete' AND ",
+            $cursor,
+            " AND o.scope_key>=$3 AND o.scope_key<$4 AND NOT EXISTS(SELECT 1 FROM work_queue w WHERE w.sweep_id=$1 AND w.scope_key=o.scope_key) GROUP BY o.scope_key ORDER BY o.scope_key LIMIT 1000"
+        )
+    };
+}
+const HISTORY: &str = history_query!("($2::bytea IS NULL OR o.scope_key>$2)");
+const CONTINUATION: &str = history_query!("o.scope_key>$2");
 
 pub(super) async fn record(
     tx: &mut Transaction<'_, Postgres>,
@@ -18,8 +30,9 @@ pub(super) async fn record(
     let mut upper = lower.clone();
     upper.push(u8::MAX);
     let mut after: Option<Vec<u8>> = None;
+    let mut query = HISTORY;
     loop {
-        let rows = sqlx::query(HISTORY)
+        let rows = sqlx::query(query)
             .bind(sweep.as_str())
             .bind(after.as_deref())
             .bind(&lower)
@@ -30,6 +43,13 @@ pub(super) async fn record(
             break;
         }
         insert(tx, sweep, &rows).await?;
+        // Expose the seek after a full page. Short histories retain their
+        // existing generic plan; the loop still runs until an empty page.
+        query = if rows.len() == PAGE_SIZE {
+            CONTINUATION
+        } else {
+            HISTORY
+        };
         after = rows
             .last()
             .map(|row| row.try_get("scope_key"))
