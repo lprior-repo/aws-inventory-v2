@@ -9,14 +9,14 @@ from pathlib import Path
 
 old, new, report = sys.argv[1:]
 results = {}
-for lanes, batch in ((1, 1), (4, 1), (1, 8), (4, 8)):
+for lanes, batch, flush_us in ((2, 1, 500), (2, 8, 500), (2, 32, 5000)):
     configuration = {}
     for pair in range(8):
         for variant, executable in ((('base', old), ('revised', new)) if pair % 2 == 0 else (('revised', new), ('base', old))):
             run = subprocess.run(
                 [executable, '--ignored', '--exact', 'cases::codex_writer_lanes::measure_same_account_writer_lanes', '--nocapture'],
                 check=True,
-                env=dict(os.environ, WRITER_LANES=str(lanes), WRITER_BATCH_PAGES=str(batch)),
+                env=dict(os.environ, WRITER_LANES=str(lanes), WRITER_BATCH_PAGES=str(batch), WRITER_FLUSH_US=str(flush_us)),
                 capture_output=True,
                 text=True,
                 timeout=60,
@@ -25,10 +25,10 @@ for lanes, batch in ((1, 1), (4, 1), (1, 8), (4, 8)):
             assert len(found) == 1, run.stdout
             sample = json.loads(found[0])
             assert sample['pages'] == len(sample['page_us']) == 64
-            assert sample['lanes'] == lanes and sample['batch'] == batch
+            assert (sample['lanes'], sample['batch'], sample['flush_us']) == (lanes, batch, flush_us)
             if pair:
                 configuration.setdefault(variant, []).append(sample)
-    results[f'{lanes}-{batch}'] = configuration
+    results[f'{lanes}-{batch}-{flush_us}'] = configuration
 
 hashes = {row['sha256'] for config in results.values() for samples in config.values() for row in samples}
 assert len(hashes) == 1, hashes

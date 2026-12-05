@@ -7,6 +7,7 @@ use std::{fmt::Write as _, time::Instant};
 async fn measure_same_account_writer_lanes() -> TestResult {
     let lanes = std::env::var("WRITER_LANES")?.parse()?;
     let batch = std::env::var("WRITER_BATCH_PAGES")?.parse()?;
+    let flush_us = std::env::var("WRITER_FLUSH_US")?.parse()?;
     const PAGES: u16 = 64;
     run_config(PgWriteConfig::new(8)?, async |fixture| {
         let pages = fixture.pages(ACCOUNT, PAGES).await?;
@@ -15,7 +16,7 @@ async fn measure_same_account_writer_lanes() -> TestResult {
             WriterOptions {
                 lanes,
                 max_batch_pages: batch,
-                flush_interval_us: 500,
+                flush_interval_us: flush_us,
                 ..WriterOptions::default()
             },
         )?;
@@ -63,6 +64,7 @@ async fn measure_same_account_writer_lanes() -> TestResult {
         let summary = serde_json::json!({
             "lanes": lanes,
             "batch": batch,
+            "flush_us": flush_us,
             "pages": PAGES,
             "wall_us": wall,
             "page_us": latencies,
