@@ -1,0 +1,81 @@
+name: Native CMDB desktop proof
+
+on:
+  push:
+    branches: [codex/cmdb-native-release-proof]
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_TERM_COLOR: never
+      MAKEPAD_HAL_BACKEND: offscreen
+      LIBGL_ALWAYS_SOFTWARE: 'true'
+      MESA_SHADER_CACHE_SHOW_STATS: 'true'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Install software renderer and PostgreSQL
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install libegl1-mesa-dev libgl1-mesa-dev libgl1-mesa-dri libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libasound2-dev libpulse-dev postgresql-16
+          rustup toolchain install 1.100.0 --profile minimal --component clippy
+          printf '%s\n' '/usr/lib/postgresql/16/bin' >> "$GITHUB_PATH"
+
+      - name: Restore desktop build cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cmdb-proof-${{ runner.os }}-1.100.0-${{ hashFiles('Cargo.lock') }}
+
+      - name: Build and lint the desktop application
+        run: |
+          git diff --exit-code HEAD^ HEAD -- Cargo.toml Cargo.lock crates/cmdb-ui crates/cmdb-view crates/inventory-read scripts/cmdb-ui-renderer-cache.sh
+          cargo +1.100.0 clippy --locked -p cmdb-ui --bin cmdb-ui -- -D warnings
+          cargo +1.100.0 build --locked -p cmdb-ui --bin cmdb-ui
+          sha256sum target/debug/cmdb-ui
+
+      - name: Exercise native desktop workflows on PostgreSQL over TLS
+        run: |
+          export CMDB_UI_BIN="$GITHUB_WORKSPACE/target/debug/cmdb-ui"
+          export INVENTORY_HARNESS_BIN="$GITHUB_WORKSPACE/.github/proofs/cmdb-pg-fixture.sh"
+          export CMDB_OPERATIONS_ARTIFACTS="$RUNNER_TEMP/cmdb-proof"
+          mkdir -p "$CMDB_OPERATIONS_ARTIFACTS"
+          "$CMDB_UI_BIN" --help
+          timeout -k 10s 220s bash crates/cmdb-ui/tests/operations/run.sh | tee "$CMDB_OPERATIONS_ARTIFACTS/operations.log"
+
+      - name: Compare dense captures before and after installing the Mesa cache
+        run: |
+          export CMDB_UI_BIN="$GITHUB_WORKSPACE/target/debug/cmdb-ui"
+          export INVENTORY_HARNESS_BIN="$GITHUB_WORKSPACE/.github/proofs/cmdb-pg-fixture.sh"
+          export CMDB_FRAME_ARTIFACTS="$RUNNER_TEMP/cmdb-proof"
+          export MESA_DISK_CACHE_DATABASE=1
+          mkdir -p "$CMDB_FRAME_ARTIFACTS"
+          helper=scripts/cmdb-ui-renderer-cache.sh
+          fixture=crates/cmdb-ui/tests/operations/frame-scale.sh
+          package="$RUNNER_TEMP/cmdb-mesa-package"
+          user_cache="$RUNNER_TEMP/cmdb-mesa-user"
+          timeout -k 10s 380s bash "$fixture" | tee "$CMDB_FRAME_ARTIFACTS/unseeded.log"
+          timeout -k 10s 380s bash "$helper" generate "$package" | tee "$CMDB_FRAME_ARTIFACTS/package.log"
+          timeout -k 10s 380s bash "$helper" run "$package" "$user_cache" -- bash "$fixture" | tee "$CMDB_FRAME_ARTIFACTS/seeded.log"
+          grep -F 'cold: input_resources=500 input_edges=502 ' "$CMDB_FRAME_ARTIFACTS/unseeded.log"
+          grep -F 'existing-cache: input_resources=500 input_edges=502 ' "$CMDB_FRAME_ARTIFACTS/seeded.log"
+          test -w "$user_cache/mesa_shader_cache_db"
+          find "$CMDB_FRAME_ARTIFACTS" -name 'frame-*.log' -exec grep -iE 'disk cache statistics|cache hit|cache miss|first present on glass|^draw_cadence' {} + || true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-cmdb-proof-${{ github.sha }}
+          path: ${{ runner.temp }}/cmdb-proof/**/*.log
+          if-no-files-found: ignore
+          retention-days: 3
