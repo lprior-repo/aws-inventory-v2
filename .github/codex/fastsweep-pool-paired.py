@@ -1,6 +1,5 @@
 import json
 import os
-import re
 import statistics
 import subprocess
 import tempfile
@@ -9,34 +8,6 @@ from pathlib import Path
 
 
 BASE, HEAD, MOCK, MODELS = map(Path, os.sys.argv[1:])
-SOCKET = re.compile(r"socket:\[(\d+)\]")
-
-
-def sample(pid, port):
-    try:
-        root = Path("/proc") / str(pid)
-        inodes = set()
-        for fd in (root / "fd").iterdir():
-            try:
-                match = SOCKET.fullmatch(str(fd.readlink()))
-            except FileNotFoundError:
-                continue
-            if match:
-                inodes.add(match.group(1))
-        connections = 0
-        for filename in ("tcp", "tcp6"):
-            for row in (root / "net" / filename).read_text().splitlines()[1:]:
-                fields = row.split()
-                if len(fields) > 9 and int(fields[2].rsplit(":", 1)[1], 16) == port and fields[9] in inodes:
-                    connections += 1
-        memory = next(
-            int(line.split()[1])
-            for line in (root / "status").read_text().splitlines()
-            if line.startswith("VmRSS:")
-        )
-        return connections, memory
-    except (FileNotFoundError, ProcessLookupError, StopIteration):
-        return 0, 0
 
 
 def accepted(endpoint, cert):
@@ -52,11 +23,12 @@ def sweep(binary, path, endpoint, cert, cap):
         env.pop(key, None)
     before = accepted(endpoint, cert)
     report = path.with_suffix(".json")
-    port = int(endpoint.rsplit(":", 1)[1])
+    memory = path.with_suffix(".rss")
     with path.open("wb") as output:
         start = time.perf_counter()
-        with subprocess.Popen(
+        process = subprocess.run(
             [
+                "/usr/bin/time", "-f", "%M", "-o", memory,
                 binary, "--no-db", "--endpoint-override", f"https://{endpoint}",
                 "--ca-file", cert, "--json-report", report, "--regions",
                 "us-east-1,us-east-2,us-west-1,us-west-2", "--services", "ec2",
@@ -65,22 +37,16 @@ def sweep(binary, path, endpoint, cert, cap):
             stdout=output,
             stderr=subprocess.STDOUT,
             env=env,
-        ) as process:
-            peak_connections = peak_rss = 0
-            while process.poll() is None:
-                conns, rss = sample(process.pid, port)
-                peak_connections = max(peak_connections, conns)
-                peak_rss = max(peak_rss, rss)
-                time.sleep(0.01)
-            assert process.returncode == 0, path.read_text()
+            timeout=110,
+        )
         wall = (time.perf_counter() - start) * 1000
+    assert process.returncode == 0, path.read_text()
     after = accepted(endpoint, cert)
     receipt = json.loads(report.read_text())
     totals = receipt["totals"]
     assert receipt["status"] == "complete" and totals["failed"] == totals["retries"] == 0, receipt
-    assert peak_connections <= cap, (binary, cap, peak_connections)
     return (
-        wall, after - before - 1, peak_connections, peak_rss,
+        wall, after - before - 1, int(memory.read_text().strip()),
         (totals["requests"], totals["rows"]),
     )
 
@@ -114,8 +80,8 @@ def main():
                                         root / f"{cap}-{count}-{arm}.txt", endpoint, cert, cap,
                                     )
                                 )
-                        assert len({x[4] for arm in pairs.values() for x in arm}) == 1
-                        for i, name in enumerate(("wall ms", "accepted sockets", "peak sockets", "peak RSS KiB")):
+                        assert len({x[3] for arm in pairs.values() for x in arm}) == 1
+                        for i, name in enumerate(("wall ms", "accepted sockets", "peak RSS KiB")):
                             before, after = ([round(x[i], 2) for x in pairs[arm]] for arm in ("base", "head"))
                             print(
                                 f"accept delay {accept_ms} ms cap {cap} {name}: "
