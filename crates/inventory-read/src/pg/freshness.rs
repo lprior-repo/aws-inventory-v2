@@ -3,8 +3,11 @@ use inventory_core::inventory::{AccountId, OperationId, Region, ScopeOutcome, Se
 
 const LATEST: &str = "WITH RECURSIVE latest AS (SELECT DISTINCT ON(scope_key) scope_key,sweep_id,outcome,observed_at FROM inventory.scope_outcomes ORDER BY scope_key,observed_at DESC,sweep_id COLLATE \"C\" DESC) ";
 const ORDERED: &str = r#",
+oldest AS (
+    SELECT * FROM latest ORDER BY observed_at FETCH FIRST ($1) ROWS WITH TIES
+),
 decoded AS (
-    SELECT l.*,0 AS field,1 AS position,ARRAY[]::text[] COLLATE "C" AS names FROM latest l
+    SELECT l.*,0 AS field,1 AS position,ARRAY[]::text[] COLLATE "C" AS names FROM oldest l
     UNION ALL
     SELECT d.scope_key,d.sweep_id,d.outcome,d.observed_at,d.field+1,
            CASE WHEN n.size<=octet_length(d.scope_key)-d.position-3
