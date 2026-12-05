@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+use tokio::sync::OwnedSemaphorePermit;
 
 /// Idle connections kept for one host. The sweep has no per-host concurrency limit (only the
 /// global `--max-connections`), so this is a fixed cap; the oldest idle connection goes first.
@@ -27,6 +28,7 @@ pub struct HostKey {
 
 struct Idle {
     conn: Conn,
+    permit: Option<OwnedSemaphorePermit>,
     since: Instant,
 }
 
@@ -52,11 +54,15 @@ impl ConnPool {
     }
 
     /// Takes the most recently returned idle connection to `key`.
-    pub fn take(&self, key: &HostKey, now: Instant) -> Option<Conn> {
+    pub fn take(
+        &self,
+        key: &HostKey,
+        now: Instant,
+    ) -> Option<(Conn, Option<OwnedSemaphorePermit>)> {
         let mut map = self.lock();
         self.purge(&mut map, now);
         let list = map.get_mut(key)?;
-        let conn = list.pop().map(|idle| idle.conn);
+        let conn = list.pop().map(|idle| (idle.conn, idle.permit));
         if list.is_empty() {
             map.remove(key);
         }
@@ -66,16 +72,31 @@ impl ConnPool {
     /// Keeps a connection for the next chain to `key`. A connection that is not reusable is
     /// dropped, and so is the oldest idle one when the host is full.
     pub fn put(&self, key: HostKey, conn: Conn, now: Instant) {
+        self.put_with_permit(key, conn, None, now);
+    }
+
+    pub fn put_with_permit(
+        &self,
+        key: HostKey,
+        conn: Conn,
+        permit: Option<OwnedSemaphorePermit>,
+        now: Instant,
+    ) {
         if !conn.is_reusable() || self.per_host == 0 {
+            drop(permit);
             return;
         }
         let mut map = self.lock();
         self.purge(&mut map, now);
         let list = map.entry(key).or_default();
         if list.len() >= self.per_host {
-            list.remove(0);
+            drop(list.remove(0));
         }
-        list.push(Idle { conn, since: now });
+        list.push(Idle {
+            conn,
+            permit,
+            since: now,
+        });
     }
 
     /// Idle connections held for `key`.
@@ -91,6 +112,21 @@ impl ConnPool {
             list.retain(|idle| now.saturating_duration_since(idle.since) <= max_idle);
             !list.is_empty()
         });
+    }
+
+    /// Evict one idle socket so a new chain can acquire its global socket credit. This is
+    /// needed when every credit is currently held by idle connections.
+    pub fn evict_one(&self) -> bool {
+        let mut map = self.lock();
+        let Some(key) = map.keys().next().cloned() else {
+            return false;
+        };
+        let list = map.get_mut(&key).expect("key from map");
+        let removed = list.pop().is_some();
+        if list.is_empty() {
+            map.remove(&key);
+        }
+        removed
     }
 
     /// The map holds no state a panic could leave half-written, so a poisoned lock is used as is.
@@ -237,6 +273,33 @@ mod tests {
         pool.put(key(addr), closing, now);
         assert_eq!(pool.idle(&key(addr)), 0);
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn global_socket_credits_cover_idle_connections_and_evict_for_liveness() {
+        let pool = ConnPool::new(32, MAX_IDLE);
+        let credits = std::sync::Arc::new(tokio::sync::Semaphore::new(2));
+        let (first, first_server) = listener(None).await;
+        let (second, second_server) = listener(None).await;
+        let now = Instant::now();
+        pool.put_with_permit(
+            key(first),
+            conn(first).await,
+            Some(credits.clone().acquire_owned().await.expect("credit")),
+            now,
+        );
+        pool.put_with_permit(
+            key(second),
+            conn(second).await,
+            Some(credits.clone().acquire_owned().await.expect("credit")),
+            now,
+        );
+        assert_eq!(credits.available_permits(), 0);
+        assert!(pool.evict_one());
+        assert_eq!(credits.available_permits(), 1);
+        assert_eq!(pool.idle(&key(first)) + pool.idle(&key(second)), 1);
+        first_server.abort();
+        second_server.abort();
     }
 
     #[tokio::test]

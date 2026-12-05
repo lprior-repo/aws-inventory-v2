@@ -21,7 +21,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tokio::sync::{OnceCell, OwnedSemaphorePermit, Semaphore, watch};
+use tokio::sync::{OnceCell, OwnedSemaphorePermit, Semaphore, TryAcquireError, watch};
 
 /// Budget is taken in steps of this many units (256 KiB), so chains do not contend per page.
 const RESERVE_STEP_UNITS: usize = 256;
@@ -468,18 +468,29 @@ async fn spend(clock: Arc<Clock>, budget: Duration) {
 /// Runs one chain to completion, deadline or abort.
 pub async fn run(shared: Shared, spec: ChainSpec) -> ChainResult {
     let mut stop = shared.stop.clone();
-    let permit = tokio::select! {
-        biased;
-        s = stopped(&mut stop) => {
-            return ChainResult::unstarted(&shared, &spec, stop_status(s));
+    let permit = loop {
+        match shared.permits.clone().try_acquire_owned() {
+            Ok(permit) => break permit,
+            Err(TryAcquireError::Closed) => {
+                return ChainResult::unstarted(&shared, &spec, Status::Aborted);
+            }
+            Err(TryAcquireError::NoPermits) if shared.conns.evict_one() => continue,
+            Err(TryAcquireError::NoPermits) => {
+                break tokio::select! {
+                    biased;
+                    s = stopped(&mut stop) => {
+                        return ChainResult::unstarted(&shared, &spec, stop_status(s));
+                    }
+                    p = shared.permits.clone().acquire_owned() => match p {
+                        Ok(permit) => permit,
+                        Err(_) => return ChainResult::unstarted(&shared, &spec, Status::Aborted),
+                    },
+                };
+            }
         }
-        p = shared.permits.clone().acquire_owned() => match p {
-            Ok(permit) => permit,
-            Err(_) => return ChainResult::unstarted(&shared, &spec, Status::Aborted),
-        },
     };
     let started = Instant::now();
-    let mut chain = Run::new(&shared, spec);
+    let mut chain = Run::new(&shared, spec, permit);
     let clock = chain.clock.clone();
     let outcome = tokio::select! {
         biased;
@@ -496,7 +507,6 @@ pub async fn run(shared: Shared, spec: ChainSpec) -> ChainResult {
         }
     }
     chain.close().await;
-    drop(permit);
     chain.finish(shared.t0, started, Instant::now())
 }
 
@@ -634,6 +644,8 @@ struct Run {
     budget_units: usize,
     pool: Arc<BufferPool>,
     conns: Arc<ConnPool>,
+    /// Global socket credit. It stays with an idle pooled connection.
+    conn_permit: Option<OwnedSemaphorePermit>,
     /// The host the current connection is to, for returning it to the pool.
     host: Option<HostKey>,
     /// Set after a stale reused connection: the retry dials instead of taking another idle one.
@@ -708,7 +720,7 @@ impl ExactName {
 }
 
 impl Run {
-    fn new(shared: &Shared, spec: ChainSpec) -> Self {
+    fn new(shared: &Shared, spec: ChainSpec, conn_permit: OwnedSemaphorePermit) -> Self {
         let live = shared.creds.current();
         let time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -731,6 +743,7 @@ impl Run {
             budget_units: shared.budget_units,
             pool: shared.pool.clone(),
             conns: shared.conns.clone(),
+            conn_permit: Some(conn_permit),
             host: None,
             skip_pool: false,
             dns: shared.dns.clone(),
@@ -1124,7 +1137,8 @@ impl Run {
         } else {
             self.conns.take(&key, Instant::now())
         };
-        if let Some(conn) = pooled {
+        if let Some((conn, permit)) = pooled {
+            self.conn_permit = permit.or_else(|| self.conn_permit.take());
             return Ok((conn, true));
         }
         let timeout = self.request_timeout;
@@ -1288,8 +1302,10 @@ impl Run {
     /// sweep has already stopped sends nothing more.
     async fn close(&mut self) {
         // A connection left in a known state goes back to the pool for the next chain.
-        if let (Some(conn), Some(host)) = (self.conn.take(), self.host.take()) {
-            self.conns.put(host, conn, Instant::now());
+        if let (Some(mut conn), Some(host)) = (self.conn.take(), self.host.take()) {
+            conn.trim();
+            self.conns
+                .put_with_permit(host, conn, self.conn_permit.take(), Instant::now());
         }
         if let Err(code) = self.flush().await
             && self.status == Status::Ok
@@ -1974,14 +1990,13 @@ mod tests {
     #[test]
     fn a_failed_decode_leaves_no_partial_row_in_the_buffer() {
         let entry = ecr_describe();
-        let mut run = Run::new(
-            &shared(
-                "127.0.0.1:9".parse().expect("addr"),
-                watch::channel(Stop::Run).1,
-                None,
-            ),
-            spec(entry),
+        let shared = shared(
+            "127.0.0.1:9".parse().expect("addr"),
+            watch::channel(Stop::Run).1,
+            None,
         );
+        let permit = shared.permits.clone().try_acquire_owned().expect("permit");
+        let mut run = Run::new(&shared, spec(entry), permit);
         let before = run.buf.buf.len();
         let err = run.decode(br#"{"repositories":[{"repositoryName":"ok"}"#);
         assert!(matches!(err, Err(Failure::Malformed)));
