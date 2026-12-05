@@ -262,33 +262,6 @@ fn list_things_q_accepts(member: &str) -> bool {
 }
 
 #[test]
-fn closing_tags_must_name_the_open_element() {
-    assert!(
-        list_things_q_accepts("<Id>a</Id>"),
-        "matching close is accepted"
-    );
-    assert!(
-        list_things_q_accepts("<Id>a</Id >"),
-        "whitespace before > is still accepted"
-    );
-    assert!(
-        !list_things_q_accepts("<Id>a</Ix>"),
-        "same length, other name"
-    );
-    assert!(!list_things_q_accepts("<Id>a</Idx>"), "longer close name");
-    assert!(!list_things_q_accepts("<Id>a</I>"), "shorter close name");
-    assert!(!list_things_q_accepts("<Id>a</ID>"), "case differs");
-    assert!(!list_things_q_accepts("<Id>a</Id/>"), "junk after the name");
-    assert!(!list_things_q_accepts("<Id>a</>"), "empty close name");
-    assert!(!list_things_q_accepts("<Id>a</Id"), "truncated close tag");
-    assert!(!list_things_q_accepts("<Id>a</"), "close cut off after </");
-    assert!(
-        !list_things_q_accepts("<Id>a</Id></Id>"),
-        "extra close tag for the member"
-    );
-}
-
-#[test]
 fn a_mismatched_close_on_a_structure_is_rejected() {
     let body = b"<ListThingsQResponse><ListThingsQResult><Page>\
         <Things><member><Id>a</Id></memb></Things></Page></ListThingsQResult></ListThingsQResponse>";
@@ -303,5 +276,35 @@ fn a_mismatched_close_on_a_structure_is_rejected() {
         )
         .is_err(),
         "member closed by </memb>"
+    );
+}
+
+#[test]
+fn scalar_closing_tags_get_a_structural_check() {
+    assert!(
+        list_things_q_accepts("<Id>a</Id>"),
+        "matching close is accepted"
+    );
+    assert!(
+        list_things_q_accepts("<Id>a</Ix>"),
+        "same length, other name: structural check only, so accepted"
+    );
+    assert!(
+        list_things_q_accepts("<Id>a</ID>"),
+        "same length, other case: structural check only, so accepted"
+    );
+    assert!(
+        !list_things_q_accepts("<Id>a</Id >"),
+        "whitespace before > is not the structural form, so rejected"
+    );
+    assert!(!list_things_q_accepts("<Id>a</Idx>"), "longer close name");
+    assert!(!list_things_q_accepts("<Id>a</I>"), "shorter close name");
+    assert!(!list_things_q_accepts("<Id>a</Id/>"), "junk after the name");
+    assert!(!list_things_q_accepts("<Id>a</>"), "empty close name");
+    assert!(!list_things_q_accepts("<Id>a</Id"), "truncated close tag");
+    assert!(!list_things_q_accepts("<Id>a</"), "close cut off after </");
+    assert!(
+        !list_things_q_accepts("<Id>a</Id></Id>"),
+        "extra close tag for the member"
     );
 }

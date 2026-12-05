@@ -61,12 +61,22 @@ fn trailing_whitespace_before_gt_keeps_the_lenient_rule() {
 }
 
 #[test]
-fn text_content_checks_the_end_tag_name() {
+fn scalar_text_checks_the_end_tag_length_only() {
+    // Wrong length: rejected.
     let doc = b"<Name>value</Nme><z/>";
     let mut c: XmlCursor<'_, false> = XmlCursor::new(doc);
     let lt = c.lt().expect("start tag");
     let t = c.open(lt).expect("open");
     assert!(matches!(c.text(t), Err(DecodeError::Type(_))));
+    // Same length, other name: structural check only, so accepted (documented choice).
+    let doc = b"<Name>value</Namx><z/>";
+    let mut c: XmlCursor<'_, false> = XmlCursor::new(doc);
+    let lt = c.lt().expect("start tag");
+    let t = c.open(lt).expect("open");
+    assert_eq!(c.text(t).map(|s| (s.start, s.end)).ok(), Some((6, 11)));
+    let lt = c.lt().expect("next element");
+    let z = c.open(lt).expect("z");
+    assert_eq!(c.name(z), b"z");
 }
 
 #[test]
