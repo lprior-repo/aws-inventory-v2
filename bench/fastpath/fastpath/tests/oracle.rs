@@ -160,6 +160,21 @@ fn short(s: String) -> String {
 
 /// Maps a decoder column to the oracle's column name. The generator renames a row member that
 /// collides with a prefix column (`region`, `sweep_id`) to `member_<name>`.
+/// Top-level item members a table omits (`OpSpec::omit` in `build.rs`), by table. The
+/// oracle drops them from the expected rows, so the decoder is checked without them.
+const OMIT: &[(&str, &[&str])] = &[("lambda_list_functions", &["Environment"])];
+
+/// Removes the omitted members of `table` from every expected row.
+fn drop_omitted(rows: &mut [synth::Row], table: &str) {
+    let omit = OMIT
+        .iter()
+        .find(|(t, _)| *t == table)
+        .map_or(&[][..], |(_, m)| *m);
+    for row in rows.iter_mut() {
+        row.retain(|(n, _)| !omit.iter().any(|o| o.eq_ignore_ascii_case(n)));
+    }
+}
+
 fn oracle_name(column: &str) -> &str {
     match column {
         "member_region" => "region",
@@ -572,7 +587,10 @@ fn check_columns(entry: &OpEntry, model: &Model, items: Option<&str>, fails: &mu
         }
     };
     let rows = match synth::expected_rows(model, op, &resp, items) {
-        Ok(r) => r,
+        Ok(mut r) => {
+            drop_omitted(&mut r, entry.meta.table);
+            r
+        }
         Err(e) => {
             return fails.push(Failure::new(
                 op,
@@ -660,7 +678,10 @@ fn check_op(
                     }
                 };
                 let want_rows = match synth::expected_rows(model, op, &resp, items_path) {
-                    Ok(r) => r,
+                    Ok(mut r) => {
+                        drop_omitted(&mut r, entry.meta.table);
+                        r
+                    }
                     Err(e) => {
                         fails.push(Failure::new(
                             op,

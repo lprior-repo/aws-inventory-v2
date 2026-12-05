@@ -4,7 +4,7 @@
 //! `FASTPATH_MODELS` to another checkout of aws/api-models-aws `models/`.
 //! Each service's model is the newest `service/<date>/` version directory.
 
-use fastpath_codegen::{FixedValue, OpSpec, entry_path, generate};
+use fastpath_codegen::{FixedValue, OpSpec, entry_path, generate, generate_with_warnings};
 use std::path::{Path, PathBuf};
 
 struct Service {
@@ -20,6 +20,8 @@ const fn op(name: &'static str) -> OpSpec {
         name,
         items: None,
         fixed: &[],
+        page_size: None,
+        omit: &[],
     }
 }
 
@@ -28,6 +30,19 @@ const fn op_items(name: &'static str, items: &'static str) -> OpSpec {
         name,
         items: Some(items),
         fixed: &[],
+        page_size: None,
+        omit: &[],
+    }
+}
+
+/// An operation whose page-size member gets `size` when the model gives it no maximum.
+const fn sized(name: &'static str, member: &'static str, size: i64) -> OpSpec {
+    OpSpec {
+        name,
+        items: None,
+        fixed: &[],
+        page_size: Some((member, size)),
+        omit: &[],
     }
 }
 
@@ -41,27 +56,31 @@ const SERVICES: &[Service] = &[
         module: "ec2",
         ops: &[
             op_items("DescribeRegions", "Regions"),
-            op("DescribeInstances"),
-            op("DescribeVpcs"),
-            op("DescribeSubnets"),
-            op("DescribeSecurityGroups"),
-            op("DescribeVolumes"),
-            op("DescribeNetworkInterfaces"),
-            op("DescribeRouteTables"),
-            op("DescribeInternetGateways"),
-            op("DescribeNatGateways"),
+            sized("DescribeInstances", "MaxResults", 1000),
+            sized("DescribeVpcs", "MaxResults", 1000),
+            sized("DescribeSubnets", "MaxResults", 1000),
+            sized("DescribeSecurityGroups", "MaxResults", 1000),
+            sized("DescribeVolumes", "MaxResults", 500),
+            sized("DescribeNetworkInterfaces", "MaxResults", 1000),
+            sized("DescribeRouteTables", "MaxResults", 100),
+            sized("DescribeInternetGateways", "MaxResults", 1000),
+            sized("DescribeNatGateways", "MaxResults", 1000),
             OpSpec {
                 name: "DescribeSnapshots",
                 items: None,
                 fixed: &[("OwnerIds", FixedValue::List(&["self"]))],
+                page_size: Some(("MaxResults", 1000)),
+                omit: &[],
             },
             OpSpec {
                 name: "DescribeImages",
                 items: None,
                 fixed: &[("Owners", FixedValue::List(&["self"]))],
+                page_size: Some(("MaxResults", 1000)),
+                omit: &[],
             },
             op_items("DescribeKeyPairs", "KeyPairs"),
-            op("DescribeLaunchTemplates"),
+            sized("DescribeLaunchTemplates", "MaxResults", 200),
             op_items("DescribeAddresses", "Addresses"),
         ],
     },
@@ -75,6 +94,8 @@ const SERVICES: &[Service] = &[
                 name: "ListPolicies",
                 items: None,
                 fixed: &[("Scope", FixedValue::Str("Local"))],
+                page_size: None,
+                omit: &[],
             },
             op("ListGroups"),
             op("ListInstanceProfiles"),
@@ -123,12 +144,18 @@ const SERVICES: &[Service] = &[
     Service {
         dir: "rds",
         module: "rds",
-        ops: &[op("DescribeDBInstances"), op("DescribeDBClusters")],
+        ops: &[
+            sized("DescribeDBInstances", "MaxRecords", 100),
+            sized("DescribeDBClusters", "MaxRecords", 100),
+        ],
     },
     Service {
         dir: "elastic-load-balancing-v2",
         module: "elastic_load_balancing_v2",
-        ops: &[op("DescribeLoadBalancers"), op("DescribeTargetGroups")],
+        ops: &[
+            sized("DescribeLoadBalancers", "PageSize", 400),
+            sized("DescribeTargetGroups", "PageSize", 400),
+        ],
     },
     Service {
         dir: "secrets-manager",
@@ -158,7 +185,7 @@ const SERVICES: &[Service] = &[
     Service {
         dir: "elasticache",
         module: "elasticache",
-        ops: &[op("DescribeCacheClusters")],
+        ops: &[sized("DescribeCacheClusters", "MaxRecords", 100)],
     },
     Service {
         dir: "resource-explorer-2",
@@ -183,7 +210,14 @@ const SERVICES: &[Service] = &[
     Service {
         dir: "lambda",
         module: "lambda",
-        ops: &[op("ListFunctions")],
+        // Environment variables are often secrets: never stored.
+        ops: &[OpSpec {
+            name: "ListFunctions",
+            items: None,
+            fixed: &[],
+            page_size: None,
+            omit: &["Environment"],
+        }],
     },
     Service {
         dir: "eks",
@@ -217,6 +251,8 @@ const LOCAL: &[(&str, &str, &[OpSpec])] = &[
                     ("Owners", FixedValue::List(&["self"])),
                     ("Scope", FixedValue::Str("Local")),
                 ],
+                page_size: None,
+                omit: &[],
             },
             op_items("ListNames", "Names"),
             op_items("GetOne", ""),
@@ -230,6 +266,8 @@ const LOCAL: &[(&str, &str, &[OpSpec])] = &[
                 name: "ListThingsQ",
                 items: None,
                 fixed: &[("Owners", FixedValue::List(&["self"]))],
+                page_size: None,
+                omit: &[],
             },
             op_items("ListNamesQ", "Names"),
             op_items("GetOneQ", ""),
@@ -290,9 +328,12 @@ fn main() {
         println!("cargo:rerun-if-changed={}", file.display());
         let json = std::fs::read_to_string(&file)
             .unwrap_or_else(|e| panic!("read {}: {e}", file.display()));
-        code.push_str(
-            &generate(&json, svc.module, svc.ops).unwrap_or_else(|e| panic!("{}: {e}", svc.dir)),
-        );
+        let (generated, warnings) = generate_with_warnings(&json, svc.module, svc.ops)
+            .unwrap_or_else(|e| panic!("{}: {e}", svc.dir));
+        for w in warnings {
+            println!("cargo:warning={}: {w}", svc.dir);
+        }
+        code.push_str(&generated);
         registry.extend(svc.ops.iter().map(|op| entry_path(svc.module, op.name)));
     }
     for (file, module, ops) in LOCAL {

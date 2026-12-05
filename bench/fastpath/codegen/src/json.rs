@@ -23,6 +23,7 @@ fn row_columns(m: &Model<'_>, plan: &Plan) -> Result<Vec<(String, Col, String)>,
         .ok_or_else(|| format!("{}: item shape missing", plan.item_target))?;
     members(shape)
         .into_iter()
+        .filter(|(n, _)| !plan.omit.contains(n))
         .map(|(n, v)| {
             let col = m
                 .scalar_col(target_of(v), v.get("traits"), false)

@@ -134,3 +134,81 @@ fn untrusted_certificate_is_an_error() {
         .unwrap();
     assert_eq!(err.kind(), io::ErrorKind::InvalidData);
 }
+
+#[test]
+fn chunked_responses_keep_the_connection_alive_whatever_the_piece_size() {
+    for tls in [false, true] {
+        for gzip in [false, true] {
+            for piece in [1, 7, 4096] {
+                let pad = 20_000;
+                let (addr, tls) = server(Reply::Chunked { pad, piece, gzip }, tls);
+                block_on(async {
+                    let mut conn = connect(addr, tls, PATIENT).await.unwrap();
+                    for seq in 1..=5 {
+                        let body = get(&mut conn, seq).await.unwrap();
+                        let head = format!("7/{seq}:");
+                        assert_eq!(body.len(), head.len() + pad, "piece {piece} gzip {gzip}");
+                        assert!(body.starts_with(head.as_bytes()));
+                        assert!(body.ends_with(b"xx"));
+                    }
+                });
+            }
+        }
+    }
+}
+
+#[test]
+fn a_chunk_past_the_body_limit_is_rejected_before_its_payload() {
+    let err = brief_failure(Reply::Raw(common::chunk_over_the_limit), false);
+    assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    assert!(err.to_string().contains("too large"), "{err}");
+}
+
+#[test]
+fn requests_carry_the_unsigned_user_agent_and_gzip_offer() {
+    let (addr, _) = server(Reply::EchoHead, false);
+    block_on(async {
+        let mut conn = connect(addr, None, PATIENT).await.unwrap();
+        let head = get(&mut conn, 1).await.unwrap();
+        let text = String::from_utf8(head).unwrap();
+        assert!(text.contains("user-agent: fastsweep/"), "{text}");
+        assert!(text.contains("accept-encoding: gzip\r\n"), "{text}");
+        assert!(text.starts_with("GET /7/1 HTTP/1.1\r\n"), "{text}");
+        conn.set_accept_gzip(false);
+        let head = String::from_utf8(get(&mut conn, 2).await.unwrap()).unwrap();
+        assert!(head.contains("user-agent: fastsweep/"), "{head}");
+        assert!(!head.contains("accept-encoding"), "{head}");
+        assert!(head.starts_with("GET /7/2 HTTP/1.1\r\n"), "{head}");
+    });
+}
+
+#[test]
+fn response_metadata_is_exposed_after_a_roundtrip() {
+    let (addr, _) = server(Reply::Raw(common::metadata_response), false);
+    block_on(async {
+        let mut conn = connect(addr, None, PATIENT).await.unwrap();
+        conn.wbuf.extend_from_slice(b"GET /m HTTP/1.1\r\n\r\n");
+        let (status, body) = conn.roundtrip().await.unwrap();
+        assert_eq!((status, body.len()), (400, 0));
+        let meta = conn.response_meta();
+        assert_eq!(meta.error_type(), Some("ThrottlingException"));
+        assert_eq!(meta.request_id(), Some("4d2-1"));
+        assert_eq!(meta.retry_after(), Some(3));
+        assert_eq!(meta.content_encoding(), None);
+    });
+}
+
+#[test]
+fn an_idle_connection_gives_back_the_buffer_of_a_large_response() {
+    let (addr, _) = server(Reply::Echo { pad: 3 << 20 }, false);
+    block_on(async {
+        let mut conn = connect(addr, None, PATIENT).await.unwrap();
+        let body = get(&mut conn, 1).await.unwrap();
+        assert_eq!(body.len(), 3 << 20 | 4);
+        assert!(conn.read_buffer_capacity() > 1 << 20);
+        conn.trim();
+        assert!(conn.read_buffer_capacity() <= 256 << 10);
+        let body = get(&mut conn, 2).await.unwrap();
+        assert!(body.starts_with(b"7/2:"));
+    });
+}

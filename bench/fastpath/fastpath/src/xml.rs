@@ -7,7 +7,7 @@
 //! the five predefined entities and numeric character references, comments
 //! and processing instructions. CDATA and DOCTYPE are rejected, not guessed.
 
-use crate::json::{DecodeError, Kind, Span, write_string};
+use crate::json::{DecodeError, Kind, Span, needs_text_check, push_text, write_string};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Tag {
@@ -245,7 +245,9 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
             if let Some(w) = self.b.get(a..a + 32) {
                 let w: &[u8; 32] = w.try_into().unwrap_or(&[0; 32]);
                 let special = simd::json_special(w) & (((1u64 << len) - 1) as u32);
-                if special == 0 {
+                // Bytes >= 0x80 and NUL are not "special" for JSON, but PostgreSQL needs them
+                // checked (see `json::push_text`).
+                if special == 0 && !needs_text_check(&self.b[a..b]) {
                     out.reserve(34 + 32);
                     let at = out.len();
                     // SAFETY: capacity >= at + 66 (reserved above); we write the
@@ -405,34 +407,49 @@ fn entity(raw: &[u8], i: usize) -> Result<(char, usize), DecodeError> {
         b"gt" => '>',
         b"quot" => '"',
         b"apos" => '\'',
-        [b'#', b'x' | b'X', hex @ ..] => {
-            let v = std::str::from_utf8(hex)
-                .ok()
-                .and_then(|h| u32::from_str_radix(h, 16).ok());
-            v.and_then(char::from_u32).ok_or(DecodeError::Escape(i))?
-        }
-        [b'#', dec @ ..] => {
-            let v = std::str::from_utf8(dec)
-                .ok()
-                .and_then(|d| d.parse::<u32>().ok());
-            v.and_then(char::from_u32).ok_or(DecodeError::Escape(i))?
-        }
+        [b'#', b'x' | b'X', hex @ ..] => char_ref(hex, 16, i)?,
+        [b'#', dec @ ..] => char_ref(dec, 10, i)?,
         _ => return Err(DecodeError::Escape(i)),
     };
     Ok((ch, semi + 1))
 }
 
-/// Append XML text with entities decoded.
+/// Value of a numeric character reference (`digits` in `radix`). A character XML allows is
+/// returned as is; NUL, surrogates, non-characters and values past U+10FFFF become U+FFFD.
+/// Digits of the wrong radix are malformed.
+fn char_ref(digits: &[u8], radix: u32, at: usize) -> Result<char, DecodeError> {
+    if digits.is_empty() || !digits.iter().all(|&b| (b as char).is_digit(radix)) {
+        return Err(DecodeError::Escape(at));
+    }
+    let value = std::str::from_utf8(digits)
+        .ok()
+        .and_then(|d| u32::from_str_radix(d, radix).ok());
+    Ok(value
+        .and_then(char::from_u32)
+        .filter(|&c| is_xml_char(c))
+        .unwrap_or('\u{FFFD}'))
+}
+
+/// The `Char` production of XML 1.0.
+fn is_xml_char(c: char) -> bool {
+    matches!(
+        c,
+        '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}'
+    )
+}
+
+/// Append XML text with entities decoded. Plain runs are checked as UTF-8 text
+/// (see `json::push_text`), so an invalid byte or NUL becomes U+FFFD.
 pub fn unescape_into(raw: &[u8], out: &mut Vec<u8>) -> Result<(), DecodeError> {
     let mut i = 0;
     while let Some(off) = memchr::memchr(b'&', &raw[i..]) {
-        out.extend_from_slice(&raw[i..i + off]);
+        push_text(out, &raw[i..i + off]);
         let (ch, n) = entity(raw, i + off)?;
         let mut tmp = [0u8; 4];
         out.extend_from_slice(ch.encode_utf8(&mut tmp).as_bytes());
         i += off + n;
     }
-    out.extend_from_slice(&raw[i..]);
+    push_text(out, &raw[i..]);
     Ok(())
 }
 
@@ -441,7 +458,13 @@ pub fn unescape_into(raw: &[u8], out: &mut Vec<u8>) -> Result<(), DecodeError> {
 pub fn json_str(out: &mut Vec<u8>, src: &[u8], s: Span) -> Result<(), DecodeError> {
     let raw = &src[s.start as usize..s.end as usize];
     if s.kind != Kind::StrEsc {
-        write_string(out, raw);
+        if needs_text_check(raw) {
+            let mut tmp = Vec::with_capacity(raw.len());
+            push_text(&mut tmp, raw);
+            write_string(out, &tmp);
+        } else {
+            write_string(out, raw);
+        }
         return Ok(());
     }
     // Rare path (entity references present): decode, then JSON-escape.

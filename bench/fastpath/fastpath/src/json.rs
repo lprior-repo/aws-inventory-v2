@@ -672,18 +672,125 @@ fn hex4(b: &[u8], at: usize) -> Result<u32, DecodeError> {
     Ok(v)
 }
 
-/// JSON string unescape, appending UTF-8 to `out`. Runs of plain bytes are
-/// copied with memchr-sized memcpys.
+/// U+FFFD in UTF-8: what every NUL, lone surrogate and invalid byte becomes. PostgreSQL
+/// rejects NUL in text and jsonb and any invalid UTF-8, so one bad value must not fail a sweep.
+pub const REPLACEMENT: &[u8] = "\u{FFFD}".as_bytes();
+
+/// True when `raw` may hold a NUL or a byte >= 0x80, so `push_text` has to look at it.
+#[inline(always)]
+pub fn needs_text_check(raw: &[u8]) -> bool {
+    bytes_flagged::<false>(raw)
+}
+
+/// True when jsonb text from `raw` would change: a NUL, a byte >= 0x80 or a backslash (an
+/// escape, which may be `\u0000` or an unpaired surrogate).
+#[inline(always)]
+pub fn needs_jsonb_fix(raw: &[u8]) -> bool {
+    bytes_flagged::<true>(raw)
+}
+
+/// Whether any byte is NUL or >= 0x80, or (with `SLASH`) a backslash. SSE2 (part of the
+/// x86_64 baseline) tests 16 bytes per step: a byte is flagged when its high bit is set, or
+/// it is zero, or it is a backslash.
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+fn bytes_flagged<const SLASH: bool>(raw: &[u8]) -> bool {
+    use std::arch::x86_64::{
+        __m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_or_si128, _mm_set1_epi8,
+        _mm_setzero_si128,
+    };
+    let n = raw.len();
+    let mut i = 0;
+    // SAFETY: SSE2 is enabled on every x86_64 target; each load reads 16 bytes that
+    // `i + 16 <= n` keeps inside `raw`.
+    unsafe {
+        let zero = _mm_setzero_si128();
+        let slash = _mm_set1_epi8(b'\\' as i8);
+        while i + 16 <= n {
+            let v: __m128i = _mm_loadu_si128(raw.as_ptr().add(i).cast());
+            // cmpeq gives 0xFF in a flagged lane, so its high bit marks the lane.
+            let mut f = _mm_or_si128(v, _mm_cmpeq_epi8(v, zero));
+            if SLASH {
+                f = _mm_or_si128(f, _mm_cmpeq_epi8(v, slash));
+            }
+            if _mm_movemask_epi8(f) != 0 {
+                return true;
+            }
+            i += 16;
+        }
+    }
+    raw[i..]
+        .iter()
+        .any(|&b| b == 0 || b >= 0x80 || (SLASH && b == b'\\'))
+}
+
+/// Portable form of `bytes_flagged`.
+#[cfg(not(target_arch = "x86_64"))]
+#[inline(always)]
+fn bytes_flagged<const SLASH: bool>(raw: &[u8]) -> bool {
+    raw.iter()
+        .any(|&b| b == 0 || b >= 0x80 || (SLASH && b == b'\\'))
+}
+
+/// Appends `raw` as text PostgreSQL accepts: invalid UTF-8 becomes U+FFFD, and so does
+/// every NUL. Valid text is copied unchanged.
+pub fn push_text(out: &mut Vec<u8>, mut raw: &[u8]) {
+    if !needs_text_check(raw) {
+        out.extend_from_slice(raw);
+        return;
+    }
+    loop {
+        match std::str::from_utf8(raw) {
+            Ok(text) => {
+                push_without_nul(out, text.as_bytes());
+                return;
+            }
+            Err(e) => {
+                let good = e.valid_up_to();
+                push_without_nul(out, &raw[..good]);
+                out.extend_from_slice(REPLACEMENT);
+                match e.error_len() {
+                    Some(n) => raw = &raw[good + n..],
+                    // Input ends inside a character: one replacement for the whole tail.
+                    None => return,
+                }
+            }
+        }
+    }
+}
+
+/// Copies valid UTF-8 `s`, replacing each NUL with U+FFFD.
+fn push_without_nul(out: &mut Vec<u8>, mut s: &[u8]) {
+    while let Some(i) = memchr::memchr(0, s) {
+        out.extend_from_slice(&s[..i]);
+        out.extend_from_slice(REPLACEMENT);
+        s = &s[i + 1..];
+    }
+    out.extend_from_slice(s);
+}
+
+/// The low surrogate of a `\uXXXX` escape starting at `raw[at..]`, if there is one there.
+/// Anything else after a high surrogate is left for the next escape.
+fn low_surrogate_after(raw: &[u8], at: usize) -> Result<Option<u32>, DecodeError> {
+    if raw.get(at..at + 2) != Some(&b"\\u"[..]) {
+        return Ok(None);
+    }
+    let lo = hex4(raw, at + 2)?;
+    Ok((0xDC00..0xE000).contains(&lo).then_some(lo))
+}
+
+/// JSON string unescape, appending UTF-8 to `out`. Runs of plain bytes are copied
+/// (checked, see `push_text`). `\u0000` and unpaired surrogate escapes become U+FFFD.
 pub fn unescape_into(raw: &[u8], out: &mut Vec<u8>) -> Result<(), DecodeError> {
     let mut i = 0;
     while i < raw.len() {
         match memchr::memchr(b'\\', &raw[i..]) {
             None => {
-                out.extend_from_slice(&raw[i..]);
+                push_text(out, &raw[i..]);
                 return Ok(());
             }
             Some(off) => {
-                out.extend_from_slice(&raw[i..i + off]);
+                push_text(out, &raw[i..i + off]);
                 i += off;
             }
         }
@@ -699,29 +806,68 @@ pub fn unescape_into(raw: &[u8], out: &mut Vec<u8>) -> Result<(), DecodeError> {
             b'r' => b'\r',
             b't' => b'\t',
             b'u' => {
-                let mut cp = hex4(raw, i)?;
+                let cp = hex4(raw, i)?;
                 i += 4;
-                if (0xD800..0xDC00).contains(&cp) {
-                    if raw.get(i..i + 2) != Some(b"\\u") {
-                        return Err(DecodeError::Escape(i));
+                let ch = if (0xD800..0xDC00).contains(&cp) {
+                    match low_surrogate_after(raw, i)? {
+                        Some(lo) => {
+                            i += 6;
+                            char::from_u32(0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00))
+                        }
+                        None => None,
                     }
-                    let lo = hex4(raw, i + 2)?;
-                    if !(0xDC00..0xE000).contains(&lo) {
-                        return Err(DecodeError::Escape(i));
+                } else {
+                    char::from_u32(cp)
+                };
+                match ch {
+                    Some(ch) if ch != '\0' => {
+                        let mut tmp = [0u8; 4];
+                        out.extend_from_slice(ch.encode_utf8(&mut tmp).as_bytes());
                     }
-                    i += 6;
-                    cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                } else if (0xDC00..0xE000).contains(&cp) {
-                    return Err(DecodeError::Escape(i));
+                    _ => out.extend_from_slice(REPLACEMENT),
                 }
-                let ch = char::from_u32(cp).ok_or(DecodeError::Escape(i))?;
-                let mut tmp = [0u8; 4];
-                out.extend_from_slice(ch.encode_utf8(&mut tmp).as_bytes());
                 continue;
             }
             _ => return Err(DecodeError::Escape(i - 1)),
         };
         out.push(byte);
+    }
+    Ok(())
+}
+
+/// jsonb text from a raw JSON span: the same JSON with every NUL, invalid byte, `\u0000`
+/// escape and unpaired surrogate escape turned into U+FFFD. Surrogate pairs and the other
+/// escapes are copied as written, so the result is still valid JSON.
+pub fn jsonb_sanitize(out: &mut Vec<u8>, raw: &[u8]) -> Result<(), DecodeError> {
+    let mut i = 0;
+    while i < raw.len() {
+        let run = memchr::memchr(b'\\', &raw[i..]).map_or(raw.len(), |off| i + off);
+        push_text(out, &raw[i..run]);
+        i = run;
+        if i >= raw.len() {
+            break;
+        }
+        let e = *raw.get(i + 1).ok_or(DecodeError::Escape(i))?;
+        if e != b'u' {
+            out.extend_from_slice(&raw[i..i + 2]);
+            i += 2;
+            continue;
+        }
+        let start = i;
+        let cp = hex4(raw, i + 2)?;
+        i += 6;
+        if (0xD800..0xDC00).contains(&cp) {
+            if low_surrogate_after(raw, i)?.is_some() {
+                out.extend_from_slice(&raw[start..i + 6]);
+                i += 6;
+            } else {
+                out.extend_from_slice(REPLACEMENT);
+            }
+        } else if (0xDC00..0xE000).contains(&cp) || cp == 0 {
+            out.extend_from_slice(REPLACEMENT);
+        } else {
+            out.extend_from_slice(&raw[start..i]);
+        }
     }
     Ok(())
 }

@@ -36,6 +36,14 @@ pub struct OpSpec {
     pub name: &'static str,
     pub items: Option<&'static str>,
     pub fixed: &'static [(&'static str, FixedValue)],
+    /// `(input member, size)`: the page-size member and its default when the model
+    /// gives it no `smithy.api#range` maximum. When the model has a maximum that differs,
+    /// the model's value wins and the build gets a warning.
+    pub page_size: Option<(&'static str, i64)>,
+    /// Top-level item members dropped from the generated row entirely: never decoded,
+    /// never stored (for example secrets such as Lambda environment variables). The
+    /// members must exist in the item structure.
+    pub omit: &'static [&'static str],
 }
 
 /// Registry constant path for one operation: `&<module>::<op>::ENTRY`.
@@ -276,6 +284,15 @@ impl<'m> Model<'m> {
 
 /// Generate the Rust module text for one service's operations.
 pub fn generate(model_json: &str, module: &str, ops: &[OpSpec]) -> Result<String, String> {
+    generate_with_warnings(model_json, module, ops).map(|(code, _)| code)
+}
+
+/// `generate`, also returning the build warnings (page-size overrides the model contradicts).
+pub fn generate_with_warnings(
+    model_json: &str,
+    module: &str,
+    ops: &[OpSpec],
+) -> Result<(String, Vec<String>), String> {
     let root: Value = serde_json::from_str(model_json).map_err(|e| e.to_string())?;
     let model = Model::parse(&root)?;
     let mut out = String::new();
@@ -304,10 +321,12 @@ pub fn generate(model_json: &str, module: &str, ops: &[OpSpec]) -> Result<String
         model.endpoint_prefix
     )
     .ok();
+    let mut warnings = Vec::new();
     for spec in ops {
         let id = format!("{}#{}", model.namespace, spec.name);
         let plan =
             plan::plan_op(&model, &id, spec, module).map_err(|e| format!("{}: {e}", spec.name))?;
+        warnings.extend(plan.warnings.iter().map(|w| format!("{}: {w}", spec.name)));
         let emitted = match model.protocol {
             Protocol::AwsQuery | Protocol::Ec2Query | Protocol::RestXml => {
                 xml::emit(&model, &plan, &mut out)
@@ -317,7 +336,7 @@ pub fn generate(model_json: &str, module: &str, ops: &[OpSpec]) -> Result<String
         emitted.map_err(|e| format!("{}: {e}", spec.name))?;
     }
     writeln!(out, "}}").ok();
-    Ok(out)
+    Ok((out, warnings))
 }
 
 pub(crate) fn members(shape: &Value) -> Vec<(String, &Value)> {
@@ -418,6 +437,106 @@ mod tests {
         assert_eq!(snake("DBInstanceIdentifier"), "db_instance_identifier");
     }
 
+    /// Paginated restJson1 operation `Op` whose input `MaxResults` has the given range
+    /// maximum (none when `None`), and whose items are `Item { Name, Secret }`.
+    fn paged_model(range_max: Option<i64>) -> String {
+        let range = range_max
+            .map(|max| serde_json::json!({"smithy.api#range": {"min": 1, "max": max}}))
+            .unwrap_or_else(|| serde_json::json!({}));
+        serde_json::json!({"shapes": {
+            "t#Svc": {"type": "service", "version": "2020-01-01", "traits": {
+                "aws.protocols#restJson1": {}, "aws.auth#sigv4": {"name": "svc"},
+                "aws.api#service": {"endpointPrefix": "svc"}}},
+            "t#Op": {"type": "operation", "input": {"target": "t#OpIn"},
+                "output": {"target": "t#OpOut"},
+                "traits": {"smithy.api#http": {"method": "POST", "uri": "/"},
+                    "smithy.api#paginated": {"inputToken": "NextToken",
+                        "outputToken": "NextToken", "items": "Items",
+                        "pageSize": "MaxResults"}}},
+            "t#OpIn": {"type": "structure", "members": {
+                "MaxResults": {"target": "smithy.api#Integer", "traits": range},
+                "NextToken": {"target": "smithy.api#String"}}},
+            "t#OpOut": {"type": "structure", "members": {
+                "Items": {"target": "t#ItemList"},
+                "NextToken": {"target": "smithy.api#String"}}},
+            "t#ItemList": {"type": "list", "member": {"target": "t#Item"}},
+            "t#Item": {"type": "structure", "members": {
+                "Name": {"target": "smithy.api#String"},
+                "Secret": {"target": "smithy.api#String"}}}
+        }})
+        .to_string()
+    }
+
+    fn paged_op(
+        page_size: Option<(&'static str, i64)>,
+        omit: &'static [&'static str],
+    ) -> [OpSpec; 1] {
+        [OpSpec {
+            name: "Op",
+            items: None,
+            fixed: &[],
+            page_size,
+            omit,
+        }]
+    }
+
+    #[test]
+    fn page_size_override_applies_only_when_the_model_has_no_maximum() {
+        let (code, warnings) = generate_with_warnings(
+            &paged_model(None),
+            "svc",
+            &paged_op(Some(("MaxResults", 250)), &[]),
+        )
+        .unwrap();
+        assert!(code.contains("max_page_size: Some(250)"), "{code}");
+        assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    #[test]
+    fn a_model_maximum_wins_over_a_differing_override_with_a_warning() {
+        let (code, warnings) = generate_with_warnings(
+            &paged_model(Some(500)),
+            "svc",
+            &paged_op(Some(("MaxResults", 250)), &[]),
+        )
+        .unwrap();
+        assert!(code.contains("max_page_size: Some(500)"), "{code}");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0].contains("250") && warnings[0].contains("500"),
+            "{warnings:?}"
+        );
+        let (_, same) = generate_with_warnings(
+            &paged_model(Some(250)),
+            "svc",
+            &paged_op(Some(("MaxResults", 250)), &[]),
+        )
+        .unwrap();
+        assert!(same.is_empty());
+    }
+
+    #[test]
+    fn page_size_override_must_name_an_input_member() {
+        let err = generate(
+            &paged_model(None),
+            "svc",
+            &paged_op(Some(("Nope", 10)), &[]),
+        )
+        .unwrap_err();
+        assert!(err.contains("Nope"), "{err}");
+    }
+
+    #[test]
+    fn omitted_members_are_not_columns_and_must_exist() {
+        let code = generate(&paged_model(None), "svc", &paged_op(None, &["Secret"])).unwrap();
+        assert!(
+            code.contains("\"name\"") && !code.contains("secret"),
+            "{code}"
+        );
+        let err = generate(&paged_model(None), "svc", &paged_op(None, &["Missing"])).unwrap_err();
+        assert!(err.contains("Missing"), "{err}");
+    }
+
     /// Smallest restJson1 model whose output (the row) has `members` string members.
     fn wide_json_model(members: usize) -> String {
         let mut shape = serde_json::Map::new();
@@ -446,6 +565,8 @@ mod tests {
             name: "Op",
             items: Some(""),
             fixed: &[],
+            page_size: None,
+            omit: &[],
         }];
         assert!(generate(&wide_json_model(254), "svc", &ops).is_ok());
         let err = generate(&wide_json_model(255), "svc", &ops).unwrap_err();
@@ -472,6 +593,8 @@ mod tests {
             name: "Op",
             items: Some(""),
             fixed: &[],
+            page_size: None,
+            omit: &[],
         }];
         let err = generate(&model, "svc", &ops).unwrap_err();
         assert!(err.starts_with("Op: "), "{err}");
@@ -505,6 +628,8 @@ mod tests {
             name: "Op",
             items,
             fixed: &[],
+            page_size: None,
+            omit: &[],
         }]
     }
 

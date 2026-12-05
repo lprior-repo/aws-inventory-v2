@@ -250,7 +250,9 @@ pub(crate) fn emit(m: &Model<'_>, plan: &Plan, out: &mut String) -> Result<(), S
             .ok_or_else(|| format!("{}: item shape missing", plan.item_target))?;
         let mut row = Vec::new();
         for (n, v) in members(shape) {
-            row.push(g.member(&n, v)?);
+            if !plan.omit.contains(&n) {
+                row.push(g.member(&n, v)?);
+            }
         }
         row
     } else {

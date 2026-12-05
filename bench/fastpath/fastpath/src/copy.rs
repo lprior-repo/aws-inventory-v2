@@ -4,7 +4,10 @@
 //! are unescaped directly into the output with a back-patched length, so no
 //! field ever lives in its own allocation.
 
-use crate::json::{DecodeError, Kind, Span, unescape_into};
+use crate::json::{
+    DecodeError, Kind, Span, jsonb_sanitize, needs_jsonb_fix, needs_text_check, push_text,
+    unescape_into,
+};
 
 pub const HEADER: &[u8; 19] = b"PGCOPY\n\xff\r\n\0\0\0\0\0\0\0\0\0";
 const PG_EPOCH_UNIX: i64 = 946_684_800;
@@ -94,12 +97,28 @@ impl CopyBuf {
         start: usize,
         end: usize,
     ) -> Result<(), DecodeError> {
+        self.copy_field::<NO_CHECK>(prefix, src, start, end)
+            .map(|_| ())
+    }
+
+    /// `field`, also reporting whether the bytes need rewriting for `MODE` (`CHECK_TEXT`,
+    /// `CHECK_JSONB` or `NO_CHECK`, see the constants below). The test rides on the blocks
+    /// the copy already loads, so a clean block costs a few vector compares.
+    #[inline(always)]
+    fn copy_field<const MODE: u8>(
+        &mut self,
+        prefix: Option<u8>,
+        src: &[u8],
+        start: usize,
+        end: usize,
+    ) -> Result<bool, DecodeError> {
         let body = end - start;
         let len = body + prefix.is_some() as usize;
         let wire = i32::try_from(len).map_err(|_| DecodeError::TooLarge)?;
         assert!(end <= src.len());
         self.buf.reserve(4 + len + 64);
         let at = self.buf.len();
+        let mut dirty = false;
         // SAFETY: capacity >= at + 4 + len + 64 (reserved above), so every
         // store below stays inside the allocation; the wild loads are taken only
         // when start + chunks*32 <= src.len(); set_len covers exactly the bytes written.
@@ -116,15 +135,46 @@ impl CopyBuf {
             // the reserved slack (+64) and is either overwritten or past set_len.
             let chunks = body.div_ceil(32);
             if body <= 256 && start + chunks * 32 <= src.len() {
+                // Every block the copy loads is tested. The last one may hold bytes past the
+                // field; they can only cause a false alarm, which costs time, never safety.
+                let mut clean = true;
                 for k in 0..chunks {
                     let o = k * 32;
-                    (d.add(o) as *mut [u8; 32])
-                        .write_unaligned((s.add(o) as *const [u8; 32]).read_unaligned());
+                    let block = (s.add(o) as *const [u8; 32]).read_unaligned();
+                    (d.add(o) as *mut [u8; 32]).write_unaligned(block);
+                    if MODE != NO_CHECK {
+                        clean &= !needs_rewrite::<MODE>(&block);
+                    }
                 }
+                dirty = MODE != NO_CHECK && !clean;
             } else {
                 std::ptr::copy_nonoverlapping(s, d, body);
+                if MODE != NO_CHECK {
+                    dirty = needs_rewrite::<MODE>(&src[start..end]);
+                }
             }
             self.buf.set_len(at + 4 + len);
+        }
+        Ok(dirty)
+    }
+
+    /// Length-prefixed field holding `raw` as text PostgreSQL accepts (see `json::push_text`).
+    #[inline(always)]
+    fn text_checked(&mut self, raw: &[u8]) -> Result<(), DecodeError> {
+        let at = self.buf.len();
+        self.buf.extend_from_slice(&[0; 4]);
+        push_text(&mut self.buf, raw);
+        self.patch_len(at)
+    }
+
+    /// A string span as a text field. Clean bytes are copied in place; anything else is
+    /// rewritten by `json::push_text` (the in-place copy is dropped first).
+    #[inline(always)]
+    fn string_field(&mut self, src: &[u8], start: usize, end: usize) -> Result<(), DecodeError> {
+        let at = self.buf.len();
+        if self.copy_field::<CHECK_TEXT>(None, src, start, end)? {
+            self.buf.truncate(at);
+            return self.text_checked(&src[start..end]);
         }
         Ok(())
     }
@@ -133,7 +183,7 @@ impl CopyBuf {
     pub fn text(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
         let raw = &src[s.start as usize..s.end as usize];
         match s.kind {
-            Kind::Str => self.field(None, src, s.start as usize, s.end as usize),
+            Kind::Str => self.string_field(src, s.start as usize, s.end as usize),
             Kind::StrEsc => {
                 let at = self.buf.len();
                 self.buf.extend_from_slice(&[0; 4]);
@@ -269,7 +319,16 @@ impl CopyBuf {
             Kind::Str | Kind::StrEsc => (s.start as usize - 1, s.end as usize + 1),
             _ => (s.start as usize, s.end as usize),
         };
-        self.field(Some(1), src, a, b)
+        // Text holding NUL, invalid UTF-8 or any escape is rewritten; the rest is copied.
+        let at = self.buf.len();
+        if self.copy_field::<CHECK_JSONB>(Some(1), src, a, b)? {
+            self.buf.truncate(at);
+            self.buf.extend_from_slice(&[0; 4]);
+            self.buf.push(1);
+            jsonb_sanitize(&mut self.buf, &src[a..b])?;
+            return self.patch_len(at);
+        }
+        Ok(())
     }
 }
 
@@ -289,7 +348,7 @@ impl CopyBuf {
                 crate::xml::unescape_into(&src[s.start as usize..s.end as usize], &mut self.buf)?;
                 self.patch_len(at)
             }
-            _ => self.field(None, src, s.start as usize, s.end as usize),
+            _ => self.string_field(src, s.start as usize, s.end as usize),
         }
     }
 
@@ -381,6 +440,21 @@ impl CopyBuf {
             }
             _ => self.field(Some(1), scratch, s.start as usize, s.end as usize),
         }
+    }
+}
+
+/// `copy_field` modes: no test, text (`json::push_text`), jsonb (`json::jsonb_sanitize`).
+const NO_CHECK: u8 = 0;
+const CHECK_TEXT: u8 = 1;
+const CHECK_JSONB: u8 = 2;
+
+/// Whether `block` needs rewriting for `MODE`.
+#[inline(always)]
+fn needs_rewrite<const MODE: u8>(block: &[u8]) -> bool {
+    if MODE == CHECK_JSONB {
+        needs_jsonb_fix(block)
+    } else {
+        needs_text_check(block)
     }
 }
 

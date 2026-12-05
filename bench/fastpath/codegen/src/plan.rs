@@ -176,6 +176,10 @@ pub(crate) struct Plan {
     pub tree: Tree,
     pub inputs: Vec<InputField>,
     pub fixed: Vec<Fixed>,
+    /// Top-level item members left out of the row (`OpSpec::omit`).
+    pub omit: Vec<String>,
+    /// Build warnings: page-size overrides that the model's range maximum contradicts.
+    pub warnings: Vec<String>,
 }
 
 /// Resolve everything the emitters need for one operation.
@@ -266,6 +270,24 @@ pub(crate) fn plan_op(
         }
     }
 
+    let omit: Vec<String> = spec.omit.iter().map(|s| (*s).to_owned()).collect();
+    if item_is_struct {
+        let item_members = members(
+            m.shapes
+                .get(&item_target)
+                .ok_or_else(|| format!("{id}: item shape missing"))?,
+        );
+        for o in &omit {
+            if !item_members.iter().any(|(n, _)| n == o) {
+                return Err(format!(
+                    "{id}: omit {o} is not a member of the item structure"
+                ));
+            }
+        }
+    } else if !omit.is_empty() {
+        return Err(format!("{id}: omit needs structure items"));
+    }
+    let mut warnings = Vec::new();
     let mut max_page_size = None;
     let input_shape = op
         .get("input")
@@ -359,17 +381,32 @@ pub(crate) fn plan_op(
             _ => {}
         }
         let is_token = input_token_name.as_deref() == Some(n.as_str());
-        let is_page = page_name.as_deref() == Some(n.as_str());
+        let is_page = page_name.as_deref() == Some(n.as_str())
+            || spec.page_size.is_some_and(|(p, _)| p == n.as_str());
         let role = if is_token {
             if kind != InKind::Str {
                 return Err(format!("{id}: inputToken {n} is not a string"));
             }
             Role::Token
         } else if is_page {
-            match range_max(m, v) {
-                Some(max) if kind == InKind::Int => {
-                    max_page_size = Some(max);
-                    Role::PageSize(max)
+            let model_max = range_max(m, v);
+            let set = spec
+                .page_size
+                .filter(|(p, _)| *p == n.as_str())
+                .map(|(_, s)| s);
+            let size = match (model_max, set) {
+                (Some(max), Some(s)) if max != s => {
+                    warnings.push(format!(
+                        "{n}: page size override {s} differs from the model maximum {max}; using {max}"
+                    ));
+                    Some(max)
+                }
+                (max, set) => max.or(set),
+            };
+            match size {
+                Some(size) if kind == InKind::Int => {
+                    max_page_size = Some(size);
+                    Role::PageSize(size)
                 }
                 _ => Role::Plain,
             }
@@ -424,6 +461,11 @@ pub(crate) fn plan_op(
             return Err(format!("{id}: pageSize {p} is not an input member"));
         }
     }
+    if let Some((p, _)) = spec.page_size {
+        if !in_members.iter().any(|(n, _)| n == p) {
+            return Err(format!("{id}: page_size member {p} is not an input member"));
+        }
+    }
     let mut idents: Vec<&str> = inputs.iter().map(|f| f.ident.as_str()).collect();
     idents.sort_unstable();
     if idents.windows(2).any(|w| w[0] == w[1]) {
@@ -453,6 +495,8 @@ pub(crate) fn plan_op(
         tree,
         inputs,
         fixed,
+        omit,
+        warnings,
     })
 }
 
@@ -876,6 +920,8 @@ mod tests {
             name: "Op",
             items,
             fixed: &[],
+            page_size: None,
+            omit: &[],
         }
     }
 
