@@ -54,6 +54,7 @@ const MAYBE_METRICS: &[&str] = &[
 pub(crate) struct SweepLines {
     numbers: BTreeMap<String, Option<u64>>,
     pub process_metrics_available: bool,
+    pub writer_synchronous_commit: Option<String>,
 }
 impl SweepLines {
     pub(crate) fn get(&self, key: &str) -> Result<u64, String> {
@@ -119,7 +120,24 @@ pub(crate) fn parse(output: &str) -> Result<SweepLines, String> {
     Ok(SweepLines {
         numbers: all,
         process_metrics_available,
+        writer_synchronous_commit: writer_synchronous_commit(output),
     })
+}
+
+fn writer_synchronous_commit(output: &str) -> Option<String> {
+    let mut reports = output
+        .lines()
+        .filter_map(|line| line.strip_prefix("collector_writer_synchronous_commit="));
+    let value = reports.next()?;
+    if reports.next().is_some()
+        || !matches!(
+            value,
+            "on" | "off" | "local" | "remote_write" | "remote_apply"
+        )
+    {
+        return None;
+    }
+    Some(value.to_owned())
 }
 #[cfg(test)]
 pub(super) mod tests {
@@ -175,6 +193,22 @@ pub(super) mod tests {
             parse(&output.replace("process_metrics=unavailable", "process_metrics=invalid"))
                 .is_err()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn writer_setting_is_accepted_only_as_a_single_valid_report() -> Result<(), String> {
+        let output = valid();
+        assert_eq!(parse(&output)?.writer_synchronous_commit, None);
+        let reported = format!("{output}collector_writer_synchronous_commit=on\n");
+        assert_eq!(
+            parse(&reported)?.writer_synchronous_commit.as_deref(),
+            Some("on")
+        );
+        let repeated = format!("{reported}collector_writer_synchronous_commit=off\n");
+        assert_eq!(parse(&repeated)?.writer_synchronous_commit, None);
+        let invalid = format!("{output}collector_writer_synchronous_commit=unknown\n");
+        assert_eq!(parse(&invalid)?.writer_synchronous_commit, None);
         Ok(())
     }
 }

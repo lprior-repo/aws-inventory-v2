@@ -43,6 +43,12 @@ scripts/regenerate-sdk.sh --models .local/aws-models/models --release --offline 
 
 Omit `--check` to regenerate the dispatch sources before building the collector.
 
+`catalog-tool package` builds a release archive from Git tracked files and the
+fixed set of generated catalog outputs. For an exported source tree without Git
+metadata, an existing `MANIFEST.sha256` supplies the package file list; without
+one, the tool retains its bounded source-tree walk. The catalog bootstrap's
+commented catalog-only receipt is not treated as an archive manifest.
+
 ## Check
 
 ```bash

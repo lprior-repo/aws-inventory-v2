@@ -5,7 +5,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 #[test]
 fn given_summary_when_metrics_printed_then_summary_and_metrics_have_distinct_lines() -> TestResult {
     let mut output = Vec::new();
-    write_summary(&mut output, SweepSummary::default())?;
+    write_summary(&mut output, SweepSummary::default(), None)?;
     assert_eq!(
         std::str::from_utf8(&output)?,
         include_str!("../../../../tests/sweep-summary-default.txt")
@@ -30,7 +30,7 @@ fn given_available_process_metrics_when_printed_then_values_and_availability_are
     summary.metrics.handshake_ns = Some(5);
     summary.metrics.hosts = Some(6);
     let mut output = Vec::new();
-    write_summary(&mut output, summary)?;
+    write_summary(&mut output, summary, None)?;
     let text = std::str::from_utf8(&output)?;
     for metric in [
         "requests_sent=7",
@@ -59,7 +59,7 @@ fn given_failed_without_partial_when_summary_printed_then_failure_remains_visibl
     };
     summary.outcomes.failed = 1;
     let mut output = Vec::new();
-    write_summary(&mut output, summary)?;
+    write_summary(&mut output, summary, None)?;
     let text = std::str::from_utf8(&output)?;
     let first = text.lines().next().ok_or("summary line missing")?;
     assert!(first.contains("scopes=1 complete=0 partial=0"));
@@ -72,7 +72,7 @@ fn given_missing_child_sources_when_summary_printed_then_skipped_count_is_visibl
     let mut summary = SweepSummary::default();
     summary.metrics.child_requests_skipped = 21;
     let mut output = Vec::new();
-    write_summary(&mut output, summary)?;
+    write_summary(&mut output, summary, None)?;
     assert!(std::str::from_utf8(&output)?.contains("child_requests_skipped=21"));
     Ok(())
 }
@@ -100,7 +100,7 @@ fn given_throttled_and_unthrottled_buckets_when_printed_then_observations_are_pl
         },
     ];
     let mut output = Vec::new();
-    write_summary(&mut output, summary)?;
+    write_summary(&mut output, summary, None)?;
     let text = std::str::from_utf8(&output)?;
     assert!(text.contains("s3:us-east-1 | 12 | 2 | 8 | 6 | 4"));
     assert!(!text.contains("ec2:us-east-1 |"));
@@ -137,7 +137,7 @@ fn given_phase_and_scope_metrics_when_printed_then_timings_are_rendered() -> Tes
             retries: 2,
         });
     let mut output = Vec::new();
-    write_summary(&mut output, summary)?;
+    write_summary(&mut output, summary, None)?;
     let text = std::str::from_utf8(&output)?;
     assert!(text.contains(
         "timing_known bootstrap_ms=12 seed_ms=0 drain_ms=0 pages=4 api_attempts=7 api_retries=2 store_commit_ns=900 store_commits=4"
@@ -147,5 +147,13 @@ fn given_phase_and_scope_metrics_when_printed_then_timings_are_rendered() -> Tes
     ));
     assert!(text.contains("  ec2 DescribeInstances us-east-1 4 1250000 2"));
     assert!(text.contains("longest_lease_chain=deferred"));
+    Ok(())
+}
+
+#[test]
+fn given_writer_setting_requested_when_summary_printed_then_setting_is_reported() -> TestResult {
+    let mut output = Vec::new();
+    write_summary(&mut output, SweepSummary::default(), Some("on"))?;
+    assert!(std::str::from_utf8(&output)?.ends_with("collector_writer_synchronous_commit=on\n"));
     Ok(())
 }

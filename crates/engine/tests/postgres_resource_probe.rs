@@ -6,9 +6,10 @@ mod postgres_support;
 
 use inventory_core::inventory::{Observation, ScopeOutcome};
 use inventory_core::record::{Exclusions, Value};
-use inventory_engine::inventory::{PgStore, PgWriteConfig, WorkLease};
+use inventory_engine::inventory::{PgStore, PgWriteConfig, SweepId, WorkLease};
 use postgres_support::{TestResult, registry};
 use sqlx::PgPool;
+use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::time::Instant;
 
@@ -117,11 +118,27 @@ async fn parents(store: &PgStore, facets: u16) -> TestResult {
 }
 
 async fn populate(store: &PgStore, facets: u16) -> TestResult<(WorkLease, u64)> {
+    let sweep = SweepId::new("sources".to_owned())?;
+    let claims = store.claim_batch(&sweep, 1, 60_000, facets).await?;
+    let mut by_parent = BTreeMap::new();
+    for lease in claims {
+        let parent = lease
+            .scope()
+            .parent()
+            .ok_or("source claim has no parent")?
+            .id
+            .as_str()
+            .to_owned();
+        if by_parent.insert(parent, lease).is_some() {
+            return Err("duplicate source claim for parent".into());
+        }
+    }
     let mut retained = None;
     let mut first_ns = 0;
     for facet in 0..facets {
-        let lease = pages::claim(store, "sources", 1).await?;
-        assert_eq!(lease.scope().parent(), Some(&pages::key(&parent(facet))?));
+        let lease = by_parent
+            .remove(&parent(facet))
+            .ok_or_else(|| format!("missing source claim for {}", parent(facet)))?;
         let page = pages::page(lease, observations(facet, i64::from(facet))?, 1, 2);
         let start = Instant::now();
         let (result, kept) = store.commit_page_keeping(page, 60_000).await?;

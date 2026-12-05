@@ -35,7 +35,14 @@ fn given_file_at_byte_limit_when_collected_then_exact_bytes_are_retained() -> Te
 
     let payloads = collect_payloads(root.path(), limits)?;
 
-    assert_eq!(payloads, vec![("a".to_string(), b"abc".to_vec())]);
+    assert_eq!(
+        payloads,
+        vec![Payload {
+            name: "a".to_string(),
+            data: b"abc".to_vec(),
+            mode: 0o644
+        }]
+    );
     Ok(())
 }
 
@@ -68,8 +75,16 @@ fn given_total_at_byte_limit_when_collected_then_both_payloads_are_retained() ->
     assert_eq!(
         payloads,
         vec![
-            ("a".to_string(), b"ab".to_vec()),
-            ("b".to_string(), b"cd".to_vec())
+            Payload {
+                name: "a".to_string(),
+                data: b"ab".to_vec(),
+                mode: 0o644
+            },
+            Payload {
+                name: "b".to_string(),
+                data: b"cd".to_vec(),
+                mode: 0o644
+            }
         ]
     );
     Ok(())
@@ -104,7 +119,11 @@ fn given_empty_file_and_zero_byte_limits_when_collected_then_empty_payload_is_re
     };
     assert_eq!(
         collect_payloads(root.path(), limits)?,
-        vec![("a".to_string(), vec![])]
+        vec![Payload {
+            name: "a".to_string(),
+            data: vec![],
+            mode: 0o644
+        }]
     );
     Ok(())
 }
@@ -120,7 +139,11 @@ fn given_directory_at_depth_limit_when_collected_then_payload_is_retained() -> T
     };
     assert_eq!(
         collect_payloads(root.path(), limits)?,
-        vec![("a/file".to_string(), b"data".to_vec())]
+        vec![Payload {
+            name: "a/file".to_string(),
+            data: b"data".to_vec(),
+            mode: 0o644
+        }]
     );
     Ok(())
 }
@@ -153,7 +176,11 @@ fn given_file_at_entry_limit_when_collected_then_payload_is_retained() -> TestRe
     };
     assert_eq!(
         collect_payloads(root.path(), limits)?,
-        vec![("a".to_string(), b"data".to_vec())]
+        vec![Payload {
+            name: "a".to_string(),
+            data: b"data".to_vec(),
+            mode: 0o644
+        }]
     );
     Ok(())
 }

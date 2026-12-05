@@ -1,4 +1,6 @@
 mod fixture;
+#[cfg(feature = "memory-shadow")]
+mod memory;
 mod peer;
 mod scenarios;
 

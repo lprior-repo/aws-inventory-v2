@@ -15,9 +15,9 @@ pub struct PgProjectionSnapshot {
 }
 
 pub(super) async fn begin(store: &PgStore) -> Result<PgProjectionSnapshot, StoreError> {
-    let mut tx = store.pool.begin().await?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        .execute(&mut *tx)
+    let mut tx = store
+        .pool
+        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .await?;
     sqlx::query("SELECT 1 FROM resources LIMIT 1")
         .execute(&mut *tx)

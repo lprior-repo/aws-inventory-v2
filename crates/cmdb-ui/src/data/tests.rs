@@ -47,6 +47,34 @@ fn page_replacement_selects_first_and_preserves_visible_selection() {
 }
 
 #[test]
+fn visual_node_count_includes_only_a_missing_selected_fallback() {
+    let mut data = Data::default();
+    assert_eq!(data.visual_node_count(), 0);
+
+    let selected = row("111111111111", "AWS::EC2::VPC", "vpc-a");
+    data.select_row(selected.clone());
+    assert_eq!(data.visual_node_count(), 1);
+
+    data.set_graph(
+        Graph {
+            nodes: vec![selected],
+            ..Graph::default()
+        },
+        None,
+    );
+    assert_eq!(data.visual_node_count(), 1);
+
+    data.set_graph(
+        Graph {
+            nodes: vec![row("111111111111", "AWS::EC2::VPC", "vpc-b")],
+            ..Graph::default()
+        },
+        None,
+    );
+    assert_eq!(data.visual_node_count(), 2);
+}
+
+#[test]
 fn page_replacement_drops_selection_that_disappears() {
     let mut data = Data::default();
     data.replace_page(

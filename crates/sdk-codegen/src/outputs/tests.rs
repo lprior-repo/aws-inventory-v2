@@ -60,6 +60,9 @@ fn field(id: u32, name: &str, sdk_name: &str, shape: ShapeRef, required: bool) -
     FieldModel {
         id,
         name: name.to_owned(),
+        json_name: None,
+        xml_name: None,
+        http_payload: false,
         sdk_name: Some(sdk_name.to_owned()),
         sdk_storage_type: shape.sdk_type.clone(),
         shape,
@@ -134,8 +137,10 @@ fn operation(service: &str, operation: &str, module: &str, output: OutputShape) 
             fields: Vec::new(),
         },
         output,
+        snapshot_wire_fields: Vec::new(),
         snapshot_source_fields: Vec::new(),
         completion_flag_field: None,
+        completion_wire_field: None,
         wire_protocol: None,
     }
 }

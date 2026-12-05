@@ -320,6 +320,14 @@ impl Data {
         graph
     }
 
+    pub fn visual_node_count(&self) -> usize {
+        self.graph.nodes.len().saturating_add(usize::from(
+            self.selected.as_ref().is_some_and(|selected| {
+                !self.graph.nodes.iter().any(|node| node.key == selected.key)
+            }),
+        ))
+    }
+
     pub fn summary(&self) -> String {
         format!(
             "{} accounts · {} inventory records · {} Region/global scopes · {} kind families",

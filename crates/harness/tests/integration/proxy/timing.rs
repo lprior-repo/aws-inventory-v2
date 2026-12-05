@@ -1,5 +1,5 @@
 use super::support::{OK, Server, TestResult, UNSIGNED, exchange, field, request};
-use inventory_harness::proxy::{Config, Proxy, RateLimit, ScopeFilter};
+use inventory_harness::proxy::{Config, Proxy, RateLimit, Scope, ScopeFilter};
 use std::time::Duration;
 
 #[tokio::test(start_paused = true)]
@@ -65,6 +65,42 @@ async fn account_region_and_service_each_isolate_rate_buckets() -> TestResult {
     assert_eq!(proxy.snapshot()?.scopes, 4);
     assert_eq!(proxy.snapshot()?.counters.forwarded, 8);
     assert_eq!(proxy.snapshot()?.counters.rate_limited, 4);
+    super::support::shutdown(proxy).await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn explicit_shared_quota_spans_scopes_without_merging_ordinals() -> TestResult {
+    let _clock = super::clock::FrozenClock::new();
+
+    let server = Server::start(OK).await?;
+    let config = server.config().with_shared_rate_limit(2);
+    let proxy = Proxy::start(config).await?;
+    let first = request("a", "us-east-1", "s3");
+    let second = request("b", "us-east-1", "s3");
+    assert_eq!(exchange(proxy.address(), &first).await?, OK);
+    assert_eq!(exchange(proxy.address(), &second).await?, OK);
+    throttled(&proxy, &first).await?;
+
+    let snapshot = proxy.snapshot()?;
+    assert_eq!(snapshot.counters.requests, 3);
+    assert_eq!(snapshot.counters.rate_limited, 1);
+    let first_scope = Scope::new("a", "us-east-1", "s3")?;
+    let second_scope = Scope::new("b", "us-east-1", "s3")?;
+    let first_ordinals = snapshot
+        .decisions
+        .iter()
+        .filter(|entry| entry.scope == first_scope)
+        .map(|entry| entry.ordinal)
+        .collect::<Vec<_>>();
+    let second_ordinals = snapshot
+        .decisions
+        .iter()
+        .filter(|entry| entry.scope == second_scope)
+        .map(|entry| entry.ordinal)
+        .collect::<Vec<_>>();
+    assert_eq!(first_ordinals, [0, 1]);
+    assert_eq!(second_ordinals, [0]);
     super::support::shutdown(proxy).await?;
     Ok(())
 }

@@ -560,19 +560,22 @@ async fn run(client: &str, op: Op, items: i64, concurrency: usize, requests: u64
     let warm = (requests / 4).max(concurrency as u64 * 8);
     let sdk = (client == "sdk").then(|| sdk_client(op, ep.url(), ep.http()));
     let tls = ep.tls.then(Endpoint::tls_config);
-    let barrier = Arc::new(tokio::sync::Barrier::new(concurrency + 1));
+    let (start_tx, start_rx) = tokio::sync::watch::channel(false);
     let warm_left = Arc::new(AtomicU64::new(warm));
     let left = Arc::new(AtomicU64::new(requests));
     let mut tasks = Vec::new();
+    let mut readiness = Vec::with_capacity(concurrency);
     for _ in 0..concurrency {
-        let (barrier, warm_left, left, sdk, tls, ep) = (
-            barrier.clone(),
+        let (warm_left, left, sdk, tls, ep) = (
             warm_left.clone(),
             left.clone(),
             sdk.clone(),
             tls.clone(),
             ep.clone(),
         );
+        let mut start_rx = start_rx.clone();
+        let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+        readiness.push(ready_rx);
         let is_fast = client == "fast";
         tasks.push(tokio::spawn(async move {
             let mut w = if is_fast {
@@ -591,7 +594,12 @@ async fn run(client: &str, op: Op, items: i64, concurrency: usize, requests: u64
             {
                 w.step(op, items).await;
             }
-            barrier.wait().await;
+            ready_tx
+                .send(())
+                .expect("measurement coordinator is waiting");
+            if start_rx.changed().await.is_err() || !*start_rx.borrow() {
+                return (Vec::new(), 0);
+            }
             let mut lat = Vec::with_capacity(requests as usize / concurrency + 64);
             let mut rows = 0u64;
             while left
@@ -605,9 +613,14 @@ async fn run(client: &str, op: Op, items: i64, concurrency: usize, requests: u64
             (lat, rows)
         }));
     }
-    barrier.wait().await;
+    for ready in readiness {
+        ready.await.expect("worker failed before warmup completed");
+    }
     let (u0, s0) = cpu_time();
     let t0 = Instant::now();
+    start_tx
+        .send(true)
+        .expect("measurement workers are waiting");
     let mut lat = Vec::new();
     let mut rows = 0;
     for t in tasks {

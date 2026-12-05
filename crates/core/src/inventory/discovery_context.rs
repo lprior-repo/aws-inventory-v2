@@ -35,7 +35,61 @@ pub struct DiscoveryFrame {
     request: Record,
 }
 
+#[derive(Clone, Debug)]
+pub struct DiscoveryProjection {
+    response: Record,
+    request: Record,
+}
+
 impl DiscoveryFrame {
+    /// Projects a page's first row and returns request/response projections reusable
+    /// for subsequent rows from this response.
+    pub fn project_first(
+        source: (ServiceId, OperationId, Option<&str>),
+        ordinal: u32,
+        plan: &ContextProjectionPlan,
+        selected: &Record,
+        response: &Record,
+        request: &Record,
+    ) -> Result<(Self, DiscoveryProjection), ContextError> {
+        // Keep the original per-row error order: row zero's selected projection ran
+        // before its response and request projections.
+        let frame = Self {
+            service: source.0,
+            operation: source.1,
+            ordinal,
+            branch: None,
+            selected: projection::project(selected, &plan.selected)?,
+            response: projection::project(response, &plan.response)?,
+            request: projection::project(request, &plan.request)?,
+        }
+        .with_branch(source.2)?;
+        let projection = DiscoveryProjection {
+            response: frame.response.clone(),
+            request: frame.request.clone(),
+        };
+        Ok((frame, projection))
+    }
+
+    pub fn project_with(
+        source: (ServiceId, OperationId, Option<&str>),
+        ordinal: u32,
+        plan: &ContextProjectionPlan,
+        selected: &Record,
+        projection: &DiscoveryProjection,
+    ) -> Result<Self, ContextError> {
+        Self {
+            service: source.0,
+            operation: source.1,
+            ordinal,
+            branch: None,
+            selected: projection::project(selected, &plan.selected)?,
+            response: projection.response.clone(),
+            request: projection.request.clone(),
+        }
+        .with_branch(source.2)
+    }
+
     pub fn project(
         service: ServiceId,
         operation: OperationId,

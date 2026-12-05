@@ -265,6 +265,7 @@ async fn collect(
             retain_target_credentials: 0,
             writer,
             quota_state_entries: usize::try_from(options.quota_state_entries)?,
+            collect_aws_limits: true,
         },
     )
     .await?;

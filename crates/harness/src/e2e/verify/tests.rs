@@ -1,6 +1,17 @@
 use super::*;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+#[test]
+fn observed_sweep_parity_rejects_missing_keys_and_accepts_exact_observation() -> TestResult {
+    let expected = BTreeMap::from([(
+        "AWS::S3::Bucket".to_owned(),
+        BTreeSet::from([("a".to_owned(), "r".to_owned(), "bucket-1".to_owned())]),
+    )]);
+    assert_eq!(missing_observed_keys(&expected, &Keys::new())?, 1);
+    assert_eq!(missing_observed_keys(&expected, &expected)?, 0);
+    Ok(())
+}
+
 pub(super) fn compare_keys(expected: &Keys, actual: &Keys) -> Result<(), HarnessError> {
     compare(expected, actual, &counts_for(actual))
 }

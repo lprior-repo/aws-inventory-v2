@@ -171,8 +171,12 @@ fn xml_members(body: &[u8], names: &[String], query_wrapped: bool) -> Vec<bool> 
         let self_closing = tag.last() == Some(&b'/');
         let name_start = usize::from(closing);
         let name_end = tag
-            .iter()
-            .position(|byte| byte.is_ascii_whitespace() || *byte == b'/')
+            .get(name_start..)
+            .and_then(|name| {
+                name.iter()
+                    .position(|byte| byte.is_ascii_whitespace() || *byte == b'/')
+                    .map(|end| name_start.saturating_add(end))
+            })
             .map_or(tag.len(), crate::transport::preserve);
         let name = tag
             .get(name_start..name_end)
@@ -190,7 +194,7 @@ fn xml_members(body: &[u8], names: &[String], query_wrapped: bool) -> Vec<bool> 
             if member_depth == Some(depth) && mark_member(name, names, &mut found) {
                 break;
             }
-            if query_wrapped && depth == 1 && local_name_ends_result(name) {
+            if query_wrapped && depth == 1 && !self_closing && local_name_ends_result(name) {
                 result_depth = Some(depth.saturating_add(1));
             }
             if !self_closing {
@@ -260,6 +264,38 @@ mod tests {
                 true
             ),
             vec![true]
+        );
+    }
+
+    #[test]
+    fn query_result_scope_ends_at_namespaced_close_and_ignores_self_closing_metadata() {
+        let names = vec!["Tags".to_owned()];
+        assert_eq!(
+            xml_members(
+                b"<q:Response xmlns:q=\"urn:test\"><q:ListThingResult><q:Nested/></q:ListThingResult><q:Metadata><q:Tags/></q:Metadata></q:Response>",
+                &names,
+                true,
+            ),
+            vec![false],
+            "a sibling metadata element must not inherit the closed Result scope",
+        );
+        assert_eq!(
+            xml_members(
+                b"<q:Response xmlns:q=\"urn:test\"><q:EmptyResult/><q:Metadata><q:Tags/></q:Metadata></q:Response>",
+                &names,
+                true,
+            ),
+            vec![false],
+            "a self-closing Result element must not open a member scope",
+        );
+        assert_eq!(
+            xml_members(
+                b"<q:Response xmlns:q=\"urn:test\"><q:ListThingResult><q:Tags/></q:ListThingResult></q:Response>",
+                &names,
+                true,
+            ),
+            vec![true],
+            "namespace prefixes must not hide the Result member",
         );
     }
 

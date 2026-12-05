@@ -59,8 +59,8 @@ async fn full_batches_preserve_page_and_acknowledgement_order() -> TestResult {
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn arrivals_inside_the_flush_window_share_one_durable_commit() -> TestResult {
-    tokio::time::pause();
     let mut pages = items(3).await?.into_iter();
+    tokio::time::pause();
     let (owner, backend) = actor(
         Mode::Success,
         0,

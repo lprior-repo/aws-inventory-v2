@@ -277,3 +277,127 @@ async fn postgres_given_reopened_writer_when_reading_then_the_freshness_report_i
     database.finish().await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_given_empty_or_malformed_history_when_reading_then_contract_is_preserved()
+-> TestResult {
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let store = seed(&database).await?;
+    let pool = PgPool::connect(database.url()).await?;
+    sqlx::query("DELETE FROM inventory.scope_outcomes")
+        .execute(&pool)
+        .await?;
+    let reader = Database::open(database.url()).await?;
+
+    let empty = reader.scope_freshness(100, 1).await?;
+    assert_eq!(empty.now_ms, 100);
+    assert!(empty.scopes.is_empty());
+    assert_eq!(empty.total_scopes, 0);
+    assert_eq!(empty.counts, ScopeOutcomeCounts::default());
+
+    sqlx::query("INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES($1,$2,$3,$4)")
+        .bind("bad-scope")
+        .bind(vec![0_u8])
+        .bind("complete")
+        .bind(10_i64)
+        .execute(&pool)
+        .await?;
+    assert!(matches!(
+        reader.scope_freshness(100, 1).await,
+        Err(ViewError::Store(inventory_read::StoreError::StoredRow))
+    ));
+
+    sqlx::query("DELETE FROM inventory.scope_outcomes")
+        .execute(&pool)
+        .await?;
+    let valid = Attempt {
+        sweep: "sweep-valid",
+        account: "111111111111",
+        region: "us-east-1",
+        service: "example",
+        operation: "ListThings",
+        parent: false,
+        outcome: ScopeOutcome::Complete,
+        at: 10,
+    };
+    let latest_tie = Attempt {
+        sweep: "zz",
+        account: "111111111111",
+        region: "us-east-1",
+        service: "example",
+        operation: "ListThings",
+        parent: false,
+        outcome: ScopeOutcome::Partial,
+        at: 10,
+    };
+    for (attempt, outcome) in [(&valid, "complete"), (&latest_tie, "partial")] {
+        sqlx::query("INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES($1,$2,$3,$4)")
+            .bind(attempt.sweep)
+            .bind(raw_scope_key(attempt)?)
+            .bind(outcome)
+            .bind(attempt.at)
+            .execute(&pool)
+            .await?;
+    }
+    let tied = reader.scope_freshness(100, 1).await?;
+    assert_eq!(tied.total_scopes, 1);
+    let latest_scope = tied.scopes.first().ok_or("expected tied scope")?;
+    assert_eq!(latest_scope.sweep_id, "zz");
+    assert_eq!(latest_scope.outcome, ScopeOutcome::Partial);
+
+    let distinct_tie = Attempt {
+        sweep: "sweep-west",
+        account: "111111111111",
+        region: "us-west-2",
+        service: "example",
+        operation: "ListThings",
+        parent: false,
+        outcome: ScopeOutcome::Complete,
+        at: 10,
+    };
+    sqlx::query("INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES($1,$2,$3,$4)")
+        .bind(distinct_tie.sweep)
+        .bind(raw_scope_key(&distinct_tie)?)
+        .bind("complete")
+        .bind(distinct_tie.at)
+        .execute(&pool)
+        .await?;
+    let boundary = reader.scope_freshness(100, 1).await?;
+    assert_eq!(boundary.total_scopes, 2);
+    let first = boundary.scopes.first().ok_or("expected boundary scope")?;
+    assert_eq!(first.region, "us-east-1");
+
+    sqlx::query("DELETE FROM inventory.scope_outcomes")
+        .execute(&pool)
+        .await?;
+    let unknown = Attempt {
+        sweep: "sweep-unknown",
+        account: "111111111111",
+        region: "us-east-1",
+        service: "other",
+        operation: "ListThings",
+        parent: false,
+        outcome: ScopeOutcome::Failed,
+        at: 20,
+    };
+    for (attempt, outcome) in [(&valid, "complete"), (&unknown, "unknown")] {
+        sqlx::query("INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES($1,$2,$3,$4)")
+            .bind(attempt.sweep)
+            .bind(raw_scope_key(attempt)?)
+            .bind(outcome)
+            .bind(attempt.at)
+            .execute(&pool)
+            .await?;
+    }
+    assert!(matches!(
+        reader.scope_freshness(100, 1).await,
+        Err(ViewError::Store(inventory_read::StoreError::StoredRow))
+    ));
+
+    drop(reader);
+    pool.close().await;
+    store.close().await;
+    database.finish().await?;
+    Ok(())
+}

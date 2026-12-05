@@ -24,6 +24,10 @@ sha2.workspace = true
 uuid = { version = "1.29.2", features = ["v4"] }
 nix = { version = "0.31.3", features = ["resource"] }
 
+[features]
+default = []
+memory-shadow = ["inventory-engine/memory-shadow"]
+
 [dev-dependencies]
 proptest.workspace = true
 minicbor.workspace = true

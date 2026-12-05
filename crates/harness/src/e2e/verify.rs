@@ -8,6 +8,7 @@ pub use coverage::Coverage;
 pub(super) use coverage_status::Selection;
 pub use failures::failed_operations;
 pub use snapshot::capture_baseline;
+use sqlx::Connection;
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Read,
@@ -103,6 +104,75 @@ pub async fn counts(
     verify_keys(database, baseline, &expected).await
 }
 
+/// Verifies that every callable oracle identity was observed by the latest completed sweep.
+/// This prevents a no-op collector invocation from inheriting parity from an older sweep.
+pub async fn latest_sweep_id(database: &str) -> Result<String, HarnessError> {
+    let mut connection = sqlx::postgres::PgConnection::connect(database).await?;
+    let result: Result<String, HarnessError> = sqlx::query_scalar(
+        "SELECT sweep_id FROM inventory.sweeps WHERE ended_at <> 0 ORDER BY started_at DESC,sweep_id DESC LIMIT 1",
+    )
+    .fetch_one(&mut connection)
+    .await
+    .map_err(HarnessError::from);
+    let closed = connection.close().await.map_err(HarnessError::from);
+    let sweep = result?;
+    closed?;
+    Ok(sweep)
+}
+
+pub async fn observed_sweep(
+    database: &str,
+    oracle: &Path,
+    coverage: &Coverage,
+    sweep: &str,
+) -> Result<(), HarnessError> {
+    let expected = verified_keys(oracle_keys(&read_text(oracle)?)?, coverage)?;
+    let mut connection = sqlx::postgres::PgConnection::connect(database).await?;
+    let outcome = async {
+        let kinds: Vec<_> = expected.required.keys().map(String::as_str).collect();
+        let rows: Vec<(String, String, String, String)> = sqlx::query_as(
+            "SELECT kind,account,region,id FROM inventory.resource_scopes WHERE observed_sweep=$1 AND kind=ANY($2) LIMIT 100001",
+        )
+        .bind(sweep)
+        .bind(kinds)
+        .fetch_all(&mut connection)
+        .await?;
+        if rows.len() > 100_000 {
+            return Err(HarnessError::invalid("observed sweep evidence exceeds 100000 rows"));
+        }
+        let observed = rows.into_iter().fold(Keys::new(), |mut observed, (kind, account, region, id)| {
+            observed.entry(kind).or_default().insert((account, region, id));
+            observed
+        });
+        let missing = missing_observed_keys(&expected.required, &observed)?;
+        if missing != 0 {
+            return Err(HarnessError::invalid(format!("sweep did not observe {missing} seeded callable identities")));
+        }
+        Ok(())
+    }
+    .await;
+    let closed = connection.close().await;
+    outcome?;
+    closed?;
+    Ok(())
+}
+
+fn missing_observed_keys(expected: &Keys, observed: &Keys) -> Result<usize, HarnessError> {
+    expected
+        .iter()
+        .try_fold(0usize, |missing, (kind, identities)| {
+            let found = observed.get(kind);
+            missing
+                .checked_add(
+                    identities
+                        .iter()
+                        .filter(|identity| !found.is_some_and(|set| set.contains(*identity)))
+                        .count(),
+                )
+                .ok_or_else(|| HarnessError::invalid("observed identity count overflow"))
+        })
+}
+
 pub(super) async fn counts_with_report(
     database: &str,
     work: &Path,
@@ -151,7 +221,7 @@ async fn verify_keys(
         &mut counts,
         baseline,
         expected,
-        &mut std::io::stdout().lock(),
+        &mut std::io::stderr().lock(),
     )?;
     compare(&expected.required, &actual, &counts)
 }
@@ -167,7 +237,7 @@ fn verified_keys(expected: Keys, coverage: &Coverage) -> Result<Expected, Harnes
         Expected::default(),
         |mut verified, (kind, identities)| {
             if let Some(reason) = coverage.reason(&kind)? {
-                println!(
+                eprintln!(
                     "count {kind} seeded={} not-verified: catalog-deferred ({reason})",
                     identities.len()
                 );
@@ -281,7 +351,7 @@ fn compare(expected: &Keys, actual: &Keys, counts: &Counts) -> Result<(), Harnes
             let keys = expected.get(kind).map_or(&empty, |keys| keys);
             let found = actual.get(kind);
             let count = counts.get(kind).map_or(0, |value| *value);
-            println!("count {kind} expected={} actual={count}", keys.len());
+            eprintln!("count {kind} expected={} actual={count}", keys.len());
             (found.map_or(&empty, |ids| ids) != keys || count != keys.len())
                 .then(|| identity_mismatch(kind, keys, found, count))
         })

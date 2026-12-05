@@ -5,14 +5,12 @@ fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkSe
 
 fn convert_integer_696e7465676572_7(value: &inventory_core::record::Value) -> Result<i32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i32>::try_from(*value).map_err(|_| input_value_error("integer")), _ => Err(input_value_error("integer")) } }
 fn convert_string_737472696e67_6(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("string")) } }
-pub(super) fn convert_list_origin_access_controls(output: &aws_sdk_cloudfront::operation::list_origin_access_controls::ListOriginAccessControlsOutput, exclusions: &inventory_core::record::MemberExclusions, presence: &inventory_sdk_runtime::WirePresence) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
+pub(super) fn convert_list_origin_access_controls(output: &aws_sdk_cloudfront::operation::list_origin_access_controls::ListOriginAccessControlsOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
     let mut fields = std::collections::BTreeMap::new();
-    if presence.contains("OriginAccessControlList") {
-        let field_id = inventory_core::record::FieldId::new(18396).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-        if let Some(member) = output.origin_access_control_list.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-            fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_004::convert_shape_0146(member, 0, exclusions, excluded_fields)?)));
-        }
+    let field_id = inventory_core::record::FieldId::new(18396).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
+    if let Some(member) = output.origin_access_control_list.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_004::convert_shape_0146(member, 0, exclusions, excluded_fields)?)));
     }
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
@@ -25,10 +23,9 @@ let fields = inventory_sdk_runtime::operation_input_fields(&input, &[15756, 1598
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(15756).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_marker(Some(convert_string_737472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(15984).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_max_items(Some(convert_integer_696e7465676572_7(field_value)?)), None => builder, };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let (presence, presence_interceptor) = inventory_sdk_runtime::wire_presence(inventory_sdk_runtime::WireProtocol::Xml, &["OriginAccessControlList"]);
     let output = context.await_sdk(async {
-        builder.customize().interceptor(interceptor).interceptor(presence_interceptor).send().await
+        builder.customize().interceptor(interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))
     }).await.map_err(|error| error.with_decode_ns(capture.decode_ns()))?;
-    capture.finish_page(|| convert_list_origin_access_controls(&output, &context.exclusions(), &presence))
+    capture.finish_page(|| convert_list_origin_access_controls(&output, &context.exclusions()))
 }

@@ -32,8 +32,10 @@ impl page::Page<'_, '_> {
         child_context: &child::Context<'_, '_>,
         chunk: selection::Chunk,
         budget: &mut child::PageContextBudget,
+        projection: &mut Option<inventory_core::inventory::DiscoveryProjection>,
+        cache_projection: bool,
     ) -> Result<PageParts, SweepError> {
-        let contexts = self.contexts(&chunk, budget)?;
+        let contexts = self.contexts(&chunk, budget, projection, cache_projection)?;
         if self.emission == Emission::WorkOnly {
             return self.work_only_parts(&chunk, &contexts, child_context, budget);
         }
@@ -131,19 +133,25 @@ impl page::Page<'_, '_> {
         &self,
         chunk: &selection::Chunk,
         budget: &mut child::PageContextBudget,
+        projection: &mut Option<inventory_core::inventory::DiscoveryProjection>,
+        cache_projection: bool,
     ) -> Result<Vec<DiscoveryContext>, SweepError> {
-        child::contexts_at(
+        child::contexts_at_projected(
             self.plan,
             chunk
                 .items
                 .iter()
                 .zip(chunk.ordinals.iter())
                 .map(|(row, ordinal)| (*ordinal, row)),
-            &self.request.record,
-            &self.response.record,
-            self.ancestry,
-            self.lease.scope(),
+            (
+                &self.request.record,
+                &self.response.record,
+                self.ancestry,
+                self.lease.scope(),
+            ),
             budget,
+            projection,
+            cache_projection,
         )
     }
 

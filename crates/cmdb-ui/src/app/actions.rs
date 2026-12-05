@@ -196,7 +196,7 @@ impl App {
         let node_count = self
             .table(cx)
             .borrow::<ResourceTable>()
-            .map_or(0, |table| table.graph().nodes.len());
+            .map_or(0, |table| table.graph_node_count());
         if let Some(recorder) = self.frame_time_recorder.as_mut() {
             recorder.frame(node_count);
         }

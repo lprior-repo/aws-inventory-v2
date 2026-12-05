@@ -139,7 +139,7 @@ pub(super) fn convert_describe_broker(output: &aws_sdk_mq::operation::describe_b
     if let Some(member) = output.subnet_ids.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
         fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_000::convert_shape_0031(member, 0)?)));
     }
-    if presence.contains("Tags") {
+    if presence.contains("tags") {
         let field_id = inventory_core::record::FieldId::new(27120).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
         if let Some(member) = output.tags.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
             fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_000::convert_shape_0032(member, 0)?)));
@@ -159,7 +159,7 @@ pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkS
 let fields = inventory_sdk_runtime::operation_input_fields(&input, &[3184])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3184).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_broker_id(Some(convert_string_5f5f737472696e67_8(field_value)?)), None => return Err(input_value_error("missing required field BrokerId")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let (presence, presence_interceptor) = inventory_sdk_runtime::wire_presence(inventory_sdk_runtime::WireProtocol::Json, &["Tags"]);
+    let (presence, presence_interceptor) = inventory_sdk_runtime::wire_presence(inventory_sdk_runtime::WireProtocol::Json, &["tags"]);
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).interceptor(presence_interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))

@@ -1,8 +1,9 @@
 use super::{TestResult, pages};
 use inventory_core::inventory::{Observation, ScopeOutcome};
 use inventory_core::record::{Exclusions, Value};
-use inventory_engine::inventory::{PgStore, WorkLease};
+use inventory_engine::inventory::{PgStore, SweepId, WorkLease};
 use sqlx::PgPool;
+use std::collections::BTreeMap;
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
@@ -122,8 +123,7 @@ async fn seed(store: &PgStore) -> TestResult<(WorkLease, WorkLease)> {
             pages::work("refresh", Some(pages::key("parent_b")?))?,
         ])
         .await?;
-    let left = pages::claim(store, "refresh", 10).await?;
-    let right = pages::claim(store, "refresh", 10).await?;
+    let (left, right) = claim_parent_leases(store, "refresh", 10).await?;
     let (_, left) = store
         .commit_page_keeping(
             pages::page(left, vec![observation(Some(true))?], 1, 11),
@@ -229,8 +229,7 @@ async fn retire_one_owner(store: &PgStore, pool: &PgPool, _: &str) -> TestResult
                 pages::work(sweep, Some(pages::key("parent_b")?))?,
             ])
             .await?;
-        let missing = pages::claim(store, sweep, at).await?;
-        let retained = pages::claim(store, sweep, at).await?;
+        let (missing, retained) = claim_parent_leases(store, sweep, at).await?;
         assert_eq!(
             missing.scope().parent().map(|key| key.id.as_str()),
             Some("parent_a")
@@ -257,4 +256,39 @@ async fn retire_one_owner(store: &PgStore, pool: &PgPool, _: &str) -> TestResult
     .await?;
     assert_eq!(state, (None, 7, 1, vec!["parent_b".to_owned()]));
     Ok(())
+}
+
+pub(super) async fn claim_parent_leases(
+    store: &PgStore,
+    sweep: &str,
+    at: i64,
+) -> TestResult<(WorkLease, WorkLease)> {
+    let sweep = SweepId::new(sweep.to_owned())?;
+    let claims = store.claim_batch(&sweep, at, 10_000, 2).await?;
+    let mut by_parent = BTreeMap::new();
+    for lease in claims {
+        let parent = lease_parent_id(&lease)?.to_owned();
+        if by_parent.insert(parent, lease).is_some() {
+            return Err("duplicate lease for parent".into());
+        }
+    }
+    if by_parent.len() != 2 {
+        return Err("expected one lease for each parent".into());
+    }
+    let parent_a = by_parent
+        .remove("parent_a")
+        .ok_or("missing parent_a lease")?;
+    let parent_b = by_parent
+        .remove("parent_b")
+        .ok_or("missing parent_b lease")?;
+    Ok((parent_a, parent_b))
+}
+
+fn lease_parent_id(lease: &WorkLease) -> TestResult<&str> {
+    Ok(lease
+        .scope()
+        .parent()
+        .ok_or("lease has no parent")?
+        .id
+        .as_str())
 }

@@ -7,7 +7,7 @@ fn convert_string_5f5f737472696e67_8(value: &inventory_core::record::Value) -> R
 pub(super) fn convert_list_tags_for_resources(output: &aws_sdk_route53recoveryreadiness::operation::list_tags_for_resources::ListTagsForResourcesOutput, exclusions: &inventory_core::record::MemberExclusions, presence: &inventory_sdk_runtime::WirePresence) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
     let mut fields = std::collections::BTreeMap::new();
-    if presence.contains("Tags") {
+    if presence.contains("tags") {
         let field_id = inventory_core::record::FieldId::new(27120).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
         if let Some(member) = output.tags.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
             fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_000::convert_shape_0008(member, 0)?)));
@@ -23,7 +23,7 @@ pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkS
 let fields = inventory_sdk_runtime::operation_input_fields(&input, &[22269])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(22269).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_resource_arn(Some(convert_string_5f5f737472696e67_8(field_value)?)), None => return Err(input_value_error("missing required field ResourceArn")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
-    let (presence, presence_interceptor) = inventory_sdk_runtime::wire_presence(inventory_sdk_runtime::WireProtocol::Json, &["Tags"]);
+    let (presence, presence_interceptor) = inventory_sdk_runtime::wire_presence(inventory_sdk_runtime::WireProtocol::Json, &["tags"]);
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).interceptor(presence_interceptor).send().await
             .map_err(|error| inventory_sdk_runtime::map_sdk_error(&error))

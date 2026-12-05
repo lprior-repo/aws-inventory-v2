@@ -2,7 +2,9 @@ use anyhow::Result;
 use inventory_aws::model_credentials::ProfileCredentials;
 use inventory_core::inventory::AccountId;
 use inventory_engine::cadence::{Environment, Millis, RunOutcome, Shutdown, Wake, serve};
-use inventory_engine::inventory::{PgStore, RunStart, last_completed_sweep, plan_run};
+use inventory_engine::inventory::{
+    CompleteCatalog, PgStore, RunStart, last_completed_sweep, plan_run,
+};
 use inventory_sweep::{SweepConfig, SweepControl, SweepError, SweepSummary};
 use std::process::ExitCode;
 use tracing::{error, info};
@@ -28,8 +30,8 @@ pub(super) async fn run(options: ServeArgs) -> Result<ExitCode> {
     let sweep_config = sweep_config(&options);
     sweep_config.validate_transport_overrides()?;
     let catalog_bytes = read_catalog(&options.catalog)?;
-    let store = open_store(&options.database, &catalog_bytes).await?;
-    let result = serve_store(&options, interval, sweep_config, catalog_bytes, &store).await;
+    let (store, catalog) = open_store(&options.database, &catalog_bytes).await?;
+    let result = serve_store(&options, interval, sweep_config, &catalog, &store).await;
     store.close().await;
     result
 }
@@ -38,7 +40,7 @@ async fn serve_store(
     options: &ServeArgs,
     interval: std::time::Duration,
     sweep_config: SweepConfig,
-    catalog_bytes: Vec<u8>,
+    catalog: &CompleteCatalog<'_>,
     store: &PgStore,
 ) -> Result<ExitCode> {
     let profiles = load_profiles(options).await?;
@@ -55,7 +57,7 @@ async fn serve_store(
     let shutdown = Shutdown::new();
     let watcher = shutdown::watch(&shutdown)?;
     let env = ServeEnv {
-        catalog_bytes,
+        catalog,
         store,
         profiles,
         sweep_config,
@@ -143,36 +145,28 @@ fn sweep_config(options: &ServeArgs) -> SweepConfig {
     }
 }
 
-struct ServeEnv<'a> {
-    catalog_bytes: Vec<u8>,
+struct ServeEnv<'a, 'catalog> {
+    catalog: &'a inventory_core::catalog::runtime::RuntimeCatalog<'catalog>,
     store: &'a PgStore,
     profiles: Vec<ProfileConfig>,
     sweep_config: SweepConfig,
     shutdown: Shutdown,
 }
 
-impl ServeEnv<'_> {
-    fn catalog(&self) -> inventory_core::catalog::runtime::RuntimeCatalog<'_> {
-        inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&self.catalog_bytes)
-            .unwrap_or_else(|_| {
-                std::process::exit(1);
-            })
-    }
-
+impl ServeEnv<'_, '_> {
     /// Profile identity: resolved once from the credentials, then retained.
     async fn account(&self, profile: &ProfileConfig) -> Result<AccountId, SweepError> {
         let mut cached = profile.account.lock().await;
         if let Some(account) = cached.as_ref() {
             return Ok(account.clone());
         }
-        let catalog = self.catalog();
         let resolved = tokio::select! {
             biased;
             () = self.shutdown.requested() => {
                 return Err(inventory_engine::limiter::ApiError::Cancelled.into());
             }
             resolved = inventory_sweep::resolve_account(
-                &catalog,
+                self.catalog,
                 &self.sweep_config,
                 &profile.credentials,
             ) => resolved?,
@@ -237,7 +231,7 @@ fn classify(result: &Result<SweepSummary, SweepError>, profile: &str) -> RunOutc
     }
 }
 
-impl Environment for ServeEnv<'_> {
+impl Environment for ServeEnv<'_, '_> {
     fn now(&self) -> Millis {
         use std::time::{SystemTime, UNIX_EPOCH};
         let elapsed = SystemTime::now()
@@ -313,7 +307,6 @@ impl Environment for ServeEnv<'_> {
             }
         };
         info!(profile = profile.name, resume, "starting sweep");
-        let catalog = self.catalog();
         let config = SweepConfig {
             resume,
             phase_origin: Some(std::time::Instant::now()),
@@ -323,8 +316,14 @@ impl Environment for ServeEnv<'_> {
             cancel: self.shutdown.token(),
             ..SweepControl::default()
         };
-        let result =
-            inventory_sweep::run(&catalog, self.store, config, &profile.credentials, control).await;
+        let result = inventory_sweep::run(
+            self.catalog,
+            self.store,
+            config,
+            &profile.credentials,
+            control,
+        )
+        .await;
         classify(&result, &profile.name)
     }
 }
