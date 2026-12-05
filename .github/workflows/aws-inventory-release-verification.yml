@@ -1,0 +1,74 @@
+name: AWS Inventory release verification
+
+on:
+  push:
+    branches:
+      - codex/aws-inventory-release-verification-11893780
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        gate: [check, clippy, release, fleet]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1189378060c1b83175800cab2df18ccd386a18d5
+          lfs: true
+          persist-credentials: false
+      - name: Restore pinned model input and Rust compiler
+        run: |
+          git submodule update --init --depth 1 -- .local/aws-models
+          rustup toolchain install 1.100.0 --profile minimal --component clippy
+          rustc --version
+          git rev-parse HEAD
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake pkg-config libx11-dev libxcursor-dev libxrandr-dev libxi-dev libasound2-dev libpulse-dev libgl1-mesa-dev libwayland-dev libxkbcommon-dev
+      - name: Bootstrap the pinned catalog
+        run: |
+          cargo run --locked --release -j 2 -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
+          sha256sum --check MANIFEST.sha256
+      - name: Check every workspace target
+        if: matrix.gate == 'check'
+        run: cargo check --locked --workspace --all-targets --all-features --keep-going -j 2
+      - name: Run strict source Clippy
+        if: matrix.gate == 'clippy'
+        run: cargo clippy --locked --workspace --lib --bins --examples --all-features --no-deps --keep-going -j 2 -- -D warnings
+      - name: Compile actual release profile
+        if: matrix.gate == 'release'
+        run: |
+          cargo rustc --locked --release --features fleet,memory-shadow --bin aws-inventory -j 2 -- -C link-arg=-Wl,--threads=1
+          target/release/aws-inventory --version
+          target/release/aws-inventory fleet --help
+      - name: Install PostgreSQL 18
+        if: matrix.gate == 'fleet'
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          curl --fail --silent --show-error https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc >/dev/null
+          echo 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y postgresql-18
+          echo '/usr/lib/postgresql/18/bin' >> "$GITHUB_PATH"
+      - name: Exercise fleet and memory publication against local TLS
+        if: matrix.gate == 'fleet'
+        env:
+          INVENTORY_FLEET_PROBE_ACCOUNTS: "1"
+          INVENTORY_FLEET_PROBE_ROOTS: "8"
+          INVENTORY_FLEET_PROBE_PAGES: "4"
+          INVENTORY_FLEET_PROBE_ROWS: "64"
+        run: |
+          cargo run --locked --profile fast -j 2 -p inventory-harness --bin inventory-harness -- postgres fixture -- \
+            cargo test --locked --profile fast -j 2 --features fleet,memory-shadow --test integration \
+            fleet_e2e:: sweep_pagination_contract:: sweep_tag_endpoint_contract:: sweep_ctrl_c:: \
+            -- --ignored --nocapture --test-threads=1
