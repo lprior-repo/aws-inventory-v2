@@ -144,7 +144,7 @@ fn ledger_names(
                 issue = Some(
                     format!("database ledger contains invalid trailing bytes at {valid}").into(),
                 );
-                std::str::from_utf8(&bytes[..valid]).unwrap_or_default()
+                std::str::from_utf8(bytes.get(..valid).unwrap_or_default()).unwrap_or_default()
             }
         };
         for (index, line) in text.split_inclusive('\n').enumerate() {
@@ -171,7 +171,7 @@ fn ledger_names(
                     Some("refusing cleanup of a database outside this worker's ownership".into());
                 break;
             }
-            if state == "owned" && states.get(name) != Some(&"pending") {
+            if state == "owned" && states.get(name) != Some(&false) {
                 issue =
                     Some("database ledger confirmed a name without a pending registration".into());
                 break;
@@ -183,13 +183,17 @@ fn ledger_names(
             // A later pending state is conservative if a ledger write was
             // interrupted around confirmation: never turn ambiguity into a
             // destructive DROP.
-            states.insert(name.to_owned(), state);
+            states.insert(name.to_owned(), state == "owned");
         }
     }
+    let unresolved = states.values().any(|owned| !owned);
     let owned = states
         .into_iter()
-        .filter_map(|(name, state)| (state == "owned").then_some(name))
+        .filter_map(|(name, owned)| owned.then_some(name))
         .collect();
+    if issue.is_none() && unresolved {
+        issue = Some("database ledger contains unresolved pending registrations".into());
+    }
     Ok((owned, issue))
 }
 
@@ -302,9 +306,9 @@ mod tests {
         let ledger = root.path().join("db-names");
         std::fs::write(
             &ledger,
-            "pending\tinv_t_00000064_7b_12345678\nowned\tinv_t_00000064_7b_12345678\npending\tinv_t_00000064_7c_12345678\n",
+            "pending\tinv_t_00000064_7b_12345678\nowned\tinv_t_00000064_7b_12345678\npending\tinv_t_00000064_7b_87654321\n",
         )?;
-        let names = registered_names(root.path(), 123, 100)?;
+        let (names, issue) = ledger_names(root.path(), 123, 100)?;
         check(
             names.len() == 1,
             "pending database was made cleanup-eligible",
@@ -313,6 +317,7 @@ mod tests {
             names.contains("inv_t_00000064_7b_12345678"),
             "owned database was not retained for cleanup",
         )?;
+        check(issue.is_some(), "pending database was not reported")?;
         std::fs::write(&ledger, "inv_t_00000064_7b_12345678\n")?;
         check(
             registered_names(root.path(), 123, 100).is_err(),
@@ -322,16 +327,21 @@ mod tests {
     }
 
     #[test]
-    fn cleanup_rejects_overlong_ledger_even_when_entries_repeat() -> super::SuiteResult {
+    fn cleanup_reports_more_than_110_registered_databases() -> super::SuiteResult {
         let root = tempfile::tempdir()?;
-        std::fs::write(
-            root.path().join("db-names"),
-            "inv_t_00000064_7b_12345678\n".repeat(111),
-        )?;
+        let mut ledger = String::new();
+        for random in 0..110_u32 {
+            let name = format!("inv_t_00000064_7b_{random:08x}");
+            ledger.push_str(&format!("pending\t{name}\nowned\t{name}\n"));
+        }
+        ledger.push_str("pending\tinv_t_00000064_7b_abcdef01\n");
+        std::fs::write(root.path().join("db-names"), ledger)?;
+        let (names, issue) = ledger_names(root.path(), 123, 100)?;
         check(
-            registered_names(root.path(), 123, 100).is_err(),
-            "ledger accepted excess entries",
+            names.len() == 110,
+            "complete registrations were discarded after the cap",
         )?;
+        check(issue.is_some(), "excess registration was not reported")?;
         Ok(())
     }
 
