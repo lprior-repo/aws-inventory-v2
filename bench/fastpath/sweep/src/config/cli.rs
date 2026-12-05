@@ -92,10 +92,17 @@ pub struct Cli {
     #[arg(long, value_name = "K", default_value_t = crate::shard::DEFAULT_SHARDS)]
     pub shards: usize,
 
-    /// Maximum complete root lanes per name-split scope (CloudWatch Logs, SSM), from 2 to 1024.
-    /// A scope falls back to one chain when its full modeled alphabet does not fit.
+    /// Requests per name-split scope (CloudWatch Logs, SSM), from 2 to 1024: its name leaves plus
+    /// its exact-name shards. A scope falls back to one chain when its full modeled alphabet does
+    /// not fit.
     #[arg(long, value_name = "N", default_value_t = crate::shard::DEFAULT_NAME_SHARDS)]
     pub name_shards: usize,
+
+    /// Every Nth sweep of an account runs its name-split scopes unsharded, so a name the shard
+    /// plan cannot reach is listed at least that often. The sweeps of the account are counted
+    /// from the database. 0 turns reconciliation off.
+    #[arg(long, value_name = "N", default_value_t = crate::shard::DEFAULT_RECONCILE_EVERY)]
+    pub shard_reconcile_every: u32,
 
     /// Delete scopes (account, table and region) whose last OK sweep is older than this many
     /// days, with their rows. Off by default.
@@ -139,6 +146,7 @@ impl std::fmt::Debug for Cli {
             .field("shard_pages", &self.shard_pages)
             .field("shards", &self.shards)
             .field("name_shards", &self.name_shards)
+            .field("shard_reconcile_every", &self.shard_reconcile_every)
             .field(
                 "forget_scopes_older_than_days",
                 &self.forget_scopes_older_than_days,

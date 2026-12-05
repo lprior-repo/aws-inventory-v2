@@ -142,6 +142,8 @@ pub struct Sharding {
     pub shard_pages: u32,
     pub shards: usize,
     pub name_shards: usize,
+    /// Every this many sweeps of the account runs its name scopes unsharded. Zero never does.
+    pub reconcile_every: u32,
     /// The database to learn from. `None` without a database, so nothing is sharded.
     pub learn: Option<Writers>,
 }
@@ -171,6 +173,8 @@ pub async fn collect(
         capture: Capture::Account,
         record: selection.selects(identity_entry),
         shard: None,
+        reconcile: false,
+        verify: None,
     };
     // Explicit regions are already authoritative, so do not construct or
     // start DescribeRegions. This keeps a broad/default explicit-region sweep
@@ -188,6 +192,8 @@ pub async fn collect(
                 capture: Capture::RegionNames,
                 record: selection.selects(discovery_entry),
                 shard: None,
+                reconcile: false,
+                verify: None,
             };
             tokio::spawn(chain::run(shared.clone(), discovery))
         })
@@ -312,6 +318,7 @@ fn unknown_regions(
         .filter(|e| endpoints::global_host(&e.meta).is_none())
         .map(|entry| ChainResult {
             shard: None,
+            kind: None,
             entry,
             region: UNKNOWN_REGION.to_owned(),
             record: true,
@@ -381,6 +388,7 @@ async fn plan_for(
             sharding.shard_pages,
             sharding.shards,
             sharding.name_shards,
+            sharding.reconcile_every,
             learned,
         ),
         Ok(Err(e)) => {
@@ -638,6 +646,7 @@ mod tests {
                 shard_pages: 0,
                 shards: 0,
                 name_shards: 0,
+                reconcile_every: 0,
                 learn: None,
             },
         )

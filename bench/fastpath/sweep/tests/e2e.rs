@@ -732,6 +732,23 @@ async fn shard_outcomes(db: &Client, sweep_id: i64) -> Vec<(String, String, Stri
     .collect()
 }
 
+/// Every outcome with a `shard_kind`: (service, operation, region, kind, shard, status).
+async fn shard_kinds(
+    db: &Client,
+    sweep_id: i64,
+) -> Vec<(String, String, String, String, Option<String>, String)> {
+    db.query(
+        "SELECT service, operation, region, shard_kind, shard, status FROM fastsweep.outcomes \
+         WHERE sweep_id = $1 AND shard_kind IS NOT NULL ORDER BY service, operation, region, shard",
+        &[&sweep_id],
+    )
+    .await
+    .expect("shard kind query")
+    .iter()
+    .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5)))
+    .collect()
+}
+
 /// `DescribeNetworkInterfaces` becomes `describe_network_interfaces`, as the table names have it.
 fn snake(name: &str) -> String {
     let mut out = String::new();
@@ -917,6 +934,23 @@ const NAME_TABLES: &[(&str, &str)] = &[
     ("ssm_describe_parameters", "name"),
 ];
 
+/// The name-split listings as (table, service, operation, kind of their exact-name shards). Logs
+/// lists one exact name per request; SSM lists up to fifty of them per `Equals` request.
+const NAME_SCOPES: &[(&str, &str, &str, &str)] = &[
+    (
+        "cloudwatch_logs_describe_log_groups",
+        "cloudwatch_logs",
+        "DescribeLogGroups",
+        "exact",
+    ),
+    (
+        "ssm_describe_parameters",
+        "ssm",
+        "DescribeParameters",
+        "equals",
+    ),
+];
+
 /// The expectation restricted to some tables.
 fn only_tables(all: &Expected, tables: &[&str]) -> Expected {
     Expected(
@@ -1013,6 +1047,25 @@ fn e2e_name_shards_list_a_name_equal_to_an_expanded_prefix() {
             "both name listings were sharded: {shards:?}"
         );
         assert!(shards.iter().all(|s| s.3 == "ok"), "{shards:?}");
+        // Exact-name shards exist for the prefixes the tree expanded, and the tree expands only
+        // where the names are heavy: the hot region. Each name scope issued its exact-name shards
+        // there, one per expanded prefix (`/aws/lambda/` and `/app/` among them), and all are ok.
+        let kinds = shard_kinds(&db, id).await;
+        for (table, service, operation, exact_kind) in NAME_SCOPES {
+            let (hot, _) = want_b.0[*table]
+                .iter()
+                .max_by_key(|(_, n)| **n)
+                .expect("a name scope with rows");
+            let exact: Vec<_> = kinds
+                .iter()
+                .filter(|k| k.0 == *service && k.1 == *operation && k.3 == *exact_kind)
+                .collect();
+            assert!(
+                exact.iter().any(|k| k.2 == *hot),
+                "{table}: exact shards in the hot region {hot}: {exact:?}"
+            );
+            assert!(exact.iter().all(|k| k.5 == "ok"), "{table}: {exact:?}");
+        }
         // The exact name is listed once in every region that has names, and nowhere else.
         for (table, column) in NAME_TABLES {
             let exact = if *table == "ssm_describe_parameters" {
@@ -1042,4 +1095,229 @@ fn e2e_name_shards_list_a_name_equal_to_an_expanded_prefix() {
         }
     });
     drop(mock_b);
+}
+
+/// Keeps one table's rows from `earlier` in the regions listed, and takes the rest from `want`.
+fn keeping_regions(
+    want: &Expected,
+    table: &str,
+    earlier: &Expected,
+    regions: &BTreeSet<String>,
+) -> Expected {
+    let mut out = want.clone();
+    for region in regions {
+        if let Some(n) = earlier.0.get(table).and_then(|r| r.get(region)) {
+            out.0
+                .entry(table.to_owned())
+                .or_default()
+                .insert(region.clone(), *n);
+        }
+    }
+    out
+}
+
+#[test]
+#[ignore = "needs FASTPATH_MODELS, PostgreSQL 16 and a build of the mock; run with --ignored"]
+fn e2e_name_shards_fail_an_unsorted_or_case_variant_listing_and_keep_their_rows() {
+    let work = std::env::temp_dir().join(format!("fastsweep-e2e-badnames-{}", std::process::id()));
+    fs::create_dir_all(&work).expect("work dir");
+    if is_root() {
+        run(
+            Command::new("chown").arg("nobody:nogroup").arg(&work),
+            "chown work dir",
+        );
+    }
+    let pg = Postgres::start();
+    let db_url = pg.url();
+    let services = "cloudwatch_logs,ssm";
+    let hot = [
+        "--hot-region",
+        "0",
+        "--hot-items",
+        "DescribeLogGroups=400,DescribeParameters=400",
+    ];
+    let tables: Vec<&str> = NAME_TABLES.iter().map(|(t, _)| *t).collect();
+    let log_table = NAME_TABLES[0].0;
+
+    // 1. The previous sweep: unsharded, plain names. Its rows are what a failed scope keeps.
+    let mut plain = vec!["--seed", "21"];
+    plain.extend(hot);
+    let (mock_a, exp_a) = start_mock(&work, "bad-plain", &plain);
+    let a = run_sweep(
+        &work,
+        "bad-plain",
+        &mock_a,
+        &db_url,
+        &["--shard-pages", "0", "--services", services],
+    );
+    assert!(a.status.success(), "unsharded sweep failed:\n{}", a.stderr);
+    drop(mock_a);
+
+    // 2. The same names, from a service that breaks one assumption of the shard plan: its log
+    //    groups come back unsorted, or its prefixes match in any case. Only the log group shards
+    //    of the regions where the service broke fail; they keep sweep 1's rows. Every other shard
+    //    is ok and moves on. Sweep 2's exact names give the exact-name shards something to find.
+    for (label, flag, code) in [
+        ("unsorted", "--unsorted-log-groups", "ShardOrderViolation"),
+        ("ci", "--ci-prefix", "ShardMismatch"),
+    ] {
+        let mut flags = vec!["--seed", "21", "--exact-names", flag];
+        flags.extend(hot);
+        let (mock_b, exp_b) = start_mock(&work, &format!("bad-{label}"), &flags);
+        let b = run_sweep(
+            &work,
+            &format!("bad-{label}"),
+            &mock_b,
+            &db_url,
+            &["--shard-pages", "1", "--services", services],
+        );
+        assert_eq!(
+            b.status.code(),
+            Some(3),
+            "a partial sweep exits 3 ({label}):\n{}",
+            b.stderr
+        );
+        block_on(async {
+            let db = pg.client().await;
+            let id = latest_sweep_id(&db).await;
+            assert_eq!(sweep_status(&db, id).await, "partial", "{label}");
+            let logs: Vec<_> = outcomes(&db, id)
+                .await
+                .into_iter()
+                .filter(|o| o.0 == "cloudwatch_logs")
+                .collect();
+            let failed: BTreeSet<String> = logs
+                .iter()
+                .filter(|o| o.3 == "error")
+                .map(|o| o.2.clone())
+                .collect();
+            assert!(!failed.is_empty(), "{label}: some log group shard failed");
+            for o in &logs {
+                if o.3 == "error" {
+                    assert_eq!(o.4.as_deref(), Some(code), "{label}: {o:?}");
+                }
+            }
+            let ssm_failed = outcomes(&db, id)
+                .await
+                .into_iter()
+                .filter(|o| o.0 == "ssm" && o.3 != "ok")
+                .count();
+            assert_eq!(
+                ssm_failed, 0,
+                "{label}: the parameter listing is not broken"
+            );
+            // The failed regions keep sweep 1's log groups. The others list sweep 2's, and so do
+            // all the parameters.
+            let want = keeping_regions(
+                &only_tables(&exp_b, &tables),
+                log_table,
+                &only_tables(&exp_a, &tables),
+                &failed,
+            );
+            assert_rows(&db, &want, label).await;
+        });
+        drop(mock_b);
+    }
+    let _ = fs::remove_dir_all(&work);
+}
+
+#[test]
+#[ignore = "needs FASTPATH_MODELS, PostgreSQL 16 and a build of the mock; run with --ignored"]
+fn e2e_reconcile_lists_name_scopes_whole_on_every_nth_sweep() {
+    let work = std::env::temp_dir().join(format!("fastsweep-e2e-reconcile-{}", std::process::id()));
+    fs::create_dir_all(&work).expect("work dir");
+    if is_root() {
+        run(
+            Command::new("chown").arg("nobody:nogroup").arg(&work),
+            "chown work dir",
+        );
+    }
+    let pg = Postgres::start();
+    let db_url = pg.url();
+    let tables: Vec<&str> = NAME_TABLES.iter().map(|(t, _)| *t).collect();
+    let services = "cloudwatch_logs,ssm";
+    let hot = [
+        "--hot-region",
+        "0",
+        "--hot-items",
+        "DescribeLogGroups=400,DescribeParameters=400",
+    ];
+    let mut flags = vec!["--seed", "21"];
+    flags.extend(hot);
+    let (mock, exp) = start_mock(&work, "reconcile", &flags);
+    let want = only_tables(&exp, &tables);
+
+    // Sweep 1 has no earlier sweep to learn from, so it is unsharded.
+    let first = run_sweep(
+        &work,
+        "reconcile-1",
+        &mock,
+        &db_url,
+        &["--shard-pages", "0", "--services", services],
+    );
+    assert!(first.status.success(), "{}", first.stderr);
+
+    // Sweep 2 is the second of the account, so with --shard-reconcile-every 2 its name scopes run
+    // whole, and each is marked as a reconcile chain.
+    let second = run_sweep(
+        &work,
+        "reconcile-2",
+        &mock,
+        &db_url,
+        &[
+            "--shard-pages",
+            "1",
+            "--shard-reconcile-every",
+            "2",
+            "--services",
+            services,
+        ],
+    );
+    assert!(second.status.success(), "{}", second.stderr);
+    block_on(async {
+        let db = pg.client().await;
+        assert_rows(&db, &want, "reconcile sweep").await;
+        let id = latest_sweep_id(&db).await;
+        let kinds = shard_kinds(&db, id).await;
+        let name_kinds: Vec<_> = kinds
+            .iter()
+            .filter(|k| services.contains(k.0.as_str()))
+            .collect();
+        assert!(!name_kinds.is_empty(), "the name scopes were marked");
+        assert!(
+            name_kinds
+                .iter()
+                .all(|k| k.3 == "reconcile" && k.4.is_none()),
+            "name scopes run whole on a reconcile sweep: {name_kinds:?}"
+        );
+    });
+
+    // Sweep 3 is the third: not a reconcile sweep, so the name scopes are sharded again.
+    let third = run_sweep(
+        &work,
+        "reconcile-3",
+        &mock,
+        &db_url,
+        &[
+            "--shard-pages",
+            "1",
+            "--shard-reconcile-every",
+            "2",
+            "--services",
+            services,
+        ],
+    );
+    assert!(third.status.success(), "{}", third.stderr);
+    block_on(async {
+        let db = pg.client().await;
+        assert_rows(&db, &want, "sharded sweep").await;
+        let id = latest_sweep_id(&db).await;
+        let kinds = shard_kinds(&db, id).await;
+        assert!(
+            kinds.iter().any(|k| k.3 == "exact") && kinds.iter().all(|k| k.3 != "reconcile"),
+            "name scopes are sharded again: {kinds:?}"
+        );
+    });
+    drop(mock);
+    let _ = fs::remove_dir_all(&work);
 }

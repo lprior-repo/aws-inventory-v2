@@ -437,9 +437,20 @@ modules, and `--include list_resources` adds the opt-in operation.
 
 **Sharding.** With a database, scopes that met `--shard-pages` in their latest successful
 history can be split across chains. `--shard-pages 0` disables sharding. EC2 splits by
-resource-ID ranges. CloudWatch Logs and SSM use complete one-character name lanes from each
-service's modeled alphabet; if the full alphabet does not fit `--name-shards` or cannot be
-proved complete, the scope uses one unsharded chain. SSM packs up to 50 lanes per request.
+resource-ID ranges. CloudWatch Logs and SSM split by name. Their leaves are name prefixes that
+cover every name over the service's modeled alphabet, and a heavy prefix is replaced by one
+child per character while the `--name-shards` budget allows. Each expanded prefix also gets an
+exact-name shard. Logs lists one prefix per request, and SSM packs up to 50 prefixes per
+request. If the full alphabet does not fit the budget, the scope uses one unsharded chain.
+
+Each name shard checks its rows by bytes: a Logs shard's names must ascend, and every row
+must match the prefix or value that listed it. A name scope must not list a name twice. A
+violated check fails that shard with `ShardOrderViolation`, `ShardMismatch` or
+`ShardDuplicate`, so the scope keeps its previous rows. Every `--shard-reconcile-every`
+sweeps of an account (default 10, 0 turns it off), its name scopes run unsharded, so a name
+the plan cannot reach is listed at least that often. The outcome `shard_kind` records
+`reconcile` for those chains, and the kind of every other shard (`prefix`, `begins`,
+`exact`, `equals`, `filter`).
 
 **Timeouts and budgets.**
 
@@ -458,8 +469,11 @@ proved complete, the scope uses one unsharded chain. SSM packs up to 50 lanes pe
   256 KiB steps before decoding a page. HTTP response bodies have separate per-connection
   caps of 64 MiB on the wire and after decompression; this temporary memory is outside the
   row-batch budget.
-- `--name-shards` (default 1024) caps the complete root lanes used for name-split scopes.
-  Scopes whose alphabet exceeds the cap fall back to one chain.
+- `--name-shards` (default 1024) caps the requests of each name-split scope: its leaves plus
+  its exact-name shards. SSM's `Equals` and packed `BeginsWith` requests never add more than
+  that. Scopes whose alphabet exceeds the cap fall back to one chain.
+- `--shard-reconcile-every N` (default 10, 0 is off) runs name-split scopes unsharded on every
+  Nth sweep of the account.
 - `--writers N` (default 4, 1 to 64) sets the connections that load batches into PostgreSQL.
 
 **Retries.** Throttling, 5xx and connection errors are retried with exponential backoff

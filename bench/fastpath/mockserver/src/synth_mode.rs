@@ -58,6 +58,10 @@ pub struct Config {
     /// The first log group and parameter of each scope are named exactly like an expanded
     /// prefix of the name tree (`/aws/lambda/`, `/app/`), so a sharded sweep must find them.
     pub exact_names: bool,
+    /// Log groups come back in generation order, not sorted by name (`--unsorted-log-groups`).
+    pub unsorted_log_groups: bool,
+    /// Log group prefixes match case-insensitively (`--ci-prefix`).
+    pub ci_prefix: bool,
 }
 
 /// Largest page count a request may produce (the synthesizer's own cap).
@@ -85,6 +89,8 @@ pub fn parse_args(args: &[String]) -> Result<Config, String> {
         deny_shards: Vec::new(),
         hot: None,
         exact_names: false,
+        unsorted_log_groups: false,
+        ci_prefix: false,
     };
     let mut have_models = false;
     let mut it = args.iter();
@@ -140,6 +146,8 @@ pub fn parse_args(args: &[String]) -> Result<Config, String> {
                 .push(parse_shard_deny(&value("--deny-shard")?)?),
             "--no-gzip" => cfg.gzip = false,
             "--exact-names" => cfg.exact_names = true,
+            "--unsorted-log-groups" => cfg.unsorted_log_groups = true,
+            "--ci-prefix" => cfg.ci_prefix = true,
             "--page-cap" => {
                 let cap = num(value("--page-cap")?, "--page-cap")?;
                 if cap == 0 {
@@ -214,6 +222,8 @@ struct State {
     shards: usize,
     deny_shards: Vec<(String, String, usize)>,
     exact_names: bool,
+    unsorted_log_groups: bool,
+    ci_prefix: bool,
 }
 
 /// Runs the synth-driven mock until SIGINT or SIGTERM.
@@ -253,6 +263,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         shards: cfg.shards,
         deny_shards: cfg.deny_shards.clone(),
         exact_names: cfg.exact_names,
+        unsorted_log_groups: cfg.unsorted_log_groups,
+        ci_prefix: cfg.ci_prefix,
     });
     if cfg.warm {
         let (count, took) = warm(&state, cfg.threads)?;
@@ -714,10 +726,18 @@ fn sharded_reply(st: &State, entry: &Op, scope: Scope, head: &Head, body: &[u8])
                 .collect();
             let names = name_items(NameKind::LogGroups, base, total, st.exact_names);
             let mut matched: Vec<usize> = (0..names.len())
-                .filter(|&g| shard::begins_with_any(&prefixes, &names[g]))
+                .filter(|&g| {
+                    if st.ci_prefix {
+                        shard::begins_with_any_ci(&prefixes, &names[g])
+                    } else {
+                        shard::begins_with_any(&prefixes, &names[g])
+                    }
+                })
                 .collect();
-            // DescribeLogGroups lists in ASCII order of name.
-            matched.sort_by(|&a, &b| names[a].cmp(&names[b]));
+            // DescribeLogGroups lists in ASCII order of name, unless the mock is told otherwise.
+            if !st.unsorted_log_groups {
+                matched.sort_by(|&a, &b| names[a].cmp(&names[b]));
+            }
             ("logGroupName", names, matched)
         }
         fastpath::shard::Shard::BeginsWith { .. } => {
@@ -1196,6 +1216,8 @@ mod tests {
             shards: 16,
             deny_shards: Vec::new(),
             exact_names: false,
+            unsorted_log_groups: false,
+            ci_prefix: false,
         };
         let body = b"Action=ListRoles&Version=2010-05-08";
         let head = signed_form_head("iam.amazonaws.com", "us-east-1", "iam", body);
@@ -1283,6 +1305,8 @@ mod tests {
             shards: 16,
             deny_shards: Vec::new(),
             exact_names: false,
+            unsorted_log_groups: false,
+            ci_prefix: false,
         };
         let list = |body: &str| {
             let head = signed_form_head(

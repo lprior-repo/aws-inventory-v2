@@ -21,6 +21,8 @@ pub struct NameScope {
 /// Pages and name heads by (service, operation, region). Missing scopes have no learned count.
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct Learned {
+    /// Sweeps of the account before this one, whatever their status.
+    sweeps: u64,
     pages: HashMap<(String, String, String), u64>,
     /// `(first fastpath::shard::NAME_DEPTH characters of a name, names with that head)`.
     heads: HashMap<(String, String, String), Vec<(String, u64)>>,
@@ -37,6 +39,15 @@ fn unsharded_pages(sum: i64, responses: i64) -> u64 {
 }
 
 impl Learned {
+    /// How many sweeps the account had before this one. Every Nth sweep reconciles.
+    pub fn sweeps(&self) -> u64 {
+        self.sweeps
+    }
+
+    pub fn set_sweeps(&mut self, sweeps: u64) {
+        self.sweeps = sweeps;
+    }
+
     pub fn insert(&mut self, service: &str, operation: &str, region: &str, pages: u64) {
         self.pages.insert(key(service, operation, region), pages);
     }
@@ -123,6 +134,15 @@ pub async fn load(
         .await
         .map_err(db)?;
     let mut learned = Learned::default();
+    let sweeps: i64 = client
+        .query_one(
+            "SELECT count(*)::int8 FROM fastsweep.sweeps WHERE account = $1",
+            &[&account],
+        )
+        .await
+        .map_err(db)?
+        .get(0);
+    learned.set_sweeps(u64::try_from(sweeps).unwrap_or(0));
     for row in rows {
         let service: String = row.get(0);
         let operation: String = row.get(1);
@@ -172,6 +192,7 @@ mod tests {
 
     #[test]
     fn a_missing_scope_has_no_learned_pages_or_heads() {
+        assert_eq!(Learned::default().sweeps(), 0);
         let mut learned = Learned::default();
         learned.insert("ec2", "DescribeInstances", "us-east-1", 59);
         assert_eq!(learned.pages("ec2", "DescribeInstances", "us-east-1"), 59);

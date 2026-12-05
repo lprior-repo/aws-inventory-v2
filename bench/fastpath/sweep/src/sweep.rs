@@ -392,6 +392,7 @@ async fn sweep(
         shard_pages: cfg.shard_pages,
         shards: cfg.shards,
         name_shards: cfg.name_shards,
+        reconcile_every: cfg.shard_reconcile_every,
         learn: slot.as_ref().map(|d| d.writers.clone()),
     };
     let collected = schedule::collect(

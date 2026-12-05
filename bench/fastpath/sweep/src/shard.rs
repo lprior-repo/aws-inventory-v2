@@ -7,14 +7,24 @@
 //!   resource is the row: for DescribeInstances that is the reservation, which holds its
 //!   instances, so the filter is on `reservation-id`. Filtering on instance IDs would return part
 //!   of a reservation in each shard it spans.
-//! - CloudWatch Logs and SSM split by name prefixes from their complete modeled alphabets
+//! - CloudWatch Logs and SSM split by name from their modeled alphabets
 //!   (`fastpath::shard::name_leaves`). A prefix whose previous rows were heavy is expanded one
-//!   character further, within a budget. Each expanded prefix also gets an exact-name shard, so
-//!   a name equal to it is still listed. Logs takes one prefix per request. SSM takes up to fifty
-//!   `BeginsWith` values per request, so its leaves are packed into shards.
+//!   character further. Each expanded prefix also gets an exact-name shard, so a name equal to it
+//!   is still listed. Logs takes one prefix per request. SSM takes up to fifty `BeginsWith`
+//!   values per request, so its leaves are packed into shards.
+//! - Every name shard checks its rows by bytes, and the scope checks for duplicates (see
+//!   [`crate::verify`]). A violated assumption fails the shard, so the scope keeps its rows.
+//!
+//! Budget: a name-split scope takes at most `--name-shards` requests, counting its leaves and its
+//! exact-name shards. SSM's `Equals` chunks and packed `BeginsWith` requests never add more than
+//! that, since each chunk and each pack holds at least one leaf or exact name.
+//!
+//! Reconciliation: every `--shard-reconcile-every` sweeps of an account, its name-split scopes run
+//! as one unsharded chain. A name the shard plan cannot reach is then listed at least that often.
 
 use crate::chain::ChainSpec;
 use crate::pg::learned::Learned;
+use crate::verify::{Matcher, ScopeNames, Verify};
 use fastpath::shard::{
     Leaf, MAX_BEGINS_WITH, Shard, expanded_prefixes, name_leaves, pack_begins_with,
 };
@@ -25,10 +35,12 @@ use std::sync::Arc;
 pub const DEFAULT_SHARD_PAGES: u32 = 4;
 /// Chains per EC2 scope, by default.
 pub const DEFAULT_SHARDS: usize = 16;
-/// Maximum leaves per name-split scope, by default. A name scope falls back to an unsharded
-/// request if its modeled alphabet does not fit in this budget. Heavy prefixes are expanded
-/// while the budget allows.
+/// Requests per name-split scope, by default: its leaves plus its exact-name shards. A name scope
+/// falls back to one unsharded request if its modeled alphabet does not fit in this budget.
+/// Heavy prefixes are expanded while the budget allows.
 pub const DEFAULT_NAME_SHARDS: usize = 1024;
+/// Every this many sweeps of an account, its name-split scopes run unsharded, by default.
+pub const DEFAULT_RECONCILE_EVERY: u32 = 10;
 
 /// One shard of a sharded scope: its position and the narrowing its requests carry.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,62 +123,94 @@ fn number(narrows: Vec<Narrow>) -> Vec<Slice> {
         .collect()
 }
 
+/// How one scope runs in this sweep.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Split {
+    /// One unsharded chain.
+    Whole,
+    /// One unsharded chain in a reconcile sweep, where the scope would otherwise be sharded.
+    Reconcile,
+    /// One chain per slice.
+    Slices(Vec<Slice>),
+}
+
 /// Which scopes are sharded, decided from the previous sweep of the account.
 #[derive(Default)]
 pub struct Plan {
     /// Sharding threshold and chains per EC2 scope. A threshold of zero turns sharding off.
     shard_pages: u32,
     shards: usize,
-    /// Leaves per name-split scope, see [`DEFAULT_NAME_SHARDS`].
+    /// Requests per name-split scope, see [`DEFAULT_NAME_SHARDS`].
     name_shards: usize,
-    /// Pages and name heads of each scope in the previous sweep.
+    /// Every this many sweeps of the account reconciles. Zero never does.
+    reconcile_every: u32,
+    /// Pages and name heads of each scope in the previous sweep, and the account's sweep count.
     learned: Learned,
 }
 
 impl Plan {
-    pub fn new(shard_pages: u32, shards: usize, name_shards: usize, learned: Learned) -> Self {
+    pub fn new(
+        shard_pages: u32,
+        shards: usize,
+        name_shards: usize,
+        reconcile_every: u32,
+        learned: Learned,
+    ) -> Self {
         Self {
             shard_pages,
             shards,
             name_shards,
+            reconcile_every,
             learned,
         }
     }
 
-    /// The slices of a route, or `None` when the scope runs as one chain.
-    pub fn slices(&self, entry: &fastpath::OpEntry, region: &str) -> Option<Vec<Slice>> {
-        let shard = entry.meta.shard?;
+    /// Whether this sweep reconciles: it is every `reconcile_every`th sweep of the account,
+    /// counting the sweeps before it.
+    pub fn reconciles(&self) -> bool {
+        self.reconcile_every > 0
+            && (self.learned.sweeps() + 1) % u64::from(self.reconcile_every) == 0
+    }
+
+    /// How the scope of `entry` in `region` runs.
+    pub fn split(&self, entry: &fastpath::OpEntry, region: &str) -> Split {
+        let Some(shard) = entry.meta.shard else {
+            return Split::Whole;
+        };
         if self.shard_pages == 0 || self.shards == 0 {
-            return None;
+            return Split::Whole;
         }
         let service = crate::schedule::module_of(entry);
         let pages = self.learned.pages(&service, entry.meta.operation, region);
         if pages < u64::from(self.shard_pages) {
-            return None;
+            return Split::Whole;
         }
         match shard {
             Shard::Filter { name, prefix } => {
-                let parts = partition(prefix, self.shards)?;
-                Some(
+                let Some(parts) = partition(prefix, self.shards) else {
+                    return Split::Whole;
+                };
+                Split::Slices(number(
                     parts
                         .into_iter()
-                        .enumerate()
-                        .map(|(index, values)| Slice {
-                            index,
-                            narrow: Narrow::Filter {
-                                name,
-                                values: values.into(),
-                            },
+                        .map(|values| Narrow::Filter {
+                            name,
+                            values: values.into(),
                         })
                         .collect(),
-                )
+                ))
             }
             Shard::Prefix {
                 member,
                 column,
                 chars,
             } => {
-                let leaves = self.leaves(entry, &service, region, chars)?;
+                let Some(leaves) = self.leaves(entry, &service, region, chars) else {
+                    return Split::Whole;
+                };
+                if self.reconciles() {
+                    return Split::Reconcile;
+                }
                 // Every leaf, then one exact-name shard per expanded prefix.
                 let exact = expanded_prefixes(&leaves);
                 let mut narrows: Vec<Narrow> = leaves
@@ -181,10 +225,15 @@ impl Plan {
                     column,
                     prefix,
                 }));
-                Some(number(narrows))
+                Split::Slices(number(narrows))
             }
             Shard::BeginsWith { chars, .. } => {
-                let leaves = self.leaves(entry, &service, region, chars)?;
+                let Some(leaves) = self.leaves(entry, &service, region, chars) else {
+                    return Split::Whole;
+                };
+                if self.reconciles() {
+                    return Split::Reconcile;
+                }
                 let mut narrows: Vec<Narrow> = pack_begins_with(&leaves)
                     .into_iter()
                     .map(|values| Narrow::Names {
@@ -195,8 +244,16 @@ impl Plan {
                 narrows.extend(exact.chunks(MAX_BEGINS_WITH).map(|values| Narrow::Equals {
                     values: values.to_vec().into(),
                 }));
-                Some(number(narrows))
+                Split::Slices(number(narrows))
             }
+        }
+    }
+
+    /// The slices of a route, or `None` when the scope does not run as sliced chains.
+    pub fn slices(&self, entry: &fastpath::OpEntry, region: &str) -> Option<Vec<Slice>> {
+        match self.split(entry, region) {
+            Split::Slices(slices) => Some(slices),
+            Split::Whole | Split::Reconcile => None,
         }
     }
 
@@ -218,26 +275,61 @@ impl Plan {
         name_leaves(chars, heads, self.name_shards, page.saturating_mul(2))
     }
 
-    /// Chain specs for one route: one per slice when sharded, otherwise one.
+    /// Chain specs for one route: one per slice when sliced, otherwise one.
     pub fn specs(
         &self,
         entry: &'static fastpath::OpEntry,
         route: crate::endpoints::Route,
         record: bool,
     ) -> Vec<ChainSpec> {
-        let slices = self.slices(entry, &route.region);
-        let make = |shard: Option<Slice>| ChainSpec {
+        let make = |shard: Option<Slice>, reconcile: bool, verify: Option<Verify>| ChainSpec {
             entry,
             route: route.clone(),
             capture: crate::chain::Capture::Nothing,
             record,
             shard,
+            reconcile,
+            verify,
         };
-        match slices {
-            Some(slices) => slices.into_iter().map(|s| make(Some(s))).collect(),
-            None => vec![make(None)],
+        match self.split(entry, &route.region) {
+            Split::Whole => vec![make(None, false, None)],
+            Split::Reconcile => vec![make(None, true, None)],
+            Split::Slices(slices) => {
+                // The slices of one scope share its names, so a name listed twice is caught.
+                let scope = Arc::new(ScopeNames::default());
+                slices
+                    .into_iter()
+                    .map(|slice| {
+                        let verify = verify_of(entry, &slice.narrow, scope.clone());
+                        make(Some(slice), false, verify)
+                    })
+                    .collect()
+            }
         }
     }
+}
+
+/// The name check of one slice: the name column, and what its rows must match by bytes. `None`
+/// for an EC2 filter, which lists by ID and is not checked by name.
+fn verify_of(entry: &fastpath::OpEntry, narrow: &Narrow, scope: Arc<ScopeNames>) -> Option<Verify> {
+    let (matcher, ordered) = match narrow {
+        Narrow::Prefix { prefix, .. } => (Matcher::Prefix(prefix.as_bytes().to_vec()), true),
+        Narrow::Exact { prefix, .. } => (Matcher::Exact(prefix.as_bytes().to_vec()), true),
+        Narrow::Names { values } => (Matcher::BeginsWith(values.clone()), false),
+        Narrow::Equals { values } => (Matcher::Equals(values.clone()), false),
+        Narrow::Filter { .. } => return None,
+    };
+    let column = match entry.meta.shard? {
+        Shard::Prefix { column, .. } | Shard::BeginsWith { column, .. } => column,
+        Shard::Filter { .. } => return None,
+    };
+    // A name column the table lacks makes every page fail as malformed, never pass unchecked.
+    let field = entry
+        .columns
+        .iter()
+        .position(|(name, _)| *name == column)
+        .unwrap_or(usize::MAX);
+    Some(Verify::new(field, matcher, ordered, scope))
 }
 
 #[cfg(test)]
@@ -337,7 +429,7 @@ mod tests {
 
     #[test]
     fn a_small_scope_is_not_sharded() {
-        let plan = Plan::new(4, 16, DEFAULT_NAME_SHARDS, Learned::default());
+        let plan = Plan::new(4, 16, DEFAULT_NAME_SHARDS, 0, Learned::default());
         let entry = instances();
         assert!(plan.slices(entry, "us-east-1").is_none());
     }
@@ -346,7 +438,7 @@ mod tests {
     fn a_scope_at_the_threshold_is_sharded_with_one_slice_per_chain() {
         let mut learned = Learned::default();
         learned.insert("ec2", "DescribeInstances", "eu-west-1", 4);
-        let plan = Plan::new(4, 16, DEFAULT_NAME_SHARDS, learned);
+        let plan = Plan::new(4, 16, DEFAULT_NAME_SHARDS, 0, learned);
         let slices = plan
             .slices(instances(), "eu-west-1")
             .expect("sharded at the threshold");
@@ -367,7 +459,7 @@ mod tests {
         let mut learned = Learned::default();
         // This is the normalized estimate from a prior 16-way run whose slices were empty.
         learned.insert("ec2", "DescribeInstances", "eu-west-1", 1);
-        let plan = Plan::new(4, 16, DEFAULT_NAME_SHARDS, learned);
+        let plan = Plan::new(4, 16, DEFAULT_NAME_SHARDS, 0, learned);
         assert!(plan.slices(instances(), "eu-west-1").is_none());
         assert_eq!(
             plan.specs(
@@ -388,13 +480,21 @@ mod tests {
     fn operations_without_a_shard_spec_are_never_split() {
         let mut learned = Learned::default();
         learned.insert("ec2", "DescribeRegions", "us-east-1", 99);
-        let plan = Plan::new(4, 16, DEFAULT_NAME_SHARDS, learned);
+        let plan = Plan::new(4, 16, DEFAULT_NAME_SHARDS, 0, learned);
         let entry = fastpath::ops::ALL
             .iter()
             .copied()
             .find(|e| e.meta.operation == "DescribeRegions")
             .expect("registered");
         assert!(plan.slices(entry, "us-east-1").is_none());
+    }
+
+    fn route(region: &str) -> crate::endpoints::Route {
+        crate::endpoints::Route {
+            region: region.to_owned(),
+            host: format!("logs.{region}.amazonaws.com"),
+            signing_region: region.to_owned(),
+        }
     }
 
     fn instances() -> &'static fastpath::OpEntry {
@@ -441,12 +541,12 @@ mod tests {
             "us-west-1",
             heads_of(&names),
         );
-        let plan = Plan::new(4, 16, 256, learned);
+        let plan = Plan::new(4, 16, 256, 0, learned);
         let slices = plan
             .slices(op("DescribeLogGroups"), "us-west-1")
             .expect("sharded");
         // The hot `/aws/lambda/` family is expanded below the root, so there are more shards
-        // than root lanes (the root-only behavior this test used to check), within the budget.
+        // than root leaves (the root-only behavior this test used to check), within the budget.
         assert!(slices.len() > fastpath::shard::LOG_NAME_CHARS.len());
         assert!(slices.len() <= 256, "budget: {}", slices.len());
         let prefixes: Vec<String> = slices
@@ -471,10 +571,237 @@ mod tests {
     }
 
     #[test]
+    fn a_reconcile_sweep_lists_name_scopes_whole_and_keeps_ec2_sharded() {
+        let names = log_names();
+        let mut learned = Learned::default();
+        learned.insert("cloudwatch_logs", "DescribeLogGroups", "us-west-1", 60);
+        learned.insert_heads(
+            "cloudwatch_logs",
+            "DescribeLogGroups",
+            "us-west-1",
+            heads_of(&names),
+        );
+        learned.insert("ec2", "DescribeInstances", "us-west-1", 60);
+        // The ninth sweep of the account is the tenth with this one, which reconciles.
+        learned.set_sweeps(9);
+        let plan = Plan::new(4, 16, 256, 10, learned);
+        assert!(plan.reconciles());
+        assert_eq!(
+            plan.split(op("DescribeLogGroups"), "us-west-1"),
+            Split::Reconcile
+        );
+        let specs = plan.specs(op("DescribeLogGroups"), route("us-west-1"), true);
+        assert_eq!(specs.len(), 1, "one unsharded chain");
+        assert!(specs[0].reconcile && specs[0].shard.is_none());
+        assert!(specs[0].verify.is_none());
+        // EC2 is not name-split, so it keeps its shards in a reconcile sweep.
+        assert_eq!(
+            plan.specs(instances(), route("us-west-1"), true).len(),
+            16,
+            "EC2 still splits"
+        );
+    }
+
+    #[test]
+    fn reconciliation_happens_on_every_nth_sweep_of_the_account_and_never_when_off() {
+        for (before, every, want) in [
+            (0_u64, 10_u32, false),
+            (8, 10, false),
+            (9, 10, true),
+            (19, 10, true),
+            (0, 1, true),
+            (5, 0, false),
+        ] {
+            let mut learned = Learned::default();
+            learned.set_sweeps(before);
+            let plan = Plan::new(4, 16, 256, every, learned);
+            assert_eq!(plan.reconciles(), want, "{before} sweeps, every {every}");
+        }
+    }
+
+    /// Every name is listed by exactly one slice, checked by prefix lookup, which is fast enough
+    /// for large scopes: a name's prefixes are looked up in the leaf set, and its own name in the
+    /// exact set. Leaves are prefix-free, so at most one prefix of a name is a leaf.
+    fn assert_listed_once_by_lookup(slices: &[Slice], names: &[String]) {
+        let mut leaves: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+        let mut exact: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+        for slice in slices {
+            match &slice.narrow {
+                Narrow::Prefix { prefix, .. } => {
+                    leaves.insert(prefix);
+                }
+                Narrow::Names { values } => leaves.extend(values.iter().map(String::as_str)),
+                Narrow::Exact { prefix, .. } => {
+                    exact.insert(prefix);
+                }
+                Narrow::Equals { values } => exact.extend(values.iter().map(String::as_str)),
+                Narrow::Filter { .. } => panic!("a name scope has no filter slice"),
+            }
+        }
+        for name in names {
+            let by_leaf = (1..=name.len())
+                .filter(|&k| name.is_char_boundary(k) && leaves.contains(&name[..k]))
+                .count();
+            let by_exact = usize::from(exact.contains(name.as_str()));
+            assert_eq!(
+                by_leaf + by_exact,
+                1,
+                "{name} is listed {by_leaf}+{by_exact} times"
+            );
+        }
+    }
+
+    #[test]
+    fn a_name_scope_takes_at_most_the_budget_in_requests_for_both_services() {
+        let budget = 200;
+        let names: Vec<String> = (0..3000)
+            .map(|i| format!("/aws/lambda/fn-{i:05}"))
+            .chain((0..3000).map(|i| format!("/app/prod/svc{}/key{i}", i % 9)))
+            .collect();
+        let logs = {
+            let mut learned = Learned::default();
+            learned.insert("cloudwatch_logs", "DescribeLogGroups", "us-west-1", 60);
+            learned.insert_heads(
+                "cloudwatch_logs",
+                "DescribeLogGroups",
+                "us-west-1",
+                heads_of(&names),
+            );
+            Plan::new(4, 16, budget, 0, learned)
+        };
+        let params = {
+            let mut learned = Learned::default();
+            learned.insert("ssm", "DescribeParameters", "eu-west-1", 60);
+            learned.insert_heads("ssm", "DescribeParameters", "eu-west-1", heads_of(&names));
+            Plan::new(4, 16, budget, 0, learned)
+        };
+        let logs_requests = logs
+            .slices(op("DescribeLogGroups"), "us-west-1")
+            .expect("sliced");
+        let param_requests = params
+            .slices(op("DescribeParameters"), "eu-west-1")
+            .expect("sliced");
+        assert!(
+            logs_requests.len() <= budget,
+            "logs: {}",
+            logs_requests.len()
+        );
+        assert!(
+            param_requests.len() <= budget,
+            "ssm: {}",
+            param_requests.len()
+        );
+        assert!(logs_requests.len() > fastpath::shard::LOG_NAME_CHARS.len());
+        assert_listed_once_by_lookup(&logs_requests, &names);
+        assert_listed_once_by_lookup(&param_requests, &names);
+    }
+
+    #[test]
+    fn every_expanded_prefix_gets_one_exact_shard() {
+        let names = log_names();
+        let mut learned = Learned::default();
+        learned.insert("cloudwatch_logs", "DescribeLogGroups", "us-west-1", 60);
+        learned.insert_heads(
+            "cloudwatch_logs",
+            "DescribeLogGroups",
+            "us-west-1",
+            heads_of(&names),
+        );
+        let plan = Plan::new(4, 16, 256, 0, learned);
+        let slices = plan
+            .slices(op("DescribeLogGroups"), "us-west-1")
+            .expect("sharded");
+        let leaves: Vec<Leaf> = slices
+            .iter()
+            .filter_map(|s| match &s.narrow {
+                Narrow::Prefix { prefix, .. } => Some(Leaf {
+                    prefix: prefix.clone(),
+                    count: 0,
+                }),
+                _ => None,
+            })
+            .collect();
+        let expanded = expanded_prefixes(&leaves);
+        assert!(!expanded.is_empty(), "the hot family expands");
+        let exact: Vec<String> = slices
+            .iter()
+            .filter_map(|s| match &s.narrow {
+                Narrow::Exact { prefix, .. } => Some(prefix.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            exact, expanded,
+            "one exact shard per expanded prefix, in order"
+        );
+    }
+
+    #[test]
+    fn more_than_fifty_expanded_prefixes_take_several_equals_slices_and_cover_every_name() {
+        // Twelve heavy families, each split into eight heavy sub-families: every split adds a
+        // leaf per character, so the budget must be large for over fifty expansions.
+        let names: Vec<String> = (0..20_000)
+            .map(|i| format!("/app/p{}/s{}/k{}-{i}", i % 12, (i / 12) % 8, i % 5))
+            .collect();
+        let mut learned = Learned::default();
+        learned.insert("ssm", "DescribeParameters", "eu-west-1", 60);
+        learned.insert_heads("ssm", "DescribeParameters", "eu-west-1", heads_of(&names));
+        let plan = Plan::new(4, 16, 8192, 0, learned);
+        let slices = plan
+            .slices(op("DescribeParameters"), "eu-west-1")
+            .expect("sharded");
+        let equals: Vec<usize> = slices
+            .iter()
+            .filter_map(|s| match &s.narrow {
+                Narrow::Equals { values } => Some(values.len()),
+                _ => None,
+            })
+            .collect();
+        let exact_total: usize = equals.iter().sum();
+        assert!(
+            exact_total > fastpath::shard::MAX_BEGINS_WITH,
+            "{exact_total} exact names"
+        );
+        assert_eq!(
+            equals.len(),
+            exact_total.div_ceil(fastpath::shard::MAX_BEGINS_WITH)
+        );
+        assert!(
+            equals
+                .iter()
+                .all(|&n| n <= fastpath::shard::MAX_BEGINS_WITH)
+        );
+        assert!(slices.len() <= 8192, "budget: {}", slices.len());
+        assert_listed_once_by_lookup(&slices, &names);
+    }
+
+    #[test]
+    fn a_name_scope_without_names_in_the_previous_sweep_is_not_sliced_by_name() {
+        let names = log_names();
+        let mut learned = Learned::default();
+        learned.insert("cloudwatch_logs", "DescribeLogGroups", "us-west-1", 60);
+        learned.insert_heads(
+            "cloudwatch_logs",
+            "DescribeLogGroups",
+            "us-west-1",
+            heads_of(&names),
+        );
+        // Reconciling and having no heads both give one chain, but only the reconcile is marked.
+        learned.set_sweeps(9);
+        let plan = Plan::new(4, 16, 256, 10, learned);
+        assert!(plan.reconciles());
+        let headless = Plan::new(4, 16, 256, 10, Learned::default());
+        assert_eq!(
+            headless.split(op("DescribeLogGroups"), "us-west-1"),
+            Split::Whole
+        );
+    }
+
+    #[test]
     fn a_scope_without_known_names_is_not_split_by_name() {
         let mut learned = Learned::default();
         learned.insert("cloudwatch_logs", "DescribeLogGroups", "us-west-1", 25);
-        let plan = Plan::new(4, 16, 256, learned);
+        let plan = Plan::new(4, 16, 256, 0, learned);
         assert!(plan.slices(op("DescribeLogGroups"), "us-west-1").is_none());
     }
 
@@ -487,7 +814,7 @@ mod tests {
             Narrow::Names { values } => values.iter().any(|v| name.starts_with(v.as_str())),
             Narrow::Exact { prefix, .. } => name == prefix,
             Narrow::Equals { values } => values.iter().any(|v| name == v),
-            Narrow::Filter { .. } => false,
+            Narrow::Filter { .. } => unreachable!("an EC2 filter is never a name shard"),
         }
     }
 
@@ -568,7 +895,7 @@ mod tests {
                 "us-west-1",
                 heads_of(&names),
             );
-            let plan = Plan::new(4, 16, 256, learned);
+            let plan = Plan::new(4, 16, 256, 0, learned);
             assert_listed_once(&plan, op("DescribeLogGroups"), "us-west-1", &names);
         }
     }
@@ -584,7 +911,7 @@ mod tests {
             let mut learned = Learned::default();
             learned.insert("ssm", "DescribeParameters", "eu-west-1", 60);
             learned.insert_heads("ssm", "DescribeParameters", "eu-west-1", heads_of(&names));
-            let plan = Plan::new(4, 16, 256, learned);
+            let plan = Plan::new(4, 16, 256, 0, learned);
             let slices = plan
                 .slices(op("DescribeParameters"), "eu-west-1")
                 .expect("sharded");

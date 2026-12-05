@@ -5,6 +5,7 @@
 use crate::endpoints::{self, Override, Route};
 use crate::retry::{self, MAX_ATTEMPTS, Rng, Verdict};
 use crate::shard::{Narrow, Slice, apply_narrow};
+use crate::verify::{Seen, Verify};
 use fastpath::copy::{CopyBuf, HEADER, retain_tuples_where, row_prefix};
 use fastpath::http::Conn;
 use fastpath::sigv4::{self, Credentials};
@@ -327,6 +328,10 @@ pub struct ChainSpec {
     pub record: bool,
     /// The slice of a sharded scope this chain lists. `None` for an unsharded scope.
     pub shard: Option<Slice>,
+    /// An unsharded chain of a reconcile sweep, where the scope would otherwise be sharded.
+    pub reconcile: bool,
+    /// The name checks of a name shard, see [`crate::verify`]. `None` when not checked by name.
+    pub verify: Option<Verify>,
 }
 
 pub struct ChainResult {
@@ -342,6 +347,8 @@ pub struct ChainResult {
     pub retries: u32,
     /// Index of the shard this chain listed. `None` for an unsharded scope.
     pub shard: Option<usize>,
+    /// How the chain was listed, recorded as the outcome's `shard_kind`: `None` for a whole scope.
+    pub kind: Option<&'static str>,
     /// Start and end, as offsets from the sweep start.
     pub start: Duration,
     pub end: Duration,
@@ -368,11 +375,26 @@ impl ChainResult {
             bytes: 0,
             retries: 0,
             shard: spec.shard.as_ref().map(|s| s.index),
+            kind: kind_of(spec),
             start: now,
             end: now,
             captured: Vec::new(),
         }
     }
+}
+
+/// The outcome kind of a chain: `None` for a whole scope, else how its request was narrowed.
+fn kind_of(spec: &ChainSpec) -> Option<&'static str> {
+    if spec.reconcile {
+        return Some("reconcile");
+    }
+    Some(match spec.shard.as_ref()?.narrow {
+        Narrow::Filter { .. } => "filter",
+        Narrow::Prefix { .. } => "prefix",
+        Narrow::Names { .. } => "begins",
+        Narrow::Exact { .. } => "exact",
+        Narrow::Equals { .. } => "equals",
+    })
 }
 
 /// One chain's clock. Time spent waiting for the writer or for budget does not count
@@ -645,6 +667,10 @@ struct Run {
     shard_index: Option<usize>,
     /// Set for an exact-name shard: the one page keeps only the row with this name.
     exact: Option<ExactName>,
+    /// The name checks of this chain's shard, and what it has seen so far.
+    verify: Option<Verify>,
+    seen: Seen,
+    kind: Option<&'static str>,
 }
 
 /// The row filter of an exact-name shard.
@@ -681,6 +707,7 @@ impl Run {
         let seed = time ^ JITTER_SEED.fetch_add(0x9E37_79B9, Ordering::Relaxed);
         let entry = spec.entry;
         let record = spec.record;
+        let kind = kind_of(&spec);
         let sink = if record { shared.sink.clone() } else { None };
         Self {
             entry,
@@ -731,6 +758,9 @@ impl Run {
                 .shard
                 .as_ref()
                 .and_then(|s| ExactName::of(entry, &s.narrow)),
+            kind,
+            verify: spec.verify,
+            seen: Seen::default(),
             shard: spec.shard,
         }
     }
@@ -753,13 +783,41 @@ impl Run {
             // other chain while this one waits for its next page.
             self.trim_reservation();
             if !more {
-                return Ok(());
+                return self.settle_names();
             }
             if self.pages >= MAX_PAGES {
                 return Err("TooManyPages".to_owned());
             }
             if self.buf.buf.len() >= FLUSH_BYTES {
                 self.flush().await?;
+            }
+        }
+    }
+
+    /// Ends a name shard: its kept names must be distinct within the scope. A failure keeps the
+    /// rows already written, and the scope is not current, so its previous rows stay.
+    fn settle_names(&mut self) -> Result<(), String> {
+        match &self.verify {
+            Some(verify) => verify
+                .settle(&mut self.seen)
+                .map_err(|code| code.to_owned()),
+            None => Ok(()),
+        }
+    }
+
+    /// Checks the rows a page just appended to the buffer, from byte `from` on. A failing page
+    /// is removed again, as a malformed one is.
+    fn check_appended(&mut self, from: usize, rows_before: u64) -> Result<(), Failure> {
+        let Some(verify) = &self.verify else {
+            return Ok(());
+        };
+        let checked = verify.check_page(&self.buf.buf[from..], &mut self.seen);
+        match checked {
+            Ok(()) => Ok(()),
+            Err(code) => {
+                self.buf.buf.truncate(from);
+                self.buf.rows = rows_before;
+                Err(Failure::Local(code.to_owned()))
             }
         }
     }
@@ -958,6 +1016,7 @@ impl Run {
                 return Err(Failure::Malformed);
             }
         };
+        self.check_appended(bytes_before, rows_before)?;
         self.pages += 1;
         std::mem::swap(&mut self.token, &mut self.next_token);
         let more = page.has_token && !self.token.is_empty();
@@ -990,6 +1049,11 @@ impl Run {
         let mut scratch = CopyBuf::with_capacity(1024);
         (self.entry.decode_page)(body, &mut scratch, &mut self.next_token, &self.prefix)
             .map_err(|_| Failure::Malformed)?;
+        if let Some(verify) = &self.verify {
+            verify
+                .check_page(scratch.tuples(), &mut self.seen)
+                .map_err(|code| Failure::Local(code.to_owned()))?;
+        }
         let (bytes_before, rows_before) = (self.buf.buf.len(), self.buf.rows);
         if retain_tuples_where(&scratch, exact.field, &exact.name, &mut self.buf).is_err() {
             self.buf.buf.truncate(bytes_before);
@@ -1196,6 +1260,7 @@ impl Run {
             bytes: self.bytes,
             retries: self.retries,
             shard: self.shard_index,
+            kind: self.kind,
             start: started.saturating_duration_since(t0),
             end: ended.saturating_duration_since(t0),
             captured: self.captured,
@@ -1417,6 +1482,8 @@ mod tests {
             capture: Capture::Nothing,
             record: true,
             shard: None,
+            reconcile: false,
+            verify: None,
         }
     }
 
@@ -1495,6 +1562,89 @@ mod tests {
             seen[0].contains(r#"{"limit":1,"logGroupNamePrefix":"/aws/lambda/"}"#),
             "{}",
             seen[0]
+        );
+    }
+
+    /// A DescribeLogGroups shard whose names are checked as a leaf `prefix` would check them.
+    fn checked_leaf(prefix: &str, scope: Arc<crate::verify::ScopeNames>) -> (ChainSpec, usize) {
+        let entry = fastpath::ops::ALL
+            .iter()
+            .copied()
+            .find(|e| e.meta.operation == "DescribeLogGroups")
+            .expect("registered");
+        let field = entry
+            .columns
+            .iter()
+            .position(|(name, _)| *name == "log_group_name")
+            .expect("the name column");
+        let mut spec = spec(entry);
+        spec.shard = Some(Slice {
+            index: 0,
+            narrow: crate::shard::Narrow::Prefix {
+                member: "logGroupNamePrefix",
+                prefix: prefix.to_owned(),
+            },
+        });
+        spec.verify = Some(crate::verify::Verify::new(
+            field,
+            crate::verify::Matcher::Prefix(prefix.as_bytes().to_vec()),
+            true,
+            scope,
+        ));
+        (spec, field)
+    }
+
+    #[tokio::test]
+    async fn an_unsorted_logs_page_fails_its_shard_with_an_order_violation() {
+        const PAGE: &str =
+            r#"{"logGroups":[{"logGroupName":"/aws/lambda/b"},{"logGroupName":"/aws/lambda/a"}]}"#;
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let _server = tokio::spawn(serve(listener, vec![(200, PAGE)]));
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let (spec, _) = checked_leaf("/aws/lambda/", Arc::default());
+        let result = run(shared(addr, stop_rx, None), spec).await;
+
+        assert_eq!(result.status, Status::Error);
+        assert_eq!(result.error_code.as_deref(), Some("ShardOrderViolation"));
+        assert_eq!(result.requests, 1, "a violated assumption is not retried");
+    }
+
+    #[tokio::test]
+    async fn a_name_outside_its_leaf_fails_its_shard_with_a_mismatch() {
+        // A case-insensitive service would return this name for the leaf `/aws/lambda/`.
+        const PAGE: &str = r#"{"logGroups":[{"logGroupName":"/AWS/LAMBDA/x"}]}"#;
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let _server = tokio::spawn(serve(listener, vec![(200, PAGE)]));
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let (spec, _) = checked_leaf("/aws/lambda/", Arc::default());
+        let result = run(shared(addr, stop_rx, None), spec).await;
+
+        assert_eq!(result.status, Status::Error);
+        assert_eq!(result.error_code.as_deref(), Some("ShardMismatch"));
+        assert_eq!(result.rows, 0, "the mismatched page keeps no rows");
+    }
+
+    #[tokio::test]
+    async fn a_name_listed_by_two_shards_of_one_scope_fails_the_second_one() {
+        const PAGE: &str = r#"{"logGroups":[{"logGroupName":"/aws/lambda/a"}]}"#;
+        let scope: Arc<crate::verify::ScopeNames> = Arc::default();
+        let mut codes = Vec::new();
+        for _ in 0..2 {
+            let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+            let addr = listener.local_addr().expect("addr");
+            let _server = tokio::spawn(serve(listener, vec![(200, PAGE)]));
+            let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+            let (spec, _) = checked_leaf("/aws/lambda/", scope.clone());
+            let result = run(shared(addr, stop_rx, None), spec).await;
+            codes.push((result.status, result.error_code));
+        }
+        assert_eq!(codes[0], (Status::Ok, None), "the first shard settles");
+        assert_eq!(
+            codes[1],
+            (Status::Error, Some("ShardDuplicate".to_owned())),
+            "the second lists the same name"
         );
     }
 

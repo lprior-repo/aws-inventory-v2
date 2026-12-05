@@ -453,6 +453,51 @@ pub fn retain_tuples_where(
     Ok(())
 }
 
+/// Calls `visit` with the bytes of field `field` of every tuple in `data`, without copying them.
+/// `data` is tuples only (no header, no trailer), such as a span of a [`CopyBuf`] that a page
+/// just appended. A NULL field is visited as empty bytes. Stops at the first `false` from
+/// `visit` and returns `Ok(false)`; `Ok(true)` when every tuple was visited.
+pub fn visit_field(
+    data: &[u8],
+    field: usize,
+    mut visit: impl FnMut(&[u8]) -> bool,
+) -> Result<bool, DecodeError> {
+    let mut at = 0;
+    while at < data.len() {
+        let fields = data
+            .get(at..at + 2)
+            .map(|b| i16::from_be_bytes([b[0], b[1]]))
+            .ok_or(DecodeError::Eof)?;
+        let fields = usize::try_from(fields).map_err(|_| DecodeError::Unexpected(at))?;
+        if field >= fields {
+            return Err(DecodeError::Unexpected(at));
+        }
+        let mut p = at + 2;
+        let mut name: &[u8] = &[];
+        for i in 0..fields {
+            let len = data
+                .get(p..p + 4)
+                .map(|b| i32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+                .ok_or(DecodeError::Eof)?;
+            p += 4;
+            if len < 0 {
+                continue;
+            }
+            let n = len as usize;
+            let body = data.get(p..p + n).ok_or(DecodeError::Eof)?;
+            if i == field {
+                name = body;
+            }
+            p += n;
+        }
+        if !visit(name) {
+            return Ok(false);
+        }
+        at = p;
+    }
+    Ok(true)
+}
+
 /// The end of the tuple at `at`, and whether its field `field` equals `value`.
 fn scan_tuple(
     data: &[u8],
@@ -671,6 +716,36 @@ mod tests {
         let mut want = tuple(&[Some(b"x"), Some(b"/aws/lambda/")]);
         want.extend(tuple(&[None, Some(b"/aws/lambda/")]));
         assert_eq!(dst.tuples(), want.as_slice());
+    }
+
+    #[test]
+    fn visit_field_sees_every_name_in_order_and_stops_on_false() {
+        let mut data = tuple(&[Some(b"x"), Some(b"/aws/a")]);
+        data.extend(tuple(&[Some(b"y"), None]));
+        data.extend(tuple(&[Some(b"z"), Some(b"/aws/c")]));
+        let mut seen: Vec<Vec<u8>> = Vec::new();
+        let all = visit_field(&data, 1, |n| {
+            seen.push(n.to_vec());
+            true
+        })
+        .expect("well formed");
+        assert!(all);
+        assert_eq!(
+            seen,
+            vec![b"/aws/a".to_vec(), Vec::new(), b"/aws/c".to_vec()],
+            "a NULL field is visited as empty bytes"
+        );
+        let mut count = 0;
+        let stopped = visit_field(&data, 1, |_| {
+            count += 1;
+            count < 2
+        })
+        .expect("well formed");
+        assert!(!stopped);
+        assert_eq!(count, 2);
+        // A field the tuples do not have is an error, not a silent pass.
+        assert!(visit_field(&data, 2, |_| true).is_err());
+        assert!(visit_field(&data[..data.len() - 1], 1, |_| true).is_err());
     }
 
     #[test]

@@ -245,6 +245,7 @@ async fn insert_outcomes(c: &Client, sweep_id: i64, chains: &[&ChainResult]) -> 
         .iter()
         .map(|c| c.shard.map(|i| i.to_string()))
         .collect();
+    let kinds: Vec<Option<String>> = chains.iter().map(|c| c.kind.map(str::to_owned)).collect();
     let codes: Vec<Option<String>> = chains.iter().map(|c| c.error_code.clone()).collect();
     let pages: Vec<i32> = chains
         .iter()
@@ -268,11 +269,11 @@ async fn insert_outcomes(c: &Client, sweep_id: i64, chains: &[&ChainResult]) -> 
         .collect();
     c.execute(
         "INSERT INTO fastsweep.outcomes (sweep_id, service, operation, region, status, error_code, \
-         pages, rows, bytes, retries, ms, shard) \
-         SELECT $1, d.svc, d.op, d.reg, d.st, d.code, d.pg, d.rw, d.by, d.re, d.ms, d.sh \
+         pages, rows, bytes, retries, ms, shard, shard_kind) \
+         SELECT $1, d.svc, d.op, d.reg, d.st, d.code, d.pg, d.rw, d.by, d.re, d.ms, d.sh, d.kd \
          FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int4[], \
-         $8::int8[], $9::int8[], $10::int4[], $11::int8[], $12::text[]) \
-         AS d(svc, op, reg, st, code, pg, rw, by, re, ms, sh)",
+         $8::int8[], $9::int8[], $10::int4[], $11::int8[], $12::text[], $13::text[]) \
+         AS d(svc, op, reg, st, code, pg, rw, by, re, ms, sh, kd)",
         &[
             &sweep_id,
             &services,
@@ -286,6 +287,7 @@ async fn insert_outcomes(c: &Client, sweep_id: i64, chains: &[&ChainResult]) -> 
             &retries,
             &ms,
             &shards,
+            &kinds,
         ],
     )
     .await
