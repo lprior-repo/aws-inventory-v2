@@ -150,6 +150,25 @@ impl Db {
             return;
         };
         let fresh = Arc::new(fresh);
+        // Each writer holds a session fence until its PostgreSQL backend closes.
+        // Acquiring every fence proves no COPY backend can still commit before
+        // failure marking or row deletion.
+        let fenced = tokio::time::timeout(FAIL_STEP * 2, async {
+            for index in 0..self.writers.count {
+                fresh
+                    .execute(
+                        "SELECT pg_advisory_lock($1)",
+                        &[&pg::writer_fence_key(self.sweep_id, index)],
+                    )
+                    .await
+                    .map_err(|_| ())?;
+            }
+            Ok::<(), ()>(())
+        })
+        .await;
+        if !matches!(fenced, Ok(Ok(()))) {
+            return;
+        }
         // Rows are deleted only if this call marked the sweep failed. If the final commit
         // won the race, the sweep is complete and its rows stay.
         let marked = tokio::time::timeout(
@@ -257,6 +276,7 @@ async fn sweep(
         let queue: Queue = rx;
         db.writer_tasks = writer::spawn(
             &db.writers,
+            db.sweep_id,
             queue,
             ready_rx,
             pool.clone(),

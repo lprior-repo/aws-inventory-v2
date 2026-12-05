@@ -53,15 +53,18 @@ pub type Queue = async_channel::Receiver<Batch>;
 /// chains stop instead of filling the queue for a writer that is gone.
 pub fn spawn(
     writers: &Writers,
+    sweep_id: i64,
     queue: Queue,
     ready: watch::Receiver<Setup>,
     pool: Arc<BufferPool>,
     stop: watch::Sender<Stop>,
 ) -> Vec<JoinHandle<Result<u64>>> {
     (0..writers.count)
-        .map(|_| {
+        .enumerate()
+        .map(|(index, _)| {
             let work = run(
                 writers.config.clone(),
+                super::writer_fence_key(sweep_id, index),
                 writers.choice,
                 writers.tls.clone(),
                 queue.clone(),
@@ -88,6 +91,7 @@ pub fn spawn(
 
 async fn run(
     config: Config,
+    fence_key: i64,
     choice: SslChoice,
     tls: Option<Arc<ClientConfig>>,
     queue: Queue,
@@ -100,6 +104,10 @@ async fn run(
             "SET statement_timeout = {}",
             literal(WRITER_STATEMENT_TIMEOUT)
         ))
+        .await
+        .map_err(db)?;
+    client
+        .execute("SELECT pg_advisory_lock($1)", &[&fence_key])
         .await
         .map_err(db)?;
     let state: Setup = *ready
@@ -245,7 +253,7 @@ pub async fn write_all(
     let queue: Queue = rx;
     let (stop, _) = watch::channel(Stop::Run);
     let mut total = 0;
-    for task in spawn(writers, queue, ready, pool, stop) {
+    for task in spawn(writers, 0, queue, ready, pool, stop) {
         total += task
             .await
             .map_err(|_| Error::Database("writer panicked".into()))??;
