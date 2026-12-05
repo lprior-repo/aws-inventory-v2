@@ -22,6 +22,8 @@ futures-util.workspace = true
 tracing.workspace = true
 sha2.workspace = true
 uuid = { version = "1.29.2", features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
 nix = { version = "0.31.3", features = ["resource"] }
 
 [features]

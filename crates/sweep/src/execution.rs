@@ -280,8 +280,9 @@ pub(super) async fn http_client_options(
 }
 
 fn connection_limit(limit: Option<descriptors::SoftLimit>) -> usize {
-    let current = raise_nofile_soft_limit(limit);
-    match current {
+    #[cfg(unix)]
+    let limit = raise_nofile_soft_limit(limit);
+    match limit {
         None | Some(descriptors::SoftLimit::Unlimited) => DEFAULT_MAX_CONNECTIONS,
         Some(descriptors::SoftLimit::Files(files)) => {
             let available = files.saturating_sub(256);
@@ -293,6 +294,7 @@ fn connection_limit(limit: Option<descriptors::SoftLimit>) -> usize {
     }
 }
 
+#[cfg(unix)]
 fn raise_nofile_soft_limit(
     configured: Option<descriptors::SoftLimit>,
 ) -> Option<descriptors::SoftLimit> {
