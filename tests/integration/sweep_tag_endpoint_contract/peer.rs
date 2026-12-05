@@ -142,9 +142,25 @@ impl Peer {
                             "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                             payload.len()
                         );
-                        socket.write_all(header.as_bytes()).await?;
-                        socket.write_all(&payload).await?;
-                        socket.shutdown().await?;
+                        let result = async {
+                            socket.write_all(header.as_bytes()).await?;
+                            socket.write_all(&payload).await?;
+                            socket.shutdown().await
+                        }
+                        .await;
+                        if let Err(error) = result
+                            && !(matches!(mode, Mode::Repeat)
+                                && body.contains("Marker=next")
+                                && state.tags.load(Ordering::SeqCst) == 3
+                                && matches!(
+                                    error.kind(),
+                                    std::io::ErrorKind::BrokenPipe
+                                        | std::io::ErrorKind::ConnectionReset
+                                        | std::io::ErrorKind::UnexpectedEof
+                                ))
+                        {
+                            return Err(error.into());
+                        }
                         Result::<()>::Ok(())
                     })
                     .await;
