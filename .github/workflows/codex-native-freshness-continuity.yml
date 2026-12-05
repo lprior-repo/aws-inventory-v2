@@ -1,0 +1,81 @@
+name: Verify the latest inventory reader on native release targets
+
+on:
+  push:
+    branches: [codex/native-freshness-continuity]
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Native read and full feature compile (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: windows-x64, runner: windows-2025, triple: x86_64-pc-windows-msvc, binary: aws-inventory.exe, jobs: 2 }
+          - { platform: macos-arm64, runner: macos-15, triple: aarch64-apple-darwin, binary: aws-inventory, jobs: 1 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      RUST_TOOLCHAIN: 1.100.0-${{ matrix.triple }}
+      CARGO_BUILD_JOBS: ${{ matrix.jobs }}
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+      AWS_EC2_METADATA_DISABLED: 'true'
+      CLI_PATH: ./target/release/${{ matrix.binary }}
+    steps:
+      - name: Preserve checkout bytes and allow long paths
+        run: |
+          git config --global core.autocrlf false
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git config --global core.longpaths true
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          lfs: true
+          persist-credentials: false
+          ref: e437e80190d2496d0a451da33399f37797beb624
+
+      - name: Verify source, models, and compiler
+        run: |
+          $tree = git rev-parse 'HEAD^{tree}'
+          if ($LASTEXITCODE -ne 0 -or $tree -ne 'd3a6941b455fb4141a5c49cf7c7bcdd095d5d96c') { throw 'Unexpected source tree' }
+          git submodule update --init --depth 1 -- .local/aws-models
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hostInfo = & rustc "+$env:RUST_TOOLCHAIN" -vV
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($hostInfo -notcontains "host: ${{ matrix.triple }}") { throw 'Unexpected compiler host' }
+
+      - name: Bootstrap pinned embedded catalog
+        run: cargo "+$env:RUST_TOOLCHAIN" run --locked --release -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
+
+      - name: Build the native default release CLI
+        run: cargo "+$env:RUST_TOOLCHAIN" build --locked --release --no-default-features --bin aws-inventory
+
+      - name: Exercise read freshness, validation, and the embedded catalog
+        run: |
+          $cli = (Resolve-Path $env:CLI_PATH).Path
+          Push-Location $env:RUNNER_TEMP
+          try {
+            & $cli --version
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $cli read freshness --help
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $PSNativeCommandUseErrorActionPreference = $false
+            $failure = & $cli read freshness --limit 0 2>&1
+            if ($LASTEXITCODE -ne 2 -or ($failure -join "`n") -notmatch '--limit') { throw 'Invalid freshness limit did not fail before connecting' }
+            $models = & $cli catalog --models
+            if ($LASTEXITCODE -ne 0 -or -not $models) { throw 'Embedded catalog smoke failed' }
+          } finally {
+            Pop-Location
+          }
+
+      - name: Check the same source with the full release feature set
+        run: cargo "+$env:RUST_TOOLCHAIN" check --locked --release --features fleet,memory-shadow --bin aws-inventory
