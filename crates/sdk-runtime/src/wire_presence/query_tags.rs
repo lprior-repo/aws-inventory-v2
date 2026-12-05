@@ -25,6 +25,7 @@ struct Frame<'a> {
     prefix: &'a str,
     name: &'a str,
     element: Element,
+    text_seen: bool,
 }
 
 #[derive(Default)]
@@ -70,14 +71,8 @@ pub(super) fn scan(body: &[u8]) -> Result<Evidence, Malformed> {
             {
                 return Err(Malformed);
             }
-            Token::Text { text } | Token::Cdata { text, .. }
-                if !text.as_str().trim_ascii().is_empty()
-                    && scan.path.last().is_some_and(|frame| {
-                        matches!(frame.element, Element::Tags | Element::Member { .. })
-                    }) =>
-            {
-                return Err(Malformed);
-            }
+            Token::Text { text } => scan.text(text.as_str(), false)?,
+            Token::Cdata { text, .. } => scan.text(text.as_str(), true)?,
             Token::DtdStart { .. } | Token::EmptyDtd { .. } | Token::EntityDeclaration { .. } => {
                 return Err(Malformed);
             }
@@ -138,7 +133,31 @@ impl<'a> Scan<'a> {
             prefix,
             name,
             element,
+            text_seen: false,
         });
+        Ok(())
+    }
+
+    fn text(&mut self, text: &str, cdata: bool) -> Result<(), Malformed> {
+        let Some(frame) = self.path.last_mut() else {
+            return Ok(());
+        };
+        match frame.element {
+            Element::Field | Element::Truncated if !text.is_empty() => {
+                // Smithy reads the first Text token and ignores CDATA. Do
+                // not authorize a value whose XML text it cannot preserve.
+                if cdata || std::mem::replace(&mut frame.text_seen, true) {
+                    if matches!(frame.element, Element::Truncated) {
+                        return Err(Malformed);
+                    }
+                    self.incomplete = true;
+                }
+            }
+            Element::Tags | Element::Member { .. } if !text.trim_ascii().is_empty() => {
+                return Err(Malformed);
+            }
+            _ => {}
+        }
         Ok(())
     }
 
@@ -192,6 +211,8 @@ mod tests {
             "<Tags><member><Key>bad</Key></member><member><Value>v</Value></member></Tags>",
             "<Tags><member><Key>bad</Key><!-- > <Value/> --></member></Tags>",
             "<Tags><member><Key><![CDATA[<Value/>]]></Key></member></Tags>",
+            "<Tags><member><Key>owner</Key><Value><![CDATA[meaningful]]></Value></member></Tags>",
+            "<Tags><member><Key>owner</Key><Value>first<!-- break -->second</Value></member></Tags>",
             "<Tags><member note='> &lt;Value/>'><Key>bad</Key></member></Tags>",
             "<Tags><member><Key>bad</Key><Nested><Value>v</Value></Nested></member></Tags>",
             "<Nested><Tags/></Nested><!-- > <IsTruncated>false</IsTruncated> -->",
