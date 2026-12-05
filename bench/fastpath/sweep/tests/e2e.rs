@@ -164,6 +164,19 @@ impl Drop for Postgres {
     }
 }
 
+/// A scratch directory for one test, named after `tag`, that the sweep user can write.
+fn work_dir(tag: &str) -> PathBuf {
+    let work = std::env::temp_dir().join(format!("fastsweep-e2e-{tag}-{}", std::process::id()));
+    fs::create_dir_all(&work).expect("work dir");
+    if is_root() {
+        run(
+            Command::new("chown").arg("nobody:nogroup").arg(&work),
+            "chown work dir",
+        );
+    }
+    work
+}
+
 fn is_root() -> bool {
     Command::new("id")
         .arg("-u")
@@ -486,14 +499,7 @@ async fn latest_sweep_id(db: &Client) -> i64 {
 #[test]
 #[ignore = "needs FASTPATH_MODELS, PostgreSQL 16 and a build of the mock; run with --ignored"]
 fn e2e_single_account_all_regions() {
-    let work = std::env::temp_dir().join(format!("fastsweep-e2e-work-{}", std::process::id()));
-    fs::create_dir_all(&work).expect("work dir");
-    if is_root() {
-        run(
-            Command::new("chown").arg("nobody:nogroup").arg(&work),
-            "chown work dir",
-        );
-    }
+    let work = work_dir("work");
     let pg = Postgres::start();
     let db_url = pg.url();
     let denied_table = "ec2_describe_volumes";
@@ -796,14 +802,7 @@ const SHARDED_TABLES: &[&str] = &[
 #[test]
 #[ignore = "needs FASTPATH_MODELS, PostgreSQL 16 and a build of the mock; run with --ignored"]
 fn e2e_second_sweep_shards_the_learned_listings() {
-    let work = std::env::temp_dir().join(format!("fastsweep-e2e-shard-{}", std::process::id()));
-    fs::create_dir_all(&work).expect("work dir");
-    if is_root() {
-        run(
-            Command::new("chown").arg("nobody:nogroup").arg(&work),
-            "chown work dir",
-        );
-    }
+    let work = work_dir("shard");
     let pg = Postgres::start();
     let db_url = pg.url();
 
@@ -965,14 +964,7 @@ fn only_tables(all: &Expected, tables: &[&str]) -> Expected {
 #[test]
 #[ignore = "needs FASTPATH_MODELS, PostgreSQL 16 and a build of the mock; run with --ignored"]
 fn e2e_name_shards_list_a_name_equal_to_an_expanded_prefix() {
-    let work = std::env::temp_dir().join(format!("fastsweep-e2e-names-{}", std::process::id()));
-    fs::create_dir_all(&work).expect("work dir");
-    if is_root() {
-        run(
-            Command::new("chown").arg("nobody:nogroup").arg(&work),
-            "chown work dir",
-        );
-    }
+    let work = work_dir("names");
     let pg = Postgres::start();
     let db_url = pg.url();
     let tables: Vec<&str> = NAME_TABLES.iter().map(|(t, _)| *t).collect();
@@ -1127,14 +1119,7 @@ fn keeping_regions(
 #[test]
 #[ignore = "needs FASTPATH_MODELS, PostgreSQL 16 and a build of the mock; run with --ignored"]
 fn e2e_name_shards_fail_an_unsorted_or_case_variant_listing_and_keep_their_rows() {
-    let work = std::env::temp_dir().join(format!("fastsweep-e2e-badnames-{}", std::process::id()));
-    fs::create_dir_all(&work).expect("work dir");
-    if is_root() {
-        run(
-            Command::new("chown").arg("nobody:nogroup").arg(&work),
-            "chown work dir",
-        );
-    }
+    let work = work_dir("badnames");
     let pg = Postgres::start();
     let db_url = pg.url();
     let services = "cloudwatch_logs,ssm";
@@ -1232,14 +1217,7 @@ fn e2e_name_shards_fail_an_unsorted_or_case_variant_listing_and_keep_their_rows(
 #[test]
 #[ignore = "needs FASTPATH_MODELS, PostgreSQL 16 and a build of the mock; run with --ignored"]
 fn e2e_reconcile_lists_name_scopes_whole_on_every_nth_sweep() {
-    let work = std::env::temp_dir().join(format!("fastsweep-e2e-reconcile-{}", std::process::id()));
-    fs::create_dir_all(&work).expect("work dir");
-    if is_root() {
-        run(
-            Command::new("chown").arg("nobody:nogroup").arg(&work),
-            "chown work dir",
-        );
-    }
+    let work = work_dir("reconcile");
     let pg = Postgres::start();
     let db_url = pg.url();
     let tables: Vec<&str> = NAME_TABLES.iter().map(|(t, _)| *t).collect();
