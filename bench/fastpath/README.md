@@ -385,35 +385,37 @@ export FASTSWEEP_DATABASE_URL='postgres://sweep@db.example.internal:5432/invento
 1. `--profile NAME`, when given. Only that profile is tried, with no fallback.
 2. `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, with an optional `AWS_SESSION_TOKEN`.
    Setting only one of the two is an error.
-3. The profile named by `AWS_PROFILE`, or the `default` profile when the shared files give it
-   something to sign with: an access key ID, `credential_process`, `role_arn`,
-   `source_profile`, or any `sso_*` setting. A `default` profile that holds only a region
-   does not count, so an EC2 or ECS host falls through to steps 4 and 5. An explicit
+3. Web identity from `AWS_WEB_IDENTITY_TOKEN_FILE` and `AWS_ROLE_ARN`, when both are set.
+   Partial configuration is an error.
+4. The profile named by `AWS_PROFILE`, or the `default` profile when the shared files give it
+   something to sign with: an access key ID, `credential_process`, `web_identity_token_file`,
+   `role_arn`, `source_profile`, or any `sso_*` setting. A `default` profile that holds only
+   a region does not count, so an EC2 or ECS host falls through to steps 5 and 6. An explicit
    `--profile` or `AWS_PROFILE` must resolve, or the sweep fails.
-4. Container credentials: ECS task roles (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`) and
+5. Container credentials: ECS task roles (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`) and
    EKS Pod Identity (`AWS_CONTAINER_CREDENTIALS_FULL_URI`), with an optional
    `AWS_CONTAINER_AUTHORIZATION_TOKEN` or `..._TOKEN_FILE`. Only plain HTTP to a
    link-local or loopback address is accepted.
-5. EC2 instance profiles through IMDSv2. `AWS_EC2_METADATA_SERVICE_ENDPOINT` changes the
+6. EC2 instance profiles through IMDSv2. `AWS_EC2_METADATA_SERVICE_ENDPOINT` changes the
    endpoint, and `AWS_EC2_METADATA_DISABLED=true` skips this step.
 
 Profiles come from `AWS_SHARED_CREDENTIALS_FILE` and `AWS_CONFIG_FILE`, defaulting to
-`~/.aws/credentials` and `~/.aws/config`. A profile can hold static keys or a
-`credential_process`. Keys in the credentials file win over the config file.
+`~/.aws/credentials` and `~/.aws/config`. A profile can hold static keys,
+`credential_process`, web identity, or an assume-role configuration. Keys in the
+credentials file win over the config file.
 
-Not supported: assume-role profiles (`role_arn`, `source_profile`), SSO profiles
-without a `credential_process`, and web identity (IRSA). The chain does not read
-`AWS_WEB_IDENTITY_TOKEN_FILE`, so an IRSA-only pod falls through to the container and
-instance steps. For SSO, add a `credential_process` to the profile and log in first
-with `aws sso login`:
+Assume-role profiles and web identity profiles use STS. SSO profiles need a
+`credential_process`; log in first with `aws sso login`:
 
 ```ini
 [profile inventory]
 credential_process = aws configure export-credentials --profile inventory --format process
 ```
 
-Credentials that expire within 60 seconds of loading are refused, and nothing refreshes
-them during a sweep. A sweep must finish inside the lifetime of its credentials.
+Credentials that expire within 60 seconds of loading are refused. Expiring credentials
+refresh in the background; each new generation must pass `GetCallerIdentity` for the
+account established at sweep start before it can be used. Static credentials do not expire
+and have no refresher.
 
 **Database URL.** Set it with `FASTSWEEP_DATABASE_URL` (preferred) or `--database-url`,
 which shows the URL in the process list. The URL must carry an `sslmode`:
@@ -446,6 +448,10 @@ modules, and `--include list_resources` adds the opt-in operation.
   on a connection. An exchange as a whole is capped at 5 times that value. TCP and TLS
   connects have their own fixed 5 s cap. Connect and read timeouts are each retried at most
   twice per page.
+- `--max-buffer-mb` (default 512) bounds COPY row batches in flight. Chains reserve memory in
+  256 KiB steps before decoding a page. HTTP response bodies have separate per-connection
+  caps of 64 MiB on the wire and after decompression; this temporary memory is outside the
+  row-batch budget.
 - `--writers N` (default 4, 1 to 64) sets the connections that load batches into PostgreSQL.
 
 **Retries.** Throttling, 5xx and connection errors are retried with exponential backoff
@@ -634,8 +640,8 @@ access and encrypt it at rest.
 - Regions come from `ec2 DescribeRegions` (enabled regions only) unless `--regions` is given.
 - HTTP/1.1 only. The client offers only `http/1.1` in ALPN, and each chain keeps one
   connection.
-- Credentials: no web identity (IRSA), no assume-role profiles, no SSO without
-  `credential_process`, and no refresh during a sweep. See above.
+- Credentials: SSO requires `credential_process`. See above for web identity, role profiles,
+  and refresh behavior.
 - The database URL must allow session state: a direct connection or session-mode pooling
   (advisory lock), not transaction-mode pooling.
 - `resource-explorer-2 ListResources` is opt-in because it returns every resource in every

@@ -97,9 +97,9 @@ pub struct Cli {
     #[arg(long, value_name = "DAYS")]
     pub forget_scopes_older_than_days: Option<u32>,
 
-    /// Memory budget for row batches in flight, in MiB. Chains reserve it in 256 KiB
-    /// steps before a page is decoded. Connection read buffers (256 KiB per open
-    /// connection, up to --max-connections) are separate and not counted here.
+    /// Memory budget for COPY row batches in flight, in MiB. Chains reserve it in 256 KiB
+    /// steps before a page is decoded. HTTP response bodies are separately capped at 64 MiB
+    /// on the wire and after decompression per connection; that memory is not counted here.
     #[arg(long, default_value_t = 512)]
     pub max_buffer_mb: usize,
 
