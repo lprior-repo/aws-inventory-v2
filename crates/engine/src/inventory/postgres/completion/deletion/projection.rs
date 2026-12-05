@@ -11,7 +11,10 @@ const STAGE: &str = concat!(
     "SELECT e.from_account,e.from_region,e.from_kind,e.from_id,false FROM edges e JOIN inventory_retire_keys d ON (d.account,d.region,d.kind,d.id)=(e.to_account,e.to_region,e.to_kind,e.to_id) WHERE NOT EXISTS(SELECT 1 FROM inventory_retire_keys f WHERE (f.account,f.region,f.kind,f.id)=(e.from_account,e.from_region,e.from_kind,e.from_id)) UNION ",
     "SELECT e.to_account,e.to_region,e.to_kind,e.to_id,false FROM edges e JOIN inventory_retire_keys d ON (d.account,d.region,d.kind,d.id)=(e.from_account,e.from_region,e.from_kind,e.from_id) WHERE NOT EXISTS(SELECT 1 FROM inventory_retire_keys t WHERE (t.account,t.region,t.kind,t.id)=(e.to_account,e.to_region,e.to_kind,e.to_id))"
 );
-const SELECT: &str = "SELECT * FROM inventory_retire_projection WHERE $1::text IS NULL OR (account,region,kind,id)>($1,$2,$3,$4) ORDER BY account,region,kind,id LIMIT 1000";
+const FIRST_PAGE: &str =
+    "SELECT * FROM inventory_retire_projection ORDER BY account,region,kind,id LIMIT 1000";
+// Keep the row comparison as an index condition in generic prepared plans.
+const NEXT_PAGE: &str = "SELECT * FROM inventory_retire_projection WHERE (account,region,kind,id)>($1,$2,$3,$4) ORDER BY account,region,kind,id LIMIT 1000";
 
 pub(super) async fn stage(tx: &mut Transaction<'_, Postgres>) -> Result<(), StoreError> {
     sqlx::query(STAGE).execute(&mut **tx).await?;
@@ -51,13 +54,15 @@ async fn batch(
     tx: &mut Transaction<'_, Postgres>,
     after: Option<&ResourceKey>,
 ) -> Result<Vec<(ResourceKey, bool)>, StoreError> {
-    let rows = sqlx::query(SELECT)
-        .bind(after.map(|key| key.account.as_str()))
-        .bind(after.map(|key| key.region.as_str()))
-        .bind(after.map(|key| key.kind.as_str()))
-        .bind(after.map(|key| key.id.as_str()))
-        .fetch_all(&mut **tx)
-        .await?;
+    let query = match after {
+        None => sqlx::query(FIRST_PAGE),
+        Some(key) => sqlx::query(NEXT_PAGE)
+            .bind(key.account.as_str())
+            .bind(key.region.as_str())
+            .bind(key.kind.as_str())
+            .bind(key.id.as_str()),
+    };
+    let rows = query.fetch_all(&mut **tx).await?;
     rows.iter()
         .map(|row| Ok((keys::decode(row)?, row.try_get("deleted")?)))
         .collect()
