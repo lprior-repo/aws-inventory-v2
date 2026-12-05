@@ -9,7 +9,7 @@ async fn cancelled_warm_job_preserves_committed_cursor_and_recovers_in_the_same_
     let script = Script::new(Phase::Unchanged);
     let session = Session::new(
         &[FIRST.to_owned(), SECOND.to_owned()],
-        2,
+        1,
         3,
         Behavior::Scripted(Arc::clone(&script)),
     )
@@ -36,7 +36,8 @@ async fn exercise(session: &Session, worker: &Worker, script: &Script) -> Result
     let baseline = worker
         .run("cancellation_baseline", session.fixture.root.path())
         .await?;
-    check_job(&baseline, JobState::Complete, 12, 12)?;
+    check_job(&baseline, JobState::Complete, 12, 12)
+        .with_context(|| format!("cancellation baseline report: {}", baseline.report))?;
     let _sweeps = assertions::settled(session, true).await?;
     script.set_phase(Phase::Blocked)?;
     session.fixture.remove_cold_inputs()?;
@@ -48,7 +49,7 @@ async fn exercise(session: &Session, worker: &Worker, script: &Script) -> Result
         before.1.is_some() && before.2 == 1 && before.4 > 0 && before.5 == 0,
         "continuation gate did not follow a durable leased prefix"
     );
-    assertions::sql_state(session, Image::Changed).await?;
+    assertions::sql_state_with_buckets(session, Image::Changed, 0).await?;
     ensure!(
         assertions::missing(session).await? == Some(0),
         "in-flight prefix already authorized absence"
@@ -61,13 +62,14 @@ async fn exercise(session: &Session, worker: &Worker, script: &Script) -> Result
     let recovered = worker
         .run(Phase::Recovered.label(), session.fixture.root.path())
         .await?;
-    check_job(&recovered, JobState::Complete, 12, 0)?;
+    check_job(&recovered, JobState::Complete, 12, 0)
+        .with_context(|| format!("cancellation recovery report: {}", recovered.report))?;
     let sweeps = assertions::settled(session, true).await?;
     ensure!(
         sweeps.first() == Some(&before.0),
         "recovery discarded the interrupted account sweep"
     );
-    assertions::sql_state(session, Image::Changed).await?;
+    assertions::sql_state_with_buckets(session, Image::Changed, 0).await?;
     ensure!(
         assertions::missing(session).await? == Some(0),
         "recovered present resource gained an absence miss"
@@ -105,7 +107,8 @@ async fn verify_cancelled(session: &Session, job: &Completed, before: &Checkpoin
     );
     ensure!(
         after.2 == 0 && after.3 > before.3 && after.4 == 0 && after.5 == 0,
-        "cancellation did not release and fence unfinished work"
+        "cancellation did not release and fence unfinished work: before={before:?} after={after:?} report={}",
+        job.report
     );
     ensure!(
         assertions::missing(session).await? == Some(0),
@@ -119,7 +122,9 @@ async fn verify_cancelled(session: &Session, job: &Completed, before: &Checkpoin
     .await?;
     ensure!(
         completed == 0,
-        "cancelled continuation acquired complete authority"
+        "cancelled continuation acquired complete authority: completed={completed} sweep={} report={}",
+        before.0,
+        job.report
     );
     session.no_live_leases().await
 }

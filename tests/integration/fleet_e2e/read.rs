@@ -1,4 +1,6 @@
 use super::*;
+use sha2::Digest;
+use sqlx::Row;
 use std::{collections::BTreeSet, process::Stdio};
 use tokio::process::Command;
 
@@ -18,10 +20,25 @@ async fn native_reader_cli_paginates_and_exports_the_actual_collected_database()
             .collect(&session.peer, session.database.url())
             .await?;
         ensure!(collected.code == Some(0), "fixture collection failed");
+        let expected = account_rows(&session, FIRST).await?;
+        ensure!(expected.len() == 12, "fixture account rows");
+        ensure!(
+            expected
+                .iter()
+                .filter(|row| row.kind == catalog::KIND && row.region == REGION)
+                .count()
+                == 6
+                && expected
+                    .iter()
+                    .filter(|row| row.kind == catalog::BUCKET_KIND && row.region == "global")
+                    .count()
+                    == 6,
+            "fixture account roots"
+        );
         let mut after: Option<String> = None;
         let mut first_cursor = None;
-        let mut ids = BTreeSet::new();
-        for _ in 0..8 {
+        let mut keys = BTreeSet::new();
+        for _ in 0..16 {
             let mut args = vec!["page", "--account", FIRST, "--page-rows", "2"];
             if let Some(cursor) = &after {
                 args.extend(["--after", cursor]);
@@ -39,15 +56,21 @@ async fn native_reader_cli_paginates_and_exports_the_actual_collected_database()
                     row.get("account").and_then(Value::as_str) == Some(FIRST),
                     "account filter escaped"
                 );
-                ensure!(
-                    ids.insert(
-                        row.get("id")
-                            .and_then(Value::as_str)
-                            .context("resource ID")?
-                            .to_owned()
-                    ),
-                    "duplicate keyset row"
+                let key = (
+                    row.get("kind")
+                        .and_then(Value::as_str)
+                        .context("resource kind")?
+                        .to_owned(),
+                    row.get("region")
+                        .and_then(Value::as_str)
+                        .context("resource region")?
+                        .to_owned(),
+                    row.get("id")
+                        .and_then(Value::as_str)
+                        .context("resource ID")?
+                        .to_owned(),
                 );
+                ensure!(keys.insert(key), "duplicate keyset row");
             }
             after = page.get("next").and_then(Value::as_str).map(str::to_owned);
             if first_cursor.is_none() {
@@ -58,7 +81,12 @@ async fn native_reader_cli_paginates_and_exports_the_actual_collected_database()
             }
         }
         ensure!(
-            after.is_none() && ids.len() == 6,
+            after.is_none()
+                && keys
+                    == expected
+                        .iter()
+                        .map(|row| (row.kind.clone(), row.region.clone(), row.id.clone()))
+                        .collect(),
             "keyset traversal missing rows or continuation"
         );
         let (accepted, _) = command(
@@ -94,9 +122,9 @@ async fn native_reader_cli_paginates_and_exports_the_actual_collected_database()
         let (success, bytes) = command(session.database.url(), &args).await?;
         ensure!(success, "reader record export failed");
         let summary: Value = serde_json::from_slice(&bytes)?;
-        ensure!(number(&summary, "/rows")? == 6, "export row count");
+        ensure!(number(&summary, "/rows")? == 12, "export row count");
         let content = tokio::fs::read(&output).await?;
-        use sha2::Digest;
+        verify_export(FIRST, &content, &expected, &summary)?;
         let digest = sha2::Sha256::digest(&content)
             .iter()
             .map(|byte| format!("{byte:02x}"))
@@ -114,6 +142,184 @@ async fn native_reader_cli_paginates_and_exports_the_actual_collected_database()
     }
     .await;
     session.finish(result).await
+}
+
+struct Expected {
+    kind: String,
+    region: String,
+    id: String,
+    hash: Vec<u8>,
+    first_seen: i64,
+    last_changed: i64,
+    record: Vec<u8>,
+}
+
+async fn account_rows(session: &Session, account: &str) -> Result<Vec<Expected>> {
+    let rows = sqlx::query(
+        "SELECT region,kind,id,content_hash,first_seen,last_changed FROM inventory.resources WHERE account=$1 ORDER BY region,kind,id",
+    )
+    .bind(account)
+    .fetch_all(&session.pool)
+    .await?;
+    let mut expected = Vec::with_capacity(rows.len());
+    for row in rows {
+        let kind: String = row.try_get("kind")?;
+        let table: String =
+            sqlx::query_scalar("SELECT table_name FROM inventory.kinds WHERE kind=$1")
+                .bind(&kind)
+                .fetch_one(&session.pool)
+                .await?;
+        ensure!(
+            !table.is_empty()
+                && table.len() <= 63
+                && table
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_'),
+            "unsafe native fixture table name"
+        );
+        let region: String = row.try_get("region")?;
+        let id: String = row.try_get("id")?;
+        let mut detail =
+            sqlx::QueryBuilder::<sqlx::Postgres>::new("SELECT record FROM inventory.\"");
+        detail
+            .push(&table)
+            .push("\" WHERE account=")
+            .push_bind(account)
+            .push(" AND region=")
+            .push_bind(&region)
+            .push(" AND id=")
+            .push_bind(&id);
+        let record: Vec<u8> = detail.build_query_scalar().fetch_one(&session.pool).await?;
+        expected.push(Expected {
+            kind,
+            region,
+            id,
+            hash: row.try_get("content_hash")?,
+            first_seen: row.try_get("first_seen")?,
+            last_changed: row.try_get("last_changed")?,
+            record,
+        });
+    }
+    Ok(expected)
+}
+
+pub(crate) async fn verify_account_export(
+    session: &Session,
+    account: &str,
+    summary: &Value,
+    content: &[u8],
+) -> Result<()> {
+    let expected = account_rows(session, account).await?;
+    verify_export(account, content, &expected, summary)
+}
+
+fn verify_export(
+    account: &str,
+    content: &[u8],
+    expected: &[Expected],
+    summary: &Value,
+) -> Result<()> {
+    ensure!(content.len() <= 65_536, "fixture export exceeded bound");
+    ensure!(
+        number(summary, "/rows")? == u64::try_from(expected.len())?,
+        "account export rows differ from SQL"
+    );
+    ensure!(
+        number(summary, "/bytes")? == u64::try_from(content.len())?,
+        "account export byte count differs from file"
+    );
+    ensure!(
+        summary.get("sha256").and_then(Value::as_str)
+            == Some(hex(&sha2::Sha256::digest(content)).as_str()),
+        "account export SHA-256 mismatch"
+    );
+    let lines = std::str::from_utf8(content)?
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<std::result::Result<Vec<Value>, _>>()?;
+    let header = lines.first().context("export header missing")?;
+    ensure!(
+        text(header, "artifact")? == "aws-inventory.native-export"
+            && text(header, "mode")? == "snapshot"
+            && text(header, "projection")? == "records",
+        "export artifact contract"
+    );
+    let query = header.get("query").context("export query")?;
+    ensure!(
+        query.get("account").and_then(Value::as_str) == Some(account)
+            && query.get("region").is_some_and(Value::is_null)
+            && query.get("kind").is_some_and(Value::is_null),
+        "export query scope"
+    );
+    ensure!(
+        lines.len().checked_sub(1) == Some(expected.len()),
+        "account export line count"
+    );
+    let mut found = BTreeSet::new();
+    for line in lines.iter().skip(1) {
+        let key = (
+            line.get("kind")
+                .and_then(Value::as_str)
+                .context("export kind")?,
+            line.get("region")
+                .and_then(Value::as_str)
+                .context("export region")?,
+            line.get("id")
+                .and_then(Value::as_str)
+                .context("export id")?,
+        );
+        let row = expected
+            .iter()
+            .find(|row| (row.kind.as_str(), row.region.as_str(), row.id.as_str()) == key)
+            .context("export includes unexpected account row")?;
+        ensure!(
+            line.get("account").and_then(Value::as_str) == Some(account),
+            "export account escaped"
+        );
+        ensure!(
+            line.get("content_hash").and_then(Value::as_str) == Some(hex(&row.hash).as_str()),
+            "export hash mismatch"
+        );
+        ensure!(
+            line.get("first_seen_ms").and_then(Value::as_i64) == Some(row.first_seen),
+            "export first-seen mismatch"
+        );
+        ensure!(
+            line.get("last_changed_ms").and_then(Value::as_i64) == Some(row.last_changed),
+            "export last-changed mismatch"
+        );
+        ensure!(
+            decode_hex(
+                line.get("record_cbor_hex")
+                    .and_then(Value::as_str)
+                    .context("export record")?
+            )? == row.record,
+            "export record mismatch"
+        );
+        ensure!(found.insert(key), "duplicate account export row");
+    }
+    ensure!(found.len() == expected.len(), "account export omitted rows");
+    Ok(())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn text<'a>(value: &'a Value, field: &str) -> Result<&'a str> {
+    value
+        .get(field)
+        .and_then(Value::as_str)
+        .with_context(|| format!("missing export field {field}"))
+}
+
+fn decode_hex(value: &str) -> Result<Vec<u8>> {
+    ensure!(value.len().is_multiple_of(2), "odd export hex");
+    Ok(value
+        .as_bytes()
+        .chunks_exact(2)
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap_or(""), 16))
+        .collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
 pub(super) async fn command(database: &str, args: &[&str]) -> Result<(bool, Vec<u8>)> {

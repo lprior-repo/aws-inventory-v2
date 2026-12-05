@@ -23,7 +23,9 @@ async fn exercise(session: &mut Session, script: &Script) -> Result<()> {
         .collect(&session.peer, session.database.url())
         .await?;
     ensure!(baseline.code == Some(0), "deadline baseline failed");
-    parallel_budget(session, 1)?;
+    // Leave enough room for debug ARM worker scheduling while staying inside
+    // the test's bounded cancellation/reporting budget.
+    parallel_budget(session, 4)?;
     script.set_phase(Phase::Blocked)?;
     let directory = session.fixture.root.path().join("deadline-partial-e2e");
     let (collected, checkpoint) = tokio::join!(run(session, &directory), async {

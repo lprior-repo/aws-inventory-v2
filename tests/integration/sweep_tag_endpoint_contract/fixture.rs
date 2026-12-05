@@ -1,7 +1,7 @@
 use super::*;
 use catalog_tool::{endpoints, kind_map, names, overlay, runtime_catalog, smithy};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     process::{Output, Stdio},
 };
 use tokio::process::{Child, Command};
@@ -40,29 +40,44 @@ fn copy_official_model(
             .then(|| name.clone())
         })
         .context("official service shape")?;
-    let operations_list = shapes
-        .get_mut(&service_shape)
-        .and_then(|shape| shape.get_mut("operations"))
-        .and_then(serde_json::Value::as_array_mut)
-        .context("official service operations")?;
-    *operations_list = operations_list
-        .iter()
-        .filter(|reference| {
-            reference
-                .get("target")
-                .and_then(serde_json::Value::as_str)
-                .is_some_and(|target| {
-                    operations
-                        .iter()
-                        .any(|operation| target.ends_with(&format!("#{operation}")))
-                })
-        })
-        .cloned()
-        .collect();
-    anyhow::ensure!(
-        operations_list.len() == operations.len(),
-        "selected official operations missing for {service}"
-    );
+    let selected_targets: HashSet<String> = {
+        let operations_list = shapes
+            .get_mut(&service_shape)
+            .and_then(|shape| shape.get_mut("operations"))
+            .and_then(serde_json::Value::as_array_mut)
+            .context("official service operations")?;
+        let selected: Vec<serde_json::Value> = operations_list
+            .iter()
+            .filter(|reference| {
+                reference
+                    .get("target")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|target| {
+                        operations
+                            .iter()
+                            .any(|operation| target.ends_with(&format!("#{operation}")))
+                    })
+            })
+            .cloned()
+            .collect();
+        anyhow::ensure!(
+            selected.len() == operations.len(),
+            "selected official operations missing for {service}"
+        );
+        let targets = selected
+            .iter()
+            .filter_map(|reference| reference.get("target").and_then(serde_json::Value::as_str))
+            .map(str::to_owned)
+            .collect();
+        *operations_list = selected;
+        targets
+    };
+    // Overlay validation walks operation shapes, not only the service operation list. Keep the
+    // chosen operations and all supporting non-operation shapes in this copied fixture.
+    shapes.retain(|name, shape| {
+        shape.get("type").and_then(serde_json::Value::as_str) != Some("operation")
+            || selected_targets.contains(name)
+    });
     let destination = destination
         .join("models")
         .join(service)
