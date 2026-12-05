@@ -22,14 +22,18 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          fetch-depth: 3
+          fetch-depth: 4
 
       - name: Install software renderer and PostgreSQL
         run: |
+          curl --fail --silent --show-error --retry 3 https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$RUNNER_TEMP/pgdg.asc"
+          gpg --show-keys --with-colons "$RUNNER_TEMP/pgdg.asc" | grep -Fq 'B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8'
+          sudo install -m 0644 "$RUNNER_TEMP/pgdg.asc" /usr/share/keyrings/cmdb-pgdg.asc
+          printf '%s\n' 'deb [signed-by=/usr/share/keyrings/cmdb-pgdg.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/cmdb-pgdg.list >/dev/null
           sudo apt-get -qq update
-          sudo apt-get -qq install libegl1-mesa-dev libgl1-mesa-dev libgl1-mesa-dri libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libasound2-dev libpulse-dev postgresql-16
+          sudo apt-get -qq install libegl1-mesa-dev libgl1-mesa-dev libgl1-mesa-dri libdrm-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libasound2-dev libpulse-dev postgresql-18
           rustup toolchain install 1.100.0 --profile minimal --component clippy
-          printf '%s\n' '/usr/lib/postgresql/16/bin' >> "$GITHUB_PATH"
+          printf '%s\n' '/usr/lib/postgresql/18/bin' >> "$GITHUB_PATH"
 
       - name: Restore desktop build cache
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
