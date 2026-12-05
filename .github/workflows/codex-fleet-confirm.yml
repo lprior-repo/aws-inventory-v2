@@ -1,4 +1,4 @@
-name: Fleet tag endpoint contracts on native ARM64
+name: Fleet and writer integration on ARM64
 
 on:
   push:
@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 370ae96a12b6ab79d34dc8d7e416a6ad156c420b
+          ref: ae3a9e9860e811133a3ef2d9f1ac8fc20ec41b20
           lfs: true
           persist-credentials: false
 
@@ -29,7 +29,7 @@ jobs:
           rustup default "$RUST_VERSION"
           rustc --version
           git rev-parse HEAD
-          test "$(git rev-parse HEAD)" = "370ae96a12b6ab79d34dc8d7e416a6ad156c420b"
+          test "$(git rev-parse HEAD)" = "ae3a9e9860e811133a3ef2d9f1ac8fc20ec41b20"
 
       - name: Bootstrap SDK-free catalog and verify manifest
         run: |
@@ -52,20 +52,23 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: target/debug
-          key: fleet-arm-test-rust-1.100-release-base-6c34243d0dfcb9c7021269c6dd5a6ddecffdc8ba
+          key: fleet-arm-test-rust-1.100-query-tag-370ae96a12b6ab79d34dc8d7e416a6ad156c420b
           restore-keys: |
+            fleet-arm-test-rust-1.100-release-base-34342dc0cfbc8770b703bf99220f7f2ae8c91001
+            fleet-arm-test-rust-1.100-release-base-2ec14dca265e6d7b2f8f6b7f59e6b47cf42e2fa4
+            fleet-arm-test-rust-1.100-release-base-6c34243d0dfcb9c7021269c6dd5a6ddecffdc8ba
             fleet-arm-test-rust-1.100-locked-2ff6e5742ec6353f93c6473bc02882e93f3d609e168b2b6c619710ec9060a606-a42275d064bbe70b9d0a0681da4056905154b541
           fail-on-cache-miss: true
 
-      - name: Select the exact tag source as a standalone integration target
+      - name: Compile the AWS Inventory integration target
+        id: fleet_compile
+        env:
+          RUSTFLAGS: "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--threads=1"
         run: |
-          cat >> Cargo.toml <<'EOF'
-
-          [[test]]
-          name = "codex-tag-fixture"
-          path = "tests/integration/sweep_tag_endpoint_contract.rs"
-          EOF
-          git diff --exit-code HEAD -- crates src tests Cargo.lock
+          set -euo pipefail
+          df -h "$GITHUB_WORKSPACE"
+          cargo test --locked -j 1 --features fleet,memory-shadow --test integration --no-run
+          du -sh target/debug
 
       - name: Start disposable PostgreSQL 18 TLS loopback
         run: |
@@ -116,14 +119,28 @@ jobs:
           printf 'INVENTORY_POSTGRES_URL=%s\n' "$INVENTORY_POSTGRES_URL" >> "$GITHUB_ENV"
           psql "$INVENTORY_POSTGRES_URL" -X -tAqc "SELECT current_setting('server_version_num'), ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()"
 
-      - name: Run the four tag contracts against PostgreSQL 18 and the signed TLS peer
+      - name: Run fleet contracts against PostgreSQL 18 and signed loopback AWS endpoints
         env:
+          INVENTORY_FLEET_PROBE_ACCOUNTS: "1"
+          INVENTORY_FLEET_PROBE_ROOTS: "8"
+          INVENTORY_FLEET_PROBE_PAGES: "4"
+          INVENTORY_FLEET_PROBE_ROWS: "64"
           RUSTFLAGS: "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--threads=1"
         run: |
           set -euo pipefail
-          cargo test --locked -j 1 --features fleet,memory-shadow --test codex-tag-fixture -- \
+          df -h "$GITHUB_WORKSPACE"
+          cargo test --locked -j 1 --features fleet,memory-shadow --test integration -- \
             --ignored --nocapture --test-threads=1 \
+            fleet_e2e:: sweep_pagination_contract:: sweep_tag_endpoint_contract:: sweep_ctrl_c:: read_get:: \
             2>&1 | tee "$RUNNER_TEMP/fleet-native-results.log"
+
+      - name: Run inventory-fleet crate tests
+        if: ${{ !cancelled() && steps.fleet_compile.outcome == 'success' }}
+        env:
+          RUSTFLAGS: "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--threads=1"
+        run: |
+          set -o pipefail
+          cargo test --locked -j 1 -p inventory-fleet 2>&1 | tee -a "$RUNNER_TEMP/fleet-native-results.log"
 
       - name: Stop disposable PostgreSQL
         if: always()
@@ -141,31 +158,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
-      - name: Save the rebuilt transport dependencies for full fleet verification
+      - name: Retain the freshly built dependencies for exact release follow-ups
+        if: ${{ !cancelled() && steps.fleet_compile.outcome == 'success' }}
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
           path: target/debug
-          key: fleet-arm-test-rust-1.100-query-tag-370ae96a12b6ab79d34dc8d7e416a6ad156c420b
-
-  runtime:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    env:
-      CARGO_INCREMENTAL: '0'
-      CARGO_TERM_COLOR: never
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          ref: 370ae96a12b6ab79d34dc8d7e416a6ad156c420b
-          lfs: true
-          persist-credentials: false
-      - name: Install the pinned compiler
-        run: rustup toolchain install 1.100.0 --profile minimal --component clippy
-      - name: Verify Query wire evidence and existing transport regressions
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "370ae96a12b6ab79d34dc8d7e416a6ad156c420b"
-          cargo +1.100.0 clippy --locked -j 2 -p inventory-sdk-runtime --lib -- -D warnings
-          cargo +1.100.0 test --locked -j 2 -p inventory-sdk-runtime wire_presence::
-          cargo +1.100.0 test --locked -j 2 -p inventory-sdk-runtime transport
+          key: fleet-arm-test-rust-1.100-release-base-ae3a9e9860e811133a3ef2d9f1ac8fc20ec41b20

@@ -93,7 +93,7 @@ async fn coordinator_takeover_fences_admission_but_allows_previously_leased_page
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL; isolated PostgreSQL database"]
-async fn guarded_claims_share_the_lifecycle_fence_that_terminal_commits_hold_exclusively()
+async fn guarded_claims_share_the_lifecycle_fence_that_draining_commits_hold_exclusively()
 -> TestResult {
     run(async |fixture| {
         let fleet = fixture.fleet(1).await?;
@@ -102,29 +102,6 @@ async fn guarded_claims_share_the_lifecycle_fence_that_terminal_commits_hold_exc
             .seed_works(&[support::work(ACCOUNT, 0)?, support::work(ACCOUNT, 1)?])
             .await?;
         let sweep = SweepId::new(format!("writer-{ACCOUNT}"))?;
-
-        let mut claiming = fixture.pool.begin().await?;
-        sqlx::query("SELECT pg_advisory_xact_lock_shared(14)")
-            .execute(&mut *claiming)
-            .await?;
-        sqlx::query("SELECT 1 FROM inventory.fleet_accounts WHERE account=$1 FOR SHARE")
-            .bind(ACCOUNT)
-            .execute(&mut *claiming)
-            .await?;
-        let leased = tokio::time::timeout(GRACE, guarded.claim(&sweep, 100, 60_000))
-            .await
-            .map_err(|_| "claim waited behind a concurrent claim")??
-            .ok_or("work absent")?;
-
-        let terminal = guarded.commit_page(page(leased, 0)?.page);
-        tokio::pin!(terminal);
-        tokio::select! {
-            biased;
-            _ = &mut terminal => return Err("terminal commit ignored an in-flight claim".into()),
-            waiting = wait_for_lock(&fixture.pool) => waiting?,
-        }
-        claiming.rollback().await?;
-        assert_eq!(terminal.await?.stats.resources_inserted, 1);
 
         let mut transition = fixture.pool.begin().await?;
         sqlx::query("SELECT pg_advisory_xact_lock(14)")
@@ -138,7 +115,36 @@ async fn guarded_claims_share_the_lifecycle_fence_that_terminal_commits_hold_exc
             waiting = wait_for_lock(&fixture.pool) => waiting?,
         }
         transition.rollback().await?;
-        assert!(claim.await?.is_some());
+        let first = claim.await?.ok_or("work absent")?;
+
+        let mut claiming = fixture.pool.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock_shared(14)")
+            .execute(&mut *claiming)
+            .await?;
+        sqlx::query("SELECT 1 FROM inventory.fleet_accounts WHERE account=$1 FOR SHARE")
+            .bind(ACCOUNT)
+            .execute(&mut *claiming)
+            .await?;
+        let second = tokio::time::timeout(GRACE, guarded.claim(&sweep, 100, 60_000))
+            .await
+            .map_err(|_| "claim waited behind a concurrent claim")??
+            .ok_or("work absent")?;
+
+        let pending = tokio::time::timeout(GRACE, guarded.commit_page(page(first, 0)?.page))
+            .await
+            .map_err(|_| "terminal commit that leaves work pending waited behind a claim")??;
+        assert_eq!(pending.stats.resources_inserted, 1);
+
+        let draining = guarded.commit_page(page(second, 1)?.page);
+        tokio::pin!(draining);
+        tokio::select! {
+            biased;
+            _ = &mut draining => return Err("draining commit ignored an in-flight claim".into()),
+            waiting = wait_for_lock(&fixture.pool) => waiting?,
+        }
+        claiming.rollback().await?;
+        assert_eq!(draining.await?.stats.resources_inserted, 1);
+        assert_eq!(guarded.sweep_summary(&sweep).await?.complete_scopes, 2);
         Ok(())
     })
     .await
