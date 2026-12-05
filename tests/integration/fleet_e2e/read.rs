@@ -59,13 +59,16 @@ async fn native_reader_cli_paginates_and_exports_the_actual_collected_database()
                 let key = (
                     row.get("kind")
                         .and_then(Value::as_str)
-                        .context("resource kind")?,
+                        .context("resource kind")?
+                        .to_owned(),
                     row.get("region")
                         .and_then(Value::as_str)
-                        .context("resource region")?,
+                        .context("resource region")?
+                        .to_owned(),
                     row.get("id")
                         .and_then(Value::as_str)
-                        .context("resource ID")?,
+                        .context("resource ID")?
+                        .to_owned(),
                 );
                 ensure!(keys.insert(key), "duplicate keyset row");
             }
@@ -82,7 +85,7 @@ async fn native_reader_cli_paginates_and_exports_the_actual_collected_database()
                 && keys
                     == expected
                         .iter()
-                        .map(|row| (row.kind.as_str(), row.region.as_str(), row.id.as_str()))
+                        .map(|row| (row.kind.clone(), row.region.clone(), row.id.clone()))
                         .collect(),
             "keyset traversal missing rows or continuation"
         );
