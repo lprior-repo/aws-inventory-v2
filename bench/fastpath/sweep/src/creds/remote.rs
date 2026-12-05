@@ -1,13 +1,17 @@
 //! Credentials from a container endpoint (ECS, EKS Pod Identity) and from the EC2
-//! instance metadata service (IMDSv2). Both are plain HTTP on link-local or loopback
-//! addresses, so this module uses a small blocking HTTP/1.1 client with bounded
-//! connect, read and body sizes. Web identity (IRSA) is not supported.
+//! instance metadata service (IMDSv2), plus the blocking HTTP/1.1 client that every
+//! credential call uses. Container and metadata endpoints are plain HTTP on link-local
+//! or loopback addresses. STS (see `sts.rs`) is HTTPS, so the client also takes a TLS
+//! configuration. Connect, read and body sizes are bounded everywhere.
 
 use super::{Loaded, Source, parse_expiration};
 use crate::{Error, Result};
 use fastpath::sigv4::Credentials;
+use rustls::pki_types::ServerName;
+use rustls::{ClientConfig, ClientConnection, StreamOwned};
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// Host of the ECS task-credential endpoint, used with `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`.
@@ -27,15 +31,15 @@ const MAX_TOKEN_FILE: u64 = 4 << 10;
 
 /// Where an HTTP request goes: host, port and the path to request.
 #[derive(Debug, PartialEq, Eq)]
-struct Target {
-    host: String,
-    port: u16,
-    path: String,
+pub(super) struct Target {
+    pub(super) host: String,
+    pub(super) port: u16,
+    pub(super) path: String,
 }
 
 /// Splits `http://host[:port][/path]`. Only plain HTTP is accepted: the endpoints
 /// this module reaches are link-local or loopback.
-fn parse_http(url: &str) -> Option<Target> {
+pub(super) fn parse_http(url: &str) -> Option<Target> {
     let rest = url.strip_prefix("http://")?;
     let (authority, path) = match rest.find('/') {
         Some(i) => (&rest[..i], &rest[i..]),
@@ -71,6 +75,21 @@ fn parse_http(url: &str) -> Option<Target> {
     })
 }
 
+/// The `Host` header for a target: the bare host for the default ports 80 and 443, with
+/// brackets around IPv6 literals. SigV4 signs this exact value.
+pub(super) fn host_header(target: &Target) -> String {
+    let host = if target.host.contains(':') {
+        format!("[{}]", target.host)
+    } else {
+        target.host.clone()
+    };
+    if target.port == 80 || target.port == 443 {
+        host
+    } else {
+        format!("{host}:{}", target.port)
+    }
+}
+
 /// Whether a container endpoint may receive the authorization token: the link-local
 /// ECS and Pod Identity addresses (IPv4 and the Pod Identity IPv6 one), or loopback for
 /// local testing.
@@ -83,13 +102,12 @@ fn container_host_allowed(host: &str) -> bool {
 
 /// One response: status and body, with chunked framing removed.
 #[derive(Debug)]
-struct Reply {
-    status: u16,
-    body: Vec<u8>,
+pub(super) struct Reply {
+    pub(super) status: u16,
+    pub(super) body: Vec<u8>,
 }
 
-/// One HTTP/1.1 request with `Connection: close`. The timeouts apply to the connect
-/// and to each read. Errors carry no request or response text.
+/// One HTTP/1.1 GET or PUT over plain HTTP, with no body. See [`request_with`].
 fn request(
     target: &Target,
     method: &str,
@@ -97,40 +115,84 @@ fn request(
     connect: Duration,
     read: Duration,
 ) -> std::io::Result<Reply> {
+    request_with(target, method, headers, &[], None, connect, read)
+}
+
+/// One HTTP/1.1 request with `Connection: close`. With `tls` set the connection is
+/// TLS, verified against that configuration's roots; the server name is `target.host`.
+/// The timeouts apply to the connect and to each read and write, which covers the
+/// handshake. Errors carry no request or response text.
+pub(super) fn request_with(
+    target: &Target,
+    method: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+    tls: Option<&Arc<ClientConfig>>,
+    connect: Duration,
+    read: Duration,
+) -> std::io::Result<Reply> {
+    check_head(target, headers)?;
+    let mut tcp = connect_tcp(target, connect)?;
+    tcp.set_read_timeout(Some(read))?;
+    tcp.set_write_timeout(Some(read))?;
+    match tls {
+        None => exchange(&mut tcp, target, method, headers, body),
+        Some(config) => {
+            let name = ServerName::try_from(target.host.clone())
+                .map_err(|_| std::io::Error::other("invalid TLS server name"))?;
+            let conn = ClientConnection::new(Arc::clone(config), name)
+                .map_err(|_| std::io::Error::other("TLS setup failed"))?;
+            let mut stream = StreamOwned::new(conn, tcp);
+            exchange(&mut stream, target, method, headers, body)
+        }
+    }
+}
+
+/// Refuses a path or header that a line break could split. The message names no value.
+fn check_head(target: &Target, headers: &[(&str, &str)]) -> std::io::Result<()> {
     let line_break = |s: &str| s.bytes().any(|b| b == b'\r' || b == b'\n');
     if line_break(&target.path)
         || headers
             .iter()
             .any(|(name, value)| line_break(name) || line_break(value))
     {
-        // Never send a header that a line break could split. The message names no value.
         return Err(std::io::Error::other("header with a line break refused"));
     }
+    Ok(())
+}
+
+/// Opens a TCP connection, trying every resolved address in order: `localhost` may
+/// resolve to ::1 first while the endpoint listens only on 127.0.0.1 (or the reverse).
+fn connect_tcp(target: &Target, connect: Duration) -> std::io::Result<TcpStream> {
     let unreachable = |what: std::io::ErrorKind| {
         std::io::Error::new(std::io::ErrorKind::NotConnected, format!("connect: {what}"))
     };
-    // Try every resolved address in order: `localhost` may resolve to ::1 first while the
-    // endpoint listens only on 127.0.0.1 (or the reverse).
     let mut last = std::io::ErrorKind::NotFound;
-    let mut connected = None;
     for addr in (target.host.as_str(), target.port)
         .to_socket_addrs()
         .map_err(|e| unreachable(e.kind()))?
     {
         match TcpStream::connect_timeout(&addr, connect) {
-            Ok(stream) => {
-                connected = Some(stream);
-                break;
-            }
+            Ok(stream) => return Ok(stream),
             Err(e) => last = e.kind(),
         }
     }
-    let mut stream = connected.ok_or_else(|| unreachable(last))?;
-    stream.set_read_timeout(Some(read))?;
-    stream.set_write_timeout(Some(read))?;
+    Err(unreachable(last))
+}
+
+/// Writes the request on `stream` and reads the whole response, bounded by `MAX_RESPONSE`.
+fn exchange<S: Read + Write>(
+    stream: &mut S,
+    target: &Target,
+    method: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) -> std::io::Result<Reply> {
     let mut head = format!(
-        "{method} {} HTTP/1.1\r\nHost: {}:{}\r\nAccept: application/json\r\nConnection: close\r\nContent-Length: 0\r\n",
-        target.path, target.host, target.port
+        "{method} {} HTTP/1.1\r\nHost: {}\r\nAccept: application/json\r\nConnection: close\r\nContent-Length: {}\r\n",
+        target.path,
+        host_header(target),
+        body.len()
     );
     for (name, value) in headers {
         head.push_str(name);
@@ -140,6 +202,8 @@ fn request(
     }
     head.push_str("\r\n");
     stream.write_all(head.as_bytes())?;
+    stream.write_all(body)?;
+    stream.flush()?;
     // Read until the framing says the response is complete, not until the server closes.
     let mut raw = Vec::new();
     let mut chunk = [0_u8; 4096];
@@ -150,9 +214,12 @@ fn request(
         if raw.len() > MAX_RESPONSE {
             return Err(std::io::Error::other("response too large"));
         }
-        match stream.read(&mut chunk)? {
-            0 => break,
-            n => raw.extend_from_slice(&chunk[..n]),
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => raw.extend_from_slice(&chunk[..n]),
+            // A TLS peer that closes without close_notify ends a close-delimited body.
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof && !raw.is_empty() => break,
+            Err(e) => return Err(e),
         }
     }
     if raw.len() > MAX_RESPONSE {
@@ -298,7 +365,7 @@ fn relative_target(path: &str) -> Option<Target> {
 
 /// Reads the bearer token from `AWS_CONTAINER_AUTHORIZATION_TOKEN`, or from the file
 /// named by `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`. Never printed.
-fn authorization_token(get: &impl Fn(&str) -> Option<String>) -> Result<Option<String>> {
+fn authorization_token(get: &dyn Fn(&str) -> Option<String>) -> Result<Option<String>> {
     if let Some(token) = get("AWS_CONTAINER_AUTHORIZATION_TOKEN") {
         return Ok(Some(token));
     }
@@ -330,7 +397,7 @@ fn authorization_token(get: &impl Fn(&str) -> Option<String>) -> Result<Option<S
 
 /// ECS and EKS Pod Identity. `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` (ECS) wins over
 /// `AWS_CONTAINER_CREDENTIALS_FULL_URI`. `None` when neither is set.
-pub fn container_credentials(get: &impl Fn(&str) -> Option<String>) -> Result<Option<Loaded>> {
+pub fn container_credentials(get: &dyn Fn(&str) -> Option<String>) -> Result<Option<Loaded>> {
     let target = if let Some(path) = get("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI") {
         relative_target(&path).ok_or_else(|| {
             Error::Credentials(
@@ -375,7 +442,7 @@ pub fn container_credentials(get: &impl Fn(&str) -> Option<String>) -> Result<Op
 /// EC2 instance metadata with IMDSv2: a session token, then the role name, then the
 /// role's credentials. `None` when the metadata service is not reachable (a laptop)
 /// or no role is attached. `AWS_EC2_METADATA_DISABLED=true` skips it.
-pub fn instance_credentials(get: &impl Fn(&str) -> Option<String>) -> Result<Option<Loaded>> {
+pub fn instance_credentials(get: &dyn Fn(&str) -> Option<String>) -> Result<Option<Loaded>> {
     if get("AWS_EC2_METADATA_DISABLED").is_some_and(|v| v.eq_ignore_ascii_case("true")) {
         return Ok(None);
     }

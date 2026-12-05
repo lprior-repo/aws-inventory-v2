@@ -1,6 +1,18 @@
-//! Credential loading: environment keys, then shared-config profiles with static
-//! keys or `credential_process`. Values are never printed; errors name only
-//! files, profiles and keys.
+//! Credential loading, following the AWS SDK default chain: environment keys, web
+//! identity from the environment, shared profiles (static keys, web identity,
+//! assume-role, `credential_process`), container endpoints, then instance metadata.
+//! Values are never printed; errors name only files, profiles, keys and STS error codes.
+//! [`open`] keeps expiring credentials fresh in a background refresher.
+
+mod refresh;
+mod remote;
+#[cfg(test)]
+mod role_tests;
+mod sts;
+#[cfg(test)]
+mod testkit;
+
+pub use refresh::{CredentialsHandle, Current, open};
 
 use crate::{Error, Result};
 use fastpath::sigv4::Credentials;
@@ -8,9 +20,8 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::time::Duration;
-
-mod remote;
 
 /// Shared config files larger than this are refused.
 const MAX_FILE: u64 = 1 << 20;
@@ -20,12 +31,25 @@ const PROCESS_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_PROCESS_OUTPUT: usize = 64 << 10;
 /// How long to wait for the output after the child exits.
 const READER_JOIN_TIMEOUT: Duration = Duration::from_secs(2);
+/// Credentials that expire sooner than this are refused at load time.
+const MIN_LIFETIME_SECS: i64 = 60;
+/// Seconds before expiry at which credentials are renewed, by default.
+pub const REFRESH_MARGIN_SECS: i64 = 300;
+/// Deepest chain of profiles that `source_profile` may build, the first profile included.
+const MAX_PROFILE_DEPTH: usize = 4;
+/// Session length bounds for `duration_seconds`, as STS accepts them.
+const MIN_SESSION_SECS: u32 = 900;
+const MAX_SESSION_SECS: u32 = 43_200;
 
 /// Where the credentials came from, for the report. Never contains a secret.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
     Environment,
+    /// Web identity from `AWS_WEB_IDENTITY_TOKEN_FILE` and `AWS_ROLE_ARN`.
+    WebIdentity,
     Profile(String),
+    /// A role assumed for the named profile, through STS.
+    AssumedRole(String),
     /// ECS or EKS Pod Identity container endpoint.
     Container,
     /// EC2 instance metadata (IMDSv2).
@@ -36,7 +60,9 @@ impl std::fmt::Display for Source {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Source::Environment => write!(f, "environment"),
+            Source::WebIdentity => write!(f, "web identity from the environment"),
             Source::Profile(p) => write!(f, "profile {p}"),
+            Source::AssumedRole(p) => write!(f, "role assumed for profile {p}"),
             Source::Container => write!(f, "container credentials"),
             Source::InstanceMetadata => write!(f, "instance metadata"),
         }
@@ -50,8 +76,27 @@ pub struct Loaded {
     pub expires_at: Option<i64>,
 }
 
-/// Credentials that expire sooner than this are refused at load time.
-const MIN_LIFETIME_SECS: i64 = 60;
+/// Settings for the STS calls of the chain and for the background refresher.
+#[derive(Clone)]
+pub struct Options {
+    /// Test hook: an `http://` or `https://` URL that receives every STS call in place
+    /// of `sts.{region}.amazonaws.com`. [`load`] and [`open`] never set it.
+    pub sts_endpoint: Option<String>,
+    /// TLS configuration for STS. `None` uses the system roots.
+    pub tls: Option<Arc<rustls::ClientConfig>>,
+    /// Seconds before expiry at which credentials are renewed.
+    pub refresh_margin_secs: i64,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            sts_endpoint: None,
+            tls: None,
+            refresh_margin_secs: REFRESH_MARGIN_SECS,
+        }
+    }
+}
 
 /// Shared credential and config file locations.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,11 +121,15 @@ impl Paths {
     }
 }
 
-/// Load credentials from the process environment and the shared files.
+/// The process environment, with empty values treated as unset.
+fn env_var(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.is_empty())
+}
+
+/// Load credentials from the process environment and the shared files, once.
 pub fn load(profile: Option<&str>) -> Result<Loaded> {
-    let get = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
-    let paths = Paths::from_env(&get);
-    load_with(profile, &get, &paths, &run_process)
+    let paths = Paths::from_env(&env_var);
+    load_with(profile, &env_var, &paths, &run_process)
 }
 
 /// Same as [`load`] with the environment, files and process runner injected.
@@ -90,7 +139,29 @@ pub fn load_with(
     paths: &Paths,
     run: &impl Fn(&[String]) -> Result<String>,
 ) -> Result<Loaded> {
-    let loaded = load_unchecked(profile, get, paths, run)?;
+    load_with_options(profile, get, paths, run, &Options::default())
+}
+
+/// The whole chain with every input injected. [`open`] and the refresher call this too.
+fn load_with_options(
+    profile: Option<&str>,
+    get: &dyn Fn(&str) -> Option<String>,
+    paths: &Paths,
+    run: &dyn Fn(&[String]) -> Result<String>,
+    opts: &Options,
+) -> Result<Loaded> {
+    let ctx = Ctx {
+        get,
+        paths,
+        run,
+        opts,
+    };
+    let loaded = load_unchecked(profile, &ctx)?;
+    check_lifetime(&loaded)?;
+    Ok(loaded)
+}
+
+fn check_lifetime(loaded: &Loaded) -> Result<()> {
     if let Some(expires) = loaded.expires_at {
         let left = expires - now_unix();
         if left < MIN_LIFETIME_SECS {
@@ -100,7 +171,7 @@ pub fn load_with(
             )));
         }
     }
-    Ok(loaded)
+    Ok(())
 }
 
 fn now_unix() -> i64 {
@@ -109,36 +180,42 @@ fn now_unix() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
-fn load_unchecked(
-    profile: Option<&str>,
-    get: &impl Fn(&str) -> Option<String>,
-    paths: &Paths,
-    run: &impl Fn(&[String]) -> Result<String>,
-) -> Result<Loaded> {
+/// What one walk of the chain reads: environment, shared files, process runner, options.
+struct Ctx<'a> {
+    get: &'a dyn Fn(&str) -> Option<String>,
+    paths: &'a Paths,
+    run: &'a dyn Fn(&[String]) -> Result<String>,
+    opts: &'a Options,
+}
+
+fn load_unchecked(profile: Option<&str>, ctx: &Ctx) -> Result<Loaded> {
     if let Some(name) = profile {
-        return from_profile(name, paths, run);
+        return from_profile(name, ctx, &mut Vec::new());
     }
-    if let Some(keys) = env_keys(get)? {
+    if let Some(keys) = env_keys(ctx.get)? {
         return Ok(Loaded {
             credentials: keys,
             source: Source::Environment,
             expires_at: None,
         });
     }
-    // As in the AWS SDK default chain: a profile named by AWS_PROFILE (or a
-    // `default` profile that exists) comes next. Only then the container
-    // endpoint and instance metadata, which are tried in that order.
-    let (name, named) = match get("AWS_PROFILE") {
+    // As in the AWS SDK default chain: web identity from the environment, then a profile
+    // named by AWS_PROFILE (or a `default` profile that exists), then the container
+    // endpoint and instance metadata, in that order.
+    if let Some(loaded) = env_web_identity(ctx)? {
+        return Ok(loaded);
+    }
+    let (name, named) = match (ctx.get)("AWS_PROFILE") {
         Some(name) => (name, true),
         None => ("default".to_owned(), false),
     };
-    if named || profile_defined(&name, paths)? {
-        return from_profile(&name, paths, run);
+    if named || profile_defined(&name, ctx)? {
+        return from_profile(&name, ctx, &mut Vec::new());
     }
-    if let Some(loaded) = remote::container_credentials(get)? {
+    if let Some(loaded) = remote::container_credentials(ctx.get)? {
         return Ok(loaded);
     }
-    if let Some(loaded) = remote::instance_credentials(get)? {
+    if let Some(loaded) = remote::instance_credentials(ctx.get)? {
         return Ok(loaded);
     }
     Err(Error::Credentials(
@@ -148,34 +225,48 @@ fn load_unchecked(
     ))
 }
 
+/// Web identity from `AWS_WEB_IDENTITY_TOKEN_FILE` and `AWS_ROLE_ARN` (as the SDK reads
+/// them, both required). The token file is read on every call, since EKS rotates it.
+fn env_web_identity(ctx: &Ctx) -> Result<Option<Loaded>> {
+    let (Some(token_file), Some(role_arn)) = (
+        (ctx.get)("AWS_WEB_IDENTITY_TOKEN_FILE"),
+        (ctx.get)("AWS_ROLE_ARN"),
+    ) else {
+        return Ok(None);
+    };
+    let profile = (ctx.get)("AWS_PROFILE").unwrap_or_else(|| "default".to_owned());
+    let files = Files::read(ctx.paths)?;
+    let region = region_for(ctx, &files, &profile)?;
+    let session = session_name((ctx.get)("AWS_ROLE_SESSION_NAME").as_deref());
+    let token = sts::read_token_file(Path::new(&token_file))?;
+    let issued =
+        sts::assume_role_with_web_identity(ctx.opts, &region, &role_arn, &session, &token)?;
+    Ok(Some(issued.into_loaded(Source::WebIdentity)))
+}
+
 /// Whether the shared files give the implicit default profile something to sign with:
-/// keys, `credential_process`, or the assume-role and SSO settings that this tool
-/// refuses with a clear error. A section that only sets `region` does not count, so the
-/// chain goes on to the container and instance sources.
-fn profile_defined(name: &str, paths: &Paths) -> Result<bool> {
+/// keys, `credential_process`, or the role and SSO settings. A section that only sets
+/// `region` does not count, so the chain goes on to the container and instance sources.
+fn profile_defined(name: &str, ctx: &Ctx) -> Result<bool> {
     const CREDENTIAL_KEYS: &[&str] = &[
         "aws_access_key_id",
         "credential_process",
+        "web_identity_token_file",
         "role_arn",
         "source_profile",
+        "credential_source",
         "sso_session",
         "sso_start_url",
         "sso_account_id",
         "sso_role_name",
     ];
-    let creds_ini = read_ini(paths.credentials.as_deref())?;
-    let config_ini = read_ini(paths.config.as_deref())?;
-    let config_section = if name == "default" {
-        "default".to_owned()
-    } else {
-        format!("profile {name}")
-    };
-    Ok(CREDENTIAL_KEYS.iter().any(|key| {
-        creds_ini.get(name, key).is_some() || config_ini.get(&config_section, key).is_some()
-    }))
+    let files = Files::read(ctx.paths)?;
+    Ok(CREDENTIAL_KEYS
+        .iter()
+        .any(|key| files.value(name, key).is_some()))
 }
 
-fn env_keys(get: &impl Fn(&str) -> Option<String>) -> Result<Option<Credentials>> {
+fn env_keys(get: &dyn Fn(&str) -> Option<String>) -> Result<Option<Credentials>> {
     let access = get("AWS_ACCESS_KEY_ID");
     let secret = get("AWS_SECRET_ACCESS_KEY");
     match (access, secret) {
@@ -194,39 +285,93 @@ fn env_keys(get: &impl Fn(&str) -> Option<String>) -> Result<Option<Credentials>
     }
 }
 
-fn from_profile(
-    name: &str,
-    paths: &Paths,
-    run: &impl Fn(&[String]) -> Result<String>,
-) -> Result<Loaded> {
-    let creds_ini = read_ini(paths.credentials.as_deref())?;
-    let config_ini = read_ini(paths.config.as_deref())?;
-    let config_section = if name == "default" {
+/// The two shared files, read once per step of the profile walk.
+struct Files {
+    credentials: Ini,
+    config: Ini,
+}
+
+impl Files {
+    fn read(paths: &Paths) -> Result<Self> {
+        Ok(Self {
+            credentials: read_ini(paths.credentials.as_deref())?,
+            config: read_ini(paths.config.as_deref())?,
+        })
+    }
+
+    /// A profile key. The credentials file wins over the config file for the same profile.
+    fn value(&self, profile: &str, key: &str) -> Option<&str> {
+        self.credentials
+            .get(profile, key)
+            .or_else(|| self.config.get(&section_name(profile), key))
+    }
+}
+
+/// The config-file section of a profile: `default`, or `profile NAME` for the others.
+fn section_name(profile: &str) -> String {
+    if profile == "default" {
         "default".to_owned()
     } else {
-        format!("profile {name}")
-    };
-    // Keys in the credentials file win over the config file for the same profile.
-    let get = |key: &str| {
-        creds_ini
-            .get(name, key)
-            .or_else(|| config_ini.get(&config_section, key))
-    };
+        format!("profile {profile}")
+    }
+}
+
+fn from_profile(name: &str, ctx: &Ctx, chain: &mut Vec<String>) -> Result<Loaded> {
+    if let Some(start) = chain.iter().position(|p| p == name) {
+        let mut cycle = chain[start..].to_vec();
+        cycle.push(name.to_owned());
+        return Err(Error::Credentials(format!(
+            "source_profile cycle: {}",
+            cycle.join(" -> ")
+        )));
+    }
+    if chain.len() == MAX_PROFILE_DEPTH {
+        return Err(Error::Credentials(format!(
+            "source_profile chain reaches profile {name} more than {MAX_PROFILE_DEPTH} profiles deep"
+        )));
+    }
+    chain.push(name.to_owned());
+    let out = profile_credentials(name, ctx, chain);
+    chain.pop();
+    out
+}
+
+fn profile_credentials(name: &str, ctx: &Ctx, chain: &mut Vec<String>) -> Result<Loaded> {
+    let files = Files::read(ctx.paths)?;
     let source = Source::Profile(name.to_owned());
-    if let (Some(access), Some(secret)) = (get("aws_access_key_id"), get("aws_secret_access_key")) {
+    if let (Some(access), Some(secret)) = (
+        files.value(name, "aws_access_key_id"),
+        files.value(name, "aws_secret_access_key"),
+    ) {
         return Ok(Loaded {
             credentials: Credentials {
                 access_key_id: access.to_owned(),
                 secret_access_key: secret.to_owned(),
-                session_token: get("aws_session_token").map(str::to_owned),
+                session_token: files.value(name, "aws_session_token").map(str::to_owned),
             },
             source,
             expires_at: None,
         });
     }
-    if let Some(command) = get("credential_process") {
+    if let Some(token_file) = files.value(name, "web_identity_token_file") {
+        let role_arn = files.value(name, "role_arn").ok_or_else(|| {
+            Error::Credentials(format!(
+                "profile {name} has web_identity_token_file but no role_arn"
+            ))
+        })?;
+        let region = region_for(ctx, &files, name)?;
+        let session = session_name(files.value(name, "role_session_name"));
+        let token = sts::read_token_file(Path::new(token_file))?;
+        let issued =
+            sts::assume_role_with_web_identity(ctx.opts, &region, role_arn, &session, &token)?;
+        return Ok(issued.into_loaded(Source::AssumedRole(name.to_owned())));
+    }
+    if let Some(role_arn) = files.value(name, "role_arn") {
+        return assume_profile_role(name, role_arn, ctx, &files, chain);
+    }
+    if let Some(command) = files.value(name, "credential_process") {
         let argv = split_command(command)?;
-        let output = run(&argv).map_err(|e| {
+        let output = (ctx.run)(&argv).map_err(|e| {
             Error::Credentials(format!("credential_process of profile {name} failed: {e}"))
         })?;
         let (credentials, expires_at) = parse_process_output(&output, name)?;
@@ -236,18 +381,129 @@ fn from_profile(
             expires_at,
         });
     }
-    if ["role_arn", "sso_session", "source_profile"]
+    if ["sso_session", "sso_start_url"]
         .iter()
-        .any(|k| get(k).is_some())
+        .any(|k| files.value(name, k).is_some())
     {
         return Err(Error::Credentials(format!(
-            "profile {name} uses assume-role or SSO, which fastsweep does not run; \
+            "profile {name} uses SSO, which fastsweep does not run; \
              add credential_process = aws configure export-credentials --profile {name} --format process"
         )));
     }
     Err(Error::Credentials(format!(
         "profile {name} has no aws_access_key_id/aws_secret_access_key or credential_process"
     )))
+}
+
+/// `role_arn` in a profile: the source credentials come from `source_profile` (walked
+/// recursively) or `credential_source`, and STS AssumeRole is signed with them.
+fn assume_profile_role(
+    name: &str,
+    role_arn: &str,
+    ctx: &Ctx,
+    files: &Files,
+    chain: &mut Vec<String>,
+) -> Result<Loaded> {
+    if files.value(name, "mfa_serial").is_some() {
+        return Err(Error::Credentials(format!(
+            "profile {name} needs an MFA code (mfa_serial), which an unattended sweep cannot enter"
+        )));
+    }
+    let base = role_source(name, files, ctx, chain)?;
+    let region = region_for(ctx, files, name)?;
+    let session = session_name(files.value(name, "role_session_name"));
+    let duration = duration_for(name, files)?;
+    let issued = sts::assume_role(
+        ctx.opts,
+        &region,
+        &base.credentials,
+        role_arn,
+        &session,
+        files.value(name, "external_id"),
+        duration,
+    )?;
+    Ok(issued.into_loaded(Source::AssumedRole(name.to_owned())))
+}
+
+fn role_source(name: &str, files: &Files, ctx: &Ctx, chain: &mut Vec<String>) -> Result<Loaded> {
+    match (
+        files.value(name, "source_profile"),
+        files.value(name, "credential_source"),
+    ) {
+        (Some(_), Some(_)) => Err(Error::Credentials(format!(
+            "profile {name} sets both source_profile and credential_source"
+        ))),
+        (Some(source), None) => from_profile(source, ctx, chain),
+        (None, Some(kind)) => credential_source(name, kind, ctx),
+        (None, None) => Err(Error::Credentials(format!(
+            "profile {name} has role_arn but neither source_profile nor credential_source"
+        ))),
+    }
+}
+
+/// The three `credential_source` values the SDK defines.
+fn credential_source(name: &str, kind: &str, ctx: &Ctx) -> Result<Loaded> {
+    let found = match kind {
+        "Environment" => env_keys(ctx.get)?.map(|credentials| Loaded {
+            credentials,
+            source: Source::Environment,
+            expires_at: None,
+        }),
+        "Ec2InstanceMetadata" => remote::instance_credentials(ctx.get)?,
+        "EcsContainer" => remote::container_credentials(ctx.get)?,
+        other => {
+            return Err(Error::Credentials(format!(
+                "profile {name} has an unsupported credential_source {other}"
+            )));
+        }
+    };
+    found.ok_or_else(|| {
+        Error::Credentials(format!(
+            "profile {name}: credential_source {kind} provided no credentials"
+        ))
+    })
+}
+
+/// Region for STS: `AWS_REGION`, then `AWS_DEFAULT_REGION`, then the profile's `region`,
+/// else us-east-1. Only the aws partition is supported.
+fn region_for(ctx: &Ctx, files: &Files, profile: &str) -> Result<String> {
+    let region = (ctx.get)("AWS_REGION")
+        .or_else(|| (ctx.get)("AWS_DEFAULT_REGION"))
+        .or_else(|| files.value(profile, "region").map(str::to_owned))
+        .unwrap_or_else(|| "us-east-1".to_owned());
+    if !crate::endpoints::valid_region(&region) {
+        return Err(Error::Credentials(
+            "the region for STS is not a valid AWS region name (AWS_REGION, AWS_DEFAULT_REGION or the profile region)"
+                .into(),
+        ));
+    }
+    crate::endpoints::check_partition(&region)?;
+    Ok(region)
+}
+
+/// The role session name: the configured one, else `fastsweep-<unix time>`.
+fn session_name(configured: Option<&str>) -> String {
+    match configured {
+        Some(name) => name.to_owned(),
+        None => format!("fastsweep-{}", now_unix()),
+    }
+}
+
+fn duration_for(name: &str, files: &Files) -> Result<Option<u32>> {
+    let Some(text) = files.value(name, "duration_seconds") else {
+        return Ok(None);
+    };
+    let secs: u32 = text.parse().map_err(|_| {
+        Error::Credentials(format!(
+            "profile {name} has a duration_seconds that is not a number"
+        ))
+    })?;
+    if !(MIN_SESSION_SECS..=MAX_SESSION_SECS).contains(&secs) {
+        return Err(Error::Credentials(format!(
+            "profile {name} duration_seconds must be between {MIN_SESSION_SECS} and {MAX_SESSION_SECS}"
+        )));
+    }
+    Ok(Some(secs))
 }
 
 /// Parsed INI file: sections in file order, keys compared exactly.
@@ -751,17 +1007,22 @@ mod tests {
     }
 
     #[test]
-    fn assume_role_and_sso_profiles_get_a_clear_error() {
+    fn role_without_a_source_and_sso_profiles_get_clear_errors() {
         let dir = Scratch::new("assume");
         let config = dir.write(
             "config",
-            "[profile role]\nrole_arn = arn:aws:iam::1:role/x\nsource_profile = base\n",
+            "[profile role]\nrole_arn = arn:aws:iam::1:role/x\n\
+             [profile sso]\nsso_session = corp\n",
         );
         let paths = Paths {
             credentials: None,
             config: Some(config),
         };
         let err = load_with(Some("role"), &env(&[]), &paths, &no_process)
+            .err()
+            .unwrap();
+        assert!(err.to_string().contains("source_profile"), "{err}");
+        let err = load_with(Some("sso"), &env(&[]), &paths, &no_process)
             .err()
             .unwrap();
         assert!(err.to_string().contains("credential_process"), "{err}");
