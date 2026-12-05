@@ -165,6 +165,9 @@ pub struct DnsCache {
     /// Test hook: the next lookups fail transiently.
     #[cfg(test)]
     fail_next: AtomicUsize,
+    /// Test hook: inject a confirmed NXDOMAIN answer without consulting the host resolver.
+    #[cfg(test)]
+    absent_next: AtomicUsize,
     /// Test hook: lookups performed.
     #[cfg(test)]
     lookups: AtomicUsize,
@@ -199,8 +202,8 @@ impl DnsCache {
         let mut attempt = 1_u32;
         loop {
             let result = match self.lookup_hook() {
-                Ok(()) => lookup(authority).await,
-                Err(kind) => Err(kind),
+                Some(result) => result,
+                None => lookup(authority).await,
             };
             match result {
                 Ok(resolved) => return resolved,
@@ -213,16 +216,20 @@ impl DnsCache {
         }
     }
 
-    fn lookup_hook(&self) -> Result<(), io::ErrorKind> {
+    fn lookup_hook(&self) -> Option<Result<Resolved, io::ErrorKind>> {
         #[cfg(test)]
         {
             self.lookups.fetch_add(1, Ordering::SeqCst);
             if self.fail_next.load(Ordering::SeqCst) > 0 {
                 self.fail_next.fetch_sub(1, Ordering::SeqCst);
-                return Err(io::ErrorKind::TimedOut);
+                return Some(Err(io::ErrorKind::TimedOut));
+            }
+            if self.absent_next.load(Ordering::SeqCst) > 0 {
+                self.absent_next.fetch_sub(1, Ordering::SeqCst);
+                return Some(Ok(Resolved::Absent));
             }
         }
-        Ok(())
+        None
     }
 }
 
@@ -1421,12 +1428,13 @@ mod tests {
     async fn a_confirmed_absence_is_cached() {
         let cache = DnsCache::default();
         let absent = "nonexistent.invalid:80";
+        cache.absent_next.store(1, Ordering::SeqCst);
         assert_eq!(cache.resolve(absent).await, Err(DnsError::NotFound));
-        let after_first = cache.lookups.load(Ordering::SeqCst);
+        assert_eq!(cache.lookups.load(Ordering::SeqCst), 1);
         assert_eq!(cache.resolve(absent).await, Err(DnsError::NotFound));
         assert_eq!(
             cache.lookups.load(Ordering::SeqCst),
-            after_first,
+            1,
             "a confirmed absence is answered from the cache"
         );
     }
