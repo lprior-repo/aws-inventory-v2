@@ -1,6 +1,4 @@
-#[path = "../../crates/inventory-read/tests/postgres_support/mod.rs"]
-mod support;
-
+use super::read_support as support;
 use std::process::Output;
 use support::{Fixture, TestResult};
 

@@ -3,6 +3,15 @@ use std::path::PathBuf;
 
 #[derive(Debug, Subcommand)]
 pub enum ReadCommand {
+    #[command(
+        about = "Report the oldest observed scopes and latest outcome counts across inventory"
+    )]
+    Freshness {
+        #[command(flatten)]
+        connection: ReadConnectionArgs,
+        #[arg(long, default_value_t = 25, value_parser = clap::value_parser!(u16).range(1..=1000))]
+        limit: u16,
+    },
     #[command(about = "Read a single stored resource by exact identity")]
     Get(ReadGetArgs),
     #[command(about = "Read one count-free, keyset page of native PostgreSQL inventory")]

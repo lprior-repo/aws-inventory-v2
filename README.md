@@ -144,6 +144,12 @@ one record in the same format as `read export --projection records`, including
 the stored CBOR (hex), tags, and tag coverage. A missing resource or a record
 over `--max-record-bytes` exits nonzero rather than returning an empty record.
 
+Run `aws-inventory read freshness --limit 10` against the same reader URL to
+list the ten scopes observed least recently. Each row shows the latest outcome
+and when that scope last completed (`null` if it never did). The outcome counts
+cover all scopes with stored observations, not just the rows shown. Scopes
+never recorded by a sweep are not counted.
+
 Use `read page` or `read export` for multiple resources and `sql` for bounded
 queries. To reconstruct a FalkorDB projection from PostgreSQL without contacting AWS:
 

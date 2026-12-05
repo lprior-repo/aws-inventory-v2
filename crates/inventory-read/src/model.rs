@@ -139,7 +139,7 @@ pub struct LodSummary {
     pub isolated_resources: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct ScopeFreshness {
     pub account: String,
     pub region: String,
@@ -147,6 +147,7 @@ pub struct ScopeFreshness {
     pub operation: String,
     pub has_parent: bool,
     pub sweep_id: String,
+    #[serde(serialize_with = "serialize_outcome")]
     pub outcome: inventory_core::inventory::ScopeOutcome,
     pub observed_at_ms: i64,
     pub last_complete_at_ms: Option<i64>,
@@ -154,7 +155,14 @@ pub struct ScopeFreshness {
     pub complete_age_ms: Option<u64>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+fn serialize_outcome<S: serde::Serializer>(
+    outcome: &inventory_core::inventory::ScopeOutcome,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(outcome.as_str())
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub struct ScopeOutcomeCounts {
     pub complete: u64,
     pub partial: u64,
@@ -164,7 +172,7 @@ pub struct ScopeOutcomeCounts {
     pub unobserved: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct ScopeFreshnessReport {
     pub now_ms: i64,
     pub scopes: Vec<ScopeFreshness>,

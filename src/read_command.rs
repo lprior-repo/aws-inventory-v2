@@ -14,6 +14,7 @@ use crate::cli::{ReadCommand, ReadMode, ReadProjection, ReadSourceArgs};
 
 pub(super) async fn run(command: ReadCommand) -> Result<ExitCode> {
     let (source, spec) = match &command {
+        ReadCommand::Freshness { connection, .. } => (connection, QuerySpec::default()),
         ReadCommand::Get(value) => (&value.connection, QuerySpec::default()),
         ReadCommand::Page(value) => (&value.source.connection, query(&value.source)?),
         ReadCommand::Export(value) => (&value.source.connection, query(&value.source)?),
@@ -49,9 +50,16 @@ async fn execute(
     command: ReadCommand,
     cancel: &CancellationToken,
 ) -> Result<ExitCode> {
-    let query = reader.prepare(spec)?;
     match command {
+        ReadCommand::Freshness { limit, .. } => {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+            let report = reader
+                .scope_freshness(i64::try_from(now.as_millis())?, usize::from(limit), cancel)
+                .await?;
+            write_json(&report)?;
+        }
         ReadCommand::Get(options) => {
+            let query = reader.prepare(spec)?;
             let key = inventory_core::inventory::ResourceKey {
                 account: options.account,
                 region: options.region,
@@ -65,6 +73,7 @@ async fn execute(
             write_json(&detail)?;
         }
         ReadCommand::Page(options) => {
+            let query = reader.prepare(spec)?;
             let cursor = options.after.as_deref().map(Cursor::parse).transpose()?;
             let page = reader
                 .live_page(
@@ -80,6 +89,7 @@ async fn execute(
             write_json(&page)?;
         }
         ReadCommand::Export(options) => {
+            let query = reader.prepare(spec)?;
             let summary = reader
                 .export(
                     &query,

@@ -94,6 +94,16 @@ impl Reader {
         Query::new(spec)
     }
 
+    /// Return global latest-outcome counts and up to `limit` oldest observed scopes.
+    pub async fn scope_freshness(
+        &self,
+        now_ms: i64,
+        limit: usize,
+        cancel: &CancellationToken,
+    ) -> Result<crate::model::ScopeFreshnessReport, ReadError> {
+        cancel_read(cancel, self.native.scope_freshness(now_ms, limit)).await
+    }
+
     pub async fn live_page(
         &self,
         query: &Query,
