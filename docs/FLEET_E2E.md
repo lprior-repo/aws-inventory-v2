@@ -136,9 +136,14 @@ percentiles. The first run starts with an empty cache by default. The second
 reuses it. Set `CMDB_FRAME_CACHE` to compare against an existing cache,
 `CMDB_FRAME_SECONDS` to change the capture duration, or `CMDB_FRAME_ARTIFACTS`
 to keep reports in a chosen directory. `CMDB_UI_BIN` and `INVENTORY_HARNESS_BIN`
-override the binary paths. Use the same build profile, display size, device,
+override the binary paths. To enforce a warm draw-cadence budget on a reference
+machine, set `CMDB_FRAME_WARM_P95_MS` to the limit in milliseconds. The test
+exits unsuccessfully if the measured p95 exceeds that limit or is unavailable.
+Use the same build profile, display size, device,
 and cache state when comparing changes. The offscreen backend measures
 completed draws. A physical display is required to measure presentation cadence.
+Managed Linux desktops using Mesa can [provision the shader cache](CMDB_UI_SOFTWARE_RENDERER_CACHE.md)
+during image preparation to reduce compilation on the first user launch.
 
 The inventory total counts rows in `inventory.resources`, identified by `(account, region, kind, id)`. It includes API-only records and service defaults returned by AWS, not just assets you deployed. A partial sweep can populate the table; check its scope outcomes before treating the count as complete coverage.
 

@@ -8,6 +8,11 @@ ui_bin=${CMDB_UI_BIN:-$build_dir/fast/cmdb-ui}
 harness_bin=${INVENTORY_HARNESS_BIN:-$build_dir/debug/inventory-harness}
 artifacts=$(mktemp -d "${CMDB_FRAME_ARTIFACTS:-${TMPDIR:-/tmp}}/cmdb-frame-scale.XXXXXXXX")
 frame_seconds=${CMDB_FRAME_SECONDS:-12}
+warm_budget=${CMDB_FRAME_WARM_P95_MS:-}
+if [[ -n $warm_budget ]] && ! awk -v n="$warm_budget" 'BEGIN { exit !(n ~ /^[0-9]+([.][0-9]+)?$/ && n+0 > 0) }'; then
+    echo "CMDB_FRAME_WARM_P95_MS must be a positive number of milliseconds" >&2
+    exit 2
+fi
 cache_dir=${CMDB_FRAME_CACHE:-$artifacts/cache}
 first_run=cold
 if [[ -d $cache_dir && -n $(ls -A -- "$cache_dir") ]]; then
@@ -53,6 +58,23 @@ for run in "$first_run" warm; do
     fi
     printf '%s: %s\n' "$run" "$report"
     grep -E 'FIRST PRESENT ON GLASS|^(gpu=|window_width_height_scale=|harness_start_to_ready_ms=|duration_requested_s=|nodes=|draw_cadence_ms:|gpu_busy_ms:)' "$log"
+    if [[ $run == warm && -n $warm_budget ]]; then
+        if ! awk -v budget="$warm_budget" '
+            /^draw_cadence_ms:/ {
+                for (i = 2; i <= NF; i++) {
+                    if ($i ~ /^p95=[0-9]+([.][0-9]+)?$/) {
+                        measured = substr($i, 5)
+                        printf "Warm draw cadence p95 %s ms, budget %s ms\n", measured, budget
+                        within_budget = measured+0 <= budget+0
+                    }
+                }
+            }
+            END { exit !within_budget }
+        ' "$log"; then
+            echo "Warm draw cadence failed the requested budget. See $log" >&2
+            exit 1
+        fi
+    fi
 done
 
 printf 'Detailed reports: %s/frame-%s.log and %s/frame-warm.log\n' "$artifacts" "$first_run" "$artifacts"
