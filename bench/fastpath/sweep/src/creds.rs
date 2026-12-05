@@ -556,10 +556,6 @@ impl Ini {
     pub fn get(&self, section: &str, key: &str) -> Option<&str> {
         self.sections.get(section)?.get(key).map(String::as_str)
     }
-
-    pub fn has_section(&self, section: &str) -> bool {
-        self.sections.contains_key(section)
-    }
 }
 
 /// Parses `[section]` headers and `key = value` lines. Any line that starts
