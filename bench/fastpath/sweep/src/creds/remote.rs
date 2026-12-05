@@ -109,13 +109,23 @@ fn request(
     let unreachable = |what: std::io::ErrorKind| {
         std::io::Error::new(std::io::ErrorKind::NotConnected, format!("connect: {what}"))
     };
-    let addr = (target.host.as_str(), target.port)
+    // Try every resolved address in order: `localhost` may resolve to ::1 first while the
+    // endpoint listens only on 127.0.0.1 (or the reverse).
+    let mut last = std::io::ErrorKind::NotFound;
+    let mut connected = None;
+    for addr in (target.host.as_str(), target.port)
         .to_socket_addrs()
         .map_err(|e| unreachable(e.kind()))?
-        .next()
-        .ok_or_else(|| unreachable(std::io::ErrorKind::NotFound))?;
-    let mut stream =
-        TcpStream::connect_timeout(&addr, connect).map_err(|e| unreachable(e.kind()))?;
+    {
+        match TcpStream::connect_timeout(&addr, connect) {
+            Ok(stream) => {
+                connected = Some(stream);
+                break;
+            }
+            Err(e) => last = e.kind(),
+        }
+    }
+    let mut stream = connected.ok_or_else(|| unreachable(last))?;
     stream.set_read_timeout(Some(read))?;
     stream.set_write_timeout(Some(read))?;
     let mut head = format!(
