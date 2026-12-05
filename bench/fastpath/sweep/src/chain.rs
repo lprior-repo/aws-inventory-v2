@@ -661,6 +661,11 @@ impl Run {
             let more = self.fetch_page().await.map_err(|f| f.code())?;
             // Covers whatever the page wrote beyond its body-sized reservation.
             self.reserve(0).await.map_err(|f| f.code())?;
+            // The response body is owned only for the duration of `fetch_page`. Do not
+            // let its rounded-up reservation remain attached to an empty COPY buffer:
+            // an empty page is legitimate, and retaining those permits can stop every
+            // other chain while this one waits for its next page.
+            self.trim_reservation();
             if !more {
                 return Ok(());
             }
@@ -930,6 +935,39 @@ impl Run {
         drop(waiting);
         self.add_held(permit, want);
         Ok(())
+    }
+
+    /// Return rounded permits that were needed while decoding a response but are no
+    /// longer needed by the COPY buffer. In particular, this releases all permits
+    /// after a valid empty page while retaining the reservation for buffered rows.
+    fn trim_reservation(&mut self) {
+        // The PGCOPY header is present even when no rows are buffered; it must not
+        // keep a whole reservation alive for an empty page.
+        let target = if self.buf.rows == 0 {
+            0
+        } else {
+            self.buf.buf.len().div_ceil(BUDGET_UNIT)
+        };
+        let target = target.div_ceil(RESERVE_STEP_UNITS) * RESERVE_STEP_UNITS;
+        let target = target.min(self.budget_units);
+        if target >= self.held_units {
+            return;
+        }
+        let Some(mut held) = self.held.take() else {
+            self.held_units = 0;
+            return;
+        };
+        let release = self.held_units - target;
+        if target == 0 {
+            drop(held);
+            self.held_units = 0;
+            return;
+        }
+        // `split` returns a permit for the released portion; dropping it returns
+        // those units to the shared semaphore while `held` remains attached to buf.
+        let _released = held.split(release);
+        self.held = Some(held);
+        self.held_units = target;
     }
 
     /// Hands the buffered rows to the writer, with the budget they reserved. Rows count

@@ -798,10 +798,12 @@ fn emit_decode_fn(w: &mut String, plan: &Plan, simd: bool, attr: &str) {
     .ok();
     writeln!(w, "            let mut x = Ctx {{ out, prefix, token: next_token, page: crate::Page::default(), scratch: scratch.buf(), st: St::NEW }};").ok();
     writeln!(w, "            let root = c.root()?;").ok();
-    writeln!(w, "            if root.empty {{ return Ok(x.page); }}").ok();
     match plan.protocol {
         Protocol::AwsQuery => {
+            let response = format!("{}Response", plan.name);
             let result = format!("{}Result", plan.name);
+            writeln!(w, "            if c.name(root) != b{response:?} {{ return Err(DecodeError::Type(root)); }}").ok();
+            writeln!(w, "            if root.empty {{ return Ok(x.page); }}").ok();
             writeln!(w, "            loop {{").ok();
             writeln!(w, "                let lt = c.lt()?;").ok();
             writeln!(
@@ -825,6 +827,7 @@ fn emit_decode_fn(w: &mut String, plan: &Plan, simd: bool, attr: &str) {
             writeln!(w, "            }}").ok();
         }
         _ => {
+            writeln!(w, "            if root.empty {{ return Ok(x.page); }}").ok();
             if plan.root_row {
                 writeln!(w, "            item(&mut c, root, &mut x)?;").ok();
                 writeln!(w, "            x.page.rows += 1;").ok();
