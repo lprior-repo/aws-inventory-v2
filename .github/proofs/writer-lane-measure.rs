@@ -1,6 +1,6 @@
 use super::*;
 use futures_util::{StreamExt, TryStreamExt, stream};
-use std::time::Instant;
+use std::{fmt::Write as _, time::Instant};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires disposable PostgreSQL"]
@@ -56,7 +56,10 @@ async fn measure_same_account_writer_lanes() -> TestResult {
             digest.update([0]);
             digest.update(hash);
         }
-        let digest = format!("{:x}", digest.finalize());
+        let mut encoded_digest = String::with_capacity(64);
+        for byte in digest.finalize().iter() {
+            write!(&mut encoded_digest, "{byte:02x}")?;
+        }
         let summary = serde_json::json!({
             "lanes": lanes,
             "batch": batch,
@@ -65,7 +68,7 @@ async fn measure_same_account_writer_lanes() -> TestResult {
             "page_us": latencies,
             "attempts": stats.commit_attempts,
             "batches": stats.successful_batches,
-            "sha256": digest,
+            "sha256": encoded_digest,
         });
         println!("WRITER-LANES {summary}");
         Ok(())

@@ -45,7 +45,18 @@ jobs:
             printf '\nmod codex_writer_lanes;\n' >> "$checkout/crates/inventory-writer/tests/postgres_writer/mod.rs"
             sed -i 's|inventory-harness = { path = "../harness" }|inventory-harness = { path = "../harness", default-features = false, features = ["postgres"] }|' "$checkout/crates/inventory-writer/Cargo.toml"
             git -C "$checkout" diff --exit-code HEAD -- crates/inventory-writer/src crates/engine/src Cargo.lock
-            (cd "$checkout" && cargo +1.100.0 test --locked --release -j 2 -p inventory-writer --test postgres_writer --no-run --message-format json) > "$matrix/$variant-compiler.jsonl"
+            if ! (cd "$checkout" && cargo +1.100.0 test --locked --release -j 2 -p inventory-writer --test postgres_writer --no-run --message-format json) > "$matrix/$variant-compiler.jsonl"; then
+              python3 - "$matrix/$variant-compiler.jsonl" <<'PYERROR'
+          import json
+          import sys
+          with open(sys.argv[1]) as messages:
+              for line in messages:
+                  row = json.loads(line)
+                  if row.get('reason') == 'compiler-message' and row['message'].get('rendered'):
+                      print(row['message']['rendered'], end='')
+          PYERROR
+              exit 1
+            fi
             python3 - "$matrix" "$variant" <<'PY'
           import json
           from pathlib import Path
