@@ -36,7 +36,8 @@ async fn exercise(session: &Session, worker: &Worker, script: &Script) -> Result
     let baseline = worker
         .run("cancellation_baseline", session.fixture.root.path())
         .await?;
-    check_job(&baseline, JobState::Complete, 12, 12)?;
+    check_job(&baseline, JobState::Complete, 12, 12)
+        .with_context(|| format!("cancellation baseline report: {}", baseline.report))?;
     let _sweeps = assertions::settled(session, true).await?;
     script.set_phase(Phase::Blocked)?;
     session.fixture.remove_cold_inputs()?;
@@ -61,7 +62,8 @@ async fn exercise(session: &Session, worker: &Worker, script: &Script) -> Result
     let recovered = worker
         .run(Phase::Recovered.label(), session.fixture.root.path())
         .await?;
-    check_job(&recovered, JobState::Complete, 12, 0)?;
+    check_job(&recovered, JobState::Complete, 12, 0)
+        .with_context(|| format!("cancellation recovery report: {}", recovered.report))?;
     let sweeps = assertions::settled(session, true).await?;
     ensure!(
         sweeps.first() == Some(&before.0),
@@ -105,7 +107,8 @@ async fn verify_cancelled(session: &Session, job: &Completed, before: &Checkpoin
     );
     ensure!(
         after.2 == 0 && after.3 > before.3 && after.4 == 0 && after.5 == 0,
-        "cancellation did not release and fence unfinished work"
+        "cancellation did not release and fence unfinished work: before={before:?} after={after:?} report={}",
+        job.report
     );
     ensure!(
         assertions::missing(session).await? == Some(0),
@@ -119,7 +122,9 @@ async fn verify_cancelled(session: &Session, job: &Completed, before: &Checkpoin
     .await?;
     ensure!(
         completed == 0,
-        "cancelled continuation acquired complete authority"
+        "cancelled continuation acquired complete authority: completed={completed} sweep={} report={}",
+        before.0,
+        job.report
     );
     session.no_live_leases().await
 }
