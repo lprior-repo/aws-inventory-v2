@@ -68,17 +68,24 @@ pub async fn run(cfg: Config) -> Result<Report> {
     if let Err(error) = &result {
         // Anything still running stops now and releases its writer sender.
         let _ = stop_tx.send(Stop::Aborted);
-        fail_slot(&mut slot, error).await;
+        if let Some(report) = fail_slot(&mut slot, error).await {
+            timer.abort();
+            return Ok(report);
+        }
     }
     timer.abort();
     result
 }
 
 /// Rolls back and marks the sweep failed, if the sweep has a database.
-async fn fail_slot(slot: &mut Option<Db>, error: &Error) {
+async fn fail_slot(slot: &mut Option<Db>, error: &Error) -> Option<Report> {
     if let Some(db) = slot.as_mut() {
+        if let Some(report) = db.published_report.clone() {
+            return Some(report);
+        }
         db.fail(error).await;
     }
+    None
 }
 
 /// The control connection of one sweep, which holds its lock, and the sweep's id.
@@ -89,6 +96,10 @@ struct Db {
     writers: Writers,
     /// Schema setup, while it runs. The failure path waits for it first.
     setup: Option<JoinHandle<Result<()>>>,
+    /// Writer tasks stay owned by the database until cleanup has made their COPYs inert.
+    writer_tasks: Vec<JoinHandle<Result<u64>>>,
+    /// Report saved immediately after publication, before optional retention work.
+    published_report: Option<Report>,
 }
 
 impl Db {
@@ -115,18 +126,29 @@ impl Db {
                 count: writers,
             },
             setup: None,
+            writer_tasks: Vec::new(),
+            published_report: None,
         })
     }
 
-    /// Marks the sweep failed, then deletes what it wrote. The control connection may be
-    /// stuck in setup, so the setup task is aborted and the control connection dropped,
-    /// and the failure path uses a fresh connection. Each step is bounded, and errors are
-    /// dropped: the original error is what the user needs to see.
+    /// Marks the sweep failed, then deletes what it wrote. All setup and writer tasks are
+    /// joined before failure handling: dropping a writer handle would detach a COPY that
+    /// could still commit after cleanup. The control connection remains alive until the
+    /// failure transaction is done, so its advisory lock covers the whole cleanup.
     async fn fail(&mut self, error: &Error) {
-        if let Some(task) = self.setup.take() {
+        if let Some(task) = self.setup.as_mut() {
             task.abort();
-            let _ = tokio::time::timeout(FAIL_STEP, task).await;
+            let _ = task.await;
+            self.setup = None;
         }
+        for task in &self.writer_tasks {
+            task.abort();
+        }
+        let _ = join_writers(&mut self.writer_tasks).await;
+        // Setup may have left a transaction open. Roll it back while retaining the
+        // connection (and therefore the critical advisory lock) through cleanup.
+        pg::rollback(&self.control).await;
+
         let connected = tokio::time::timeout(
             FAIL_STEP,
             pg::conn::connect(
@@ -139,20 +161,37 @@ impl Db {
         let Ok(Ok(fresh)) = connected else {
             return;
         };
-        // Replacing the Arc drops the old control connection, once the aborted setup task
-        // has released its clone. The server then ends any transaction it had open.
-        self.control = Arc::new(fresh);
+        let fresh = Arc::new(fresh);
+        // Each writer holds a session fence until its PostgreSQL backend closes.
+        // Acquiring every fence proves no COPY backend can still commit before
+        // failure marking or row deletion.
+        let fenced = tokio::time::timeout(FAIL_STEP * 2, async {
+            for index in 0..self.writers.count {
+                fresh
+                    .execute(
+                        "SELECT pg_advisory_lock($1)",
+                        &[&pg::writer_fence_key(self.sweep_id, index)],
+                    )
+                    .await
+                    .map_err(|_| ())?;
+            }
+            Ok::<(), ()>(())
+        })
+        .await;
+        if !matches!(fenced, Ok(Ok(()))) {
+            return;
+        }
         // Rows are deleted only if this call marked the sweep failed. If the final commit
         // won the race, the sweep is complete and its rows stay.
         let marked = tokio::time::timeout(
             FAIL_STEP,
-            pg::mark_failed(&self.control, self.sweep_id, &error.to_string()),
+            pg::mark_failed(&fresh, self.sweep_id, &error.to_string()),
         )
         .await;
         if let Ok(Ok(true)) = marked {
             let _ = tokio::time::timeout(
                 FAIL_STEP * 2,
-                pg::delete_sweep_rows(&self.control, fastpath::ops::ALL, self.sweep_id),
+                pg::delete_sweep_rows(&fresh, fastpath::ops::ALL, self.sweep_id),
             )
             .await;
         }
@@ -222,13 +261,14 @@ async fn load_tls(
         .map_err(|_| Error::Usage("TLS setup panicked".into()))?
 }
 
-async fn open_database(cfg: &Config) -> Result<(Option<Db>, Duration)> {
+async fn open_database(cfg: &Config, slot: &mut Option<Db>) -> Result<Duration> {
     let started = Instant::now();
-    let db = match &cfg.database_url {
-        Some(url) => Some(Db::open(url, cfg.pg_ca_file.as_deref(), cfg.writers).await?),
-        None => None,
-    };
-    Ok((db, started.elapsed()))
+    if let Some(url) = &cfg.database_url {
+        // Publish the reserved handle before the other startup branches complete. If
+        // startup exceeds grace, run() can still fail this sweep and release its lock.
+        *slot = Some(Db::open(url, cfg.pg_ca_file.as_deref(), cfg.writers).await?);
+    }
+    Ok(started.elapsed())
 }
 
 fn warn_if_expiring(expires_at: Option<i64>, deadline: Duration) {
@@ -257,12 +297,11 @@ async fn sweep(
 ) -> Result<Report> {
     // Credentials, TLS roots and the database open run together.
     let (opened, loaded, tls) = tokio::join!(
-        open_database(cfg),
+        open_database(cfg, slot),
         open_credentials(cfg.profile.clone()),
         load_tls(cfg.ca_file.clone()),
     );
-    let (db, setup_time) = opened?;
-    *slot = db;
+    let setup_time = opened?;
     let (handle, credentials_time) = loaded?;
     let tls = tls?;
     let first = handle.snapshot();
@@ -270,13 +309,19 @@ async fn sweep(
     let ops = fastpath::ops::ALL;
 
     let pool = Arc::new(BufferPool::default());
-    let mut writer_tasks: Vec<JoinHandle<Result<u64>>> = Vec::new();
     let mut sink = None;
     if let Some(db) = slot.as_mut() {
         let (tx, rx) = async_channel::bounded::<Batch>(CHANNEL_CAPACITY);
         let (ready_tx, ready_rx) = watch::channel(Setup::Pending);
         let queue: Queue = rx;
-        writer_tasks = writer::spawn(&db.writers, queue, ready_rx, pool.clone(), stop_tx.clone());
+        db.writer_tasks = writer::spawn(
+            &db.writers,
+            db.sweep_id,
+            queue,
+            ready_rx,
+            pool.clone(),
+            stop_tx.clone(),
+        );
         db.setup = Some(tokio::spawn(prepare_schema(
             db.control.clone(),
             db.sweep_id,
@@ -325,14 +370,21 @@ async fn sweep(
         sharding,
     )
     .await;
-    let setup_result = match slot.as_mut().and_then(|d| d.setup.take()) {
-        Some(task) => task
-            .await
-            .map_err(|_| Error::Sweep("schema setup panicked".into()))
-            .and_then(|r| r),
+    let setup_result = match slot.as_mut().and_then(|d| d.setup.as_mut()) {
+        Some(task) => {
+            let result = task
+                .await
+                .map_err(|_| Error::Sweep("schema setup panicked".into()))
+                .and_then(|r| r);
+            slot.as_mut().expect("database slot").setup = None;
+            result
+        }
         None => Ok(()),
     };
-    let written = join_writers(writer_tasks).await;
+    let written = match slot.as_mut() {
+        Some(db) => join_writers(&mut db.writer_tasks).await,
+        None => Ok(0),
+    };
     let collection_time = collection_started.elapsed();
     setup_result?;
     written?;
@@ -346,9 +398,10 @@ async fn sweep(
                 .into(),
         ));
     }
+    let report_sweep_id = slot.as_ref().map(|d| d.sweep_id);
     let header = |commit, error| Header {
         status,
-        sweep_id: slot.as_ref().map(|d| d.sweep_id),
+        sweep_id: report_sweep_id,
         account: collected.account.clone(),
         credentials_source: first.source.to_string(),
         regions: collected.regions.clone(),
@@ -384,6 +437,16 @@ async fn sweep(
             outcomes: &collected.results,
         };
         stale = pg::finalize(&db.control, &finish).await?;
+    }
+    // Record publication before optional retention. If the grace timeout interrupts
+    // prune, run() can return this confirmed report instead of claiming failure.
+    if slot.is_some() {
+        let mut published =
+            Report::build(header(commit_started.elapsed(), None), &collected.results);
+        published.stale_scopes = stale;
+        slot.as_mut().expect("database slot").published_report = Some(published);
+    }
+    if let Some(db) = slot.as_ref() {
         // Retention runs after the commit. Its failure does not fail the sweep.
         let tables: Vec<&str> = ops.iter().map(|e| e.meta.table).collect();
         let forget = cfg
@@ -410,11 +473,16 @@ async fn sweep(
 }
 
 /// Waits for every writer and returns the rows they stored. The first error wins.
-async fn join_writers(tasks: Vec<JoinHandle<Result<u64>>>) -> Result<u64> {
+async fn join_writers(tasks: &mut Vec<JoinHandle<Result<u64>>>) -> Result<u64> {
     let mut stored = 0_u64;
     let mut first_error = None;
-    for task in tasks {
-        match task.await {
+    while let Some(task) = tasks.last_mut() {
+        // Keep the handle in `tasks` until its await completes. If our caller is
+        // cancelled while a COPY is in flight, dropping its future must not detach
+        // the task (and allow the server transaction to commit after cleanup).
+        let result = task.await;
+        tasks.pop();
+        match result {
             Ok(Ok(rows)) => stored += rows,
             Ok(Err(e)) => {
                 first_error.get_or_insert(e);

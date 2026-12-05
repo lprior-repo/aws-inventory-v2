@@ -212,6 +212,15 @@ fn load_unchecked(profile: Option<&str>, ctx: &Ctx) -> Result<Loaded> {
     if named || profile_defined(&name, ctx)? {
         return from_profile(&name, ctx, &mut Vec::new());
     }
+    // A complete web-identity pair was handled above. A partial one (only AWS_ROLE_ARN or
+    // only AWS_WEB_IDENTITY_TOKEN_FILE) is a misconfigured IRSA pod: fail rather than
+    // silently switching to the node's container/IMDS identity.
+    if (ctx.get)("AWS_ROLE_ARN").is_some() || (ctx.get)("AWS_WEB_IDENTITY_TOKEN_FILE").is_some() {
+        return Err(Error::Credentials(
+            "incomplete web identity configuration: AWS_ROLE_ARN and AWS_WEB_IDENTITY_TOKEN_FILE must both be set (or neither)"
+                .into(),
+        ));
+    }
     if let Some(loaded) = remote::container_credentials(ctx.get)? {
         return Ok(loaded);
     }
@@ -882,6 +891,50 @@ mod tests {
             Err(e) => e.to_string(),
         };
         assert!(err.contains("no credentials found"), "{err}");
+    }
+
+    #[test]
+    fn irsa_variables_never_fall_back_to_ambient_metadata() {
+        let paths = Paths {
+            credentials: None,
+            config: None,
+        };
+        let get = env(&[
+            ("AWS_ROLE_ARN", "arn:aws:iam::123456789012:role/pod"),
+            ("AWS_WEB_IDENTITY_TOKEN_FILE", "/var/run/secrets/token"),
+            // If the ordering regresses, this would attempt the endpoint rather
+            // than returning the unsupported-source error.
+            (
+                "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+                "http://127.0.0.1:1/creds",
+            ),
+        ]);
+        // A complete pair is used (here the token file is missing), never the container.
+        let err = match load_with(None, &get, &paths, &no_process) {
+            Err(error) => error.to_string(),
+            Ok(_) => panic!("IRSA must not fall through to container/IMDS"),
+        };
+        assert!(err.contains("web identity token file"), "{err}");
+        // A partial pair is a misconfigured pod: also an error, never the container.
+        for var in ["AWS_ROLE_ARN", "AWS_WEB_IDENTITY_TOKEN_FILE"] {
+            let value = if var == "AWS_ROLE_ARN" {
+                "arn:aws:iam::123456789012:role/pod"
+            } else {
+                "/var/run/secrets/token"
+            };
+            let get = env(&[
+                (var, value),
+                (
+                    "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+                    "http://127.0.0.1:1/creds",
+                ),
+            ]);
+            let err = match load_with(None, &get, &paths, &no_process) {
+                Err(error) => error.to_string(),
+                Ok(_) => panic!("a partial IRSA config must not fall through"),
+            };
+            assert!(err.contains("incomplete web identity"), "{var}: {err}");
+        }
     }
 
     #[test]
