@@ -8,9 +8,12 @@ fn given_mixed_observed_kinds_then_cached_reference_order_matches_uncached_rows(
         .ok_or("constraint plan absent")?;
     let request = request()?;
     let home = RegionId::parse("us-east-1")?;
-    let details = (0..MAPPINGS.len() * 2)
-        .map(|index| {
-            let (value, _) = MAPPINGS[index % MAPPINGS.len()];
+    let details = MAPPINGS
+        .iter()
+        .cycle()
+        .take(MAPPINGS.len() * 2)
+        .enumerate()
+        .map(|(index, (value, _))| {
             json!({
                 "ConstraintId": format!("cons-{index}"),
                 "Type": value,
