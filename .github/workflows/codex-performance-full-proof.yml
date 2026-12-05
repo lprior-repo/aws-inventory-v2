@@ -1,0 +1,91 @@
+name: Full production benchmark correctness on Linux
+
+on:
+  push:
+    branches: [codex/performance-full-proof]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '2'
+  CARGO_TERM_COLOR: never
+  AWS_EC2_METADATA_DISABLED: 'true'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 2
+          lfs: true
+          submodules: recursive
+          persist-credentials: false
+      - name: Verify and build the pinned benchmark source
+        run: |
+          git show -s --format='%H %T' HEAD^
+          git diff --exit-code HEAD^ HEAD -- Cargo.toml Cargo.lock crates catalog
+          rustup toolchain install 1.100.0 --profile minimal
+          cargo +1.100.0 run --locked --release -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
+          cargo +1.100.0 build --locked --release -p cmdb-bench --no-default-features
+          mkdir -p "$RUNNER_TEMP/full-benchmark"
+          tar -cf "$RUNNER_TEMP/full-benchmark/runner.tar" target/release/cmdb-bench catalog/aws-api.catalog Cargo.lock
+          sha256sum target/release/cmdb-bench catalog/aws-api.catalog "$RUNNER_TEMP/full-benchmark/runner.tar"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: full-benchmark-runner
+          path: ${{ runner.temp }}/full-benchmark/runner.tar
+          retention-days: 3
+          if-no-files-found: error
+
+  correctness:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { family: cpu, index: 0, shards: 1, expected: 1096 }
+          - { family: network, index: 0, shards: 4, expected: 0 }
+          - { family: network, index: 1, shards: 4, expected: 0 }
+          - { family: network, index: 2, shards: 4, expected: 0 }
+          - { family: network, index: 3, shards: 4, expected: 0 }
+    env:
+      BENCH_FAMILY: ${{ matrix.family }}
+      BENCH_INDEX: ${{ matrix.index }}
+      BENCH_SHARDS: ${{ matrix.shards }}
+      BENCH_EXPECTED: ${{ matrix.expected }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: full-benchmark-runner
+      - name: Execute each registered scenario in the shard once
+        run: |
+          tar -xf runner.tar
+          target/release/cmdb-bench suite run --profile full --family "$BENCH_FAMILY" --shard-index "$BENCH_INDEX" --shard-count "$BENCH_SHARDS" --samples 1 --warmup 0 --out proof --catalog catalog/aws-api.catalog
+          python3 - <<'PY'
+          import json, os
+          with open('proof/report.json') as stream:
+              report = json.load(stream)
+          counts = report['counts']
+          print(counts)
+          assert counts['passed'] == counts['selected'] > 0
+          expected = int(os.environ['BENCH_EXPECTED'])
+          if expected:
+              assert counts['passed'] == expected
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: full-${{ matrix.family }}-${{ matrix.index }}
+          path: |
+            proof/manifest.json
+            proof/report.json
+            proof/summary.md
+            proof/results.jsonl
+          if-no-files-found: ignore
+          retention-days: 3
