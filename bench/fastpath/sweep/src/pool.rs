@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
-use tokio::sync::OwnedSemaphorePermit;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, TryAcquireError};
 
 /// Idle connections kept for one host. The sweep has no per-host concurrency limit (only the
 /// global `--max-connections`), so this is a fixed cap; the oldest idle connection goes first.
@@ -16,6 +16,7 @@ pub const MAX_IDLE_PER_HOST: usize = 32;
 /// Longest a connection may sit idle before it is dropped. AWS closes idle keep-alive
 /// connections after roughly 20 to 60 seconds, so this stays well inside that.
 pub const MAX_IDLE: Duration = Duration::from_secs(15);
+const DEFAULT_SOCKET_CAPACITY: usize = 1024;
 
 /// The peer a connection is to. A TLS connection is validated against one server name, so
 /// two chains share a connection only when both the address and the name match.
@@ -27,15 +28,32 @@ pub struct HostKey {
 }
 
 struct Idle {
-    conn: Conn,
-    permit: Option<OwnedSemaphorePermit>,
+    credited: CreditedConn,
     since: Instant,
+}
+
+/// A live socket and its global credit are inseparable.
+pub struct CreditedConn {
+    pub conn: Conn,
+    pub(crate) permit: OwnedSemaphorePermit,
+}
+
+impl Drop for CreditedConn {
+    fn drop(&mut self) {
+        let _ = &self.permit;
+    }
+}
+
+pub enum Checkout {
+    Reuse(CreditedConn),
+    Open(OwnedSemaphorePermit),
 }
 
 pub struct ConnPool {
     idle: Mutex<HashMap<HostKey, Vec<Idle>>>,
     per_host: usize,
     max_idle: Duration,
+    slots: std::sync::Arc<Semaphore>,
 }
 
 impl Default for ConnPool {
@@ -46,44 +64,38 @@ impl Default for ConnPool {
 
 impl ConnPool {
     pub fn new(per_host: usize, max_idle: Duration) -> Self {
+        Self::with_capacity(per_host, max_idle, DEFAULT_SOCKET_CAPACITY)
+    }
+
+    pub fn with_capacity(per_host: usize, max_idle: Duration, capacity: usize) -> Self {
         Self {
             idle: Mutex::new(HashMap::new()),
             per_host,
             max_idle,
+            slots: std::sync::Arc::new(Semaphore::new(capacity)),
         }
     }
 
     /// Takes the most recently returned idle connection to `key`.
-    pub fn take(
-        &self,
-        key: &HostKey,
-        now: Instant,
-    ) -> Option<(Conn, Option<OwnedSemaphorePermit>)> {
+    #[cfg(test)]
+    fn take(&self, key: &HostKey, now: Instant) -> Option<CreditedConn> {
         let mut map = self.lock();
         self.purge(&mut map, now);
-        let list = map.get_mut(key)?;
-        let conn = list.pop().map(|idle| (idle.conn, idle.permit));
-        if list.is_empty() {
-            map.remove(key);
-        }
-        conn
+        Self::take_locked(&mut map, key)
     }
 
     /// Keeps a connection for the next chain to `key`. A connection that is not reusable is
     /// dropped, and so is the oldest idle one when the host is full.
     pub fn put(&self, key: HostKey, conn: Conn, now: Instant) {
-        self.put_with_permit(key, conn, None, now);
+        let Ok(permit) = self.slots.clone().try_acquire_owned() else {
+            return;
+        };
+        self.put_credited(key, CreditedConn { conn, permit }, now);
     }
 
-    pub fn put_with_permit(
-        &self,
-        key: HostKey,
-        conn: Conn,
-        permit: Option<OwnedSemaphorePermit>,
-        now: Instant,
-    ) {
+    pub fn put_credited(&self, key: HostKey, credited: CreditedConn, now: Instant) {
+        let conn = &credited.conn;
         if !conn.is_reusable() || self.per_host == 0 {
-            drop(permit);
             return;
         }
         let mut map = self.lock();
@@ -93,10 +105,34 @@ impl ConnPool {
             drop(list.remove(0));
         }
         list.push(Idle {
-            conn,
-            permit,
+            credited,
             since: now,
         });
+    }
+
+    /// Checks out a matching idle socket first. Otherwise reserves one global socket slot;
+    /// when only nonmatching idle sockets occupy the cap, evicts one before waiting.
+    pub fn checkout(
+        &self,
+        key: &HostKey,
+        now: Instant,
+        skip_idle: bool,
+    ) -> Result<Checkout, &'static str> {
+        let mut map = self.lock();
+        self.purge(&mut map, now);
+        loop {
+            if !skip_idle {
+                if let Some(pooled) = Self::take_locked(&mut map, key) {
+                    return Ok(Checkout::Reuse(pooled));
+                }
+            }
+            match self.slots.clone().try_acquire_owned() {
+                Ok(permit) => return Ok(Checkout::Open(permit)),
+                Err(TryAcquireError::Closed) => return Err("ConnectionPoolClosed"),
+                Err(TryAcquireError::NoPermits) if Self::evict_one_locked(&mut map) => continue,
+                Err(TryAcquireError::NoPermits) => return Err("ConnectionPoolExhausted"),
+            }
+        }
     }
 
     /// Idle connections held for `key`.
@@ -114,10 +150,24 @@ impl ConnPool {
         });
     }
 
+    fn take_locked(map: &mut HashMap<HostKey, Vec<Idle>>, key: &HostKey) -> Option<CreditedConn> {
+        let list = map.get_mut(key)?;
+        let conn = list.pop().map(|idle| idle.credited);
+        if list.is_empty() {
+            map.remove(key);
+        }
+        conn
+    }
+
     /// Evict one idle socket so a new chain can acquire its global socket credit. This is
     /// needed when every credit is currently held by idle connections.
-    pub fn evict_one(&self) -> bool {
+    #[cfg(test)]
+    fn evict_one(&self) -> bool {
         let mut map = self.lock();
+        Self::evict_one_locked(&mut map)
+    }
+
+    fn evict_one_locked(map: &mut HashMap<HostKey, Vec<Idle>>) -> bool {
         let Some(key) = map.keys().next().cloned() else {
             return false;
         };
@@ -282,16 +332,20 @@ mod tests {
         let (first, first_server) = listener(None).await;
         let (second, second_server) = listener(None).await;
         let now = Instant::now();
-        pool.put_with_permit(
+        pool.put_credited(
             key(first),
-            conn(first).await,
-            Some(credits.clone().acquire_owned().await.expect("credit")),
+            CreditedConn {
+                conn: conn(first).await,
+                permit: credits.clone().acquire_owned().await.expect("credit"),
+            },
             now,
         );
-        pool.put_with_permit(
+        pool.put_credited(
             key(second),
-            conn(second).await,
-            Some(credits.clone().acquire_owned().await.expect("credit")),
+            CreditedConn {
+                conn: conn(second).await,
+                permit: credits.clone().acquire_owned().await.expect("credit"),
+            },
             now,
         );
         assert_eq!(credits.available_permits(), 0);
@@ -300,6 +354,30 @@ mod tests {
         assert_eq!(pool.idle(&key(first)) + pool.idle(&key(second)), 1);
         first_server.abort();
         second_server.abort();
+    }
+
+    #[tokio::test]
+    async fn a_cap_one_pool_reuses_matching_idle_before_reserving() {
+        let pool = ConnPool::with_capacity(32, MAX_IDLE, 1);
+        let (addr, server) = listener(None).await;
+        let now = Instant::now();
+        let permit = match pool.checkout(&key(addr), now, false).expect("slot") {
+            Checkout::Open(permit) => permit,
+            Checkout::Reuse(_) => panic!("unexpected idle connection"),
+        };
+        pool.put_credited(
+            key(addr),
+            CreditedConn {
+                conn: conn(addr).await,
+                permit,
+            },
+            now,
+        );
+        assert!(matches!(
+            pool.checkout(&key(addr), now, false),
+            Ok(Checkout::Reuse(_))
+        ));
+        server.abort();
     }
 
     #[tokio::test]

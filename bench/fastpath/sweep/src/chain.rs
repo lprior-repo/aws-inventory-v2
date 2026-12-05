@@ -3,7 +3,7 @@
 //! row batches to the writer.
 
 use crate::endpoints::{self, Override, Route};
-use crate::pool::{ConnPool, HostKey};
+use crate::pool::{Checkout, ConnPool, CreditedConn, HostKey};
 use crate::retry::{self, MAX_ATTEMPTS, Rng, Verdict};
 use crate::shard::{Narrow, Slice, apply_narrow};
 use crate::verify::{Seen, VerifierBudget, Verify};
@@ -21,7 +21,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tokio::sync::{OnceCell, OwnedSemaphorePermit, Semaphore, TryAcquireError, watch};
+use tokio::sync::{OnceCell, OwnedSemaphorePermit, Semaphore, watch};
 
 /// Budget is taken in steps of this many units (256 KiB), so chains do not contend per page.
 const RESERVE_STEP_UNITS: usize = 256;
@@ -468,29 +468,18 @@ async fn spend(clock: Arc<Clock>, budget: Duration) {
 /// Runs one chain to completion, deadline or abort.
 pub async fn run(shared: Shared, spec: ChainSpec) -> ChainResult {
     let mut stop = shared.stop.clone();
-    let permit = loop {
-        match shared.permits.clone().try_acquire_owned() {
-            Ok(permit) => break permit,
-            Err(TryAcquireError::Closed) => {
-                return ChainResult::unstarted(&shared, &spec, Status::Aborted);
-            }
-            Err(TryAcquireError::NoPermits) if shared.conns.evict_one() => continue,
-            Err(TryAcquireError::NoPermits) => {
-                break tokio::select! {
-                    biased;
-                    s = stopped(&mut stop) => {
-                        return ChainResult::unstarted(&shared, &spec, stop_status(s));
-                    }
-                    p = shared.permits.clone().acquire_owned() => match p {
-                        Ok(permit) => permit,
-                        Err(_) => return ChainResult::unstarted(&shared, &spec, Status::Aborted),
-                    },
-                };
-            }
+    let permit = tokio::select! {
+        biased;
+        s = stopped(&mut stop) => {
+            return ChainResult::unstarted(&shared, &spec, stop_status(s));
         }
+        p = shared.permits.clone().acquire_owned() => match p {
+            Ok(permit) => permit,
+            Err(_) => return ChainResult::unstarted(&shared, &spec, Status::Aborted),
+        },
     };
     let started = Instant::now();
-    let mut chain = Run::new(&shared, spec, permit);
+    let mut chain = Run::new(&shared, spec);
     let clock = chain.clock.clone();
     let outcome = tokio::select! {
         biased;
@@ -507,6 +496,7 @@ pub async fn run(shared: Shared, spec: ChainSpec) -> ChainResult {
         }
     }
     chain.close().await;
+    drop(permit);
     chain.finish(shared.t0, started, Instant::now())
 }
 
@@ -645,7 +635,7 @@ struct Run {
     pool: Arc<BufferPool>,
     conns: Arc<ConnPool>,
     /// Global socket credit. It stays with an idle pooled connection.
-    conn_permit: Option<OwnedSemaphorePermit>,
+    credited: Option<CreditedConn>,
     /// The host the current connection is to, for returning it to the pool.
     host: Option<HostKey>,
     /// Set after a stale reused connection: the retry dials instead of taking another idle one.
@@ -659,7 +649,6 @@ struct Run {
     session: Option<String>,
     prefix: Vec<u8>,
     rng: Rng,
-    conn: Option<Conn>,
     req: RequestParts,
     /// Next-page token; empty when the chain has no more pages.
     token: Vec<u8>,
@@ -720,7 +709,7 @@ impl ExactName {
 }
 
 impl Run {
-    fn new(shared: &Shared, spec: ChainSpec, conn_permit: OwnedSemaphorePermit) -> Self {
+    fn new(shared: &Shared, spec: ChainSpec) -> Self {
         let live = shared.creds.current();
         let time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -743,7 +732,7 @@ impl Run {
             budget_units: shared.budget_units,
             pool: shared.pool.clone(),
             conns: shared.conns.clone(),
-            conn_permit: Some(conn_permit),
+            credited: None,
             host: None,
             skip_pool: false,
             dns: shared.dns.clone(),
@@ -758,7 +747,6 @@ impl Run {
             session: live.credentials.session_token.clone(),
             prefix: row_prefix(shared.sweep_id, &spec.route.region),
             rng: Rng::new(seed),
-            conn: None,
             req: RequestParts::default(),
             token: Vec::new(),
             next_token: Vec::new(),
@@ -952,10 +940,11 @@ impl Run {
     async fn attempt(&mut self) -> Result<bool, Failure> {
         self.sync_credentials();
         self.requests += 1;
-        let (mut conn, reused) = match self.conn.take() {
-            Some(conn) => (conn, true),
+        let (mut credited, reused) = match self.credited.take() {
+            Some(credited) => (credited, true),
             None => self.acquire().await?,
         };
+        let conn = &mut credited.conn;
         let amz = sigv4::amz_date(now_unix());
         fastpath::write_parts(
             &mut conn.wbuf,
@@ -995,8 +984,10 @@ impl Run {
             *retry_after = meta.retry_after().map(Duration::from_secs);
         }
         // Keep the connection only when the exchange left it in a known state.
-        if matches!(outcome, Ok(_) | Err(Failure::Http { .. })) {
-            self.conn = Some(conn);
+        if matches!(outcome, Ok(_) | Err(Failure::Http { .. })) && conn.is_reusable() {
+            self.credited = Some(credited);
+        } else {
+            drop(credited);
         }
         outcome
     }
@@ -1118,7 +1109,7 @@ impl Run {
 
     /// A connection to this chain's host: an idle one from the pool when there is one, else
     /// a new one. The flag is `true` for a pooled connection.
-    async fn acquire(&mut self) -> Result<(Conn, bool), Failure> {
+    async fn acquire(&mut self) -> Result<(CreditedConn, bool), Failure> {
         let authority = endpoints::connect_authority(&self.route, self.over.as_ref());
         let use_tls = self.over.as_ref().is_none_or(|o| o.tls);
         let addr = match self.dns.resolve(&authority).await {
@@ -1132,15 +1123,18 @@ impl Run {
         };
         self.host = Some(key.clone());
         let skip = std::mem::take(&mut self.skip_pool);
-        let pooled = if skip {
-            None
-        } else {
-            self.conns.take(&key, Instant::now())
-        };
-        if let Some((conn, permit)) = pooled {
-            self.conn_permit = permit.or_else(|| self.conn_permit.take());
-            return Ok((conn, true));
+        let checkout = self
+            .conns
+            .checkout(&key, Instant::now(), skip)
+            .map_err(|code| Failure::Local(code.to_owned()))?;
+        if let Checkout::Reuse(credited) = checkout {
+            self.credited = Some(credited);
+            return Ok((self.credited.take().expect("credited connection"), true));
         }
+        let permit = match checkout {
+            Checkout::Open(permit) => permit,
+            Checkout::Reuse(_) => unreachable!(),
+        };
         let timeout = self.request_timeout;
         let connect = async {
             if use_tls {
@@ -1156,9 +1150,15 @@ impl Run {
             }
         };
         match tokio::time::timeout(CONNECT_TIMEOUT, connect).await {
-            Ok(Ok(conn)) => Ok((conn, false)),
-            Ok(Err(e)) => Err(Failure::from_connect(e)),
-            Err(_) => Err(Failure::ConnectTimeout),
+            Ok(Ok(conn)) => Ok((CreditedConn { conn, permit }, false)),
+            Ok(Err(e)) => {
+                drop(permit);
+                Err(Failure::from_connect(e))
+            }
+            Err(_) => {
+                drop(permit);
+                Err(Failure::ConnectTimeout)
+            }
         }
     }
 
@@ -1302,10 +1302,9 @@ impl Run {
     /// sweep has already stopped sends nothing more.
     async fn close(&mut self) {
         // A connection left in a known state goes back to the pool for the next chain.
-        if let (Some(mut conn), Some(host)) = (self.conn.take(), self.host.take()) {
-            conn.trim();
-            self.conns
-                .put_with_permit(host, conn, self.conn_permit.take(), Instant::now());
+        if let (Some(mut credited), Some(host)) = (self.credited.take(), self.host.take()) {
+            credited.conn.trim();
+            self.conns.put_credited(host, credited, Instant::now());
         }
         if let Err(code) = self.flush().await
             && self.status == Status::Ok
@@ -1995,8 +1994,7 @@ mod tests {
             watch::channel(Stop::Run).1,
             None,
         );
-        let permit = shared.permits.clone().try_acquire_owned().expect("permit");
-        let mut run = Run::new(&shared, spec(entry), permit);
+        let mut run = Run::new(&shared, spec(entry));
         let before = run.buf.buf.len();
         let err = run.decode(br#"{"repositories":[{"repositoryName":"ok"}"#);
         assert!(matches!(err, Err(Failure::Malformed)));
