@@ -44,6 +44,10 @@ pub struct OpSpec {
     /// never stored (for example secrets such as Lambda environment variables). The
     /// members must exist in the item structure.
     pub omit: &'static [&'static str],
+    /// Sharding by resource ID (EC2 query operations only): `(filter name, id prefix)`,
+    /// for example `("instance-id", "i")`. The runtime splits the pagination chain into
+    /// filters whose values partition the IDs. See `fastpath::shard`.
+    pub shard: Option<(&'static str, &'static str)>,
 }
 
 /// Registry constant path for one operation: `&<module>::<op>::ENTRY`.
@@ -477,6 +481,7 @@ mod tests {
             fixed: &[],
             page_size,
             omit,
+            shard: None,
         }]
     }
 
@@ -567,6 +572,7 @@ mod tests {
             fixed: &[],
             page_size: None,
             omit: &[],
+            shard: None,
         }];
         assert!(generate(&wide_json_model(254), "svc", &ops).is_ok());
         let err = generate(&wide_json_model(255), "svc", &ops).unwrap_err();
@@ -595,6 +601,7 @@ mod tests {
             fixed: &[],
             page_size: None,
             omit: &[],
+            shard: None,
         }];
         let err = generate(&model, "svc", &ops).unwrap_err();
         assert!(err.starts_with("Op: "), "{err}");
@@ -630,6 +637,7 @@ mod tests {
             fixed: &[],
             page_size: None,
             omit: &[],
+            shard: None,
         }]
     }
 

@@ -8,12 +8,16 @@
 #   FASTPATH_MODELS=... SCENARIO=deep RUNS=3 ./scripts/sweep_bench.sh
 #
 # SCENARIO selects the workload:
-#   default  10,000 resources, the model's own page sizes (~700 requests)
+#   default  10,000 resources, the model's own page sizes (~700 requests); one sweep per run
 #   deep     100,000 resources in 5 regions, every page capped at 100 items (--page-cap 100):
 #            ~1200 pages, 28 chains of 20 or more pages, the deepest 59. (At 17 regions the
 #            same resources split into 673 chains and no chain is deeper than 17 pages.)
+#            Two sweeps per run: the first is not recorded and gives the second the learned
+#            page counts that shard the deep chains; the second is the measured one.
 # Knobs (environment): SCENARIO (default), RUNS (5 for default, 3 for deep), RESOURCES, REGIONS
-# and PAGE_CAP (set by SCENARIO; PAGE_CAP= empty for none), LATENCY_MS (50),
+# and PAGE_CAP (set by SCENARIO; PAGE_CAP= empty for none), PRIME_SWEEPS (0 for default, 1 for
+# deep: unrecorded sweeps before each measured one), SHARD_PAGES (unset: the sweep's default;
+# 0 turns sharding off, for the before arm), LATENCY_MS (50),
 # JITTER_MS (20), MOCK_CPU (1: CPU the mock is pinned to, empty for none), OUT (results dir),
 # BENCH_TMP (/tmp: where the database cluster lives), MOCK_PORT, PG_PORT.
 # The mock is loopback and its latency is simulated: see bench/fastpath/README.md.
@@ -22,13 +26,15 @@ cd "$(dirname "$0")/.."
 : "${FASTPATH_MODELS:?set FASTPATH_MODELS to the models directory}"
 SCENARIO=${SCENARIO:-default}
 case "$SCENARIO" in
-  default) SCENARIO_RESOURCES=10000; SCENARIO_REGIONS=17; SCENARIO_PAGE_CAP=; SCENARIO_RUNS=5 ;;
-  deep) SCENARIO_RESOURCES=100000; SCENARIO_REGIONS=5; SCENARIO_PAGE_CAP=100; SCENARIO_RUNS=3 ;;
+  default) SCENARIO_RESOURCES=10000; SCENARIO_REGIONS=17; SCENARIO_PAGE_CAP=; SCENARIO_RUNS=5; SCENARIO_PRIME=0 ;;
+  deep) SCENARIO_RESOURCES=100000; SCENARIO_REGIONS=5; SCENARIO_PAGE_CAP=100; SCENARIO_RUNS=3; SCENARIO_PRIME=1 ;;
   *) echo "SCENARIO must be default or deep, not '$SCENARIO'" >&2; exit 2 ;;
 esac
 RUNS=${RUNS:-$SCENARIO_RUNS}
 RESOURCES=${RESOURCES:-$SCENARIO_RESOURCES}
 PAGE_CAP=${PAGE_CAP-$SCENARIO_PAGE_CAP}
+PRIME_SWEEPS=${PRIME_SWEEPS:-$SCENARIO_PRIME}
+SHARD_PAGES=${SHARD_PAGES-}
 REGIONS=${REGIONS:-$SCENARIO_REGIONS}
 LATENCY_MS=${LATENCY_MS:-50}
 JITTER_MS=${JITTER_MS:-20}
@@ -103,9 +109,14 @@ unset AWS_SESSION_TOKEN
 # --include list_resources: the opt-in Resource Explorer operation, so the workload matches the
 # earlier measurements (the sweep runs it only when asked).
 SWEEP_ARGS=(--endpoint-override "https://127.0.0.1:$MOCK_PORT" --ca-file "$WORK/ca.pem" --include list_resources)
+if [ -n "$SHARD_PAGES" ]; then SWEEP_ARGS+=(--shard-pages "$SHARD_PAGES"); fi
 
 for i in $(seq "$RUNS"); do
   rc=0
+  for _ in $(seq "$PRIME_SWEEPS"); do
+    FASTSWEEP_DATABASE_URL="$DB" "$SWEEP" "${SWEEP_ARGS[@]}" >"$OUT/prime$i.txt" 2>&1 \
+      || { echo "priming sweep failed in run $i; see $OUT/prime$i.txt" >&2; exit 1; }
+  done
   before=$(mock_ticks)
   ov_before=$(listen_overflows)
   FASTSWEEP_DATABASE_URL="$DB" "$SWEEP" "${SWEEP_ARGS[@]}" --json-report "$OUT/run$i.json" \

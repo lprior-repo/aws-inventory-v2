@@ -310,12 +310,18 @@ async fn sweep(
     };
     let collection_started = Instant::now();
     // `collect` drops every batch sender, on success and on error alike, so the writers finish.
+    let sharding = schedule::Sharding {
+        shard_pages: cfg.shard_pages,
+        shards: cfg.shards,
+        learn: slot.as_ref().map(|d| d.writers.clone()),
+    };
     let collected = schedule::collect(
         shared,
         ops,
         &selection,
         cfg.regions.clone(),
         &cfg.home_region,
+        sharding,
     )
     .await;
     let setup_result = match slot.as_mut().and_then(|d| d.setup.take()) {

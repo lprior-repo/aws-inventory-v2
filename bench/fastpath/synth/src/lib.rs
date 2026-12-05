@@ -21,7 +21,7 @@ mod xml_out;
 pub use error::{Error, Result};
 pub use model::{HttpBinding, Kind, Model, Operation, Paginated, Protocol};
 pub use oracle::{Expected, Row, expected_rows, expected_token, snake};
-pub use respond::{Response, SynthParams, respond};
+pub use respond::{Response, SynthParams, respond, respond_with_ids};
 pub use wire::{parse_token, token_for};
 
 #[cfg(test)]

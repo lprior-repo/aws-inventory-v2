@@ -29,6 +29,11 @@ const OUTCOMES_DDL: &str = "CREATE TABLE IF NOT EXISTS fastsweep.outcomes (\
     status text NOT NULL, error_code text, pages int4 NOT NULL, rows int8 NOT NULL, \
     bytes int8 NOT NULL, retries int4 NOT NULL, ms int8 NOT NULL)";
 
+/// The shard of an outcome: NULL for an unsharded chain, else the shard's index. Added to
+/// databases written before sharding.
+const OUTCOMES_SHARD_DDL: &str =
+    "ALTER TABLE fastsweep.outcomes ADD COLUMN IF NOT EXISTS shard text";
+
 /// Current sweep per scope: one row per (account, table, region).
 const SCOPE_STATE_DDL: &str = "CREATE TABLE IF NOT EXISTS fastsweep.scope_state (\
     account text NOT NULL, table_name text NOT NULL, region text NOT NULL, sweep_id int8 NOT NULL, \
@@ -75,6 +80,7 @@ pub fn schema_marker(ops: &[&'static OpEntry]) -> String {
     for ddl in [
         SWEEPS_DDL,
         OUTCOMES_DDL,
+        OUTCOMES_SHARD_DDL,
         SCOPE_STATE_DDL,
         SCOPE_HISTORY_DDL,
         SWEEPS_PURGED_DDL,
@@ -156,7 +162,7 @@ async fn stored_marker(control: &Client) -> Result<Option<String>> {
 async fn apply(control: &Client, ops: &[&'static OpEntry], marker: &str) -> Result<()> {
     control
         .batch_execute(&format!(
-            "{OUTCOMES_DDL}; {SCOPE_STATE_DDL}; {SCOPE_HISTORY_DDL}; {SWEEPS_PURGED_DDL}; {MARKER_DDL}"
+            "{OUTCOMES_DDL}; {OUTCOMES_SHARD_DDL}; {SCOPE_STATE_DDL}; {SCOPE_HISTORY_DDL}; {SWEEPS_PURGED_DDL}; {MARKER_DDL}"
         ))
         .await
         .map_err(db)?;

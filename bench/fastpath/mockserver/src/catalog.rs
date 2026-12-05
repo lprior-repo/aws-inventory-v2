@@ -130,6 +130,8 @@ pub struct Op {
     pub items: Vec<u64>,
     /// Items of a global operation.
     pub global_items: u64,
+    /// Sharded listing: `(filter name, ID prefix)`, from `OpMeta::shard`.
+    pub shard: Option<(&'static str, &'static str)>,
 }
 
 /// Where a request is served.
@@ -452,6 +454,7 @@ fn make_op(
         weight,
         items: vec![0; regions],
         global_items: 0,
+        shard: meta.shard,
     })
 }
 

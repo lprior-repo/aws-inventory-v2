@@ -4,6 +4,7 @@
 
 use crate::endpoints::{self, Override, Route};
 use crate::retry::{self, MAX_ATTEMPTS, Rng, Verdict};
+use crate::shard::Slice;
 use fastpath::copy::{CopyBuf, HEADER, row_prefix};
 use fastpath::http::Conn;
 use fastpath::sigv4::{self, Credentials};
@@ -315,6 +316,8 @@ pub struct ChainSpec {
     /// Whether rows and the outcome go to the database. Discovery chains for
     /// operations the user did not select set this to false.
     pub record: bool,
+    /// The slice of a sharded scope this chain lists. `None` for an unsharded scope.
+    pub shard: Option<Slice>,
 }
 
 pub struct ChainResult {
@@ -328,6 +331,8 @@ pub struct ChainResult {
     pub rows: u64,
     pub bytes: u64,
     pub retries: u32,
+    /// Index of the shard this chain listed. `None` for an unsharded scope.
+    pub shard: Option<usize>,
     /// Start and end, as offsets from the sweep start.
     pub start: Duration,
     pub end: Duration,
@@ -353,6 +358,7 @@ impl ChainResult {
             rows: 0,
             bytes: 0,
             retries: 0,
+            shard: spec.shard.as_ref().map(|s| s.index),
             start: now,
             end: now,
             captured: Vec::new(),
@@ -625,6 +631,9 @@ struct Run {
     captured: Vec<String>,
     /// Charged against the chain budget; waits on the writer or the budget are not.
     clock: Arc<Clock>,
+    /// The slice this chain lists, and its index for the report.
+    shard: Option<Slice>,
+    shard_index: Option<usize>,
 }
 
 impl Run {
@@ -681,6 +690,8 @@ impl Run {
             captured: Vec::new(),
             route: spec.route,
             clock: Arc::new(Clock::new()),
+            shard_index: spec.shard.as_ref().map(|s| s.index),
+            shard: spec.shard,
         }
     }
 
@@ -689,6 +700,15 @@ impl Run {
         loop {
             let token = (!self.token.is_empty()).then_some(self.token.as_slice());
             (self.entry.encode_request)(token, &mut self.req);
+            if let Some(slice) = &self.shard {
+                fastpath::append_filter(
+                    &self.entry.meta,
+                    &mut self.req,
+                    slice.filter,
+                    &slice.values,
+                )
+                .map_err(|_| "ShardFilter".to_owned())?;
+            }
             let more = self.fetch_page().await.map_err(|f| f.code())?;
             // Covers whatever the page wrote beyond its body-sized reservation.
             self.reserve(0).await.map_err(|f| f.code())?;
@@ -1077,6 +1097,7 @@ impl Run {
             rows: self.rows,
             bytes: self.bytes,
             retries: self.retries,
+            shard: self.shard_index,
             start: started.saturating_duration_since(t0),
             end: ended.saturating_duration_since(t0),
             captured: self.captured,
@@ -1144,6 +1165,7 @@ impl CredentialSource for Fixed {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shard::Slice;
     use fastpath::copy::HEADER;
     use std::net::SocketAddr;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1295,6 +1317,7 @@ mod tests {
             route: endpoints::routes(&entry.meta, &["us-east-1".to_owned()]).remove(0),
             capture: Capture::Nothing,
             record: true,
+            shard: None,
         }
     }
 
@@ -1335,6 +1358,40 @@ mod tests {
         assert!(
             !seen[0].contains("nextToken"),
             "first page has no token: {}",
+            seen[0]
+        );
+    }
+
+    #[tokio::test]
+    async fn every_page_of_a_shard_carries_its_filter() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = tokio::spawn(serve(listener, vec![(400, DENIED)]));
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let entry = fastpath::ops::ALL
+            .iter()
+            .copied()
+            .find(|e| e.meta.operation == "DescribeInstances")
+            .expect("registered");
+        let mut spec = spec(entry);
+        let values = crate::shard::partition("i", 16)
+            .expect("count")
+            .swap_remove(0);
+        spec.shard = Some(Slice {
+            index: 0,
+            filter: "instance-id",
+            values: values.into(),
+        });
+        let result = run(shared(addr, stop_rx, None), spec).await;
+
+        assert_eq!(result.shard, Some(0));
+        assert_eq!(result.error_code.as_deref(), Some("AccessDeniedException"));
+        let seen = server.await.expect("server");
+        assert!(
+            seen[0].contains(
+                "Filter.1.Name=instance-id&Filter.1.Value.1=i-00%2A&Filter.1.Value.2=i-01%2A"
+            ),
+            "{}",
             seen[0]
         );
     }

@@ -4,6 +4,7 @@
 pub mod copy;
 pub mod http;
 pub mod json;
+pub mod shard;
 pub mod sigv4;
 pub mod xml;
 
@@ -71,6 +72,9 @@ pub struct OpMeta {
     pub max_page_size: Option<i64>,
     /// Default table name, `<service>_<operation>` in snake case.
     pub table: &'static str,
+    /// Sharding by resource ID: `(filter name, ID prefix)`, for ec2Query and awsQuery
+    /// operations that [`append_filter`] can split. `None` for other operations.
+    pub shard: Option<(&'static str, &'static str)>,
 }
 
 /// One encoded request, without signing: `write_parts` adds the headers and the
@@ -358,6 +362,64 @@ pub fn push_label(path: &mut Vec<u8>, value: &[u8], greedy: bool) {
     push_encoded(path, value, greedy);
 }
 
+/// Why [`append_filter`] refused to add a filter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilterError {
+    /// Only query-protocol bodies (ec2Query, awsQuery) carry `Filter.N` members.
+    NotQueryProtocol,
+    /// A filter needs at least one value.
+    NoValues,
+}
+
+/// Appends one filter to a query-protocol request body:
+/// `Filter.N.Name=<name>&Filter.N.Value.1=<v1>&...`. N is one more than the highest filter
+/// number already in the body, so filters the operation fixed keep their numbers. Names and
+/// values are percent-encoded per RFC 3986, and the body is what the signature covers.
+pub fn append_filter(
+    meta: &OpMeta,
+    parts: &mut RequestParts,
+    name: &str,
+    values: &[String],
+) -> Result<(), FilterError> {
+    if !matches!(meta.protocol, "ec2Query" | "awsQuery") {
+        return Err(FilterError::NotQueryProtocol);
+    }
+    if values.is_empty() {
+        return Err(FilterError::NoValues);
+    }
+    let n = next_filter_number(&parts.body);
+    let body = &mut parts.body;
+    push_member(body, &format!("Filter.{n}.Name"), name);
+    for (i, value) in values.iter().enumerate() {
+        push_member(body, &format!("Filter.{n}.Value.{}", i + 1), value);
+    }
+    Ok(())
+}
+
+/// One more than the highest `Filter.N.` number in a form body (1 when there is none).
+fn next_filter_number(body: &[u8]) -> u64 {
+    let highest = body
+        .split(|b| *b == b'&')
+        .filter_map(|pair| pair.strip_prefix(b"Filter."))
+        .filter_map(|rest| {
+            let digits = rest.split(|b| *b == b'.').next()?;
+            std::str::from_utf8(digits).ok()?.parse::<u64>().ok()
+        })
+        .max()
+        .unwrap_or(0);
+    highest.saturating_add(1)
+}
+
+/// Appends `key=value` to a form body, with `&` before it when the body is not empty.
+fn push_member(out: &mut Vec<u8>, key: &str, value: &str) {
+    if !out.is_empty() {
+        out.push(b'&');
+    }
+    out.extend_from_slice(key.as_bytes());
+    out.push(b'=');
+    push_encoded(out, value.as_bytes(), false);
+}
+
 /// RFC 3986 percent-encoding of `v` (unreserved bytes kept; `/` kept when `keep_slash`).
 pub fn push_encoded(out: &mut Vec<u8>, v: &[u8], keep_slash: bool) {
     const UPPER: &[u8; 16] = b"0123456789ABCDEF";
@@ -372,5 +434,66 @@ pub fn push_encoded(out: &mut Vec<u8>, v: &[u8], keep_slash: bool) {
             out.push(UPPER[(b >> 4) as usize]);
             out.push(UPPER[(b & 15) as usize]);
         }
+    }
+}
+
+#[cfg(test)]
+mod filter_tests {
+    use super::*;
+
+    fn meta(operation: &str) -> &'static OpMeta {
+        &ops::ALL
+            .iter()
+            .find(|e| e.meta.operation == operation)
+            .expect("registered operation")
+            .meta
+    }
+
+    #[test]
+    fn filters_follow_the_fixed_ones_and_values_are_encoded() {
+        let mut parts = RequestParts::default();
+        parts.body = b"Action=DescribeInstances&Version=2016-11-15&Filter.1.Name=tag%3Aa&Filter.1.Value.1=x&Filter.9.Name=state&Filter.9.Value.1=running".to_vec();
+        append_filter(
+            meta("DescribeInstances"),
+            &mut parts,
+            "instance-id",
+            &["i-0a*".to_owned(), "i-0b c".to_owned()],
+        )
+        .expect("ec2Query accepts filters");
+        assert_eq!(
+            String::from_utf8(parts.body).expect("utf-8"),
+            "Action=DescribeInstances&Version=2016-11-15&Filter.1.Name=tag%3Aa&Filter.1.Value.1=x&Filter.9.Name=state&Filter.9.Value.1=running&Filter.10.Name=instance-id&Filter.10.Value.1=i-0a%2A&Filter.10.Value.2=i-0b%20c"
+        );
+    }
+
+    #[test]
+    fn an_empty_body_starts_at_filter_one() {
+        let mut parts = RequestParts::default();
+        append_filter(
+            meta("DescribeVolumes"),
+            &mut parts,
+            "volume-id",
+            &["vol-00*".to_owned()],
+        )
+        .expect("ec2Query accepts filters");
+        assert_eq!(
+            String::from_utf8(parts.body).expect("utf-8"),
+            "Filter.1.Name=volume-id&Filter.1.Value.1=vol-00%2A"
+        );
+    }
+
+    #[test]
+    fn only_query_protocols_and_non_empty_value_lists_are_accepted() {
+        let mut parts = RequestParts::default();
+        let json = meta("ListTables");
+        assert_eq!(
+            append_filter(json, &mut parts, "x", &["y".to_owned()]),
+            Err(FilterError::NotQueryProtocol)
+        );
+        assert_eq!(
+            append_filter(meta("DescribeInstances"), &mut parts, "instance-id", &[]),
+            Err(FilterError::NoValues)
+        );
+        assert!(parts.body.is_empty());
     }
 }

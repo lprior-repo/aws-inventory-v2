@@ -52,6 +52,7 @@ fn batch_for(sweep_id: i64, region: &str, page: &str) -> Batch {
 
 fn outcome(region: &str, status: Status) -> ChainResult {
     ChainResult {
+        shard: None,
         entry: ecr(),
         region: region.to_owned(),
         record: true,

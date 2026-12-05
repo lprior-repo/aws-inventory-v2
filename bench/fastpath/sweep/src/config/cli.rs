@@ -83,6 +83,15 @@ pub struct Cli {
     #[arg(long, default_value_t = 2)]
     pub keep: u32,
 
+    /// A scope that needed at least this many pages in the previous sweep of the account is
+    /// listed by --shards chains, each over a slice of the resource IDs. 0 turns sharding off.
+    #[arg(long, value_name = "PAGES", default_value_t = crate::shard::DEFAULT_SHARD_PAGES)]
+    pub shard_pages: u32,
+
+    /// Chains per sharded scope, from 2 to 16.
+    #[arg(long, value_name = "K", default_value_t = crate::shard::DEFAULT_SHARDS)]
+    pub shards: usize,
+
     /// Delete scopes (account, table and region) whose last OK sweep is older than this many
     /// days, with their rows. Off by default.
     #[arg(long, value_name = "DAYS")]
@@ -122,6 +131,8 @@ impl std::fmt::Debug for Cli {
             )
             .field("writers", &self.writers)
             .field("keep", &self.keep)
+            .field("shard_pages", &self.shard_pages)
+            .field("shards", &self.shards)
             .field(
                 "forget_scopes_older_than_days",
                 &self.forget_scopes_older_than_days,

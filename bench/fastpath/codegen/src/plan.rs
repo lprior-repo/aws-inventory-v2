@@ -178,6 +178,8 @@ pub(crate) struct Plan {
     pub fixed: Vec<Fixed>,
     /// Top-level item members left out of the row (`OpSpec::omit`).
     pub omit: Vec<String>,
+    /// Shard filter and ID prefix (`OpSpec::shard`), for META.
+    pub shard: Option<(&'static str, &'static str)>,
     /// Build warnings: page-size overrides that the model's range maximum contradicts.
     pub warnings: Vec<String>,
 }
@@ -474,6 +476,14 @@ pub(crate) fn plan_op(
         ));
     }
 
+    if let Some((filter, prefix)) = spec.shard {
+        let query = matches!(m.protocol, Protocol::Ec2Query | Protocol::AwsQuery);
+        if !query || !paginated || filter.is_empty() || prefix.is_empty() {
+            return Err(format!(
+                "{id}: shard needs a paginated ec2Query or awsQuery operation and a filter name and ID prefix"
+            ));
+        }
+    }
     Ok(Plan {
         name,
         module: snake(&local_name(id).to_owned()),
@@ -496,6 +506,7 @@ pub(crate) fn plan_op(
         inputs,
         fixed,
         omit,
+        shard: spec.shard,
         warnings,
     })
 }
@@ -922,6 +933,7 @@ mod tests {
             fixed: &[],
             page_size: None,
             omit: &[],
+            shard: None,
         }
     }
 
