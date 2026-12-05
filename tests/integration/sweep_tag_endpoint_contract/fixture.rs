@@ -457,17 +457,36 @@ impl Fixture {
     }
     pub async fn collect(&self, peer: &peer::Peer, resume: bool, max_pages: u32) -> Result<Output> {
         let mut child = self.spawn(peer, resume, max_pages)?;
-        match tokio::time::timeout(DEADLINE, child.wait()).await {
-            Ok(status) => {
-                status?;
-            }
+        let output = match tokio::time::timeout(DEADLINE, child.wait_with_output()).await {
+            Ok(output) => output?,
             Err(error) => {
-                child.kill().await?;
+                // `wait_with_output` owns the child; dropping its future
+                // triggers the configured kill-on-drop guard.
                 return Err(error.into());
             }
+        };
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            anyhow::bail!(
+                "signed tag collector exited with {}; stdout={} stderr={}",
+                output.status,
+                diagnostic_output(&stdout),
+                diagnostic_output(&stderr)
+            );
         }
-        Ok(tokio::time::timeout(DEADLINE, child.wait_with_output()).await??)
+        Ok(output)
     }
+}
+
+fn diagnostic_output(output: &str) -> String {
+    output
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .take(8)
+        .collect::<Vec<_>>()
+        .join(" | ")
 }
 fn endpoint(service: &str, signing_name: &str) -> Result<endpoints::VerifiedEndpoint> {
     let url = "https://fixture.invalid";
