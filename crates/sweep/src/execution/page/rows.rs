@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use inventory_core::{
-    catalog::runtime::{CallablePlan, RuntimeCatalog},
+    catalog::runtime::{CallablePlan, RelationshipPlan, RuntimeCatalog},
     inventory::{
-        DiscoveryContext, Observation, Region, RegionId, ResourceKey, UnresolvedReference,
+        DiscoveryContext, Kind, Observation, Region, RegionId, ResourceKey, UnresolvedReference,
     },
     record::{Record, ValueRef},
 };
@@ -194,18 +194,44 @@ pub(crate) fn references(
     parent: Option<&ResourceKey>,
 ) -> Result<Vec<UnresolvedReference>, SweepError> {
     let mut output = Vec::new();
+    const MAX_CACHED_KINDS: usize = 8;
+    let max_cached_kinds = if rows.len().min(observations.len()) <= 1 {
+        0
+    } else {
+        MAX_CACHED_KINDS
+    };
+    let mut supported_by_kind: Vec<(&Kind, Vec<&RelationshipPlan>)> = Vec::new();
     rows.iter()
         .zip(observations)
         .try_for_each(|(row, observation)| {
-            relations::Context {
+            let key = observation.as_ref();
+            let context = relations::Context {
                 row,
                 request: actual_request,
                 observation,
                 home,
                 parent,
+            };
+            if let Some((_, supported)) = supported_by_kind
+                .iter()
+                .find(|(kind, _)| *kind == &key.kind)
+            {
+                context.append_supported_plan(plan, supported, &mut output, MAX_PAGE_REFERENCES)?;
+            } else if supported_by_kind.len() < max_cached_kinds {
+                let mut supported = Vec::new();
+                context.append_plan_recording(
+                    catalog,
+                    plan,
+                    &mut output,
+                    MAX_PAGE_REFERENCES,
+                    &mut supported,
+                )?;
+                supported_by_kind.try_reserve(1)?;
+                supported_by_kind.push((&key.kind, supported));
+            } else {
+                context.append_plan(catalog, plan, &mut output, MAX_PAGE_REFERENCES)?;
             }
-            .append_plan(catalog, plan, &mut output, MAX_PAGE_REFERENCES)?;
-            append_trust(&mut output, catalog, plan, observation.as_ref(), row)
+            append_trust(&mut output, catalog, plan, key, row)
         })?;
     Ok(output)
 }

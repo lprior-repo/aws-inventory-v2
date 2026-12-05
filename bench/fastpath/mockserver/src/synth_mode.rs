@@ -3,7 +3,8 @@
 //!
 //! Usage: `mockserver synth --models DIR [--listen ADDR] [--cert-out PEM] [--no-tls]
 //! [--resources N] [--regions-count K] [--latency-ms B] [--jitter-ms J] [--throttle P]
-//! [--deny svc:Op]... [--disabled-region R]... [--seed S] [--threads T] [--stats]`.
+//! [--deny svc:Op]... [--disabled-region R]... [--seed S] [--threads T] [--stats]
+//! [--accept-delay-ms D]`.
 //!
 //! The first stdout line is `listening ADDR`. `GET /__expected` returns the rows a sweep must
 //! load, `GET /__stats` the request counters. `--expected-out FILE` writes the same expectation
@@ -62,6 +63,9 @@ pub struct Config {
     pub unsorted_log_groups: bool,
     /// Log group prefixes match case-insensitively (`--ci-prefix`).
     pub ci_prefix: bool,
+    /// Delay before each new connection is served: stands for the TLS handshake round trips
+    /// (`--accept-delay-ms`). The kernel completes the TCP handshake, so this is the TLS part.
+    pub accept_delay_ms: u64,
 }
 
 /// Largest page count a request may produce (the synthesizer's own cap).
@@ -91,6 +95,7 @@ pub fn parse_args(args: &[String]) -> Result<Config, String> {
         exact_names: false,
         unsorted_log_groups: false,
         ci_prefix: false,
+        accept_delay_ms: 0,
     };
     let mut have_models = false;
     let mut it = args.iter();
@@ -128,6 +133,9 @@ pub fn parse_args(args: &[String]) -> Result<Config, String> {
             "--seed" => cfg.seed = num(value("--seed")?, "--seed")?,
             "--threads" => cfg.threads = num(value("--threads")?, "--threads")?.max(1) as usize,
             "--stats" => cfg.stats = true,
+            "--accept-delay-ms" => {
+                cfg.accept_delay_ms = num(value("--accept-delay-ms")?, "--accept-delay-ms")?
+            }
             "--expected-out" => cfg.expected_out = Some(value("--expected-out")?.into()),
             "--warm" => cfg.warm = true,
             "--chunked" => cfg.chunked = ChunkMode::parse(&value("--chunked")?)?,
@@ -224,6 +232,9 @@ struct State {
     exact_names: bool,
     unsorted_log_groups: bool,
     ci_prefix: bool,
+    /// Connections accepted so far.
+    accepts: AtomicU64,
+    accept_delay: Duration,
 }
 
 /// Runs the synth-driven mock until SIGINT or SIGTERM.
@@ -265,6 +276,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         exact_names: cfg.exact_names,
         unsorted_log_groups: cfg.unsorted_log_groups,
         ci_prefix: cfg.ci_prefix,
+        accepts: AtomicU64::new(0),
+        accept_delay: Duration::from_millis(cfg.accept_delay_ms),
     });
     if cfg.warm {
         let (count, took) = warm(&state, cfg.threads)?;
@@ -291,10 +304,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 accepted = listener.accept() => match accepted {
                     Ok((sock, _)) => {
                         let _ = sock.set_nodelay(true);
+                        state.accepts.fetch_add(1, Ordering::Relaxed);
                         let state = state.clone();
                         match acceptor.clone() {
                             Some(acceptor) => {
                                 tokio::spawn(async move {
+                                    tokio::time::sleep(state.accept_delay).await;
                                     if let Ok(tls) = acceptor.accept(sock).await {
                                         let _ = serve(tls, state).await;
                                     }
@@ -302,6 +317,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                             }
                             None => {
                                 tokio::spawn(async move {
+                                    tokio::time::sleep(state.accept_delay).await;
                                     let _ = serve(sock, state).await;
                                 });
                             }
@@ -951,6 +967,7 @@ fn stats_with_cache(st: &State) -> serde_json::Value {
         "entries": st.encoded.len(),
         "body_bytes": st.encoded.bytes(|w| w.body.len() as u64),
     });
+    value["connections"] = serde_json::json!(st.accepts.load(Ordering::Relaxed));
     value
 }
 
@@ -1218,6 +1235,8 @@ mod tests {
             exact_names: false,
             unsorted_log_groups: false,
             ci_prefix: false,
+            accepts: AtomicU64::new(0),
+            accept_delay: Duration::ZERO,
         };
         let body = b"Action=ListRoles&Version=2010-05-08";
         let head = signed_form_head("iam.amazonaws.com", "us-east-1", "iam", body);
@@ -1307,6 +1326,8 @@ mod tests {
             exact_names: false,
             unsorted_log_groups: false,
             ci_prefix: false,
+            accepts: AtomicU64::new(0),
+            accept_delay: Duration::ZERO,
         };
         let list = |body: &str| {
             let head = signed_form_head(

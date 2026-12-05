@@ -26,6 +26,7 @@ pub struct Config {
     pub endpoint_override: Option<Override>,
     pub ca_file: Option<PathBuf>,
     pub max_connections: usize,
+    pub reuse_connections: bool,
     pub deadline: Duration,
     pub request_timeout: Duration,
     pub chain_budget: Duration,
@@ -150,6 +151,7 @@ impl Config {
             endpoint_override,
             ca_file: cli.ca_file,
             max_connections,
+            reuse_connections: cli.reuse_connections,
             deadline: Duration::from_secs(cli.deadline_secs),
             request_timeout: Duration::from_secs(cli.request_timeout_secs),
             chain_budget: Duration::from_secs(chain_budget_secs),
@@ -314,6 +316,16 @@ mod tests {
         assert!(cfg.include_list_resources);
         let err = parse(&["--no-db", "--include", "ec2"]).err().unwrap();
         assert!(err.to_string().contains("list_resources"), "{err}");
+    }
+
+    #[test]
+    fn cross_chain_connection_reuse_is_opt_in() {
+        assert!(!parse(&["--no-db"]).unwrap().reuse_connections);
+        assert!(
+            parse(&["--no-db", "--reuse-connections"])
+                .unwrap()
+                .reuse_connections
+        );
     }
 
     #[test]
