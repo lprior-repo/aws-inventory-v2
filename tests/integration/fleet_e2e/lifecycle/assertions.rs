@@ -324,11 +324,10 @@ pub(crate) async fn artifact(
     account: &str,
     path: &std::path::Path,
     summary: &Value,
-    image: Image,
+    _image: Image,
 ) -> Result<()> {
-    let expected = records(session, account).await?;
     let content = tokio::fs::read(path).await?;
-    verify_export(account, &expected, image, summary, &content)
+    read::verify_account_export(session, account, summary, &content).await
 }
 
 fn verify_export(

@@ -1,4 +1,5 @@
 use super::*;
+use sha2::Digest;
 use sqlx::Row;
 use std::{collections::BTreeSet, process::Stdio};
 use tokio::process::Command;
@@ -120,8 +121,7 @@ async fn native_reader_cli_paginates_and_exports_the_actual_collected_database()
         let summary: Value = serde_json::from_slice(&bytes)?;
         ensure!(number(&summary, "/rows")? == 12, "export row count");
         let content = tokio::fs::read(&output).await?;
-        verify_export(&content, &expected)?;
-        use sha2::Digest;
+        verify_export(FIRST, &content, &expected, &summary)?;
         let digest = sha2::Sha256::digest(&content)
             .iter()
             .map(|byte| format!("{byte:02x}"))
@@ -195,7 +195,35 @@ async fn account_rows(session: &Session, account: &str) -> Result<Vec<Expected>>
     Ok(expected)
 }
 
-fn verify_export(content: &[u8], expected: &[Expected]) -> Result<()> {
+pub(crate) async fn verify_account_export(
+    session: &Session,
+    account: &str,
+    summary: &Value,
+    content: &[u8],
+) -> Result<()> {
+    let expected = account_rows(session, account).await?;
+    verify_export(account, content, &expected, summary)
+}
+
+fn verify_export(
+    account: &str,
+    content: &[u8],
+    expected: &[Expected],
+    summary: &Value,
+) -> Result<()> {
+    ensure!(
+        number(summary, "/rows")? == u64::try_from(expected.len())?,
+        "account export rows differ from SQL"
+    );
+    ensure!(
+        number(summary, "/bytes")? == u64::try_from(content.len())?,
+        "account export byte count differs from file"
+    );
+    ensure!(
+        summary.get("sha256").and_then(Value::as_str)
+            == Some(hex(&sha2::Sha256::digest(content)).as_str()),
+        "account export SHA-256 mismatch"
+    );
     let lines = std::str::from_utf8(content)?
         .lines()
         .map(serde_json::from_str)
@@ -222,7 +250,7 @@ fn verify_export(content: &[u8], expected: &[Expected]) -> Result<()> {
             .find(|row| (row.kind.as_str(), row.region.as_str(), row.id.as_str()) == key)
             .context("export includes unexpected account row")?;
         ensure!(
-            line.get("account").and_then(Value::as_str) == Some(FIRST),
+            line.get("account").and_then(Value::as_str) == Some(account),
             "export account escaped"
         );
         ensure!(
