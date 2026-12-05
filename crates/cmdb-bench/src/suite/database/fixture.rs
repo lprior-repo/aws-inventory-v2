@@ -143,7 +143,9 @@ pub(super) async fn register_database(context: &RunContext, name: &str) -> Suite
         .append(true)
         .open(context.scratch.join("db-names"))
         .await?;
-    ledger.write_all(format!("pending\t{name}\n").as_bytes()).await?;
+    ledger
+        .write_all(format!("pending\t{name}\n").as_bytes())
+        .await?;
     ledger.sync_all().await?;
     Ok(())
 }
@@ -154,7 +156,9 @@ pub(super) async fn confirm_database(context: &RunContext, name: &str) -> SuiteR
         .append(true)
         .open(context.scratch.join("db-names"))
         .await?;
-    ledger.write_all(format!("owned\t{name}\n").as_bytes()).await?;
+    ledger
+        .write_all(format!("owned\t{name}\n").as_bytes())
+        .await?;
     ledger.sync_all().await?;
     Ok(())
 }
