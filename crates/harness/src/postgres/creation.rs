@@ -5,7 +5,7 @@ use super::{
 use crate::HarnessError;
 use futures_util::{StreamExt, TryStreamExt};
 use sqlx::{
-    Connection, Executor,
+    ConnectOptions, Connection, Executor,
     postgres::{PgConnection, PgDatabaseError, PgSeverity},
 };
 use std::time::Duration;
@@ -20,7 +20,7 @@ pub(super) struct Postgres {
 
 impl Actions for Postgres {
     async fn create(&self) -> CreateOutcome {
-        let (mut connection, pid) = match bounded(prepare(&self.admin)).await {
+        let (mut connection, pid) = match bounded(prepare(&self.admin, &self.name)).await {
             Ok(prepared) => prepared,
             Err(error) => return CreateOutcome::NotCreated(error),
         };
@@ -67,8 +67,28 @@ fn server_rejected(severity: PgSeverity, code: &str) -> bool {
     severity == PgSeverity::Error && !completion_unknown
 }
 
-async fn prepare(admin: &str) -> Result<(PgConnection, i32), HarnessError> {
-    let mut connection = database::connect(admin).await?;
+/// Session identity installed in the PostgreSQL startup packet, before CREATE
+/// can be sent. Supervisors can find an owned creator even between SQL queries.
+pub fn application_name(name: &str) -> Result<String, HarnessError> {
+    if super::names::created_at(name).is_none() {
+        return Err(HarnessError::invalid(
+            "invalid harness creation database name",
+        ));
+    }
+    let application = format!("inventory-create:{name}");
+    if application.len() > 63 {
+        return Err(HarnessError::invalid(
+            "creation session identity exceeds PostgreSQL limit",
+        ));
+    }
+    Ok(application)
+}
+
+async fn prepare(admin: &str, name: &str) -> Result<(PgConnection, i32), HarnessError> {
+    let mut connection = database::options(admin)?
+        .application_name(&application_name(name)?)
+        .connect()
+        .await?;
     connection.execute("SET statement_timeout = '60s'").await?;
     let pid = sqlx::query_scalar("SELECT pg_backend_pid()")
         .fetch_one(&mut connection)
@@ -115,8 +135,20 @@ mod tests {
     async fn given_disabled_activity_when_checking_settlement_then_only_backend_exit_settles()
     -> Result<(), HarnessError> {
         let admin = crate::postgres::admin_url()?;
-        let (mut backend, pid) = prepare(&admin).await?;
+        let name = super::super::names::generate()?;
+        let (mut backend, pid) = prepare(&admin, name.as_str()).await?;
         let mut observer = database::connect(&admin).await?;
+        let application: String = sqlx::query_scalar(
+            "SELECT application_name FROM pg_catalog.pg_stat_activity WHERE pid=$1",
+        )
+        .bind(pid)
+        .fetch_one(&mut observer)
+        .await?;
+        if application != application_name(name.as_str())? {
+            return Err(HarnessError::invalid(
+                "creation session identity was not installed",
+            ));
+        }
         let state = || {
             sqlx::query_scalar::<_, String>(
                 "SELECT state FROM pg_catalog.pg_stat_activity WHERE pid = $1",

@@ -3,6 +3,14 @@ taskOptions:
   shell: false
 
 tasks:
+  perf-check:
+    command: [cargo, clippy, --locked, -p, cmdb-bench, --no-default-features, --bin, cmdb-bench, --, -D, warnings]
+  perf-test:
+    command: [cargo, test, --locked, -p, cmdb-bench, --no-default-features]
+  perf-list:
+    command: [cargo, run, --locked, --release, -p, cmdb-bench, --no-default-features, --, suite, list, --profile, full, --family, all]
+  perf-smoke:
+    command: [cargo, run, --locked, --release, -p, cmdb-bench, --no-default-features, --, suite, run, --profile, smoke, --family, 'cpu,network', --out, target/perf-smoke]
   catalog-bootstrap:
     command: [cargo, run, --locked, --release, -p, inventory-harness, --no-default-features, --bin, inventory-catalog-bootstrap, --, --root, '.']
   check:
