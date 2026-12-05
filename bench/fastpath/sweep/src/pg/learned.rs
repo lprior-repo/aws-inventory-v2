@@ -24,6 +24,7 @@ pub struct Learned {
     /// Sweeps of the account before this one, whatever their status.
     sweeps: u64,
     pages: HashMap<(String, String, String), u64>,
+    observations: HashMap<(String, String, String), u64>,
     /// `(first fastpath::shard::NAME_DEPTH characters of a name, names with that head)`.
     heads: HashMap<(String, String, String), Vec<(String, u64)>>,
 }
@@ -58,6 +59,20 @@ impl Learned {
             .get(&key(service, operation, region))
             .copied()
             .unwrap_or(0)
+    }
+
+    /// Successful published observations of this scope. On an upgraded database, history that
+    /// was already pruned cannot be reconstructed, so a newly added counter may start at zero.
+    pub fn observations(&self, service: &str, operation: &str, region: &str) -> u64 {
+        self.observations
+            .get(&key(service, operation, region))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    #[cfg(test)]
+    pub fn insert_observations(&mut self, service: &str, operation: &str, region: &str, count: u64) {
+        self.observations.insert(key(service, operation, region), count);
     }
 
     pub fn insert_heads(
@@ -97,12 +112,37 @@ pub async fn load(
     names: &[NameScope],
 ) -> Result<Learned> {
     let client = connect(config, choice, tls).await?;
-    let present: Option<String> = client
-        .query_one("SELECT to_regclass('fastsweep.outcomes')::text", &[])
+    let present = client
+        .query_one(
+            concat!(
+                "SELECT to_regclass('fastsweep.outcomes')::text, ",
+                "to_regclass('fastsweep.accounts')::text, ",
+                "to_regclass('fastsweep.scope_state')::text"
+            ),
+            &[],
+        )
+        .await
+        .map_err(db)?;
+    let (outcomes, accounts, scope_state): (Option<String>, Option<String>, Option<String>) =
+        (present.get(0), present.get(1), present.get(2));
+    if outcomes.is_none() || accounts.is_none() || scope_state.is_none() {
+        return Ok(Learned::default());
+    }
+    let has_reconcile_count: bool = client
+        .query_one(
+            concat!(
+                "SELECT EXISTS (SELECT 1 FROM pg_attribute a ",
+                "WHERE a.attrelid = 'fastsweep.scope_state'::regclass ",
+                "AND a.attname = 'reconcile_count' AND NOT a.attisdropped)"
+            ),
+            &[],
+        )
         .await
         .map_err(db)?
         .get(0);
-    if present.is_none() {
+    if !has_reconcile_count {
+        // A concurrent schema upgrade has not added the counter yet. Sharding is optional;
+        // returning an empty plan makes this sweep safely unsharded.
         return Ok(Learned::default());
     }
     // Pick the newest successful measurement independently for every scope.  A filtered
@@ -136,13 +176,49 @@ pub async fn load(
     let mut learned = Learned::default();
     let sweeps: i64 = client
         .query_one(
-            "SELECT count(*)::int8 FROM fastsweep.sweeps WHERE account = $1",
+            "SELECT coalesce((SELECT sweeps FROM fastsweep.accounts WHERE account = $1), 0)::int8",
             &[&account],
         )
         .await
         .map_err(db)?
         .get(0);
     learned.set_sweeps(u64::try_from(sweeps).unwrap_or(0));
+    let mut scope_tables = Vec::new();
+    let mut scope_regions = Vec::new();
+    for row in &rows {
+        let service: String = row.get(0);
+        let operation: String = row.get(1);
+        let region: String = row.get(2);
+        if let Some(scope) = names
+            .iter()
+            .find(|n| n.service == service && n.operation == operation)
+        {
+            scope_tables.push(scope.table.clone());
+            scope_regions.push(region);
+        }
+    }
+    let mut observations = HashMap::new();
+    if !scope_tables.is_empty() {
+        let counter_rows = client
+            .query(
+                concat!(
+                    "SELECT s.table_name, s.region, s.reconcile_count ",
+                    "FROM fastsweep.scope_state s ",
+                    "JOIN unnest($2::text[], $3::text[]) AS k(table_name, region) ",
+                    "ON k.table_name = s.table_name AND k.region = s.region ",
+                    "WHERE s.account = $1"
+                ),
+                &[&account, &scope_tables, &scope_regions],
+            )
+            .await
+            .map_err(db)?;
+        for row in counter_rows {
+            let table: String = row.get(0);
+            let region: String = row.get(1);
+            let count: i64 = row.get(2);
+            observations.insert((table, region), u64::try_from(count).unwrap_or(0));
+        }
+    }
     for row in rows {
         let service: String = row.get(0);
         let operation: String = row.get(1);
@@ -152,6 +228,18 @@ pub async fn load(
         let responses: i64 = row.get(5);
         let pages = unsharded_pages(sum, responses);
         learned.insert(&service, &operation, &region, pages);
+        if let Some(scope) = names
+            .iter()
+            .find(|n| n.service == service && n.operation == operation)
+        {
+            learned.observations.insert(
+                key(&service, &operation, &region),
+                observations
+                    .get(&(scope.table.clone(), region.clone()))
+                    .copied()
+                    .unwrap_or(0),
+            );
+        }
         if shard_pages == 0 || pages < shard_pages {
             continue;
         }

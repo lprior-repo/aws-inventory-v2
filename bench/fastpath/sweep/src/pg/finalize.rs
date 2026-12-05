@@ -96,6 +96,15 @@ async fn finalize_in_txn(c: &Client, f: &Finish<'_>) -> Result<u64> {
     )
     .await
     .map_err(db)?;
+    // The account's ordinal counts this sweep. Retention deletes old sweep rows, so the
+    // reconcile decision reads this counter instead of counting `sweeps`.
+    c.execute(
+        "INSERT INTO fastsweep.accounts (account, sweeps) VALUES ($1, 1) \
+         ON CONFLICT (account) DO UPDATE SET sweeps = fastsweep.accounts.sweeps + 1",
+        &[&f.account],
+    )
+    .await
+    .map_err(db)?;
     // Scopes this sweep selected and reached (an unavailable scope is not counted).
     let candidates: BTreeSet<(String, String)> = recorded
         .iter()
@@ -207,10 +216,11 @@ async fn point_scopes(
         .map(|s| i64::try_from(s.rows).unwrap_or(i64::MAX))
         .collect();
     c.execute(
-        "INSERT INTO fastsweep.scope_state (account, table_name, region, sweep_id, finished_at, rows) \
-         SELECT $1, d.t, d.r, $2, now(), d.n FROM unnest($3::text[], $4::text[], $5::int8[]) AS d(t, r, n) \
+        "INSERT INTO fastsweep.scope_state (account, table_name, region, sweep_id, finished_at, rows, reconcile_count) \
+         SELECT $1, d.t, d.r, $2, now(), d.n, 1 FROM unnest($3::text[], $4::text[], $5::int8[]) AS d(t, r, n) \
          ON CONFLICT (account, table_name, region) DO UPDATE SET sweep_id = EXCLUDED.sweep_id, \
-         finished_at = EXCLUDED.finished_at, rows = EXCLUDED.rows",
+         finished_at = EXCLUDED.finished_at, rows = EXCLUDED.rows, \
+         reconcile_count = fastsweep.scope_state.reconcile_count + 1",
         &[&account, &sweep_id, &tables, &regions, &rows],
     )
     .await

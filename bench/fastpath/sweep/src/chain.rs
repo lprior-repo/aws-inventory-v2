@@ -6,7 +6,7 @@ use crate::endpoints::{self, Override, Route};
 use crate::pool::{ConnPool, HostKey};
 use crate::retry::{self, MAX_ATTEMPTS, Rng, Verdict};
 use crate::shard::{Narrow, Slice, apply_narrow};
-use crate::verify::{Seen, Verify};
+use crate::verify::{Seen, VerifierBudget, Verify};
 use fastpath::copy::{CopyBuf, HEADER, any_tuple_field_greater, retain_tuples_where, row_prefix};
 use fastpath::http::Conn;
 use fastpath::sigv4::{self, Credentials};
@@ -320,6 +320,7 @@ pub struct Shared {
     /// Idle connections chains hand to the next chain to the same host.
     pub conns: Arc<ConnPool>,
     pub dns: Arc<DnsCache>,
+    pub verifier_budget: Option<Arc<VerifierBudget>>,
 }
 
 pub struct ChainSpec {
@@ -1481,6 +1482,7 @@ mod tests {
             pool: Arc::new(BufferPool::default()),
             conns: Arc::new(ConnPool::default()),
             dns: Arc::new(DnsCache::default()),
+            verifier_budget: None,
         }
     }
 
