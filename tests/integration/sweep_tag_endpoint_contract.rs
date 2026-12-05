@@ -145,6 +145,15 @@ async fn given_malformed_absent_or_partial_tags_when_collected_then_previous_kno
             outcomes,
             outcome.into_iter().map(str::to_owned).collect::<Vec<_>>()
         );
+        if matches!(mode, Mode::Repeat) {
+            let stored: (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM inventory.work_tokens), \
+                        (SELECT count(*) FROM inventory.work_queue WHERE state IN (0,1))",
+            )
+            .fetch_one(&pool)
+            .await?;
+            assert_eq!(stored, (1, 0), "only the first marker must be recorded");
+        }
         pool.close().await;
         peer.stop().await?;
         fixture.database.finish().await?;
