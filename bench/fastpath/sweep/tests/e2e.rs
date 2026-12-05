@@ -1022,7 +1022,15 @@ fn e2e_name_shards_list_a_name_equal_to_an_expanded_prefix() {
         "names-exact",
         &mock_b,
         &db_url,
-        &["--shard-pages", "1", "--services", services],
+        &[
+            "--shard-pages",
+            "1",
+            "--name-shards",
+            "1024",
+            "--adaptive-name-shards",
+            "--services",
+            services,
+        ],
     );
     assert!(
         b.status.success(),
@@ -1303,6 +1311,7 @@ fn e2e_reconcile_lists_name_scopes_whole_on_every_nth_sweep() {
             "1",
             "--shard-reconcile-every",
             "2",
+            "--adaptive-name-shards",
             "--services",
             services,
         ],

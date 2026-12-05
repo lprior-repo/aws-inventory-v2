@@ -471,7 +471,9 @@ the plan cannot reach is listed at least that often. The outcome `shard_kind` re
   row-batch budget.
 - `--name-shards` (default 1024) caps the requests of each name-split scope: its leaves plus
   its exact-name shards. SSM's `Equals` and packed `BeginsWith` requests never add more than
-  that. Scopes whose alphabet exceeds the cap fall back to one chain.
+  that. Scopes whose alphabet exceeds the cap fall back to one chain. By default Logs and SSM
+  use only their complete root lanes; `--adaptive-name-shards` explicitly opts into recursive
+  expansion of heavy prefixes, with exact-name probes.
 - `--shard-reconcile-every N` (default 10, 0 is off) runs name-split scopes unsharded on every
   Nth sweep of the account.
 - `--writers N` (default 4, 1 to 64) sets the connections that load batches into PostgreSQL.

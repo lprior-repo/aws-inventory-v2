@@ -37,7 +37,7 @@ pub const DEFAULT_SHARD_PAGES: u32 = 4;
 pub const DEFAULT_SHARDS: usize = 16;
 /// Requests per name-split scope, by default: its leaves plus its exact-name shards. A name scope
 /// falls back to one unsharded request if its modeled alphabet does not fit in this budget.
-/// Heavy prefixes are expanded while the budget allows.
+/// Heavy prefixes are expanded only with `--adaptive-name-shards`, while the budget allows.
 pub const DEFAULT_NAME_SHARDS: usize = 1024;
 /// Every this many sweeps of an account, its name-split scopes run unsharded, by default.
 pub const DEFAULT_RECONCILE_EVERY: u32 = 10;
@@ -64,9 +64,9 @@ pub enum Narrow {
     },
     /// awsJson: `ParameterFilters` with `Name` `BeginsWith`, over these prefixes.
     Names { values: Arc<[String]> },
-    /// awsJson: the exact name `prefix` of an expanded prefix, listed in one page of one row
-    /// (`limit` 1, no token). `column` is the name column; a row is kept only when its name is
-    /// `prefix`, since the page may hold the next name under it.
+    /// awsJson: the exact name `prefix` of an expanded prefix, requested with `limit` 1.
+    /// `column` is the name column; pagination continues after empty pages until the exact row,
+    /// a greater sorted name, or an exhausted token chain proves the result.
     Exact {
         member: &'static str,
         column: &'static str,
@@ -96,11 +96,11 @@ pub fn apply_narrow(
             &fastpath::begins_with_fragment(values),
         ),
         Narrow::Exact { member, prefix, .. } => {
-            // DescribeLogGroups' only other request member is `limit`, and the first page has no
-            // token, so the exact request is rebuilt from these two members alone.
-            req.body.clear();
-            req.body.extend_from_slice(b"{}");
-            fastpath::append_json_member(meta, req, "limit", b"1")?;
+            // Keep an existing continuation token: an empty page is not proof that an exact
+            // name is absent. The request body already contains the current token, if any.
+            if !replace_json_value(&mut req.body, "limit", b"1") {
+                fastpath::append_json_member(meta, req, "limit", b"1")?;
+            }
             let mut name = Vec::with_capacity(prefix.len() + 2);
             fastpath::json_string(&mut name, prefix);
             fastpath::append_json_member(meta, req, member, &name)
@@ -112,6 +112,26 @@ pub fn apply_narrow(
             &fastpath::name_filter_fragment("Equals", values),
         ),
     }
+}
+
+/// Replaces an existing scalar JSON member without disturbing the other request members (notably
+/// a continuation token). Returns false when the member is absent.
+fn replace_json_value(body: &mut Vec<u8>, key: &str, value: &[u8]) -> bool {
+    let mut needle = Vec::with_capacity(key.len() + 4);
+    needle.push(b'"');
+    needle.extend_from_slice(key.as_bytes());
+    needle.push(b'"');
+    needle.push(b':');
+    let Some(at) = body.windows(needle.len()).position(|w| w == needle) else {
+        return false;
+    };
+    let start = at + needle.len();
+    let end = body[start..]
+        .iter()
+        .position(|&b| matches!(b, b',' | b'}'))
+        .map_or(body.len(), |n| start + n);
+    body.splice(start..end, value.iter().copied());
+    true
 }
 
 /// Numbers the narrowings of one scope as its slices, in order.
@@ -144,6 +164,8 @@ pub struct Plan {
     name_shards: usize,
     /// Every this many sweeps of the account reconciles. Zero never does.
     reconcile_every: u32,
+    /// Whether heavy name prefixes are expanded (`--adaptive-name-shards`, default off).
+    adaptive_name_shards: bool,
     /// Pages and name heads of each scope in the previous sweep, and the account's sweep count.
     learned: Learned,
 }
@@ -156,11 +178,30 @@ impl Plan {
         reconcile_every: u32,
         learned: Learned,
     ) -> Self {
+        Self::new_with_adaptive(
+            shard_pages,
+            shards,
+            name_shards,
+            reconcile_every,
+            false,
+            learned,
+        )
+    }
+
+    pub fn new_with_adaptive(
+        shard_pages: u32,
+        shards: usize,
+        name_shards: usize,
+        reconcile_every: u32,
+        adaptive_name_shards: bool,
+        learned: Learned,
+    ) -> Self {
         Self {
             shard_pages,
             shards,
             name_shards,
             reconcile_every,
+            adaptive_name_shards,
             learned,
         }
     }
@@ -272,7 +313,12 @@ impl Plan {
         }
         // A prefix holding more than two pages of names is split further.
         let page = entry.meta.max_page_size.unwrap_or(100).max(1) as u64;
-        name_leaves(chars, heads, self.name_shards, page.saturating_mul(2))
+        let heavy = if self.adaptive_name_shards {
+            page.saturating_mul(2)
+        } else {
+            u64::MAX
+        };
+        name_leaves(chars, heads, self.name_shards, heavy)
     }
 
     /// Chain specs for one route: one per slice when sliced, otherwise one.
@@ -541,7 +587,7 @@ mod tests {
             "us-west-1",
             heads_of(&names),
         );
-        let plan = Plan::new(4, 16, 256, 0, learned);
+        let plan = Plan::new_with_adaptive(4, 16, 256, 0, true, learned);
         let slices = plan
             .slices(op("DescribeLogGroups"), "us-west-1")
             .expect("sharded");
@@ -667,13 +713,13 @@ mod tests {
                 "us-west-1",
                 heads_of(&names),
             );
-            Plan::new(4, 16, budget, 0, learned)
+            Plan::new_with_adaptive(4, 16, budget, 0, true, learned)
         };
         let params = {
             let mut learned = Learned::default();
             learned.insert("ssm", "DescribeParameters", "eu-west-1", 60);
             learned.insert_heads("ssm", "DescribeParameters", "eu-west-1", heads_of(&names));
-            Plan::new(4, 16, budget, 0, learned)
+            Plan::new_with_adaptive(4, 16, budget, 0, true, learned)
         };
         let logs_requests = logs
             .slices(op("DescribeLogGroups"), "us-west-1")
@@ -707,7 +753,7 @@ mod tests {
             "us-west-1",
             heads_of(&names),
         );
-        let plan = Plan::new(4, 16, 256, 0, learned);
+        let plan = Plan::new_with_adaptive(4, 16, 256, 0, true, learned);
         let slices = plan
             .slices(op("DescribeLogGroups"), "us-west-1")
             .expect("sharded");
@@ -746,7 +792,7 @@ mod tests {
         let mut learned = Learned::default();
         learned.insert("ssm", "DescribeParameters", "eu-west-1", 60);
         learned.insert_heads("ssm", "DescribeParameters", "eu-west-1", heads_of(&names));
-        let plan = Plan::new(4, 16, 8192, 0, learned);
+        let plan = Plan::new_with_adaptive(4, 16, 8192, 0, true, learned);
         let slices = plan
             .slices(op("DescribeParameters"), "eu-west-1")
             .expect("sharded");
@@ -798,10 +844,33 @@ mod tests {
     }
 
     #[test]
+    fn name_scopes_use_root_lanes_without_adaptive_opt_in() {
+        let names = log_names();
+        let mut learned = Learned::default();
+        learned.insert("cloudwatch_logs", "DescribeLogGroups", "us-west-1", 25);
+        learned.insert_heads(
+            "cloudwatch_logs",
+            "DescribeLogGroups",
+            "us-west-1",
+            heads_of(&names),
+        );
+        let plan = Plan::new(4, 16, 256, 0, learned);
+        let slices = plan
+            .slices(op("DescribeLogGroups"), "us-west-1")
+            .expect("root lanes");
+        assert!(
+            slices
+                .iter()
+                .all(|s| matches!(&s.narrow, Narrow::Prefix { .. }))
+        );
+        assert_eq!(slices.len(), fastpath::shard::LOG_NAME_CHARS.len());
+    }
+
+    #[test]
     fn a_scope_without_known_names_is_not_split_by_name() {
         let mut learned = Learned::default();
         learned.insert("cloudwatch_logs", "DescribeLogGroups", "us-west-1", 25);
-        let plan = Plan::new(4, 16, 256, 0, learned);
+        let plan = Plan::new_with_adaptive(4, 16, 256, 0, true, learned);
         assert!(plan.slices(op("DescribeLogGroups"), "us-west-1").is_none());
     }
 
@@ -895,7 +964,7 @@ mod tests {
                 "us-west-1",
                 heads_of(&names),
             );
-            let plan = Plan::new(4, 16, 256, 0, learned);
+            let plan = Plan::new_with_adaptive(4, 16, 256, 0, true, learned);
             assert_listed_once(&plan, op("DescribeLogGroups"), "us-west-1", &names);
         }
     }
@@ -911,7 +980,7 @@ mod tests {
             let mut learned = Learned::default();
             learned.insert("ssm", "DescribeParameters", "eu-west-1", 60);
             learned.insert_heads("ssm", "DescribeParameters", "eu-west-1", heads_of(&names));
-            let plan = Plan::new(4, 16, 256, 0, learned);
+            let plan = Plan::new_with_adaptive(4, 16, 256, 0, true, learned);
             let slices = plan
                 .slices(op("DescribeParameters"), "eu-west-1")
                 .expect("sharded");
@@ -940,6 +1009,25 @@ mod tests {
         assert_eq!(
             req.body,
             br#"{"limit":1,"logGroupNamePrefix":"/aws/lambda/"}"#
+        );
+    }
+
+    #[test]
+    fn an_exact_name_request_preserves_a_continuation_token() {
+        let meta = op("DescribeLogGroups").meta;
+        let mut req = fastpath::RequestParts {
+            body: br#"{"nextToken":"more"}"#.to_vec(),
+            ..fastpath::RequestParts::default()
+        };
+        let exact = Narrow::Exact {
+            member: "logGroupNamePrefix",
+            column: "log_group_name",
+            prefix: "/aws/lambda/".to_owned(),
+        };
+        apply_narrow(&meta, &mut req, &exact).expect("json");
+        assert_eq!(
+            req.body,
+            br#"{"nextToken":"more","limit":1,"logGroupNamePrefix":"/aws/lambda/"}"#
         );
     }
 

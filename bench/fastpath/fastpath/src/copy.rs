@@ -4,6 +4,8 @@
 //! are unescaped directly into the output with a back-patched length, so no
 //! field ever lives in its own allocation.
 
+use std::cmp::Ordering;
+
 use crate::json::{DecodeError, Kind, Span, jsonb_sanitize, push_text, unescape_into};
 
 pub const HEADER: &[u8; 19] = b"PGCOPY\n\xff\r\n\0\0\0\0\0\0\0\0\0";
@@ -464,38 +466,32 @@ pub fn visit_field(
 ) -> Result<bool, DecodeError> {
     let mut at = 0;
     while at < data.len() {
-        let fields = data
-            .get(at..at + 2)
-            .map(|b| i16::from_be_bytes([b[0], b[1]]))
-            .ok_or(DecodeError::Eof)?;
-        let fields = usize::try_from(fields).map_err(|_| DecodeError::Unexpected(at))?;
-        if field >= fields {
-            return Err(DecodeError::Unexpected(at));
-        }
-        let mut p = at + 2;
-        let mut name: &[u8] = &[];
-        for i in 0..fields {
-            let len = data
-                .get(p..p + 4)
-                .map(|b| i32::from_be_bytes([b[0], b[1], b[2], b[3]]))
-                .ok_or(DecodeError::Eof)?;
-            p += 4;
-            if len < 0 {
-                continue;
-            }
-            let n = len as usize;
-            let body = data.get(p..p + n).ok_or(DecodeError::Eof)?;
-            if i == field {
-                name = body;
-            }
-            p += n;
-        }
-        if !visit(name) {
+        let (next, body) = tuple_field(data, at, field)?;
+        if !visit(body.unwrap_or(&[])) {
             return Ok(false);
         }
-        at = p;
+        at = next;
     }
     Ok(true)
+}
+
+/// Returns whether any decoded COPY tuple has a non-null `field` lexically greater than `value`.
+/// This uses the resolved typed row field rather than searching response JSON.
+pub fn any_tuple_field_greater(
+    src: &CopyBuf,
+    field: usize,
+    value: &[u8],
+) -> Result<bool, DecodeError> {
+    let data = src.buf.as_slice();
+    let mut at = HEADER.len();
+    while at < data.len() {
+        let (next, ordering) = scan_tuple_order(data, at, field, value)?;
+        if ordering == Ordering::Greater {
+            return Ok(true);
+        }
+        at = next;
+    }
+    Ok(false)
 }
 
 /// The end of the tuple at `at`, and whether its field `field` equals `value`.
@@ -505,6 +501,29 @@ fn scan_tuple(
     field: usize,
     value: &[u8],
 ) -> Result<(usize, bool), DecodeError> {
+    let (next, ordering) = scan_tuple_order(data, at, field, value)?;
+    Ok((next, ordering == Ordering::Equal))
+}
+
+fn scan_tuple_order(
+    data: &[u8],
+    at: usize,
+    field: usize,
+    value: &[u8],
+) -> Result<(usize, Ordering), DecodeError> {
+    let (next, body) = tuple_field(data, at, field)?;
+    // NULL: no bytes, and never equal to a value.
+    let ordering = body.map_or(Ordering::Less, |b| b.cmp(value));
+    Ok((next, ordering))
+}
+
+/// The end of the tuple at `at`, and the bytes of its field `field`: `None` for a NULL field.
+/// The bytes are borrowed from `data`, so nothing is copied.
+fn tuple_field(
+    data: &[u8],
+    at: usize,
+    field: usize,
+) -> Result<(usize, Option<&[u8]>), DecodeError> {
     let fields = data
         .get(at..at + 2)
         .map(|b| i16::from_be_bytes([b[0], b[1]]))
@@ -514,7 +533,7 @@ fn scan_tuple(
         return Err(DecodeError::Unexpected(at));
     }
     let mut p = at + 2;
-    let mut matched = false;
+    let mut found = None;
     for i in 0..fields {
         let len = data
             .get(p..p + 4)
@@ -522,17 +541,16 @@ fn scan_tuple(
             .ok_or(DecodeError::Eof)?;
         p += 4;
         if len < 0 {
-            // NULL: no bytes, and never equal to a value.
             continue;
         }
         let n = len as usize;
         let body = data.get(p..p + n).ok_or(DecodeError::Eof)?;
         if i == field {
-            matched = body == value;
+            found = Some(body);
         }
         p += n;
     }
-    Ok((p, matched))
+    Ok((p, found))
 }
 
 /// Optionally signed decimal integer. Accumulates negatively so `i64::MIN` parses.

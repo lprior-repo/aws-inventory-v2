@@ -144,6 +144,7 @@ pub struct Sharding {
     pub name_shards: usize,
     /// Every this many sweeps of the account runs its name scopes unsharded. Zero never does.
     pub reconcile_every: u32,
+    pub adaptive_name_shards: bool,
     /// The database to learn from. `None` without a database, so nothing is sharded.
     pub learn: Option<Writers>,
 }
@@ -384,11 +385,12 @@ async fn plan_for(
     )
     .await
     {
-        Ok(Ok(learned)) => Plan::new(
+        Ok(Ok(learned)) => Plan::new_with_adaptive(
             sharding.shard_pages,
             sharding.shards,
             sharding.name_shards,
             sharding.reconcile_every,
+            sharding.adaptive_name_shards,
             learned,
         ),
         Ok(Err(e)) => {
@@ -647,6 +649,7 @@ mod tests {
                 shards: 0,
                 name_shards: 0,
                 reconcile_every: 0,
+                adaptive_name_shards: false,
                 learn: None,
             },
         )
