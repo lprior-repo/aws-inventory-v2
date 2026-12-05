@@ -139,8 +139,15 @@ mod tests {
         let cleanup = database.finish().await;
         let (_, _, _, tables, columns) = measured?;
         cleanup?;
-        assert_eq!(tables, 1);
-        assert_eq!(columns, 8);
+        // This fixture requests no extracted columns. A kind table stores the
+        // seven durable identity/hash/timestamp/record fields; the resource
+        // name is stored in inventory.resources rather than repeated here.
+        if tables != 1 || columns != 7 {
+            return Err(format!(
+                "expected one seven-column kind table; got {tables} tables and {columns} columns"
+            )
+            .into());
+        }
         Ok(())
     }
 }

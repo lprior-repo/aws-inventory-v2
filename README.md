@@ -8,6 +8,23 @@ accounts, and a PostgreSQL keyset reader/exporter.
 PostgreSQL 18 or newer is required. Collect into PostgreSQL with `sweep` or
 `fleet run`.
 
+## Performance benchmarking
+
+The [performance suite](docs/PERFORMANCE_SUITE.md) provides thousands of
+parameterized CPU, production HTTP/TLS, PostgreSQL write/read/export, lifecycle
+and reader/writer scenarios. It checks actual output, records raw observations,
+supports deterministic sharding, and refuses incompatible baseline comparisons.
+After the catalog bootstrap below:
+
+```sh
+cargo run --locked --release -p cmdb-bench --no-default-features -- suite list --profile full --family all
+cargo run --locked --release -p cmdb-bench --no-default-features -- suite run --profile smoke --out target/perf-smoke
+```
+
+The dedicated workflow runs cross-platform release smoke checks on PRs and
+offers a manually dispatched, sharded full matrix. See the guide for isolated
+PostgreSQL runs, exact measurement boundaries, and the companion full-sweep lane.
+
 ## Test against one real AWS account
 
 Follow the [live-account runbook](docs/FLEET_E2E.md#run-against-a-configured-aws-account).
@@ -115,9 +132,20 @@ statistics refresh, account-scoped SQL probes and checksummed record exports.
 Set export budgets directly with flags such as `--export-max-rows`; use
 `--skip-export` to verify SQL readiness without writing record exports.
 
-Use `read` to page or export inventory and `sql` to run a bounded query with a
-PostgreSQL reader role. To reconstruct a FalkorDB projection from PostgreSQL
-without contacting AWS:
+Use `read get` to retrieve one stored record without contacting AWS:
+
+```bash
+aws-inventory read get --account 123456789012 --region us-east-1 \
+  --kind AWS::EC2::Instance --id i-0123456789abcdef0
+```
+
+Set `INVENTORY_READER_DATABASE_URL` to a PostgreSQL reader URL. The command prints
+one record in the same format as `read export --projection records`, including
+the stored CBOR (hex), tags, and tag coverage. A missing resource or a record
+over `--max-record-bytes` exits nonzero rather than returning an empty record.
+
+Use `read page` or `read export` for multiple resources and `sql` for bounded
+queries. To reconstruct a FalkorDB projection from PostgreSQL without contacting AWS:
 
 ```bash
 aws-inventory rebuild-graph --database "$INVENTORY_DATABASE_URL" \

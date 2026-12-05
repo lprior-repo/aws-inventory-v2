@@ -3,6 +3,8 @@ use std::path::PathBuf;
 
 #[derive(Debug, Subcommand)]
 pub enum ReadCommand {
+    #[command(about = "Read a single stored resource by exact identity")]
+    Get(ReadGetArgs),
     #[command(about = "Read one count-free, keyset page of native PostgreSQL inventory")]
     Page(ReadPageArgs),
     #[command(
@@ -12,7 +14,7 @@ pub enum ReadCommand {
 }
 
 #[derive(Debug, Args)]
-pub struct ReadSourceArgs {
+pub struct ReadConnectionArgs {
     #[arg(long, default_value = "INVENTORY_READER_DATABASE_URL")]
     pub database_env: String,
     #[arg(long,default_value_t=2,value_parser=clap::value_parser!(u32).range(1..=16))]
@@ -23,6 +25,32 @@ pub struct ReadSourceArgs {
     pub statement_timeout_ms: u64,
     #[arg(long,default_value_t=60000,value_parser=clap::value_parser!(u64).range(1000..=3600000))]
     pub snapshot_max_age_ms: u64,
+}
+
+#[derive(Debug, Args)]
+pub struct ReadGetArgs {
+    #[command(flatten)]
+    pub connection: ReadConnectionArgs,
+    #[arg(long, value_parser = inventory_core::inventory::AccountId::parse)]
+    pub account: inventory_core::inventory::AccountId,
+    #[arg(long, value_parser = inventory_core::inventory::Region::parse)]
+    pub region: inventory_core::inventory::Region,
+    #[arg(long, value_parser = inventory_core::inventory::Kind::parse)]
+    pub kind: inventory_core::inventory::Kind,
+    #[arg(long, value_parser = inventory_core::inventory::ResourceId::parse)]
+    pub id: inventory_core::inventory::ResourceId,
+    #[arg(
+        long,
+        default_value_t = 16777216,
+        help = "Maximum retained resource bytes (including tags and metadata)"
+    )]
+    pub max_record_bytes: usize,
+}
+
+#[derive(Debug, Args)]
+pub struct ReadSourceArgs {
+    #[command(flatten)]
+    pub connection: ReadConnectionArgs,
     #[arg(
         long,
         help = "Bounded JSON QuerySpec; mutually exclusive with inline filter flags"

@@ -11,7 +11,9 @@ default-run = "inventory-harness"
 
 [features]
 default = ["runtime"]
+postgres = ["dep:tokio", "dep:sqlx", "dep:futures-util", "dep:tempfile", "dep:uuid", "dep:url", "dep:rcgen", "dep:libc"]
 runtime = [
+    "postgres",
     "dep:inventory-core",
     "dep:inventory-engine",
     "dep:inventory-graph",

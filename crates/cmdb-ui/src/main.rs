@@ -22,9 +22,13 @@ use crate::cli::Command;
 
 app_main!(App, configure: configure_startup);
 
-fn configure_startup(_cx: &mut Cx) {
+fn configure_startup(cx: &mut Cx) {
     match cli::from_process_args() {
-        Ok(Command::Run(config)) => cli::set_startup_config(config),
+        Ok(Command::Run(config)) => {
+            use makepad_widgets::makepad_draw::text::fonts::{GlyphRendering, set_glyph_rendering};
+            set_glyph_rendering(cx, GlyphRendering::Hybrid);
+            cli::set_startup_config(config);
+        }
         Ok(Command::Help) => {
             print!("{}", cli::USAGE);
             std::process::exit(0);

@@ -2,6 +2,7 @@
 //! pagination tokens to the end, retries transient failures, and hands finished
 //! row batches to the writer.
 
+use crate::creds::now_unix;
 use crate::endpoints::{self, Override, Route};
 use crate::pool::{Checkout, ConnPool, CreditedConn, HostKey};
 use crate::retry::{self, MAX_ATTEMPTS, Rng, Verdict};
@@ -1347,12 +1348,6 @@ fn copy_credentials(c: &Credentials) -> Credentials {
     }
 }
 
-fn now_unix() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
-}
-
 fn between<'a>(body: &'a [u8], open: &[u8], close: &[u8]) -> Option<&'a str> {
     let start = find(body, open)? + open.len();
     let len = find(&body[start..], close)?;
@@ -1465,6 +1460,15 @@ mod tests {
             sock.write_all(body.as_bytes()).await.expect("write body");
         }
         seen
+    }
+
+    /// The registry entry for a generated operation.
+    fn registered(operation: &str) -> &'static fastpath::OpEntry {
+        fastpath::ops::ALL
+            .iter()
+            .copied()
+            .find(|e| e.meta.operation == operation)
+            .expect("registered")
     }
 
     fn shared(
@@ -1608,11 +1612,7 @@ mod tests {
         let addr = listener.local_addr().expect("addr");
         let server = tokio::spawn(serve(listener, vec![(200, PAGE)]));
         let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
-        let entry = fastpath::ops::ALL
-            .iter()
-            .copied()
-            .find(|e| e.meta.operation == "DescribeLogGroups")
-            .expect("registered");
+        let entry = registered("DescribeLogGroups");
         let mut spec = spec(entry);
         spec.shard = Some(Slice {
             index: 3,
@@ -1639,11 +1639,7 @@ mod tests {
 
     /// A DescribeLogGroups shard whose names are checked as a leaf `prefix` would check them.
     fn checked_leaf(prefix: &str, scope: Arc<crate::verify::ScopeNames>) -> (ChainSpec, usize) {
-        let entry = fastpath::ops::ALL
-            .iter()
-            .copied()
-            .find(|e| e.meta.operation == "DescribeLogGroups")
-            .expect("registered");
+        let entry = registered("DescribeLogGroups");
         let field = entry
             .columns
             .iter()
@@ -1728,11 +1724,7 @@ mod tests {
         let addr = listener.local_addr().expect("addr");
         let server = tokio::spawn(serve(listener, vec![(200, EMPTY), (200, FOUND)]));
         let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
-        let entry = fastpath::ops::ALL
-            .iter()
-            .copied()
-            .find(|e| e.meta.operation == "DescribeLogGroups")
-            .expect("registered");
+        let entry = registered("DescribeLogGroups");
         let mut spec = spec(entry);
         spec.shard = Some(Slice {
             index: 4,
@@ -1760,11 +1752,7 @@ mod tests {
         let addr = listener.local_addr().expect("addr");
         let server = tokio::spawn(serve(listener, vec![(200, PAGE)]));
         let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
-        let entry = fastpath::ops::ALL
-            .iter()
-            .copied()
-            .find(|e| e.meta.operation == "DescribeLogGroups")
-            .expect("registered");
+        let entry = registered("DescribeLogGroups");
         let mut spec = spec(entry);
         spec.shard = Some(Slice {
             index: 5,
@@ -1789,11 +1777,7 @@ mod tests {
         let addr = listener.local_addr().expect("addr");
         let server = tokio::spawn(serve(listener, vec![(400, DENIED)]));
         let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
-        let entry = fastpath::ops::ALL
-            .iter()
-            .copied()
-            .find(|e| e.meta.operation == "DescribeInstances")
-            .expect("registered");
+        let entry = registered("DescribeInstances");
         let mut spec = spec(entry);
         let values = crate::shard::partition("i", 16)
             .expect("count")

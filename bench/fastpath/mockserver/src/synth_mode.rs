@@ -1090,9 +1090,9 @@ mod tests {
         assert!(parse_args(&args(&["--models", "/m", "--no-tls", "--resources", "x"])).is_err());
     }
 
-    #[test]
-    fn pages_split_items_exactly() {
-        let op = Op {
+    /// A paginated global operation with a form token and page size, capped at 1000.
+    fn list_roles() -> Op {
+        Op {
             service: 0,
             name: "ListRoles".into(),
             table: "iam_list_roles",
@@ -1108,7 +1108,12 @@ mod tests {
             items: Vec::new(),
             global_items: 0,
             shard: None,
-        };
+        }
+    }
+
+    #[test]
+    fn pages_split_items_exactly() {
+        let op = list_roles();
         let head = Head::default();
         let first = paginate(&head, b"MaxItems=5000", &op, 2500, None).unwrap();
         assert_eq!(
@@ -1173,23 +1178,7 @@ mod tests {
 
     #[test]
     fn page_cap_overrides_larger_requests_and_keeps_smaller_ones() {
-        let op = Op {
-            service: 0,
-            name: "ListRoles".into(),
-            table: "iam_list_roles",
-            global: true,
-            paginated: true,
-            max_page: Some(1000),
-            default_page: 100,
-            items_path: None,
-            token: Some(crate::catalog::Wire::Form("Marker".into())),
-            page_size: Some(crate::catalog::Wire::Form("MaxItems".into())),
-            fixed: None,
-            weight: 1,
-            items: Vec::new(),
-            global_items: 0,
-            shard: None,
-        };
+        let op = list_roles();
         let head = Head::default();
         let capped = paginate(&head, b"MaxItems=1000", &op, 2500, Some(100)).unwrap();
         assert_eq!(

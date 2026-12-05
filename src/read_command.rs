@@ -13,11 +13,11 @@ use tokio_util::sync::CancellationToken;
 use crate::cli::{ReadCommand, ReadMode, ReadProjection, ReadSourceArgs};
 
 pub(super) async fn run(command: ReadCommand) -> Result<ExitCode> {
-    let source = match &command {
-        ReadCommand::Page(value) => &value.source,
-        ReadCommand::Export(value) => &value.source,
+    let (source, spec) = match &command {
+        ReadCommand::Get(value) => (&value.connection, QuerySpec::default()),
+        ReadCommand::Page(value) => (&value.source.connection, query(&value.source)?),
+        ReadCommand::Export(value) => (&value.source.connection, query(&value.source)?),
     };
-    let spec = query(source)?;
     let url = std::env::var(&source.database_env)
         .with_context(|| format!("set {} to a PostgreSQL reader URL", source.database_env))?;
     let reader = Reader::open(
@@ -51,6 +51,19 @@ async fn execute(
 ) -> Result<ExitCode> {
     let query = reader.prepare(spec)?;
     match command {
+        ReadCommand::Get(options) => {
+            let key = inventory_core::inventory::ResourceKey {
+                account: options.account,
+                region: options.region,
+                kind: options.kind,
+                id: options.id,
+            };
+            let detail = reader
+                .detail(&query, &key, options.max_record_bytes, cancel)
+                .await?
+                .context("resource not found in stored inventory")?;
+            write_json(&detail)?;
+        }
         ReadCommand::Page(options) => {
             let cursor = options.after.as_deref().map(Cursor::parse).transpose()?;
             let page = reader

@@ -30,6 +30,7 @@ impl FrameConfig {
 
 pub struct FrameHarness {
     config: FrameConfig,
+    created: Instant,
     started: Option<Instant>,
     stopped: Option<Duration>,
     last_draw: Option<Instant>,
@@ -72,6 +73,7 @@ impl FrameHarness {
     fn empty(config: FrameConfig, channel: perf_monitor::PerfChannel) -> Self {
         Self {
             config,
+            created: Instant::now(),
             started: None,
             last_draw: None,
             next: NextFrame::default(),

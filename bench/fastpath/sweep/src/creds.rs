@@ -208,7 +208,7 @@ fn check_lifetime(loaded: &Loaded) -> Result<()> {
     Ok(())
 }
 
-fn now_unix() -> i64 {
+pub(crate) fn now_unix() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
@@ -556,10 +556,6 @@ impl Ini {
     pub fn get(&self, section: &str, key: &str) -> Option<&str> {
         self.sections.get(section)?.get(key).map(String::as_str)
     }
-
-    pub fn has_section(&self, section: &str) -> bool {
-        self.sections.contains_key(section)
-    }
 }
 
 /// Parses `[section]` headers and `key = value` lines. Any line that starts
@@ -846,40 +842,8 @@ fn parse_expiration(text: &str) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
+    use super::testkit::{Scratch, env};
     use super::*;
-
-    /// A scratch directory removed on drop. The name includes the pid and a counter.
-    struct Scratch(PathBuf);
-
-    impl Scratch {
-        fn new(tag: &str) -> Self {
-            static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-            let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let dir = std::env::temp_dir()
-                .join(format!("fastsweep-creds-{}-{tag}-{n}", std::process::id()));
-            std::fs::create_dir_all(&dir).expect("scratch dir");
-            Self(dir)
-        }
-        fn write(&self, name: &str, text: &str) -> PathBuf {
-            let path = self.0.join(name);
-            std::fs::write(&path, text).expect("write fixture");
-            path
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
-    fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> + use<> {
-        let map: HashMap<String, String> = pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
-        move |k| map.get(k).cloned()
-    }
 
     #[test]
     fn incomplete_irsa_environment_fails_closed() {

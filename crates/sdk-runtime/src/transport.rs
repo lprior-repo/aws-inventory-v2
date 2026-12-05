@@ -21,7 +21,7 @@ use aws_smithy_runtime_api::client::{
 };
 use aws_smithy_types::body::SdkBody;
 use http::header::ACCEPT_ENCODING;
-use http::{HeaderValue, Uri};
+use http::{Extensions, HeaderValue, Uri};
 use hyper::rt::{Read, ReadBufCursor, Write};
 use hyper_rustls::HttpsConnectorBuilder;
 use hyper_util::client::legacy::Client;
@@ -101,45 +101,72 @@ pub fn shared_http_client(options: HttpClientOptions) -> Result<SharedHttpClient
 fn build_sdk_client(options: HttpClientOptions) -> Result<SdkHttpClient, ApiError> {
     validate_client_options(&options)?;
     let tls_config = tls_config(&options)?;
-    let mut inner = HyperTcpConnector::new();
-    inner.set_nodelay(true);
-    inner.enforce_http(false);
     let telemetry = Arc::new(SocketTelemetry::default());
     let idle = Arc::new(IdleRegistry::default());
-    let tcp = LimitedTcpConnector {
-        inner,
+    let factory = Arc::new(ClientFactory {
+        tls_config,
         permits: Arc::new(Semaphore::new(options.max_connections)),
         telemetry: Arc::clone(&telemetry),
-        idle: Arc::clone(&idle),
-    };
-    let connector = HttpsConnectorBuilder::new()
-        .with_tls_config(tls_config)
-        .https_or_http()
-        .enable_http1()
-        .enable_http2()
-        .wrap_connector(tcp);
-    let connector = MetadataConnector {
-        inner: connector,
-        connect_timeout: options.connect_timeout,
         origins: Arc::new(OriginCircuits::default()),
-        telemetry: Arc::clone(&telemetry),
-    };
-    let client = Client::builder(TokioExecutor::new())
-        .timer(TokioTimer::new())
-        .pool_timer(TokioTimer::new())
-        .pool_idle_timeout(options.pool_idle_timeout)
-        .pool_max_idle_per_host(options.max_idle_per_host)
-        .http2_initial_stream_window_size(H2_STREAM_WINDOW_BYTES)
-        .http2_initial_connection_window_size(H2_CONNECTION_WINDOW_BYTES)
-        .http2_keep_alive_interval(H2_KEEPALIVE_INTERVAL)
-        .http2_keep_alive_timeout(H2_KEEPALIVE_TIMEOUT)
-        .http2_keep_alive_while_idle(true)
-        .build(connector);
+        pool_idle_timeout: options.pool_idle_timeout,
+        max_idle_per_host: options.max_idle_per_host,
+        connect_timeout: options.connect_timeout,
+    });
     Ok(SdkHttpClient {
-        client,
+        factory,
         telemetry,
         idle,
     })
+}
+
+/// Origin pools share the connection budget, TLS session cache and circuits.
+/// Only their Hyper pool ownership changes when an idle origin is retired.
+struct ClientFactory {
+    tls_config: rustls::ClientConfig,
+    permits: Arc<Semaphore>,
+    telemetry: Arc<SocketTelemetry>,
+    origins: Arc<OriginCircuits>,
+    pool_idle_timeout: Option<Duration>,
+    max_idle_per_host: usize,
+    connect_timeout: Duration,
+}
+
+impl ClientFactory {
+    fn build(&self, idle: Weak<IdleRegistry>, pool: Arc<PoolGeneration>) -> HyperClient {
+        let mut inner = HyperTcpConnector::new();
+        inner.set_nodelay(true);
+        inner.enforce_http(false);
+        let tcp = LimitedTcpConnector {
+            inner,
+            permits: Arc::clone(&self.permits),
+            telemetry: Arc::clone(&self.telemetry),
+            idle,
+            pool: Some(pool),
+        };
+        let connector = HttpsConnectorBuilder::new()
+            .with_tls_config(self.tls_config.clone())
+            .https_or_http()
+            .enable_http1()
+            .enable_http2()
+            .wrap_connector(tcp);
+        let connector = MetadataConnector {
+            inner: connector,
+            connect_timeout: self.connect_timeout,
+            origins: Arc::clone(&self.origins),
+            telemetry: Arc::clone(&self.telemetry),
+        };
+        Client::builder(TokioExecutor::new())
+            .timer(TokioTimer::new())
+            .pool_timer(TokioTimer::new())
+            .pool_idle_timeout(self.pool_idle_timeout)
+            .pool_max_idle_per_host(self.max_idle_per_host)
+            .http2_initial_stream_window_size(H2_STREAM_WINDOW_BYTES)
+            .http2_initial_connection_window_size(H2_CONNECTION_WINDOW_BYTES)
+            .http2_keep_alive_interval(H2_KEEPALIVE_INTERVAL)
+            .http2_keep_alive_timeout(H2_KEEPALIVE_TIMEOUT)
+            .http2_keep_alive_while_idle(true)
+            .build(connector)
+    }
 }
 
 fn validate_client_options(options: &HttpClientOptions) -> Result<(), ApiError> {
@@ -195,7 +222,7 @@ fn tls_config(options: &HttpClientOptions) -> Result<rustls::ClientConfig, ApiEr
 
 #[derive(Clone)]
 pub(crate) struct SdkHttpClient {
-    client: HyperClient,
+    factory: Arc<ClientFactory>,
     telemetry: Arc<SocketTelemetry>,
     idle: Arc<IdleRegistry>,
 }
@@ -204,7 +231,7 @@ impl SdkHttpClient {
     #[cfg(test)]
     fn connector(&self) -> SdkConnector {
         SdkConnector {
-            client: self.client.clone(),
+            factory: Arc::clone(&self.factory),
             telemetry: Arc::clone(&self.telemetry),
             idle: Arc::clone(&self.idle),
         }
@@ -226,7 +253,7 @@ impl HttpClient for SdkHttpClient {
         _components: &RuntimeComponents,
     ) -> SharedHttpConnector {
         SharedHttpConnector::new(SdkConnector {
-            client: self.client.clone(),
+            factory: Arc::clone(&self.factory),
             telemetry: Arc::clone(&self.telemetry),
             idle: Arc::clone(&self.idle),
         })
@@ -235,7 +262,7 @@ impl HttpClient for SdkHttpClient {
 
 #[derive(Clone)]
 pub(crate) struct SdkConnector {
-    client: HyperClient,
+    factory: Arc<ClientFactory>,
     telemetry: Arc<SocketTelemetry>,
     idle: Arc<IdleRegistry>,
 }
@@ -250,7 +277,7 @@ impl fmt::Debug for SdkConnector {
 
 impl HttpConnector for SdkConnector {
     fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
-        let client = self.client.clone();
+        let factory = Arc::clone(&self.factory);
         let telemetry = Arc::clone(&self.telemetry);
         let idle = Arc::clone(&self.idle);
         HttpConnectorFuture::new(async move {
@@ -262,7 +289,7 @@ impl HttpConnector for SdkConnector {
                     None,
                 )
             })?;
-            let activity = idle.begin_request(host);
+            let (client, activity) = idle.client_for_request(host, &factory);
             if let Some(stats) = request.extension::<SharedStatistics>() {
                 stats.track_socket_telemetry(Arc::clone(&telemetry));
             }
@@ -312,20 +339,31 @@ impl HttpConnector for SdkConnector {
 struct ConnectionState {
     idle: AtomicBool,
     closing: AtomicBool,
+    protocol: AtomicU64,
     read_waker: Mutex<Option<Waker>>,
+    pool: Option<Arc<PoolGeneration>>,
 }
 
 impl ConnectionState {
+    #[cfg(test)]
     fn new() -> Self {
+        Self::in_pool(None)
+    }
+
+    fn in_pool(pool: Option<Arc<PoolGeneration>>) -> Self {
         Self {
             idle: AtomicBool::new(false),
             closing: AtomicBool::new(false),
+            protocol: AtomicU64::new(0),
             read_waker: Mutex::new(None),
+            pool,
         }
     }
 
     fn mark_active(&self) {
-        self.idle.store(false, Ordering::Release);
+        if !self.pool.as_ref().is_some_and(|pool| pool.retired()) {
+            self.idle.store(false, Ordering::Release);
+        }
     }
 
     fn request_close(&self) {
@@ -338,6 +376,63 @@ impl ConnectionState {
             waker.wake();
         }
     }
+
+    fn is_http1(&self) -> bool {
+        self.protocol.load(Ordering::Acquire) == 1
+    }
+}
+
+#[derive(Clone)]
+struct ConnectionMarker {
+    lifecycle: Weak<ConnectionState>,
+    idle: Weak<IdleRegistry>,
+}
+
+impl ConnectionMarker {
+    fn report(&self, h2: bool) {
+        let Some(idle) = self.idle.upgrade() else {
+            return;
+        };
+        let registry = lock(&idle.state);
+        let Some(connection) = self.lifecycle.upgrade() else {
+            return;
+        };
+        if !connection.closing.load(Ordering::Acquire)
+            && !connection.pool.as_ref().is_some_and(|pool| pool.retired())
+        {
+            connection
+                .protocol
+                .store(if h2 { 2 } else { 1 }, Ordering::Release);
+        }
+        drop(registry);
+    }
+}
+
+struct PoolGeneration {
+    origin: Box<str>,
+    retired: AtomicBool,
+}
+
+impl PoolGeneration {
+    fn new(origin: Box<str>) -> Self {
+        Self {
+            origin,
+            retired: AtomicBool::new(false),
+        }
+    }
+
+    fn retired(&self) -> bool {
+        self.retired.load(Ordering::Acquire)
+    }
+
+    fn retire(&self) {
+        self.retired.store(true, Ordering::Release);
+    }
+}
+
+struct OriginClient {
+    client: HyperClient,
+    pool: Arc<PoolGeneration>,
 }
 
 #[derive(Default)]
@@ -345,6 +440,7 @@ struct IdleRegistryState {
     connections: Vec<Weak<ConnectionState>>,
     by_host: std::collections::HashMap<Box<str>, Vec<Weak<ConnectionState>>>,
     active_requests: std::collections::HashMap<Box<str>, usize>,
+    clients: HashMap<Box<str>, OriginClient>,
     prune_at: usize,
 }
 
@@ -355,21 +451,44 @@ struct IdleRegistry {
 }
 
 impl IdleRegistry {
+    fn client_for_request(
+        self: &Arc<Self>,
+        host: Box<str>,
+        factory: &ClientFactory,
+    ) -> (HyperClient, Arc<RequestActivity>) {
+        let mut state = lock(&self.state);
+        // New-origin admission also reclaims expired pools. Reused-origin
+        // admission stays O(1), apart from protecting that origin's sockets.
+        let removed = if state.clients.contains_key(&host) {
+            Vec::new()
+        } else {
+            prune_clients(&mut state)
+        };
+        let client = state.clients.entry(host.clone()).or_insert_with(|| {
+            let pool = Arc::new(PoolGeneration::new(host.clone()));
+            OriginClient {
+                client: factory.build(Arc::downgrade(self), Arc::clone(&pool)),
+                pool,
+            }
+        });
+        let client = client.client.clone();
+        // Selecting the pool and protecting its origin are atomic with
+        // eviction. A request admitted after eviction cannot see its pool.
+        protect_origin(&mut state, &host);
+        drop(state);
+        drop(removed);
+        (client, self.activity(host))
+    }
+
+    #[cfg(test)]
     fn begin_request(self: &Arc<Self>, host: Box<str>) -> Arc<RequestActivity> {
         let mut state = lock(&self.state);
-        if let Some(active) = state.active_requests.get_mut(&host) {
-            *active = active.saturating_add(1);
-        } else {
-            state.active_requests.insert(host.clone(), 1);
-        }
-        if let Some(connections) = state.by_host.get(&host) {
-            for connection in connections {
-                if let Some(connection) = connection.upgrade() {
-                    connection.idle.store(false, Ordering::Release);
-                }
-            }
-        }
+        protect_origin(&mut state, &host);
         drop(state);
+        self.activity(host)
+    }
+
+    fn activity(self: &Arc<Self>, host: Box<str>) -> Arc<RequestActivity> {
         Arc::new(RequestActivity {
             registry: Arc::clone(self),
             host,
@@ -380,6 +499,17 @@ impl IdleRegistry {
     fn register_connection(&self, host: Box<str>, connection: &Arc<ConnectionState>) {
         let mut guard = lock(&self.state);
         let state = &mut *guard;
+        // A losing speculative connect can finish after its entire Hyper
+        // pool was retired. It cannot join or pin the replacement generation.
+        if connection.pool.as_ref().is_some_and(|pool| pool.retired()) {
+            connection.request_close();
+            return;
+        }
+        // Hyper can finish a speculative connect after the request already
+        // obtained another pooled socket. Register that unused socket as idle
+        // under the same lock used by begin_request and evict_one.
+        let idle = !state.active_requests.contains_key(&host);
+        connection.idle.store(idle, Ordering::Release);
         if state.connections.len() >= state.prune_at {
             state.connections.retain(|entry| entry.strong_count() > 0);
             state.prune_at = state.connections.len().saturating_mul(2).max(1024);
@@ -388,6 +518,10 @@ impl IdleRegistry {
         let host_connections = state.by_host.entry(host).or_default();
         host_connections.retain(|entry| entry.strong_count() > 0);
         host_connections.push(Arc::downgrade(connection));
+        drop(guard);
+        if idle {
+            self.idle_notify.notify_one();
+        }
     }
 
     fn finish_request(&self, host: &str) {
@@ -414,32 +548,158 @@ impl IdleRegistry {
                 }
             }
         }
+        let removed = if last_request && !has_live_pool_connection(&state, host) {
+            let removed = state.clients.remove(host);
+            if let Some(client) = &removed {
+                client.pool.retire();
+            }
+            state.by_host.remove(host);
+            removed
+        } else {
+            None
+        };
         drop(state);
+        drop(removed);
         if last_request {
             self.idle_notify.notify_one();
         }
     }
 
-    fn evict_one(&self) -> bool {
-        let mut evicted = false;
+    fn evict_one(
+        &self,
+        requested_origin: Option<&str>,
+        requested_pool: Option<&PoolGeneration>,
+    ) -> io::Result<bool> {
+        let mut evicted = None;
         let mut registry = lock(&self.state);
+        // A connect that lost Hyper's pool-checkout race can outlive all
+        // requests for its origin. It must not evict an idle pooled socket
+        // merely to replace it with an unused speculative connection.
+        if requested_origin.is_some_and(|host| !registry.active_requests.contains_key(host))
+            || requested_pool.is_some_and(PoolGeneration::retired)
+        {
+            drop(registry);
+            // This waiter may have consumed the sole idle notification. Pass
+            // it on so a different origin with live demand can reclaim the
+            // socket instead of waiting forever for another completion.
+            self.idle_notify.notify_one();
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "speculative connection no longer has an active request",
+            ));
+        }
         registry.connections.retain(|entry| {
             let Some(connection) = entry.upgrade() else {
                 return false;
             };
-            if !evicted && connection.idle.swap(false, Ordering::AcqRel) {
-                connection.request_close();
-                evicted = true;
+            if connection.closing.load(Ordering::Acquire) {
+                return false;
+            }
+            if evicted.is_none() && connection.idle.swap(false, Ordering::AcqRel) {
+                evicted = Some(connection);
                 false
             } else {
-                !connection.closing.load(Ordering::Acquire)
+                true
             }
         });
-        evicted
+        let removed = if let Some(pool) = evicted.as_ref().and_then(|socket| socket.pool.as_ref()) {
+            if evicted.as_ref().is_some_and(|socket| !socket.is_http1()) {
+                pool.retire();
+                if registry
+                    .clients
+                    .get(&pool.origin)
+                    .is_some_and(|client| Arc::ptr_eq(&client.pool, pool))
+                {
+                    registry.clients.remove(&pool.origin)
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        // Invalidate the origin's pool before waking its I/O driver. Merely
+        // closing TCP leaves a ready HTTP/2 sender visible until another task
+        // notices, and can fail a newly admitted application request.
+        if let Some(connection) = &evicted {
+            connection.request_close();
+        }
+        drop(registry);
+        drop(removed);
+        Ok(evicted.is_some())
     }
     async fn wait_for_idle(&self) {
         self.idle_notify.notified().await;
     }
+}
+
+fn protect_origin(state: &mut IdleRegistryState, host: &str) {
+    if let Some(active) = state.active_requests.get_mut(host) {
+        *active = active.saturating_add(1);
+    } else {
+        state.active_requests.insert(host.into(), 1);
+    }
+    if let Some(connections) = state.by_host.get(host) {
+        for connection in connections {
+            if let Some(connection) = connection.upgrade() {
+                connection.mark_active();
+            }
+        }
+    }
+}
+
+fn has_live_pool_connection(state: &IdleRegistryState, host: &str) -> bool {
+    let Some(client) = state.clients.get(host) else {
+        // Registry-only tests have no Hyper client entry.
+        return state
+            .by_host
+            .get(host)
+            .is_some_and(|connections| connections.iter().any(|entry| entry.strong_count() > 0));
+    };
+    live_connection_for_pool(state.by_host.get(host), &client.pool)
+}
+
+fn live_connection_for_pool(
+    connections: Option<&Vec<Weak<ConnectionState>>>,
+    pool: &Arc<PoolGeneration>,
+) -> bool {
+    connections.is_some_and(|connections| {
+        connections.iter().any(|entry| {
+            entry.upgrade().is_some_and(|connection| {
+                !connection.closing.load(Ordering::Acquire)
+                    && connection
+                        .pool
+                        .as_ref()
+                        .is_some_and(|owner| Arc::ptr_eq(owner, pool))
+            })
+        })
+    })
+}
+
+fn prune_clients(state: &mut IdleRegistryState) -> Vec<OriginClient> {
+    let IdleRegistryState {
+        clients,
+        by_host,
+        active_requests,
+        ..
+    } = state;
+    let removed = clients
+        .extract_if(|host, client| {
+            !active_requests.contains_key(host)
+                && !live_connection_for_pool(by_host.get(host), &client.pool)
+        })
+        .map(|(_, client)| {
+            client.pool.retire();
+            client
+        })
+        .collect();
+    by_host.retain(|host, connections| {
+        connections.retain(|entry| entry.strong_count() > 0);
+        !connections.is_empty() || active_requests.contains_key(host)
+    });
+    removed
 }
 
 pub(crate) struct RequestActivity {
@@ -486,21 +746,36 @@ async fn acquire_permit(
     permits: Arc<Semaphore>,
     idle: Arc<IdleRegistry>,
     telemetry: Arc<SocketTelemetry>,
+    host: &str,
+    pool: Option<&PoolGeneration>,
 ) -> io::Result<tokio::sync::OwnedSemaphorePermit> {
+    ensure_pool_current(pool)?;
     if let Ok(permit) = Arc::clone(&permits).try_acquire_owned() {
         return Ok(permit);
     }
     let _wait = AdmissionWaitGuard::new(Arc::clone(&telemetry));
     loop {
-        if idle.evict_one() {
+        if idle.evict_one(Some(host), pool)? {
             telemetry.evicted_idle_connection();
         }
         tokio::select! {
             permit = Arc::clone(&permits).acquire_owned() => {
+                ensure_pool_current(pool)?;
                 return permit.map_err(io::Error::other);
             }
             _ = idle.wait_for_idle() => {}
         }
+    }
+}
+
+fn ensure_pool_current(pool: Option<&PoolGeneration>) -> io::Result<()> {
+    if pool.is_some_and(PoolGeneration::retired) {
+        Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            "connection belongs to a retired origin pool",
+        ))
+    } else {
+        Ok(())
     }
 }
 
@@ -519,7 +794,8 @@ struct LimitedTcpConnector {
     inner: HyperTcpConnector,
     permits: Arc<Semaphore>,
     telemetry: Arc<SocketTelemetry>,
-    idle: Arc<IdleRegistry>,
+    idle: Weak<IdleRegistry>,
+    pool: Option<Arc<PoolGeneration>>,
 }
 
 impl fmt::Debug for LimitedTcpConnector {
@@ -547,14 +823,20 @@ impl Service<Uri> for LimitedTcpConnector {
         let mut inner = self.inner.clone();
         let permits = Arc::clone(&self.permits);
         let telemetry = Arc::clone(&self.telemetry);
-        let idle = Arc::clone(&self.idle);
+        let idle = self.idle.clone();
+        let pool = self.pool.clone();
         Box::pin(async move {
+            let idle = idle.upgrade().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::Interrupted, "HTTP client was dropped")
+            })?;
             let host = origin_key(&uri)
                 .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "URI has no origin"))?;
             let permit = acquire_permit(
                 Arc::clone(&permits),
                 Arc::clone(&idle),
                 Arc::clone(&telemetry),
+                &host,
+                pool.as_deref(),
             )
             .await?;
             poll_fn(|context| inner.poll_ready(context))
@@ -566,17 +848,26 @@ impl Service<Uri> for LimitedTcpConnector {
                 .map_err(io::Error::other)?
                 .into_inner();
             telemetry.opened();
-            let lifecycle = Arc::new(ConnectionState::new());
+            let lifecycle = Arc::new(ConnectionState::in_pool(pool));
+            let marker = ConnectionMarker {
+                lifecycle: Arc::downgrade(&lifecycle),
+                idle: Arc::downgrade(&idle),
+            };
             idle.register_connection(host, &lifecycle);
-            Ok(PermittedIo {
+            let connection = PermittedIo {
                 inner: TokioIo::new(CountingStream {
                     inner: stream,
                     telemetry: Arc::clone(&telemetry),
                     lifecycle: Arc::clone(&lifecycle),
+                    marker: Some(marker),
                 }),
                 _permit: permit,
                 telemetry,
-            })
+            };
+            // Pair every completed TCP connect with its close counter even
+            // when retirement happened while the socket was connecting.
+            ensure_pool_current(lifecycle.pool.as_deref())?;
+            Ok(connection)
         })
     }
 }
@@ -585,11 +876,15 @@ struct CountingStream {
     inner: TcpStream,
     telemetry: Arc<SocketTelemetry>,
     lifecycle: Arc<ConnectionState>,
+    marker: Option<ConnectionMarker>,
 }
 
 impl Connection for CountingStream {
     fn connected(&self) -> Connected {
-        Connected::new()
+        match &self.marker {
+            Some(marker) => Connected::new().extra(marker.clone()),
+            None => Connected::new(),
+        }
     }
 }
 impl AsyncRead for CountingStream {
@@ -639,7 +934,10 @@ impl AsyncWrite for CountingStream {
         buffer: &[u8],
     ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
-        this.lifecycle.mark_active();
+        // Request ownership, not transport writes, defines activity. TLS and
+        // HTTP/2 control writes may occur on unused speculative/idle sockets.
+        // begin_request protects existing sockets; registration protects new
+        // sockets when their origin still has an outstanding request.
         let result = match ensure_connection_open(&this.lifecycle) {
             Ok(()) => Pin::new(&mut this.inner).poll_write(context, buffer),
             Err(error) => Poll::Ready(Err(error)),
@@ -893,6 +1191,11 @@ where
                 }
             };
             let connected = connection.connected();
+            let mut extras = Extensions::new();
+            connected.get_extras(&mut extras);
+            if let Some(marker) = extras.get::<ConnectionMarker>() {
+                marker.report(connected.is_negotiated_h2());
+            }
             let version = if connected.is_negotiated_h2() {
                 http::Version::HTTP_2
             } else {

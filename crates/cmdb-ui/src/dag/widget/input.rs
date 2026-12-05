@@ -10,9 +10,8 @@ const FLING_WINDOW: f64 = 0.08;
 /// Weight of the newest pointer sample in the drag velocity estimate.
 const VELOCITY_BLEND: f64 = 0.6;
 
-pub(super) fn scripted_click(view: &mut DagView, cx: &mut Cx, abs: DVec2) {
-    let node = hit_node(view, abs);
-    select_node(view, cx, node);
+pub(super) fn harness_single_tap(view: &mut DagView, cx: &mut Cx, abs: DVec2) {
+    select_single_tap(view, cx, abs);
 }
 
 pub(super) fn handle_event(view: &mut DagView, cx: &mut Cx, event: &Event) {
@@ -92,18 +91,20 @@ fn release(view: &mut DagView, cx: &mut Cx, fe: &FingerUpEvent) {
         return;
     }
     match fe.tap_count {
-        1 => {
-            let node = hit_node(view, fe.abs);
-            view.tap_id = node
-                .and_then(|index| view.graph.node(index))
-                .map(|node| node.id().to_owned());
-            select_node(view, cx, node);
-        }
+        1 => select_single_tap(view, cx, fe.abs),
         // The first tap's node, not a fresh hit test: its selection may have
         // already swapped in that resource's neighbourhood under the pointer.
         2 => view.toggle_focus(cx, view.tap_id.clone()),
         _ => {}
     }
+}
+
+fn select_single_tap(view: &mut DagView, cx: &mut Cx, abs: DVec2) {
+    let node = hit_node(view, abs);
+    view.tap_id = node
+        .and_then(|index| view.graph.node(index))
+        .map(|node| node.id().to_owned());
+    select_node(view, cx, node);
 }
 
 fn leave(view: &mut DagView, cx: &mut Cx) {

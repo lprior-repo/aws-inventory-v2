@@ -18,7 +18,7 @@ printf 'CMDB operations fixture artifacts: %s\n' "$artifacts"
 
 "$harness_bin" postgres fixture -- bash -c '
     set -euo pipefail
-    psql -v ON_ERROR_STOP=1 -f "$1/fixture.sql" > "$2/fixture.log"
+    psql -v ON_ERROR_STOP=1 -v items=1201 -v dense_map=off -f "$1/fixture.sql" > "$2/fixture.log"
     for scenario in operator restart library; do
         log="$2/$scenario.log"
         if ! MAKEPAD_HAL_SCRIPT="$1/$scenario.makepad" "$3" \
@@ -37,7 +37,7 @@ printf 'CMDB operations fixture artifacts: %s\n' "$artifacts"
 
 "$harness_bin" postgres fixture -- bash -c '
     set -euo pipefail
-    psql -v ON_ERROR_STOP=1 -f "$1/fixture.sql" > "$2/fixture.log"
+    psql -v ON_ERROR_STOP=1 -v items=1201 -v dense_map=off -f "$1/fixture.sql" > "$2/fixture.log"
     psql -v ON_ERROR_STOP=1 -f "$1/topology.sql" > "$2/topology-fixture.log"
     log="$2/topology.log"
     if ! MAKEPAD_HAL_SCRIPT="$1/topology.makepad" "$3" \

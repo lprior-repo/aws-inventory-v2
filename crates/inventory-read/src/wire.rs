@@ -53,3 +53,47 @@ pub(crate) fn header(row: &crate::ResourceHeader) -> Header<'_> {
         last_changed_ms: row.last_changed_ms,
     }
 }
+
+#[derive(Serialize)]
+struct DetailLine<'a> {
+    #[serde(flatten)]
+    header: Header<'a>,
+    record_cbor_hex: String,
+    tags: Vec<(&'a str, &'a str)>,
+    tags_truncated: bool,
+    tag_observation: Option<TagObservation>,
+}
+
+#[derive(Serialize)]
+struct TagObservation {
+    coverage: &'static str,
+    observed_at_ms: i64,
+    last_complete_at_ms: Option<i64>,
+}
+
+impl Serialize for crate::StoredResource {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        DetailLine {
+            header: Header {
+                key: Key::from(&self.key),
+                name: &self.name,
+                content_hash: base16ct::lower::encode_string(self.content_hash.as_bytes()),
+                first_seen_ms: self.first_seen_ms,
+                last_changed_ms: self.last_changed_ms,
+            },
+            record_cbor_hex: base16ct::lower::encode_string(self.record.as_bytes()),
+            tags: self
+                .tags
+                .iter()
+                .map(|tag| (tag.key.as_str(), tag.value.as_str()))
+                .collect(),
+            tags_truncated: self.tags_truncated,
+            tag_observation: self.tag_observation.map(|value| TagObservation {
+                coverage: value.coverage.as_str(),
+                observed_at_ms: value.observed_at_ms,
+                last_complete_at_ms: value.last_complete_at_ms,
+            }),
+        }
+        .serialize(serializer)
+    }
+}

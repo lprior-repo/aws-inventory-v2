@@ -11,7 +11,7 @@ impl DagView {
         let pan_zoom = (state.pan * 5.0).min(1.0);
         let scale =
             fit + (f64::from(MAX_SCALE) - fit) * state.zoom + (fit.max(1.0) - fit) * pan_zoom;
-        let (x, y) = self.harness_center(state, pan_zoom);
+        let (x, y) = self.harness_center(state);
         self.view = ViewTransform {
             scale: f32_of(scale),
             offset: dvec2(
@@ -29,52 +29,93 @@ impl DagView {
             .min(f64::from(MAX_SCALE))
     }
 
-    fn harness_center(&self, state: PathState, pan_zoom: f64) -> (f64, f64) {
+    fn harness_center(&self, state: PathState) -> (f64, f64) {
         let center = (
             f64::from(self.dag.width()) * 0.5,
             f64::from(self.dag.height()) * 0.5,
         );
-        let first = self
-            .dag
-            .order()
-            .first()
-            .and_then(|&index| self.dag.rect(index));
-        let last = self
-            .dag
-            .order()
-            .last()
-            .and_then(|&index| self.dag.rect(index));
-        let target = first.map_or(center, layout_center);
-        let end = last.map_or(center, layout_center);
-        let x = center.0 + (target.0 - center.0) * state.zoom;
-        let y = center.1 + (target.1 - center.1) * state.zoom;
+        let [Some(first), Some(middle), Some(last)] = self.resource_targets().map(|index| {
+            index
+                .and_then(|index| self.dag.rect(index))
+                .map(layout_center)
+        }) else {
+            return center;
+        };
+        if state.pan <= 0.0 {
+            let zoom_in = (state.zoom / 0.64).clamp(0.0, 1.0);
+            return (
+                center.0 + (first.0 - center.0) * zoom_in,
+                center.1 + (first.1 - center.1) * zoom_in,
+            );
+        }
+        let route = pan_route(state.pan);
+        let (from, to, progress) = if route <= 0.5 {
+            (center, middle, route * 2.0)
+        } else {
+            (middle, last, (route - 0.5) * 2.0)
+        };
         (
-            x + (target.0 + (end.0 - target.0) * state.pan - center.0) * pan_zoom,
-            y + (target.1 + (end.1 - target.1) * state.pan - center.1) * pan_zoom,
+            from.0 + (to.0 - from.0) * progress,
+            from.1 + (to.1 - from.1) * progress,
         )
+    }
+
+    fn resource_targets(&self) -> [Option<usize>; 3] {
+        let mut first = None;
+        let mut last = None;
+        let mut count = 0_usize;
+        for &index in self.dag.order() {
+            if self
+                .graph
+                .node(index)
+                .is_some_and(|node| node.kind().is_resource())
+            {
+                first.get_or_insert(index);
+                last = Some(index);
+                count = count.saturating_add(1);
+            }
+        }
+        let mut middle = None;
+        let mut resource_index = 0_usize;
+        for &index in self.dag.order() {
+            if self
+                .graph
+                .node(index)
+                .is_some_and(|node| node.kind().is_resource())
+            {
+                if resource_index == count / 2 {
+                    middle = Some(index);
+                    break;
+                }
+                resource_index = resource_index.saturating_add(1);
+            }
+        }
+        [first, middle, last]
     }
 
     pub fn harness_click(&mut self, cx: &mut Cx, ordinal: u8) -> bool {
         let bounds = self.harness_bounds(0.0);
-        let candidate = self
-            .dag
-            .order()
-            .iter()
-            .filter_map(|&index| {
-                let rect = self.dag.rect(index)?;
-                bounds
-                    .contains(rect.x + rect.width * 0.5, rect.center_y())
-                    .then_some(rect)
-            })
-            .cycle()
-            .take(3)
-            .nth(usize::from(ordinal));
-        let Some(rect) = candidate else { return false };
-        let abs = self
-            .view
-            .to_screen(self.rect, rect.x + rect.width * 0.5, rect.center_y());
-        input::scripted_click(self, cx, abs);
-        true
+        let targets = self.resource_targets();
+        let desired = match ordinal {
+            0 => targets.first().copied().flatten(),
+            1 => targets.get(1).copied().flatten(),
+            _ => targets.get(2).copied().flatten(),
+        };
+        let Some(index) = desired else {
+            return false;
+        };
+        let Some(rect) = self.dag.rect(index) else {
+            return false;
+        };
+        let Some((x, y)) = visible_hit_point(rect, bounds) else {
+            return false;
+        };
+        let abs = self.view.to_screen(self.rect, x, y);
+        let Some(expected_id) = self.graph.node(index).map(|node| node.id().to_owned()) else {
+            return false;
+        };
+        input::harness_single_tap(self, cx, abs);
+        self.selection == Some(index) && self.selected_id() == Some(expected_id.as_str())
     }
 
     pub fn harness_scene(&self) -> Scene {
@@ -107,9 +148,86 @@ impl DagView {
     }
 }
 
+fn pan_route(pan: f64) -> f64 {
+    if pan <= 0.12 {
+        pan / 0.24
+    } else if pan <= 0.2 {
+        0.5
+    } else if pan <= 0.7 {
+        0.5 + (pan - 0.2)
+    } else {
+        1.0
+    }
+    .clamp(0.0, 1.0)
+}
+
 fn layout_center(rect: LayoutRect) -> (f64, f64) {
     (
         f64::from(rect.x + rect.width * 0.5),
         f64::from(rect.center_y()),
     )
+}
+
+fn visible_hit_point(node: LayoutRect, bounds: LayoutRect) -> Option<(f32, f32)> {
+    let left = node.x.max(bounds.x);
+    let top = node.y.max(bounds.y);
+    let right = node.right().min(bounds.right());
+    let bottom = (node.y + node.height).min(bounds.y + bounds.height);
+    if right <= left || bottom <= top {
+        return None;
+    }
+    Some((left + (right - left) * 0.5, top + (bottom - top) * 0.5))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn partial_node_uses_a_real_visible_hit_point() {
+        let bounds = LayoutRect {
+            x: 0.0,
+            y: 0.0,
+            width: 100.0,
+            height: 100.0,
+        };
+        let node = LayoutRect {
+            x: 90.0,
+            y: 40.0,
+            width: 30.0,
+            height: 30.0,
+        };
+        let point = visible_hit_point(node, bounds);
+        assert!(point.is_some(), "expected visible overlap");
+        if let Some((x, y)) = point {
+            assert!(bounds.contains(x, y));
+            assert!(node.contains(x, y));
+        }
+    }
+    #[test]
+    fn offscreen_node_has_no_click_target() {
+        let bounds = LayoutRect {
+            x: 0.0,
+            y: 0.0,
+            width: 100.0,
+            height: 100.0,
+        };
+        let node = LayoutRect {
+            x: 101.0,
+            y: 40.0,
+            width: 30.0,
+            height: 30.0,
+        };
+        assert!(visible_hit_point(node, bounds).is_none());
+    }
+
+    #[test]
+    fn pan_route_reaches_each_waypoint_continuously() {
+        assert_eq!(pan_route(0.0), 0.0);
+        assert_eq!(pan_route(0.12), 0.5);
+        assert_eq!(pan_route(0.2), 0.5);
+        assert_eq!(pan_route(0.7), 1.0);
+        assert_eq!(pan_route(0.8), 1.0);
+        assert!(pan_route(0.4) > pan_route(0.2));
+        assert_eq!(pan_route(0.16), pan_route(0.2));
+    }
 }

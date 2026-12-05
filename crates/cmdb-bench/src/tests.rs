@@ -382,6 +382,7 @@ async fn generator_refuses_existing_catalog_file_and_preserves_bytes() -> TestRe
 }
 
 #[test]
+#[cfg(feature = "desktop")]
 fn layout_command_parses_target_nodes() -> TestResult {
     let command = parse_command(["layout", "1000"].map(str::to_owned).into_iter())?;
     assert!(matches!(command, Command::Layout(_)));

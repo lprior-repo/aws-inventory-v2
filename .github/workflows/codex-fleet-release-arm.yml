@@ -12,13 +12,13 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 350
     env:
-      REVIEW_SOURCE: 003c07fc2279ef58421d30663a942c3b3b1f8c13
+      REVIEW_SOURCE: 34342dc0cfbc8770b703bf99220f7f2ae8c91001
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: never
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 003c07fc2279ef58421d30663a942c3b3b1f8c13
+          ref: 34342dc0cfbc8770b703bf99220f7f2ae8c91001
           lfs: true
           persist-credentials: false
       - name: Restore pinned catalog sources and compiler
@@ -36,13 +36,13 @@ jobs:
           cargo run --locked -j 2 -p inventory-harness --no-default-features \
             --bin inventory-catalog-bootstrap -- --root .
           sha256sum --check MANIFEST.sha256
-      - name: Build the official optimized fleet binary with two compiler jobs
+      - name: Build the official optimized fleet binary with one compiler job
         run: |
           set -euo pipefail
           df -h "$GITHUB_WORKSPACE"
           free -h
           cargo rustc --locked --release --bin aws-inventory \
-            --features fleet,memory-shadow -j 2 -- \
+            --features fleet,memory-shadow -j 1 -- \
             -C link-arg=-fuse-ld=lld -C link-arg=-Wl,--threads=1
           file target/release/aws-inventory
           target/release/aws-inventory --version
@@ -51,3 +51,19 @@ jobs:
           test -s "$RUNNER_TEMP/catalog-models.txt"
           sha256sum target/release/aws-inventory
           df -h "$GITHUB_WORKSPACE"
+
+      - name: Package the verified CLI and exact source identity
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/aws-inventory-linux-arm64"
+          mkdir "$output"
+          cp target/release/aws-inventory "$output/aws-inventory"
+          git show -s --format='%H %T' HEAD > "$output/SOURCE"
+          (cd "$output" && sha256sum aws-inventory > SHA256SUMS)
+          tar -cf "$RUNNER_TEMP/aws-inventory-linux-arm64.tar" -C "$output" aws-inventory SOURCE SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: aws-inventory-linux-arm64-${{ env.REVIEW_SOURCE }}
+          path: ${{ runner.temp }}/aws-inventory-linux-arm64.tar
+          if-no-files-found: error
+          retention-days: 3

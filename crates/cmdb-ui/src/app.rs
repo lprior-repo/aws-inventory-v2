@@ -32,6 +32,8 @@ pub struct App {
     #[rust]
     view_mode: ViewMode,
     #[rust]
+    workspace_chrome_state: Option<(ViewMode, bool)>,
+    #[rust]
     map_focus: bool,
     #[rust]
     focus_search_after_draw: bool,

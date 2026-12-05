@@ -126,6 +126,42 @@ const APPREGISTRY_OPERATIONS: &[kind_map::OperationMapping] = &[
     },
 ];
 
+fn bootstrap_plan(
+    scope: overlay::Scope,
+    items: &str,
+    identity: &str,
+) -> Result<overlay::OperationOverlay> {
+    let mut plan = overlay::OperationOverlay::default();
+    plan.class = Some(overlay::OverlayClass::Enumerate);
+    plan.scope = Some(scope);
+    plan.items = Some(overlay::ItemSelector::parse(items)?);
+    plan.identity = Some(overlay::Identity::Key(vec![overlay::MemberPath::new(
+        identity,
+    )?]));
+    plan.paginator = Some(overlay::Paginator::None);
+    Ok(plan)
+}
+
+fn sts_fixture_policy() -> Result<overlay::ServiceOverlay> {
+    Ok(overlay::ServiceOverlay::new(
+        "sts",
+        vec![(
+            "GetCallerIdentity",
+            bootstrap_plan(overlay::Scope::Account, "$", "Account")?,
+        )],
+    )?)
+}
+
+fn ec2_fixture_policy() -> Result<overlay::ServiceOverlay> {
+    Ok(overlay::ServiceOverlay::new(
+        "ec2",
+        vec![(
+            "DescribeRegions",
+            bootstrap_plan(overlay::Scope::Region, "Regions", "RegionName")?,
+        )],
+    )?)
+}
+
 fn kind_source(map: bool) -> kind_map::MappingSource<'static> {
     kind_map::MappingSource {
         version: 1,
@@ -327,7 +363,7 @@ impl Fixture {
         }
         let checked = overlay::check_policies(
             &source,
-            &[policy(map)?],
+            &[policy(map)?, sts_fixture_policy()?, ec2_fixture_policy()?],
             &catalog_tool::classes::DenyList::builtin(),
         )?;
         let registry_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("catalog/field-ids.txt");
@@ -420,19 +456,19 @@ impl Fixture {
         command.spawn().context("launching signed tag collector")
     }
     pub async fn collect(&self, peer: &peer::Peer, resume: bool, max_pages: u32) -> Result<Output> {
-        let mut child = self.spawn(peer, resume, max_pages)?;
-        match tokio::time::timeout(DEADLINE, child.wait()).await {
-            Ok(status) => {
-                status?;
-            }
+        let child = self.spawn(peer, resume, max_pages)?;
+        let output = match tokio::time::timeout(DEADLINE, child.wait_with_output()).await {
+            Ok(output) => output?,
             Err(error) => {
-                child.kill().await?;
+                // `wait_with_output` owns the child; dropping its future
+                // triggers the configured kill-on-drop guard.
                 return Err(error.into());
             }
-        }
-        Ok(tokio::time::timeout(DEADLINE, child.wait_with_output()).await??)
+        };
+        Ok(output)
     }
 }
+
 fn endpoint(service: &str, signing_name: &str) -> Result<endpoints::VerifiedEndpoint> {
     let url = "https://fixture.invalid";
     let properties =
