@@ -180,7 +180,7 @@ async fn copy_group(
     client.batch_execute("BEGIN").await.map_err(db)?;
     client
         .query_one(
-            "SELECT status FROM fastsweep.sweeps WHERE id = $1 FOR SHARE",
+            "SELECT status FROM fastsweep.sweeps WHERE id = $1 AND status = 'running' FOR SHARE",
             &[&sweep_id],
         )
         .await
@@ -263,6 +263,7 @@ impl Buf for SharedBuf {
 #[cfg(test)]
 pub async fn write_all(
     writers: &Writers,
+    sweep_id: i64,
     batches: Vec<Batch>,
     ready: watch::Receiver<Setup>,
     pool: Arc<BufferPool>,
@@ -277,7 +278,7 @@ pub async fn write_all(
     let queue: Queue = rx;
     let (stop, _) = watch::channel(Stop::Run);
     let mut total = 0;
-    for task in spawn(writers, 0, queue, ready, pool, stop) {
+    for task in spawn(writers, sweep_id, queue, ready, pool, stop) {
         total += task
             .await
             .map_err(|_| Error::Database("writer panicked".into()))??;

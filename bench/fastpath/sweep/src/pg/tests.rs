@@ -119,9 +119,18 @@ impl Target {
 
     /// Writes `batches` through the writers, as a sweep does, and returns when the queue is drained.
     async fn write(&self, batches: Vec<Batch>) -> Result<u64> {
+        let reader = self.reader().await;
+        let sweep_id: i64 = reader
+            .query_one(
+                "SELECT id FROM fastsweep.sweeps WHERE status = 'running' ORDER BY id DESC LIMIT 1",
+                &[],
+            )
+            .await
+            .expect("running sweep")
+            .get(0);
         let (ready_tx, ready_rx) = watch::channel(Setup::Ready);
         let pool = Arc::new(crate::chain::BufferPool::default());
-        let stored = writer::write_all(&self.writers(), batches, ready_rx, pool).await;
+        let stored = writer::write_all(&self.writers(), sweep_id, batches, ready_rx, pool).await;
         drop(ready_tx);
         stored
     }
