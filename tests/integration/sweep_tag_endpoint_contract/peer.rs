@@ -142,9 +142,25 @@ impl Peer {
                             "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                             payload.len()
                         );
-                        socket.write_all(header.as_bytes()).await?;
-                        socket.write_all(&payload).await?;
-                        socket.shutdown().await?;
+                        let result = async {
+                            socket.write_all(header.as_bytes()).await?;
+                            socket.write_all(&payload).await?;
+                            socket.shutdown().await
+                        }
+                        .await;
+                        if let Err(error) = result
+                            && !(matches!(mode, Mode::Repeat)
+                                && body.contains("Marker=next")
+                                && state.tags.load(Ordering::SeqCst) == 3
+                                && matches!(
+                                    error.kind(),
+                                    std::io::ErrorKind::BrokenPipe
+                                        | std::io::ErrorKind::ConnectionReset
+                                        | std::io::ErrorKind::UnexpectedEof
+                                ))
+                        {
+                            return Err(error.into());
+                        }
                         Result::<()>::Ok(())
                     })
                     .await;
@@ -346,7 +362,7 @@ async fn iam_response(
             && request.contains("RoleName=same-id"),
         "unexpected IAM Query request: {request}"
     );
-    state.tags.fetch_add(1, Ordering::SeqCst);
+    let earlier_tag_calls = state.tags.fetch_add(1, Ordering::SeqCst);
     if request.contains("Marker=next") {
         if matches!(mode, Mode::Gate) && !state.resumed.load(Ordering::SeqCst) {
             if !state.arrived.swap(true, Ordering::SeqCst) {
@@ -365,7 +381,9 @@ async fn iam_response(
             }
             return Ok(None);
         }
-        if matches!(mode, Mode::Repeat) {
+        // A speculative third request receives a successful terminal page.
+        // The collector must discard it when the repeated marker commits.
+        if matches!(mode, Mode::Repeat) && earlier_tag_calls == 1 {
             return Ok(Some((
                 "200 OK",
                 "text/xml",

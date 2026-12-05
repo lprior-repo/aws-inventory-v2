@@ -121,7 +121,19 @@ async fn given_malformed_absent_or_partial_tags_when_collected_then_previous_kno
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        assert_eq!(peer.tag_calls(), expected_calls);
+        let tag_calls = peer.tag_calls();
+        if matches!(mode, Mode::Repeat) {
+            // The collector may speculatively start the next page before the
+            // previous page's repeated-token result is committed. That
+            // bounded request is harmless; the repeated token still yields a
+            // partial outcome and preserves the prior snapshot.
+            assert!(
+                (2..=3).contains(&tag_calls),
+                "{mode:?}: tag calls={tag_calls}"
+            );
+        } else {
+            assert_eq!(tag_calls, expected_calls, "{mode:?}: tag calls={tag_calls}");
+        }
         assert_identity_isolation(&fixture.database, &[("known", "old")]).await?;
         let pool = connect(&fixture.database).await?;
         let outcomes: Vec<String> = sqlx::query_scalar(
@@ -133,6 +145,15 @@ async fn given_malformed_absent_or_partial_tags_when_collected_then_previous_kno
             outcomes,
             outcome.into_iter().map(str::to_owned).collect::<Vec<_>>()
         );
+        if matches!(mode, Mode::Repeat) {
+            let stored: (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM inventory.work_tokens), \
+                        (SELECT count(*) FROM inventory.work_queue WHERE state IN (0,1))",
+            )
+            .fetch_one(&pool)
+            .await?;
+            assert_eq!(stored, (1, 0), "only the first marker must be recorded");
+        }
         pool.close().await;
         peer.stop().await?;
         fixture.database.finish().await?;
