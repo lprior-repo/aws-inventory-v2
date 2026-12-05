@@ -173,18 +173,26 @@ impl Drop for Mock {
     }
 }
 
-/// Path of the `mockserver` binary, next to `fastsweep` in the same profile. Built on demand.
+/// Path of the `mockserver` binary, next to `fastsweep` in the same profile.
+///
+/// Always rebuilt with `cargo build -p mockserver` in the profile of this test, so a stale
+/// binary from an earlier source state can never serve the run. Cargo does nothing when the
+/// binary is already current, so the call is cheap when nothing changed.
 fn mock_bin() -> PathBuf {
     let fastsweep = PathBuf::from(env!("CARGO_BIN_EXE_fastsweep"));
-    let bin = fastsweep.with_file_name("mockserver");
-    if !bin.exists() {
-        let mut cargo = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
-        cargo.args(["build", "-p", "mockserver"]);
-        if fastsweep.components().any(|c| c.as_os_str() == "release") {
-            cargo.arg("--release");
-        }
-        run(&mut cargo, "cargo build -p mockserver");
+    let release = fastsweep.components().any(|c| c.as_os_str() == "release");
+    let mut cargo = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    cargo.args(["build", "-p", "mockserver"]);
+    if release {
+        cargo.arg("--release");
     }
+    run(&mut cargo, "cargo build -p mockserver");
+    let bin = fastsweep.with_file_name("mockserver");
+    assert!(
+        bin.exists(),
+        "cargo build -p mockserver succeeded but {} is missing",
+        bin.display()
+    );
     bin
 }
 

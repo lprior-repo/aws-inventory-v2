@@ -222,8 +222,9 @@ tested against that, not against a simplified form:
   `AccessDeniedException`.
 - The GetCallerIdentity and DescribeRegions bodies are written whole, with
   Account, UserId and Arn always present.
-- Not modelled: a service unavailable in one region as an NXDOMAIN (the mock
-  cannot fake DNS). `fastsweep` needs a unit test for that path instead.
+- Not modelled: a service that is not offered in one region, which the client
+  sees as a DNS NXDOMAIN. The mock cannot fake DNS, so a unit test in
+  `sweep/src/chain.rs` covers that path: the chain is recorded `unavailable`.
 
 `/__stats` reports `framing.chunked` and `framing.gzip` (responses sent that way),
 and the cache counters.
@@ -281,7 +282,7 @@ the chains are. Counted from `/__expected` with 100,000 resources and a cap of
 - Release build (LTO, one codegen unit). The sweep and fastpath sources are the
   committed ones (commit `8133a2f7`); the mock includes this change.
 
-### Results: default (10,000 resources, 17 regions, 50 +/- 20 ms, TLS)
+### Results against the loopback mock: default (10,000 resources, 17 regions, simulated 50 +/- 20 ms, TLS)
 
 Five full sweeps that commit to PostgreSQL, `SCENARIO=default RUNS=5 scripts/sweep_bench.sh`:
 
@@ -304,7 +305,7 @@ ms). The earlier 1.1 to 1.3 s is the accept-queue overflow described above (the
 coordinator's measurement), not per-chain work. Earlier README numbers (median wall 1492 ms, sweep CPU 0.43 s)
 came from another session and are not an A/B comparison.
 
-### Results: deep (100,000 resources, 5 regions, every page capped at 100, 50 +/- 20 ms, TLS)
+### Results against the loopback mock: deep (100,000 resources, 5 regions, every page capped at 100, simulated 50 +/- 20 ms, TLS)
 
 Three full sweeps, `SCENARIO=deep RUNS=3 scripts/sweep_bench.sh`:
 
@@ -360,31 +361,260 @@ FASTPATH_MODELS=/path/to/models cargo test -p sweep --test e2e -- --ignored
 
 The test starts the mock with `curl` available (it reads `/__stats` over TLS).
 
-### Against real AWS
+### Running against a real AWS account
 
-No mock flags: leave out `--endpoint-override` and `--ca-file`.
+Build the release binary. The decoders are generated from the Smithy models at
+build time, so `FASTPATH_MODELS` must name the models directory (see Reproduce).
+On a 7 GB machine, build with one job:
+
+```sh
+cd bench/fastpath
+FASTPATH_MODELS=/path/to/api-models-aws/models CARGO_BUILD_JOBS=1 cargo build --release -p sweep
+```
+
+Leave out `--endpoint-override` and `--ca-file`; those send traffic to the mock.
+An example run, using a profile and a database URL from the environment:
 
 ```sh
 export FASTSWEEP_DATABASE_URL='postgres://sweep@db.example.internal:5432/inventory?sslmode=verify-full'
-# Static keys in the environment, or a profile:
-fastsweep --profile inventory --home-region us-east-1 --json-report sweep.json
+./target/release/fastsweep --profile inventory --home-region us-east-1 --json-report sweep.json
 ```
 
-Credentials are read in this order: `AWS_ACCESS_KEY_ID` and
-`AWS_SECRET_ACCESS_KEY` from the environment, then `--profile` (or `AWS_PROFILE`)
-from `~/.aws/credentials` and `~/.aws/config`, including `credential_process`.
-For SSO users, add to the profile:
+**Credentials.** `fastsweep` loads credentials once, in this order (`sweep/src/creds.rs`):
+
+1. `--profile NAME`, when given. Only that profile is tried, with no fallback.
+2. `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, with an optional `AWS_SESSION_TOKEN`.
+   Setting only one of the two is an error.
+3. The profile named by `AWS_PROFILE`, or a `default` profile that the shared files define.
+4. Container credentials: ECS task roles (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`) and
+   EKS Pod Identity (`AWS_CONTAINER_CREDENTIALS_FULL_URI`), with an optional
+   `AWS_CONTAINER_AUTHORIZATION_TOKEN` or `..._TOKEN_FILE`. Only plain HTTP to a
+   link-local or loopback address is accepted.
+5. EC2 instance profiles through IMDSv2. `AWS_EC2_METADATA_SERVICE_ENDPOINT` changes the
+   endpoint, and `AWS_EC2_METADATA_DISABLED=true` skips this step.
+
+Profiles come from `AWS_SHARED_CREDENTIALS_FILE` and `AWS_CONFIG_FILE`, defaulting to
+`~/.aws/credentials` and `~/.aws/config`. A profile can hold static keys or a
+`credential_process`. Keys in the credentials file win over the config file.
+
+Not supported: assume-role profiles (`role_arn`, `source_profile`), SSO profiles
+without a `credential_process`, and web identity (IRSA). The chain does not read
+`AWS_WEB_IDENTITY_TOKEN_FILE`, so an IRSA-only pod falls through to the container and
+instance steps. For SSO, add a `credential_process` to the profile and log in first
+with `aws sso login`:
 
 ```ini
 [profile inventory]
 credential_process = aws configure export-credentials --profile inventory --format process
 ```
 
-Pass `--database-url` only if you accept it appearing in the process list;
-the environment variable is preferred. Exit status is 0 for a `complete`
-sweep, 3 for `partial`, and 1 when the sweep itself fails with an error.
+Credentials that expire within 60 seconds of loading are refused, and nothing refreshes
+them during a sweep. A sweep must finish inside the lifetime of its credentials.
 
-Example of the JSON report fields the benchmark reads: `status`,
-`timeline_ms` (credentials, setup, identity, discovery, collection, commit,
-total), `totals` (requests, retries, rows, failed, timed_out), `cpu_ms`,
-`operations`, `failures`, and `slowest` (the ten slowest chains).
+**Database URL.** Set it with `FASTSWEEP_DATABASE_URL` (preferred) or `--database-url`,
+which shows the URL in the process list. The URL must carry an `sslmode`:
+
+- `disable`: plaintext.
+- `require`: encrypted, but the server certificate is not verified. A warning is printed.
+- `verify-full`: encrypted and verified, against `--pg-ca-file` or the system roots.
+
+Other values, such as `prefer`, are refused. With no `sslmode`, a Unix socket or a loopback
+host means `disable`, and any other host is an error. Use a direct connection or
+session-mode pooling only: the sweep holds a session advisory lock for its whole run, so
+a transaction-mode pooler (such as pgbouncer in transaction mode) breaks it. Only one
+sweep runs against a database at a time.
+
+**Other settings.** `--regions a,b,c` skips discovery. `--services ec2,iam` limits the
+modules, and `--include list_resources` adds the opt-in operation. Retries use exponential
+backoff with jitter, 8 attempts per page, and a 50 ms base and 5 s cap. A
+`Retry-After` header is honored. `--deadline-secs` (default 300) bounds the whole run;
+chains still running at the deadline are recorded as `timeout`.
+
+**Exit status.** 0 for a `complete` sweep, 3 for `partial` (some chains did not finish
+OK, and their scopes keep the previous sweep's rows), 1 when the sweep fails outright
+(nothing is committed), and 2 for a bad argument or configuration.
+
+**Report.** Without `--json-report` the report goes to stdout. The file has the fields
+`status`, `sweep_id`, `account`, `credentials_source`, `regions`, `timeline_ms`
+(credentials, setup, identity, discovery, collection, commit, total), `totals`
+(requests, retries, rows, failed, timed_out, unavailable), `cpu_ms`, `operations`,
+`failures`, `critical_path`, and `slowest`. The output below is from the synth mock, not a
+real account. It is `--no-db` against 2,000 resources, run without `--warm`, so its wall
+time is not a benchmark:
+
+```text
+fastsweep: complete
+account 123456789012  credentials environment
+regions 17: ap-northeast-1, ap-northeast-2, ap-northeast-3, ap-south-1, ap-southeast-1, ...
+wall 1873 ms = credentials 0 + setup 0 + collection 1872 + commit 0
+  identity 67 ms and discovery 67 ms (within collection)
+requests 673  retries 0  bytes 3.3 MiB  rows 2018  chains 673  failed 0  timed out 0
+cpu user 1200 ms, system 120 ms
+
+per operation (rows, pages, requests, retries, bytes, failed chains):
+  api_gateway          GetRestApis                               16      17       17       0    6.5 KiB    0
+  ...
+```
+
+### IAM permissions
+
+The policy below is read-only. It covers the 47 operations of the default set that need
+a permission; `sts:GetCallerIdentity` needs none. Add `resource-explorer-2:ListResources`
+only when you pass `--include list_resources`.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "FastsweepRead",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeRegions",
+        "ec2:DescribeInstances",
+        "ec2:DescribeVpcs",
+        "ec2:DescribeSubnets",
+        "ec2:DescribeSecurityGroups",
+        "ec2:DescribeVolumes",
+        "ec2:DescribeNetworkInterfaces",
+        "ec2:DescribeRouteTables",
+        "ec2:DescribeInternetGateways",
+        "ec2:DescribeNatGateways",
+        "ec2:DescribeSnapshots",
+        "ec2:DescribeImages",
+        "ec2:DescribeKeyPairs",
+        "ec2:DescribeLaunchTemplates",
+        "ec2:DescribeAddresses",
+        "iam:ListRoles",
+        "iam:ListUsers",
+        "iam:ListPolicies",
+        "iam:ListGroups",
+        "iam:ListInstanceProfiles",
+        "s3:ListAllMyBuckets",
+        "route53:ListHostedZones",
+        "cloudfront:ListDistributions",
+        "lambda:ListFunctions",
+        "dynamodb:ListTables",
+        "sqs:ListQueues",
+        "sns:ListTopics",
+        "sns:ListSubscriptions",
+        "kms:ListKeys",
+        "kms:ListAliases",
+        "ecs:ListClusters",
+        "eks:ListClusters",
+        "logs:DescribeLogGroups",
+        "cloudformation:DescribeStacks",
+        "rds:DescribeDBInstances",
+        "rds:DescribeDBClusters",
+        "elasticloadbalancing:DescribeLoadBalancers",
+        "elasticloadbalancing:DescribeTargetGroups",
+        "secretsmanager:ListSecrets",
+        "ssm:DescribeParameters",
+        "ecr:DescribeRepositories",
+        "states:ListStateMachines",
+        "kinesis:ListStreams",
+        "elasticache:DescribeCacheClusters",
+        "elasticfilesystem:DescribeFileSystems",
+        "resource-explorer-2:ListViews"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "FastsweepApiGatewayRead",
+      "Effect": "Allow",
+      "Action": "apigateway:GET",
+      "Resource": "arn:aws:apigateway:*::/restapis"
+    }
+  ]
+}
+```
+
+Notes on the names:
+
+- `s3:ListBuckets` is authorized as `s3:ListAllMyBuckets`.
+- API Gateway `GetRestApis` is `apigateway:GET` on the `/restapis` path, not a named action.
+- Log groups use the `logs:` prefix, Step Functions `states:`, Load Balancer v2
+  `elasticloadbalancing:`, EFS `elasticfilesystem:`, Secrets Manager `secretsmanager:`,
+  and ECR `ecr:` (its endpoint is `api.ecr`, but its action prefix is `ecr`).
+- `ec2:DescribeRegions` is needed unless `--regions` is given.
+- `sts:GetCallerIdentity` needs no permission.
+- `resource-explorer-2:ListViews` is in the default set. Without that permission its
+  chains record `error` in every region, and the sweep is `partial`.
+- Permissions missing from the policy, and service control policies or region
+  restrictions that deny a call, show up as per-chain errors (`AccessDenied*`,
+  `UnauthorizedOperation`, `AuthFailure`). The sweep continues, the sweep is `partial`,
+  and the scope keeps its previous rows. By default `DescribeRegions` lists only enabled
+  regions, so regions that are not enabled are not swept.
+
+### Data model
+
+Everything lives in schema `fastsweep`, created on the first run.
+
+- `sweeps(id, account, started_at, finished_at, status, regions, resources, requests,
+  retries, wall_ms, report)`: one row per run. `status` is `running` while the sweep
+  works, then `complete` or `partial`. `failed` means a fatal error rolled it back.
+  `abandoned` means a later run found it still `running`, as after a crash.
+- `outcomes(sweep_id, service, operation, region, status, error_code, pages, rows, bytes,
+  retries, ms)`: one row per chain (operation and region). `status` is `ok`, `error`,
+  `timeout`, `aborted`, or `unavailable`. `unavailable` is a DNS NXDOMAIN for the regional
+  endpoint, meaning the service is not offered there: it is a complete scope with no rows.
+  `timeout` covers the deadline and the per-chain budget (`ChainBudget`).
+- One table per operation, named `<module>_<operation in snake case>`, for example
+  `ec2_describe_volumes` or `resource_explorer_2_list_resources`. Every table starts with
+  `sweep_id int8` and `region text`, then one column per top-level member of the item
+  structure. Nested structures, lists and maps are `jsonb`. An operation that returns
+  identifiers only has one `value` column: ECS and EKS `ListClusters`, DynamoDB
+  `ListTables`, and SQS `ListQueues`.
+- `scope_state` and `scope_history` track currency, described below. Each has one row per
+  scope.
+- `<table>_current` views show the rows of the latest complete sweep for each scope. A view
+  has the table's columns, then `scope_finished_at`, the time its scope was last completed.
+  Query the views, not the tables. A view is not filtered by account and has no `account`
+  column: when a database holds more than one account, join `fastsweep.sweeps` on `sweep_id`
+  to get `account`.
+
+**Currency is per scope.** A scope is one (account, table, region). A chain that ends `ok`
+or `unavailable` moves its scope to the new sweep, even when it returned no rows. A chain
+that ends `error`, `timeout` or `aborted` leaves its scope on the previous sweep, so
+`partial` does not blank the data it could not refresh. Rows are loaded during the sweep,
+but they stay invisible until the final transaction moves the scope pointers. That
+transaction commits every move at once. A failed or interrupted sweep leaves no visible
+change.
+
+**Retention.** `--keep N` (default 2) keeps the newest N OK sweeps per scope in
+`scope_history`, and their rows. Older rows are deleted after the commit, in a separate
+transaction whose failure does not fail the sweep. `--forget-scopes-older-than-days D`
+(off by default) also drops scopes whose last OK sweep is older than D days, with their
+rows.
+
+**Several accounts.** The scope key includes the account, so one database can hold
+several accounts. The advisory lock is per database, so their sweeps still run one at a
+time.
+
+**Sensitive data.** Lambda `Environment` is never stored (`omit: ["Environment"]` in
+`fastpath/build.rs`), because environment variables often hold secrets. The rest is
+stored as the API returns it. That includes tags, CloudFormation stack outputs and
+parameters, and IAM role trust policies. Treat the database as sensitive: restrict
+access and encrypt it at rest.
+
+### Limitations
+
+- Partition `aws` only. GovCloud, China and other partitions are not supported.
+- Regions come from `ec2 DescribeRegions` (enabled regions only) unless `--regions` is given.
+- HTTP/1.1 only. The client offers only `http/1.1` in ALPN, and each chain keeps one
+  connection.
+- Credentials: no web identity (IRSA), no assume-role profiles, no SSO without
+  `credential_process`, and no refresh during a sweep. See above.
+- The database URL must allow session state: a direct connection or session-mode pooling
+  (advisory lock), not transaction-mode pooling.
+- `resource-explorer-2 ListResources` is opt-in because it returns every resource in every
+  indexed view and is slow and costly on large accounts.
+- The operation set is fixed at build time (`fastpath/build.rs`): 49 operations, 48 of
+  them in the default set. Adding one needs a model in `FASTPATH_MODELS` and a build.
+- Each chain reads at its own time. A resource created or deleted during the sweep may
+  or may not appear, so a sweep is not a single snapshot of the account.
+- Validated against the synth mock, whose wire formats follow the Smithy models and
+  documented AWS behavior. Not yet validated against a live account. Throttling, quota and
+  latency behavior of real AWS are only simulated.
+- Benchmark numbers in this section are measured against a loopback mock with simulated
+  latency. They describe the pipeline, not AWS.

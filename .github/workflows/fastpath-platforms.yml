@@ -1,11 +1,17 @@
 name: fastpath platforms
 
-# Builds and measures bench/fastpath on real hardware: x86_64 Linux, arm64
-# Linux and Apple Silicon macOS. Each machine posts its results to the PR.
+# Two jobs for bench/fastpath (its own Cargo workspace, not the repo root).
+#
+# measure: builds and measures on real hardware: x86_64 Linux, arm64 Linux and Apple Silicon
+#          macOS. Each machine posts its results to the PR for the branch.
+# test:    Linux x86_64 unit and integration tests, then the ignored tests (the oracle matrix,
+#          the PostgreSQL sink and the fastsweep end-to-end run) against PostgreSQL 16.
 on:
   workflow_dispatch:
+  pull_request:
+    paths: ["bench/fastpath/**", ".github/workflows/fastpath-platforms.yml"]
   push:
-    branches: [perf/codegen-pgcopy-fastpath]
+    branches: [perf/fastsweep]
     paths: ["bench/fastpath/**", ".github/workflows/fastpath-platforms.yml"]
 
 permissions:
@@ -38,7 +44,13 @@ jobs:
         run: |
           git init -q api-models-aws && cd api-models-aws
           git remote add origin https://github.com/aws/api-models-aws
-          git sparse-checkout set models/resource-explorer-2 models/iam models/ec2
+          git sparse-checkout set \
+            models/ec2 models/iam models/sts models/s3 models/route-53 models/cloudfront \
+            models/lambda models/dynamodb models/sqs models/sns models/kms models/ecs \
+            models/cloudwatch-logs models/cloudformation models/rds \
+            models/elastic-load-balancing-v2 models/eks models/secrets-manager models/ssm \
+            models/ecr models/sfn models/kinesis models/elasticache models/efs \
+            models/api-gateway models/resource-explorer-2
           git fetch -q --depth 1 --filter=blob:none origin a1da0bc9d6861a87acff780146319b8a05e48b59
           git checkout -q FETCH_HEAD
 
@@ -93,8 +105,74 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           python3 scripts/ci_summary.py >> results.md
           cat results.md >> "$GITHUB_STEP_SUMMARY"
-          pr=$(gh pr list --repo "${{ github.repository }}" --head perf/codegen-pgcopy-fastpath --json number --jq '.[0].number')
+          pr=$(gh pr list --repo "${{ github.repository }}" --head "$BRANCH" --json number --jq '.[0].number')
           if [ -n "$pr" ]; then gh pr comment "$pr" --repo "${{ github.repository }}" --body-file results.md; fi
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+        working-directory: bench/fastpath
+    env:
+      FASTPATH_MODELS: ${{ github.workspace }}/api-models-aws/models
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch pinned Smithy models
+        working-directory: ${{ github.workspace }}
+        run: |
+          git init -q api-models-aws && cd api-models-aws
+          git remote add origin https://github.com/aws/api-models-aws
+          git sparse-checkout set \
+            models/ec2 models/iam models/sts models/s3 models/route-53 models/cloudfront \
+            models/lambda models/dynamodb models/sqs models/sns models/kms models/ecs \
+            models/cloudwatch-logs models/cloudformation models/rds \
+            models/elastic-load-balancing-v2 models/eks models/secrets-manager models/ssm \
+            models/ecr models/sfn models/kinesis models/elasticache models/efs \
+            models/api-gateway models/resource-explorer-2
+          git fetch -q --depth 1 --filter=blob:none origin a1da0bc9d6861a87acff780146319b8a05e48b59
+          git checkout -q FETCH_HEAD
+
+      - name: Toolchain
+        run: rustup toolchain install 1.100.0 --profile minimal && rustup default 1.100.0
+
+      - name: PostgreSQL 16 (apt package, server binaries under /usr/lib/postgresql/16/bin)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q postgresql-16
+          test -x /usr/lib/postgresql/16/bin/initdb
+          test -x /usr/lib/postgresql/16/bin/pg_ctl
+          /usr/lib/postgresql/16/bin/postgres --version
+
+      - name: Private PostgreSQL cluster for the sink tests (runner user, unix socket only)
+        run: |
+          # The runner user is not root, so this cluster is initdb'd and started as it. The
+          # apt default cluster is left alone. The socket directory is short, for the path limit.
+          pgdata="$RUNNER_TEMP/pgdata"
+          sock=/tmp/fastsweep-pg
+          mkdir -p "$sock"
+          /usr/lib/postgresql/16/bin/initdb -D "$pgdata" -U postgres --auth=trust -E UTF8 --locale=C >/dev/null
+          printf "\nlisten_addresses = ''\nunix_socket_directories = '%s'\n" "$sock" >> "$pgdata/postgresql.conf"
+          /usr/lib/postgresql/16/bin/pg_ctl -D "$pgdata" -l "$RUNNER_TEMP/pg.log" -w -t 120 start
+          psql -h "$sock" -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE scratch"
+          echo "FASTSWEEP_TEST_DATABASE_URL=postgres://postgres@localhost/scratch?host=$sock&sslmode=disable" >> "$GITHUB_ENV"
+
+      - name: Tests (debug build, no ignored tests)
+        run: cargo test -p fastpath -p fastpath-codegen -p synth -p mockserver -p sweep
+
+      - name: Ignored tests, oracle matrix (fastpath)
+        run: cargo test -p fastpath --test oracle -- --ignored
+
+      - name: Ignored tests, PostgreSQL sink and fastsweep end to end
+        run: cargo test -p sweep -- --ignored --test-threads=1
+
+      - name: Stop PostgreSQL
+        if: always()
+        run: /usr/lib/postgresql/16/bin/pg_ctl -D "$RUNNER_TEMP/pgdata" -m fast -w stop || true
