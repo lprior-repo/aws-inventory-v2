@@ -1,7 +1,10 @@
 use fastpath::http::{MAX_BODY, MAX_HEAD};
+use std::io;
 use std::net::SocketAddr;
+use std::pin::Pin;
 use std::sync::Arc;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use std::task::{Context, Poll};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 
 pub type ClientTls = (
     Arc<rustls::ClientConfig>,
@@ -102,6 +105,13 @@ async fn hold<S: AsyncReadExt + Unpin>(mut s: S) {
     }
 }
 
+/// Writes one whole response and flushes it. A TLS stream can hold its last records in
+/// rustls until a flush, and a response held there never reaches the client.
+async fn send<S: AsyncWriteExt + Unpin>(s: &mut S, bytes: &[u8]) -> io::Result<()> {
+    s.write_all(bytes).await?;
+    s.flush().await
+}
+
 async fn serve<S: AsyncReadExt + AsyncWriteExt + Unpin>(mut s: S, reply: Reply) {
     let mut buf = Vec::new();
     loop {
@@ -115,7 +125,7 @@ async fn serve<S: AsyncReadExt + AsyncWriteExt + Unpin>(mut s: S, reply: Reply) 
         if let Reply::Chunked { pad, piece, gzip } = reply {
             let mut body = [path, b":"].concat();
             body.resize(body.len() + pad, b'x');
-            if s.write_all(&chunked_response(&body, piece, gzip))
+            if send(&mut s, &chunked_response(&body, piece, gzip))
                 .await
                 .is_err()
             {
@@ -126,7 +136,7 @@ async fn serve<S: AsyncReadExt + AsyncWriteExt + Unpin>(mut s: S, reply: Reply) 
         }
         if let Reply::EchoHead = reply {
             let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", buf.len());
-            if s.write_all(&[head.as_bytes(), &buf].concat())
+            if send(&mut s, &[head.as_bytes(), &buf].concat())
                 .await
                 .is_err()
             {
@@ -158,7 +168,7 @@ async fn serve<S: AsyncReadExt + AsyncWriteExt + Unpin>(mut s: S, reply: Reply) 
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n{close}\r\n",
             body.len()
         );
-        if s.write_all(&[head.as_bytes(), &body].concat())
+        if send(&mut s, &[head.as_bytes(), &body].concat())
             .await
             .is_err()
         {
@@ -172,7 +182,96 @@ async fn serve<S: AsyncReadExt + AsyncWriteExt + Unpin>(mut s: S, reply: Reply) 
     }
 }
 
+/// Bytes a `Choked` socket moves per operation before it reports itself full.
+const CHOKE: usize = 16 << 10;
+
+/// A socket whose kernel buffers are full after every `CHOKE` bytes: each read or write
+/// moves one chunk, then reports `Pending` once, waking its task, as a slow peer does. TLS
+/// on top of it may leave records queued in rustls when a write returns, just as on a real
+/// full socket.
+pub struct Choked<S> {
+    inner: S,
+    read_full: bool,
+    write_full: bool,
+}
+
+impl<S> Choked<S> {
+    fn new(inner: S) -> Self {
+        Self {
+            inner,
+            read_full: false,
+            write_full: false,
+        }
+    }
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for Choked<S> {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        if std::mem::take(&mut this.read_full) {
+            cx.waker().wake_by_ref();
+            return Poll::Pending;
+        }
+        let mut chunk = vec![0u8; buf.remaining().min(CHOKE)];
+        if chunk.is_empty() {
+            return Poll::Ready(Ok(()));
+        }
+        let mut part = ReadBuf::new(&mut chunk);
+        match Pin::new(&mut this.inner).poll_read(cx, &mut part) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(r) => {
+                r?;
+                buf.put_slice(part.filled());
+                this.read_full = true;
+                Poll::Ready(Ok(()))
+            }
+        }
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for Choked<S> {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        let this = self.get_mut();
+        if std::mem::take(&mut this.write_full) {
+            cx.waker().wake_by_ref();
+            return Poll::Pending;
+        }
+        let n = buf.len().min(CHOKE);
+        match Pin::new(&mut this.inner).poll_write(cx, &buf[..n]) {
+            Poll::Ready(Ok(k)) => {
+                this.write_full = true;
+                Poll::Ready(Ok(k))
+            }
+            other => other,
+        }
+    }
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().inner).poll_flush(cx)
+    }
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().inner).poll_shutdown(cx)
+    }
+}
+
 pub fn server(reply: Reply, tls: bool) -> (SocketAddr, Option<ClientTls>) {
+    start(reply, tls, false)
+}
+
+/// A TLS server whose socket is `Choked`: its responses and the requests it reads move in
+/// small pieces, as they would through a full kernel buffer.
+pub fn server_with_full_socket(reply: Reply) -> (SocketAddr, Option<ClientTls>) {
+    start(reply, true, true)
+}
+
+fn start(reply: Reply, tls: bool, choked: bool) -> (SocketAddr, Option<ClientTls>) {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let (acceptor, client) = if tls {
         let ck = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
@@ -207,13 +306,15 @@ pub fn server(reply: Reply, tls: bool) -> (SocketAddr, Option<ClientTls>) {
             while let Ok((s, _)) = listener.accept().await {
                 let acceptor = acceptor.clone();
                 tokio::spawn(async move {
-                    match acceptor {
-                        Some(a) => {
-                            if let Ok(s) = a.accept(s).await {
-                                serve(s, reply).await
-                            }
+                    let Some(a) = acceptor else {
+                        return serve(s, reply).await;
+                    };
+                    if choked {
+                        if let Ok(s) = a.accept(Choked::new(s)).await {
+                            serve(s, reply).await
                         }
-                        None => serve(s, reply).await,
+                    } else if let Ok(s) = a.accept(s).await {
+                        serve(s, reply).await
                     }
                 });
             }

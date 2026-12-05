@@ -1,6 +1,6 @@
 mod common;
 
-use common::{ClientTls, Reply, SILENT, server};
+use common::{ClientTls, Reply, SILENT, server, server_with_full_socket};
 use fastpath::http::Conn;
 use std::future::Future;
 use std::io;
@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 const PATIENT: Duration = Duration::from_secs(30);
 const BRIEF: Duration = Duration::from_millis(200);
+/// Timeout for the full-socket tests: long enough for a slow but working peer.
+const CHOKED: Duration = Duration::from_secs(5);
 
 fn block_on<T>(work: impl Future<Output = T>) -> T {
     tokio::runtime::Builder::new_current_thread()
@@ -63,6 +65,52 @@ fn keep_alive_round_trips_small_and_large_bodies() {
             });
         }
     }
+}
+
+#[test]
+fn keep_alive_survives_many_large_round_trips() {
+    for tls in [false, true] {
+        let (addr, tls) = server(Reply::Echo { pad: 3 << 20 }, tls);
+        block_on(async {
+            let mut conn = connect(addr, tls, PATIENT).await.unwrap();
+            for seq in 1..=40 {
+                let body = get(&mut conn, seq).await.unwrap();
+                assert_eq!(body.len(), format!("7/{seq}:").len() + (3 << 20));
+                assert!(body.starts_with(format!("7/{seq}:").as_bytes()));
+            }
+        });
+    }
+}
+
+/// The peer's socket is full when the last records of a 3 MiB response are produced. Those
+/// records must still reach the client: the peer has to flush them, not leave them in rustls.
+#[test]
+fn a_large_tls_response_arrives_whole_through_a_full_socket() {
+    let (addr, tls) = server_with_full_socket(Reply::Echo { pad: 3 << 20 });
+    block_on(async {
+        let mut conn = connect(addr, tls, CHOKED).await.unwrap();
+        for seq in 1..=3 {
+            let body = get(&mut conn, seq).await.unwrap();
+            assert_eq!(body.len(), format!("7/{seq}:").len() + (3 << 20));
+        }
+    });
+}
+
+/// The same hazard on the way out: a request that fills the socket must be flushed, or its
+/// last records wait in rustls while the client waits for a response.
+#[test]
+fn a_large_tls_request_is_sent_whole_through_a_full_socket() {
+    let (addr, tls) = server_with_full_socket(Reply::Echo { pad: 10 });
+    block_on(async {
+        let mut conn = connect(addr, tls, CHOKED).await.unwrap();
+        conn.wbuf.clear();
+        conn.wbuf.extend_from_slice(b"GET /7/1 HTTP/1.1\r\nX-Pad: ");
+        conn.wbuf.resize(conn.wbuf.len() + (8 << 20), b'a');
+        conn.wbuf.extend_from_slice(b"\r\n\r\n");
+        let (status, body) = conn.roundtrip().await.unwrap();
+        assert_eq!(status, 200);
+        assert!(body.starts_with(b"7/1:"));
+    });
 }
 
 #[test]
