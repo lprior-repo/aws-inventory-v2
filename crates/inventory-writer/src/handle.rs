@@ -173,7 +173,7 @@ impl WriterHandle {
             inner: self.store.fleet_store(lease),
             writer: self,
             account: lease.account().clone(),
-            account_barrier: Arc::new(AccountBarrier::new()),
+            account_barrier: self.producer.account_barrier(lease.account()),
         }
     }
 }

@@ -308,6 +308,25 @@ async fn account_barrier_completes_while_an_unrelated_writer_lane_is_blocked() -
     Ok(())
 }
 
+#[tokio::test]
+async fn raw_submission_reuses_live_account_tracker() -> TestResult {
+    let (owner, backend) = actor(Mode::Success, 0, options(1))?;
+    let lease = support::leases("123456789012", 1)
+        .await?
+        .pop()
+        .ok_or("missing lease")?;
+    let account = lease.scope().account().clone();
+    let tracker = owner.producer.account_barrier(&account);
+    let ticket = owner.producer.enqueue(support::page(lease, 1)).await?;
+    let reused = owner.producer.account_barrier(&account);
+    assert!(Arc::ptr_eq(&tracker, &reused));
+    ticket.wait().await?;
+    owner.producer.flush_account(&reused).await?;
+    assert_eq!(backend.durable()?, vec![1]);
+    owner.drain(GRACE).await?;
+    Ok(())
+}
+
 #[test]
 fn starting_without_runtime_returns_error_without_spawning() -> TestResult {
     let backend = Controlled::new(Mode::Success, 0);

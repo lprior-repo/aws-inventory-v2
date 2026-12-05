@@ -1,9 +1,10 @@
 use std::{
-    sync::Arc,
+    collections::HashMap,
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    sync::{Arc, Mutex, Weak},
 };
 
-use inventory_core::inventory::ScopeKey;
+use inventory_core::inventory::{AccountId, ScopeKey};
 use inventory_engine::inventory::{
     BatchCommit, BatchCounts, ChangeStats, ScopeFinish, StoreError, WorkCommit, WorkCommitResult,
 };
@@ -173,6 +174,7 @@ pub(crate) struct Shared {
     pub bytes: Arc<Semaphore>,
     pub closing: CancellationToken,
     pub counters: Arc<Counters>,
+    pub account_barriers: Mutex<HashMap<AccountId, Weak<AccountBarrier>>>,
 }
 
 #[derive(Clone)]
@@ -182,8 +184,24 @@ pub(crate) struct Producer {
 }
 
 impl Producer {
+    pub(crate) fn account_barrier(&self, account: &AccountId) -> Arc<AccountBarrier> {
+        let mut barriers = match self.shared.account_barriers.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        barriers.retain(|_, barrier| barrier.strong_count() > 0);
+        if let Some(barrier) = barriers.get(account).and_then(Weak::upgrade) {
+            return barrier;
+        }
+        let barrier = Arc::new(AccountBarrier::new());
+        barriers.insert(account.clone(), Arc::downgrade(&barrier));
+        barrier
+    }
+
     pub(crate) async fn flush_account(&self, barrier: &AccountBarrier) -> Result<(), StoreError> {
-        barrier.wait(self.deadline()?).await
+        barrier.wait(self.deadline()?).await?;
+        stats::add(&self.shared.counters.barriers, 1);
+        Ok(())
     }
 
     pub async fn enqueue(&self, item: BatchCommit) -> Result<CommitTicket, StoreError> {
@@ -249,6 +267,9 @@ impl Producer {
             return Err(error::closed());
         }
         let kind = Kind::of(&item);
+        let account_barrier = Some(
+            account_barrier.unwrap_or_else(|| self.account_barrier(item.lease().scope().account())),
+        );
         if let Some(barrier) = &account_barrier {
             barrier.accepted();
         }
