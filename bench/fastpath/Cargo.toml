@@ -1,5 +1,5 @@
 [workspace]
-members = ["codegen", "fastpath", "fixtures", "mockserver", "bench", "sdkxml"]
+members = ["codegen", "fastpath", "fixtures", "mockserver", "bench", "sdkxml", "synth", "sweep"]
 resolver = "3"
 
 [workspace.package]

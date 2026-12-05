@@ -1,0 +1,25 @@
+<ListRolesResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/">
+  <ListRolesResult>
+    <IsTruncated>true</IsTruncated>
+    <Marker>PAGINATION-TOKEN-2</Marker>
+    <Roles>
+      <member>
+        <Path>/service-role/</Path>
+        <RoleName>lambda-exec</RoleName>
+        <RoleId>AROAEXAMPLE000000001</RoleId>
+        <Arn>arn:aws:iam::123456789012:role/service-role/lambda-exec</Arn>
+        <CreateDate>2012-05-09T16:11:10Z</CreateDate>
+      </member>
+      <member>
+        <Path>/</Path>
+        <RoleName>ci-deploy</RoleName>
+        <RoleId>AROAEXAMPLE000000002</RoleId>
+        <Arn>arn:aws:iam::123456789012:role/ci-deploy</Arn>
+        <CreateDate>2024-03-05T07:08:09.123Z</CreateDate>
+      </member>
+    </Roles>
+  </ListRolesResult>
+  <ResponseMetadata>
+    <RequestId>7a62c49f-347e-4fc4-9331-6e8eEXAMPLE</RequestId>
+  </ResponseMetadata>
+</ListRolesResponse>

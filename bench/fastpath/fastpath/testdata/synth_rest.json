@@ -1,0 +1,84 @@
+{
+  "smithy": "2.0",
+  "shapes": {
+    "synthrest#SynthRest": {
+      "type": "service",
+      "version": "2020-01-01",
+      "operations": [],
+      "resources": [],
+      "traits": {
+        "aws.protocols#restJson1": {},
+        "aws.auth#sigv4": {
+          "name": "synthrest"
+        },
+        "aws.api#service": {
+          "sdkId": "SynthRest",
+          "endpointPrefix": "synthrest"
+        }
+      }
+    },
+    "synthrest#GetThing": {
+      "type": "operation",
+      "input": {
+        "target": "synthrest#GetThingInput"
+      },
+      "output": {
+        "target": "synthrest#GetThingOutput"
+      },
+      "traits": {
+        "smithy.api#http": {
+          "method": "GET",
+          "uri": "/things/{Name}?fixed=yes",
+          "code": 200
+        }
+      }
+    },
+    "synthrest#GetThingInput": {
+      "type": "structure",
+      "members": {
+        "Name": {
+          "target": "smithy.api#String",
+          "traits": {
+            "smithy.api#httpLabel": {},
+            "smithy.api#required": {}
+          }
+        },
+        "Verbose": {
+          "target": "smithy.api#Boolean",
+          "traits": {
+            "smithy.api#httpQuery": "verbose"
+          }
+        },
+        "Filter": {
+          "target": "synthrest#FilterList",
+          "traits": {
+            "smithy.api#httpQuery": "filter"
+          }
+        },
+        "Tag": {
+          "target": "smithy.api#String",
+          "traits": {
+            "smithy.api#httpHeader": "X-Tag"
+          }
+        }
+      }
+    },
+    "synthrest#FilterList": {
+      "type": "list",
+      "member": {
+        "target": "smithy.api#String"
+      }
+    },
+    "synthrest#GetThingOutput": {
+      "type": "structure",
+      "members": {
+        "Name": {
+          "target": "smithy.api#String"
+        },
+        "Count": {
+          "target": "smithy.api#Integer"
+        }
+      }
+    }
+  }
+}

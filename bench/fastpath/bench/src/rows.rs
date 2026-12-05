@@ -25,16 +25,16 @@ fn timestamp(out: &mut CopyBuf, v: Option<&DateTime>) {
     }
 }
 
-pub fn views(out: &mut CopyBuf, views: &[String]) {
+pub fn views(out: &mut CopyBuf, prefix: &[u8], views: &[String]) {
     for v in views {
-        out.begin_row(1);
+        out.begin_prefixed_row(prefix, 1);
         out.bytes(v.as_bytes()).expect("field fits");
     }
 }
 
-pub fn resources(out: &mut CopyBuf, resources: &[Resource], scratch: &mut Vec<u8>) {
+pub fn resources(out: &mut CopyBuf, prefix: &[u8], resources: &[Resource], scratch: &mut Vec<u8>) {
     for r in resources {
-        out.begin_row(8);
+        out.begin_prefixed_row(prefix, 8);
         text(out, r.arn());
         text(out, r.owning_account_id());
         text(out, r.region());

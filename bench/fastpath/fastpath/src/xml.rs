@@ -7,7 +7,7 @@
 //! the five predefined entities and numeric character references, comments
 //! and processing instructions. CDATA and DOCTYPE are rejected, not guessed.
 
-use crate::json::{DecodeError, Kind, Span, write_string};
+use crate::json::{DecodeError, Kind, Span, push_text, write_string};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Tag {
@@ -31,16 +31,21 @@ mod simd {
     //! a runtime check; loads read exactly the borrowed 32-byte array.
     use std::arch::x86_64::*;
 
-    /// Bits for `<` and `&` in a 32-byte window.
+    /// Bits for `<`, `&`, and bytes that are >= 0x80 or NUL (`bad`) in a 32-byte window.
     #[inline(always)]
-    pub fn lt_amp(p: &[u8; 32]) -> (u32, u32) {
+    pub fn lt_amp(p: &[u8; 32]) -> (u32, u32, u32) {
         unsafe {
             let v = _mm256_loadu_si256(p.as_ptr().cast());
             let lt =
                 _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'<' as i8))) as u32;
             let amp =
                 _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'&' as i8))) as u32;
-            (lt, amp)
+            // High bit (>= 0x80) or NUL: movemask reads the high bit of each lane.
+            let bad = _mm256_movemask_epi8(_mm256_or_si256(
+                v,
+                _mm256_cmpeq_epi8(v, _mm256_setzero_si256()),
+            )) as u32;
+            (lt, amp, bad)
         }
     }
 
@@ -101,9 +106,19 @@ mod simd {
     }
 
     #[inline(always)]
-    pub fn lt_amp(p: &[u8; 32]) -> (u32, u32) {
+    #[allow(unused_unsafe)]
+    pub fn lt_amp(p: &[u8; 32]) -> (u32, u32, u32) {
         let v = load(p);
-        (eq(v, b'<'), eq(v, b'&'))
+        // Bad = >= 0x80 or NUL.
+        let bad = unsafe {
+            let hi = vdupq_n_u8(0x80);
+            let zero = vdupq_n_u8(0);
+            mask32(
+                vorrq_u8(vcgeq_u8(v.0, hi), vceqq_u8(v.0, zero)),
+                vorrq_u8(vcgeq_u8(v.1, hi), vceqq_u8(v.1, zero)),
+            )
+        };
+        (eq(v, b'<'), eq(v, b'&'), bad)
     }
 
     #[inline(always)]
@@ -145,29 +160,35 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
         &self.b[t.name_start as usize..t.name_end as usize]
     }
 
-    /// Position of the next `<` at or after `from`, and whether a `&` was seen first.
+    /// Position of the next `<` at or after `from`; whether a `&` was seen first; and
+    /// whether a byte before it is NUL or >= 0x80 (the text is then `Span::dirty`).
     #[inline(always)]
-    fn find_lt(&self, from: usize) -> Result<(usize, bool), DecodeError> {
+    fn find_lt(&self, from: usize) -> Result<(usize, bool, bool), DecodeError> {
         let mut at = from;
         let mut amp = false;
+        let mut dirty = false;
         #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if SIMD {
             while let Some(w) = self.b.get(at..at + 32) {
-                let (lt, a) = simd::lt_amp(w.try_into().unwrap_or(&[0; 32]));
+                let (lt, a, bad) = simd::lt_amp(w.try_into().unwrap_or(&[0; 32]));
                 if lt != 0 {
                     let k = lt.trailing_zeros();
-                    amp |= a & ((1u32 << k) - 1) != 0;
-                    return Ok((at + k as usize, amp));
+                    let below = (1u32 << k) - 1;
+                    amp |= a & below != 0;
+                    dirty |= bad & below != 0;
+                    return Ok((at + k as usize, amp, dirty));
                 }
                 amp |= a != 0;
+                dirty |= bad != 0;
                 at += 32;
             }
         }
         while let Some(&c) = self.b.get(at) {
             if c == b'<' {
-                return Ok((at, amp));
+                return Ok((at, amp, dirty));
             }
             amp |= c == b'&';
+            dirty |= c == 0 || c >= 0x80;
             at += 1;
         }
         Err(DecodeError::Eof)
@@ -186,7 +207,7 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
     #[inline(always)]
     pub fn lt(&mut self) -> Result<usize, DecodeError> {
         loop {
-            let (lt, _) = self.find_lt(self.i)?;
+            let (lt, _, _) = self.find_lt(self.i)?;
             match self.b.get(lt + 1) {
                 Some(b'!') => {
                     if self.b.get(lt..lt + 4) == Some(b"<!--") {
@@ -225,13 +246,20 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
     /// when it is the exact length, otherwise searches for `>`.
     #[inline(always)]
     pub fn close_tag(&mut self, lt: usize, t: Tag) -> Result<(), DecodeError> {
-        let gt = lt + 2 + (t.name_end - t.name_start) as usize;
-        if self.b.get(gt) == Some(&b'>') {
-            self.i = gt + 1;
-            Ok(())
-        } else {
-            self.close(lt)
+        let start = lt + 2;
+        let mut end = start;
+        while let Some(&c) = self.b.get(end) {
+            if c == b'>' || c <= b' ' {
+                break;
+            }
+            end += 1;
         }
+        let expected = &self.b[t.name_start as usize..t.name_end as usize];
+        if self.b.get(start..end) != Some(expected) {
+            return Err(DecodeError::Type(lt));
+        }
+        self.i = self.find_byte(end, b'>')? + 1;
+        Ok(())
     }
 
     /// XML text span -> JSON string. Values up to 32 bytes with nothing to
@@ -245,7 +273,9 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
             if let Some(w) = self.b.get(a..a + 32) {
                 let w: &[u8; 32] = w.try_into().unwrap_or(&[0; 32]);
                 let special = simd::json_special(w) & (((1u64 << len) - 1) as u32);
-                if special == 0 {
+                // Bytes >= 0x80 and NUL are not "special" for JSON, but PostgreSQL needs them
+                // checked (see `json::push_text`).
+                if special == 0 && !s.dirty {
                     out.reserve(34 + 32);
                     let at = out.len();
                     // SAFETY: capacity >= at + 66 (reserved above); we write the
@@ -341,10 +371,11 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
                 start: self.i as u32,
                 end: self.i as u32,
                 kind: Kind::Str,
+                dirty: false,
             });
         }
         let start = self.i;
-        let (lt, amp) = self.find_lt(start)?;
+        let (lt, amp, dirty) = self.find_lt(start)?;
         if !self.is_close(lt) {
             return Err(DecodeError::Type(lt));
         }
@@ -360,6 +391,7 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
             start: start as u32,
             end: lt as u32,
             kind: if amp { Kind::StrEsc } else { Kind::Str },
+            dirty,
         })
     }
 
@@ -405,34 +437,49 @@ fn entity(raw: &[u8], i: usize) -> Result<(char, usize), DecodeError> {
         b"gt" => '>',
         b"quot" => '"',
         b"apos" => '\'',
-        [b'#', b'x' | b'X', hex @ ..] => {
-            let v = std::str::from_utf8(hex)
-                .ok()
-                .and_then(|h| u32::from_str_radix(h, 16).ok());
-            v.and_then(char::from_u32).ok_or(DecodeError::Escape(i))?
-        }
-        [b'#', dec @ ..] => {
-            let v = std::str::from_utf8(dec)
-                .ok()
-                .and_then(|d| d.parse::<u32>().ok());
-            v.and_then(char::from_u32).ok_or(DecodeError::Escape(i))?
-        }
+        [b'#', b'x' | b'X', hex @ ..] => char_ref(hex, 16, i)?,
+        [b'#', dec @ ..] => char_ref(dec, 10, i)?,
         _ => return Err(DecodeError::Escape(i)),
     };
     Ok((ch, semi + 1))
 }
 
-/// Append XML text with entities decoded.
+/// Value of a numeric character reference (`digits` in `radix`). A character XML allows is
+/// returned as is; NUL, surrogates, non-characters and values past U+10FFFF become U+FFFD.
+/// Digits of the wrong radix are malformed.
+fn char_ref(digits: &[u8], radix: u32, at: usize) -> Result<char, DecodeError> {
+    if digits.is_empty() || !digits.iter().all(|&b| (b as char).is_digit(radix)) {
+        return Err(DecodeError::Escape(at));
+    }
+    let value = std::str::from_utf8(digits)
+        .ok()
+        .and_then(|d| u32::from_str_radix(d, radix).ok());
+    Ok(value
+        .and_then(char::from_u32)
+        .filter(|&c| is_xml_char(c))
+        .unwrap_or('\u{FFFD}'))
+}
+
+/// The `Char` production of XML 1.0.
+fn is_xml_char(c: char) -> bool {
+    matches!(
+        c,
+        '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}'
+    )
+}
+
+/// Append XML text with entities decoded. Plain runs are checked as UTF-8 text
+/// (see `json::push_text`), so an invalid byte or NUL becomes U+FFFD.
 pub fn unescape_into(raw: &[u8], out: &mut Vec<u8>) -> Result<(), DecodeError> {
     let mut i = 0;
     while let Some(off) = memchr::memchr(b'&', &raw[i..]) {
-        out.extend_from_slice(&raw[i..i + off]);
+        push_text(out, &raw[i..i + off]);
         let (ch, n) = entity(raw, i + off)?;
         let mut tmp = [0u8; 4];
         out.extend_from_slice(ch.encode_utf8(&mut tmp).as_bytes());
         i += off + n;
     }
-    out.extend_from_slice(&raw[i..]);
+    push_text(out, &raw[i..]);
     Ok(())
 }
 
@@ -441,7 +488,13 @@ pub fn unescape_into(raw: &[u8], out: &mut Vec<u8>) -> Result<(), DecodeError> {
 pub fn json_str(out: &mut Vec<u8>, src: &[u8], s: Span) -> Result<(), DecodeError> {
     let raw = &src[s.start as usize..s.end as usize];
     if s.kind != Kind::StrEsc {
-        write_string(out, raw);
+        if s.dirty {
+            let mut tmp = Vec::with_capacity(raw.len());
+            push_text(&mut tmp, raw);
+            write_string(out, &tmp);
+        } else {
+            write_string(out, raw);
+        }
         return Ok(());
     }
     // Rare path (entity references present): decode, then JSON-escape.
@@ -451,30 +504,142 @@ pub fn json_str(out: &mut Vec<u8>, src: &[u8], s: Span) -> Result<(), DecodeErro
     Ok(())
 }
 
-/// XML numeric text -> JSON number (validated; empty -> null).
+/// XML numeric text -> JSON number (validated; empty -> null). Smithy's non-finite doubles
+/// (`NaN`, `Infinity`, `-Infinity`) stay strings, as the model's JSON form requires.
 #[inline(always)]
 pub fn json_num(out: &mut Vec<u8>, src: &[u8], s: Span) -> Result<(), DecodeError> {
-    let raw = &src[s.start as usize..s.end as usize];
-    let raw = trim(raw);
+    let raw = trim(&src[s.start as usize..s.end as usize]);
     if raw.is_empty() {
         out.extend_from_slice(b"null");
         return Ok(());
     }
-    if !raw
-        .iter()
-        .all(|&c| matches!(c, b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E'))
-    {
-        // Smithy XML encodes non-finite doubles as NaN/Infinity: keep them as strings.
-        return match raw {
-            b"NaN" | b"Infinity" | b"-Infinity" => {
-                write_string(out, raw);
-                Ok(())
-            }
-            _ => Err(DecodeError::Number(s.start as usize)),
-        };
+    match raw {
+        b"NaN" | b"Infinity" | b"-Infinity" => {
+            write_string(out, raw);
+            Ok(())
+        }
+        _ => write_json_number(out, raw).ok_or(DecodeError::Number(s.start as usize)),
     }
-    out.extend_from_slice(raw);
-    Ok(())
+}
+
+/// Writes `raw` as a JSON number. Accepts an optional sign (a leading `+` is dropped) and
+/// leading zeros (dropped), then the fraction and exponent of the JSON grammar. Anything
+/// else, including `1-2`, `+`, `e5`, `1.` and `01.5e`, returns `None` and writes nothing.
+fn write_json_number(out: &mut Vec<u8>, raw: &[u8]) -> Option<()> {
+    let mut i = 0;
+    let neg = match raw.first()? {
+        b'-' => {
+            i = 1;
+            true
+        }
+        b'+' => {
+            i = 1;
+            false
+        }
+        _ => false,
+    };
+    let int_start = i;
+    while raw.get(i).is_some_and(u8::is_ascii_digit) {
+        i += 1;
+    }
+    let int = &raw[int_start..i];
+    if int.is_empty() {
+        return None;
+    }
+    let int = match int.iter().position(|&c| c != b'0') {
+        Some(p) => &int[p..],
+        None => b"0",
+    };
+    let mut frac: &[u8] = &[];
+    if raw.get(i) == Some(&b'.') {
+        i += 1;
+        let fs = i;
+        while raw.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        if i == fs {
+            return None;
+        }
+        frac = &raw[fs..i];
+    }
+    let mut exp: &[u8] = &[];
+    if matches!(raw.get(i), Some(b'e' | b'E')) {
+        i += 1;
+        let es = i;
+        if matches!(raw.get(i), Some(b'+' | b'-')) {
+            i += 1;
+        }
+        let ds = i;
+        while raw.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        if i == ds {
+            return None;
+        }
+        exp = &raw[es..i];
+    }
+    if i != raw.len() {
+        return None;
+    }
+    if neg {
+        out.push(b'-');
+    }
+    out.extend_from_slice(int);
+    if !frac.is_empty() {
+        out.push(b'.');
+        out.extend_from_slice(frac);
+    }
+    if !exp.is_empty() {
+        out.push(b'e');
+        out.extend_from_slice(exp);
+    }
+    Some(())
+}
+
+/// Span of `scratch[start..end]` for a nested value. Offsets are u32 in `Span`, so a
+/// scratch buffer that reaches `u32::MAX` bytes is rejected rather than wrapped.
+#[inline(always)]
+pub fn scratch_span(start: usize, end: usize) -> Result<Span, DecodeError> {
+    match (u32::try_from(start), u32::try_from(end)) {
+        (Ok(a), Ok(b)) if b < u32::MAX => Ok(Span {
+            start: a,
+            end: b,
+            kind: Kind::Container,
+            dirty: false,
+        }),
+        _ => Err(DecodeError::TooLarge),
+    }
+}
+
+thread_local! {
+    static SCRATCH: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
+}
+
+/// Largest scratch buffer kept for the next page. Larger ones are freed on drop so one big
+/// page does not pin its memory on the thread.
+const SCRATCH_KEEP: usize = 1 << 20;
+
+/// Per-thread scratch for nested values. Taken at the start of a page and returned on drop,
+/// so steady-state pages reuse one allocation instead of allocating per page.
+pub struct Scratch(Vec<u8>);
+
+impl Scratch {
+    pub fn take() -> Self {
+        Scratch(SCRATCH.try_with(std::cell::Cell::take).unwrap_or_default())
+    }
+
+    pub fn buf(&mut self) -> &mut Vec<u8> {
+        &mut self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let v = std::mem::take(&mut self.0);
+        if v.capacity() <= SCRATCH_KEEP {
+            let _ = SCRATCH.try_with(|c| c.set(v));
+        }
+    }
 }
 
 #[inline(always)]
@@ -585,6 +750,7 @@ mod tests {
                 start: 0,
                 end: 10,
                 kind: Kind::StrEsc,
+                dirty: false,
             },
         )
         .unwrap();
@@ -597,6 +763,7 @@ mod tests {
                 start: 11,
                 end: 13,
                 kind: Kind::Str,
+                dirty: false,
             },
         )
         .unwrap();
@@ -607,6 +774,7 @@ mod tests {
                 start: 14,
                 end: 18,
                 kind: Kind::Str,
+                dirty: false,
             },
         )
         .unwrap();
@@ -614,5 +782,70 @@ mod tests {
         let mut q = Vec::new();
         write_query_value(&mut q, b"a+b/c= d~");
         assert_eq!(q, b"a%2Bb%2Fc%3D%20d~");
+    }
+}
+
+#[cfg(test)]
+mod value_tests {
+    use super::*;
+
+    fn num(raw: &str) -> Result<String, DecodeError> {
+        let src = raw.as_bytes();
+        let s = Span {
+            start: 0,
+            end: src.len() as u32,
+            kind: Kind::Num,
+            dirty: false,
+        };
+        let mut out = Vec::new();
+        json_num(&mut out, src, s).map(|()| String::from_utf8(out).unwrap())
+    }
+
+    #[test]
+    fn xml_numbers_become_valid_json_numbers() {
+        assert_eq!(num("42").unwrap(), "42");
+        assert_eq!(num("-0.5e+10").unwrap(), "-0.5e+10");
+        assert_eq!(num("+7").unwrap(), "7");
+        assert_eq!(num("007").unwrap(), "7");
+        assert_eq!(num(" 12 ").unwrap(), "12");
+        assert_eq!(num("").unwrap(), "null");
+        assert_eq!(num("NaN").unwrap(), "\"NaN\"");
+        assert_eq!(num("-Infinity").unwrap(), "\"-Infinity\"");
+    }
+
+    #[test]
+    fn malformed_xml_numbers_are_rejected() {
+        for bad in [
+            "1-2", "+", "-", "e5", "1.", ".5", "1e", "1e+", "--1", "1.2.3", "0x1f", "1 2", "5e5e5",
+        ] {
+            assert!(
+                matches!(num(bad), Err(DecodeError::Number(0))),
+                "accepted {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn scratch_offsets_stop_before_u32_max() {
+        assert_eq!(scratch_span(0, 10).unwrap().end, 10);
+        assert!(matches!(
+            scratch_span(0, u32::MAX as usize),
+            Err(DecodeError::TooLarge)
+        ));
+        assert!(matches!(
+            scratch_span(0, u32::MAX as usize + 1),
+            Err(DecodeError::TooLarge)
+        ));
+    }
+
+    #[test]
+    fn scratch_buffer_is_kept_for_the_next_page() {
+        let capacity = {
+            let mut s = Scratch::take();
+            s.buf().extend_from_slice(&[0u8; 4096]);
+            s.buf().capacity()
+        };
+        let again = Scratch::take();
+        assert!(again.0.capacity() >= capacity);
     }
 }

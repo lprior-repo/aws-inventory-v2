@@ -4,7 +4,7 @@
 //! are unescaped directly into the output with a back-patched length, so no
 //! field ever lives in its own allocation.
 
-use crate::json::{DecodeError, Kind, Span, unescape_into};
+use crate::json::{DecodeError, Kind, Span, jsonb_sanitize, push_text, unescape_into};
 
 pub const HEADER: &[u8; 19] = b"PGCOPY\n\xff\r\n\0\0\0\0\0\0\0\0\0";
 const PG_EPOCH_UNIX: i64 = 946_684_800;
@@ -52,6 +52,16 @@ impl CopyBuf {
         self.rows += 1;
     }
 
+    /// Start a row of `fields` data columns preceded by the prefix columns:
+    /// writes the field count (`fields` + 2) and the pre-encoded prefix bytes.
+    #[inline(always)]
+    pub fn begin_prefixed_row(&mut self, prefix: &[u8], fields: i16) {
+        self.buf
+            .extend_from_slice(&(fields + PREFIX_FIELDS).to_be_bytes());
+        self.buf.extend_from_slice(prefix);
+        self.rows += 1;
+    }
+
     #[inline(always)]
     pub fn null(&mut self) {
         self.buf.extend_from_slice(&(-1i32).to_be_bytes());
@@ -72,10 +82,8 @@ impl CopyBuf {
         Ok(())
     }
 
-    /// Length-prefixed field copied from `src[start..end]`. Fields up to 32
-    /// bytes use one unaligned 32-byte load/store ("wild copy"): it may read
-    /// past `end` (bounded by `src`) and write past the field into reserved
-    /// capacity, which the next field or `set_len` overwrites/ignores.
+    /// Copies `src[start..end]` as a length-prefixed field, with `prefix` byte first if given.
+    /// Callers rewrite text the scanner flagged (`Span::dirty`) before they get here.
     #[inline(always)]
     fn field(
         &mut self,
@@ -108,8 +116,8 @@ impl CopyBuf {
             if body <= 256 && start + chunks * 32 <= src.len() {
                 for k in 0..chunks {
                     let o = k * 32;
-                    (d.add(o) as *mut [u8; 32])
-                        .write_unaligned((s.add(o) as *const [u8; 32]).read_unaligned());
+                    let block = (s.add(o) as *const [u8; 32]).read_unaligned();
+                    (d.add(o) as *mut [u8; 32]).write_unaligned(block);
                 }
             } else {
                 std::ptr::copy_nonoverlapping(s, d, body);
@@ -119,10 +127,20 @@ impl CopyBuf {
         Ok(())
     }
 
+    /// Length-prefixed field holding `raw` as text PostgreSQL accepts (see `json::push_text`).
+    #[inline(always)]
+    fn text_checked(&mut self, raw: &[u8]) -> Result<(), DecodeError> {
+        let at = self.buf.len();
+        self.buf.extend_from_slice(&[0; 4]);
+        push_text(&mut self.buf, raw);
+        self.patch_len(at)
+    }
+
     #[inline(always)]
     pub fn text(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
         let raw = &src[s.start as usize..s.end as usize];
         match s.kind {
+            Kind::Str if s.dirty => self.text_checked(raw),
             Kind::Str => self.field(None, src, s.start as usize, s.end as usize),
             Kind::StrEsc => {
                 let at = self.buf.len();
@@ -179,6 +197,15 @@ impl CopyBuf {
         self.buf.extend_from_slice(&8i32.to_be_bytes());
         self.buf.extend_from_slice(&v.to_bits().to_be_bytes());
         Ok(())
+    }
+
+    /// Text that may arrive as a JSON number (bigInteger/bigDecimal): copied as written.
+    #[inline(always)]
+    pub fn text_any(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
+        match s.kind {
+            Kind::Num => self.field(None, src, s.start as usize, s.end as usize),
+            _ => self.text(src, s),
+        }
     }
 
     #[inline(always)]
@@ -250,6 +277,14 @@ impl CopyBuf {
             Kind::Str | Kind::StrEsc => (s.start as usize - 1, s.end as usize + 1),
             _ => (s.start as usize, s.end as usize),
         };
+        // Text holding NUL, invalid UTF-8 or any escape is rewritten; the rest is copied.
+        if s.dirty || s.kind == Kind::StrEsc {
+            let at = self.buf.len();
+            self.buf.extend_from_slice(&[0; 4]);
+            self.buf.push(1);
+            jsonb_sanitize(&mut self.buf, &src[a..b])?;
+            return self.patch_len(at);
+        }
         self.field(Some(1), src, a, b)
     }
 }
@@ -270,6 +305,7 @@ impl CopyBuf {
                 crate::xml::unescape_into(&src[s.start as usize..s.end as usize], &mut self.buf)?;
                 self.patch_len(at)
             }
+            _ if s.dirty => self.text_checked(&src[s.start as usize..s.end as usize]),
             _ => self.field(None, src, s.start as usize, s.end as usize),
         }
     }
@@ -323,14 +359,29 @@ impl CopyBuf {
         Ok(())
     }
 
+    /// XML/query timestamps are ISO-8601 by default.
     #[inline(always)]
-    pub fn xml_timestamptz(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
+    pub fn xml_timestamptz_rfc3339(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
+        self.xml_timestamp(src, s, rfc3339_to_pg_us)
+    }
+
+    /// XML timestamps with `timestampFormat "epoch-seconds"`.
+    #[inline(always)]
+    pub fn xml_timestamptz_epoch(&mut self, src: &[u8], s: Span) -> Result<(), DecodeError> {
+        self.xml_timestamp(src, s, epoch_to_pg_us)
+    }
+
+    #[inline(always)]
+    fn xml_timestamp(
+        &mut self,
+        src: &[u8],
+        s: Span,
+        parse: fn(&[u8]) -> Option<i64>,
+    ) -> Result<(), DecodeError> {
         match Self::xml_scalar(src, s) {
             None => self.null(),
             Some(v) => {
-                let us = rfc3339_to_pg_us(v)
-                    .or_else(|| epoch_to_pg_us(v))
-                    .ok_or(DecodeError::Timestamp(s.start as usize))?;
+                let us = parse(v).ok_or(DecodeError::Timestamp(s.start as usize))?;
                 self.timestamptz_us(us);
             }
         }
@@ -350,6 +401,24 @@ impl CopyBuf {
     }
 }
 
+/// Number of prefix columns (`sweep_id`, `region`).
+pub const PREFIX_FIELDS: i16 = 2;
+
+/// PGCOPY bytes for the prefix columns `sweep_id int8, region text`, to be
+/// passed to every decoder of one chain. Regions longer than i32::MAX bytes
+/// are truncated (AWS region names are short).
+pub fn row_prefix(sweep_id: i64, region: &str) -> Vec<u8> {
+    let bytes = region.as_bytes();
+    let len = bytes.len().min(i32::MAX as usize);
+    let mut out = Vec::with_capacity(8 + 4 + len + 2);
+    out.extend_from_slice(&8i32.to_be_bytes());
+    out.extend_from_slice(&sweep_id.to_be_bytes());
+    out.extend_from_slice(&(len as i32).to_be_bytes());
+    out.extend_from_slice(&bytes[..len]);
+    out
+}
+
+/// Optionally signed decimal integer. Accumulates negatively so `i64::MIN` parses.
 #[inline(always)]
 fn parse_i64(b: &[u8]) -> Option<i64> {
     let (neg, digits) = match b.first()? {
@@ -364,9 +433,9 @@ fn parse_i64(b: &[u8]) -> Option<i64> {
         if !d.is_ascii_digit() {
             return None;
         }
-        v = v.checked_mul(10)?.checked_add((d - b'0') as i64)?;
+        v = v.checked_mul(10)?.checked_sub((d - b'0') as i64)?;
     }
-    Some(if neg { -v } else { v })
+    if neg { Some(v) } else { v.checked_neg() }
 }
 
 #[inline(always)]
@@ -451,23 +520,34 @@ pub fn rfc3339_to_pg_us(b: &[u8]) -> Option<i64> {
 }
 
 /// Epoch seconds with optional fraction -> microseconds since 2000-01-01 UTC.
+/// `None` on malformed text or when the result does not fit in `i64`.
 #[inline(always)]
 pub fn epoch_to_pg_us(b: &[u8]) -> Option<i64> {
     if b.iter().any(|&c| c == b'e' || c == b'E') {
         let v: f64 = std::str::from_utf8(b).ok()?.parse().ok()?;
-        return Some(((v - PG_EPOCH_UNIX as f64) * 1e6) as i64);
+        let us = (v - PG_EPOCH_UNIX as f64) * 1e6;
+        if !us.is_finite() || us < i64::MIN as f64 || us >= i64::MAX as f64 {
+            return None;
+        }
+        return Some(us as i64);
     }
     let (neg, b) = match b.first()? {
         b'-' => (true, &b[1..]),
         _ => (false, b),
     };
     let dot = b.iter().position(|&c| c == b'.');
-    let whole = parse_i64(&b[..dot.unwrap_or(b.len())])?;
+    let int = &b[..dot.unwrap_or(b.len())];
+    if int.is_empty() || !int.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let mut whole: i64 = 0;
+    for &c in int {
+        whole = whole.checked_mul(10)?.checked_add((c - b'0') as i64)?;
+    }
     let mut frac = 0i64;
     if let Some(d) = dot {
-        let f = &b[d + 1..];
         let mut n = 0;
-        for &c in f {
+        for &c in &b[d + 1..] {
             if !c.is_ascii_digit() {
                 return None;
             }
@@ -480,9 +560,9 @@ pub fn epoch_to_pg_us(b: &[u8]) -> Option<i64> {
             frac *= 10;
         }
     }
-    let us = whole * 1_000_000 + frac;
-    let us = if neg { -us } else { us };
-    Some(us - PG_EPOCH_UNIX * 1_000_000)
+    let us = whole.checked_mul(1_000_000)?.checked_add(frac)?;
+    let us = if neg { us.checked_neg()? } else { us };
+    us.checked_sub(PG_EPOCH_UNIX.checked_mul(1_000_000)?)
 }
 
 #[cfg(test)]
@@ -505,5 +585,24 @@ mod tests {
     fn epoch_seconds() {
         assert_eq!(epoch_to_pg_us(b"946684800"), Some(0));
         assert_eq!(epoch_to_pg_us(b"946684801.25"), Some(1_250_000));
+    }
+
+    #[test]
+    fn integers_parse_including_i64_min() {
+        assert_eq!(parse_i64(b"-9223372036854775808"), Some(i64::MIN));
+        assert_eq!(parse_i64(b"9223372036854775807"), Some(i64::MAX));
+        assert_eq!(parse_i64(b"9223372036854775808"), None);
+        assert_eq!(parse_i64(b"-9223372036854775809"), None);
+        assert_eq!(parse_i64(b"-"), None);
+        assert_eq!(parse_i64(b"1-2"), None);
+    }
+
+    #[test]
+    fn epoch_overflow_is_none_not_wrapped() {
+        assert_eq!(epoch_to_pg_us(b"9223372036854775807"), None);
+        assert_eq!(epoch_to_pg_us(b"-9223372036854775808"), None);
+        assert_eq!(epoch_to_pg_us(b"1e300"), None);
+        assert_eq!(epoch_to_pg_us(b"--5"), None);
+        assert_eq!(epoch_to_pg_us(b"5."), Some((5 - PG_EPOCH_UNIX) * 1_000_000));
     }
 }

@@ -32,6 +32,21 @@ pub struct Signer {
 }
 
 const HEX: &[u8; 16] = b"0123456789abcdef";
+const UPPER: &[u8; 16] = b"0123456789ABCDEF";
+
+/// Lower-case hex SHA-256 of `data`, on the stack: the payload hash of a request.
+pub fn hex_sha256(data: &[u8]) -> [u8; 64] {
+    let mut out = [0u8; 64];
+    for (i, &b) in digest::digest(&digest::SHA256, data)
+        .as_ref()
+        .iter()
+        .enumerate()
+    {
+        out[2 * i] = HEX[(b >> 4) as usize];
+        out[2 * i + 1] = HEX[(b & 15) as usize];
+    }
+    out
+}
 
 #[inline(always)]
 fn hex_into(out: &mut Vec<u8>, bytes: &[u8]) {
@@ -41,7 +56,27 @@ fn hex_into(out: &mut Vec<u8>, bytes: &[u8]) {
     }
 }
 
+/// Canonical URI: the request path with every byte outside the unreserved set and `/`
+/// percent-encoded once more. S3 is the exception: its path is used as sent. `path` is
+/// already encoded once (the request line), so a label `a b` becomes `a%2520b`.
+pub fn canonical_uri(service: &str, path: &[u8], out: &mut Vec<u8>) {
+    if service == "s3" {
+        out.extend_from_slice(path);
+        return;
+    }
+    for &b in path {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'/') {
+            out.push(b);
+        } else {
+            out.push(b'%');
+            out.push(UPPER[(b >> 4) as usize]);
+            out.push(UPPER[(b & 15) as usize]);
+        }
+    }
+}
+
 /// A header to sign. Names must be lowercase and the slice sorted by name.
+#[derive(Clone, Copy)]
 pub struct Header<'a> {
     pub name: &'a str,
     pub value: &'a [u8],
@@ -99,6 +134,8 @@ impl Signer {
     }
 
     /// Append the `Authorization` header value to `out`.
+    /// `path` is the request-line path (encoded once), `query` the canonical query string,
+    /// `payload_hash` the lower-case hex SHA-256 of the body (computed once by the caller).
     /// `amz_date` is `YYYYMMDDTHHMMSSZ` and must also be present in `headers`.
     pub fn authorization(
         &mut self,
@@ -106,7 +143,7 @@ impl Signer {
         path: &str,
         query: &str,
         headers: &[Header<'_>],
-        body: &[u8],
+        payload_hash: &[u8],
         amz_date: &[u8; 16],
         out: &mut Vec<u8>,
     ) {
@@ -123,7 +160,7 @@ impl Signer {
         c.clear();
         c.extend_from_slice(method.as_bytes());
         c.push(b'\n');
-        c.extend_from_slice(path.as_bytes());
+        canonical_uri(&self.service, path.as_bytes(), c);
         c.push(b'\n');
         c.extend_from_slice(query.as_bytes());
         c.push(b'\n');
@@ -162,7 +199,7 @@ impl Signer {
         }
         c.extend_from_slice(&self.signed);
         c.push(b'\n');
-        hex_into(c, digest::digest(&digest::SHA256, body).as_ref());
+        c.extend_from_slice(payload_hash);
         ctx.update(c);
         let canonical_hash = ctx.finish();
 

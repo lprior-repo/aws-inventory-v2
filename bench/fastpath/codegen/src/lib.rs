@@ -1,70 +1,111 @@
-//! Smithy JSON AST -> Rust code generator.
+//! Smithy JSON AST -> Rust code generator (build time).
 //!
-//! For each requested paginated list operation on a JSON-protocol service
-//! (restJson1, awsJson1_0, awsJson1_1) this emits:
+//! For each requested operation this emits a module with:
+//! * `Input` and `encode_body` (JSON or form body writer) and `encode_request`
+//!   (registry entry point: method, path, headers, body),
+//! * `decode_page` (single-pass decoder writing PostgreSQL COPY tuples, each
+//!   prefixed with the caller's `sweep_id, region` bytes),
+//! * `COLUMNS`, `create_table`, `META` and the registry `ENTRY`.
 //!
-//! * a borrowed `Input` struct and an `encode_body` that writes the exact
-//!   request body bytes into a reusable buffer,
-//! * a `decode_page` that scans the response body once and writes PostgreSQL
-//!   binary COPY tuples for every item straight into a `CopyBuf` — no typed
-//!   structs, no intermediate record, no per-field allocation,
-//! * the column list and `CREATE TABLE` DDL that matches those tuples.
-//!
-//! Item structures become one column per member. Scalars map to native
-//! PostgreSQL types; anything nested (structures, lists, maps, documents) is
-//! stored as `jsonb` by slicing the raw response bytes, so it is never parsed
-//! into a tree on the client.
+//! Protocols: restJson1 (POST with JSON body), awsJson1_0, awsJson1_1,
+//! awsQuery and ec2Query. Anything else fails with an error naming the op.
 
 use serde_json::{Map, Value};
 use std::fmt::Write as _;
 
+mod common;
+mod json;
+mod plan;
 mod xml;
+
+/// Two columns every generated table starts with.
+pub const PREFIX_COLUMNS: &[(&str, &str)] = &[("sweep_id", "int8"), ("region", "text")];
+
+/// Constant request member: sent on every call, not exposed in `Input`.
+#[derive(Debug, Clone, Copy)]
+pub enum FixedValue {
+    Str(&'static str),
+    List(&'static [&'static str]),
+}
+
+/// One operation to generate. `items` overrides (or supplies, for
+/// non-paginated operations) the output path of the row list; `Some("")`
+/// means the output structure itself is the single row.
+#[derive(Debug, Clone, Copy)]
+pub struct OpSpec {
+    pub name: &'static str,
+    pub items: Option<&'static str>,
+    pub fixed: &'static [(&'static str, FixedValue)],
+    /// `(input member, size)`: the page-size member and its default when the model
+    /// gives it no `smithy.api#range` maximum. When the model has a maximum that differs,
+    /// the model's value wins and the build gets a warning.
+    pub page_size: Option<(&'static str, i64)>,
+    /// Top-level item members dropped from the generated row entirely: never decoded,
+    /// never stored (for example secrets such as Lambda environment variables). The
+    /// members must exist in the item structure.
+    pub omit: &'static [&'static str],
+}
+
+/// Registry constant path for one operation: `&<module>::<op>::ENTRY`.
+pub fn entry_path(module: &str, op: &str) -> String {
+    format!("&{module}::{}::ENTRY", snake(op))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Protocol {
     RestJson1,
+    RestXml,
     AwsJson10,
     AwsJson11,
     AwsQuery,
     Ec2Query,
 }
 
+/// Column types. Text-like kinds share SQL `text` but differ in how the
+/// value is copied from the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TsFormat {
-    DateTime,
-    EpochSeconds,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Col {
+pub(crate) enum Col {
     Text,
+    /// JSON bigInteger/bigDecimal: a number or a string, copied as written.
+    TextAny,
     Int8,
     Bool,
     Float8,
-    Timestamp(TsFormat),
+    TsDateTime,
+    TsEpoch,
     Json,
 }
 
 impl Col {
-    fn sql(self) -> &'static str {
+    pub(crate) fn sql(self) -> &'static str {
         match self {
-            Col::Text => "text",
+            Col::Text | Col::TextAny => "text",
             Col::Int8 => "bigint",
             Col::Bool => "boolean",
             Col::Float8 => "double precision",
-            Col::Timestamp(_) => "timestamptz",
+            Col::TsDateTime | Col::TsEpoch => "timestamptz",
             Col::Json => "jsonb",
         }
     }
-    fn writer(self) -> &'static str {
-        match self {
-            Col::Text => "text",
-            Col::Int8 => "int8",
-            Col::Bool => "boolean",
-            Col::Float8 => "float8",
-            Col::Timestamp(TsFormat::DateTime) => "timestamptz_rfc3339",
-            Col::Timestamp(TsFormat::EpochSeconds) => "timestamptz_epoch",
-            Col::Json => "jsonb_raw",
+
+    /// Name of the `CopyBuf` method that writes this column from a span.
+    pub(crate) fn writer(self, xml: bool) -> &'static str {
+        match (self, xml) {
+            (Col::Text, true) | (Col::TextAny, true) => "xml_text",
+            (Col::Text, false) => "text",
+            (Col::TextAny, false) => "text_any",
+            (Col::Int8, true) => "xml_int8",
+            (Col::Int8, false) => "int8",
+            (Col::Bool, true) => "xml_boolean",
+            (Col::Bool, false) => "boolean",
+            (Col::Float8, true) => "xml_float8",
+            (Col::Float8, false) => "float8",
+            (Col::TsDateTime, true) => "xml_timestamptz_rfc3339",
+            (Col::TsEpoch, true) => "xml_timestamptz_epoch",
+            (Col::TsDateTime, false) => "timestamptz_rfc3339",
+            (Col::TsEpoch, false) => "timestamptz_epoch",
+            (Col::Json, true) => "jsonb_scratch",
+            (Col::Json, false) => "jsonb_raw",
         }
     }
 }
@@ -72,510 +113,76 @@ impl Col {
 pub(crate) struct Model<'m> {
     pub(crate) shapes: &'m Map<String, Value>,
     pub(crate) protocol: Protocol,
+    pub(crate) namespace: String,
     pub(crate) service_name: String,
     pub(crate) service_version: String,
-    pub(crate) service_paginated: Option<&'m Map<String, Value>>,
-}
-
-#[derive(Debug)]
-struct Column {
-    wire: String,
-    name: String,
-    col: Col,
-}
-
-pub fn generate(model_json: &str, module: &str, operations: &[&str]) -> Result<String, String> {
-    let root: Value = serde_json::from_str(model_json).map_err(|e| e.to_string())?;
-    let shapes = root
-        .get("shapes")
-        .and_then(Value::as_object)
-        .ok_or("model has no shapes")?;
-    let (service_id, service) = shapes
-        .iter()
-        .find(|(_, s)| s.get("type").and_then(Value::as_str) == Some("service"))
-        .ok_or("model has no service shape")?;
-    let traits = service
-        .get("traits")
-        .and_then(Value::as_object)
-        .ok_or("service has no traits")?;
-    let protocol = if traits.contains_key("aws.protocols#restJson1") {
-        Protocol::RestJson1
-    } else if traits.contains_key("aws.protocols#awsJson1_0") {
-        Protocol::AwsJson10
-    } else if traits.contains_key("aws.protocols#awsJson1_1") {
-        Protocol::AwsJson11
-    } else if traits.contains_key("aws.protocols#awsQuery") {
-        Protocol::AwsQuery
-    } else if traits.contains_key("aws.protocols#ec2Query") {
-        Protocol::Ec2Query
-    } else {
-        return Err(format!(
-            "{service_id}: protocol not generated yet (restXml is the remaining one)"
-        ));
-    };
-    let signing_name = traits
-        .get("aws.auth#sigv4")
-        .and_then(|v| v.get("name"))
-        .and_then(Value::as_str)
-        .ok_or("service has no sigv4 trait")?;
-    let endpoint_prefix = traits
-        .get("aws.api#service")
-        .and_then(|v| v.get("endpointPrefix"))
-        .and_then(Value::as_str)
-        .unwrap_or(signing_name);
-    let namespace = service_id.split('#').next().unwrap_or_default().to_owned();
-    let model = Model {
-        shapes,
-        protocol,
-        service_name: local_name(service_id).to_owned(),
-        service_version: service
-            .get("version")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned(),
-        service_paginated: traits
-            .get("smithy.api#paginated")
-            .and_then(Value::as_object),
-    };
-
-    let mut out = String::new();
-    writeln!(
-        out,
-        "// @generated by fastpath-codegen from the pinned Smithy model. Do not edit."
-    )
-    .ok();
-    writeln!(out, "#[allow(clippy::all, unused_mut, unused_variables, unused_imports, unused_assignments, unreachable_patterns, unreachable_code, unused_unsafe, unused_comparisons, unused_braces, dead_code, non_snake_case)]").ok();
-    writeln!(out, "pub mod {module} {{").ok();
-    writeln!(out, "    pub const SIGNING_NAME: &str = {signing_name:?};").ok();
-    writeln!(
-        out,
-        "    pub const ENDPOINT_PREFIX: &str = {endpoint_prefix:?};"
-    )
-    .ok();
-    for op in operations {
-        let id = format!("{namespace}#{op}");
-        match model.protocol {
-            Protocol::AwsQuery | Protocol::Ec2Query => {
-                xml::generate_operation(&model, &id, &mut out)?
-            }
-            _ => generate_operation(&model, &id, &mut out)?,
-        }
-    }
-    writeln!(out, "}}").ok();
-    Ok(out)
-}
-
-fn generate_operation(m: &Model<'_>, id: &str, out: &mut String) -> Result<(), String> {
-    let op = m
-        .shapes
-        .get(id)
-        .ok_or_else(|| format!("{id}: not in model"))?;
-    let traits = op.get("traits").and_then(Value::as_object);
-    let name = local_name(id);
-    let mut paginated = m.service_paginated.cloned().unwrap_or_default();
-    if let Some(p) = traits
-        .and_then(|t| t.get("smithy.api#paginated"))
-        .and_then(Value::as_object)
-    {
-        for (k, v) in p {
-            paginated.insert(k.clone(), v.clone());
-        }
-    }
-    let items =
-        str_field(&paginated, "items").ok_or_else(|| format!("{id}: not paginated with items"))?;
-    let output_token =
-        str_field(&paginated, "outputToken").ok_or_else(|| format!("{id}: no outputToken"))?;
-    if items.contains('.') || output_token.contains('.') {
-        return Err(format!(
-            "{id}: nested pagination paths are not generated yet"
-        ));
-    }
-    let (method, path) = match m.protocol {
-        Protocol::AwsQuery | Protocol::Ec2Query => {
-            unreachable!("XML protocols are generated by xml.rs")
-        }
-        Protocol::RestJson1 => {
-            let http = traits
-                .and_then(|t| t.get("smithy.api#http"))
-                .ok_or_else(|| format!("{id}: restJson1 operation has no http trait"))?;
-            let method = http.get("method").and_then(Value::as_str).unwrap_or("POST");
-            let uri = http.get("uri").and_then(Value::as_str).unwrap_or("/");
-            if uri.contains('{') || uri.contains('?') {
-                return Err(format!(
-                    "{id}: http labels/query in URI are not generated yet"
-                ));
-            }
-            (method.to_owned(), uri.to_owned())
-        }
-        _ => ("POST".to_owned(), "/".to_owned()),
-    };
-    let (target, content_type) = match m.protocol {
-        Protocol::RestJson1 => (None, "application/json"),
-        Protocol::AwsJson10 => (
-            Some(format!("{}.{name}", m.service_name)),
-            "application/x-amz-json-1.0",
-        ),
-        Protocol::AwsJson11 => (
-            Some(format!("{}.{name}", m.service_name)),
-            "application/x-amz-json-1.1",
-        ),
-        _ => unreachable!("XML protocols are generated by xml.rs"),
-    };
-
-    let input_id = op
-        .get("input")
-        .and_then(|v| v.get("target"))
-        .and_then(Value::as_str);
-    let output_id = op
-        .get("output")
-        .and_then(|v| v.get("target"))
-        .and_then(Value::as_str)
-        .ok_or_else(|| format!("{id}: no output"))?;
-    let output = m
-        .shapes
-        .get(output_id)
-        .ok_or_else(|| format!("{output_id}: missing"))?;
-    let output_members = members(output);
-
-    // Locate the items member and the output token member by their member names.
-    let (items_wire, items_target) = output_members
-        .iter()
-        .find(|(n, _)| n == items)
-        .map(|(n, v)| (m.wire_name(n, v), target_of(v)))
-        .ok_or_else(|| format!("{id}: items member {items} missing"))?;
-    let token_wire = output_members
-        .iter()
-        .find(|(n, _)| n == output_token)
-        .map(|(n, v)| m.wire_name(n, v))
-        .ok_or_else(|| format!("{id}: output token member missing"))?;
-    let list = m
-        .shapes
-        .get(items_target)
-        .ok_or_else(|| format!("{items_target}: items is not a modeled list"))?;
-    let list_type = list.get("type").and_then(Value::as_str);
-    if !matches!(list_type, Some("list" | "set")) {
-        return Err(format!("{id}: items member is not a list"));
-    }
-    let item_target = list
-        .get("member")
-        .and_then(|v| v.get("target"))
-        .and_then(Value::as_str)
-        .ok_or("list has no member")?;
-    let item_is_struct = m.type_of(item_target) == "structure";
-    let columns: Vec<Column> = if item_is_struct {
-        let item = &m.shapes[item_target];
-        members(item)
-            .iter()
-            .map(|(n, v)| Column {
-                wire: m.wire_name(n, v),
-                name: snake(n),
-                col: m.column(v),
-            })
-            .collect()
-    } else {
-        vec![Column {
-            wire: String::new(),
-            name: "value".to_owned(),
-            col: m.scalar_column(item_target, None),
-        }]
-    };
-
-    let module = snake(name);
-    writeln!(
-        out,
-        "\n    /// `{name}` — {method} {path}; items `{items}`, token `{output_token}`."
-    )
-    .ok();
-    writeln!(out, "    pub mod {module} {{").ok();
-    writeln!(out, "        use crate::copy::CopyBuf;").ok();
-    writeln!(
-        out,
-        "        use crate::json::{{Cursor, DecodeError, Span}};"
-    )
-    .ok();
-    writeln!(out, "        pub const OPERATION: &str = {name:?};").ok();
-    writeln!(out, "        pub const METHOD: &str = {method:?};").ok();
-    writeln!(out, "        pub const PATH: &str = {path:?};").ok();
-    writeln!(out, "        pub const TARGET: Option<&str> = {target:?};").ok();
-    writeln!(
-        out,
-        "        pub const CONTENT_TYPE: &str = {content_type:?};"
-    )
-    .ok();
-    writeln!(out, "        pub const META: crate::OpMeta = crate::OpMeta {{ operation: OPERATION, method: METHOD, path: PATH, target: TARGET, content_type: CONTENT_TYPE }};").ok();
-    write!(out, "        pub const COLUMNS: &[(&str, &str)] = &[").ok();
-    for c in &columns {
-        write!(out, "({:?}, {:?}), ", c.name, c.col.sql()).ok();
-    }
-    writeln!(out, "];").ok();
-    let ddl_cols: Vec<String> = columns
-        .iter()
-        .map(|c| format!("\\\"{}\\\" {}", c.name, c.col.sql()))
-        .collect();
-    writeln!(
-        out,
-        "        pub fn create_table(table: &str) -> String {{ format!(\"CREATE TABLE {{table}} ({})\") }}",
-        ddl_cols.join(", ")
-    )
-    .ok();
-
-    generate_input(m, input_id, out)?;
-
-    // Item decoder. Members are matched speculatively: `next[prev]` predicts
-    // the member that follows `prev` (learned per page), checked with one
-    // fixed-length compare before falling back to a key scan + match.
-    let n = columns.len();
-    writeln!(out, "        const N: usize = {n};").ok();
-    if item_is_struct {
-        writeln!(out, "        #[inline(always)]").ok();
-        writeln!(
-            out,
-            "        fn speculate<const S: bool>(c: &mut Cursor<'_, S>, p: usize) -> bool {{"
-        )
-        .ok();
-        writeln!(out, "            match p {{").ok();
-        for (i, col) in columns.iter().enumerate() {
-            writeln!(
-                out,
-                "                {i} => c.try_key_fixed(b{:?}),",
-                format!("\"{}\":", col.wire)
-            )
-            .ok();
-        }
-        writeln!(out, "                _ => false,").ok();
-        writeln!(out, "            }}").ok();
-        writeln!(out, "        }}").ok();
-    }
-    writeln!(out, "        #[inline(always)]").ok();
-    writeln!(out, "        fn item<const S: bool>(c: &mut Cursor<'_, S>, out: &mut CopyBuf, next: &mut [u8; N + 1]) -> Result<(), DecodeError> {{").ok();
-    if item_is_struct {
-        writeln!(out, "            let mut s = [Span::MISSING; N];").ok();
-        writeln!(out, "            c.expect(b'{{')?;").ok();
-        writeln!(out, "            if !c.try_close(b'}}')? {{").ok();
-        writeln!(out, "                let mut prev = N;").ok();
-        writeln!(out, "                loop {{").ok();
-        writeln!(out, "                    let p = next[prev] as usize;").ok();
-        writeln!(
-            out,
-            "                    let j = if speculate(c, p) {{ p }} else {{"
-        )
-        .ok();
-        writeln!(out, "                        match c.key()? {{").ok();
-        for (i, col) in columns.iter().enumerate() {
-            writeln!(out, "                            b{:?} => {i},", col.wire).ok();
-        }
-        writeln!(out, "                            _ => N,").ok();
-        writeln!(out, "                        }}").ok();
-        writeln!(out, "                    }};").ok();
-        writeln!(out, "                    if j < N {{").ok();
-        writeln!(out, "                        s[j] = c.capture()?;").ok();
-        writeln!(out, "                        next[prev] = j as u8;").ok();
-        writeln!(out, "                        prev = j;").ok();
-        writeln!(out, "                    }} else {{").ok();
-        writeln!(out, "                        c.skip()?;").ok();
-        writeln!(out, "                    }}").ok();
-        writeln!(
-            out,
-            "                    if !c.comma_or_close(b'}}')? {{ break; }}"
-        )
-        .ok();
-        writeln!(out, "                }}").ok();
-        writeln!(out, "            }}").ok();
-        writeln!(out, "            let mut bound = 2 + 13 * N;").ok();
-        writeln!(
-            out,
-            "            for x in &s {{ bound += (x.end - x.start) as usize; }}"
-        )
-        .ok();
-        writeln!(out, "            out.reserve_row(bound);").ok();
-        writeln!(out, "            out.begin_row(N as i16);").ok();
-        writeln!(out, "            let b = c.bytes();").ok();
-        for (i, col) in columns.iter().enumerate() {
-            writeln!(out, "            out.{}(b, s[{i}])?;", col.col.writer()).ok();
-        }
-    } else {
-        writeln!(out, "            let s = c.capture()?;").ok();
-        writeln!(
-            out,
-            "            out.reserve_row(2 + 13 + (s.end - s.start) as usize);"
-        )
-        .ok();
-        writeln!(out, "            out.begin_row(1);").ok();
-        writeln!(
-            out,
-            "            out.{}(c.bytes(), s)?;",
-            columns[0].col.writer()
-        )
-        .ok();
-    }
-    writeln!(out, "            Ok(())").ok();
-    writeln!(out, "        }}").ok();
-
-    // Page decoder.
-    writeln!(
-        out,
-        "        /// Decode one response page: every item becomes one COPY tuple in `out`;"
-    )
-    .ok();
-    writeln!(
-        out,
-        "        /// the continuation token (unescaped) is left in `next_token`."
-    )
-    .ok();
-    for line in [
-        "        pub fn decode_page(body: &[u8], out: &mut CopyBuf, next_token: &mut Vec<u8>) -> Result<crate::Page, DecodeError> {",
-        "            decode_page_with(body, out, next_token, crate::simd_enabled())",
-        "        }",
-        "        /// `simd = false` forces the portable scanner (used to prove both paths agree).",
-        "        pub fn decode_page_with(body: &[u8], out: &mut CopyBuf, next_token: &mut Vec<u8>, simd: bool) -> Result<crate::Page, DecodeError> {",
-        "            if simd && crate::simd_supported() {",
-        "                #[cfg(target_arch = \"x86_64\")]",
-        "                // SAFETY: simd_supported() verified AVX2/BMI1/BMI2/POPCNT at runtime.",
-        "                return unsafe { decode_page_avx2(body, out, next_token) };",
-        "                #[cfg(target_arch = \"aarch64\")]",
-        "                return decode::<true>(body, out, next_token);",
-        "            }",
-        "            decode::<false>(body, out, next_token)",
-        "        }",
-        "        #[cfg(target_arch = \"x86_64\")]",
-        "        #[target_feature(enable = \"avx2,bmi1,bmi2,popcnt\")]",
-        "        unsafe fn decode_page_avx2(body: &[u8], out: &mut CopyBuf, next_token: &mut Vec<u8>) -> Result<crate::Page, DecodeError> {",
-        "            decode::<true>(body, out, next_token)",
-        "        }",
-    ] {
-        writeln!(out, "{line}").ok();
-    }
-    writeln!(out, "        #[inline(always)]").ok();
-    writeln!(out, "        fn decode<const S: bool>(body: &[u8], out: &mut CopyBuf, next_token: &mut Vec<u8>) -> Result<crate::Page, DecodeError> {{").ok();
-    writeln!(
-        out,
-        "            let mut c: Cursor<'_, S> = Cursor::new(body);"
-    )
-    .ok();
-    writeln!(out, "            let mut page = crate::Page::default();").ok();
-    writeln!(out, "            let mut next = [0u8; N + 1];").ok();
-    writeln!(out, "            for (i, x) in next.iter_mut().enumerate() {{ *x = if i == N {{ 0 }} else {{ (i + 1) as u8 }}; }}").ok();
-    writeln!(out, "            next_token.clear();").ok();
-    writeln!(out, "            c.expect(b'{{')?;").ok();
-    writeln!(out, "            if !c.try_close(b'}}')? {{").ok();
-    writeln!(out, "                loop {{").ok();
-    writeln!(out, "                    match c.key()? {{").ok();
-    writeln!(out, "                        b{items_wire:?} => {{").ok();
-    writeln!(out, "                            if !c.try_null()? {{").ok();
-    writeln!(out, "                                c.expect(b'[')?;").ok();
-    writeln!(
-        out,
-        "                                if !c.try_close(b']')? {{"
-    )
-    .ok();
-    writeln!(out, "                                    loop {{").ok();
-    writeln!(
-        out,
-        "                                        item(&mut c, out, &mut next)?;"
-    )
-    .ok();
-    writeln!(
-        out,
-        "                                        page.rows += 1;"
-    )
-    .ok();
-    writeln!(
-        out,
-        "                                        if !c.comma_or_close(b']')? {{ break; }}"
-    )
-    .ok();
-    writeln!(out, "                                    }}").ok();
-    writeln!(out, "                                }}").ok();
-    writeln!(out, "                            }}").ok();
-    writeln!(out, "                        }}").ok();
-    writeln!(out, "                        b{token_wire:?} => {{ page.has_token = c.string_into(next_token)?; }}").ok();
-    writeln!(out, "                        _ => c.skip()?,").ok();
-    writeln!(out, "                    }}").ok();
-    writeln!(
-        out,
-        "                    if !c.comma_or_close(b'}}')? {{ break; }}"
-    )
-    .ok();
-    writeln!(out, "                }}").ok();
-    writeln!(out, "            }}").ok();
-    writeln!(out, "            c.finish()?;").ok();
-    writeln!(out, "            Ok(page)").ok();
-    writeln!(out, "        }}").ok();
-    writeln!(out, "    }}").ok();
-    Ok(())
-}
-
-fn generate_input(m: &Model<'_>, input_id: Option<&str>, out: &mut String) -> Result<(), String> {
-    let fields: Vec<(String, String, &'static str)> = match input_id {
-        None => Vec::new(),
-        Some(input_id) => {
-            let input = m
-                .shapes
-                .get(input_id)
-                .ok_or_else(|| format!("{input_id}: missing"))?;
-            members(input)
-                .iter()
-                .filter(|(_, v)| !has_http_binding(v))
-                .map(|(n, v)| {
-                    let kind = match m.type_of(target_of(v)) {
-                        "string" | "enum" => "str",
-                        "integer" | "long" | "short" | "byte" | "intEnum" => "int",
-                        "boolean" => "bool",
-                        _ => "raw",
-                    };
-                    (rust_ident(&snake(n)), m.wire_name(n, v), kind)
-                })
-                .collect()
-        }
-    };
-    writeln!(
-        out,
-        "        /// Request members carried in the JSON body. `raw` members take pre-encoded JSON."
-    )
-    .ok();
-    writeln!(out, "        #[derive(Clone, Copy, Debug, Default)]").ok();
-    writeln!(out, "        pub struct Input<'a> {{").ok();
-    for (f, _, kind) in &fields {
-        let ty = match *kind {
-            "str" | "raw" => "Option<&'a [u8]>",
-            "int" => "Option<i64>",
-            _ => "Option<bool>",
-        };
-        writeln!(out, "            pub {f}: {ty},").ok();
-    }
-    writeln!(out, "        }}").ok();
-    writeln!(
-        out,
-        "        pub fn encode_body(input: &Input<'_>, out: &mut Vec<u8>) {{"
-    )
-    .ok();
-    writeln!(out, "            out.clear();").ok();
-    writeln!(out, "            out.push(b'{{');").ok();
-    writeln!(out, "            let mut first = true;").ok();
-    for (f, wire, kind) in &fields {
-        let key = format!("\"{wire}\":");
-        writeln!(out, "            if let Some(v) = input.{f} {{").ok();
-        writeln!(
-            out,
-            "                if !first {{ out.push(b','); }} first = false;"
-        )
-        .ok();
-        writeln!(out, "                out.extend_from_slice(b{key:?});").ok();
-        let call = match *kind {
-            "str" => "crate::json::write_string(out, v)",
-            "int" => "crate::json::write_i64(out, v)",
-            "bool" => "out.extend_from_slice(if v { b\"true\" } else { b\"false\" })",
-            _ => "out.extend_from_slice(v)",
-        };
-        writeln!(out, "                {call};").ok();
-        writeln!(out, "            }}").ok();
-    }
-    writeln!(out, "            out.push(b'}}');").ok();
-    writeln!(out, "        }}").ok();
-    Ok(())
+    pub(crate) signing_name: String,
+    pub(crate) endpoint_prefix: String,
+    pub(crate) service_paginated: Option<Map<String, Value>>,
 }
 
 impl<'m> Model<'m> {
+    fn parse(root: &'m Value) -> Result<Self, String> {
+        let shapes = root
+            .get("shapes")
+            .and_then(Value::as_object)
+            .ok_or("model has no shapes")?;
+        let (service_id, service) = shapes
+            .iter()
+            .find(|(_, s)| s.get("type").and_then(Value::as_str) == Some("service"))
+            .ok_or("model has no service shape")?;
+        let traits = service
+            .get("traits")
+            .and_then(Value::as_object)
+            .ok_or("service has no traits")?;
+        let has = |k: &str| traits.contains_key(k);
+        let protocol = if has("aws.protocols#restJson1") {
+            Protocol::RestJson1
+        } else if has("aws.protocols#awsJson1_0") {
+            Protocol::AwsJson10
+        } else if has("aws.protocols#awsJson1_1") {
+            Protocol::AwsJson11
+        } else if has("aws.protocols#awsQuery") {
+            Protocol::AwsQuery
+        } else if has("aws.protocols#ec2Query") {
+            Protocol::Ec2Query
+        } else if has("aws.protocols#restXml") {
+            Protocol::RestXml
+        } else {
+            return Err(format!(
+                "{service_id}: no supported protocol trait (restJson1, restXml, awsJson1_0, awsJson1_1, awsQuery, ec2Query)"
+            ));
+        };
+        let signing_name = traits
+            .get("aws.auth#sigv4")
+            .and_then(|v| v.get("name"))
+            .and_then(Value::as_str)
+            .ok_or("service has no sigv4 trait")?;
+        let endpoint_prefix = traits
+            .get("aws.api#service")
+            .and_then(|v| v.get("endpointPrefix"))
+            .and_then(Value::as_str)
+            .unwrap_or(signing_name);
+        Ok(Model {
+            shapes,
+            protocol,
+            namespace: service_id.split('#').next().unwrap_or_default().to_owned(),
+            service_name: local_name(service_id).to_owned(),
+            service_version: service
+                .get("version")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            signing_name: signing_name.to_owned(),
+            endpoint_prefix: endpoint_prefix.to_owned(),
+            service_paginated: traits
+                .get("smithy.api#paginated")
+                .and_then(Value::as_object)
+                .cloned(),
+        })
+    }
+
+    /// Smithy type name of a target, with `smithy.api#` prelude names mapped.
     pub(crate) fn type_of<'a>(&'a self, target: &'a str) -> &'a str {
         if let Some(prelude) = target.strip_prefix("smithy.api#") {
             return match prelude {
@@ -602,18 +209,56 @@ impl<'m> Model<'m> {
             .unwrap_or("unknown")
     }
 
-    fn column(&self, member: &Value) -> Col {
-        self.scalar_column(target_of(member), member.get("traits"))
+    /// Wire name of an output or structure member in a body (JSON) or element (XML).
+    /// Element name of an output member in an XML response. ec2Query responses lower-case
+    /// the first letter of a member without `xmlName`; input keys do not (see `plan`).
+    pub(crate) fn output_element(&self, name: &str, v: &Value) -> String {
+        if self.protocol == Protocol::Ec2Query && trait_str(v, "smithy.api#xmlName").is_none() {
+            let mut chars = name.chars();
+            return match chars.next() {
+                Some(first) => first.to_lowercase().chain(chars).collect(),
+                None => String::new(),
+            };
+        }
+        self.wire_name(name, v)
     }
 
-    fn scalar_column(&self, target: &str, member_traits: Option<&Value>) -> Col {
-        match self.type_of(target) {
+    pub(crate) fn wire_name(&self, name: &str, v: &Value) -> String {
+        match self.protocol {
+            Protocol::RestJson1 | Protocol::AwsJson10 | Protocol::AwsJson11 => {
+                trait_str(v, "smithy.api#jsonName")
+                    .unwrap_or(name)
+                    .to_owned()
+            }
+            Protocol::AwsQuery | Protocol::Ec2Query | Protocol::RestXml => {
+                trait_str(v, "smithy.api#xmlName")
+                    .unwrap_or(name)
+                    .to_owned()
+            }
+        }
+    }
+
+    /// Column type for a scalar target. Structures, lists, maps and documents are `Json`.
+    pub(crate) fn scalar_col(
+        &self,
+        target: &str,
+        traits: Option<&Value>,
+        xml: bool,
+    ) -> Result<Col, String> {
+        Ok(match self.type_of(target) {
             "string" | "enum" | "blob" => Col::Text,
+            "bigInteger" | "bigDecimal" => {
+                if xml {
+                    Col::Text
+                } else {
+                    Col::TextAny
+                }
+            }
             "integer" | "long" | "short" | "byte" | "intEnum" => Col::Int8,
             "boolean" => Col::Bool,
             "float" | "double" => Col::Float8,
             "timestamp" => {
-                let format = member_traits
+                let fmt = traits
                     .and_then(|t| t.get("smithy.api#timestampFormat"))
                     .or_else(|| {
                         self.shapes
@@ -622,27 +267,76 @@ impl<'m> Model<'m> {
                             .and_then(|t| t.get("smithy.api#timestampFormat"))
                     })
                     .and_then(Value::as_str);
-                match format {
-                    Some("date-time") => Col::Timestamp(TsFormat::DateTime),
-                    // JSON protocols default to epoch-seconds.
-                    _ => Col::Timestamp(TsFormat::EpochSeconds),
+                match (fmt, xml) {
+                    (Some("date-time"), _) | (None, true) => Col::TsDateTime,
+                    (Some("epoch-seconds"), _) | (None, false) => Col::TsEpoch,
+                    (Some(other), _) => {
+                        return Err(format!(
+                            "{target}: timestampFormat {other} is not generated"
+                        ));
+                    }
                 }
             }
             _ => Col::Json,
-        }
+        })
     }
+}
 
-    fn wire_name(&self, member: &str, value: &Value) -> String {
-        if self.protocol == Protocol::RestJson1
-            && let Some(name) = value
-                .get("traits")
-                .and_then(|t| t.get("smithy.api#jsonName"))
-                .and_then(Value::as_str)
-        {
-            return name.to_owned();
-        }
-        member.to_owned()
+/// Generate the Rust module text for one service's operations.
+pub fn generate(model_json: &str, module: &str, ops: &[OpSpec]) -> Result<String, String> {
+    generate_with_warnings(model_json, module, ops).map(|(code, _)| code)
+}
+
+/// `generate`, also returning the build warnings (page-size overrides the model contradicts).
+pub fn generate_with_warnings(
+    model_json: &str,
+    module: &str,
+    ops: &[OpSpec],
+) -> Result<(String, Vec<String>), String> {
+    let root: Value = serde_json::from_str(model_json).map_err(|e| e.to_string())?;
+    let model = Model::parse(&root)?;
+    let mut out = String::new();
+    writeln!(
+        out,
+        "// @generated by fastpath-codegen from the pinned Smithy model. Do not edit."
+    )
+    .ok();
+    // Only the lints the generated modules trigger: shared import headers, bindings and
+    // constants that not every operation uses, and the `first` flag of a single-member object.
+    writeln!(
+        out,
+        "#[allow(unused_imports, unused_variables, unused_assignments, unused_mut, dead_code)]"
+    )
+    .ok();
+    writeln!(out, "pub mod {module} {{").ok();
+    writeln!(
+        out,
+        "    pub const SIGNING_NAME: &str = {:?};",
+        model.signing_name
+    )
+    .ok();
+    writeln!(
+        out,
+        "    pub const ENDPOINT_PREFIX: &str = {:?};",
+        model.endpoint_prefix
+    )
+    .ok();
+    let mut warnings = Vec::new();
+    for spec in ops {
+        let id = format!("{}#{}", model.namespace, spec.name);
+        let plan =
+            plan::plan_op(&model, &id, spec, module).map_err(|e| format!("{}: {e}", spec.name))?;
+        warnings.extend(plan.warnings.iter().map(|w| format!("{}: {w}", spec.name)));
+        let emitted = match model.protocol {
+            Protocol::AwsQuery | Protocol::Ec2Query | Protocol::RestXml => {
+                xml::emit(&model, &plan, &mut out)
+            }
+            _ => json::emit(&model, &plan, &mut out),
+        };
+        emitted.map_err(|e| format!("{}: {e}", spec.name))?;
     }
+    writeln!(out, "}}").ok();
+    Ok((out, warnings))
 }
 
 pub(crate) fn members(shape: &Value) -> Vec<(String, &Value)> {
@@ -660,30 +354,39 @@ pub(crate) fn target_of(member: &Value) -> &str {
         .unwrap_or("smithy.api#Unit")
 }
 
-fn has_http_binding(member: &Value) -> bool {
-    member
-        .get("traits")
-        .and_then(Value::as_object)
-        .is_some_and(|t| {
-            [
-                "smithy.api#httpLabel",
-                "smithy.api#httpQuery",
-                "smithy.api#httpHeader",
-                "smithy.api#httpQueryParams",
-                "smithy.api#httpPrefixHeaders",
-                "smithy.api#httpPayload",
-            ]
-            .iter()
-            .any(|k| t.contains_key(*k))
-        })
+pub(crate) fn trait_str<'v>(v: &'v Value, key: &str) -> Option<&'v str> {
+    v.get("traits")
+        .and_then(|t| t.get(key))
+        .and_then(Value::as_str)
 }
 
-pub(crate) fn str_field<'a>(map: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
-    map.get(key).and_then(Value::as_str)
+pub(crate) fn has_trait(v: &Value, key: &str) -> bool {
+    v.get("traits")
+        .and_then(Value::as_object)
+        .is_some_and(|t| t.contains_key(key))
+}
+
+/// Inclusive `max` of a `smithy.api#range` on the member or its target.
+pub(crate) fn range_max(m: &Model<'_>, v: &Value) -> Option<i64> {
+    let from_traits = |t: Option<&Value>| {
+        t.and_then(|t| t.get("smithy.api#range"))
+            .and_then(|r| r.get("max"))
+            .and_then(Value::as_i64)
+    };
+    from_traits(v.get("traits"))
+        .or_else(|| from_traits(m.shapes.get(target_of(v)).and_then(|s| s.get("traits"))))
 }
 
 pub(crate) fn local_name(id: &str) -> &str {
     id.rsplit('#').next().unwrap_or(id)
+}
+
+pub(crate) fn capitalize(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+        None => String::new(),
+    }
 }
 
 pub(crate) fn snake(name: &str) -> String {
@@ -723,7 +426,7 @@ pub(crate) fn rust_ident(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::snake;
+    use super::*;
 
     #[test]
     fn snake_case_follows_smithy_member_names() {
@@ -731,5 +434,279 @@ mod tests {
         assert_eq!(snake("CfnResourceType"), "cfn_resource_type");
         assert_eq!(snake("ARNList"), "arn_list");
         assert_eq!(snake("NextToken"), "next_token");
+        assert_eq!(snake("DBInstanceIdentifier"), "db_instance_identifier");
+    }
+
+    /// Paginated restJson1 operation `Op` whose input `MaxResults` has the given range
+    /// maximum (none when `None`), and whose items are `Item { Name, Secret }`.
+    fn paged_model(range_max: Option<i64>) -> String {
+        let range = range_max
+            .map(|max| serde_json::json!({"smithy.api#range": {"min": 1, "max": max}}))
+            .unwrap_or_else(|| serde_json::json!({}));
+        serde_json::json!({"shapes": {
+            "t#Svc": {"type": "service", "version": "2020-01-01", "traits": {
+                "aws.protocols#restJson1": {}, "aws.auth#sigv4": {"name": "svc"},
+                "aws.api#service": {"endpointPrefix": "svc"}}},
+            "t#Op": {"type": "operation", "input": {"target": "t#OpIn"},
+                "output": {"target": "t#OpOut"},
+                "traits": {"smithy.api#http": {"method": "POST", "uri": "/"},
+                    "smithy.api#paginated": {"inputToken": "NextToken",
+                        "outputToken": "NextToken", "items": "Items",
+                        "pageSize": "MaxResults"}}},
+            "t#OpIn": {"type": "structure", "members": {
+                "MaxResults": {"target": "smithy.api#Integer", "traits": range},
+                "NextToken": {"target": "smithy.api#String"}}},
+            "t#OpOut": {"type": "structure", "members": {
+                "Items": {"target": "t#ItemList"},
+                "NextToken": {"target": "smithy.api#String"}}},
+            "t#ItemList": {"type": "list", "member": {"target": "t#Item"}},
+            "t#Item": {"type": "structure", "members": {
+                "Name": {"target": "smithy.api#String"},
+                "Secret": {"target": "smithy.api#String"}}}
+        }})
+        .to_string()
+    }
+
+    fn paged_op(
+        page_size: Option<(&'static str, i64)>,
+        omit: &'static [&'static str],
+    ) -> [OpSpec; 1] {
+        [OpSpec {
+            name: "Op",
+            items: None,
+            fixed: &[],
+            page_size,
+            omit,
+        }]
+    }
+
+    #[test]
+    fn page_size_override_applies_only_when_the_model_has_no_maximum() {
+        let (code, warnings) = generate_with_warnings(
+            &paged_model(None),
+            "svc",
+            &paged_op(Some(("MaxResults", 250)), &[]),
+        )
+        .unwrap();
+        assert!(code.contains("max_page_size: Some(250)"), "{code}");
+        assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    #[test]
+    fn a_model_maximum_wins_over_a_differing_override_with_a_warning() {
+        let (code, warnings) = generate_with_warnings(
+            &paged_model(Some(500)),
+            "svc",
+            &paged_op(Some(("MaxResults", 250)), &[]),
+        )
+        .unwrap();
+        assert!(code.contains("max_page_size: Some(500)"), "{code}");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0].contains("250") && warnings[0].contains("500"),
+            "{warnings:?}"
+        );
+        let (_, same) = generate_with_warnings(
+            &paged_model(Some(250)),
+            "svc",
+            &paged_op(Some(("MaxResults", 250)), &[]),
+        )
+        .unwrap();
+        assert!(same.is_empty());
+    }
+
+    #[test]
+    fn page_size_override_must_name_an_input_member() {
+        let err = generate(
+            &paged_model(None),
+            "svc",
+            &paged_op(Some(("Nope", 10)), &[]),
+        )
+        .unwrap_err();
+        assert!(err.contains("Nope"), "{err}");
+    }
+
+    #[test]
+    fn omitted_members_are_not_columns_and_must_exist() {
+        let code = generate(&paged_model(None), "svc", &paged_op(None, &["Secret"])).unwrap();
+        assert!(
+            code.contains("\"name\"") && !code.contains("secret"),
+            "{code}"
+        );
+        let err = generate(&paged_model(None), "svc", &paged_op(None, &["Missing"])).unwrap_err();
+        assert!(err.contains("Missing"), "{err}");
+    }
+
+    /// Smallest restJson1 model whose output (the row) has `members` string members.
+    fn wide_json_model(members: usize) -> String {
+        let mut shape = serde_json::Map::new();
+        for i in 0..members {
+            shape.insert(
+                format!("M{i}"),
+                serde_json::json!({"target": "smithy.api#String"}),
+            );
+        }
+        serde_json::json!({"shapes": {
+            "t#Svc": {"type": "service", "version": "2020-01-01", "traits": {
+                "aws.protocols#restJson1": {}, "aws.auth#sigv4": {"name": "svc"},
+                "aws.api#service": {"endpointPrefix": "svc"}}},
+            "t#Op": {"type": "operation", "input": {"target": "t#OpIn"},
+                "output": {"target": "t#OpOut"},
+                "traits": {"smithy.api#http": {"method": "POST", "uri": "/"}}},
+            "t#OpIn": {"type": "structure", "members": {}},
+            "t#OpOut": {"type": "structure", "members": shape}
+        }})
+        .to_string()
+    }
+
+    #[test]
+    fn json_items_beyond_the_learned_order_limit_are_rejected() {
+        let ops = [OpSpec {
+            name: "Op",
+            items: Some(""),
+            fixed: &[],
+            page_size: None,
+            omit: &[],
+        }];
+        assert!(generate(&wide_json_model(254), "svc", &ops).is_ok());
+        let err = generate(&wide_json_model(255), "svc", &ops).unwrap_err();
+        assert!(err.starts_with("Op: "), "{err}");
+        assert!(err.contains("learned-order limit"), "{err}");
+    }
+
+    #[test]
+    fn unsupported_member_error_names_operation_and_member() {
+        let model = serde_json::json!({"shapes": {
+            "t#Svc": {"type": "service", "version": "2020-01-01", "traits": {
+                "aws.protocols#awsQuery": {}, "aws.auth#sigv4": {"name": "svc"},
+                "aws.api#service": {"endpointPrefix": "svc"}}},
+            "t#Op": {"type": "operation", "input": {"target": "t#OpIn"},
+                "output": {"target": "t#OpOut"}, "traits": {}},
+            "t#OpIn": {"type": "structure", "members": {}},
+            "t#OpOut": {"type": "structure", "members": {"When": {
+                "target": "smithy.api#Timestamp",
+                "traits": {"smithy.api#timestampFormat": "http-date"}}}},
+            "smithy.api#Timestamp": {"type": "timestamp"}
+        }})
+        .to_string();
+        let ops = [OpSpec {
+            name: "Op",
+            items: Some(""),
+            fixed: &[],
+            page_size: None,
+            omit: &[],
+        }];
+        let err = generate(&model, "svc", &ops).unwrap_err();
+        assert!(err.starts_with("Op: "), "{err}");
+        assert!(err.contains("member When"), "{err}");
+        assert!(err.contains("http-date"), "{err}");
+    }
+
+    /// A one-operation model: `protocol` on the service, the operation's http trait, and the
+    /// input and output members.
+    fn rest_model(
+        protocol: &str,
+        http: serde_json::Value,
+        input: serde_json::Value,
+        output: serde_json::Value,
+    ) -> String {
+        serde_json::json!({"shapes": {
+            "t#Svc": {"type": "service", "version": "2020-01-01", "traits": {
+                protocol: {}, "aws.auth#sigv4": {"name": "svc"},
+                "aws.api#service": {"endpointPrefix": "svc"}}},
+            "t#Op": {"type": "operation", "input": {"target": "t#OpIn"},
+                "output": {"target": "t#OpOut"},
+                "traits": {"smithy.api#http": http}},
+            "t#OpIn": {"type": "structure", "members": input},
+            "t#OpOut": {"type": "structure", "members": output}
+        }})
+        .to_string()
+    }
+
+    fn op_spec(items: Option<&'static str>) -> [OpSpec; 1] {
+        [OpSpec {
+            name: "Op",
+            items,
+            fixed: &[],
+            page_size: None,
+            omit: &[],
+        }]
+    }
+
+    #[test]
+    fn get_with_a_body_member_is_an_error_naming_the_member() {
+        let model = rest_model(
+            "aws.protocols#restJson1",
+            serde_json::json!({"method": "GET", "uri": "/x"}),
+            serde_json::json!({"Body": {"target": "smithy.api#String"}}),
+            serde_json::json!({"Items": {"target": "t#Items"}}),
+        );
+        let err = generate(&model, "svc", &op_spec(Some(""))).unwrap_err();
+        assert!(err.contains("GET request has body member Body"), "{err}");
+    }
+
+    #[test]
+    fn non_get_restjson_with_a_bound_member_is_an_error() {
+        let model = rest_model(
+            "aws.protocols#restJson1",
+            serde_json::json!({"method": "POST", "uri": "/x"}),
+            serde_json::json!({"Verbose": {"target": "smithy.api#Boolean",
+                "traits": {"smithy.api#httpQuery": "verbose"}}}),
+            serde_json::json!({}),
+        );
+        let err = generate(&model, "svc", &op_spec(Some(""))).unwrap_err();
+        assert!(err.contains("only GET generates bound members"), "{err}");
+    }
+
+    #[test]
+    fn restxml_post_is_not_generated() {
+        let model = rest_model(
+            "aws.protocols#restXml",
+            serde_json::json!({"method": "POST", "uri": "/x"}),
+            serde_json::json!({}),
+            serde_json::json!({"Name": {"target": "smithy.api#String"}}),
+        );
+        let err = generate(&model, "svc", &op_spec(Some(""))).unwrap_err();
+        assert!(
+            err.contains("restXml POST requests are not generated"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn uri_label_needs_a_member_of_the_same_name() {
+        let model = rest_model(
+            "aws.protocols#restJson1",
+            serde_json::json!({"method": "GET", "uri": "/things/{Name}"}),
+            serde_json::json!({}),
+            serde_json::json!({"Name": {"target": "smithy.api#String"}}),
+        );
+        let err = generate(&model, "svc", &op_spec(Some(""))).unwrap_err();
+        assert!(
+            err.contains("URI label {Name} has no httpLabel member"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn payload_root_paths_must_start_at_the_payload_member() {
+        let model = rest_model(
+            "aws.protocols#restXml",
+            serde_json::json!({"method": "GET", "uri": "/x"}),
+            serde_json::json!({}),
+            serde_json::json!({"Body": {"target": "t#Payload", "traits": {"smithy.api#httpPayload": {}}}}),
+        );
+        // The model has no `t#Payload` shape, so give it one that holds a list.
+        let mut root: serde_json::Value = serde_json::from_str(&model).unwrap();
+        root["shapes"]["t#Payload"] = serde_json::json!({"type": "structure", "members": {
+            "Items": {"target": "t#Items"}}});
+        root["shapes"]["t#Items"] = serde_json::json!({"type": "list",
+            "member": {"target": "smithy.api#String"}});
+        let model = root.to_string();
+        let err = generate(&model, "svc", &op_spec(Some("Items"))).unwrap_err();
+        assert!(err.contains("outside the httpPayload member Body"), "{err}");
+        // Below the payload member the same list is found.
+        let ok = generate(&model, "svc", &op_spec(Some("Body.Items")));
+        assert!(ok.is_ok(), "{ok:?}");
     }
 }

@@ -139,6 +139,7 @@ struct Fast {
     body: Vec<u8>,
     token: Vec<u8>,
     copy: CopyBuf,
+    prefix: Vec<u8>,
     flush: bool,
 }
 
@@ -170,6 +171,7 @@ impl Fast {
             body: Vec::with_capacity(1024),
             token: Vec::with_capacity(512),
             copy: CopyBuf::with_capacity(FLUSH_BYTES + (2 << 20)),
+            prefix: fastpath::copy::row_prefix(1, "us-east-1"),
             flush,
         }
     }
@@ -213,8 +215,14 @@ impl Fast {
     }
 
     #[inline]
-    fn decode(op: Op, body: &[u8], copy: &mut CopyBuf, token: &mut Vec<u8>) -> fastpath::Page {
-        Self::try_decode(op, body, copy, token).expect("decode")
+    fn decode(
+        op: Op,
+        body: &[u8],
+        copy: &mut CopyBuf,
+        token: &mut Vec<u8>,
+        prefix: &[u8],
+    ) -> fastpath::Page {
+        Self::try_decode(op, body, copy, token, prefix).expect("decode")
     }
 
     #[inline]
@@ -223,10 +231,11 @@ impl Fast {
         body: &[u8],
         copy: &mut CopyBuf,
         token: &mut Vec<u8>,
+        prefix: &[u8],
     ) -> Option<fastpath::Page> {
         match op {
-            Op::Views => list_views::decode_page(body, copy, token).ok(),
-            Op::Resources => list_resources::decode_page(body, copy, token).ok(),
+            Op::Views => list_views::decode_page(body, copy, token, prefix).ok(),
+            Op::Resources => list_resources::decode_page(body, copy, token, prefix).ok(),
         }
     }
 
@@ -235,7 +244,7 @@ impl Fast {
         self.prepare(op, items, &mut conn.wbuf);
         let (status, body) = conn.roundtrip().await.expect("roundtrip");
         assert_eq!(status, 200, "fast path got HTTP {status}");
-        let page = Self::decode(op, body, &mut self.copy, &mut self.token);
+        let page = Self::decode(op, body, &mut self.copy, &mut self.token, &self.prefix);
         self.conn = Some(conn);
         if !page.has_token {
             self.token.clear();
@@ -272,6 +281,7 @@ struct Sdk {
     client: Client,
     token: Option<String>,
     copy: CopyBuf,
+    prefix: Vec<u8>,
     scratch: Vec<u8>,
     flush: bool,
 }
@@ -282,6 +292,7 @@ impl Sdk {
             client,
             token: None,
             copy: CopyBuf::with_capacity(FLUSH_BYTES + (2 << 20)),
+            prefix: fastpath::copy::row_prefix(1, "us-east-1"),
             scratch: Vec::with_capacity(4096),
             flush,
         }
@@ -299,7 +310,7 @@ impl Sdk {
                     .send()
                     .await
                     .expect("sdk ListViews");
-                rows::views(&mut self.copy, out.views());
+                rows::views(&mut self.copy, &self.prefix, out.views());
                 self.token = out.next_token;
             }
             Op::Resources => {
@@ -311,7 +322,12 @@ impl Sdk {
                     .send()
                     .await
                     .expect("sdk ListResources");
-                rows::resources(&mut self.copy, out.resources(), &mut self.scratch);
+                rows::resources(
+                    &mut self.copy,
+                    &self.prefix,
+                    out.resources(),
+                    &mut self.scratch,
+                );
                 self.token = out.next_token;
             }
         }
@@ -465,7 +481,7 @@ async fn cpu(client: &str, op: Op, items: i64, iters: u64) {
         for _ in 0..iters {
             w.prepare(op, items, &mut wbuf);
             std::hint::black_box(&wbuf);
-            let p = Fast::decode(op, &bodies[page], &mut w.copy, &mut w.token);
+            let p = Fast::decode(op, &bodies[page], &mut w.copy, &mut w.token, &w.prefix);
             rows += u64::from(p.rows);
             page = if p.has_token { page + 1 } else { 0 };
             if !p.has_token {
@@ -539,9 +555,11 @@ async fn verify(ep: Endpoint, outdir: &str) {
     let tls = ep.tls.then(Endpoint::tls_config);
     std::fs::create_dir_all(outdir).unwrap();
     let expected_cols = [
+        "sweep_id",
+        "region",
         "arn",
         "owning_account_id",
-        "region",
+        "member_region",
         "resource_type",
         "service",
         "cfn_resource_type",

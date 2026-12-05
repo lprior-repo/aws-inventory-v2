@@ -10,10 +10,62 @@ pub type ClientTls = (
 
 #[derive(Clone, Copy)]
 pub enum Reply {
-    Echo { pad: usize },
-    EchoOnce { pad: usize },
+    Echo {
+        pad: usize,
+    },
+    EchoOnce {
+        pad: usize,
+    },
+    /// The same body as `Echo`, sent with `Transfer-Encoding: chunked` in pieces of `piece`
+    /// bytes, optionally gzip-compressed (`Content-Encoding: gzip`).
+    Chunked {
+        pad: usize,
+        piece: usize,
+        gzip: bool,
+    },
+    /// The request head as received, as the body.
+    EchoHead,
     Truncate,
     Raw(fn() -> Vec<u8>),
+}
+
+/// `body` as a chunked response: extensions on every size line, a trailer section, and
+/// optionally gzip-compressed first.
+pub fn chunked_response(body: &[u8], piece: usize, gzip: bool) -> Vec<u8> {
+    use std::io::Write as _;
+    let payload = if gzip {
+        let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        e.write_all(body).unwrap();
+        e.finish().unwrap()
+    } else {
+        body.to_vec()
+    };
+    let mut out = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n".to_vec();
+    if gzip {
+        out.extend_from_slice(b"Content-Encoding: gzip\r\n");
+    }
+    out.extend_from_slice(b"\r\n");
+    for part in payload.chunks(piece) {
+        out.extend_from_slice(format!("{:x};ext=\"q\"\r\n", part.len()).as_bytes());
+        out.extend_from_slice(part);
+        out.extend_from_slice(b"\r\n");
+    }
+    out.extend_from_slice(b"0\r\nX-Trailer: yes\r\n\r\n");
+    out
+}
+
+/// Response with metadata headers and no body.
+pub fn metadata_response() -> Vec<u8> {
+    b"HTTP/1.1 400 Bad Request\r\nx-amzn-ErrorType: ThrottlingException:http://internal/\r\nx-amzn-RequestId: 4d2-1\r\nRetry-After: 3\r\nContent-Length: 0\r\n\r\n".to_vec()
+}
+
+/// A chunked body whose single chunk is larger than `MAX_BODY`.
+pub fn chunk_over_the_limit() -> Vec<u8> {
+    format!(
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n",
+        MAX_BODY + 1
+    )
+    .into_bytes()
 }
 
 pub const SILENT: Reply = Reply::Raw(Vec::new);
@@ -60,9 +112,33 @@ async fn serve<S: AsyncReadExt + AsyncWriteExt + Unpin>(mut s: S, reply: Reply) 
             }
         }
         let path = buf[5..].split(|&b| b == b' ').next().unwrap_or_default();
+        if let Reply::Chunked { pad, piece, gzip } = reply {
+            let mut body = [path, b":"].concat();
+            body.resize(body.len() + pad, b'x');
+            if s.write_all(&chunked_response(&body, piece, gzip))
+                .await
+                .is_err()
+            {
+                return;
+            }
+            buf.clear();
+            continue;
+        }
+        if let Reply::EchoHead = reply {
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", buf.len());
+            if s.write_all(&[head.as_bytes(), &buf].concat())
+                .await
+                .is_err()
+            {
+                return;
+            }
+            buf.clear();
+            continue;
+        }
         let (pad, last) = match reply {
             Reply::Echo { pad } => (pad, false),
             Reply::EchoOnce { pad } => (pad, true),
+            Reply::Chunked { .. } | Reply::EchoHead => return,
             Reply::Truncate => {
                 let _ = s
                     .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\nhalf")

@@ -44,6 +44,10 @@ pub struct Span {
     pub start: u32,
     pub end: u32,
     pub kind: Kind,
+    /// For `Str` and `Container`: the bytes hold a NUL or a byte >= 0x80, or (containers)
+    /// an escape. Set by the scanners as they classify the bytes, so text copies need no
+    /// second pass. Such spans take the checked copy (see `json::push_text`).
+    pub dirty: bool,
 }
 
 impl Span {
@@ -51,6 +55,7 @@ impl Span {
         start: 0,
         end: 0,
         kind: Kind::Missing,
+        dirty: false,
     };
 }
 
@@ -76,10 +81,23 @@ mod simd {
         pub backslash: u64,
         pub open: u64,
         pub close: u64,
+        pub bad: u64,
+        pub ctl: u64,
+    }
+
+    /// Lanes < 0x20 (unsigned), NUL included.
+    #[inline(always)]
+    fn ctl_lanes(v: __m256i) -> __m256i {
+        unsafe {
+            _mm256_cmpeq_epi8(
+                _mm256_max_epu8(v, _mm256_set1_epi8(0x1f)),
+                _mm256_set1_epi8(0x1f),
+            )
+        }
     }
 
     #[inline(always)]
-    fn half(p: &[u8; 32]) -> (u32, u32, u32, u32) {
+    fn half(p: &[u8; 32]) -> (u32, u32, u32, u32, u32, u32) {
         unsafe {
             let v = _mm256_loadu_si256(p.as_ptr().cast());
             let folded = _mm256_or_si256(v, _mm256_set1_epi8(0x20));
@@ -90,33 +108,42 @@ mod simd {
                 as u32;
             let c = _mm256_movemask_epi8(_mm256_cmpeq_epi8(folded, _mm256_set1_epi8(b'}' as i8)))
                 as u32;
-            (q, b, o, c)
+            let bad = _mm256_movemask_epi8(_mm256_or_si256(
+                v,
+                _mm256_cmpeq_epi8(v, _mm256_setzero_si256()),
+            )) as u32;
+            let ctl = _mm256_movemask_epi8(ctl_lanes(v)) as u32;
+            (q, b, o, c, bad, ctl)
         }
     }
 
     #[inline(always)]
     pub fn masks(block: &[u8; 64]) -> Masks {
         let (lo, hi) = block.split_at(32);
-        let (q0, b0, o0, c0) = half(lo.try_into().unwrap_or(&[0; 32]));
-        let (q1, b1, o1, c1) = half(hi.try_into().unwrap_or(&[0; 32]));
+        let (q0, b0, o0, c0, d0, k0) = half(lo.try_into().unwrap_or(&[0; 32]));
+        let (q1, b1, o1, c1, d1, k1) = half(hi.try_into().unwrap_or(&[0; 32]));
         let j = |a: u32, b: u32| a as u64 | ((b as u64) << 32);
         Masks {
             quote: j(q0, q1),
             backslash: j(b0, b1),
             open: j(o0, o1),
             close: j(c0, c1),
+            bad: j(d0, d1),
+            ctl: j(k0, k1),
         }
     }
 
     /// Quote and backslash bits in a 32-byte window.
     #[inline(always)]
-    pub fn string_window(p: &[u8; 32]) -> (u32, u32) {
+    pub fn string_window(p: &[u8; 32]) -> (u32, u32, u32) {
         unsafe {
             let v = _mm256_loadu_si256(p.as_ptr().cast());
             let q = _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'"' as i8))) as u32;
             let b =
                 _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'\\' as i8))) as u32;
-            (q, b)
+            // Bad = >= 0x80 (the high bit of v) or < 0x20 (NUL included).
+            let bad = _mm256_movemask_epi8(_mm256_or_si256(v, ctl_lanes(v))) as u32;
+            (q, b, bad)
         }
     }
 }
@@ -135,6 +162,8 @@ pub(crate) mod simd {
         pub backslash: u64,
         pub open: u64,
         pub close: u64,
+        pub bad: u64,
+        pub ctl: u64,
     }
 
     const WEIGHTS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
@@ -193,7 +222,29 @@ pub(crate) mod simd {
                     vceqq_u8(x[3], n),
                 ])
             };
+            // Bad = >= 0x80 or NUL, per byte.
+            let hi = vdupq_n_u8(0x80);
+            let zero = vdupq_n_u8(0);
+            let bad_of = |x: &[uint8x16_t; 4]| {
+                mask64([
+                    vorrq_u8(vcgeq_u8(x[0], hi), vceqq_u8(x[0], zero)),
+                    vorrq_u8(vcgeq_u8(x[1], hi), vceqq_u8(x[1], zero)),
+                    vorrq_u8(vcgeq_u8(x[2], hi), vceqq_u8(x[2], zero)),
+                    vorrq_u8(vcgeq_u8(x[3], hi), vceqq_u8(x[3], zero)),
+                ])
+            };
+            let ctl_of = |x: &[uint8x16_t; 4]| {
+                let lim = vdupq_n_u8(0x1f);
+                mask64([
+                    vcleq_u8(x[0], lim),
+                    vcleq_u8(x[1], lim),
+                    vcleq_u8(x[2], lim),
+                    vcleq_u8(x[3], lim),
+                ])
+            };
             Masks {
+                ctl: ctl_of(&v),
+                bad: bad_of(&v),
                 quote: eq(&v, b'"'),
                 backslash: eq(&v, b'\\'),
                 open: eq(&f, b'{'),
@@ -204,15 +255,21 @@ pub(crate) mod simd {
 
     #[inline(always)]
     #[allow(unused_unsafe)]
-    pub fn string_window(p: &[u8; 32]) -> (u32, u32) {
+    pub fn string_window(p: &[u8; 32]) -> (u32, u32, u32) {
         unsafe {
             let a = vld1q_u8(p.as_ptr());
             let b = vld1q_u8(p.as_ptr().add(16));
             let q = vdupq_n_u8(b'"');
             let bs = vdupq_n_u8(b'\\');
+            let hi = vdupq_n_u8(0x80);
+            let lim = vdupq_n_u8(0x1f);
+            // Bad = >= 0x80 or < 0x20 (NUL included).
+            let bad_a = vorrq_u8(vcgeq_u8(a, hi), vcleq_u8(a, lim));
+            let bad_b = vorrq_u8(vcgeq_u8(b, hi), vcleq_u8(b, lim));
             (
                 mask32(vceqq_u8(a, q), vceqq_u8(b, q)),
                 mask32(vceqq_u8(a, bs), vceqq_u8(b, bs)),
+                mask32(bad_a, bad_b),
             )
         }
     }
@@ -250,6 +307,21 @@ fn prefix_xor(mut x: u64) -> u64 {
 
 const LO: u64 = 0x0101_0101_0101_0101;
 const HI: u64 = 0x8080_8080_8080_8080;
+
+/// High bit set in each byte lane of `x` that is >= 0x80 or < 0x20 (NUL included), for
+/// string content. Borrows can flag the byte above a real hit, so bits are exact only up
+/// to the lowest hit, which is all callers need: they mask to the bytes before a stop byte.
+#[inline(always)]
+fn text_bad_bits(x: u64) -> u64 {
+    (x & HI) | (x.wrapping_sub(LO * 0x20) & !x & HI)
+}
+
+/// As `text_bad_bits`, but only >= 0x80 and NUL: raw whitespace and control bytes are
+/// legal between JSON tokens, so structure is not flagged for them.
+#[inline(always)]
+fn hi_nul_bits(x: u64) -> u64 {
+    (x & HI) | (x.wrapping_sub(LO) & !x & HI)
+}
 
 /// High bit set in each byte lane of `x` equal to `b`. Lanes above the first
 /// match may also be set (borrow propagation), so only the lowest set lane is
@@ -362,7 +434,7 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
     #[inline(always)]
     pub fn key(&mut self) -> Result<&'a [u8], DecodeError> {
         self.expect(b'"')?;
-        let (s, e, esc) = self.string_body()?;
+        let (s, e, esc, _) = self.string_body()?;
         if esc {
             return Err(DecodeError::Escape(s));
         }
@@ -370,30 +442,33 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
         Ok(&self.b[s..e])
     }
 
-    /// Positioned just after an opening quote. Returns (start, end, escaped)
-    /// and leaves the cursor after the closing quote. Scans 8 bytes per step.
+    /// Positioned just after an opening quote. Returns (start, end, escaped, dirty):
+    /// `dirty` is set when the bytes before the closing quote hold a NUL or a byte
+    /// >= 0x80 (see `Span::dirty`). Scans 8 or 32 bytes per step.
     #[inline(always)]
-    fn string_body(&mut self) -> Result<(usize, usize, bool), DecodeError> {
+    fn string_body(&mut self) -> Result<(usize, usize, bool, bool), DecodeError> {
         #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if SIMD {
             return self.string_body_simd();
         }
         let start = self.i;
-        self.string_tail(start, start, false)
+        self.string_tail(start, start, false, false)
     }
 
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     #[inline(always)]
-    fn string_body_simd(&mut self) -> Result<(usize, usize, bool), DecodeError> {
+    fn string_body_simd(&mut self) -> Result<(usize, usize, bool, bool), DecodeError> {
         let start = self.i;
         let mut at = start;
         let mut esc = false;
+        let mut dirty = false;
         loop {
             let Some(w) = self.b.get(at..at + 32) else {
-                return self.string_tail(start, at, esc);
+                return self.string_tail(start, at, esc, dirty);
             };
-            let (q, bs) = simd::string_window(w.try_into().unwrap_or(&[0; 32]));
+            let (q, bs, bad) = simd::string_window(w.try_into().unwrap_or(&[0; 32]));
             if q == 0 && bs == 0 {
+                dirty |= bad != 0;
                 at += 32;
                 continue;
             }
@@ -401,43 +476,55 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
             let tb = bs.trailing_zeros();
             if tq < tb {
                 let pos = at + tq as usize;
+                dirty |= bad & ((1u32 << tq) - 1) != 0;
                 self.i = pos + 1;
-                return Ok((start, pos, esc));
+                return Ok((start, pos, esc, dirty));
             }
+            // A backslash comes first: the string is escaped (its own decode path checks
+            // the escape). Bytes before the backslash still count for `dirty`.
+            dirty |= bad & ((1u32 << tb) - 1) != 0;
             esc = true;
             at += tb as usize + 2;
         }
     }
 
-    /// Portable (SWAR) string scan; also the AVX2 path's tail under 32 bytes.
+    /// Portable string scan, and the tail of the AVX2/NEON scan (under 32 bytes).
     #[inline(always)]
     fn string_tail(
         &mut self,
         start: usize,
         at: usize,
         esc: bool,
-    ) -> Result<(usize, usize, bool), DecodeError> {
+        dirty: bool,
+    ) -> Result<(usize, usize, bool, bool), DecodeError> {
         let mut at = at;
         let mut esc = esc;
+        let mut dirty = dirty;
         loop {
             let pos = match self.b.get(at..at + 8) {
                 Some(chunk) => {
                     let x = u64::from_le_bytes(chunk.try_into().unwrap_or([0; 8]));
                     let m = eq_mask(x, b'"') | eq_mask(x, b'\\');
                     if m == 0 {
+                        dirty |= text_bad_bits(x) != 0;
                         at += 8;
                         continue;
                     }
-                    at + (m.trailing_zeros() / 8) as usize
+                    let k = (m.trailing_zeros() / 8) as usize;
+                    // Only the bytes before the first quote or backslash are contents.
+                    dirty |= text_bad_bits(x) & ((1u64 << (8 * k)) - 1) != 0;
+                    at + k
                 }
                 None => {
                     let rest = self.b.get(at..).ok_or(DecodeError::Eof)?;
-                    at + memchr2(b'"', b'\\', rest).ok_or(DecodeError::Eof)?
+                    let k = memchr2(b'"', b'\\', rest).ok_or(DecodeError::Eof)?;
+                    dirty |= rest[..k].iter().any(|&c| c < 0x20 || c >= 0x80);
+                    at + k
                 }
             };
             if self.b[pos] == b'"' {
                 self.i = pos + 1;
-                return Ok((start, pos, esc));
+                return Ok((start, pos, esc, dirty));
             }
             esc = true;
             at = pos + 2;
@@ -463,16 +550,23 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
             start: s as u32,
             end: e as u32,
             kind,
+            dirty: false,
         };
         match c {
             b'"' => {
                 self.i += 1;
-                let (s, e, esc) = self.string_body()?;
-                Ok(span(s, e, if esc { Kind::StrEsc } else { Kind::Str }))
+                let (s, e, esc, dirty) = self.string_body()?;
+                Ok(Span {
+                    dirty,
+                    ..span(s, e, if esc { Kind::StrEsc } else { Kind::Str })
+                })
             }
             b'{' | b'[' => {
-                self.skip_container()?;
-                Ok(span(start, self.i, Kind::Container))
+                let dirty = self.skip_container()?;
+                Ok(Span {
+                    dirty,
+                    ..span(start, self.i, Kind::Container)
+                })
             }
             b'n' => {
                 self.literal(b"null")?;
@@ -508,9 +602,10 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
 
     /// Skip a balanced object/array 64 bytes per step: classify the block,
     /// mask out bytes inside strings, and only walk bracket bits in a block
-    /// where the depth can return to zero.
+    /// where the depth can return to zero. Returns `dirty`: the container holds a
+    /// NUL, a byte >= 0x80 or a backslash (anything jsonb needs rewritten).
     #[inline(always)]
-    fn skip_container(&mut self) -> Result<(), DecodeError> {
+    fn skip_container(&mut self) -> Result<bool, DecodeError> {
         #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if SIMD {
             return self.skip_container_simd();
@@ -520,11 +615,12 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
 
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     #[inline(always)]
-    fn skip_container_simd(&mut self) -> Result<(), DecodeError> {
+    fn skip_container_simd(&mut self) -> Result<bool, DecodeError> {
         let mut depth: i64 = 0;
         let mut at = self.i;
         let mut in_string: u64 = 0; // all-ones when the previous block ended inside a string
         let mut next_escaped: u64 = 0;
+        let mut dirty = false;
         let mut pad = [b' '; 64];
         loop {
             let block: &[u8; 64] = match self.b.get(at..at + 64) {
@@ -545,11 +641,15 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
             let quotes = m.quote & !escaped;
             let strings = prefix_xor(quotes) ^ in_string;
             in_string = ((strings as i64) >> 63) as u64;
+            // Bytes jsonb must rewrite: >= 0x80 or NUL anywhere, < 0x20 inside strings, and
+            // any escape.
+            let taint = m.bad | (m.ctl & strings) | m.backslash;
             let opens = m.open & !strings;
             let closes = m.close & !strings;
             let c = closes.count_ones() as i64;
             if depth - c > 0 {
                 depth += opens.count_ones() as i64 - c;
+                dirty |= taint != 0;
                 at += 64;
                 continue;
             }
@@ -566,11 +666,19 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
                         if end > self.b.len() {
                             return Err(DecodeError::Eof);
                         }
+                        // Only the bytes up to the closing bracket belong to the container.
+                        let upto = if i == 63 {
+                            u64::MAX
+                        } else {
+                            (1u64 << (i + 1)) - 1
+                        };
+                        dirty |= taint & upto != 0;
                         self.i = end;
-                        return Ok(());
+                        return Ok(dirty);
                     }
                 }
             }
+            dirty |= taint != 0;
             at += 64;
             if at >= self.b.len() {
                 return Err(DecodeError::Eof);
@@ -579,11 +687,13 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
     }
 
     /// Skip a balanced object/array, 8 bytes per step: only quotes and
-    /// brackets stop the scan, and strings are jumped whole.
+    /// brackets stop the scan, and strings are jumped whole. `dirty` as in
+    /// `skip_container_simd`.
     #[inline(always)]
-    fn skip_container_swar(&mut self) -> Result<(), DecodeError> {
+    fn skip_container_swar(&mut self) -> Result<bool, DecodeError> {
         let mut depth = 0usize;
         let mut at = self.i;
+        let mut dirty = false;
         loop {
             let pos = match self.b.get(at..at + 8) {
                 Some(chunk) => {
@@ -592,10 +702,13 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
                     let folded = x | 0x2020_2020_2020_2020;
                     let m = eq_mask(x, b'"') | eq_mask(folded, b'{') | eq_mask(folded, b'}');
                     if m == 0 {
+                        dirty |= hi_nul_bits(x) != 0;
                         at += 8;
                         continue;
                     }
-                    at + (m.trailing_zeros() / 8) as usize
+                    let k = (m.trailing_zeros() / 8) as usize;
+                    dirty |= hi_nul_bits(x) & ((1u64 << (8 * k)) - 1) != 0;
+                    at + k
                 }
                 None => {
                     if at >= self.b.len() {
@@ -605,11 +718,13 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
                 }
             };
             let c = self.b[pos];
+            dirty |= c == 0 || c >= 0x80;
             at = pos + 1;
             match c {
                 b'"' => {
                     self.i = at;
-                    self.string_body()?;
+                    let (_, _, esc, d) = self.string_body()?;
+                    dirty |= d | esc;
                     at = self.i;
                 }
                 b'{' | b'[' => depth += 1,
@@ -617,7 +732,7 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
                     depth -= 1;
                     if depth == 0 {
                         self.i = at;
-                        return Ok(());
+                        return Ok(dirty);
                     }
                 }
                 _ => {}
@@ -672,18 +787,125 @@ fn hex4(b: &[u8], at: usize) -> Result<u32, DecodeError> {
     Ok(v)
 }
 
-/// JSON string unescape, appending UTF-8 to `out`. Runs of plain bytes are
-/// copied with memchr-sized memcpys.
+/// U+FFFD in UTF-8: what every NUL, lone surrogate and invalid byte becomes. PostgreSQL
+/// rejects NUL in text and jsonb and any invalid UTF-8, so one bad value must not fail a sweep.
+pub const REPLACEMENT: &[u8] = "\u{FFFD}".as_bytes();
+
+/// True when `raw` may hold a NUL or a byte >= 0x80, so `push_text` has to look at it.
+#[inline(always)]
+pub fn needs_text_check(raw: &[u8]) -> bool {
+    bytes_flagged::<false>(raw)
+}
+
+/// True when jsonb text from `raw` would change: a NUL, a byte >= 0x80 or a backslash (an
+/// escape, which may be `\u0000` or an unpaired surrogate).
+#[inline(always)]
+pub fn needs_jsonb_fix(raw: &[u8]) -> bool {
+    bytes_flagged::<true>(raw)
+}
+
+/// Whether any byte is NUL or >= 0x80, or (with `SLASH`) a backslash. SSE2 (part of the
+/// x86_64 baseline) tests 16 bytes per step: a byte is flagged when its high bit is set, or
+/// it is zero, or it is a backslash.
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+fn bytes_flagged<const SLASH: bool>(raw: &[u8]) -> bool {
+    use std::arch::x86_64::{
+        __m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_or_si128, _mm_set1_epi8,
+        _mm_setzero_si128,
+    };
+    let n = raw.len();
+    let mut i = 0;
+    // SAFETY: SSE2 is enabled on every x86_64 target; each load reads 16 bytes that
+    // `i + 16 <= n` keeps inside `raw`.
+    unsafe {
+        let zero = _mm_setzero_si128();
+        let slash = _mm_set1_epi8(b'\\' as i8);
+        while i + 16 <= n {
+            let v: __m128i = _mm_loadu_si128(raw.as_ptr().add(i).cast());
+            // cmpeq gives 0xFF in a flagged lane, so its high bit marks the lane.
+            let mut f = _mm_or_si128(v, _mm_cmpeq_epi8(v, zero));
+            if SLASH {
+                f = _mm_or_si128(f, _mm_cmpeq_epi8(v, slash));
+            }
+            if _mm_movemask_epi8(f) != 0 {
+                return true;
+            }
+            i += 16;
+        }
+    }
+    raw[i..]
+        .iter()
+        .any(|&b| b == 0 || b >= 0x80 || (SLASH && b == b'\\'))
+}
+
+/// Portable form of `bytes_flagged`.
+#[cfg(not(target_arch = "x86_64"))]
+#[inline(always)]
+fn bytes_flagged<const SLASH: bool>(raw: &[u8]) -> bool {
+    raw.iter()
+        .any(|&b| b == 0 || b >= 0x80 || (SLASH && b == b'\\'))
+}
+
+/// Appends `raw` as text PostgreSQL accepts: invalid UTF-8 becomes U+FFFD, and so does
+/// every NUL. Valid text is copied unchanged.
+pub fn push_text(out: &mut Vec<u8>, mut raw: &[u8]) {
+    if !needs_text_check(raw) {
+        out.extend_from_slice(raw);
+        return;
+    }
+    loop {
+        match std::str::from_utf8(raw) {
+            Ok(text) => {
+                push_without_nul(out, text.as_bytes());
+                return;
+            }
+            Err(e) => {
+                let good = e.valid_up_to();
+                push_without_nul(out, &raw[..good]);
+                out.extend_from_slice(REPLACEMENT);
+                match e.error_len() {
+                    Some(n) => raw = &raw[good + n..],
+                    // Input ends inside a character: one replacement for the whole tail.
+                    None => return,
+                }
+            }
+        }
+    }
+}
+
+/// Copies valid UTF-8 `s`, replacing each NUL with U+FFFD.
+fn push_without_nul(out: &mut Vec<u8>, mut s: &[u8]) {
+    while let Some(i) = memchr::memchr(0, s) {
+        out.extend_from_slice(&s[..i]);
+        out.extend_from_slice(REPLACEMENT);
+        s = &s[i + 1..];
+    }
+    out.extend_from_slice(s);
+}
+
+/// The low surrogate of a `\uXXXX` escape starting at `raw[at..]`, if there is one there.
+/// Anything else after a high surrogate is left for the next escape.
+fn low_surrogate_after(raw: &[u8], at: usize) -> Result<Option<u32>, DecodeError> {
+    if raw.get(at..at + 2) != Some(&b"\\u"[..]) {
+        return Ok(None);
+    }
+    let lo = hex4(raw, at + 2)?;
+    Ok((0xDC00..0xE000).contains(&lo).then_some(lo))
+}
+
+/// JSON string unescape, appending UTF-8 to `out`. Runs of plain bytes are copied
+/// (checked, see `push_text`). `\u0000` and unpaired surrogate escapes become U+FFFD.
 pub fn unescape_into(raw: &[u8], out: &mut Vec<u8>) -> Result<(), DecodeError> {
     let mut i = 0;
     while i < raw.len() {
         match memchr::memchr(b'\\', &raw[i..]) {
             None => {
-                out.extend_from_slice(&raw[i..]);
+                push_text(out, &raw[i..]);
                 return Ok(());
             }
             Some(off) => {
-                out.extend_from_slice(&raw[i..i + off]);
+                push_text(out, &raw[i..i + off]);
                 i += off;
             }
         }
@@ -699,24 +921,26 @@ pub fn unescape_into(raw: &[u8], out: &mut Vec<u8>) -> Result<(), DecodeError> {
             b'r' => b'\r',
             b't' => b'\t',
             b'u' => {
-                let mut cp = hex4(raw, i)?;
+                let cp = hex4(raw, i)?;
                 i += 4;
-                if (0xD800..0xDC00).contains(&cp) {
-                    if raw.get(i..i + 2) != Some(b"\\u") {
-                        return Err(DecodeError::Escape(i));
+                let ch = if (0xD800..0xDC00).contains(&cp) {
+                    match low_surrogate_after(raw, i)? {
+                        Some(lo) => {
+                            i += 6;
+                            char::from_u32(0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00))
+                        }
+                        None => None,
                     }
-                    let lo = hex4(raw, i + 2)?;
-                    if !(0xDC00..0xE000).contains(&lo) {
-                        return Err(DecodeError::Escape(i));
+                } else {
+                    char::from_u32(cp)
+                };
+                match ch {
+                    Some(ch) if ch != '\0' => {
+                        let mut tmp = [0u8; 4];
+                        out.extend_from_slice(ch.encode_utf8(&mut tmp).as_bytes());
                     }
-                    i += 6;
-                    cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                } else if (0xDC00..0xE000).contains(&cp) {
-                    return Err(DecodeError::Escape(i));
+                    _ => out.extend_from_slice(REPLACEMENT),
                 }
-                let ch = char::from_u32(cp).ok_or(DecodeError::Escape(i))?;
-                let mut tmp = [0u8; 4];
-                out.extend_from_slice(ch.encode_utf8(&mut tmp).as_bytes());
                 continue;
             }
             _ => return Err(DecodeError::Escape(i - 1)),
@@ -724,6 +948,140 @@ pub fn unescape_into(raw: &[u8], out: &mut Vec<u8>) -> Result<(), DecodeError> {
         out.push(byte);
     }
     Ok(())
+}
+
+/// jsonb text from a raw JSON span: the same JSON with every NUL, invalid byte, `\u0000`
+/// escape and unpaired surrogate escape turned into U+FFFD. Raw control bytes (< 0x20)
+/// inside strings become `\u00XX` escapes, since jsonb rejects them. Surrogate pairs and
+/// the other escapes are copied as written, so the result is still valid JSON.
+pub fn jsonb_sanitize(out: &mut Vec<u8>, raw: &[u8]) -> Result<(), DecodeError> {
+    // Common case: nothing to change, so the text is copied as one run.
+    if jsonb_unchanged(raw) {
+        out.extend_from_slice(raw);
+        return Ok(());
+    }
+    let mut i = 0;
+    let mut in_str = false;
+    while i < raw.len() {
+        if !in_str {
+            // Structure: whitespace and punctuation are copied; only NUL and invalid bytes change.
+            let run = memchr::memchr(b'"', &raw[i..]).map_or(raw.len(), |off| i + off);
+            push_text(out, &raw[i..run]);
+            i = run;
+            if i < raw.len() {
+                out.push(b'"');
+                in_str = true;
+                i += 1;
+            }
+            continue;
+        }
+        // String content up to the next quote or escape. Control bytes inside it are escaped.
+        let end = memchr::memchr2(b'"', b'\\', &raw[i..]).map_or(raw.len(), |off| i + off);
+        push_controls_escaped(out, &raw[i..end]);
+        i = end;
+        if i >= raw.len() {
+            break;
+        }
+        if raw[i] == b'"' {
+            out.push(b'"');
+            in_str = false;
+            i += 1;
+            continue;
+        }
+        let start = i;
+        let e = *raw.get(i + 1).ok_or(DecodeError::Escape(i))?;
+        if e != b'u' {
+            out.extend_from_slice(&raw[i..i + 2]);
+            i += 2;
+            continue;
+        }
+        let cp = hex4(raw, i + 2)?;
+        i += 6;
+        if (0xD800..0xDC00).contains(&cp) {
+            if low_surrogate_after(raw, i)?.is_some() {
+                out.extend_from_slice(&raw[start..i + 6]);
+                i += 6;
+            } else {
+                out.extend_from_slice(REPLACEMENT);
+            }
+        } else if (0xDC00..0xE000).contains(&cp) || cp == 0 {
+            out.extend_from_slice(REPLACEMENT);
+        } else {
+            out.extend_from_slice(&raw[start..i]);
+        }
+    }
+    Ok(())
+}
+
+/// True when `jsonb_sanitize` would return `raw` unchanged: no byte >= 0x80 or < 0x20 (any
+/// such byte makes the slow path decide), and no `\u` escape that is NUL or an unpaired
+/// surrogate. Escapes are skipped as a whole, so an escaped backslash is never misread.
+fn jsonb_unchanged(raw: &[u8]) -> bool {
+    // Not short-circuiting, so the compiler can vectorise the test.
+    if raw
+        .iter()
+        .fold(false, |acc, &c| acc | (c >= 0x80) | (c < 0x20))
+    {
+        return false;
+    }
+    let mut i = 0;
+    while let Some(off) = memchr::memchr(b'\\', &raw[i..]) {
+        let at = i + off;
+        match raw.get(at + 1) {
+            Some(b'u') => {
+                let Ok(cp) = hex4(raw, at + 2) else {
+                    return false;
+                };
+                if (0xD800..0xDC00).contains(&cp) {
+                    match low_surrogate_after(raw, at + 6) {
+                        Ok(Some(_)) => i = at + 12,
+                        _ => return false,
+                    }
+                } else if (0xDC00..0xE000).contains(&cp) || cp == 0 {
+                    return false;
+                } else {
+                    i = at + 6;
+                }
+            }
+            Some(_) => i = at + 2,
+            None => return false,
+        }
+    }
+    true
+}
+
+/// Appends string content `run` (no quotes or escapes in it): NUL becomes U+FFFD, other
+/// control bytes become `\u00XX`, and the rest goes through `push_text`. A clean run (the
+/// common case) is one pass over the bytes, with no branch per byte.
+fn push_controls_escaped(out: &mut Vec<u8>, run: &[u8]) {
+    // Not short-circuiting, so the compiler can vectorise the test.
+    let any_control = run.iter().fold(false, |acc, &c| acc | (c < 0x20));
+    if !any_control {
+        push_text(out, run);
+        return;
+    }
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut last = 0;
+    for (k, &c) in run.iter().enumerate() {
+        if c >= 0x20 {
+            continue;
+        }
+        push_text(out, &run[last..k]);
+        if c == 0 {
+            out.extend_from_slice(REPLACEMENT);
+        } else {
+            out.extend_from_slice(&[
+                b'\\',
+                b'u',
+                b'0',
+                b'0',
+                HEX[(c >> 4) as usize],
+                HEX[(c & 15) as usize],
+            ]);
+        }
+        last = k + 1;
+    }
+    push_text(out, &run[last..]);
 }
 
 /// Write `s` as a JSON string literal. Clean runs (no `"`, `\\` or control

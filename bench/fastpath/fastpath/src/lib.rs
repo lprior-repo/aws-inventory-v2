@@ -58,10 +58,151 @@ pub struct Page {
 #[derive(Clone, Copy, Debug)]
 pub struct OpMeta {
     pub operation: &'static str,
+    pub service_endpoint_prefix: &'static str,
+    pub signing_name: &'static str,
+    /// Smithy protocol name, e.g. `awsQuery`.
+    pub protocol: &'static str,
     pub method: &'static str,
     pub path: &'static str,
     pub target: Option<&'static str>,
     pub content_type: &'static str,
+    pub paginated: bool,
+    /// Page size the request defaults to (the model's range maximum).
+    pub max_page_size: Option<i64>,
+    /// Default table name, `<service>_<operation>` in snake case.
+    pub table: &'static str,
+}
+
+/// One encoded request, without signing: `write_parts` adds the headers and the
+/// signature. Every buffer is reused across calls, so a steady-state request allocates
+/// nothing.
+#[derive(Debug, Default)]
+pub struct RequestParts {
+    pub method: &'static str,
+    /// Path, then `?` and the canonical query string when there are query pairs.
+    pub path: Vec<u8>,
+    pub target: Option<&'static str>,
+    pub content_type: &'static str,
+    /// Query pairs for `path`; `Query::finish_into` appends them.
+    pub query: Query,
+    /// `httpHeader` members: lower-case names, values as sent.
+    pub headers: Headers,
+    pub body: Vec<u8>,
+}
+
+/// A query or header value.
+#[derive(Clone, Copy, Debug)]
+pub enum Value<'a> {
+    /// Raw bytes: percent-encoded in a query string, sent as-is in a header.
+    Bytes(&'a [u8]),
+    Int(i64),
+    Bool(bool),
+}
+
+/// Query pairs in one reusable buffer. Each pair is stored as its encoded `name=value`.
+#[derive(Debug, Default)]
+pub struct Query {
+    bytes: Vec<u8>,
+    /// (start, `=` position, end) of each pair in `bytes`.
+    spans: Vec<(usize, usize, usize)>,
+}
+
+impl Query {
+    pub fn clear(&mut self) {
+        self.bytes.clear();
+        self.spans.clear();
+    }
+
+    /// Add one pair. The name is a static ASCII identifier; the value is encoded.
+    pub fn push(&mut self, name: &str, value: Value<'_>) {
+        let start = self.bytes.len();
+        push_encoded(&mut self.bytes, name.as_bytes(), false);
+        let eq = self.bytes.len();
+        self.bytes.push(b'=');
+        match value {
+            Value::Bytes(v) => push_encoded(&mut self.bytes, v, false),
+            Value::Int(v) => json::write_i64(&mut self.bytes, v),
+            Value::Bool(v) => self
+                .bytes
+                .extend_from_slice(if v { b"true" } else { b"false" }),
+        }
+        self.spans.push((start, eq, self.bytes.len()));
+    }
+
+    /// Append `?` and the pairs to `path`, sorted by encoded name and then encoded value, as
+    /// SigV4 requires. Nothing is appended when there are no pairs.
+    pub fn finish_into(&mut self, path: &mut Vec<u8>) {
+        if self.spans.is_empty() {
+            return;
+        }
+        let bytes = &self.bytes;
+        self.spans.sort_unstable_by(|x, y| {
+            bytes[x.0..x.1]
+                .cmp(&bytes[y.0..y.1])
+                .then_with(|| bytes[x.1 + 1..x.2].cmp(&bytes[y.1 + 1..y.2]))
+        });
+        path.push(b'?');
+        for (i, &(start, _, end)) in self.spans.iter().enumerate() {
+            if i > 0 {
+                path.push(b'&');
+            }
+            path.extend_from_slice(&bytes[start..end]);
+        }
+    }
+}
+
+/// Request headers (`httpHeader` members) in one reusable buffer.
+#[derive(Debug, Default)]
+pub struct Headers {
+    bytes: Vec<u8>,
+    spans: Vec<(&'static str, usize, usize)>,
+}
+
+impl Headers {
+    pub fn clear(&mut self) {
+        self.bytes.clear();
+        self.spans.clear();
+    }
+
+    /// Add a header. `name` is lower-case; `value` is sent as given.
+    pub fn push(&mut self, name: &'static str, value: &[u8]) {
+        let start = self.bytes.len();
+        self.bytes.extend_from_slice(value);
+        self.spans.push((name, start, self.bytes.len()));
+    }
+
+    pub fn len(&self) -> usize {
+        self.spans.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.spans.is_empty()
+    }
+
+    /// Name and value of the `i`-th header.
+    pub fn get(&self, i: usize) -> Option<(&'static str, &[u8])> {
+        let &(name, start, end) = self.spans.get(i)?;
+        Some((name, &self.bytes[start..end]))
+    }
+}
+
+pub type DecodePage =
+    fn(&[u8], &mut copy::CopyBuf, &mut Vec<u8>, &[u8]) -> Result<Page, json::DecodeError>;
+pub type DecodePageWith =
+    fn(&[u8], &mut copy::CopyBuf, &mut Vec<u8>, &[u8], bool) -> Result<Page, json::DecodeError>;
+
+/// Runtime view of one generated operation, so a sweep can drive any
+/// operation without naming its module.
+pub struct OpEntry {
+    pub meta: OpMeta,
+    pub columns: &'static [(&'static str, &'static str)],
+    pub create_table: fn(&str) -> String,
+    /// `COPY <table> (<quoted columns>) FROM STDIN BINARY`, matching the row layout.
+    pub copy_statement: fn(&str) -> String,
+    /// `input_token` is the continuation token from the previous page.
+    pub encode_request: fn(Option<&[u8]>, &mut RequestParts),
+    pub decode_page: DecodePage,
+    pub decode_page_with: DecodePageWith,
 }
 
 include!(concat!(env!("OUT_DIR"), "/generated.rs"));
@@ -76,67 +217,160 @@ pub fn write_request(
     session_token: Option<&str>,
     signer: &mut sigv4::Signer,
 ) {
+    write_signed(
+        out,
+        Wire {
+            method: meta.method,
+            path: meta.path.as_bytes(),
+            content_type: meta.content_type,
+            target: meta.target,
+            headers: &Headers::default(),
+            body,
+            signing_name: meta.signing_name,
+        },
+        host,
+        amz_date,
+        session_token,
+        signer,
+    );
+}
+
+/// Write the request held in `parts` (method, path with query, headers, body) signed for `meta`.
+pub fn write_parts(
+    out: &mut Vec<u8>,
+    meta: &OpMeta,
+    parts: &RequestParts,
+    host: &str,
+    amz_date: &[u8; 16],
+    session_token: Option<&str>,
+    signer: &mut sigv4::Signer,
+) {
+    write_signed(
+        out,
+        Wire {
+            method: parts.method,
+            path: &parts.path,
+            content_type: parts.content_type,
+            target: parts.target,
+            headers: &parts.headers,
+            body: &parts.body,
+            signing_name: meta.signing_name,
+        },
+        host,
+        amz_date,
+        session_token,
+        signer,
+    );
+}
+
+/// One request as it goes on the wire, before signing.
+struct Wire<'a> {
+    method: &'a str,
+    /// Path, optionally followed by `?` and a canonical query string.
+    path: &'a [u8],
+    /// Empty for requests without a body (GET), which then send no Content-Type.
+    content_type: &'a str,
+    target: Option<&'a str>,
+    headers: &'a Headers,
+    body: &'a [u8],
+    signing_name: &'a str,
+}
+
+/// Most signed headers: the six the runtime adds, plus the `httpHeader` members. Codegen
+/// rejects operations with more than 8 of those, so no header is ever dropped.
+const MAX_SIGNED_HEADERS: usize = 16;
+
+fn write_signed(
+    out: &mut Vec<u8>,
+    w: Wire<'_>,
+    host: &str,
+    amz_date: &[u8; 16],
+    session_token: Option<&str>,
+    signer: &mut sigv4::Signer,
+) {
     use sigv4::Header;
-    let mut headers: [Header<'_>; 5] = [
-        Header {
-            name: "content-type",
-            value: meta.content_type.as_bytes(),
-        },
-        Header {
-            name: "host",
-            value: host.as_bytes(),
-        },
-        Header {
-            name: "x-amz-date",
-            value: amz_date,
-        },
-        Header {
-            name: "",
-            value: b"",
-        },
-        Header {
-            name: "",
-            value: b"",
-        },
-    ];
-    let mut n = 3;
+    // The body is hashed once; the signer uses this digest for the canonical request.
+    let payload_hash = sigv4::hex_sha256(w.body);
+    let mut hs = [Header {
+        name: "",
+        value: b"",
+    }; MAX_SIGNED_HEADERS];
+    let mut n = 0;
+    if !w.content_type.is_empty() {
+        put(&mut hs, &mut n, "content-type", w.content_type.as_bytes());
+    }
+    put(&mut hs, &mut n, "host", host.as_bytes());
+    if w.signing_name == "s3" {
+        put(&mut hs, &mut n, "x-amz-content-sha256", &payload_hash[..]);
+    }
+    put(&mut hs, &mut n, "x-amz-date", amz_date);
     if let Some(t) = session_token {
-        headers[n] = Header {
-            name: "x-amz-security-token",
-            value: t.as_bytes(),
-        };
-        n += 1;
+        put(&mut hs, &mut n, "x-amz-security-token", t.as_bytes());
     }
-    if let Some(t) = meta.target {
-        headers[n] = Header {
-            name: "x-amz-target",
-            value: t.as_bytes(),
-        };
-        n += 1;
+    if let Some(t) = w.target {
+        put(&mut hs, &mut n, "x-amz-target", t.as_bytes());
     }
+    for i in 0..w.headers.len() {
+        if let Some((name, value)) = w.headers.get(i) {
+            put(&mut hs, &mut n, name, value);
+        }
+    }
+    let hs = &mut hs[..n];
+    // SigV4 signs headers in name order.
+    hs.sort_by(|a, b| a.name.cmp(b.name));
+    let (path, query) = match w.path.iter().position(|&c| c == b'?') {
+        Some(i) => (&w.path[..i], &w.path[i + 1..]),
+        None => (w.path, &b""[..]),
+    };
+    // Encoded by the generated code, so always ASCII.
+    let path = std::str::from_utf8(path).unwrap_or("/");
+    let query = std::str::from_utf8(query).unwrap_or("");
     out.clear();
-    out.extend_from_slice(meta.method.as_bytes());
+    out.extend_from_slice(w.method.as_bytes());
     out.push(b' ');
-    out.extend_from_slice(meta.path.as_bytes());
+    out.extend_from_slice(w.path);
     out.extend_from_slice(b" HTTP/1.1\r\n");
-    for h in &headers[..n] {
+    for h in hs.iter() {
         out.extend_from_slice(h.name.as_bytes());
         out.extend_from_slice(b": ");
         out.extend_from_slice(h.value);
         out.extend_from_slice(b"\r\n");
     }
     out.extend_from_slice(b"content-length: ");
-    json::write_i64(out, body.len() as i64);
+    json::write_i64(out, w.body.len() as i64);
     out.extend_from_slice(b"\r\nauthorization: ");
-    signer.authorization(
-        meta.method,
-        meta.path,
-        "",
-        &headers[..n],
-        body,
-        amz_date,
-        out,
-    );
+    signer.authorization(w.method, path, query, hs, &payload_hash, amz_date, out);
     out.extend_from_slice(b"\r\n\r\n");
-    out.extend_from_slice(body);
+    out.extend_from_slice(w.body);
+}
+
+/// Append a signed header. Beyond the array's capacity nothing is added: codegen caps the
+/// `httpHeader` members, so that cannot happen for generated operations.
+fn put<'a>(hs: &mut [sigv4::Header<'a>], n: &mut usize, name: &'static str, value: &'a [u8]) {
+    if let Some(slot) = hs.get_mut(*n) {
+        *slot = sigv4::Header { name, value };
+        *n += 1;
+    }
+}
+
+/// Appends a URI label value, percent-encoded. A greedy label (`{name+}`) keeps `/`.
+pub fn push_label(path: &mut Vec<u8>, value: &[u8], greedy: bool) {
+    push_encoded(path, value, greedy);
+}
+
+/// RFC 3986 percent-encoding of `v` (unreserved bytes kept; `/` kept when `keep_slash`).
+pub fn push_encoded(out: &mut Vec<u8>, v: &[u8], keep_slash: bool) {
+    const UPPER: &[u8; 16] = b"0123456789ABCDEF";
+    for &b in v {
+        if b.is_ascii_alphanumeric()
+            || matches!(b, b'-' | b'_' | b'.' | b'~')
+            || (keep_slash && b == b'/')
+        {
+            out.push(b);
+        } else {
+            out.push(b'%');
+            out.push(UPPER[(b >> 4) as usize]);
+            out.push(UPPER[(b & 15) as usize]);
+        }
+    }
 }

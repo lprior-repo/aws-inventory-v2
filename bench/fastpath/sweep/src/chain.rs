@@ -1,0 +1,1532 @@
+//! One (operation, region) chain: it owns one keep-alive connection, follows
+//! pagination tokens to the end, retries transient failures, and hands finished
+//! row batches to the writer.
+
+use crate::endpoints::{self, Override, Route};
+use crate::retry::{self, MAX_ATTEMPTS, Rng, Verdict};
+use fastpath::copy::{CopyBuf, HEADER, row_prefix};
+use fastpath::http::Conn;
+use fastpath::sigv4::{self, Credentials};
+use fastpath::{OpEntry, RequestParts};
+use std::collections::{HashMap, HashSet};
+use std::io;
+use std::net::SocketAddr;
+#[cfg(test)]
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::sync::{OnceCell, OwnedSemaphorePermit, Semaphore, watch};
+
+/// Budget is taken in steps of this many units (256 KiB), so chains do not contend per page.
+const RESERVE_STEP_UNITS: usize = 256;
+/// Total size of next-page tokens one chain remembers for repeat detection.
+const TOKEN_HISTORY_BYTES: usize = 32 << 20;
+/// Failure code of a chain stopped by the sweep. Its outcome comes from the stop signal.
+const STOPPED: &str = "Stopped";
+
+/// A chain hands its rows to the writer once its buffer reaches this size.
+pub const FLUSH_BYTES: usize = 1 << 20;
+/// Starting capacity of a chain's buffer. Buffers come from the pool when one is free.
+const INITIAL_BUFFER: usize = 64 << 10;
+/// Buffers kept for reuse.
+const POOL_MAX: usize = 64;
+/// Budget accounting unit: budget permits are KiB.
+const BUDGET_UNIT: usize = 1024;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// One name lookup, including its own retries, is bounded by this.
+const DNS_TIMEOUT: Duration = Duration::from_secs(5);
+/// Failure code of a chain whose host name does not exist: the service is not offered there.
+/// Its outcome is `unavailable`, which counts as a complete scope with no rows.
+pub const NOT_OFFERED: &str = "DnsNotFound";
+/// Error code of a chain stopped by its wall-clock budget.
+pub const CHAIN_BUDGET: &str = "ChainBudget";
+/// Pages per chain. Stops a server that keeps returning tokens from looping forever.
+const MAX_PAGES: u32 = 50_000;
+/// Discovered names kept from one response.
+const MAX_CAPTURED: usize = 64;
+/// Longest next-page token accepted. Tokens are echoed back, so this bounds the request too.
+const MAX_TOKEN: usize = 8 << 10;
+
+/// Sweep-wide stop signal. `Deadline` and `Aborted` stop every chain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stop {
+    Run,
+    Deadline,
+    Aborted,
+}
+
+/// What a chain reads out of its responses besides rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Capture {
+    Nothing,
+    /// `<regionName>` values from DescribeRegions.
+    RegionNames,
+    /// `<Account>` from GetCallerIdentity.
+    Account,
+}
+
+/// Rows of one or more pages, ready for `COPY`. `bytes` starts with the PGCOPY header.
+pub struct Batch {
+    pub entry: &'static OpEntry,
+    pub bytes: Vec<u8>,
+    pub rows: u64,
+    /// Held until the writer has finished this batch, so the budget counts memory in flight.
+    pub budget: Option<OwnedSemaphorePermit>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Ok,
+    Error,
+    Timeout,
+    Aborted,
+    /// The service is not offered in this region (the endpoint does not exist).
+    /// Not a failure: the scope is complete and has no rows.
+    Unavailable,
+}
+
+impl Status {
+    /// Value stored in the `outcomes.status` column.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Status::Ok => "ok",
+            Status::Error => "error",
+            Status::Timeout => "timeout",
+            Status::Aborted => "aborted",
+            Status::Unavailable => "unavailable",
+        }
+    }
+
+    /// Whether the chain's scope is complete: its rows (possibly none) are current.
+    pub fn scope_complete(self) -> bool {
+        matches!(self, Status::Ok | Status::Unavailable)
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    // A poisoned lock still holds plain data; keep using it rather than panic.
+    m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Reusable row buffers. Writers return buffers after their COPY completes.
+#[derive(Default)]
+pub struct BufferPool {
+    free: Mutex<Vec<Vec<u8>>>,
+}
+
+impl BufferPool {
+    /// An empty buffer that starts with the PGCOPY header.
+    pub fn take(&self) -> CopyBuf {
+        let mut buf = lock(&self.free)
+            .pop()
+            .unwrap_or_else(|| Vec::with_capacity(INITIAL_BUFFER));
+        buf.clear();
+        buf.extend_from_slice(HEADER);
+        CopyBuf { buf, rows: 0 }
+    }
+
+    /// Returns a buffer for reuse. Buffers beyond the pool size are dropped.
+    pub fn give(&self, mut buf: Vec<u8>) {
+        buf.clear();
+        let mut free = lock(&self.free);
+        if free.len() < POOL_MAX {
+            free.push(buf);
+        }
+    }
+}
+
+/// What a lookup established.
+#[derive(Clone, Copy, Debug)]
+enum Resolved {
+    Addr(SocketAddr),
+    /// The resolver confirmed the name does not exist.
+    Absent,
+    /// The final attempt failed for a reason that may pass. Never cached: the next
+    /// chain that needs the host looks it up again.
+    Failed(io::ErrorKind),
+}
+
+/// Why a chain could not resolve its host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DnsError {
+    NotFound,
+    /// Resolver trouble that survived every attempt (SERVFAIL, EAI_AGAIN, a timeout).
+    Transient(io::ErrorKind),
+}
+
+/// Resolved addresses for each authority, looked up once per sweep. A transient
+/// failure is retried up to [`retry::DNS_ATTEMPTS`] times inside the lookup. Only the
+/// answers (an address, or NXDOMAIN) are cached for the sweep; a failed lookup is not,
+/// so a later chain tries again. Concurrent callers for one name wait for a single lookup.
+#[derive(Default)]
+pub struct DnsCache {
+    cells: Mutex<HashMap<String, Arc<OnceCell<Resolved>>>>,
+    /// Test hook: the next lookups fail transiently.
+    #[cfg(test)]
+    fail_next: AtomicUsize,
+    /// Test hook: inject a confirmed NXDOMAIN answer without consulting the host resolver.
+    #[cfg(test)]
+    absent_next: AtomicUsize,
+    /// Test hook: lookups performed.
+    #[cfg(test)]
+    lookups: AtomicUsize,
+}
+
+impl DnsCache {
+    /// IPv4 preferred.
+    pub async fn resolve(&self, authority: &str) -> Result<SocketAddr, DnsError> {
+        let cell = lock(&self.cells)
+            .entry(authority.to_owned())
+            .or_default()
+            .clone();
+        let resolved = cell
+            .get_or_init(|| self.lookup_with_retries(authority))
+            .await;
+        match *resolved {
+            Resolved::Addr(addr) => Ok(addr),
+            Resolved::Absent => Err(DnsError::NotFound),
+            Resolved::Failed(kind) => {
+                // Only NXDOMAIN is kept for the sweep. Drop this failed cell so the
+                // next caller starts a fresh lookup.
+                let mut cells = lock(&self.cells);
+                if cells.get(authority).is_some_and(|c| Arc::ptr_eq(c, &cell)) {
+                    cells.remove(authority);
+                }
+                Err(DnsError::Transient(kind))
+            }
+        }
+    }
+
+    async fn lookup_with_retries(&self, authority: &str) -> Resolved {
+        let mut attempt = 1_u32;
+        loop {
+            let result = match self.lookup_hook() {
+                Some(result) => result,
+                None => lookup(authority).await,
+            };
+            match result {
+                Ok(resolved) => return resolved,
+                Err(kind) if attempt >= retry::DNS_ATTEMPTS => return Resolved::Failed(kind),
+                Err(_) => {
+                    tokio::time::sleep(retry::backoff_ceiling(attempt)).await;
+                    attempt += 1;
+                }
+            }
+        }
+    }
+
+    fn lookup_hook(&self) -> Option<Result<Resolved, io::ErrorKind>> {
+        #[cfg(test)]
+        {
+            self.lookups.fetch_add(1, Ordering::SeqCst);
+            if self.fail_next.load(Ordering::SeqCst) > 0 {
+                self.fail_next.fetch_sub(1, Ordering::SeqCst);
+                return Some(Err(io::ErrorKind::TimedOut));
+            }
+            if self.absent_next.load(Ordering::SeqCst) > 0 {
+                self.absent_next.fetch_sub(1, Ordering::SeqCst);
+                return Some(Ok(Resolved::Absent));
+            }
+        }
+        None
+    }
+}
+
+/// One lookup. `Err` means transient: the caller may try again.
+async fn lookup(authority: &str) -> Result<Resolved, io::ErrorKind> {
+    let addrs = match tokio::time::timeout(DNS_TIMEOUT, tokio::net::lookup_host(authority)).await {
+        Err(_) => return Err(io::ErrorKind::TimedOut),
+        Ok(Ok(addrs)) => addrs.collect::<Vec<SocketAddr>>(),
+        Ok(Err(e)) if is_not_found(&e) => return Ok(Resolved::Absent),
+        Ok(Err(e)) => return Err(e.kind()),
+    };
+    let preferred = addrs
+        .iter()
+        .find(|a| a.is_ipv4())
+        .or(addrs.first())
+        .copied();
+    Ok(preferred.map_or(Resolved::Absent, Resolved::Addr))
+}
+
+/// Resolver errors that mean the name does not exist (getaddrinfo wording on
+/// glibc and macOS). Anything else, such as a temporary resolver failure, is transient.
+fn is_not_found(e: &io::Error) -> bool {
+    if e.kind() == io::ErrorKind::NotFound {
+        return true;
+    }
+    let text = e.to_string().to_ascii_lowercase();
+    [
+        "name or service not known",
+        "no such host",
+        "nodename nor servname",
+        "unknown host",
+    ]
+    .iter()
+    .any(|m| text.contains(m))
+}
+
+/// Everything chains share for one sweep. Cheap to clone.
+#[derive(Clone)]
+pub struct Shared {
+    pub sweep_id: i64,
+    /// Sweep start; chain offsets in the report count from here.
+    pub t0: Instant,
+    pub credentials: Arc<Credentials>,
+    /// Required when any route uses TLS.
+    pub tls: Option<Arc<rustls::ClientConfig>>,
+    pub over: Option<Override>,
+    pub request_timeout: Duration,
+    /// Wall-clock budget of each chain, retries included.
+    pub chain_budget: Duration,
+    pub permits: Arc<Semaphore>,
+    pub stop: watch::Receiver<Stop>,
+    /// Batches for the writer. `None` discards rows (`--no-db`).
+    pub sink: Option<async_channel::Sender<Batch>>,
+    /// In-flight batch memory, in KiB permits.
+    pub budget: Arc<Semaphore>,
+    /// Total budget permits; one batch never asks for more than this.
+    pub budget_units: usize,
+    pub pool: Arc<BufferPool>,
+    pub dns: Arc<DnsCache>,
+}
+
+pub struct ChainSpec {
+    pub entry: &'static OpEntry,
+    pub route: Route,
+    pub capture: Capture,
+    /// Whether rows and the outcome go to the database. Discovery chains for
+    /// operations the user did not select set this to false.
+    pub record: bool,
+}
+
+pub struct ChainResult {
+    pub entry: &'static OpEntry,
+    pub region: String,
+    pub record: bool,
+    pub status: Status,
+    pub error_code: Option<String>,
+    pub requests: u32,
+    pub pages: u32,
+    pub rows: u64,
+    pub bytes: u64,
+    pub retries: u32,
+    /// Start and end, as offsets from the sweep start.
+    pub start: Duration,
+    pub end: Duration,
+    /// Values read by `ChainSpec::capture`.
+    pub captured: Vec<String>,
+}
+
+impl ChainResult {
+    pub fn elapsed(&self) -> Duration {
+        self.end.saturating_sub(self.start)
+    }
+
+    fn unstarted(shared: &Shared, spec: &ChainSpec, status: Status) -> Self {
+        let now = Instant::now().saturating_duration_since(shared.t0);
+        Self {
+            entry: spec.entry,
+            region: spec.route.region.clone(),
+            record: spec.record,
+            status,
+            error_code: None,
+            requests: 0,
+            pages: 0,
+            rows: 0,
+            bytes: 0,
+            retries: 0,
+            start: now,
+            end: now,
+            captured: Vec::new(),
+        }
+    }
+}
+
+/// One chain's clock. Time spent waiting for the writer or for budget does not count
+/// toward the chain budget: the chain is not making progress then, and the sweep is.
+struct Clock {
+    started: Instant,
+    waits: std::sync::Mutex<Waits>,
+}
+
+#[derive(Default)]
+struct Waits {
+    total: Duration,
+    since: Option<Instant>,
+}
+
+impl Clock {
+    fn new() -> Self {
+        Self {
+            started: Instant::now(),
+            waits: std::sync::Mutex::default(),
+        }
+    }
+
+    /// Time charged so far: elapsed, minus finished and ongoing waits.
+    fn charged(&self) -> Duration {
+        let now = Instant::now();
+        let waits = lock(&self.waits);
+        let mut charged = now.duration_since(self.started).saturating_sub(waits.total);
+        if let Some(since) = waits.since {
+            charged = charged.saturating_sub(now.duration_since(since));
+        }
+        charged
+    }
+
+    /// Marks a wait until the returned guard drops. Waits do not nest.
+    fn waiting(&self) -> Waiting<'_> {
+        lock(&self.waits).since = Some(Instant::now());
+        Waiting(self)
+    }
+}
+
+/// Ends a wait on the clock when dropped.
+struct Waiting<'a>(&'a Clock);
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        let mut waits = lock(&self.0.waits);
+        if let Some(since) = waits.since.take() {
+            waits.total += since.elapsed();
+        }
+    }
+}
+
+/// Completes once `budget` of charged time has passed. Checks at most every quarter
+/// second, so a chain that is waiting is not woken more often than that.
+async fn spend(clock: Arc<Clock>, budget: Duration) {
+    const STEP: Duration = Duration::from_millis(250);
+    loop {
+        let charged = clock.charged();
+        if charged >= budget {
+            return;
+        }
+        tokio::time::sleep((budget - charged).min(STEP)).await;
+    }
+}
+
+/// Runs one chain to completion, deadline or abort.
+pub async fn run(shared: Shared, spec: ChainSpec) -> ChainResult {
+    let mut stop = shared.stop.clone();
+    let permit = tokio::select! {
+        biased;
+        s = stopped(&mut stop) => {
+            return ChainResult::unstarted(&shared, &spec, stop_status(s));
+        }
+        p = shared.permits.clone().acquire_owned() => match p {
+            Ok(permit) => permit,
+            Err(_) => return ChainResult::unstarted(&shared, &spec, Status::Aborted),
+        },
+    };
+    let started = Instant::now();
+    let mut chain = Run::new(&shared, spec);
+    let clock = chain.clock.clone();
+    let outcome = tokio::select! {
+        biased;
+        s = stopped(&mut stop) => Err(Interrupt::Stopped(s)),
+        _ = spend(clock, shared.chain_budget) => Err(Interrupt::Budget),
+        result = chain.pages() => Ok(result),
+    };
+    match outcome {
+        Ok(result) => chain.set_result(result),
+        Err(Interrupt::Stopped(s)) => chain.status = stop_status(s),
+        Err(Interrupt::Budget) => {
+            chain.status = Status::Timeout;
+            chain.error_code = Some(CHAIN_BUDGET.to_owned());
+        }
+    }
+    chain.close().await;
+    drop(permit);
+    chain.finish(shared.t0, started, Instant::now())
+}
+
+/// Why a chain's work was cut short.
+enum Interrupt {
+    Stopped(Stop),
+    Budget,
+}
+
+fn stop_status(s: Stop) -> Status {
+    match s {
+        Stop::Deadline => Status::Timeout,
+        Stop::Aborted | Stop::Run => Status::Aborted,
+    }
+}
+
+/// Resolves once the sweep stops. A dropped sender counts as an abort.
+pub async fn stopped(rx: &mut watch::Receiver<Stop>) -> Stop {
+    match rx.wait_for(|s| *s != Stop::Run).await {
+        Ok(s) => *s,
+        Err(_) => Stop::Aborted,
+    }
+}
+
+/// Why a request attempt failed.
+#[derive(Debug)]
+enum Failure {
+    /// Connection or transport problem; the connection is discarded.
+    Transport,
+    /// A reused keep-alive connection failed at once. Reconnecting is free.
+    Stale,
+    /// The TCP or TLS connect did not finish within its fixed cap.
+    ConnectTimeout,
+    /// No response within `--request-timeout-secs`.
+    ReadTimeout,
+    Http {
+        status: u16,
+        code: String,
+        /// `Retry-After` in seconds, when the server sent a number.
+        retry_after: Option<Duration>,
+    },
+    /// A 2xx body that does not decode, or a response too large to read.
+    Malformed,
+    /// TLS handshake or certificate failure.
+    Tls,
+    /// The host name does not exist: the service is not offered in this region.
+    Dns,
+    /// The resolver failed on every attempt.
+    DnsFailed,
+    /// The server returned a next-page token already seen in this chain.
+    Repeated,
+    /// A limit of this chain or the sweep, with the code to record.
+    Local(String),
+}
+
+/// Connection errors that mean "the server closed the idle connection".
+fn is_stale(kind: io::ErrorKind) -> bool {
+    matches!(
+        kind,
+        io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset | io::ErrorKind::BrokenPipe
+    )
+}
+
+impl Failure {
+    /// Errors from a request on an open connection.
+    fn from_io(e: io::Error) -> Self {
+        match e.kind() {
+            io::ErrorKind::InvalidData => Failure::Malformed,
+            io::ErrorKind::TimedOut => Failure::ReadTimeout,
+            _ => Failure::Transport,
+        }
+    }
+
+    /// Errors from opening a connection: a handshake failure is not retried.
+    fn from_connect(e: io::Error) -> Self {
+        match e.kind() {
+            io::ErrorKind::InvalidData => Failure::Tls,
+            io::ErrorKind::TimedOut => Failure::ConnectTimeout,
+            _ => Failure::Transport,
+        }
+    }
+
+    fn is_timeout(&self) -> bool {
+        matches!(self, Failure::ConnectTimeout | Failure::ReadTimeout)
+    }
+
+    fn retryable(&self) -> bool {
+        match self {
+            // A transient resolver failure is retried under the page retry budget.
+            Failure::Transport
+            | Failure::ConnectTimeout
+            | Failure::ReadTimeout
+            | Failure::DnsFailed => true,
+            Failure::Http { status, code, .. } => retry::classify(*status, code) == Verdict::Retry,
+            Failure::Stale
+            | Failure::Malformed
+            | Failure::Tls
+            | Failure::Dns
+            | Failure::Repeated
+            | Failure::Local(_) => false,
+        }
+    }
+
+    fn code(&self) -> String {
+        match self {
+            Failure::ConnectTimeout => "ConnectTimeout".to_owned(),
+            Failure::ReadTimeout => "ReadTimeout".to_owned(),
+            Failure::Transport | Failure::Stale => "ConnectionError".to_owned(),
+            Failure::Http { code, .. } => code.clone(),
+            Failure::Malformed => "MalformedResponse".to_owned(),
+            Failure::Tls => "TlsError".to_owned(),
+            Failure::Dns => NOT_OFFERED.to_owned(),
+            Failure::DnsFailed => "DnsError".to_owned(),
+            Failure::Repeated => "RepeatedToken".to_owned(),
+            Failure::Local(code) => code.clone(),
+        }
+    }
+}
+
+/// Seeds for retry jitter differ between chains even when they start together.
+static JITTER_SEED: AtomicU64 = AtomicU64::new(1);
+
+/// Mutable state of one chain.
+struct Run {
+    entry: &'static OpEntry,
+    route: Route,
+    region: String,
+    capture: Capture,
+    record: bool,
+    over: Option<Override>,
+    tls: Option<Arc<rustls::ClientConfig>>,
+    request_timeout: Duration,
+    sink: Option<async_channel::Sender<Batch>>,
+    budget: Arc<Semaphore>,
+    budget_units: usize,
+    pool: Arc<BufferPool>,
+    dns: Arc<DnsCache>,
+    signer: sigv4::Signer,
+    session: Option<String>,
+    prefix: Vec<u8>,
+    rng: Rng,
+    conn: Option<Conn>,
+    req: RequestParts,
+    /// Next-page token; empty when the chain has no more pages.
+    token: Vec<u8>,
+    /// Scratch the decoder writes the following token into.
+    next_token: Vec<u8>,
+    /// Every next-page token this chain has received, for repeat detection.
+    seen_tokens: HashSet<Vec<u8>>,
+    seen_bytes: usize,
+    stop: watch::Receiver<Stop>,
+    /// Budget held for the current buffer. Moved into the batch on flush.
+    held: Option<OwnedSemaphorePermit>,
+    held_units: usize,
+    buf: CopyBuf,
+    status: Status,
+    error_code: Option<String>,
+    requests: u32,
+    pages: u32,
+    rows: u64,
+    bytes: u64,
+    retries: u32,
+    captured: Vec<String>,
+    /// Charged against the chain budget; waits on the writer or the budget are not.
+    clock: Arc<Clock>,
+}
+
+impl Run {
+    fn new(shared: &Shared, spec: ChainSpec) -> Self {
+        let creds = Credentials {
+            access_key_id: shared.credentials.access_key_id.clone(),
+            secret_access_key: shared.credentials.secret_access_key.clone(),
+            session_token: shared.credentials.session_token.clone(),
+        };
+        let time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() as u64);
+        let seed = time ^ JITTER_SEED.fetch_add(0x9E37_79B9, Ordering::Relaxed);
+        let entry = spec.entry;
+        let record = spec.record;
+        let sink = if record { shared.sink.clone() } else { None };
+        Self {
+            entry,
+            region: spec.route.region.clone(),
+            capture: spec.capture,
+            record,
+            over: shared.over.clone(),
+            tls: shared.tls.clone(),
+            request_timeout: shared.request_timeout,
+            sink,
+            budget: shared.budget.clone(),
+            budget_units: shared.budget_units,
+            pool: shared.pool.clone(),
+            dns: shared.dns.clone(),
+            signer: sigv4::Signer::new(creds, &spec.route.signing_region, entry.meta.signing_name),
+            session: shared.credentials.session_token.clone(),
+            prefix: row_prefix(shared.sweep_id, &spec.route.region),
+            rng: Rng::new(seed),
+            conn: None,
+            req: RequestParts::default(),
+            token: Vec::new(),
+            next_token: Vec::new(),
+            seen_tokens: HashSet::new(),
+            seen_bytes: 0,
+            stop: shared.stop.clone(),
+            held: None,
+            held_units: 0,
+            buf: shared.pool.take(),
+            status: Status::Ok,
+            error_code: None,
+            requests: 0,
+            pages: 0,
+            rows: 0,
+            bytes: 0,
+            retries: 0,
+            captured: Vec::new(),
+            route: spec.route,
+            clock: Arc::new(Clock::new()),
+        }
+    }
+
+    /// Fetches every page. The result is the chain's outcome.
+    async fn pages(&mut self) -> Result<(), String> {
+        loop {
+            let token = (!self.token.is_empty()).then_some(self.token.as_slice());
+            (self.entry.encode_request)(token, &mut self.req);
+            let more = self.fetch_page().await.map_err(|f| f.code())?;
+            // Covers whatever the page wrote beyond its body-sized reservation.
+            self.reserve(0).await.map_err(|f| f.code())?;
+            // The response body is owned only for the duration of `fetch_page`. Do not
+            // let its rounded-up reservation remain attached to an empty COPY buffer:
+            // an empty page is legitimate, and retaining those permits can stop every
+            // other chain while this one waits for its next page.
+            self.trim_reservation();
+            if !more {
+                return Ok(());
+            }
+            if self.pages >= MAX_PAGES {
+                return Err("TooManyPages".to_owned());
+            }
+            if self.buf.buf.len() >= FLUSH_BYTES {
+                self.flush().await?;
+            }
+        }
+    }
+
+    fn set_result(&mut self, result: Result<(), String>) {
+        match result {
+            Ok(()) => self.status = Status::Ok,
+            Err(code) if code == STOPPED => self.status = stop_status(*self.stop.borrow()),
+            Err(code) if code == NOT_OFFERED => {
+                self.status = Status::Unavailable;
+                self.error_code = Some(code);
+            }
+            Err(code) => {
+                self.status = Status::Error;
+                self.error_code = Some(code);
+            }
+        }
+    }
+
+    /// One page with retries. `Ok(true)` when another page follows.
+    async fn fetch_page(&mut self) -> Result<bool, Failure> {
+        let mut retries = 0_u32;
+        let mut timeouts = 0_u32;
+        let mut stale_retried = false;
+        loop {
+            let failure = match self.attempt().await {
+                Ok(more) => return Ok(more),
+                Err(Failure::Stale) if !stale_retried => {
+                    // Reconnect once, at once. This is not a retry and does not back off.
+                    stale_retried = true;
+                    continue;
+                }
+                Err(Failure::Stale) => Failure::Transport,
+                Err(failure) => failure,
+            };
+            // Connect and read timeouts have a lower cap than other retryable failures.
+            let timeout = failure.is_timeout();
+            let attempts_left =
+                retries + 1 < MAX_ATTEMPTS && (!timeout || timeouts < retry::TIMEOUT_RETRIES);
+            if !failure.retryable() || !attempts_left {
+                return Err(failure);
+            }
+            retries += 1;
+            self.retries += 1;
+            if timeout {
+                timeouts += 1;
+            }
+            let after = match &failure {
+                Failure::Http { retry_after, .. } => *retry_after,
+                _ => None,
+            };
+            let wait = retry::wait_for(retries, after, self.rng.next_u64());
+            tokio::time::sleep(wait).await;
+        }
+    }
+
+    /// One signed request and its response.
+    async fn attempt(&mut self) -> Result<bool, Failure> {
+        self.requests += 1;
+        let reused = self.conn.is_some();
+        let mut conn = match self.conn.take() {
+            Some(conn) => conn,
+            None => self.connect().await?,
+        };
+        let amz = sigv4::amz_date(now_unix());
+        fastpath::write_parts(
+            &mut conn.wbuf,
+            &self.entry.meta,
+            &self.req,
+            &self.route.host,
+            &amz,
+            self.session.as_deref(),
+            &mut self.signer,
+        );
+        let mut outcome = match conn.roundtrip().await {
+            Ok((status, body)) if (200..300).contains(&status) => {
+                match self.reserve(body.len()).await {
+                    Ok(()) => self.handle(status, body),
+                    Err(failure) => Err(failure),
+                }
+            }
+            Ok((status, body)) => self.handle(status, body),
+            Err(e) if reused && is_stale(e.kind()) => Err(Failure::Stale),
+            Err(e) => Err(Failure::from_io(e)),
+        };
+        // The body is no longer borrowed, so the response headers can be read now.
+        if let Err(Failure::Http {
+            status,
+            code,
+            retry_after,
+        }) = &mut outcome
+        {
+            let meta = conn.response_meta();
+            *code = retry::code_with_header(*status, std::mem::take(code), meta.error_type());
+            *retry_after = meta.retry_after().map(Duration::from_secs);
+        }
+        // Keep the connection only when the exchange left it in a known state.
+        if matches!(outcome, Ok(_) | Err(Failure::Http { .. })) {
+            self.conn = Some(conn);
+        }
+        outcome
+    }
+
+    fn handle(&mut self, status: u16, body: &[u8]) -> Result<bool, Failure> {
+        self.bytes += body.len() as u64;
+        if !(200..300).contains(&status) {
+            return Err(Failure::Http {
+                status,
+                code: retry::error_code(status, body),
+                retry_after: None,
+            });
+        }
+        let more = self.decode(body)?;
+        match self.capture {
+            Capture::Nothing => {}
+            Capture::RegionNames => {
+                capture_all(body, b"<regionName>", b"</regionName>", &mut self.captured);
+                self.captured.retain(|r| endpoints::valid_region(r));
+            }
+            Capture::Account => {
+                if let Some(id) = between(body, b"<Account>", b"</Account>")
+                    && id.len() == 12
+                    && id.bytes().all(|b| b.is_ascii_digit())
+                {
+                    self.captured.clear();
+                    self.captured.push(id.to_owned());
+                }
+            }
+        }
+        Ok(more)
+    }
+
+    /// Decodes one page into the buffer. A page that fails is removed again, so the buffer
+    /// never holds half a page. A repeated token fails the chain after its rows are kept;
+    /// the chain is then not OK, so finalize deletes those rows.
+    fn decode(&mut self, body: &[u8]) -> Result<bool, Failure> {
+        let (bytes_before, rows_before) = (self.buf.buf.len(), self.buf.rows);
+        let page =
+            (self.entry.decode_page)(body, &mut self.buf, &mut self.next_token, &self.prefix);
+        let page = match page {
+            Ok(page) => page,
+            Err(_) => {
+                self.buf.buf.truncate(bytes_before);
+                self.buf.rows = rows_before;
+                return Err(Failure::Malformed);
+            }
+        };
+        self.pages += 1;
+        std::mem::swap(&mut self.token, &mut self.next_token);
+        let more = page.has_token && !self.token.is_empty();
+        if !more {
+            self.token.clear();
+            return Ok(false);
+        }
+        if self.token.len() > MAX_TOKEN {
+            self.buf.buf.truncate(bytes_before);
+            self.buf.rows = rows_before;
+            return Err(Failure::Malformed);
+        }
+        if self.seen_bytes + self.token.len() > TOKEN_HISTORY_BYTES {
+            return Err(Failure::Local("TokenHistoryFull".to_owned()));
+        }
+        if !self.seen_tokens.insert(self.token.clone()) {
+            return Err(Failure::Repeated);
+        }
+        self.seen_bytes += self.token.len();
+        Ok(true)
+    }
+
+    async fn connect(&self) -> Result<Conn, Failure> {
+        let authority = endpoints::connect_authority(&self.route, self.over.as_ref());
+        let use_tls = self.over.as_ref().is_none_or(|o| o.tls);
+        let timeout = self.request_timeout;
+        let addr = match self.dns.resolve(&authority).await {
+            Ok(addr) => addr,
+            Err(DnsError::NotFound) => return Err(Failure::Dns),
+            Err(DnsError::Transient(_)) => return Err(Failure::DnsFailed),
+        };
+        let connect = async {
+            if use_tls {
+                let cfg = self
+                    .tls
+                    .clone()
+                    .ok_or_else(|| io::Error::other("no TLS configuration"))?;
+                let name = rustls::pki_types::ServerName::try_from(self.route.host.clone())
+                    .map_err(io::Error::other)?;
+                Conn::connect_tls(addr, name, cfg, timeout).await
+            } else {
+                Conn::connect(addr, timeout).await
+            }
+        };
+        match tokio::time::timeout(CONNECT_TIMEOUT, connect).await {
+            Ok(Ok(conn)) => Ok(conn),
+            Ok(Err(e)) => Err(Failure::from_connect(e)),
+            Err(_) => Err(Failure::ConnectTimeout),
+        }
+    }
+
+    /// Grows the reservation to `target` units, without waiting. `false` when the
+    /// budget has no room.
+    fn grow(&mut self, target: usize) -> bool {
+        let want = target - self.held_units;
+        match self.budget.clone().try_acquire_many_owned(want as u32) {
+            Ok(permit) => {
+                self.add_held(permit, want);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    fn add_held(&mut self, permit: OwnedSemaphorePermit, units: usize) {
+        match &mut self.held {
+            Some(held) => held.merge(permit),
+            None => self.held = Some(permit),
+        }
+        self.held_units += units;
+    }
+
+    /// Units the buffer needs for `extra` more bytes, rounded up to a step and
+    /// capped at the sweep's budget. Asking for more than the whole budget fails.
+    fn target_units(&self, extra: usize) -> Result<usize, Failure> {
+        let need = (self.buf.buf.len() + extra).div_ceil(BUDGET_UNIT);
+        if need > self.budget_units {
+            return Err(Failure::Local("BufferBudget".to_owned()));
+        }
+        let step = need.div_ceil(RESERVE_STEP_UNITS) * RESERVE_STEP_UNITS;
+        Ok(step.min(self.budget_units))
+    }
+
+    /// Makes the reservation cover the buffer plus `extra` bytes. Steps of 256 KiB are
+    /// taken without waiting when possible. When the budget is short, this chain first
+    /// hands its buffer to the writer, so it never waits while holding budget that
+    /// another chain needs. Without a sink (`--no-db`) nothing is reserved.
+    async fn reserve(&mut self, extra: usize) -> Result<(), Failure> {
+        if self.sink.is_none() {
+            return Ok(());
+        }
+        let target = self.target_units(extra)?;
+        if target <= self.held_units || self.grow(target) {
+            return Ok(());
+        }
+        if self.buf.rows > 0 {
+            self.flush().await.map_err(Failure::Local)?;
+        }
+        let target = self.target_units(extra)?;
+        let want = target.saturating_sub(self.held_units);
+        if want == 0 {
+            return Ok(());
+        }
+        let clock = self.clock.clone();
+        let waiting = clock.waiting();
+        let permit = self
+            .budget
+            .clone()
+            .acquire_many_owned(want as u32)
+            .await
+            .map_err(|_| Failure::Local("SinkClosed".to_owned()))?;
+        drop(waiting);
+        self.add_held(permit, want);
+        Ok(())
+    }
+
+    /// Return rounded permits that were needed while decoding a response but are no
+    /// longer needed by the COPY buffer. In particular, this releases all permits
+    /// after a valid empty page while retaining the reservation for buffered rows.
+    fn trim_reservation(&mut self) {
+        // The PGCOPY header is present even when no rows are buffered; it must not
+        // keep a whole reservation alive for an empty page.
+        let target = if self.buf.rows == 0 {
+            0
+        } else {
+            self.buf.buf.len().div_ceil(BUDGET_UNIT)
+        };
+        let target = target.div_ceil(RESERVE_STEP_UNITS) * RESERVE_STEP_UNITS;
+        let target = target.min(self.budget_units);
+        if target >= self.held_units {
+            return;
+        }
+        let Some(mut held) = self.held.take() else {
+            self.held_units = 0;
+            return;
+        };
+        let release = self.held_units - target;
+        if target == 0 {
+            drop(held);
+            self.held_units = 0;
+            return;
+        }
+        // `split` returns a permit for the released portion; dropping it returns
+        // those units to the shared semaphore while `held` remains attached to buf.
+        let _released = held.split(release);
+        self.held = Some(held);
+        self.held_units = target;
+    }
+
+    /// Hands the buffered rows to the writer, with the budget they reserved. Rows count
+    /// as sent only once the writer has them. A send that the sweep stops first is
+    /// abandoned. Without a sink (`--no-db`) rows are counted and dropped.
+    async fn flush(&mut self) -> Result<(), String> {
+        let rows = self.buf.rows;
+        let next = self.pool.take();
+        let full = std::mem::replace(&mut self.buf, next);
+        if rows == 0 {
+            self.pool.give(full.buf);
+            return Ok(());
+        }
+        let budget = self.held.take();
+        self.held_units = 0;
+        match &self.sink {
+            None => self.pool.give(full.buf),
+            Some(sink) => {
+                let batch = Batch {
+                    entry: self.entry,
+                    bytes: full.buf,
+                    rows,
+                    budget,
+                };
+                let mut stop = self.stop.clone();
+                let clock = self.clock.clone();
+                let _waiting = clock.waiting();
+                tokio::select! {
+                    biased;
+                    _ = stopped(&mut stop) => return Err(STOPPED.to_owned()),
+                    sent = sink.send(batch) => {
+                        sent.map_err(|_| "SinkClosed".to_owned())?;
+                    }
+                }
+            }
+        }
+        self.rows += rows;
+        Ok(())
+    }
+
+    /// Flushes what is left after the page loop ended or was interrupted. A chain the
+    /// sweep has already stopped sends nothing more.
+    async fn close(&mut self) {
+        self.conn = None;
+        if let Err(code) = self.flush().await
+            && self.status == Status::Ok
+        {
+            if code == STOPPED {
+                self.status = stop_status(*self.stop.borrow());
+            } else {
+                self.status = Status::Error;
+                self.error_code = Some(code);
+            }
+        }
+    }
+
+    fn finish(self, t0: Instant, started: Instant, ended: Instant) -> ChainResult {
+        ChainResult {
+            entry: self.entry,
+            region: self.region,
+            record: self.record,
+            status: self.status,
+            error_code: self.error_code,
+            requests: self.requests,
+            pages: self.pages,
+            rows: self.rows,
+            bytes: self.bytes,
+            retries: self.retries,
+            start: started.saturating_duration_since(t0),
+            end: ended.saturating_duration_since(t0),
+            captured: self.captured,
+        }
+    }
+}
+
+fn now_unix() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
+}
+
+fn between<'a>(body: &'a [u8], open: &[u8], close: &[u8]) -> Option<&'a str> {
+    let start = find(body, open)? + open.len();
+    let len = find(&body[start..], close)?;
+    std::str::from_utf8(&body[start..start + len]).ok()
+}
+
+fn capture_all(body: &[u8], open: &[u8], close: &[u8], out: &mut Vec<String>) {
+    let mut rest = body;
+    while out.len() < MAX_CAPTURED {
+        let Some(start) = find(rest, open) else { break };
+        let after = &rest[start + open.len()..];
+        let Some(len) = find(after, close) else { break };
+        if let Ok(value) = std::str::from_utf8(&after[..len]) {
+            out.push(value.trim().to_owned());
+        }
+        rest = &after[len + close.len()..];
+    }
+}
+
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fastpath::copy::HEADER;
+    use std::net::SocketAddr;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+
+    const PAGE_1: &str = r#"{"repositories":[{"repositoryArn":"arn:aws:ecr:us-east-1:123456789012:repository/a","registryId":"123456789012","repositoryName":"a","repositoryUri":"x/a","createdAt":1700000000.5,"imageTagMutability":"MUTABLE"},{"repositoryName":"b\"q\\","createdAt":1700000001}],"nextToken":"tok1"}"#;
+    const PAGE_2: &str = r#"{"repositories":[{"repositoryName":"c"}]}"#;
+    const THROTTLED: &str = r#"{"__type":"ServiceUnavailable","message":"busy"}"#;
+    const DENIED: &str = r#"{"__type":"AccessDeniedException","message":"no"}"#;
+
+    fn ecr_describe() -> &'static OpEntry {
+        fastpath::ops::ALL
+            .iter()
+            .copied()
+            .find(|e| {
+                e.meta.operation == "DescribeRepositories"
+                    && e.meta.service_endpoint_prefix == "api.ecr"
+            })
+            .expect("ecr DescribeRepositories")
+    }
+
+    fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+        hay.windows(needle.len()).position(|w| w == needle)
+    }
+
+    /// Reads one request (head and Content-Length body) from a keep-alive connection.
+    async fn read_request(sock: &mut TcpStream, buf: &mut Vec<u8>) -> Vec<u8> {
+        loop {
+            if let Some(end) = find(buf, b"\r\n\r\n") {
+                let head = String::from_utf8_lossy(&buf[..end]).to_ascii_lowercase();
+                let len = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length:"))
+                    .and_then(|v| v.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                if buf.len() >= end + 4 + len {
+                    let body = buf[end + 4..end + 4 + len].to_vec();
+                    buf.drain(..end + 4 + len);
+                    return body;
+                }
+            }
+            let mut chunk = [0_u8; 4096];
+            let n = sock.read(&mut chunk).await.expect("read");
+            assert!(n > 0, "client closed early");
+            buf.extend_from_slice(&chunk[..n]);
+        }
+    }
+
+    /// Serves `script` in order on one connection and returns the request bodies it saw.
+    async fn serve(listener: TcpListener, script: Vec<(u16, &'static str)>) -> Vec<String> {
+        let (mut sock, _) = listener.accept().await.expect("accept");
+        let mut buf = Vec::new();
+        let mut seen = Vec::new();
+        for (status, body) in script {
+            let request = read_request(&mut sock, &mut buf).await;
+            seen.push(String::from_utf8_lossy(&request).into_owned());
+            let head = format!(
+                "HTTP/1.1 {status} X\r\nContent-Type: application/x-amz-json-1.1\r\nContent-Length: {}\r\n\r\n",
+                body.len()
+            );
+            sock.write_all(head.as_bytes()).await.expect("write head");
+            sock.write_all(body.as_bytes()).await.expect("write body");
+        }
+        seen
+    }
+
+    fn shared(
+        addr: SocketAddr,
+        stop: watch::Receiver<Stop>,
+        sink: Option<async_channel::Sender<Batch>>,
+    ) -> Shared {
+        Shared {
+            sweep_id: 9,
+            credentials: Arc::new(Credentials {
+                access_key_id: "AKIDEXAMPLE".into(),
+                secret_access_key: "secret".into(),
+                session_token: None,
+            }),
+            tls: None,
+            over: Some(Override {
+                tls: false,
+                authority: addr.to_string(),
+            }),
+            request_timeout: Duration::from_secs(5),
+            chain_budget: Duration::from_secs(60),
+            permits: Arc::new(Semaphore::new(4)),
+            stop,
+            sink,
+            t0: Instant::now(),
+            budget: Arc::new(Semaphore::new(1024)),
+            budget_units: 1024,
+            pool: Arc::new(BufferPool::default()),
+            dns: Arc::new(DnsCache::default()),
+        }
+    }
+
+    fn spec(entry: &'static OpEntry) -> ChainSpec {
+        ChainSpec {
+            entry,
+            route: endpoints::routes(&entry.meta, &["us-east-1".to_owned()]).remove(0),
+            capture: Capture::Nothing,
+            record: true,
+        }
+    }
+
+    #[tokio::test]
+    async fn pages_follow_the_token_and_a_503_is_retried_once() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = tokio::spawn(serve(
+            listener,
+            vec![(503, THROTTLED), (200, PAGE_1), (200, PAGE_2)],
+        ));
+        let (tx, rx) = async_channel::bounded(8);
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let result = run(shared(addr, stop_rx, Some(tx)), spec(ecr_describe())).await;
+
+        assert_eq!(result.status, Status::Ok, "{:?}", result.error_code);
+        assert_eq!(result.pages, 2);
+        assert_eq!(result.retries, 1);
+        assert_eq!(result.requests, 3);
+        assert_eq!(result.rows, 3);
+        assert!(result.bytes > 0);
+
+        let batch = rx.recv().await.expect("one batch for the chain");
+        assert_eq!(batch.rows, 3);
+        assert!(
+            batch.bytes.starts_with(HEADER),
+            "batch starts with the PGCOPY header"
+        );
+        assert!(rx.recv().await.is_err(), "the chain sent one batch");
+
+        let seen = server.await.expect("server");
+        assert_eq!(seen.len(), 3);
+        assert!(
+            seen[1].contains("\"nextToken\":\"tok1\"")
+                || seen[2].contains("\"nextToken\":\"tok1\""),
+            "{seen:?}"
+        );
+        assert!(
+            !seen[0].contains("nextToken"),
+            "first page has no token: {}",
+            seen[0]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_non_retryable_error_ends_the_chain_with_its_code() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = tokio::spawn(serve(listener, vec![(400, DENIED)]));
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let result = run(shared(addr, stop_rx, None), spec(ecr_describe())).await;
+
+        assert_eq!(result.status, Status::Error);
+        assert_eq!(result.error_code.as_deref(), Some("AccessDeniedException"));
+        assert_eq!(result.requests, 1);
+        assert_eq!(result.retries, 0);
+        assert_eq!(result.rows, 0);
+        server.await.expect("server");
+    }
+
+    #[tokio::test]
+    async fn the_deadline_ends_a_silent_chain_as_a_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        // Accepts and reads the request, then never answers.
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.expect("accept");
+            let mut buf = Vec::new();
+            let _ = read_request(&mut sock, &mut buf).await;
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+        let (stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let (tx, rx) = async_channel::bounded(8);
+        let chain = tokio::spawn(run(shared(addr, stop_rx, Some(tx)), spec(ecr_describe())));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        stop_tx.send(Stop::Deadline).expect("send");
+        let result = chain.await.expect("chain");
+        assert_eq!(result.status, Status::Timeout);
+        assert_eq!(result.rows, 0);
+        assert!(
+            rx.recv().await.is_err(),
+            "nothing was decoded, so nothing was sent"
+        );
+        server.abort();
+    }
+
+    const REPEATED: &str = r#"{"repositories":[{"repositoryName":"a"}],"nextToken":"same"}"#;
+
+    #[tokio::test]
+    async fn an_echoed_token_fails_the_chain_as_repeated() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = tokio::spawn(serve(listener, vec![(200, REPEATED), (200, REPEATED)]));
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let result = run(shared(addr, stop_rx, None), spec(ecr_describe())).await;
+        assert_eq!(result.status, Status::Error);
+        assert_eq!(result.error_code.as_deref(), Some("RepeatedToken"));
+        assert_eq!(
+            result.requests, 2,
+            "the second page echoed the token and stopped the chain"
+        );
+        assert_eq!(result.retries, 0);
+        server.await.expect("server");
+    }
+
+    #[tokio::test]
+    async fn a_stale_keep_alive_connection_reconnects_without_a_retry() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = tokio::spawn(async move {
+            // First connection: answer page 1, then close the idle connection.
+            let (mut sock, _) = listener.accept().await.expect("accept");
+            let mut buf = Vec::new();
+            let _ = read_request(&mut sock, &mut buf).await;
+            let head = format!("HTTP/1.1 200 X\r\nContent-Length: {}\r\n\r\n", PAGE_1.len());
+            sock.write_all(head.as_bytes()).await.expect("write");
+            sock.write_all(PAGE_1.as_bytes()).await.expect("write");
+            drop(sock);
+            // Second connection: the reconnect serves page 2.
+            let (mut sock, _) = listener.accept().await.expect("accept");
+            let mut buf = Vec::new();
+            let _ = read_request(&mut sock, &mut buf).await;
+            let head = format!("HTTP/1.1 200 X\r\nContent-Length: {}\r\n\r\n", PAGE_2.len());
+            sock.write_all(head.as_bytes()).await.expect("write");
+            sock.write_all(PAGE_2.as_bytes()).await.expect("write");
+        });
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let result = run(shared(addr, stop_rx, None), spec(ecr_describe())).await;
+        assert_eq!(result.status, Status::Ok, "{:?}", result.error_code);
+        assert_eq!(result.pages, 2);
+        assert_eq!(result.retries, 0, "a stale reuse is not a retry");
+        assert_eq!(result.requests, 3);
+        server.await.expect("server");
+    }
+
+    #[tokio::test]
+    async fn a_name_that_does_not_resolve_is_not_retried() {
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let mut sh = shared("127.0.0.1:9".parse().expect("addr"), stop_rx, None);
+        sh.over = Some(Override {
+            tls: false,
+            authority: "no such host name.invalid:80".into(),
+        });
+        let result = run(sh, spec(ecr_describe())).await;
+        assert_eq!(result.status, Status::Unavailable);
+        assert_eq!(result.error_code.as_deref(), Some("DnsNotFound"));
+        assert_eq!(result.requests, 1);
+        assert_eq!(result.retries, 0);
+    }
+
+    #[test]
+    fn region_names_and_account_are_read_from_responses() {
+        let mut regions = Vec::new();
+        capture_all(
+            b"<DescribeRegionsResponse><regionInfo><item><regionName>us-east-1</regionName></item><item><regionName>eu-west-1 </regionName></item><item><regionName>BAD NAME</regionName></item></regionInfo></DescribeRegionsResponse>",
+            b"<regionName>",
+            b"</regionName>",
+            &mut regions,
+        );
+        regions.retain(|r| endpoints::valid_region(r));
+        assert_eq!(regions, ["us-east-1", "eu-west-1"]);
+        assert_eq!(
+            between(b"<GetCallerIdentityResponse><Account>123456789012</Account></GetCallerIdentityResponse>", b"<Account>", b"</Account>"),
+            Some("123456789012")
+        );
+    }
+
+    #[test]
+    fn a_failed_decode_leaves_no_partial_row_in_the_buffer() {
+        let entry = ecr_describe();
+        let mut run = Run::new(
+            &shared(
+                "127.0.0.1:9".parse().expect("addr"),
+                watch::channel(Stop::Run).1,
+                None,
+            ),
+            spec(entry),
+        );
+        let before = run.buf.buf.len();
+        let err = run.decode(br#"{"repositories":[{"repositoryName":"ok"}"#);
+        assert!(matches!(err, Err(Failure::Malformed)));
+        assert_eq!(run.buf.buf.len(), before);
+        assert_eq!(run.buf.rows, 0);
+    }
+
+    #[tokio::test]
+    async fn time_spent_waiting_is_not_charged_to_the_chain_budget() {
+        let clock = Arc::new(Clock::new());
+        {
+            let _waiting = clock.waiting();
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        assert!(
+            clock.charged() < Duration::from_millis(100),
+            "{:?}",
+            clock.charged()
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(
+            clock.charged() >= Duration::from_millis(150),
+            "{:?}",
+            clock.charged()
+        );
+        // The budget ends once 400 ms are charged: about 200 ms more from here.
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            spend(clock.clone(), Duration::from_millis(400)),
+        )
+        .await
+        .expect("the budget ends on charged time");
+    }
+
+    #[tokio::test]
+    async fn a_transient_resolver_failure_is_retried_and_never_cached() {
+        let cache = DnsCache::default();
+        // One failure is absorbed by the retries inside the lookup.
+        cache.fail_next.store(1, Ordering::SeqCst);
+        let recovered = cache.resolve("localhost:80").await;
+        assert!(recovered.is_ok(), "{recovered:?}");
+        assert_eq!(cache.lookups.load(Ordering::SeqCst), 2);
+
+        // Failing every attempt: three lookups in all. The failure is not cached, so the
+        // next chain looks the name up again.
+        let failing = DnsCache::default();
+        failing.fail_next.store(10, Ordering::SeqCst);
+        let first = failing.resolve("example.invalid:80").await;
+        assert_eq!(first, Err(DnsError::Transient(io::ErrorKind::TimedOut)));
+        assert_eq!(
+            failing.lookups.load(Ordering::SeqCst),
+            retry::DNS_ATTEMPTS as usize
+        );
+        let second = failing.resolve("example.invalid:80").await;
+        assert_eq!(second, first);
+        assert_eq!(
+            failing.lookups.load(Ordering::SeqCst),
+            2 * retry::DNS_ATTEMPTS as usize,
+            "a transient failure is looked up again, not answered from the cache"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_confirmed_absence_is_cached() {
+        let cache = DnsCache::default();
+        let absent = "nonexistent.invalid:80";
+        cache.absent_next.store(1, Ordering::SeqCst);
+        assert_eq!(cache.resolve(absent).await, Err(DnsError::NotFound));
+        assert_eq!(cache.lookups.load(Ordering::SeqCst), 1);
+        assert_eq!(cache.resolve(absent).await, Err(DnsError::NotFound));
+        assert_eq!(
+            cache.lookups.load(Ordering::SeqCst),
+            1,
+            "a confirmed absence is answered from the cache"
+        );
+    }
+
+    /// A page of `count` repositories, big enough that a few chains fill a small budget.
+    fn big_page(count: usize) -> String {
+        let repos: Vec<String> = (0..count)
+            .map(|i| {
+                format!(
+                    r#"{{"repositoryName":"repo-{i:06}","repositoryArn":"arn:aws:ecr:us-east-1:123456789012:repository/repo-{i:06}","createdAt":1700000000}}"#
+                )
+            })
+            .collect();
+        format!(r#"{{"repositories":[{}]}}"#, repos.join(","))
+    }
+
+    /// Answers every connection with one request and `body`, then closes it.
+    async fn serve_each(listener: TcpListener, body: String) {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                return;
+            };
+            let body = body.clone();
+            tokio::spawn(async move {
+                let mut buf = Vec::new();
+                let _ = read_request(&mut sock, &mut buf).await;
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/x-amz-json-1.1\r\nContent-Length: {}\r\n\r\n",
+                    body.len()
+                );
+                let _ = sock.write_all(head.as_bytes()).await;
+                let _ = sock.write_all(body.as_bytes()).await;
+            });
+        }
+    }
+
+    #[tokio::test]
+    async fn many_chains_share_a_tiny_budget_and_all_complete() {
+        const CHAINS: usize = 8;
+        const REPOS: usize = 2500;
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        tokio::spawn(serve_each(listener, big_page(REPOS)));
+
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let (tx, rx) = async_channel::bounded::<Batch>(64);
+        // Four consumers share one receiver, as the writers do. Each takes a batch,
+        // "stores" it for a moment, then drops it, which releases its budget.
+        let drains: Vec<_> = (0..4)
+            .map(|_| {
+                let rx = rx.clone();
+                tokio::spawn(async move {
+                    let mut rows = 0_u64;
+                    while let Ok(batch) = rx.recv().await {
+                        rows += batch.rows;
+                        tokio::time::sleep(Duration::from_millis(2)).await;
+                        drop(batch);
+                    }
+                    rows
+                })
+            })
+            .collect();
+        drop(rx);
+        let mut shared = shared(addr, stop_rx, Some(tx));
+        // A 1 MiB budget: each chain's page reserves 512 KiB, so only two fit at once.
+        shared.budget = Arc::new(Semaphore::new(1024));
+        shared.budget_units = 1024;
+        shared.permits = Arc::new(Semaphore::new(CHAINS));
+
+        let mut tasks = Vec::new();
+        for _ in 0..CHAINS {
+            tasks.push(tokio::spawn(run(shared.clone(), spec(ecr_describe()))));
+        }
+        drop(shared);
+        let finished = tokio::time::timeout(Duration::from_secs(20), async {
+            let mut out = Vec::new();
+            for task in tasks {
+                out.push(task.await.expect("chain task"));
+            }
+            out
+        })
+        .await
+        .expect("no deadlock while the chains wait for budget");
+        assert!(
+            finished.iter().all(|r| r.status == Status::Ok),
+            "{:?}",
+            finished.iter().map(|r| r.status).collect::<Vec<_>>()
+        );
+        let mut rows = 0;
+        for drain in drains {
+            rows += drain.await.expect("drain");
+        }
+        assert_eq!(rows, (CHAINS * REPOS) as u64);
+    }
+}

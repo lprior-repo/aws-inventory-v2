@@ -39,7 +39,13 @@ fn main() {
     let mut tok = Vec::new();
     time("full decode_page", n, 1000, iters, || {
         copy.reset();
-        list_resources::decode_page(&body, &mut copy, &mut tok).unwrap();
+        list_resources::decode_page(
+            &body,
+            &mut copy,
+            &mut tok,
+            &fastpath::copy::row_prefix(1, "us-east-1"),
+        )
+        .unwrap();
         std::hint::black_box(&copy.buf);
     });
     println!("copy bytes per page: {}", copy.buf.len());

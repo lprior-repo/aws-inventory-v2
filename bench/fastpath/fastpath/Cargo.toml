@@ -12,10 +12,13 @@ ring.workspace = true
 tokio.workspace = true
 rustls.workspace = true
 tokio-rustls.workspace = true
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 
 [build-dependencies]
 fastpath-codegen = { path = "../codegen" }
 
 [dev-dependencies]
 fixtures = { path = "../fixtures" }
+synth = { path = "../synth" }
+serde_json.workspace = true
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
