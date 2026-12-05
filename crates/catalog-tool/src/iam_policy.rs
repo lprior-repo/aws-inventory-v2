@@ -414,7 +414,7 @@ fn install(staged: &[Staged]) -> Result<(), Error> {
                 .rev()
                 .filter_map(|old| {
                     let result = match &old.original {
-                        Some(backup) => std::fs::rename(&*backup, &old.path),
+                        Some(backup) => std::fs::rename(backup, &old.path),
                         None => std::fs::remove_file(&old.path),
                     };
                     result.err().map(|source| RollbackFailure {
@@ -608,7 +608,7 @@ mod refusal_tests {
             })
             .collect::<Result<Vec<_>, _>>()?;
         for file in staged.iter().take(2) {
-            std::fs::remove_file(file.original.as_ref().ok_or("backup missing")?.path())?;
+            std::fs::remove_file(file.original.as_ref().ok_or("backup missing")?)?;
         }
         let third = paths.last().ok_or("third path missing")?;
         std::fs::remove_file(third)?;
