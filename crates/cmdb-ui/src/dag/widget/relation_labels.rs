@@ -24,13 +24,15 @@ struct Chip {
 }
 
 impl DagView {
-    /// Chip backings, drawn inside the vector pass so the text lands on top.
-    pub(super) fn paint_relation_chips(&mut self) {
+    /// Chip backings, batched as native rounded quads beneath the text.
+    pub(super) fn paint_relation_chips(&mut self, cx: &mut Cx2d) {
         let alpha = self.relation_alpha();
         if alpha <= 0.0 {
             return;
         }
         let [r, g, b] = rgb(CHIP_FILL);
+        let [sr, sg, sb] = rgb(CHIP_STROKE);
+        self.draw_node.begin_many_instances(cx);
         self.each_relation(|view, chip, _, _| {
             let (x, y) = (
                 chip.centre.x - chip.width * 0.5,
@@ -42,17 +44,22 @@ impl DagView {
                 f32_of(chip.width),
                 f32_of(chip.height),
             );
-            let radius = h * 0.5;
-            view.draw_vector.set_color(r, g, b, 0.92 * alpha);
-            view.draw_vector.rounded_rect(x, y, w, h, radius);
-            view.draw_vector.fill();
-            view.draw_vector.set_color_hex(CHIP_STROKE, 0.3 * alpha);
-            view.draw_vector.rounded_rect(x, y, w, h, radius);
-            view.draw_vector.stroke(1.0);
+            view.draw_shape(
+                cx,
+                Rect {
+                    pos: dvec2(f64::from(x), f64::from(y)),
+                    size: dvec2(f64::from(w), f64::from(h)),
+                },
+                vec4(r, g, b, 0.92 * alpha),
+                vec4(sr, sg, sb, 0.3 * alpha),
+                1.0,
+                h * 0.5,
+            );
         });
+        self.draw_node.end_many_instances(cx);
     }
 
-    /// Relation text, drawn after the vector pass.
+    /// Relation text, drawn above the chip backings.
     pub(super) fn paint_relation_text(&mut self, cx: &mut Cx2d) {
         let alpha = self.relation_alpha();
         if alpha <= 0.0 {

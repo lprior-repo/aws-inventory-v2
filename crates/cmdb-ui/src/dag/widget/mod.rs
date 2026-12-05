@@ -22,12 +22,29 @@ script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
+    mod.draw.DrawDagNode = mod.std.set_type_default() do #(DrawDagNode::script_shader(vm)){
+        ..mod.draw.DrawQuad
+        pixel: fn(){
+            let sdf = Sdf2d.viewport(self.pos * self.rect_size)
+            sdf.box(0.0, 0.0, self.rect_size.x, self.rect_size.y, self.radius)
+            sdf.fill_keep(self.fill)
+            if self.border_size > 0.0 { sdf.stroke(self.border, self.border_size) }
+            return sdf.result
+        }
+    }
+    mod.draw.DrawDagLine = mod.std.set_type_default() do #(DrawDagLine::script_shader(vm)){
+        ..mod.draw.DrawAffineQuad
+        pixel: fn(){ return self.color; }
+    }
     mod.widgets.DagViewBase = #(DagView::register_widget(vm))
     mod.widgets.DagView = set_type_default() do mod.widgets.DagViewBase{
         width: Fill
         height: Fill
         draw_bg +: { color: #071522 }
-        draw_vector +: { draw_depth: 2.0 }
+        draw_node: mod.draw.DrawDagNode{ draw_depth: 2.1 }
+        draw_line: mod.draw.DrawDagLine{ draw_depth: 1.9 }
+        draw_node +: { draw_depth: 2.1 }
+        draw_line +: { draw_depth: 1.9 }
         draw_text +: { color: theme.color_text, draw_depth: 3.0 }
     }
 }
@@ -51,7 +68,9 @@ pub struct DagView {
     #[live]
     draw_bg: DrawColor,
     #[live]
-    draw_vector: DrawVector,
+    draw_node: DrawDagNode,
+    #[live]
+    draw_line: DrawDagLine,
     #[live]
     draw_text: DrawText,
     #[rust]
@@ -94,6 +113,30 @@ pub struct DagView {
     last_tick: Option<f64>,
     #[rust]
     tap_id: Option<String>,
+}
+
+#[derive(Script, ScriptHook, Debug)]
+#[repr(C)]
+pub struct DrawDagNode {
+    #[deref]
+    pub draw_super: DrawQuad,
+    #[live]
+    pub fill: Vec4f,
+    #[live]
+    pub border: Vec4f,
+    #[live]
+    pub radius: f32,
+    #[live]
+    pub border_size: f32,
+}
+
+#[derive(Script, ScriptHook, Debug)]
+#[repr(C)]
+pub struct DrawDagLine {
+    #[deref]
+    pub draw_super: DrawAffineQuad,
+    #[live]
+    pub color: Vec4f,
 }
 
 #[derive(Clone, Copy, Debug)]

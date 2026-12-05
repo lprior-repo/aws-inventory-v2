@@ -1,17 +1,14 @@
-use makepad_widgets::*;
-
 use super::DagView;
-use super::paint_style::{ACCENT, clamp_chars, edge_box, edge_style, max_chars, mix_rgb, rgb};
-use crate::dag::layout::{LayoutEdge, LayoutRect};
+use super::paint_style::{ACCENT, clamp_chars, edge_style, max_chars, mix_rgb, rgb};
+use crate::dag::layout::LayoutRect;
 use crate::dag::motion::ease_out_cubic;
 use crate::dag::view::{LABEL_MIN_SCALE, f32_of};
+use makepad_widgets::*;
 
 const NODE_FILL: u32 = 0x1b1e27;
 const NODE_FILL_HOVER: u32 = 0x222736;
 const NODE_FILL_SELECTED: u32 = 0x2b3142;
 const FALLBACK_ACCENT: u32 = 0x8f98a8;
-/// Colour focused lineage edges brighten toward.
-const PATH_GLOW: u32 = 0xe8edf7;
 
 const MAX_LABELS: usize = 200;
 const MAX_OVERVIEW_NODES: usize = 320;
@@ -52,15 +49,29 @@ fn label_color(selected: bool, alpha: f32) -> Vec4f {
     }
 }
 
+#[allow(clippy::arithmetic_side_effects)]
+fn bezier_box(start: DVec2, control1: DVec2, control2: DVec2, end: DVec2) -> LayoutRect {
+    let min_x = start.x.min(control1.x).min(control2.x).min(end.x);
+    let max_x = start.x.max(control1.x).max(control2.x).max(end.x);
+    let min_y = start.y.min(control1.y).min(control2.y).min(end.y);
+    let max_y = start.y.max(control1.y).max(control2.y).max(end.y);
+    LayoutRect {
+        x: as_f32(min_x),
+        y: as_f32(min_y),
+        width: as_f32(max_x - min_x),
+        height: as_f32(max_y - min_y),
+    }
+}
+
 impl DagView {
     pub(super) fn paint(&mut self, cx: &mut Cx2d) {
+        // Edge anchors and Bézier controls are screen-space; cull against the
+        // screen viewport rather than the world-space node envelope.
         let visible = self.visible_world();
-        self.draw_vector.begin();
-        self.paint_edges(visible);
-        self.paint_nodes(visible);
-        self.paint_pulse();
-        self.paint_relation_chips();
-        self.draw_vector.end(cx);
+        self.paint_edge_quads(cx, self.visible_screen());
+        self.paint_node_quads(cx, visible);
+        self.paint_pulse_quad(cx);
+        self.paint_relation_chips(cx);
         self.paint_labels(cx, visible);
         self.paint_relation_text(cx);
     }
@@ -101,46 +112,222 @@ impl DagView {
         as_f32(self.focus_fade.value)
     }
 
-    fn paint_edges(&mut self, visible: LayoutRect) {
-        for slot in 0..self.dag.edges().len() {
-            let Some(&edge) = self.dag.edges().get(slot) else {
-                continue;
-            };
+    // Bounded screen-space Bézier arithmetic is graphics geometry; all input
+    // coordinates have already passed viewport and layout bounds checks.
+    #[allow(clippy::arithmetic_side_effects)]
+    fn paint_edge_quads(&mut self, cx: &mut Cx2d, visible: LayoutRect) {
+        self.draw_line.begin_many_instances(cx);
+        let overview = self.overview_mode();
+        let edges = self.dag.edges().to_vec();
+        for edge in edges {
             let (Some(from), Some(to)) = (self.dag.rect(edge.from), self.dag.rect(edge.to)) else {
                 continue;
             };
-            if edge_box(from, to).intersects(visible) {
-                self.paint_edge(edge, from, to, self.overview_mode());
+            let (start, end, forward, bend) = self.edge_anchors(from, to);
+            let control1 = dvec2(start.x + bend, start.y);
+            let same_tier = (end.x - start.x).abs() < 1.0;
+            let control2 = dvec2(
+                if same_tier {
+                    end.x + bend
+                } else {
+                    end.x - bend
+                },
+                end.y,
+            );
+            if !bezier_box(start, control1, control2, end).intersects(visible) {
+                continue;
+            }
+            let (style, style_width) = edge_style(edge, self.selection);
+            let is_tag = self
+                .graph
+                .node(edge.to)
+                .is_some_and(|node| node.kind() == crate::dag::graph::NodeKind::Tag);
+            let color = if is_tag { 0x60bda5 } else { style };
+            let (alpha, on_path) = self.edge_emphasis(edge.from, edge.to);
+            let emphasized = self.edge_emphasized(edge.from, edge.to);
+            let glow = if on_path { self.focus_mix() } else { 0.0 };
+            let paint = if emphasized || on_path {
+                mix_rgb(color, 0xe8edf7, glow * 0.45)
+            } else {
+                rgb(color)
+            };
+            let alpha = if overview && !emphasized {
+                alpha * 0.42
+            } else {
+                alpha
+            };
+            let line_width = if overview && !emphasized {
+                0.8
+            } else {
+                style_width + glow * 0.9
+            };
+            let color = vec4(paint[0], paint[1], paint[2], alpha);
+            // Cubic edges are represented by bounded, screen-space adaptive
+            // line quads. This retains the directional curve while avoiding
+            // per-edge vector tessellation and stroke submissions.
+            let chord = (end - start).length();
+            let complexity = chord + bend.abs() * 0.55;
+            let steps = if overview && !emphasized {
+                4_u32
+            } else if overview {
+                8
+            } else if complexity < 260.0 {
+                3
+            } else if complexity < 416.0 {
+                6
+            } else {
+                10
+            };
+            let mut previous = start;
+            for step in 1..=steps {
+                let t = f64::from(step) / f64::from(steps);
+                let u = 1.0 - t;
+                let point = start * (u * u * u)
+                    + control1 * (3.0 * u * u * t)
+                    + control2 * (3.0 * u * t * t)
+                    + end * (t * t * t);
+                self.append_line_quad(cx, previous, point, line_width, color);
+                previous = point;
+            }
+            if (!overview || emphasized) && !is_tag {
+                let size = (6.0 * self.view.scale).clamp(6.0, 12.0);
+                let direction = if forward { -1.0 } else { 1.0 };
+                let base = dvec2(end.x + f64::from(size) * direction, end.y);
+                let half = f64::from(size) * 0.5;
+                self.append_line_quad(cx, end, dvec2(base.x, base.y - half), line_width, color);
+                self.append_line_quad(cx, end, dvec2(base.x, base.y + half), line_width, color);
             }
         }
+        self.draw_line.end_many_instances(cx);
     }
 
-    fn paint_edge(&mut self, edge: LayoutEdge, from: LayoutRect, to: LayoutRect, overview: bool) {
-        let (color, width) = edge_style(edge, self.selection);
-        let affiliation = self
-            .graph
-            .node(edge.to)
-            .is_some_and(|node| node.kind() == crate::dag::graph::NodeKind::Tag);
-        let color = if affiliation { 0x60bda5 } else { color };
-        let (alpha, on_path) = self.edge_emphasis(edge.from, edge.to);
-        if overview && !self.edge_emphasized(edge.from, edge.to) {
-            let [r, g, b] = rgb(color);
-            let (start, end, _, _) = self.edge_anchors(from, to);
-            self.draw_vector.set_color(r, g, b, alpha * 0.42);
-            self.draw_vector.move_to(as_f32(start.x), as_f32(start.y));
-            self.draw_vector.line_to(as_f32(end.x), as_f32(end.y));
-            self.draw_vector.stroke(0.8);
+    #[allow(clippy::arithmetic_side_effects)]
+    fn append_line_quad(&mut self, cx: &mut Cx2d, a: DVec2, b: DVec2, width: f32, color: Vec4f) {
+        let Some((a, b)) = self.clip_line(a, b, f64::from(width) * 0.5) else {
+            return;
+        };
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        let length = dx.hypot(dy);
+        if length < 0.25 {
             return;
         }
-        let glow = if on_path { self.focus_mix() } else { 0.0 };
-        let paint = mix_rgb(color, PATH_GLOW, glow * 0.45);
-        let width = width + glow * 0.9;
-        let (start, end, forward, bend) = self.edge_anchors(from, to);
-        self.stroke_edge(start, end, paint, alpha, width, bend);
-        if !affiliation {
-            let arrow = (6.0 * self.view.scale).clamp(6.0, 12.0);
-            self.paint_arrow(end, forward, arrow, paint, alpha);
+        let inverse = 1.0 / length;
+        let tangent_x = dx * inverse;
+        let tangent_y = dy * inverse;
+        let half_width = f64::from(width) * 0.5;
+        self.draw_line.set_affine(
+            [
+                tangent_x,
+                tangent_y,
+                -tangent_y,
+                tangent_x,
+                a.x + tangent_y * half_width,
+                a.y - tangent_x * half_width,
+            ],
+            dvec2(length, f64::from(width)),
+        );
+        self.draw_line.color = vec4(
+            color.x * color.w,
+            color.y * color.w,
+            color.z * color.w,
+            color.w,
+        );
+        self.draw_line.draw(cx);
+    }
+
+    /// Clip line centerlines to the map viewport before emitting affine quads;
+    /// unlike DrawQuad, DrawAffineQuad does not apply the standard draw clip.
+    #[allow(clippy::arithmetic_side_effects)]
+    fn clip_line(&self, a: DVec2, b: DVec2, inset: f64) -> Option<(DVec2, DVec2)> {
+        let left = self.rect.pos.x + inset;
+        let top = self.rect.pos.y + inset;
+        let right = self.rect.pos.x + self.rect.size.x - inset;
+        let bottom = self.rect.pos.y + self.rect.size.y - inset;
+        if right <= left || bottom <= top {
+            return None;
         }
+        let delta = b - a;
+        let mut first = 0.0_f64;
+        let mut last = 1.0_f64;
+        for (denominator, numerator) in [
+            (-delta.x, a.x - left),
+            (delta.x, right - a.x),
+            (-delta.y, a.y - top),
+            (delta.y, bottom - a.y),
+        ] {
+            if denominator.abs() < f64::EPSILON {
+                if numerator < 0.0 {
+                    return None;
+                }
+                continue;
+            }
+            let ratio = numerator / denominator;
+            if denominator < 0.0 {
+                if ratio > last {
+                    return None;
+                }
+                first = first.max(ratio);
+            } else {
+                if ratio < first {
+                    return None;
+                }
+                last = last.min(ratio);
+            }
+        }
+        if first > last {
+            return None;
+        }
+        Some((a + delta * first, a + delta * last))
+    }
+
+    fn paint_node_quads(&mut self, cx: &mut Cx2d, visible: LayoutRect) {
+        self.draw_node.begin_many_instances(cx);
+        let overview = self.overview_mode();
+        for column in self.dag.visible_columns(visible) {
+            for slot in self.dag.visible_rows(column, visible) {
+                let Some((index, rect)) = self.node_at_slot(slot) else {
+                    continue;
+                };
+                let geometry = self.node_geometry(rect);
+                let style = self.node_style(index);
+                let (fill, border, border_size, radius) =
+                    if overview && !self.node_emphasized(index) {
+                        let accent = self
+                            .graph
+                            .node(index)
+                            .map_or(FALLBACK_ACCENT, |node| node.kind().accent());
+                        let [r, g, b] = rgb(accent);
+                        (
+                            vec4(r, g, b, self.emphasis(index) * 0.78),
+                            vec4(0.0, 0.0, 0.0, 0.0),
+                            0.0,
+                            0.0,
+                        )
+                    } else {
+                        let [r, g, b] = style.fill;
+                        let [sr, sg, sb] = rgb(style.stroke);
+                        (
+                            vec4(r, g, b, style.alpha),
+                            vec4(sr, sg, sb, style.stroke_alpha * style.alpha),
+                            style.width,
+                            geometry.radius,
+                        )
+                    };
+                self.draw_node.fill = fill;
+                self.draw_node.border = border;
+                self.draw_node.border_size = border_size;
+                self.draw_node.radius = radius;
+                self.draw_node.draw_abs(
+                    cx,
+                    Rect {
+                        pos: dvec2(f64::from(geometry.x), f64::from(geometry.y)),
+                        size: dvec2(f64::from(geometry.width), f64::from(geometry.height)),
+                    },
+                );
+            }
+        }
+        self.draw_node.end_many_instances(cx);
     }
 
     pub(super) fn edge_anchors(
@@ -172,102 +359,13 @@ impl DagView {
         (start, end, forward, bend)
     }
 
-    fn stroke_edge(
-        &mut self,
-        start: DVec2,
-        end: DVec2,
-        [r, g, b]: [f32; 3],
-        alpha: f32,
-        width: f32,
-        bend: f64,
-    ) {
-        let same_tier = (end.x - start.x).abs() < 1.0;
-        let second = if same_tier {
-            end.x + bend
-        } else {
-            end.x - bend
-        };
-        self.draw_vector.set_color(r, g, b, alpha);
-        self.draw_vector.move_to(as_f32(start.x), as_f32(start.y));
-        self.draw_vector.bezier_to(
-            as_f32(start.x + bend),
-            as_f32(start.y),
-            as_f32(second),
-            as_f32(end.y),
-            as_f32(end.x),
-            as_f32(end.y),
-        );
-        self.draw_vector.stroke(width);
-    }
-
-    fn paint_arrow(
-        &mut self,
-        tip: DVec2,
-        forward: bool,
-        size: f32,
-        [r, g, b]: [f32; 3],
-        alpha: f32,
-    ) {
-        let direction = if forward { -1.0_f64 } else { 1.0_f64 };
-        let base_x = tip.x + f64::from(size) * direction;
-        let half = f64::from(size) * 0.5;
-        self.draw_vector.set_color(r, g, b, alpha);
-        self.draw_vector.move_to(as_f32(tip.x), as_f32(tip.y));
-        self.draw_vector
-            .line_to(as_f32(base_x), as_f32(tip.y - half));
-        self.draw_vector
-            .line_to(as_f32(base_x), as_f32(tip.y + half));
-        self.draw_vector.close();
-        self.draw_vector.fill();
-    }
-
-    fn paint_nodes(&mut self, visible: LayoutRect) {
-        self.dag.visible_columns(visible).for_each(|column| {
-            self.dag.visible_rows(column, visible).for_each(|slot| {
-                if let Some((index, rect)) = self.node_at_slot(slot) {
-                    self.paint_node(index, rect);
-                }
-            });
-        });
-    }
-
     fn node_at_slot(&self, slot: usize) -> Option<(usize, LayoutRect)> {
         let &index = self.dag.order().get(slot)?;
         Some((index, self.dag.rect(index)?))
     }
 
-    fn paint_node(&mut self, index: usize, rect: LayoutRect) {
-        let geometry = self.node_geometry(rect);
-        let style = self.node_style(index);
-        if self.overview_mode() && !self.node_emphasized(index) {
-            let color = self
-                .graph
-                .node(index)
-                .map_or(FALLBACK_ACCENT, |node| node.kind().accent());
-            let [r, g, b] = rgb(color);
-            self.draw_vector.set_color(r, g, b, style.alpha * 0.78);
-            self.draw_vector.rounded_rect(
-                geometry.x,
-                geometry.y,
-                geometry.width,
-                geometry.height,
-                0.0,
-            );
-            self.draw_vector.fill();
-            return;
-        }
-        let [r, g, b] = style.fill;
-        self.draw_vector.set_color(r, g, b, style.alpha);
-        self.trace_node(geometry, 0.0);
-        self.draw_vector.fill();
-        self.draw_vector
-            .set_color_hex(style.stroke, style.stroke_alpha * style.alpha);
-        self.trace_node(geometry, 0.0);
-        self.draw_vector.stroke(style.width);
-    }
-
     /// Expanding, fading ring around a freshly selected or focused node.
-    fn paint_pulse(&mut self) {
+    fn paint_pulse_quad(&mut self, cx: &mut Cx2d) {
         let Some(pulse) = self.pulse else {
             return;
         };
@@ -278,9 +376,38 @@ impl DagView {
         let grow = as_f32(ease_out_cubic(t)) * 14.0;
         let fade = as_f32((1.0 - t) * (1.0 - t));
         let geometry = self.node_geometry(rect);
-        self.draw_vector.set_color_hex(ACCENT, 0.85 * fade);
-        self.trace_node(geometry, grow);
-        self.draw_vector.stroke(2.0);
+        self.draw_node.begin_many_instances(cx);
+        self.draw_shape(
+            cx,
+            Rect {
+                pos: dvec2(f64::from(geometry.x - grow), f64::from(geometry.y - grow)),
+                size: dvec2(
+                    f64::from(geometry.width + grow * 2.0),
+                    f64::from(geometry.height + grow * 2.0),
+                ),
+            },
+            vec4(0.0, 0.0, 0.0, 0.0),
+            vec4(0.48, 0.76, 1.0, 0.85 * fade),
+            2.0,
+            geometry.radius + grow,
+        );
+        self.draw_node.end_many_instances(cx);
+    }
+
+    pub(super) fn draw_shape(
+        &mut self,
+        cx: &mut Cx2d,
+        rect: Rect,
+        fill: Vec4f,
+        border: Vec4f,
+        border_size: f32,
+        radius: f32,
+    ) {
+        self.draw_node.fill = fill;
+        self.draw_node.border = border;
+        self.draw_node.border_size = border_size;
+        self.draw_node.radius = radius;
+        self.draw_node.draw_abs(cx, rect);
     }
 
     fn node_geometry(&self, rect: LayoutRect) -> NodeGeometry {
@@ -323,16 +450,6 @@ impl DagView {
             },
             alpha: self.emphasis(index),
         }
-    }
-
-    fn trace_node(&mut self, geometry: NodeGeometry, grow: f32) {
-        self.draw_vector.rounded_rect(
-            geometry.x - grow,
-            geometry.y - grow,
-            geometry.width + grow * 2.0,
-            geometry.height + grow * 2.0,
-            geometry.radius + grow,
-        );
     }
 
     fn paint_labels(&mut self, cx: &mut Cx2d, visible: LayoutRect) {
@@ -425,5 +542,42 @@ impl DagView {
             width: (max.0 - min.0).abs() + margin * 2.0,
             height: (max.1 - min.1).abs() + margin * 2.0,
         }
+    }
+
+    fn visible_screen(&self) -> LayoutRect {
+        let margin = 16.0;
+        LayoutRect {
+            x: as_f32(self.rect.pos.x - margin),
+            y: as_f32(self.rect.pos.y - margin),
+            width: as_f32(self.rect.size.x + margin * 2.0),
+            height: as_f32(self.rect.size.y + margin * 2.0),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bezier_box;
+    use crate::dag::layout::LayoutRect;
+    use makepad_widgets::dvec2;
+
+    #[test]
+    fn bezier_cull_keeps_edges_visible_between_offscreen_endpoints() {
+        let curve = bezier_box(
+            dvec2(0.0, 0.0),
+            dvec2(180.0, 0.0),
+            dvec2(180.0, 100.0),
+            dvec2(0.0, 100.0),
+        );
+        let viewport = LayoutRect {
+            x: 125.0,
+            y: 40.0,
+            width: 20.0,
+            height: 20.0,
+        };
+        assert!(!viewport.contains(0.0, 0.0));
+        assert!(!viewport.contains(0.0, 100.0));
+        assert!(viewport.contains(135.0, 50.0));
+        assert!(curve.intersects(viewport));
     }
 }

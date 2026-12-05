@@ -1,5 +1,57 @@
 use super::*;
 
+#[test]
+fn given_mixed_observed_kinds_then_cached_reference_order_matches_uncached_rows() -> TestResult {
+    let catalog = catalog()?;
+    let plan = catalog
+        .lookup(SERVICE, OPERATION)
+        .ok_or("constraint plan absent")?;
+    let request = request()?;
+    let home = RegionId::parse("us-east-1")?;
+    let details = MAPPINGS
+        .iter()
+        .cycle()
+        .take(MAPPINGS.len() * 2)
+        .enumerate()
+        .map(|(index, (value, _))| {
+            json!({
+                "ConstraintId": format!("cons-{index}"),
+                "Type": value,
+                "Description": format!("metadata-{index}"),
+            })
+        })
+        .collect::<Vec<_>>();
+    let native = flow::decode(plan, json!({"ConstraintDetails": details}))?;
+    let rows = record::item_records(&native.record, plan.items())?;
+    let observations = dispatched(&catalog, plan, &rows)?;
+    let actual =
+        super::super::references(&catalog, plan, &home, &rows, &observations, &request, None)?;
+    let mut expected = Vec::new();
+    for (row, observation) in rows.iter().zip(&observations) {
+        super::super::relations::Context {
+            row,
+            request: &request,
+            observation,
+            home: &home,
+            parent: None,
+        }
+        .append_plan(&catalog, plan, &mut expected, usize::MAX)?;
+    }
+    assert_eq!(expected.len(), rows.len());
+    assert_eq!(actual.len(), expected.len());
+    for (actual, expected) in actual.iter().zip(&expected) {
+        assert_eq!(actual.from, expected.from);
+        assert_eq!(actual.relation, expected.relation);
+        assert_eq!(actual.source, expected.source);
+        assert_eq!(actual.target.account(), expected.target.account());
+        assert_eq!(actual.target.region(), expected.target.region());
+        assert_eq!(actual.target.kind(), expected.target.kind());
+        assert_eq!(actual.target.path(), expected.target.path());
+        assert_eq!(actual.target.value(), expected.target.value());
+    }
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_five_native_constraint_types_in_one_page_when_dispatched_then_each_exact_canonical_row_and_portfolio_edge_persists()

@@ -25,11 +25,6 @@ impl Protocol {
     pub fn is_xml(self) -> bool {
         matches!(self, Self::AwsQuery | Self::Ec2Query | Self::RestXml)
     }
-
-    /// True for the REST protocols, whose members can bind to headers and status.
-    pub fn is_rest(self) -> bool {
-        matches!(self, Self::RestJson1 | Self::RestXml)
-    }
 }
 
 /// Protocol traits in the order a service's protocol is chosen when several apply.

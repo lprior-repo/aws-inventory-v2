@@ -1,4 +1,4 @@
-name: Fleet ARM64 integration confirmation with retained build
+name: Fleet ARM64 integration confirmation on the merged release base
 
 on:
   push:
@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: a42275d064bbe70b9d0a0681da4056905154b541
+          ref: 86a0e76dd7adb67baa41a3b29b3d716ba44c343a
           lfs: true
           persist-credentials: false
 
@@ -48,16 +48,13 @@ jobs:
           echo '/usr/lib/postgresql/18/bin' >> "$GITHUB_PATH"
 
       - name: Restore compiled fleet test dependencies
-        id: fleet_cache
         uses: actions/cache/restore@v4
         with:
           path: target/debug
           key: fleet-arm-test-rust-1.100-locked-${{ hashFiles('Cargo.lock') }}-a42275d064bbe70b9d0a0681da4056905154b541
-          restore-keys: |
-            fleet-arm-test-rust-1.100-locked-${{ hashFiles('Cargo.lock') }}-
+          fail-on-cache-miss: true
 
       - name: Compile the AWS Inventory integration target
-        id: fleet_compile
         env:
           RUSTFLAGS: "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--threads=1"
         run: |
@@ -127,7 +124,8 @@ jobs:
           df -h "$GITHUB_WORKSPACE"
           cargo test --locked -j 1 --features fleet,memory-shadow --test integration -- \
             --ignored --nocapture --test-threads=1 \
-            fleet_e2e:: sweep_pagination_contract:: sweep_tag_endpoint_contract:: sweep_ctrl_c::
+            fleet_e2e:: sweep_pagination_contract:: sweep_tag_endpoint_contract:: sweep_ctrl_c:: read_get:: \
+            2>&1 | tee "$RUNNER_TEMP/fleet-native-results.log"
 
       - name: Stop disposable PostgreSQL
         if: always()
@@ -136,10 +134,11 @@ jobs:
             pg_ctl -D "$FLEET_PG_WORK/data" -m fast -w stop || true
           fi
 
-      - name: Retain the built dependencies for exact follow-up runs
-        if: ${{ !cancelled() && steps.fleet_compile.outcome == 'success' && steps.fleet_cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v4
-        continue-on-error: true
+      - name: Retain native test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          path: target/debug
-          key: fleet-arm-test-rust-1.100-locked-${{ hashFiles('Cargo.lock') }}-a42275d064bbe70b9d0a0681da4056905154b541
+          name: fleet-native-contract-results
+          path: ${{ runner.temp }}/fleet-native-results.log
+          if-no-files-found: ignore
+          retention-days: 3
