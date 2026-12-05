@@ -149,6 +149,18 @@ pub fn clock_skew(code: &str, message: Option<&str>) -> bool {
     }
 }
 
+/// Whether a failure means the credentials in use have expired, so a refresh and one more
+/// try of the page can help. `ExpiredCredentials` always does. `ClockSkew` covers
+/// `RequestExpired` too, which counts only when the credentials in use have also run out.
+/// A request that is expired while its credentials are still valid is a clock problem.
+pub fn credentials_expired(code: &str, expires_at: Option<i64>, now: i64) -> bool {
+    match code {
+        "ExpiredCredentials" => true,
+        CLOCK_SKEW => expires_at.is_some_and(|expires| expires <= now),
+        _ => false,
+    }
+}
+
 /// Expired session credentials get one code, which the sweep reports as such.
 /// That code is never retried.
 fn canonical(code: String) -> String {
@@ -349,6 +361,15 @@ mod tests {
         assert_eq!(classify(400, &code), Verdict::Stop);
         let short = br#"{"__type":"ExpiredToken"}"#;
         assert_eq!(error_code(403, short), "ExpiredCredentials");
+    }
+
+    #[test]
+    fn only_expired_credentials_trigger_a_refresh() {
+        assert!(credentials_expired("ExpiredCredentials", None, 0));
+        assert!(credentials_expired(CLOCK_SKEW, Some(100), 100));
+        assert!(!credentials_expired(CLOCK_SKEW, Some(200), 100));
+        assert!(!credentials_expired(CLOCK_SKEW, None, 100));
+        assert!(!credentials_expired("AccessDenied", Some(0), 100));
     }
 
     #[test]

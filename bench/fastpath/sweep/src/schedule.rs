@@ -488,11 +488,13 @@ mod tests {
         let shared = Shared {
             sweep_id: 1,
             t0: std::time::Instant::now(),
-            credentials: Arc::new(fastpath::sigv4::Credentials {
-                access_key_id: "AKIDEXAMPLE".into(),
-                secret_access_key: "secret".into(),
-                session_token: None,
-            }),
+            creds: Arc::new(crate::chain::Fixed(Arc::new(
+                fastpath::sigv4::Credentials {
+                    access_key_id: "AKIDEXAMPLE".into(),
+                    secret_access_key: "secret".into(),
+                    session_token: None,
+                },
+            ))),
             tls: None,
             over: Some(Override {
                 tls: false,

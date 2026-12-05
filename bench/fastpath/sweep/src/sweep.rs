@@ -10,7 +10,7 @@
 //! rows are deleted where possible. Rows of chains that did not finish OK never become
 //! current: see `pg::finalize`.
 
-use crate::chain::{Batch, BufferPool, DnsCache, Shared, Stop};
+use crate::chain::{Batch, BufferPool, CredentialSource, DnsCache, Live, Shared, Stop};
 use crate::config::Config;
 use crate::creds;
 use crate::pg::writer::{self, Queue, Setup};
@@ -21,8 +21,10 @@ use crate::{Error, Result};
 use rustls::RootCertStore;
 use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject;
+use std::future::Future;
 use std::io::Read;
 use std::path::Path;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{Semaphore, watch};
@@ -177,12 +179,39 @@ async fn prepare_schema(
     }
 }
 
-async fn load_credentials(profile: Option<String>) -> Result<(creds::Loaded, Duration)> {
+/// Opens the credentials. Their refresher runs in a background thread after this returns.
+async fn open_credentials(profile: Option<String>) -> Result<(creds::CredentialsHandle, Duration)> {
     let started = Instant::now();
-    let loaded = tokio::task::spawn_blocking(move || creds::load(profile.as_deref()))
-        .await
-        .map_err(|_| Error::Credentials("credential loading panicked".into()))??;
-    Ok((loaded, started.elapsed()))
+    let handle = tokio::task::spawn_blocking(move || {
+        creds::open(profile.as_deref(), creds::Options::default())
+    })
+    .await
+    .map_err(|_| Error::Credentials("credential loading panicked".into()))??;
+    Ok((handle, started.elapsed()))
+}
+
+/// The chains read the refreshing handle directly. Each method is a thin pass-through.
+impl CredentialSource for creds::CredentialsHandle {
+    fn current(&self) -> Live {
+        let now = self.snapshot();
+        Live {
+            generation: now.generation,
+            credentials: Arc::clone(&now.credentials),
+            expires_at: now.expires_at,
+        }
+    }
+
+    fn report_expired(&self, generation: u64) {
+        creds::CredentialsHandle::report_expired(self, generation);
+    }
+
+    fn refreshed_after(&self, seen: u64) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+        Box::pin(async move {
+            creds::CredentialsHandle::refreshed_after(self, seen)
+                .await
+                .is_some()
+        })
+    }
 }
 
 async fn load_tls(
@@ -202,8 +231,8 @@ async fn open_database(cfg: &Config) -> Result<(Option<Db>, Duration)> {
     Ok((db, started.elapsed()))
 }
 
-fn warn_if_expiring(loaded: &creds::Loaded, deadline: Duration) {
-    let Some(expires) = loaded.expires_at else {
+fn warn_if_expiring(expires_at: Option<i64>, deadline: Duration) {
+    let Some(expires) = expires_at else {
         return;
     };
     let now = std::time::SystemTime::now()
@@ -229,14 +258,15 @@ async fn sweep(
     // Credentials, TLS roots and the database open run together.
     let (opened, loaded, tls) = tokio::join!(
         open_database(cfg),
-        load_credentials(cfg.profile.clone()),
+        open_credentials(cfg.profile.clone()),
         load_tls(cfg.ca_file.clone()),
     );
     let (db, setup_time) = opened?;
     *slot = db;
-    let (loaded, credentials_time) = loaded?;
+    let (handle, credentials_time) = loaded?;
     let tls = tls?;
-    warn_if_expiring(&loaded, cfg.deadline);
+    let first = handle.snapshot();
+    warn_if_expiring(first.expires_at, cfg.deadline);
     let ops = fastpath::ops::ALL;
 
     let pool = Arc::new(BufferPool::default());
@@ -260,7 +290,7 @@ async fn sweep(
     let shared = Shared {
         sweep_id: slot.as_ref().map_or(0, |d| d.sweep_id),
         t0,
-        credentials: Arc::new(loaded.credentials),
+        creds: Arc::new(handle),
         tls,
         over: cfg.endpoint_override.clone(),
         request_timeout: cfg.request_timeout,
@@ -313,7 +343,7 @@ async fn sweep(
         status,
         sweep_id: slot.as_ref().map(|d| d.sweep_id),
         account: collected.account.clone(),
-        credentials_source: loaded.source.to_string(),
+        credentials_source: first.source.to_string(),
         regions: collected.regions.clone(),
         timeline: Timeline {
             credentials: credentials_time,
