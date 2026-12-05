@@ -86,7 +86,7 @@ pub(super) async fn fleet_outcomes(
     let fleet: Value = serde_json::from_slice(&file(&directory.join("fleet.json")).await?)?;
     ensure!(
         fleet.get("complete") == Some(&Value::Bool(first == "complete" && second == "complete")),
-        "fleet report completion disagrees with account outcomes"
+        "fleet report completion disagrees with account outcomes: expected first={first}, second={second}, fleet={fleet}"
     );
     let accounts = fleet
         .get("accounts")
@@ -95,11 +95,11 @@ pub(super) async fn fleet_outcomes(
     ensure!(accounts.len() == 2, "fleet report has unexpected accounts");
     ensure!(
         fixture::outcome(&fleet, FIRST)? == first,
-        "wrong first account outcome"
+        "wrong first account outcome: expected={first}, fleet={fleet}"
     );
     ensure!(
         fixture::outcome(&fleet, SECOND)? == second,
-        "wrong second account outcome"
+        "wrong second account outcome: expected={second}, fleet={fleet}"
     );
     Ok(())
 }

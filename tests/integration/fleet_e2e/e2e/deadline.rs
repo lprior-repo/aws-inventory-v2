@@ -49,13 +49,16 @@ async fn exercise(session: &mut Session, script: &Script) -> Result<()> {
     );
     let report = artifacts::receipt(&directory, &output).await?;
     artifacts::status(&report, "partial", 2, false, true, true)?;
-    let first_outcome = fixture::outcome(&report, FIRST)?;
-    let second_outcome = fixture::outcome(&report, SECOND)?;
-    ensure!(
-        first_outcome == "timed_out" && second_outcome == "complete",
-        "deadline account outcomes differ: first={first_outcome}, second={second_outcome}, receipt={report}"
-    );
-    artifacts::fleet_outcomes(&directory, &report, "timed_out", "complete").await?;
+    artifacts::fleet_outcomes(&directory, &report, "timed_out", "complete")
+        .await
+        .with_context(|| {
+            let history = script.history().unwrap_or_default();
+            let tail = history.iter().rev().take(8).collect::<Vec<_>>();
+            format!(
+                "deadline account outcome mismatch: receipt={report}; stderr={}; script_tail={tail:?}",
+                String::from_utf8_lossy(&output.stderr)
+            )
+        })?;
     ensure!(
         fixture::number(&report, "/phases/durable_collection_elapsed_ms")? < 8_000,
         "parallel deadline failed to cancel blocked work promptly"
