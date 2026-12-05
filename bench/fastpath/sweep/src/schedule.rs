@@ -8,6 +8,9 @@
 use crate::chain::{self, Capture, ChainResult, ChainSpec, Shared, Status};
 use crate::config::normalise_module;
 use crate::endpoints::{self, Route};
+use crate::pg::Writers;
+use crate::pg::learned;
+use crate::shard::Plan;
 use crate::{Error, Result};
 use fastpath::OpEntry;
 use std::time::Duration;
@@ -133,17 +136,28 @@ impl Drop for AbortOnDrop {
     }
 }
 
-/// Runs every selected chain. Identity always runs; automatic region discovery
-/// runs only when regions were not supplied explicitly. Explicit regions also
-/// suppress the discovery operation (there is currently no separate
-/// `--operation` selector). Global chains and the selected regions start at
-/// once. The other regions start when discovery answers.
+/// How regional scopes are split into shard chains. The learned pages come from the
+/// previous sweep of the account, read from `learn` once the account is known.
+pub struct Sharding {
+    pub shard_pages: u32,
+    pub shards: usize,
+    pub name_shards: usize,
+    /// The database to learn from. `None` without a database, so nothing is sharded.
+    pub learn: Option<Writers>,
+}
+
+/// Runs every selected chain. Identity always runs; automatic region discovery runs
+/// only when regions were not supplied explicitly (explicit regions also suppress the
+/// discovery operation). Global chains start at once. The regional chains start once the
+/// account is known (identity answers), so they can be split by the account's learned
+/// shard plan; the other regions start when discovery answers.
 pub async fn collect(
     shared: Shared,
     ops: &[&'static OpEntry],
     selection: &Selection,
     explicit_regions: Option<Vec<String>>,
     home_region: &str,
+    sharding: Sharding,
 ) -> Result<Collected> {
     let find = |pred: fn(&OpEntry) -> bool| -> Result<&'static OpEntry> {
         ops.iter().copied().find(|e| pred(e)).ok_or_else(|| {
@@ -156,6 +170,7 @@ pub async fn collect(
         route: endpoints::identity_route(&identity_entry.meta),
         capture: Capture::Account,
         record: selection.selects(identity_entry),
+        shard: None,
     };
     // Explicit regions are already authoritative, so do not construct or
     // start DescribeRegions. This keeps a broad/default explicit-region sweep
@@ -172,6 +187,7 @@ pub async fn collect(
                 route: home_route,
                 capture: Capture::RegionNames,
                 record: selection.selects(discovery_entry),
+                shard: None,
             };
             tokio::spawn(chain::run(shared.clone(), discovery))
         })
@@ -191,6 +207,7 @@ pub async fn collect(
         .copied()
         .filter(|e| !is_discovery(e) && !is_identity(e) && selection.selects(e))
         .collect();
+    let no_shards = Plan::default();
     for entry in plain
         .iter()
         .filter(|e| endpoints::global_host(&e.meta).is_some())
@@ -200,12 +217,31 @@ pub async fn collect(
             &shared,
             entry,
             &endpoints::routes(&entry.meta, &[]),
+            &no_shards,
         );
     }
 
+    // The regional scopes are split by the account's learned pages, so the account is
+    // needed first. The identity chain is one request, and it runs beside discovery.
+    let identity_result = (&mut identity_task).await.map_err(join_error)?;
+    let account = identity_result
+        .captured
+        .first()
+        .cloned()
+        .filter(|a| a.len() == 12);
+    if let Some(account) = &account {
+        shared
+            .identity
+            .set(account.clone())
+            .map_err(|_| Error::Sweep("the sweep account identity was already bound".into()))?;
+    }
+    let identity_time = identity_result.elapsed();
+    let learning_needed = plain.iter().any(|entry| entry.meta.shard.is_some());
+    let plan = plan_for(&sharding, account.as_deref(), &plain, learning_needed).await;
+
     let home = vec![home_region.to_owned()];
     let started_now = explicit_regions.clone().unwrap_or_else(|| home.clone());
-    spawn_regional(&mut set, &shared, &plain, &started_now);
+    spawn_regional(&mut set, &shared, &plain, &started_now, &plan);
 
     let mut results = Vec::new();
     let (regions, discovery_time) = match (explicit_regions, discovery_task) {
@@ -213,12 +249,12 @@ pub async fn collect(
         (None, Some(discovery_task)) => {
             let found = discovery_task.await.map_err(join_error)?;
             let discovery_time = found.elapsed();
-            let regions = if found.status == Status::Ok {
+            let names = if found.status == Status::Ok {
                 region_names(&found.captured)
             } else {
                 Vec::new()
             };
-            let regions = if regions.is_empty() {
+            let regions = if names.is_empty() {
                 let (status, code) = if found.status == Status::Ok {
                     (Status::Error, Some("NoRegions".to_owned()))
                 } else {
@@ -228,9 +264,9 @@ pub async fn collect(
                 home
             } else {
                 // The home region already runs; start the rest.
-                let mut names = regions;
+                let mut names = names;
                 names.retain(|r| r != home_region);
-                spawn_regional(&mut set, &shared, &plain, &names);
+                spawn_regional(&mut set, &shared, &plain, &names, &plan);
                 let mut all = names;
                 all.push(home_region.to_owned());
                 all.sort();
@@ -242,14 +278,6 @@ pub async fn collect(
         }
         _ => unreachable!("discovery task must match explicit region selection"),
     };
-
-    let identity_result = (&mut identity_task).await.map_err(join_error)?;
-    let account = identity_result
-        .captured
-        .first()
-        .cloned()
-        .filter(|a| a.len() == 12);
-    let identity_time = identity_result.elapsed();
     results.push(identity_result);
 
     while let Some(joined) = set.join_next().await {
@@ -283,6 +311,7 @@ fn unknown_regions(
         .iter()
         .filter(|e| endpoints::global_host(&e.meta).is_none())
         .map(|entry| ChainResult {
+            shard: None,
             entry,
             region: UNKNOWN_REGION.to_owned(),
             record: true,
@@ -300,17 +329,93 @@ fn unknown_regions(
         .collect()
 }
 
+/// The shard plan of this sweep: the learned pages of the account, when there is a database
+/// to read them from. Without one, or when reading fails, nothing is sharded.
+async fn plan_for(
+    sharding: &Sharding,
+    account: Option<&str>,
+    ops: &[&'static OpEntry],
+    learning_needed: bool,
+) -> Plan {
+    // Do not open a second database connection (or wait on Postgres) when sharding is
+    // disabled. This is also important for --no-db/filtered runs where no learner is needed.
+    if !learning_needed || sharding.shard_pages == 0 {
+        return Plan::default();
+    }
+    let (Some(writers), Some(account)) = (&sharding.learn, account) else {
+        return Plan::default();
+    };
+    // Learning is an optimization; bound it independently of the normal request timeout so a
+    // slow or unreachable database cannot hold startup after identity has succeeded.
+    const LEARNING_TIMEOUT: Duration = Duration::from_secs(5);
+    let names: Vec<learned::NameScope> = ops
+        .iter()
+        .filter_map(|e| {
+            let column = match e.meta.shard? {
+                fastpath::shard::Shard::Prefix { column, .. }
+                | fastpath::shard::Shard::BeginsWith { column, .. } => column,
+                fastpath::shard::Shard::Filter { .. } => return None,
+            };
+            Some(learned::NameScope {
+                service: module_of(e),
+                operation: e.meta.operation.to_owned(),
+                table: e.meta.table.to_owned(),
+                column: column.to_owned(),
+            })
+        })
+        .collect();
+    match tokio::time::timeout(
+        LEARNING_TIMEOUT,
+        learned::load(
+            &writers.config,
+            writers.choice,
+            writers.tls.clone(),
+            account,
+            u64::from(sharding.shard_pages),
+            &names,
+        ),
+    )
+    .await
+    {
+        Ok(Ok(learned)) => Plan::new(
+            sharding.shard_pages,
+            sharding.shards,
+            sharding.name_shards,
+            learned,
+        ),
+        Ok(Err(e)) => {
+            eprintln!(
+                "fastsweep: warning: no sharding this sweep, the previous sweep could not be read: {e}"
+            );
+            Plan::default()
+        }
+        Err(_) => {
+            eprintln!(
+                "fastsweep: warning: no sharding this sweep, reading the previous sweep timed out"
+            );
+            Plan::default()
+        }
+    }
+}
+
 fn spawn_regional(
     set: &mut JoinSet<ChainResult>,
     shared: &Shared,
     plain: &[&'static OpEntry],
     regions: &[String],
+    plan: &Plan,
 ) {
     for entry in plain
         .iter()
         .filter(|e| endpoints::global_host(&e.meta).is_none())
     {
-        spawn_all(set, shared, entry, &endpoints::routes(&entry.meta, regions));
+        spawn_all(
+            set,
+            shared,
+            entry,
+            &endpoints::routes(&entry.meta, regions),
+            plan,
+        );
     }
 }
 
@@ -319,15 +424,12 @@ fn spawn_all(
     shared: &Shared,
     entry: &'static OpEntry,
     routes: &[Route],
+    plan: &Plan,
 ) {
     for route in routes {
-        let spec = ChainSpec {
-            entry,
-            route: route.clone(),
-            capture: Capture::Nothing,
-            record: true,
-        };
-        set.spawn(chain::run(shared.clone(), spec));
+        for spec in plan.specs(entry, route.clone(), true) {
+            set.spawn(chain::run(shared.clone(), spec));
+        }
     }
 }
 
@@ -502,12 +604,15 @@ mod tests {
         });
         let shared = Shared {
             sweep_id: 1,
+            identity: Arc::new(std::sync::OnceLock::new()),
             t0: std::time::Instant::now(),
-            credentials: Arc::new(fastpath::sigv4::Credentials {
-                access_key_id: "AKIDEXAMPLE".into(),
-                secret_access_key: "secret".into(),
-                session_token: None,
-            }),
+            creds: Arc::new(crate::chain::Fixed(Arc::new(
+                fastpath::sigv4::Credentials {
+                    access_key_id: "AKIDEXAMPLE".into(),
+                    secret_access_key: "secret".into(),
+                    session_token: None,
+                },
+            ))),
             tls: None,
             over: Some(Override {
                 tls: false,
@@ -529,6 +634,12 @@ mod tests {
             &Selection::default(),
             None,
             "us-east-1",
+            Sharding {
+                shard_pages: 0,
+                shards: 0,
+                name_shards: 0,
+                learn: None,
+            },
         )
         .await
         .expect("a silent discovery is partial, not an error");

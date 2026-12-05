@@ -69,16 +69,13 @@ async fn finalize_in_txn(c: &Client, f: &Finish<'_>) -> Result<u64> {
         )));
     }
     let recorded: Vec<&ChainResult> = f.outcomes.iter().filter(|o| o.record).collect();
-    delete_unfinished_rows(c, f.sweep_id, &recorded).await?;
-    // Only OK scopes move. An unavailable scope keeps the rows and pointer it had: it is
+    let scopes = scopes_of(&recorded);
+    delete_unfinished_rows(c, f.sweep_id, &scopes).await?;
+    // Only whole scopes move. An unavailable scope keeps the rows and pointer it had: it is
     // not a fresh result, so it is neither partial nor a reason to drop old data.
-    let scopes: Vec<&ChainResult> = recorded
-        .iter()
-        .filter(|o| o.status == Status::Ok)
-        .copied()
-        .collect();
-    if !scopes.is_empty() {
-        point_scopes(c, f.account, f.sweep_id, &scopes).await?;
+    let whole: Vec<&Scope> = scopes.iter().filter(|s| s.whole).collect();
+    if !whole.is_empty() {
+        point_scopes(c, f.account, f.sweep_id, &whole).await?;
     }
     insert_outcomes(c, f.sweep_id, &recorded).await?;
     c.execute(
@@ -143,18 +140,42 @@ async fn stale_scopes(
     Ok(stale)
 }
 
-/// Rows of chains that did not finish OK, and that flushed rows, are deleted: they must
-/// never become current. One DELETE per table, for every such region at once.
-async fn delete_unfinished_rows(c: &Client, sweep_id: i64, chains: &[&ChainResult]) -> Result<()> {
+/// The chains of one scope: a table in one region, possibly split into shard chains.
+struct Scope<'a> {
+    table: &'static str,
+    region: &'a str,
+    /// Every chain of the scope finished OK, so its rows may become current.
+    whole: bool,
+    /// Rows the chains flushed, summed over the shards.
+    rows: u64,
+}
+
+/// Groups recorded chains into scopes, in table and region order.
+fn scopes_of<'a>(chains: &[&'a ChainResult]) -> Vec<Scope<'a>> {
+    let mut by_key: BTreeMap<(&'static str, &'a str), Scope<'a>> = BTreeMap::new();
+    for &chain in chains {
+        let table = chain.entry.meta.table;
+        let scope = by_key
+            .entry((table, chain.region.as_str()))
+            .or_insert(Scope {
+                table,
+                region: chain.region.as_str(),
+                whole: true,
+                rows: 0,
+            });
+        scope.whole &= chain.status == Status::Ok;
+        scope.rows += chain.rows;
+    }
+    by_key.into_values().collect()
+}
+
+/// Rows of a scope that did not finish whole, and that flushed rows, are deleted: they must
+/// never become current. A sharded scope with one failed shard loses the rows of the shards
+/// that did finish too. One DELETE per table, for every such region at once.
+async fn delete_unfinished_rows(c: &Client, sweep_id: i64, scopes: &[Scope<'_>]) -> Result<()> {
     let mut by_table: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for chain in chains
-        .iter()
-        .filter(|o| o.status != Status::Ok && o.rows > 0)
-    {
-        by_table
-            .entry(chain.entry.meta.table)
-            .or_default()
-            .push(chain.region.as_str());
+    for scope in scopes.iter().filter(|s| !s.whole && s.rows > 0) {
+        by_table.entry(scope.table).or_default().push(scope.region);
     }
     for (table, regions) in by_table {
         let regions: Vec<String> = regions.into_iter().map(str::to_owned).collect();
@@ -177,16 +198,13 @@ async fn point_scopes(
     c: &Client,
     account: &str,
     sweep_id: i64,
-    scopes: &[&ChainResult],
+    scopes: &[&Scope<'_>],
 ) -> Result<()> {
-    let tables: Vec<String> = scopes
-        .iter()
-        .map(|o| o.entry.meta.table.to_owned())
-        .collect();
-    let regions: Vec<String> = scopes.iter().map(|o| o.region.clone()).collect();
+    let tables: Vec<String> = scopes.iter().map(|s| s.table.to_owned()).collect();
+    let regions: Vec<String> = scopes.iter().map(|s| s.region.to_owned()).collect();
     let rows: Vec<i64> = scopes
         .iter()
-        .map(|o| i64::try_from(o.rows).unwrap_or(i64::MAX))
+        .map(|s| i64::try_from(s.rows).unwrap_or(i64::MAX))
         .collect();
     c.execute(
         "INSERT INTO fastsweep.scope_state (account, table_name, region, sweep_id, finished_at, rows) \
@@ -223,6 +241,10 @@ async fn insert_outcomes(c: &Client, sweep_id: i64, chains: &[&ChainResult]) -> 
         .iter()
         .map(|c| c.status.as_str().to_owned())
         .collect();
+    let shards: Vec<Option<String>> = chains
+        .iter()
+        .map(|c| c.shard.map(|i| i.to_string()))
+        .collect();
     let codes: Vec<Option<String>> = chains.iter().map(|c| c.error_code.clone()).collect();
     let pages: Vec<i32> = chains
         .iter()
@@ -246,11 +268,11 @@ async fn insert_outcomes(c: &Client, sweep_id: i64, chains: &[&ChainResult]) -> 
         .collect();
     c.execute(
         "INSERT INTO fastsweep.outcomes (sweep_id, service, operation, region, status, error_code, \
-         pages, rows, bytes, retries, ms) \
-         SELECT $1, d.svc, d.op, d.reg, d.st, d.code, d.pg, d.rw, d.by, d.re, d.ms \
+         pages, rows, bytes, retries, ms, shard) \
+         SELECT $1, d.svc, d.op, d.reg, d.st, d.code, d.pg, d.rw, d.by, d.re, d.ms, d.sh \
          FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int4[], \
-         $8::int8[], $9::int8[], $10::int4[], $11::int8[]) \
-         AS d(svc, op, reg, st, code, pg, rw, by, re, ms)",
+         $8::int8[], $9::int8[], $10::int4[], $11::int8[], $12::text[]) \
+         AS d(svc, op, reg, st, code, pg, rw, by, re, ms, sh)",
         &[
             &sweep_id,
             &services,
@@ -263,6 +285,7 @@ async fn insert_outcomes(c: &Client, sweep_id: i64, chains: &[&ChainResult]) -> 
             &bytes,
             &retries,
             &ms,
+            &shards,
         ],
     )
     .await

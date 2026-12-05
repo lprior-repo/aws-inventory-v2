@@ -177,6 +177,7 @@ mod tests {
             paginated: false,
             max_page_size: None,
             table: "t",
+            shard: None,
         }
     }
 

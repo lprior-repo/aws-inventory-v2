@@ -10,7 +10,7 @@
 //! rows are deleted where possible. Rows of chains that did not finish OK never become
 //! current: see `pg::finalize`.
 
-use crate::chain::{Batch, BufferPool, DnsCache, Shared, Stop};
+use crate::chain::{Batch, BufferPool, CredentialSource, DnsCache, Live, Shared, Stop};
 use crate::config::Config;
 use crate::creds;
 use crate::pg::writer::{self, Queue, Setup};
@@ -21,8 +21,10 @@ use crate::{Error, Result};
 use rustls::RootCertStore;
 use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject;
+use std::future::Future;
 use std::io::Read;
 use std::path::Path;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{Semaphore, watch};
@@ -218,12 +220,60 @@ async fn prepare_schema(
     }
 }
 
-async fn load_credentials(profile: Option<String>) -> Result<(creds::Loaded, Duration)> {
+/// Opens the credentials. Their refresher runs in a background thread after this returns.
+async fn open_credentials(
+    profile: Option<String>,
+    identity: Arc<std::sync::OnceLock<String>>,
+    provider_opts: creds::Options,
+    verifier_opts: creds::Options,
+) -> Result<(creds::CredentialsHandle, Duration)> {
     let started = Instant::now();
-    let loaded = tokio::task::spawn_blocking(move || creds::load(profile.as_deref()))
-        .await
-        .map_err(|_| Error::Credentials("credential loading panicked".into()))??;
-    Ok((loaded, started.elapsed()))
+    let handle = tokio::task::spawn_blocking(move || {
+        creds::open_bound(profile.as_deref(), provider_opts, verifier_opts, identity)
+    })
+    .await
+    .map_err(|_| Error::Credentials("credential loading panicked".into()))??;
+    Ok((handle, started.elapsed()))
+}
+
+fn credential_options(
+    tls: Option<Arc<rustls::ClientConfig>>,
+    over: Option<&crate::endpoints::Override>,
+) -> (creds::Options, creds::Options) {
+    let provider = creds::Options::default();
+    let mut verifier = creds::Options {
+        tls,
+        ..creds::Options::default()
+    };
+    if let Some(over) = over {
+        verifier.sts_connect_authority = Some(over.authority.clone());
+        verifier.sts_override_tls = Some(over.tls);
+    }
+    (provider, verifier)
+}
+
+/// The chains read the refreshing handle directly. Each method is a thin pass-through.
+impl CredentialSource for creds::CredentialsHandle {
+    fn current(&self) -> Live {
+        let now = self.snapshot();
+        Live {
+            generation: now.generation,
+            credentials: Arc::clone(&now.credentials),
+            expires_at: now.expires_at,
+        }
+    }
+
+    fn report_expired(&self, generation: u64) {
+        creds::CredentialsHandle::report_expired(self, generation);
+    }
+
+    fn refreshed_after(&self, seen: u64) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+        Box::pin(async move {
+            creds::CredentialsHandle::refreshed_after(self, seen)
+                .await
+                .is_some()
+        })
+    }
 }
 
 async fn load_tls(
@@ -244,8 +294,8 @@ async fn open_database(cfg: &Config, slot: &mut Option<Db>) -> Result<Duration> 
     Ok(started.elapsed())
 }
 
-fn warn_if_expiring(loaded: &creds::Loaded, deadline: Duration) {
-    let Some(expires) = loaded.expires_at else {
+fn warn_if_expiring(expires_at: Option<i64>, deadline: Duration) {
+    let Some(expires) = expires_at else {
         return;
     };
     let now = std::time::SystemTime::now()
@@ -268,16 +318,26 @@ async fn sweep(
     stop_rx: watch::Receiver<Stop>,
     slot: &mut Option<Db>,
 ) -> Result<Report> {
-    // Credentials, TLS roots and the database open run together.
-    let (opened, loaded, tls) = tokio::join!(
-        open_database(cfg, slot),
-        load_credentials(cfg.profile.clone()),
-        load_tls(cfg.ca_file.clone()),
-    );
+    // The database reservation and collector roots open together. Credential
+    // providers keep their own endpoints; the account verifier is configured after
+    // collector TLS is ready.
+    let (opened, tls) = tokio::join!(open_database(cfg, slot), load_tls(cfg.ca_file.clone()));
     let setup_time = opened?;
-    let (loaded, credentials_time) = loaded?;
     let tls = tls?;
-    warn_if_expiring(&loaded, cfg.deadline);
+    let identity = Arc::new(std::sync::OnceLock::new());
+    // Credential-provider STS calls keep their own default AWS endpoint and system
+    // trust roots. Only the post-refresh account verifier uses the collector route.
+    let (provider_opts, verifier_opts) =
+        credential_options(tls.clone(), cfg.endpoint_override.as_ref());
+    let (handle, credentials_time) = open_credentials(
+        cfg.profile.clone(),
+        identity.clone(),
+        provider_opts,
+        verifier_opts,
+    )
+    .await?;
+    let first = handle.snapshot();
+    warn_if_expiring(first.expires_at, cfg.deadline);
     let ops = fastpath::ops::ALL;
 
     let pool = Arc::new(BufferPool::default());
@@ -307,7 +367,8 @@ async fn sweep(
     let shared = Shared {
         sweep_id: slot.as_ref().map_or(0, |d| d.sweep_id),
         t0,
-        credentials: Arc::new(loaded.credentials),
+        creds: Arc::new(handle),
+        identity,
         tls,
         over: cfg.endpoint_override.clone(),
         request_timeout: cfg.request_timeout,
@@ -327,12 +388,19 @@ async fn sweep(
     };
     let collection_started = Instant::now();
     // `collect` drops every batch sender, on success and on error alike, so the writers finish.
+    let sharding = schedule::Sharding {
+        shard_pages: cfg.shard_pages,
+        shards: cfg.shards,
+        name_shards: cfg.name_shards,
+        learn: slot.as_ref().map(|d| d.writers.clone()),
+    };
     let collected = schedule::collect(
         shared,
         ops,
         &selection,
         cfg.regions.clone(),
         &cfg.home_region,
+        sharding,
     )
     .await;
     let setup_result = match slot.as_mut().and_then(|d| d.setup.as_mut()) {
@@ -368,7 +436,7 @@ async fn sweep(
         status,
         sweep_id: report_sweep_id,
         account: collected.account.clone(),
-        credentials_source: loaded.source.to_string(),
+        credentials_source: first.source.to_string(),
         regions: collected.regions.clone(),
         timeline: Timeline {
             credentials: credentials_time,
@@ -406,7 +474,8 @@ async fn sweep(
     // Record publication before optional retention. If the grace timeout interrupts
     // prune, run() can return this confirmed report instead of claiming failure.
     if slot.is_some() {
-        let mut published = Report::build(header(commit_started.elapsed(), None), &collected.results);
+        let mut published =
+            Report::build(header(commit_started.elapsed(), None), &collected.results);
         published.stale_scopes = stale;
         slot.as_mut().expect("database slot").published_report = Some(published);
     }
@@ -517,6 +586,21 @@ fn read_bounded(path: &Path) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credential_provider_options_are_independent_of_collector_override() {
+        let over = crate::endpoints::Override::parse("http://127.0.0.1:9999").expect("override");
+        let (provider, verifier) = credential_options(None, Some(&over));
+        assert!(provider.sts_endpoint.is_none());
+        assert!(provider.sts_connect_authority.is_none());
+        assert!(provider.sts_override_tls.is_none());
+        assert!(provider.tls.is_none());
+        assert_eq!(
+            verifier.sts_connect_authority.as_deref(),
+            Some("127.0.0.1:9999")
+        );
+        assert_eq!(verifier.sts_override_tls, Some(false));
+    }
 
     fn scratch_file(name: &str, text: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("fastsweep-tls-{}", std::process::id()));

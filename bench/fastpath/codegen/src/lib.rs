@@ -44,6 +44,31 @@ pub struct OpSpec {
     /// never stored (for example secrets such as Lambda environment variables). The
     /// members must exist in the item structure.
     pub omit: &'static [&'static str],
+    /// How the pagination chain splits into shards. See [`ShardSpec`] and `fastpath::shard`.
+    pub shard: Option<ShardSpec>,
+}
+
+/// How a sharded operation narrows its requests. Mirrors `fastpath::shard::Shard`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShardSpec {
+    /// ec2Query or awsQuery: a `Filter.N` on resource IDs, for example
+    /// `Filter { name: "instance-id", prefix: "i" }`.
+    Filter {
+        name: &'static str,
+        prefix: &'static str,
+    },
+    /// awsJson: a string member holding one name prefix, with the table column that holds
+    /// the name, for example `Prefix { member: "logGroupNamePrefix", column: "log_group_name" }`.
+    Prefix {
+        member: &'static str,
+        column: &'static str,
+        chars: &'static str,
+    },
+    /// awsJson: `ParameterFilters` with `Name` `BeginsWith`, with the name's column and charset.
+    BeginsWith {
+        column: &'static str,
+        chars: &'static str,
+    },
 }
 
 /// Registry constant path for one operation: `&<module>::<op>::ENTRY`.
@@ -477,6 +502,7 @@ mod tests {
             fixed: &[],
             page_size,
             omit,
+            shard: None,
         }]
     }
 
@@ -567,6 +593,7 @@ mod tests {
             fixed: &[],
             page_size: None,
             omit: &[],
+            shard: None,
         }];
         assert!(generate(&wide_json_model(254), "svc", &ops).is_ok());
         let err = generate(&wide_json_model(255), "svc", &ops).unwrap_err();
@@ -595,6 +622,7 @@ mod tests {
             fixed: &[],
             page_size: None,
             omit: &[],
+            shard: None,
         }];
         let err = generate(&model, "svc", &ops).unwrap_err();
         assert!(err.starts_with("Op: "), "{err}");
@@ -630,6 +658,7 @@ mod tests {
             fixed: &[],
             page_size: None,
             omit: &[],
+            shard: None,
         }]
     }
 

@@ -13,7 +13,7 @@
 //! was injected. Retention keeps the last two complete sweeps.
 
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::future::Future;
 use std::io::{BufRead, BufReader};
@@ -412,6 +412,33 @@ async fn current_rows(db: &Client, tables: &[String]) -> BTreeMap<String, BTreeM
     out
 }
 
+/// Full row payloads grouped by region, used by the shard equivalence check.  Sorting the
+/// canonical JSON representation makes this a multiset comparison independent of insertion
+/// order and verifies IDs as well as all other decoded fields.
+async fn current_payloads(
+    db: &Client,
+    tables: &[&str],
+) -> BTreeMap<String, BTreeMap<String, Vec<String>>> {
+    let mut out = BTreeMap::new();
+    for table in tables {
+        let rows = db
+            .query(
+                &format!(
+                    "SELECT region, (to_jsonb(t) - 'sweep_id' - 'scope_finished_at')::text FROM fastsweep.{table}_current t ORDER BY region, (to_jsonb(t) - 'sweep_id' - 'scope_finished_at')::text"
+                ),
+                &[],
+            )
+            .await
+            .unwrap_or_else(|e| panic!("query {table}_current payloads: {e}"));
+        let mut regions: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for row in rows {
+            regions.entry(row.get(0)).or_default().push(row.get(1));
+        }
+        out.insert((*table).to_owned(), regions);
+    }
+    out
+}
+
 /// Asserts that the database holds exactly `want` for every table and region. Regions with no
 /// rows count as zero on both sides.
 async fn assert_rows(db: &Client, want: &Expected, label: &str) {
@@ -686,6 +713,41 @@ fn e2e_single_account_all_regions() {
     let _ = fs::remove_dir_all(&work);
 }
 
+/// Outcomes of the sharded chains of one sweep: (table, region, shard, status).
+async fn shard_outcomes(db: &Client, sweep_id: i64) -> Vec<(String, String, String, String)> {
+    db.query(
+        "SELECT service, operation, region, shard, status FROM fastsweep.outcomes \
+         WHERE sweep_id = $1 AND shard IS NOT NULL ORDER BY service, operation, region, shard",
+        &[&sweep_id],
+    )
+    .await
+    .expect("shard outcomes query")
+    .iter()
+    .map(|r| {
+        let service: String = r.get(0);
+        let operation: String = r.get(1);
+        let table = format!("{service}_{}", snake(&operation));
+        (table, r.get(2), r.get(3), r.get(4))
+    })
+    .collect()
+}
+
+/// `DescribeNetworkInterfaces` becomes `describe_network_interfaces`, as the table names have it.
+fn snake(name: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in name.chars().enumerate() {
+        if c.is_ascii_uppercase() {
+            if i > 0 {
+                out.push('_');
+            }
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 async fn sweep_status(db: &Client, id: i64) -> String {
     db.query_one("SELECT status FROM fastsweep.sweeps WHERE id = $1", &[&id])
         .await
@@ -701,4 +763,150 @@ async fn sweep_column(db: &Client, id: i64, column: &str) -> i64 {
     .await
     .unwrap_or_else(|e| panic!("sweep {column}: {e}"))
     .get(0)
+}
+
+/// The EC2 listings that shard: their tables, which carry one row per item of the listing.
+const SHARDED_TABLES: &[&str] = &[
+    "ec2_describe_instances",
+    "ec2_describe_volumes",
+    "ec2_describe_snapshots",
+    "ec2_describe_network_interfaces",
+    "ec2_describe_security_groups",
+    "ec2_describe_subnets",
+    "ec2_describe_images",
+];
+
+#[test]
+#[ignore = "needs FASTPATH_MODELS, PostgreSQL 16 and a build of the mock; run with --ignored"]
+fn e2e_second_sweep_shards_the_learned_listings() {
+    let work = std::env::temp_dir().join(format!("fastsweep-e2e-shard-{}", std::process::id()));
+    fs::create_dir_all(&work).expect("work dir");
+    if is_root() {
+        run(
+            Command::new("chown").arg("nobody:nogroup").arg(&work),
+            "chown work dir",
+        );
+    }
+    let pg = Postgres::start();
+    let db_url = pg.url();
+
+    // 1. Sharding off: every listing is one chain, and the rows are the mock's promise.
+    let (mock_a, exp_a) = start_mock(&work, "unsharded", &["--seed", "11"]);
+    let a = run_sweep(
+        &work,
+        "unsharded",
+        &mock_a,
+        &db_url,
+        &["--shard-pages", "0", "--include", "list_resources"],
+    );
+    assert!(a.status.success(), "unsharded sweep failed:\n{}", a.stderr);
+    block_on(async {
+        let db = pg.client().await;
+        assert_rows(&db, &exp_a, "unsharded").await;
+        let id = latest_sweep_id(&db).await;
+        assert!(shard_outcomes(&db, id).await.is_empty(), "sharding is off");
+    });
+    // Keep the complete decoded payloads (including resource IDs) for exact comparison after
+    // the same listing is split into shards.
+    let payloads_a = block_on(async {
+        let db = pg.client().await;
+        current_payloads(&db, SHARDED_TABLES).await
+    });
+    drop(mock_a);
+
+    // 2. The same data again. The first sweep's pages are learned, so every EC2 listing with
+    //    at least one page is split into 16 shard chains, and the rows still match exactly.
+    let (mock_b, exp_b) = start_mock(&work, "sharded", &["--seed", "11"]);
+    let b = run_sweep(
+        &work,
+        "sharded",
+        &mock_b,
+        &db_url,
+        &["--shard-pages", "1", "--include", "list_resources"],
+    );
+    assert!(b.status.success(), "sharded sweep failed:\n{}", b.stderr);
+    assert!(
+        !b.stderr.contains("no sharding this sweep"),
+        "the learned pages were read: {}",
+        b.stderr
+    );
+    let scopes: BTreeSet<(String, String)> = SHARDED_TABLES
+        .iter()
+        .flat_map(|t| {
+            exp_a.0[*t]
+                .keys()
+                .map(move |r| ((*t).to_owned(), r.clone()))
+        })
+        .collect();
+    block_on(async {
+        let db = pg.client().await;
+        assert_rows(&db, &exp_b, "sharded").await;
+        assert_eq!(
+            current_payloads(&db, SHARDED_TABLES).await,
+            payloads_a,
+            "sharded rows must match the unsharded ID/payload multiset"
+        );
+        let id = latest_sweep_id(&db).await;
+        assert_eq!(sweep_status(&db, id).await, "complete");
+        assert_eq!(
+            sweep_column(&db, id, "resources").await,
+            exp_b.total(),
+            "resources, sharded"
+        );
+        // The EC2 scopes only: log groups and parameters split by name, into their own shards.
+        let shards: Vec<_> = shard_outcomes(&db, id)
+            .await
+            .into_iter()
+            .filter(|s| SHARDED_TABLES.contains(&s.0.as_str()))
+            .collect();
+        let want: Vec<String> = (0..16).map(|i| i.to_string()).collect();
+        for (table, region) in &scopes {
+            let mut got: Vec<String> = shards
+                .iter()
+                .filter(|s| &s.0 == table && &s.1 == region)
+                .map(|s| s.2.clone())
+                .collect();
+            got.sort_by_key(|g| g.parse::<usize>().unwrap_or(usize::MAX));
+            assert_eq!(got, want, "{table} in {region}: one chain per shard");
+        }
+        assert_eq!(shards.len(), scopes.len() * 16, "no other shard outcomes");
+        assert!(shards.iter().all(|s| s.3 == "ok"), "{shards:?}");
+    });
+    drop(mock_b);
+
+    // 3. New data, and shard 3 of DescribeVolumes refused in every region. That scope loses
+    //    the rows of its other shards and keeps sweep B's rows; everything else moves on.
+    let (mock_c, exp_c) = start_mock(
+        &work,
+        "denied-shard",
+        &["--seed", "12", "--deny-shard", "ec2:DescribeVolumes:3"],
+    );
+    let c = run_sweep(
+        &work,
+        "denied-shard",
+        &mock_c,
+        &db_url,
+        &["--shard-pages", "1", "--include", "list_resources"],
+    );
+    assert_eq!(
+        c.status.code(),
+        Some(3),
+        "a partial sweep exits 3:\n{}",
+        c.stderr
+    );
+    let want_c = exp_c.keeping_table("ec2_describe_volumes", &exp_b);
+    block_on(async {
+        let db = pg.client().await;
+        assert_rows(&db, &want_c, "denied shard").await;
+        let id = latest_sweep_id(&db).await;
+        assert_eq!(sweep_status(&db, id).await, "partial");
+        let shards = shard_outcomes(&db, id).await;
+        for (table, region, shard, status) in &shards {
+            let denied = table == "ec2_describe_volumes" && shard == "3";
+            let want = if denied { "error" } else { "ok" };
+            assert_eq!(status, want, "{table} in {region}, shard {shard}");
+        }
+    });
+    drop(mock_c);
+    let _ = fs::remove_dir_all(&work);
 }

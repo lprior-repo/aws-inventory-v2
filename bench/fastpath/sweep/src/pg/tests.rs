@@ -52,6 +52,7 @@ fn batch_for(sweep_id: i64, region: &str, page: &str) -> Batch {
 
 fn outcome(region: &str, status: Status) -> ChainResult {
     ChainResult {
+        shard: None,
         entry: ecr(),
         region: region.to_owned(),
         record: true,
@@ -455,7 +456,7 @@ async fn blocked_copy_cancelled_before_commit_cannot_write_after_cleanup() {
     drop(control);
     let next = tokio::time::timeout(Duration::from_secs(5), target.control())
         .await
-        .expect("advisory lock reusable") ;
+        .expect("advisory lock reusable");
     let next_id = reserve(&next).await.expect("next reserve");
     assert!(next_id > sweep_id);
 }

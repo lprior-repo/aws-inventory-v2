@@ -4,7 +4,9 @@
 //! `FASTPATH_MODELS` to another checkout of aws/api-models-aws `models/`.
 //! Each service's model is the newest `service/<date>/` version directory.
 
-use fastpath_codegen::{FixedValue, OpSpec, entry_path, generate, generate_with_warnings};
+use fastpath_codegen::{
+    FixedValue, OpSpec, ShardSpec, entry_path, generate, generate_with_warnings,
+};
 use std::path::{Path, PathBuf};
 
 struct Service {
@@ -22,6 +24,7 @@ const fn op(name: &'static str) -> OpSpec {
         fixed: &[],
         page_size: None,
         omit: &[],
+        shard: None,
     }
 }
 
@@ -32,6 +35,7 @@ const fn op_items(name: &'static str, items: &'static str) -> OpSpec {
         fixed: &[],
         page_size: None,
         omit: &[],
+        shard: None,
     }
 }
 
@@ -43,6 +47,41 @@ const fn sized(name: &'static str, member: &'static str, size: i64) -> OpSpec {
         fixed: &[],
         page_size: Some((member, size)),
         omit: &[],
+        shard: None,
+    }
+}
+
+/// An operation whose pagination chain is split into shards by the first hex digits of its
+/// resource IDs: `filter` is the EC2 filter name, `prefix` the ID prefix without the dash.
+const fn sharded(
+    name: &'static str,
+    filter: &'static str,
+    prefix: &'static str,
+    member: &'static str,
+    size: i64,
+) -> OpSpec {
+    OpSpec {
+        name,
+        items: None,
+        fixed: &[],
+        page_size: Some((member, size)),
+        omit: &[],
+        shard: Some(ShardSpec::Filter {
+            name: filter,
+            prefix,
+        }),
+    }
+}
+
+/// An operation whose chain is split by a name prefix or a `BeginsWith` filter (awsJson).
+const fn named(name: &'static str, items: Option<&'static str>, shard: ShardSpec) -> OpSpec {
+    OpSpec {
+        name,
+        items,
+        fixed: &[],
+        page_size: None,
+        omit: &[],
+        shard: Some(shard),
     }
 }
 
@@ -56,12 +95,30 @@ const SERVICES: &[Service] = &[
         module: "ec2",
         ops: &[
             op_items("DescribeRegions", "Regions"),
-            sized("DescribeInstances", "MaxResults", 1000),
+            sharded(
+                "DescribeInstances",
+                "reservation-id",
+                "r",
+                "MaxResults",
+                1000,
+            ),
             sized("DescribeVpcs", "MaxResults", 1000),
-            sized("DescribeSubnets", "MaxResults", 1000),
-            sized("DescribeSecurityGroups", "MaxResults", 1000),
-            sized("DescribeVolumes", "MaxResults", 500),
-            sized("DescribeNetworkInterfaces", "MaxResults", 1000),
+            sharded("DescribeSubnets", "subnet-id", "subnet", "MaxResults", 1000),
+            sharded(
+                "DescribeSecurityGroups",
+                "group-id",
+                "sg",
+                "MaxResults",
+                1000,
+            ),
+            sharded("DescribeVolumes", "volume-id", "vol", "MaxResults", 500),
+            sharded(
+                "DescribeNetworkInterfaces",
+                "network-interface-id",
+                "eni",
+                "MaxResults",
+                1000,
+            ),
             sized("DescribeRouteTables", "MaxResults", 100),
             sized("DescribeInternetGateways", "MaxResults", 1000),
             sized("DescribeNatGateways", "MaxResults", 1000),
@@ -71,6 +128,10 @@ const SERVICES: &[Service] = &[
                 fixed: &[("OwnerIds", FixedValue::List(&["self"]))],
                 page_size: Some(("MaxResults", 1000)),
                 omit: &[],
+                shard: Some(ShardSpec::Filter {
+                    name: "snapshot-id",
+                    prefix: "snap",
+                }),
             },
             OpSpec {
                 name: "DescribeImages",
@@ -78,6 +139,10 @@ const SERVICES: &[Service] = &[
                 fixed: &[("Owners", FixedValue::List(&["self"]))],
                 page_size: Some(("MaxResults", 1000)),
                 omit: &[],
+                shard: Some(ShardSpec::Filter {
+                    name: "image-id",
+                    prefix: "ami",
+                }),
             },
             op_items("DescribeKeyPairs", "KeyPairs"),
             sized("DescribeLaunchTemplates", "MaxResults", 200),
@@ -96,6 +161,7 @@ const SERVICES: &[Service] = &[
                 fixed: &[("Scope", FixedValue::Str("Local"))],
                 page_size: None,
                 omit: &[],
+                shard: None,
             },
             op("ListGroups"),
             op("ListInstanceProfiles"),
@@ -134,7 +200,15 @@ const SERVICES: &[Service] = &[
     Service {
         dir: "cloudwatch-logs",
         module: "cloudwatch_logs",
-        ops: &[op("DescribeLogGroups")],
+        ops: &[named(
+            "DescribeLogGroups",
+            None,
+            ShardSpec::Prefix {
+                member: "logGroupNamePrefix",
+                column: "log_group_name",
+                chars: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-/.#",
+            },
+        )],
     },
     Service {
         dir: "cloudformation",
@@ -165,7 +239,14 @@ const SERVICES: &[Service] = &[
     Service {
         dir: "ssm",
         module: "ssm",
-        ops: &[op_items("DescribeParameters", "Parameters")],
+        ops: &[named(
+            "DescribeParameters",
+            Some("Parameters"),
+            ShardSpec::BeginsWith {
+                column: "name",
+                chars: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-/",
+            },
+        )],
     },
     Service {
         dir: "ecr",
@@ -217,6 +298,7 @@ const SERVICES: &[Service] = &[
             fixed: &[],
             page_size: None,
             omit: &["Environment"],
+            shard: None,
         }],
     },
     Service {
@@ -253,6 +335,7 @@ const LOCAL: &[(&str, &str, &[OpSpec])] = &[
                 ],
                 page_size: None,
                 omit: &[],
+                shard: None,
             },
             op_items("ListNames", "Names"),
             op_items("GetOne", ""),
@@ -268,6 +351,7 @@ const LOCAL: &[(&str, &str, &[OpSpec])] = &[
                 fixed: &[("Owners", FixedValue::List(&["self"]))],
                 page_size: None,
                 omit: &[],
+                shard: None,
             },
             op_items("ListNamesQ", "Names"),
             op_items("GetOneQ", ""),

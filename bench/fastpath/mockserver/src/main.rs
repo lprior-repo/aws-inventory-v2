@@ -7,6 +7,7 @@ mod catalog;
 mod faults;
 mod reply;
 mod request;
+mod shard;
 mod synth_mode;
 
 use std::collections::HashMap;

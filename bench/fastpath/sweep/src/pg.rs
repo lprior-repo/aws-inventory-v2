@@ -17,6 +17,7 @@
 
 pub mod conn;
 pub mod finalize;
+pub mod learned;
 pub mod schema;
 pub mod writer;
 

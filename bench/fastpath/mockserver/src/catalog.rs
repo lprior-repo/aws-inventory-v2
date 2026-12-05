@@ -130,6 +130,8 @@ pub struct Op {
     pub items: Vec<u64>,
     /// Items of a global operation.
     pub global_items: u64,
+    /// Sharded listing, from `OpMeta::shard`.
+    pub shard: Option<fastpath::shard::Shard>,
 }
 
 /// Where a request is served.
@@ -197,6 +199,7 @@ impl Catalog {
         regions_count: usize,
         resources: u64,
         page_cap: Option<u64>,
+        hot: Option<&Hot>,
     ) -> Result<Self, String> {
         if !(1..=REGIONS.len()).contains(&regions_count) {
             return Err(format!(
@@ -243,7 +246,7 @@ impl Catalog {
             page_cap,
             index,
         };
-        catalog.distribute(resources);
+        catalog.distribute(resources, hot)?;
         Ok(catalog)
     }
 
@@ -331,8 +334,27 @@ impl Catalog {
     }
 
     /// Spreads `resources` over the weighted (operation, region) cells, so the sum is exact.
-    fn distribute(&mut self, resources: u64) {
+    /// The hot region's named operations take their exact counts first; the rest is spread.
+    fn distribute(&mut self, resources: u64, hot: Option<&Hot>) -> Result<(), String> {
         let k = self.regions.len();
+        let mut fixed: Vec<(usize, usize, u64)> = Vec::new();
+        if let Some(hot) = hot {
+            if hot.region >= k {
+                return Err("--hot-region is outside the regions the mock serves".into());
+            }
+            for (name, count) in &hot.items {
+                let op = self
+                    .ops
+                    .iter()
+                    .position(|o| o.name == *name && !o.global && o.fixed.is_none())
+                    .ok_or_else(|| format!("--hot-items: no regional operation {name}"))?;
+                fixed.push((op, hot.region, *count));
+            }
+        }
+        let taken: u64 = fixed.iter().map(|f| f.2).sum();
+        let left = resources
+            .checked_sub(taken)
+            .ok_or("--hot-items count more resources than --resources")?;
         // (operation, region index or None for global, weight)
         let mut cells: Vec<(usize, Option<usize>, u64)> = Vec::new();
         for (i, op) in self.ops.iter().enumerate() {
@@ -343,12 +365,18 @@ impl Catalog {
                 cells.push((i, None, op.weight));
             } else {
                 for r in 0..k {
+                    if fixed.iter().any(|f| f.0 == i && f.1 == r) {
+                        continue;
+                    }
                     cells.push((i, Some(r), op.weight * region_weight(r)));
                 }
             }
         }
+        for (op, region, count) in fixed {
+            self.ops[op].items[region] = count;
+        }
         let weights: Vec<u64> = cells.iter().map(|c| c.2).collect();
-        let shares = distribute(resources, &weights);
+        let shares = distribute(left, &weights);
         for ((op, region, _), n) in cells.into_iter().zip(shares) {
             let op = &mut self.ops[op];
             match region {
@@ -356,7 +384,18 @@ impl Catalog {
                 Some(r) => op.items[r] = n,
             }
         }
+        Ok(())
     }
+}
+
+/// A region with fixed item counts for some operations, for big-account workloads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hot {
+    /// Index into the regions the mock serves.
+    pub region: usize,
+    /// Operation name and its item count in that region. The rest of `--resources` is spread
+    /// over the other cells.
+    pub items: Vec<(String, u64)>,
 }
 
 /// Weight of region `index`: 1, 2 or 3, fixed per position.
@@ -452,6 +491,7 @@ fn make_op(
         weight,
         items: vec![0; regions],
         global_items: 0,
+        shard: meta.shard,
     })
 }
 

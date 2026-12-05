@@ -22,6 +22,7 @@ const GET_CALLER_IDENTITY: fastpath::OpMeta = fastpath::OpMeta {
     paginated: false,
     max_page_size: None,
     table: "sts_get_caller_identity",
+    shard: None,
 };
 
 #[derive(Clone, Copy)]

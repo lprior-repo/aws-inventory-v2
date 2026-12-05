@@ -53,7 +53,12 @@ pub(crate) struct Built {
 }
 
 /// Builds the output tree for `op` under `p`, placing items and the token.
-pub(crate) fn build_output(model: &Model, op: &str, p: &SynthParams<'_>) -> Result<Built> {
+pub(crate) fn build_output(
+    model: &Model,
+    op: &str,
+    p: &SynthParams<'_>,
+    ids: Option<&[String]>,
+) -> Result<Built> {
     if p.items > MAX_ITEMS {
         return Err(model_err(format!(
             "{} items exceeds the cap of {MAX_ITEMS}",
@@ -100,7 +105,17 @@ pub(crate) fn build_output(model: &Model, op: &str, p: &SynthParams<'_>) -> Resu
             let item_shape = target_of(model.list_member(&list_shape)?)?;
             // The page index is part of each item's key, so pages differ.
             let items = (0..p.items)
-                .map(|i| generator.item(item_shape, &format!("{path}#p{}[{i}]", p.page)))
+                .map(|i| {
+                    if let Some(id) = ids.and_then(|values| values.get(i)) {
+                        Gen {
+                            model,
+                            seed: stable_seed(p.seed, id),
+                        }
+                        .item(item_shape, &format!("{path}#id[{id}]"))
+                    } else {
+                        generator.item(item_shape, &format!("{path}#p{}[{i}]", p.page))
+                    }
+                })
                 .collect::<Result<Vec<_>>>()?;
             set_member(&mut out, &segs, V::List(items))?;
         }
@@ -134,13 +149,38 @@ pub(crate) fn build_output(model: &Model, op: &str, p: &SynthParams<'_>) -> Resu
 
 /// Builds the response for `op` under `p`.
 pub fn respond(model: &Model, op: &str, p: &SynthParams<'_>) -> Result<Response> {
+    respond_inner(model, op, p, None)
+}
+
+/// [`respond`], with the top-level member `id_member` of item `j` on the page set to `ids[j]`.
+/// Everything else is generated as `respond` generates it, so the response is as real as
+/// `respond`'s. `ids` must hold one entry per item of the page.
+pub fn respond_with_ids(
+    model: &Model,
+    op: &str,
+    p: &SynthParams<'_>,
+    id_member: &str,
+    ids: &[String],
+) -> Result<Response> {
+    respond_inner(model, op, p, Some((id_member, ids)))
+}
+
+fn respond_inner(
+    model: &Model,
+    op: &str,
+    p: &SynthParams<'_>,
+    ids: Option<(&str, &[String])>,
+) -> Result<Response> {
     let operation = model.operation(op)?;
-    let built = build_output(model, op, p)?;
+    let built = build_output(model, op, p, ids.map(|(_, values)| values))?;
     let protocol = model.protocol();
     let request_id = request_id(p.seed);
     let status_code = status_default(operation);
     let out_shape = built.out_shape.as_deref();
     let mut out = built.out;
+    if let Some((member, ids)) = ids {
+        set_item_ids(&mut out, built.items_path.as_deref(), member, ids)?;
+    }
     if let Some(shape) = out_shape {
         for (name, member) in model.members(shape)? {
             if trait_of(member, "smithy.api#httpResponseCode").is_some() {
@@ -172,8 +212,54 @@ pub fn respond(model: &Model, op: &str, p: &SynthParams<'_>) -> Result<Response>
     })
 }
 
+/// Stable per-resource seed for mock fields.  Sharded and unsharded pages then carry the
+/// same payload for an ID instead of generating fields from its page ordinal.
+fn stable_seed(seed: u64, id: &str) -> u64 {
+    id.bytes().fold(seed ^ 0x9e37_79b9_7f4a_7c15, |h, b| {
+        h.wrapping_mul(1_099_511_628_211).wrapping_add(u64::from(b))
+    })
+}
+
 fn status_default(operation: &Operation) -> u16 {
     operation.http.as_ref().map_or(200, |h| h.code)
+}
+
+/// Sets `member` of each item of the items list at `items_path` to the matching entry of
+/// `ids`. The list must hold exactly one item per id. A missing member is added at the end.
+fn set_item_ids(out: &mut V, items_path: Option<&str>, member: &str, ids: &[String]) -> Result<()> {
+    let path = items_path
+        .filter(|p| !p.is_empty())
+        .ok_or_else(|| model_err("item ids need an items path"))?;
+    let mut node: &mut V = out;
+    for seg in path.split('.') {
+        let V::Struct(fields) = node else {
+            return Err(model_err(format!("items path {path} leaves the structure")));
+        };
+        node = match fields.iter_mut().find(|(n, _)| n == seg) {
+            Some((_, v)) => v,
+            None => return Err(model_err(format!("items path {path} is missing"))),
+        };
+    }
+    let V::List(items) = node else {
+        return Err(model_err(format!("items path {path} is not a list")));
+    };
+    if items.len() != ids.len() {
+        return Err(model_err(format!(
+            "{} items for {} ids",
+            items.len(),
+            ids.len()
+        )));
+    }
+    for (item, id) in items.iter_mut().zip(ids) {
+        let V::Struct(fields) = item else {
+            return Err(model_err("an item is not a structure"));
+        };
+        match fields.iter_mut().find(|(n, _)| n == member) {
+            Some((_, v)) => *v = V::Str(id.clone()),
+            None => fields.push((member.to_owned(), V::Str(id.clone()))),
+        }
+    }
+    Ok(())
 }
 
 /// Shape id of the member at a dotted path from `shape`.

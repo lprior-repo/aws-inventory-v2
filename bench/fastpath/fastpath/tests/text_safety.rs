@@ -376,3 +376,82 @@ fn whitespace_between_container_tokens_is_kept_and_text_keeps_control_bytes() {
         json!([{"Key": "k", "Value": "v"}])
     );
 }
+
+/// Deterministic xorshift, so the random strings are the same on every run.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+}
+
+/// One random character as (JSON form, the character). Escapes, raw and \u00XX forms of
+/// controls, raw and escaped NUL, and multi-byte UTF-8 are all mixed.
+fn random_char(rng: &mut Rng) -> (String, char) {
+    match rng.below(10) {
+        0 => ("\\\"".to_string(), '"'),
+        1 => ("\\\\".to_string(), '\\'),
+        2 => ("\\u0000".to_string(), '\u{0}'),
+        3 => ("\u{0}".to_string(), '\u{0}'),
+        4 => {
+            let c = char::from(1 + rng.below(0x1f) as u8);
+            if rng.below(2) == 0 {
+                (c.to_string(), c)
+            } else {
+                (format!("\\u{:04x}", c as u32), c)
+            }
+        }
+        5 => ("é".to_string(), 'é'),
+        6 => ("€".to_string(), '€'),
+        7 => ("\u{7f}".to_string(), '\u{7f}'),
+        _ => {
+            let c = char::from(b'a' + rng.below(26) as u8);
+            (c.to_string(), c)
+        }
+    }
+}
+
+/// A JSON string body (no quotes) and the text it must decode to, with NUL replaced.
+fn random_string(rng: &mut Rng, len: usize) -> (String, String) {
+    let (mut json, mut text) = (String::new(), String::new());
+    for _ in 0..len {
+        let (j, c) = random_char(rng);
+        json.push_str(&j);
+        text.push(if c == '\u{0}' { FFFD } else { c });
+    }
+    (json, text)
+}
+
+#[test]
+fn random_strings_with_escapes_and_bad_bytes_decode_at_every_length() {
+    // Lengths straddle the 8-byte words, the 32-byte windows and the 64-byte blocks, and the
+    // string position moves the escapes and bad bytes across those boundaries.
+    let e = entry("secrets_manager_list_secrets");
+    let (name, tags) = (column(e, "name"), column(e, "tags"));
+    let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+    for len in (0..=140).chain([255, 256, 257]) {
+        for _ in 0..6 {
+            let pad = rng.below(12) as usize;
+            let (name_json, name_text) = random_string(&mut rng, len + pad);
+            let (value_json, value_text) = random_string(&mut rng, len);
+            let body = json_secrets(&format!(
+                "{{\"Name\":\"{name_json}\",\"Tags\":[{{\"Key\":\"k\",\"Value\":\"{value_json}\"}}]}}"
+            ));
+            let rows = decode(e, &body);
+            assert_eq!(rows.len(), 1, "len {len}");
+            assert_eq!(text_of(&rows[0], name), name_text, "text, len {len}");
+            assert_eq!(
+                jsonb_of(&rows[0], tags),
+                json!([{"Key": "k", "Value": value_text}]),
+                "jsonb, len {len}"
+            );
+        }
+    }
+}

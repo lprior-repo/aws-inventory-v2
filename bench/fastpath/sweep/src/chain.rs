@@ -4,13 +4,16 @@
 
 use crate::endpoints::{self, Override, Route};
 use crate::retry::{self, MAX_ATTEMPTS, Rng, Verdict};
+use crate::shard::{Slice, apply_narrow};
 use fastpath::copy::{CopyBuf, HEADER, row_prefix};
 use fastpath::http::Conn;
 use fastpath::sigv4::{self, Credentials};
 use fastpath::{OpEntry, RequestParts};
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
+use std::pin::Pin;
 #[cfg(test)]
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -34,6 +37,8 @@ const POOL_MAX: usize = 64;
 /// Budget accounting unit: budget permits are KiB.
 const BUDGET_UNIT: usize = 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a page waits for refreshed credentials after they were refused as expired.
+const CREDS_REFRESH_WAIT: Duration = Duration::from_secs(30);
 /// One name lookup, including its own retries, is bounded by this.
 const DNS_TIMEOUT: Duration = Duration::from_secs(5);
 /// Failure code of a chain whose host name does not exist: the service is not offered there.
@@ -266,13 +271,35 @@ fn is_not_found(e: &io::Error) -> bool {
     .any(|m| text.contains(m))
 }
 
+/// The credentials a chain signs one request with, and the generation they belong to.
+pub struct Live {
+    pub generation: u64,
+    pub credentials: Arc<Credentials>,
+    /// Unix seconds at which the credentials expire, when they do.
+    pub expires_at: Option<i64>,
+}
+
+/// Where chains read their credentials. Production uses the refreshing handle of
+/// `creds::open`; tests use fixed or scripted credentials.
+pub trait CredentialSource: Send + Sync {
+    /// The credentials to sign the next request with.
+    fn current(&self) -> Live;
+    /// Reports that the credentials of `generation` were refused as expired.
+    fn report_expired(&self, generation: u64);
+    /// Resolves to `true` once a generation newer than `seen` is in place, and to `false`
+    /// when no refresh can come.
+    fn refreshed_after(&self, seen: u64) -> Pin<Box<dyn Future<Output = bool> + Send + '_>>;
+}
+
 /// Everything chains share for one sweep. Cheap to clone.
 #[derive(Clone)]
 pub struct Shared {
     pub sweep_id: i64,
     /// Sweep start; chain offsets in the report count from here.
     pub t0: Instant,
-    pub credentials: Arc<Credentials>,
+    pub creds: Arc<dyn CredentialSource>,
+    /// Account established by GetCallerIdentity. Refresh validation reads this binding.
+    pub identity: Arc<std::sync::OnceLock<String>>,
     /// Required when any route uses TLS.
     pub tls: Option<Arc<rustls::ClientConfig>>,
     pub over: Option<Override>,
@@ -298,6 +325,8 @@ pub struct ChainSpec {
     /// Whether rows and the outcome go to the database. Discovery chains for
     /// operations the user did not select set this to false.
     pub record: bool,
+    /// The slice of a sharded scope this chain lists. `None` for an unsharded scope.
+    pub shard: Option<Slice>,
 }
 
 pub struct ChainResult {
@@ -311,6 +340,8 @@ pub struct ChainResult {
     pub rows: u64,
     pub bytes: u64,
     pub retries: u32,
+    /// Index of the shard this chain listed. `None` for an unsharded scope.
+    pub shard: Option<usize>,
     /// Start and end, as offsets from the sweep start.
     pub start: Duration,
     pub end: Duration,
@@ -336,6 +367,7 @@ impl ChainResult {
             rows: 0,
             bytes: 0,
             retries: 0,
+            shard: spec.shard.as_ref().map(|s| s.index),
             start: now,
             end: now,
             captured: Vec::new(),
@@ -576,6 +608,10 @@ struct Run {
     budget_units: usize,
     pool: Arc<BufferPool>,
     dns: Arc<DnsCache>,
+    creds: Arc<dyn CredentialSource>,
+    /// Generation of the credentials in `signer`, and when they expire.
+    creds_gen: u64,
+    creds_expires: Option<i64>,
     signer: sigv4::Signer,
     session: Option<String>,
     prefix: Vec<u8>,
@@ -604,15 +640,14 @@ struct Run {
     captured: Vec<String>,
     /// Charged against the chain budget; waits on the writer or the budget are not.
     clock: Arc<Clock>,
+    /// The slice this chain lists, and its index for the report.
+    shard: Option<Slice>,
+    shard_index: Option<usize>,
 }
 
 impl Run {
     fn new(shared: &Shared, spec: ChainSpec) -> Self {
-        let creds = Credentials {
-            access_key_id: shared.credentials.access_key_id.clone(),
-            secret_access_key: shared.credentials.secret_access_key.clone(),
-            session_token: shared.credentials.session_token.clone(),
-        };
+        let live = shared.creds.current();
         let time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos() as u64);
@@ -633,8 +668,15 @@ impl Run {
             budget_units: shared.budget_units,
             pool: shared.pool.clone(),
             dns: shared.dns.clone(),
-            signer: sigv4::Signer::new(creds, &spec.route.signing_region, entry.meta.signing_name),
-            session: shared.credentials.session_token.clone(),
+            creds: shared.creds.clone(),
+            creds_gen: live.generation,
+            creds_expires: live.expires_at,
+            signer: sigv4::Signer::new(
+                copy_credentials(&live.credentials),
+                &spec.route.signing_region,
+                entry.meta.signing_name,
+            ),
+            session: live.credentials.session_token.clone(),
             prefix: row_prefix(shared.sweep_id, &spec.route.region),
             rng: Rng::new(seed),
             conn: None,
@@ -657,6 +699,8 @@ impl Run {
             captured: Vec::new(),
             route: spec.route,
             clock: Arc::new(Clock::new()),
+            shard_index: spec.shard.as_ref().map(|s| s.index),
+            shard: spec.shard,
         }
     }
 
@@ -665,6 +709,10 @@ impl Run {
         loop {
             let token = (!self.token.is_empty()).then_some(self.token.as_slice());
             (self.entry.encode_request)(token, &mut self.req);
+            if let Some(slice) = &self.shard {
+                apply_narrow(&self.entry.meta, &mut self.req, &slice.narrow)
+                    .map_err(|_| "ShardFilter".to_owned())?;
+            }
             let more = self.fetch_page().await.map_err(|f| f.code())?;
             // Covers whatever the page wrote beyond its body-sized reservation.
             self.reserve(0).await.map_err(|f| f.code())?;
@@ -705,6 +753,7 @@ impl Run {
         let mut retries = 0_u32;
         let mut timeouts = 0_u32;
         let mut stale_retried = false;
+        let mut creds_refreshed = false;
         loop {
             let failure = match self.attempt().await {
                 Ok(more) => return Ok(more),
@@ -716,6 +765,16 @@ impl Run {
                 Err(Failure::Stale) => Failure::Transport,
                 Err(failure) => failure,
             };
+            // Expired credentials are refreshed once for this page, then the page is retried
+            // with the new ones. The wait does not use the backoff schedule.
+            if !creds_refreshed && self.credentials_expired(&failure) {
+                creds_refreshed = true;
+                if self.refresh_credentials().await {
+                    self.retries += 1;
+                    continue;
+                }
+                return Err(failure);
+            }
             // Connect and read timeouts have a lower cap than other retryable failures.
             let timeout = failure.is_timeout();
             let attempts_left =
@@ -737,8 +796,45 @@ impl Run {
         }
     }
 
+    fn credentials_expired(&self, failure: &Failure) -> bool {
+        match failure {
+            Failure::Http { code, .. } => {
+                retry::credentials_expired(code, self.creds_expires, now_unix())
+            }
+            _ => false,
+        }
+    }
+
+    /// Reports the credentials in use as expired and waits for a newer set. `false` when
+    /// no refresh comes within [`CREDS_REFRESH_WAIT`].
+    async fn refresh_credentials(&self) -> bool {
+        let seen = self.creds_gen;
+        self.creds.report_expired(seen);
+        matches!(
+            tokio::time::timeout(CREDS_REFRESH_WAIT, self.creds.refreshed_after(seen)).await,
+            Ok(true)
+        )
+    }
+
+    /// Rebuilds the signer only when the credentials changed since the last request.
+    fn sync_credentials(&mut self) {
+        let live = self.creds.current();
+        if live.generation == self.creds_gen {
+            return;
+        }
+        self.creds_gen = live.generation;
+        self.creds_expires = live.expires_at;
+        self.session = live.credentials.session_token.clone();
+        self.signer = sigv4::Signer::new(
+            copy_credentials(&live.credentials),
+            &self.route.signing_region,
+            self.entry.meta.signing_name,
+        );
+    }
+
     /// One signed request and its response.
     async fn attempt(&mut self) -> Result<bool, Failure> {
+        self.sync_credentials();
         self.requests += 1;
         let reused = self.conn.is_some();
         let mut conn = match self.conn.take() {
@@ -1043,10 +1139,20 @@ impl Run {
             rows: self.rows,
             bytes: self.bytes,
             retries: self.retries,
+            shard: self.shard_index,
             start: started.saturating_duration_since(t0),
             end: ended.saturating_duration_since(t0),
             captured: self.captured,
         }
+    }
+}
+
+/// A copy of the credentials, for a signer that owns its own.
+fn copy_credentials(c: &Credentials) -> Credentials {
+    Credentials {
+        access_key_id: c.access_key_id.clone(),
+        secret_access_key: c.secret_access_key.clone(),
+        session_token: c.session_token.clone(),
     }
 }
 
@@ -1079,9 +1185,29 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
+/// Credentials that never change. Used by tests in this crate.
+#[cfg(test)]
+pub struct Fixed(pub Arc<Credentials>);
+
+#[cfg(test)]
+impl CredentialSource for Fixed {
+    fn current(&self) -> Live {
+        Live {
+            generation: 0,
+            credentials: Arc::clone(&self.0),
+            expires_at: None,
+        }
+    }
+    fn report_expired(&self, _generation: u64) {}
+    fn refreshed_after(&self, _seen: u64) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+        Box::pin(async { false })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shard::Slice;
     use fastpath::copy::HEADER;
     use std::net::SocketAddr;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1091,6 +1217,7 @@ mod tests {
     const PAGE_2: &str = r#"{"repositories":[{"repositoryName":"c"}]}"#;
     const THROTTLED: &str = r#"{"__type":"ServiceUnavailable","message":"busy"}"#;
     const DENIED: &str = r#"{"__type":"AccessDeniedException","message":"no"}"#;
+    const EXPIRED: &str = r#"{"__type":"ExpiredTokenException","message":"The security token included in the request is expired"}"#;
 
     fn ecr_describe() -> &'static OpEntry {
         fastpath::ops::ALL
@@ -1108,6 +1235,7 @@ mod tests {
     }
 
     /// Reads one request (head and Content-Length body) from a keep-alive connection.
+    /// Returns the whole request, headers included.
     async fn read_request(sock: &mut TcpStream, buf: &mut Vec<u8>) -> Vec<u8> {
         loop {
             if let Some(end) = find(buf, b"\r\n\r\n") {
@@ -1118,9 +1246,9 @@ mod tests {
                     .and_then(|v| v.trim().parse::<usize>().ok())
                     .unwrap_or(0);
                 if buf.len() >= end + 4 + len {
-                    let body = buf[end + 4..end + 4 + len].to_vec();
+                    let request = buf[..end + 4 + len].to_vec();
                     buf.drain(..end + 4 + len);
-                    return body;
+                    return request;
                 }
             }
             let mut chunk = [0_u8; 4096];
@@ -1130,7 +1258,7 @@ mod tests {
         }
     }
 
-    /// Serves `script` in order on one connection and returns the request bodies it saw.
+    /// Serves `script` in order on one connection and returns the requests it saw.
     async fn serve(listener: TcpListener, script: Vec<(u16, &'static str)>) -> Vec<String> {
         let (mut sock, _) = listener.accept().await.expect("accept");
         let mut buf = Vec::new();
@@ -1155,11 +1283,12 @@ mod tests {
     ) -> Shared {
         Shared {
             sweep_id: 9,
-            credentials: Arc::new(Credentials {
+            identity: Arc::new(std::sync::OnceLock::new()),
+            creds: Arc::new(Fixed(Arc::new(Credentials {
                 access_key_id: "AKIDEXAMPLE".into(),
                 secret_access_key: "secret".into(),
                 session_token: None,
-            }),
+            }))),
             tls: None,
             over: Some(Override {
                 tls: false,
@@ -1178,12 +1307,60 @@ mod tests {
         }
     }
 
+    /// Generation 0 is refused as expired. Generation 1 is the refreshed set, if `refresh`.
+    struct Scripted {
+        generation: AtomicU64,
+        reports: AtomicUsize,
+        refresh: bool,
+    }
+
+    impl Scripted {
+        fn new(refresh: bool) -> Self {
+            Self {
+                generation: AtomicU64::new(0),
+                reports: AtomicUsize::new(0),
+                refresh,
+            }
+        }
+    }
+
+    impl CredentialSource for Scripted {
+        fn current(&self) -> Live {
+            let generation = self.generation.load(Ordering::SeqCst);
+            Live {
+                generation,
+                credentials: Arc::new(Credentials {
+                    access_key_id: format!("AKIDGEN{generation}"),
+                    secret_access_key: "secret".into(),
+                    session_token: Some(format!("token-gen{generation}")),
+                }),
+                expires_at: Some(0),
+            }
+        }
+        fn report_expired(&self, generation: u64) {
+            self.reports.fetch_add(1, Ordering::SeqCst);
+            if self.refresh {
+                let _ = self.generation.compare_exchange(
+                    generation,
+                    generation + 1,
+                    Ordering::SeqCst,
+                    Ordering::SeqCst,
+                );
+            }
+        }
+        fn refreshed_after(&self, seen: u64) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+            let refreshed = self.refresh && self.generation.load(Ordering::SeqCst) > seen;
+            Box::pin(async move { refreshed })
+        }
+    }
+
     fn spec(entry: &'static OpEntry) -> ChainSpec {
         ChainSpec {
             entry,
             route: endpoints::routes(&entry.meta, &["us-east-1".to_owned()]).remove(0),
             capture: Capture::Nothing,
             record: true,
+            shard: None,
         }
     }
 
@@ -1226,6 +1403,85 @@ mod tests {
             "first page has no token: {}",
             seen[0]
         );
+    }
+
+    #[tokio::test]
+    async fn every_page_of_a_shard_carries_its_filter() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = tokio::spawn(serve(listener, vec![(400, DENIED)]));
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let entry = fastpath::ops::ALL
+            .iter()
+            .copied()
+            .find(|e| e.meta.operation == "DescribeInstances")
+            .expect("registered");
+        let mut spec = spec(entry);
+        let values = crate::shard::partition("i", 16)
+            .expect("count")
+            .swap_remove(0);
+        spec.shard = Some(Slice {
+            index: 0,
+            narrow: crate::shard::Narrow::Filter {
+                name: "instance-id",
+                values: values.into(),
+            },
+        });
+        let result = run(shared(addr, stop_rx, None), spec).await;
+
+        assert_eq!(result.shard, Some(0));
+        assert_eq!(result.error_code.as_deref(), Some("AccessDeniedException"));
+        let seen = server.await.expect("server");
+        assert!(
+            seen[0].contains(
+                "Filter.1.Name=instance-id&Filter.1.Value.1=i-00%2A&Filter.1.Value.2=i-01%2A"
+            ),
+            "{}",
+            seen[0]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_expired_token_refreshes_the_credentials_and_retries_the_page_once() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = tokio::spawn(serve(listener, vec![(400, EXPIRED), (200, PAGE_2)]));
+        let source = Arc::new(Scripted::new(true));
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let mut shared = shared(addr, stop_rx, None);
+        shared.creds = source.clone();
+        let result = run(shared, spec(ecr_describe())).await;
+
+        assert_eq!(result.status, Status::Ok, "{:?}", result.error_code);
+        assert_eq!(result.requests, 2);
+        assert_eq!(result.retries, 1);
+        assert_eq!(result.rows, 1);
+        assert_eq!(source.reports.load(Ordering::SeqCst), 1);
+        let seen = server.await.expect("server");
+        assert!(seen[0].contains("AKIDGEN0") && seen[0].contains("token-gen0"));
+        assert!(
+            seen[1].contains("AKIDGEN1") && seen[1].contains("token-gen1"),
+            "{}",
+            seen[1]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_expired_token_with_no_refresh_ends_the_chain_with_its_code() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = tokio::spawn(serve(listener, vec![(400, EXPIRED)]));
+        let source = Arc::new(Scripted::new(false));
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let mut shared = shared(addr, stop_rx, None);
+        shared.creds = source.clone();
+        let result = run(shared, spec(ecr_describe())).await;
+
+        assert_eq!(result.status, Status::Error);
+        assert_eq!(result.error_code.as_deref(), Some("ExpiredCredentials"));
+        assert_eq!(result.requests, 1);
+        assert_eq!(source.reports.load(Ordering::SeqCst), 1);
+        server.await.expect("server");
     }
 
     #[tokio::test]

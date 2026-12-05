@@ -420,3 +420,61 @@ fn oracle_rejects_a_map_entry_without_a_value() {
         Err(synth::Error::Wire(_))
     ));
 }
+
+/// awsQuery service whose paginated items are things with an identifier member.
+fn thing_model() -> Model {
+    model_for(
+        "aws.protocols#awsQuery",
+        json!({
+            "test#ListThings": {
+                "type": "operation",
+                "output": {"target": "test#ListThingsResult"},
+                "traits": {"smithy.api#paginated": {"inputToken": "Marker", "outputToken": "Next", "items": "Things"}}
+            },
+            "test#ListThingsResult": {
+                "type": "structure",
+                "members": {"Things": {"target": "test#ThingList"}, "Next": {"target": "smithy.api#String"}}
+            },
+            "test#ThingList": {"type": "list", "member": {"target": "test#Thing"}},
+            "test#Thing": {
+                "type": "structure",
+                "members": {"ThingId": {"target": "smithy.api#String"}, "Name": {"target": "smithy.api#String"}}
+            }
+        }),
+    )
+}
+
+#[test]
+fn item_ids_replace_the_identifier_of_each_item_and_nothing_else() {
+    let model = thing_model();
+    let ids = vec![
+        "vol-0a1".to_owned(),
+        "vol-1b2".to_owned(),
+        "vol-0c3&x".to_owned(),
+    ];
+    let resp = synth::respond_with_ids(&model, "ListThings", &params(3, 7, None), "ThingId", &ids)
+        .expect("responds");
+    let body = String::from_utf8(resp.body).expect("utf-8");
+    for id in ["vol-0a1", "vol-1b2", "vol-0c3&amp;x"] {
+        assert_eq!(
+            body.matches(&format!("<ThingId>{id}</ThingId>")).count(),
+            1,
+            "{id} in {body}"
+        );
+    }
+    assert_eq!(body.matches("<ThingId>").count(), 3, "{body}");
+    assert!(
+        resp.next_token.is_some(),
+        "a token still follows while pages remain"
+    );
+}
+
+#[test]
+fn item_ids_must_match_the_item_count() {
+    let model = thing_model();
+    let ids = vec!["vol-0a1".to_owned()];
+    assert!(
+        synth::respond_with_ids(&model, "ListThings", &params(3, 7, None), "ThingId", &ids)
+            .is_err()
+    );
+}
