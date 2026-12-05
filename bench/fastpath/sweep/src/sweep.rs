@@ -147,7 +147,9 @@ impl Db {
         let _ = join_writers(&mut self.writer_tasks).await;
         // Setup may have left a transaction open. Roll it back while retaining the
         // connection (and therefore the critical advisory lock) through cleanup.
-        pg::rollback(&self.control).await;
+        // A transport black hole can outlive PostgreSQL's statement timeout; bound
+        // the diagnostic rollback while retaining the control connection and lock.
+        let _ = tokio::time::timeout(FAIL_STEP, pg::rollback(&self.control)).await;
 
         let connected = tokio::time::timeout(
             FAIL_STEP,
