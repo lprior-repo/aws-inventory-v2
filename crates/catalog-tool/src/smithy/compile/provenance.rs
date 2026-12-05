@@ -4,7 +4,7 @@ use std::{
     collections::BTreeMap,
     fs,
     io::Read,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     process::Command,
 };
 
@@ -39,11 +39,15 @@ fn models_sha256(source: &Path) -> Result<[u8; 32], CompileError> {
     let files = crate::model_source::discover_models(&models).map_err(commit_error)?;
     let mut hash = Sha256::new();
     hash.update(b"aws-model-source-v1\0");
-    for path in files {
-        let relative = path.strip_prefix(&models).map_err(commit_error)?;
-        let relative = relative
-            .to_str()
-            .ok_or_else(|| CompileError::Commit("non-UTF-8 model path".into()))?;
+    let mut files = files
+        .into_iter()
+        .map(|path| {
+            let relative = portable_relative_path(&path, &models)?;
+            Ok((relative, path))
+        })
+        .collect::<Result<Vec<_>, CompileError>>()?;
+    files.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+    for (relative, path) in files {
         hash.update(
             u64::try_from(relative.len())
                 .map_err(commit_error)?
@@ -154,8 +158,9 @@ fn committed_models(source: &Path, commit: &str) -> Result<(), CompileError> {
         &["ls-tree", "-r", "-z", "--full-tree", commit, "--", "models"],
     )?;
     let mut expected = committed_model_objects(&tree)?;
-    let files =
+    let mut files =
         crate::model_source::discover_models(&source.join("models")).map_err(commit_error)?;
+    files.sort_unstable_by_key(|path| portable_relative_path(path, source).unwrap_or_default());
     for batch in files.chunks(32) {
         let relative = batch
             .iter()
@@ -178,13 +183,11 @@ fn committed_models(source: &Path, commit: &str) -> Result<(), CompileError> {
         let output = String::from_utf8(output.stdout).map_err(commit_error)?;
         let mut objects = output.lines();
         for path in relative {
-            let path_text = path
-                .to_str()
-                .ok_or_else(|| CompileError::Commit("non-UTF-8 model path".into()))?;
+            let path_text = portable_relative_path(path, source)?;
             let object = objects
                 .next()
                 .ok_or_else(|| CompileError::Commit("missing model object digest".into()))?;
-            if expected.remove(path_text) != Some(object) {
+            if expected.remove(path_text.as_str()) != Some(object) {
                 return Err(CompileError::SourceModified(path.to_path_buf()));
             }
         }
@@ -198,6 +201,27 @@ fn committed_models(source: &Path, commit: &str) -> Result<(), CompileError> {
         return Err(CompileError::SourceModified(PathBuf::from(path)));
     }
     Ok(())
+}
+
+fn portable_relative_path(path: &Path, root: &Path) -> Result<String, CompileError> {
+    let relative = path.strip_prefix(root).map_err(commit_error)?;
+    let mut normalized = String::new();
+    for component in relative.components() {
+        let Component::Normal(component) = component else {
+            return Err(CompileError::Commit("invalid model path".into()));
+        };
+        let component = component
+            .to_str()
+            .ok_or_else(|| CompileError::Commit("non-UTF-8 model path".into()))?;
+        if !normalized.is_empty() {
+            normalized.push('/');
+        }
+        normalized.push_str(component);
+    }
+    if normalized.is_empty() {
+        return Err(CompileError::Commit("empty model path".into()));
+    }
+    Ok(normalized)
 }
 
 fn committed_model_objects(tree: &str) -> Result<BTreeMap<&str, &str>, CompileError> {
@@ -252,4 +276,19 @@ fn git(source: &Path, args: &[&str]) -> Result<String, CompileError> {
 
 fn commit_error(error: impl std::fmt::Display) -> CompileError {
     CompileError::Commit(error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::portable_relative_path;
+    use std::path::Path;
+
+    #[test]
+    fn model_paths_use_git_slashes() {
+        assert_eq!(
+            portable_relative_path(Path::new("models/ec2/service.json"), Path::new("models"))
+                .unwrap(),
+            "ec2/service.json"
+        );
+    }
 }
