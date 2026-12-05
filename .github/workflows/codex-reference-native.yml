@@ -1,0 +1,43 @@
+name: Native collector relationship verification
+
+on:
+  push:
+    branches: [codex/reference-native-ci]
+
+permissions:
+  contents: read
+
+jobs:
+  reference-contracts:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 230
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: never
+      RUSTFLAGS: "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--threads=1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 98151401244fa522b7c637d9357bd0409fb5e40d
+          lfs: true
+          persist-credentials: false
+
+      - name: Restore pinned models, catalog, and compiler
+        run: |
+          git submodule update --init --depth 1 -- .local/aws-models
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup default 1.100.0
+          test "$(git rev-parse HEAD)" = 98151401244fa522b7c637d9357bd0409fb5e40d
+          sudo apt-get update -q
+          sudo apt-get install -y -q cmake pkg-config lld
+          cargo run --locked -j 2 -p inventory-harness --no-default-features \
+            --bin inventory-catalog-bootstrap -- --root .
+          sha256sum --check MANIFEST.sha256
+
+      - name: Run the native mixed-kind regression
+        run: |
+          set -euo pipefail
+          cargo test --locked -j 2 -p inventory-sweep --lib --features memory-shadow -- \
+            given_mixed_observed_kinds_then_cached_reference_order_matches_uncached_rows \
+            --nocapture | tee "$RUNNER_TEMP/collector-test.log"
+          grep -F '1 passed; 0 failed' "$RUNNER_TEMP/collector-test.log"
