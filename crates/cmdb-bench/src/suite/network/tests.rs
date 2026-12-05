@@ -190,3 +190,37 @@ async fn connection_budget_controls_separate_reuse_and_origin_eviction() -> Suit
     }
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn http2_origin_pool_rotation_preserves_requests_under_socket_pressure() -> SuiteResult {
+    let directory = tempfile::tempdir()?;
+    let context = RunContext {
+        seed: 7,
+        catalog: PathBuf::new(),
+        postgres_admin: None,
+        scratch: directory.path().into(),
+    };
+    // These exact full-matrix cases exposed a stale shared HTTP/2 sender
+    // after idle eviction. Repeat the real workload to vary task interleaving;
+    // each execution still requires all 256 distinct responses without retry.
+    for concurrency in [32, 64] {
+        let case = Case {
+            protocol: Protocol::Https2,
+            pool: Pool::Cold,
+            fault: Fault::None,
+            concurrency,
+            requests: 256,
+            payload_bytes: 1_024,
+            response_delay_ms: 5,
+            origins: 16,
+            connection_limit: 8,
+        };
+        for repetition in 0..8 {
+            let observed = run(&case, &context).await.map_err(|error| {
+                format!("{} repetition {repetition}: {error}", case.metadata().id)
+            })?;
+            check(observed.operations == 256, "pool rotation lost requests")?;
+        }
+    }
+    Ok(())
+}

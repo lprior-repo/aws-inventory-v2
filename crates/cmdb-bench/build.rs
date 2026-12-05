@@ -3,7 +3,7 @@ use std::{fs, path::Path};
 
 const REQUIRED: &[&str] = &["../../catalog/aws-api.catalog"];
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     for name in [
         "PROFILE",
         "OPT_LEVEL",
@@ -46,13 +46,8 @@ fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let lockfile = root.join("../../Cargo.lock");
     println!("cargo:rerun-if-changed={}", lockfile.display());
-    let bytes = match fs::read(&lockfile) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            eprintln!("failed to read {}: {error}", lockfile.display());
-            std::process::exit(1);
-        }
-    };
+    let bytes = fs::read(&lockfile)
+        .map_err(|error| format!("failed to read {}: {error}", lockfile.display()))?;
     let digest = Sha256::digest(bytes);
     let digest = digest
         .iter()
@@ -62,10 +57,13 @@ fn main() {
     for relative in REQUIRED {
         let path = root.join(relative);
         println!("cargo:rerun-if-changed={}", path.display());
-        assert!(
-            path.is_file(),
-            "missing generated catalog file {}; run `cargo run --locked -p inventory-harness -- catalog bootstrap --root .` from the repository root",
-            path.display()
-        );
+        if !path.is_file() {
+            return Err(format!(
+                "missing generated catalog file {}; run `cargo run --locked -p inventory-harness -- catalog bootstrap --root .` from the repository root",
+                path.display()
+            )
+            .into());
+        }
     }
+    Ok(())
 }

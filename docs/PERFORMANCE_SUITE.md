@@ -161,9 +161,13 @@ and drops that owned database. A duplicate or otherwise ambiguous CREATE remains
 pending and is never guessed to be ours. If the worker times out, the parent kills
 and reaps it. Confirmed-owned databases are settled and dropped from that worker's
 durable ledger after validating the PID and creation window; pending ambiguous
-creates are preserved for diagnosis and are never automatically settled or dropped.
-Cleanup failures fail the case. Cancellation stops further intake, reaps the current
-child, completes confirmed database cleanup and retains the run report.
+creates have only their exact registered creation session terminated before the
+parent checks whether their database exists. A remaining pending database is
+preserved, identified in an explicit incomplete-cleanup error, and never inferred
+to be ours or automatically dropped. This includes a worker killed after CREATE
+succeeds but before its ownership confirmation becomes durable. Cleanup failures
+fail the case. Cancellation stops further intake, reaps the current child,
+completes confirmed database cleanup and retains the run report.
 
 The data-plane fixture uses the existing deterministic DynamoDB ListTables resource
 shape with the complete catalog schema installed. It covers typed records, claims,

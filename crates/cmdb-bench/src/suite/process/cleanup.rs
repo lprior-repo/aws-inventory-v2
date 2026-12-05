@@ -24,6 +24,19 @@ const SETTINGS: [&str; 13] = [
 
 type LedgerIssue = Option<Box<dyn std::error::Error + Send + Sync>>;
 
+#[derive(Default)]
+struct Ledger {
+    owned: BTreeSet<String>,
+    pending: BTreeSet<String>,
+    issue: LedgerIssue,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ownership {
+    Pending,
+    Owned,
+}
+
 async fn connect(admin: &str) -> SuiteResult<PgConnection> {
     let options = admin
         .parse::<PgConnectOptions>()?
@@ -109,29 +122,25 @@ pub(super) async fn databases(admin: &str, scratch: &Path, pid: u32, started: u6
 }
 
 async fn databases_owned(admin: &str, scratch: &Path, pid: u32, started: u64) -> SuiteResult {
-    let (owned, issue) = ledger_names(scratch, pid, started)?;
-    if owned.is_empty() {
-        return issue.map_or(Ok(()), Err);
+    let ledger = ledger_names(scratch, pid, started)?;
+    if ledger.owned.is_empty() && ledger.pending.is_empty() {
+        return ledger.issue.map_or(Ok(()), Err);
     }
     let mut connection = connect(admin).await?;
-    let result = remove_owned(&mut connection, owned).await;
+    let result = settle_registered(&mut connection, &ledger).await;
     let closed = connection.close().await;
     result?;
     closed?;
-    issue.map_or(Ok(()), Err)
+    ledger.issue.map_or(Ok(()), Err)
 }
 
 #[cfg(test)]
 fn registered_names(scratch: &Path, pid: u32, started: u64) -> SuiteResult<BTreeSet<String>> {
-    let (owned, issue) = ledger_names(scratch, pid, started)?;
-    issue.map_or(Ok(owned), Err)
+    let ledger = ledger_names(scratch, pid, started)?;
+    ledger.issue.map_or(Ok(ledger.owned), Err)
 }
 
-fn ledger_names(
-    scratch: &Path,
-    pid: u32,
-    started: u64,
-) -> SuiteResult<(BTreeSet<String>, LedgerIssue)> {
+fn ledger_names(scratch: &Path, pid: u32, started: u64) -> SuiteResult<Ledger> {
     let mut states = BTreeMap::new();
     let mut issue = None;
     let ledger = scratch.join("db-names");
@@ -144,7 +153,10 @@ fn ledger_names(
                 issue = Some(
                     format!("database ledger contains invalid trailing bytes at {valid}").into(),
                 );
-                std::str::from_utf8(bytes.get(..valid).unwrap_or_default()).unwrap_or_default()
+                let prefix = bytes
+                    .get(..valid)
+                    .ok_or("invalid UTF-8 prefix boundary in database ledger")?;
+                std::str::from_utf8(prefix)?
             }
         };
         for (index, line) in text.split_inclusive('\n').enumerate() {
@@ -162,16 +174,20 @@ fn ledger_names(
                 );
                 break;
             };
-            if state != "pending" && state != "owned" {
-                issue = Some("database ledger contains an unknown ownership state".into());
-                break;
-            }
+            let state = match state {
+                "pending" => Ownership::Pending,
+                "owned" => Ownership::Owned,
+                _ => {
+                    issue = Some("database ledger contains an unknown ownership state".into());
+                    break;
+                }
+            };
             if !owns(name, pid, started) {
                 issue =
                     Some("refusing cleanup of a database outside this worker's ownership".into());
                 break;
             }
-            if state == "owned" && states.get(name) != Some(&false) {
+            if state == Ownership::Owned && states.get(name) != Some(&Ownership::Pending) {
                 issue =
                     Some("database ledger confirmed a name without a pending registration".into());
                 break;
@@ -183,23 +199,55 @@ fn ledger_names(
             // A later pending state is conservative if a ledger write was
             // interrupted around confirmation: never turn ambiguity into a
             // destructive DROP.
-            states.insert(name.to_owned(), state == "owned");
+            states.insert(name.to_owned(), state);
         }
     }
-    let unresolved = states.values().any(|owned| !owned);
-    let owned = states
-        .into_iter()
-        .filter_map(|(name, owned)| owned.then_some(name))
-        .collect();
-    if issue.is_none() && unresolved {
-        issue = Some("database ledger contains unresolved pending registrations".into());
+    let mut ledger = Ledger {
+        issue,
+        ..Ledger::default()
+    };
+    for (name, state) in states {
+        if state == Ownership::Owned {
+            ledger.owned.insert(name);
+        } else {
+            ledger.pending.insert(name);
+        }
     }
-    Ok((owned, issue))
+    Ok(ledger)
 }
 
-async fn remove_owned(connection: &mut PgConnection, owned: BTreeSet<String>) -> SuiteResult {
+async fn settle_registered(connection: &mut PgConnection, ledger: &Ledger) -> SuiteResult {
+    // Even an unconfirmed CREATE must settle before checking whether a database
+    // exists. Terminate only the exact startup identity registered by this
+    // reaped worker; a pending name never grants permission to DROP it.
+    for name in &ledger.pending {
+        settle_creation(connection, name).await?;
+    }
+    remove_owned(connection, &ledger.owned).await?;
+    if ledger.pending.is_empty() {
+        return Ok(());
+    }
+    let pending: Vec<String> = ledger.pending.iter().cloned().collect();
+    let remaining: Vec<String> = sqlx::query_scalar(
+        "SELECT datname FROM pg_catalog.pg_database WHERE datname = ANY($1::text[]) ORDER BY datname",
+    )
+    .bind(&pending)
+    .fetch_all(connection)
+    .await?;
+    if remaining.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "database cleanup incomplete: unconfirmed ownership; retained pending databases: {}; retain the registration ledger and verify ownership before removal",
+            remaining.join(", ")
+        )
+        .into())
+    }
+}
+
+async fn remove_owned(connection: &mut PgConnection, owned: &BTreeSet<String>) -> SuiteResult {
     for name in owned {
-        settle_creation(connection, &name).await?;
+        settle_creation(connection, name).await?;
         // owns accepts only the harness prefix and fixed hexadecimal components.
         let sql = format!("DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)");
         sqlx::query(AssertSqlSafe(sql))
@@ -308,16 +356,20 @@ mod tests {
             &ledger,
             "pending\tinv_t_00000064_7b_12345678\nowned\tinv_t_00000064_7b_12345678\npending\tinv_t_00000064_7b_87654321\n",
         )?;
-        let (names, issue) = ledger_names(root.path(), 123, 100)?;
+        let registration = ledger_names(root.path(), 123, 100)?;
         check(
-            names.len() == 1,
+            registration.owned.len() == 1,
             "pending database was made cleanup-eligible",
         )?;
         check(
-            names.contains("inv_t_00000064_7b_12345678"),
+            registration.owned.contains("inv_t_00000064_7b_12345678"),
             "owned database was not retained for cleanup",
         )?;
-        check(issue.is_some(), "pending database was not reported")?;
+        check(
+            registration.pending.len() == 1
+                && registration.pending.contains("inv_t_00000064_7b_87654321"),
+            "unresolved pending database was not retained as a cleanup obligation",
+        )?;
         std::fs::write(&ledger, "inv_t_00000064_7b_12345678\n")?;
         check(
             registered_names(root.path(), 123, 100).is_err(),
@@ -336,12 +388,15 @@ mod tests {
         }
         ledger.push_str("pending\tinv_t_00000064_7b_abcdef01\n");
         std::fs::write(root.path().join("db-names"), ledger)?;
-        let (names, issue) = ledger_names(root.path(), 123, 100)?;
+        let registration = ledger_names(root.path(), 123, 100)?;
         check(
-            names.len() == 110,
+            registration.owned.len() == 110,
             "complete registrations were discarded after the cap",
         )?;
-        check(issue.is_some(), "excess registration was not reported")?;
+        check(
+            registration.issue.is_some(),
+            "excess registration was not reported",
+        )?;
         Ok(())
     }
 
@@ -382,9 +437,12 @@ mod tests {
             root.path().join("db-names"),
             "pending\tinv_t_00000064_7b_12345678\nowned\tinv_t_00000064_7b_12345678\npending\tinv_t_00000064_7b_87654321",
         )?;
-        let (owned, issue) = ledger_names(root.path(), 123, 100)?;
-        check(owned.len() == 1, "complete owned record was discarded")?;
-        check(issue.is_some(), "torn record was not reported")?;
+        let ledger = ledger_names(root.path(), 123, 100)?;
+        check(
+            ledger.owned.len() == 1,
+            "complete owned record was discarded",
+        )?;
+        check(ledger.issue.is_some(), "torn record was not reported")?;
         Ok(())
     }
 
@@ -395,15 +453,22 @@ mod tests {
             root.path().join("db-names"),
             "pending\tinv_t_00000064_7b_12345678\nowned\tinv_t_00000064_7b_12345678",
         )?;
-        let (owned, issue) = ledger_names(root.path(), 123, 100)?;
+        let ledger = ledger_names(root.path(), 123, 100)?;
         check(
-            owned.is_empty(),
+            ledger.owned.is_empty(),
             "unterminated owned record became droppable",
         )?;
         check(
-            issue.is_some(),
+            ledger.pending.len() == 1,
+            "pending registration obligation was discarded",
+        )?;
+        check(
+            ledger.issue.is_some(),
             "unterminated owned record was not reported",
         )?;
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod runtime_tests;

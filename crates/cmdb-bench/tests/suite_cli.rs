@@ -39,11 +39,17 @@ fn report(path: &Path) -> TestResult<Value> {
 fn run_cpu(out: &Path) -> TestResult<Output> {
     // Select one registered case instead of coupling this integration test to
     // a specific workload's dimensions. The subprocess validates it again.
+    // Each invocation gets a fresh listing destination so a repeated run
+    // exercises the run-directory refusal, not manifest publication refusal.
+    let listing_directory = tempfile::tempdir()?;
     let listing = suite(
         &["list", "--profile", "smoke", "--family", "cpu"],
-        Some(&out.with_extension("manifest")),
+        Some(listing_directory.path()),
     )?;
-    check(listing.status.success(), "CPU listing failed")?;
+    check(
+        listing.status.success(),
+        &String::from_utf8_lossy(&listing.stderr),
+    )?;
     let manifest: Value = serde_json::from_slice(&listing.stdout)?;
     let id = manifest
         .get("cases")
@@ -107,9 +113,15 @@ fn actual_worker_report_compares_and_output_cannot_be_reused() -> TestResult {
         "valid report could not be compared to itself",
     )?;
     let original = std::fs::read(&path)?;
+    let repeated = run_cpu(&out)?;
     check(
-        !run_cpu(&out)?.status.success(),
+        !repeated.status.success(),
         "previous output directory accepted",
+    )?;
+    check(
+        String::from_utf8_lossy(&repeated.stderr)
+            .contains("output directory already contains a run"),
+        "repeated run failed before checking the existing output directory",
     )?;
     check(
         std::fs::read(&path)? == original,
