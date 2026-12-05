@@ -355,26 +355,24 @@ impl PgRunner<'_, '_> {
             attempts: None,
         };
         let work = async {
-            let result = match &self.options.writer {
+            match &self.options.writer {
                 Some(writer) => {
                     let store = writer.fleet_store(&lease);
-                    Box::pin(self.collect(target, &account, &store, control, multiplexed)).await
+                    let result =
+                        Box::pin(self.collect(target, &account, &store, control, multiplexed))
+                            .await;
+                    store.flush_account().await.map_err(|error| {
+                        tracing::warn!(account = target.account(), %error,
+                                "writer flush did not establish that accepted account pages settled");
+                        RunFailure::failed("shutdown_deadline_leases_may_remain")
+                    })?;
+                    result
                 }
                 None => {
                     let store = self.store.fleet_store(&lease);
                     Box::pin(self.collect(target, &account, &store, control, multiplexed)).await
                 }
-            };
-            // An accepted page outlives a cancelled ticket. Settle the lane
-            // before releasing this account's coordinator lease.
-            if let Some(writer) = &self.options.writer {
-                writer.flush_account(&account).await.map_err(|error| {
-                    tracing::warn!(account = target.account(), %error,
-                            "writer flush did not establish that accepted account pages settled");
-                    RunFailure::failed("shutdown_deadline_leases_may_remain")
-                })?;
             }
-            result
         };
         // The collector/renewal frame is large. One allocation per admitted
         // account keeps it out of the scheduler's inline future storage.

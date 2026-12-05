@@ -60,6 +60,51 @@ async fn acknowledged(tickets: Vec<CommitTicket>) -> TestResult<Vec<u64>> {
 
 const GRACE: Duration = Duration::from_secs(3);
 
+#[tokio::test]
+async fn account_barrier_ignores_unrelated_pending_account_work() -> TestResult {
+    use crate::producer::AccountBarrier;
+
+    let healthy = AccountBarrier::new();
+    let unrelated = AccountBarrier::new();
+    healthy.accepted();
+    unrelated.accepted();
+    let waiting = healthy
+        .wait(
+            tokio::time::Instant::now()
+                .checked_add(Duration::from_millis(50))
+                .ok_or("healthy barrier deadline overflow")?,
+        )
+        .await;
+    healthy.settle();
+    healthy
+        .wait(
+            tokio::time::Instant::now()
+                .checked_add(Duration::from_secs(1))
+                .ok_or("healthy barrier deadline overflow")?,
+        )
+        .await?;
+    if waiting.is_ok() {
+        return Err("healthy account barrier settled without its own work".into());
+    }
+    unrelated.settle();
+    let uncertain = AccountBarrier::new();
+    uncertain.accepted();
+    uncertain.uncertain();
+    uncertain.settle();
+    if uncertain
+        .wait(
+            tokio::time::Instant::now()
+                .checked_add(Duration::from_secs(1))
+                .ok_or("uncertain barrier deadline overflow")?,
+        )
+        .await
+        .is_ok()
+    {
+        return Err("accepted uncertain work was reported as settled".into());
+    }
+    Ok(())
+}
+
 #[test]
 fn options_reject_unbounded_queues_bytes_lanes_and_waits() {
     for options in [
