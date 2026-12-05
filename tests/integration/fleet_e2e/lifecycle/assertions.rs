@@ -30,9 +30,24 @@ pub(crate) fn exact_resume(script: &peer::Script) -> Result<()> {
 }
 
 pub(crate) async fn checkpoint(session: &Session) -> Result<Checkpoint> {
-    Ok(sqlx::query_as(
-        "SELECT s.sweep_id,w.token,w.state,w.generation,w.lease_until,s.completed FROM inventory.sweeps s JOIN inventory.work_queue w USING(sweep_id) WHERE s.account=$1 ORDER BY s.started_at DESC,s.sweep_id DESC LIMIT 1",
-    ).bind(FIRST).fetch_one(&session.pool).await?)
+    // A sweep owns one queue row per root operation. Select the fixture's
+    // DescribeInstances root explicitly; ordering alone can pick S3 on a
+    // parallel run and report the wrong cursor.
+    let rows: Vec<(Vec<u8>, String, Option<Vec<u8>>, i64, i64, i64, i64)> = sqlx::query_as(
+        "SELECT w.scope_key,s.sweep_id,w.token,w.state,w.generation,w.lease_until,s.completed FROM inventory.sweeps s JOIN inventory.work_queue w USING(sweep_id) WHERE s.account=$1 ORDER BY s.started_at DESC,s.sweep_id DESC",
+    )
+    .bind(FIRST)
+    .fetch_all(&session.pool)
+    .await?;
+    let (_, sweep, token, state, generation, lease_until, completed) = rows
+        .into_iter()
+        .find(|(scope, ..)| {
+            scope
+                .windows(b"DescribeInstances".len())
+                .any(|part| part == b"DescribeInstances")
+        })
+        .context("DescribeInstances checkpoint row missing")?;
+    Ok((sweep, token, state, generation, lease_until, completed))
 }
 
 pub(crate) async fn sibling_completed(session: &Session) -> Result<()> {
