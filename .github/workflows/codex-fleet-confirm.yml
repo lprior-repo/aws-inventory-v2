@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ae3a9e9860e811133a3ef2d9f1ac8fc20ec41b20
+          ref: 75b85694a9ba8ca98a4191c347e5d1e5223485df
           lfs: true
           persist-credentials: false
 
@@ -29,7 +29,7 @@ jobs:
           rustup default "$RUST_VERSION"
           rustc --version
           git rev-parse HEAD
-          test "$(git rev-parse HEAD)" = "ae3a9e9860e811133a3ef2d9f1ac8fc20ec41b20"
+          test "$(git rev-parse HEAD)" = "75b85694a9ba8ca98a4191c347e5d1e5223485df"
 
       - name: Bootstrap SDK-free catalog and verify manifest
         run: |
@@ -54,6 +54,7 @@ jobs:
           path: target/debug
           key: fleet-arm-test-rust-1.100-query-tag-370ae96a12b6ab79d34dc8d7e416a6ad156c420b
           restore-keys: |
+            fleet-arm-test-rust-1.100-release-base-ae3a9e9860e811133a3ef2d9f1ac8fc20ec41b20
             fleet-arm-test-rust-1.100-release-base-34342dc0cfbc8770b703bf99220f7f2ae8c91001
             fleet-arm-test-rust-1.100-release-base-2ec14dca265e6d7b2f8f6b7f59e6b47cf42e2fa4
             fleet-arm-test-rust-1.100-release-base-6c34243d0dfcb9c7021269c6dd5a6ddecffdc8ba
@@ -164,4 +165,4 @@ jobs:
         continue-on-error: true
         with:
           path: target/debug
-          key: fleet-arm-test-rust-1.100-release-base-ae3a9e9860e811133a3ef2d9f1ac8fc20ec41b20
+          key: fleet-arm-test-rust-1.100-release-base-75b85694a9ba8ca98a4191c347e5d1e5223485df

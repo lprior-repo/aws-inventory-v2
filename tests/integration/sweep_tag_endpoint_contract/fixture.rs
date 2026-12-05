@@ -416,6 +416,18 @@ impl Fixture {
             .bind(ACCOUNT).bind(REGION).bind(OTHER).bind("same-id").bind(&content_hash).execute(&pool).await?;
         sqlx::query("INSERT INTO inventory.resources(account,region,kind,id,name,content_hash,first_seen,last_changed) VALUES($1,$2,$3,$4,NULL,$5,1,1)")
             .bind(ACCOUNT).bind(REGION).bind(PARENT).bind("same-id").bind(&content_hash).execute(&pool).await?;
+        // Keep the unrelated kind rooted in a durable, previously observed
+        // scope. A bare resource is a sweep candidate and the normal global
+        // completion pass correctly retires it as unobserved.
+        let mut unrelated_scope = Vec::new();
+        for field in [ACCOUNT, REGION, "fixture", "ListIndependent"] {
+            unrelated_scope.extend_from_slice(&u32::try_from(field.len())?.to_be_bytes());
+            unrelated_scope.extend_from_slice(field.as_bytes());
+        }
+        unrelated_scope.push(0);
+        inventory_engine::inventory::decode_scope_key(&unrelated_scope)?;
+        sqlx::query("INSERT INTO inventory.resource_scopes(account,region,kind,id,scope_key,last_seen,missing_complete,observed_sweep,completed_sweep) VALUES($1,$2,$3,$4,$5,1,0,'fixture','fixture')")
+            .bind(ACCOUNT).bind(REGION).bind(OTHER).bind("same-id").bind(&unrelated_scope).execute(&pool).await?;
         sqlx::query("INSERT INTO inventory.tags(account,region,kind,id,tag_key,tag_value) VALUES($1,$2,$3,$4,'known','old')")
             .bind(ACCOUNT).bind(REGION).bind(PARENT).bind("same-id").execute(&pool).await?;
         sqlx::query("INSERT INTO inventory.tags(account,region,kind,id,tag_key,tag_value) VALUES($1,$2,$3,$4,'other','kept')")
