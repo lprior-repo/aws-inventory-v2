@@ -90,6 +90,40 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  postgres_smoke:
+    name: PostgreSQL smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+          submodules: recursive
+      - name: Pinned Rust
+        run: rustup toolchain install 1.100.0 --profile minimal
+      - name: Install PostgreSQL 18 for isolated TLS fixtures
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get update
+          sudo apt-get install -y postgresql-18
+          echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+      - name: Bootstrap catalog
+        run: cargo +1.100.0 run --locked --release -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
+      - name: Build release suite
+        run: cargo +1.100.0 build --locked --release -p cmdb-bench --no-default-features
+      - name: Database smoke with owned server and cleanup
+        run: target/release/cmdb-bench suite postgres-fixture -- target/release/cmdb-bench suite run --profile smoke --family database --samples 2 --warmup 1 --out target/suite-postgres-smoke
+      - name: Publish raw observations and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: inventory-postgres-smoke-ubuntu-24.04
+          path: target/suite-postgres-smoke/
+          if-no-files-found: warn
+          retention-days: 14
+
   matrix:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
