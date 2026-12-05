@@ -1,0 +1,141 @@
+name: inventory performance suite
+
+on:
+  pull_request:
+    paths:
+      - 'crates/**'
+      - 'catalog/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/performance-suite.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'crates/**'
+      - 'catalog/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/performance-suite.yml'
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: 'Sharded suite profile (performance timings remain advisory on hosted runners)'
+        type: choice
+        options: [standard, full]
+        default: standard
+      samples:
+        description: 'Measured samples per case, 1..100 (use at least 5 for comparisons)'
+        type: string
+        default: '5'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-suite-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  correctness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+          submodules: recursive
+      - name: Pinned Rust
+        run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+      - name: Bootstrap real catalog after LFS hydration
+        run: cargo +1.100.0 run --locked --release -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
+      - name: Formatting
+        run: cargo +1.100.0 fmt -p cmdb-bench -p inventory-harness -- --check
+      - name: Source lint
+        run: cargo +1.100.0 clippy --locked -p cmdb-bench --no-default-features --bin cmdb-bench --test commands --test suite_cli --test postgres_registration -- -D warnings
+      - name: Production transport lint
+        run: cargo +1.100.0 clippy --locked -p inventory-sdk-runtime --lib -- -D warnings
+      - name: Harness and transport correctness
+        run: cargo +1.100.0 test --locked -p cmdb-bench --no-default-features
+      - name: Production transport regression contracts
+        run: cargo +1.100.0 test --locked -p inventory-sdk-runtime transport
+
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+          submodules: recursive
+      - name: Pinned Rust
+        run: rustup toolchain install 1.100.0 --profile minimal
+      - name: Bootstrap catalog
+        run: cargo +1.100.0 run --locked --release -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
+      - name: Release smoke scenarios with correctness oracles
+        run: cargo +1.100.0 run --locked --release -p cmdb-bench --no-default-features -- suite run --profile smoke --family cpu,network --samples 3 --warmup 1 --out target/suite-smoke
+      - name: Publish raw observations and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: inventory-smoke-${{ matrix.runner }}
+          path: target/suite-smoke/
+          if-no-files-found: warn
+          retention-days: 14
+
+  matrix:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        family: [cpu, network, database]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    env:
+      SUITE_PROFILE: ${{ inputs.profile }}
+      SUITE_SAMPLES: ${{ inputs.samples }}
+      SUITE_FAMILY: ${{ matrix.family }}
+      SUITE_SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+          submodules: recursive
+      - name: Pinned Rust
+        run: rustup toolchain install 1.100.0 --profile minimal
+      - name: Install PostgreSQL 18 for isolated TLS fixtures
+        if: matrix.family == 'database'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get update
+          sudo apt-get install -y postgresql-18
+          echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+      - name: Bootstrap catalog
+        run: cargo +1.100.0 run --locked --release -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
+      - name: Build release suite
+        run: cargo +1.100.0 build --locked --release -p cmdb-bench --no-default-features
+      - name: CPU and network shard
+        if: matrix.family != 'database'
+        run: target/release/cmdb-bench suite run --profile "$SUITE_PROFILE" --family "$SUITE_FAMILY" --shard-index "$SUITE_SHARD" --shard-count 8 --samples "$SUITE_SAMPLES" --warmup 1 --timeout-secs 900 --out target/suite-matrix
+      - name: PostgreSQL shard with owned server and cleanup
+        if: matrix.family == 'database'
+        run: target/release/cmdb-bench suite postgres-fixture -- target/release/cmdb-bench suite run --profile "$SUITE_PROFILE" --family database --shard-index "$SUITE_SHARD" --shard-count 8 --samples "$SUITE_SAMPLES" --warmup 1 --timeout-secs 900 --out target/suite-matrix
+      - name: Publish raw observations and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: inventory-${{ inputs.profile }}-${{ matrix.family }}-${{ matrix.shard }}
+          path: target/suite-matrix/
+          if-no-files-found: warn
+          retention-days: 30

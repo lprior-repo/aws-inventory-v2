@@ -31,6 +31,23 @@ impl TestDatabase {
         Self::create_tracked(admin_url, &CleanupFailures::default()).await
     }
 
+    /// Registers the generated name before starting any database connection or
+    /// creation worker. A supervising process can persist this name and clean
+    /// it up even if the owner process is killed during `CREATE DATABASE`.
+    /// Registration failure creates no database and starts no cleanup worker.
+    pub async fn create_registered<F>(
+        admin_url: &str,
+        register: impl FnOnce(String) -> F,
+    ) -> Result<Self, HarnessError>
+    where
+        F: Future<Output = Result<(), HarnessError>>,
+    {
+        let name = names::generate()?;
+        database_url(admin_url, name.as_str())?;
+        register(name.as_str().to_owned()).await?;
+        Self::create_named(admin_url, name, &CleanupFailures::default()).await
+    }
+
     pub async fn create_tracked(
         admin_url: &str,
         failures: &CleanupFailures,

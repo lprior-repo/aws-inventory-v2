@@ -8,6 +8,23 @@ accounts, and a PostgreSQL keyset reader/exporter.
 PostgreSQL 18 or newer is required. Collect into PostgreSQL with `sweep` or
 `fleet run`.
 
+## Performance benchmarking
+
+The [performance suite](docs/PERFORMANCE_SUITE.md) provides thousands of
+parameterized CPU, production HTTP/TLS, PostgreSQL write/read/export, lifecycle
+and reader/writer scenarios. It checks actual output, records raw observations,
+supports deterministic sharding, and refuses incompatible baseline comparisons.
+After the catalog bootstrap below:
+
+```sh
+cargo run --locked --release -p cmdb-bench --no-default-features -- suite list --profile full --family all
+cargo run --locked --release -p cmdb-bench --no-default-features -- suite run --profile smoke --out target/perf-smoke
+```
+
+The dedicated workflow runs cross-platform release smoke checks on PRs and
+offers a manually dispatched, sharded full matrix. See the guide for isolated
+PostgreSQL runs, exact measurement boundaries, and the companion full-sweep lane.
+
 ## Test against one real AWS account
 
 Follow the [live-account runbook](docs/FLEET_E2E.md#run-against-a-configured-aws-account).
