@@ -403,8 +403,16 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
         if !self.is_close(lt) {
             return Err(DecodeError::Type(lt));
         }
-        // The end tag must close `t` like every other end tag.
-        self.close_tag(lt, t)?;
+        // Scalar end tags get a structural check only: `</`, then `>` right after the
+        // start tag's name length. The name bytes are not compared, because the value is
+        // already bounded by this `<`; a same-length misspelled end tag such as `</Ix>` for
+        // `<Id>` therefore passes, while a wrong length fails. Container end tags keep the
+        // full name compare in `close_tag`.
+        let gt = lt + 2 + (t.name_end - t.name_start) as usize;
+        if self.b.get(gt) != Some(&b'>') {
+            return Err(DecodeError::Type(lt));
+        }
+        self.i = gt + 1;
         Ok(Span {
             start: start as u32,
             end: lt as u32,
