@@ -40,6 +40,7 @@ pub struct Config {
     pub shards: usize,
     /// Leaves per name-split scope (see `--name-shards`).
     pub name_shards: usize,
+    pub adaptive_name_shards: bool,
     pub forget_scopes_older_than_days: Option<u32>,
     /// Byte budget for batches in flight to the writers.
     pub max_buffer_bytes: usize,
@@ -157,6 +158,7 @@ impl Config {
             shard_pages: cli.shard_pages,
             shards: cli.shards,
             name_shards: cli.name_shards,
+            adaptive_name_shards: cli.adaptive_name_shards,
             forget_scopes_older_than_days: cli.forget_scopes_older_than_days,
             max_buffer_bytes: cli.max_buffer_mb * 1024 * 1024,
             pg_ca_file: cli.pg_ca_file,

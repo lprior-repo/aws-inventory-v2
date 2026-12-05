@@ -459,7 +459,9 @@ proved complete, the scope uses one unsharded chain. SSM packs up to 50 lanes pe
   caps of 64 MiB on the wire and after decompression; this temporary memory is outside the
   row-batch budget.
 - `--name-shards` (default 1024) caps the complete root lanes used for name-split scopes.
-  Scopes whose alphabet exceeds the cap fall back to one chain.
+  By default Logs and SSM use only these root lanes; `--adaptive-name-shards` explicitly opts
+  into recursive expansion of heavy prefixes (and exact-name probes). Scopes whose alphabet
+  exceeds the cap fall back to one chain.
 - `--writers N` (default 4, 1 to 64) sets the connections that load batches into PostgreSQL.
 
 **Retries.** Throttling, 5xx and connection errors are retried with exponential backoff

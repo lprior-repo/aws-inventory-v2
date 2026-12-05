@@ -988,7 +988,15 @@ fn e2e_name_shards_list_a_name_equal_to_an_expanded_prefix() {
         "names-exact",
         &mock_b,
         &db_url,
-        &["--shard-pages", "1", "--services", services],
+        &[
+            "--shard-pages",
+            "1",
+            "--name-shards",
+            "1024",
+            "--adaptive-name-shards",
+            "--services",
+            services,
+        ],
     );
     assert!(
         b.status.success(),
