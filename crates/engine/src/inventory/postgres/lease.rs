@@ -222,8 +222,15 @@ pub(super) async fn lock(tx: &mut Transaction<'_, Postgres>) -> Result<(), Store
     Ok(())
 }
 
-async fn lock_shared(tx: &mut Transaction<'_, Postgres>) -> Result<(), StoreError> {
+pub(super) async fn lock_shared(tx: &mut Transaction<'_, Postgres>) -> Result<(), StoreError> {
     sqlx::query("SELECT pg_advisory_xact_lock_shared(14)")
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+pub(super) async fn settle(tx: &mut Transaction<'_, Postgres>) -> Result<(), StoreError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(14,4)")
         .execute(&mut **tx)
         .await?;
     Ok(())
