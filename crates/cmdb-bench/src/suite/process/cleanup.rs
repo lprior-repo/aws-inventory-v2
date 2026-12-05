@@ -220,8 +220,24 @@ async fn settle_registered(connection: &mut PgConnection, ledger: &Ledger) -> Su
     // Even an unconfirmed CREATE must settle before checking whether a database
     // exists. Terminate only the exact startup identity registered by this
     // reaped worker; a pending name never grants permission to DROP it.
+    let mut pending_error = None;
     for name in &ledger.pending {
-        settle_creation(connection, name).await?;
+        if let Err(error) = settle_creation(connection, name).await {
+            if pending_error.is_none() {
+                pending_error = Some(error);
+            }
+        }
+    }
+    // Pending settlement is fail-closed, but must not prevent cleanup of
+    // databases whose CREATE was explicitly confirmed.
+    if let Some(pending_error) = pending_error {
+        return match remove_owned(connection, &ledger.owned).await {
+            Ok(()) => Err(pending_error),
+            Err(owned_error) => Err(format!(
+                "pending database settlement failed: {pending_error}; confirmed database cleanup also failed: {owned_error}"
+            )
+            .into()),
+        };
     }
     remove_owned(connection, &ledger.owned).await?;
     if ledger.pending.is_empty() {
