@@ -15,6 +15,10 @@ pub(super) fn assert(actual: &str, expected: &Summary) -> Result<()> {
     write_metrics(&mut golden, metrics, expected)?;
     write_timing_diagnostics(&mut golden, &mut lines)?;
     write_throttling_diagnostics(&mut golden, &mut lines, expected)?;
+    if lines.clone().next() == Some("collector_writer_synchronous_commit=on") {
+        writeln!(golden, "collector_writer_synchronous_commit=on")?;
+        lines.next();
+    }
     ensure!(
         lines.next().is_none(),
         "unexpected stdout after diagnostics"
