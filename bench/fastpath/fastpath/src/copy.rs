@@ -14,6 +14,17 @@ pub struct CopyBuf {
     pub rows: u64,
 }
 
+
+/// Whether a plain string's raw bytes hold a control byte (`Span::ctl` spans only). Kept out of
+/// line so the common copy path compiles as it did before the flag.
+#[inline(never)]
+fn raw_control(src: &[u8], s: Span) -> bool {
+    s.kind == Kind::Str
+        && src
+            .get(s.start as usize..s.end as usize)
+            .is_some_and(|raw| crate::json::span_bad::<true>(raw))
+}
+
 impl CopyBuf {
     pub fn with_capacity(cap: usize) -> Self {
         let mut buf = Vec::with_capacity(cap.max(64));
@@ -278,7 +289,9 @@ impl CopyBuf {
             _ => (s.start as usize, s.end as usize),
         };
         // Text holding NUL, invalid UTF-8 or any escape is rewritten; the rest is copied.
-        if s.dirty || s.kind == Kind::StrEsc {
+        // Where the scanner left raw control bytes unchecked (`Span::ctl`), a string checks
+        // for them here: jsonb must escape them.
+        if s.dirty || s.kind == Kind::StrEsc || (s.ctl && raw_control(src, s)) {
             let at = self.buf.len();
             self.buf.extend_from_slice(&[0; 4]);
             self.buf.push(1);
@@ -568,6 +581,37 @@ pub fn epoch_to_pg_us(b: &[u8]) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jsonb_plain_string_escapes_a_raw_control_byte() {
+        // Plain string spans leave raw control bytes unflagged (text keeps them); a jsonb copy
+        // must still escape them.
+        let src = b"\"a\x01b\"";
+        let span = Span {
+            start: 1,
+            end: 4,
+            kind: Kind::Str,
+            dirty: false,
+            ctl: true,
+        };
+        let mut out = CopyBuf::with_capacity(32);
+        out.jsonb_raw(src, span).expect("jsonb");
+        // The row is the last field: length (11 = version byte + 10 text bytes), version, text.
+        let n = out.buf.len();
+        assert_eq!(
+            &out.buf[n - 15..n - 11],
+            &11i32.to_be_bytes(),
+            "field length"
+        );
+        assert_eq!(out.buf[n - 11], 1, "jsonb version byte");
+        let text = &out.buf[n - 10..];
+        assert!(
+            text.iter().all(|&c| c >= 0x20),
+            "raw control left in {text:?}"
+        );
+        let parsed: String = serde_json::from_slice(text).expect("valid JSON");
+        assert_eq!(parsed, "a\u{1}b");
+    }
 
     #[test]
     fn rfc3339_matches_known_values() {

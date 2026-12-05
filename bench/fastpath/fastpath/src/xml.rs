@@ -87,7 +87,7 @@ mod simd {
 mod simd {
     //! SAFETY (whole module): NEON is part of the aarch64 baseline; loads read
     //! exactly the borrowed 32-byte array.
-    use crate::json::simd::mask32;
+    use crate::json::simd::{bad_lanes, mask32};
     use std::arch::aarch64::*;
 
     #[inline(always)]
@@ -105,19 +105,41 @@ mod simd {
         }
     }
 
+    /// Whether a 32-byte window holds a `<` (one lane reduction, no movemask).
+    #[inline(always)]
+    #[allow(unused_unsafe)]
+    pub fn has_lt(p: &[u8; 32]) -> bool {
+        let v = load(p);
+        unsafe {
+            let lt = vdupq_n_u8(b'<');
+            let hit = vorrq_u8(vceqq_u8(v.0, lt), vceqq_u8(v.1, lt));
+            vmaxvq_u8(hit) != 0
+        }
+    }
+
+    /// Folds a window's `&` lanes and bad lanes into vector accumulators (no movemask).
+    #[inline(always)]
+    #[allow(unused_unsafe)]
+    pub fn fold_amp_bad(
+        amp: uint8x16_t,
+        bad: uint8x16_t,
+        p: &[u8; 32],
+    ) -> (uint8x16_t, uint8x16_t) {
+        let v = load(p);
+        unsafe {
+            let a = vdupq_n_u8(b'&');
+            let amp = vorrq_u8(amp, vorrq_u8(vceqq_u8(v.0, a), vceqq_u8(v.1, a)));
+            let bad = vorrq_u8(bad, vorrq_u8(bad_lanes(v.0), bad_lanes(v.1)));
+            (amp, bad)
+        }
+    }
+
+    /// `<`, `&` and bad (NUL or >= 0x80) lanes of a window, as masks.
     #[inline(always)]
     #[allow(unused_unsafe)]
     pub fn lt_amp(p: &[u8; 32]) -> (u32, u32, u32) {
         let v = load(p);
-        // Bad = >= 0x80 or NUL.
-        let bad = unsafe {
-            let hi = vdupq_n_u8(0x80);
-            let zero = vdupq_n_u8(0);
-            mask32(
-                vorrq_u8(vcgeq_u8(v.0, hi), vceqq_u8(v.0, zero)),
-                vorrq_u8(vcgeq_u8(v.1, hi), vceqq_u8(v.1, zero)),
-            )
-        };
+        let bad = unsafe { mask32(bad_lanes(v.0), bad_lanes(v.1)) };
         (eq(v, b'<'), eq(v, b'&'), bad)
     }
 
@@ -167,7 +189,7 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
         let mut at = from;
         let mut amp = false;
         let mut dirty = false;
-        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+        #[cfg(target_arch = "x86_64")]
         if SIMD {
             while let Some(w) = self.b.get(at..at + 32) {
                 let (lt, a, bad) = simd::lt_amp(w.try_into().unwrap_or(&[0; 32]));
@@ -183,12 +205,38 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
                 at += 32;
             }
         }
+        // NEON: windows without a `<` fold their `&` and bad lanes into vectors, reduced
+        // once. Only the window holding the `<` takes masks, and only its bytes before the
+        // `<` count.
+        #[cfg(target_arch = "aarch64")]
+        if SIMD {
+            let (mut amp_acc, mut bad_acc) = (crate::json::simd::zero(), crate::json::simd::zero());
+            while let Some(w) = self.b.get(at..at + 32) {
+                let w: &[u8; 32] = w.try_into().unwrap_or(&[0; 32]);
+                if !simd::has_lt(w) {
+                    (amp_acc, bad_acc) = simd::fold_amp_bad(amp_acc, bad_acc, w);
+                    at += 32;
+                    continue;
+                }
+                let (lt, a, bad) = simd::lt_amp(w);
+                let k = lt.trailing_zeros();
+                let below = (1u32 << k) - 1;
+                amp |= crate::json::simd::any(amp_acc) || a & below != 0;
+                dirty |= crate::json::simd::any(bad_acc) || bad & below != 0;
+                return Ok((at + k as usize, amp, dirty));
+            }
+            amp |= crate::json::simd::any(amp_acc);
+            dirty |= crate::json::simd::any(bad_acc);
+        }
+        // Scalar tail: only `&` is tracked per byte; the bad-byte check runs once over the
+        // span that the scalar bytes cover (the windows above already checked theirs).
+        let tail = at;
         while let Some(&c) = self.b.get(at) {
             if c == b'<' {
+                let dirty = dirty || crate::json::span_bad::<false>(&self.b[tail..at]);
                 return Ok((at, amp, dirty));
             }
             amp |= c == b'&';
-            dirty |= c == 0 || c >= 0x80;
             at += 1;
         }
         Err(DecodeError::Eof)
@@ -365,6 +413,7 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
                 end: self.i as u32,
                 kind: Kind::Str,
                 dirty: false,
+                ctl: true,
             });
         }
         let start = self.i;
@@ -385,6 +434,7 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
             end: lt as u32,
             kind: if amp { Kind::StrEsc } else { Kind::Str },
             dirty,
+            ctl: true,
         })
     }
 
@@ -599,6 +649,7 @@ pub fn scratch_span(start: usize, end: usize) -> Result<Span, DecodeError> {
             end: b,
             kind: Kind::Container,
             dirty: false,
+            ctl: true,
         }),
         _ => Err(DecodeError::TooLarge),
     }
@@ -744,6 +795,7 @@ mod tests {
                 end: 10,
                 kind: Kind::StrEsc,
                 dirty: false,
+                ctl: true,
             },
         )
         .unwrap();
@@ -757,6 +809,7 @@ mod tests {
                 end: 13,
                 kind: Kind::Str,
                 dirty: false,
+                ctl: true,
             },
         )
         .unwrap();
@@ -768,6 +821,7 @@ mod tests {
                 end: 18,
                 kind: Kind::Str,
                 dirty: false,
+                ctl: true,
             },
         )
         .unwrap();
@@ -789,6 +843,7 @@ mod value_tests {
             end: src.len() as u32,
             kind: Kind::Num,
             dirty: false,
+            ctl: true,
         };
         let mut out = Vec::new();
         json_num(&mut out, src, s).map(|()| String::from_utf8(out).unwrap())
