@@ -293,14 +293,8 @@ fn connection_limit(limit: Option<descriptors::SoftLimit>) -> usize {
     }
 }
 
-fn raise_nofile_soft_limit(
-    configured: Option<descriptors::SoftLimit>,
-) -> Option<descriptors::SoftLimit> {
-    raise_nofile_soft_limit_unix(configured)
-}
-
 #[cfg(unix)]
-fn raise_nofile_soft_limit_unix(
+fn raise_nofile_soft_limit(
     configured: Option<descriptors::SoftLimit>,
 ) -> Option<descriptors::SoftLimit> {
     use nix::sys::resource::{Resource, getrlimit, setrlimit};
@@ -336,7 +330,7 @@ fn raise_nofile_soft_limit_unix(
 }
 
 #[cfg(not(unix))]
-fn raise_nofile_soft_limit_unix(
+fn raise_nofile_soft_limit(
     configured: Option<descriptors::SoftLimit>,
 ) -> Option<descriptors::SoftLimit> {
     configured
