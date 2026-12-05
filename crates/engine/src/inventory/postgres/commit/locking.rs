@@ -44,7 +44,17 @@ impl Plan {
             .map(Group::resource)
             .collect();
         let mut held = base.clone();
-        let mut mode = if held.len() > MAX_GROUPS {
+        // Child admission changes lifecycle state and must take the exclusive
+        // reference fence before any writes. Two shared child-producing
+        // commits can otherwise each hold a different lifecycle tuple and
+        // deadlock while inserting their children in opposite order.
+        let child_producing = prepared.inputs.iter().any(|input| {
+            input
+                .item
+                .page()
+                .is_some_and(|page| !page.children.is_empty())
+        });
+        let mut mode = if child_producing || held.len() > MAX_GROUPS {
             Mode::Exclusive
         } else {
             Mode::Shared
