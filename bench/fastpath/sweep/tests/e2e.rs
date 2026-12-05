@@ -388,6 +388,33 @@ async fn current_rows(db: &Client, tables: &[String]) -> BTreeMap<String, BTreeM
     out
 }
 
+/// Full row payloads grouped by region, used by the shard equivalence check.  Sorting the
+/// canonical JSON representation makes this a multiset comparison independent of insertion
+/// order and verifies IDs as well as all other decoded fields.
+async fn current_payloads(
+    db: &Client,
+    tables: &[&str],
+) -> BTreeMap<String, BTreeMap<String, Vec<String>>> {
+    let mut out = BTreeMap::new();
+    for table in tables {
+        let rows = db
+            .query(
+                &format!(
+                    "SELECT region, to_jsonb(t)::text FROM fastsweep.{table}_current t ORDER BY region, to_jsonb(t)::text"
+                ),
+                &[],
+            )
+            .await
+            .unwrap_or_else(|e| panic!("query {table}_current payloads: {e}"));
+        let mut regions: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for row in rows {
+            regions.entry(row.get(0)).or_default().push(row.get(1));
+        }
+        out.insert((*table).to_owned(), regions);
+    }
+    out
+}
+
 /// Asserts that the database holds exactly `want` for every table and region. Regions with no
 /// rows count as zero on both sides.
 async fn assert_rows(db: &Client, want: &Expected, label: &str) {
@@ -755,6 +782,12 @@ fn e2e_second_sweep_shards_the_learned_listings() {
         let id = latest_sweep_id(&db).await;
         assert!(shard_outcomes(&db, id).await.is_empty(), "sharding is off");
     });
+    // Keep the complete decoded payloads (including resource IDs) for exact comparison after
+    // the same listing is split into shards.
+    let payloads_a = block_on(async {
+        let db = pg.client().await;
+        current_payloads(&db, SHARDED_TABLES).await
+    });
     drop(mock_a);
 
     // 2. The same data again. The first sweep's pages are learned, so every EC2 listing with
@@ -784,6 +817,11 @@ fn e2e_second_sweep_shards_the_learned_listings() {
     block_on(async {
         let db = pg.client().await;
         assert_rows(&db, &exp_b, "sharded").await;
+        assert_eq!(
+            current_payloads(&db, SHARDED_TABLES).await,
+            payloads_a,
+            "sharded rows must match the unsharded ID/payload multiset"
+        );
         let id = latest_sweep_id(&db).await;
         assert_eq!(sweep_status(&db, id).await, "complete");
         assert_eq!(

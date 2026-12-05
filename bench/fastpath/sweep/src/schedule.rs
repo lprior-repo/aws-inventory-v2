@@ -218,7 +218,8 @@ pub async fn collect(
         .cloned()
         .filter(|a| a.len() == 12);
     let identity_time = identity_result.elapsed();
-    let plan = plan_for(&sharding, account.as_deref()).await;
+    let learning_needed = plain.iter().any(|entry| entry.meta.shard.is_some());
+    let plan = plan_for(&sharding, account.as_deref(), learning_needed).await;
 
     let home = vec![home_region.to_owned()];
     let started_now = explicit_regions.clone().unwrap_or_else(|| home.clone());
@@ -309,10 +310,10 @@ fn unknown_regions(
 
 /// The shard plan of this sweep: the learned pages of the account, when there is a database
 /// to read them from. Without one, or when reading fails, nothing is sharded.
-async fn plan_for(sharding: &Sharding, account: Option<&str>) -> Plan {
+async fn plan_for(sharding: &Sharding, account: Option<&str>, learning_needed: bool) -> Plan {
     // Do not open a second database connection (or wait on Postgres) when sharding is
     // disabled. This is also important for --no-db/filtered runs where no learner is needed.
-    if sharding.shard_pages == 0 || sharding.shards == 0 {
+    if !learning_needed || sharding.shard_pages == 0 || sharding.shards == 0 {
         return Plan::default();
     }
     let (Some(writers), Some(account)) = (&sharding.learn, account) else {
