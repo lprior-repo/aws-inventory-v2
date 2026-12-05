@@ -16,7 +16,9 @@ pub struct CopyBuf {
 
 
 /// Whether a plain string's raw bytes hold a control byte (`Span::ctl` spans only). Kept out of
-/// line so the common copy path compiles as it did before the flag.
+/// line so the common copy path compiles as it did before the flag. Cold: a jsonb copy of a
+/// plain string reaches it only when the scanner left its bytes unchecked.
+#[cold]
 #[inline(never)]
 fn raw_control(src: &[u8], s: Span) -> bool {
     s.kind == Kind::Str

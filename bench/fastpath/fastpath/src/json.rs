@@ -665,7 +665,7 @@ impl<'a, const SIMD: bool> Cursor<'a, SIMD> {
     /// NEON text string scan. A window without a quote or backslash only folds its bad lanes
     /// into a vector accumulator (no movemask); the span is tested once, where it ends.
     #[cfg(target_arch = "aarch64")]
-    #[inline(always)]
+    #[inline(never)]
     fn string_body_text(&mut self) -> Result<(usize, usize, bool, bool), DecodeError> {
         let start = self.i;
         let mut at = start;
