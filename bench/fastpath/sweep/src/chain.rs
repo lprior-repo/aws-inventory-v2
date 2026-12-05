@@ -2,6 +2,7 @@
 //! pagination tokens to the end, retries transient failures, and hands finished
 //! row batches to the writer.
 
+use crate::creds::now_unix;
 use crate::endpoints::{self, Override, Route};
 use crate::pool::{Checkout, ConnPool, CreditedConn, HostKey};
 use crate::retry::{self, MAX_ATTEMPTS, Rng, Verdict};
@@ -1345,12 +1346,6 @@ fn copy_credentials(c: &Credentials) -> Credentials {
         secret_access_key: c.secret_access_key.clone(),
         session_token: c.session_token.clone(),
     }
-}
-
-fn now_unix() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
 }
 
 fn between<'a>(body: &'a [u8], open: &[u8], close: &[u8]) -> Option<&'a str> {
