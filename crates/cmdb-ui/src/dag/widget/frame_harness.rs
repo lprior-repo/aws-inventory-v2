@@ -196,11 +196,12 @@ mod tests {
             width: 30.0,
             height: 30.0,
         };
-        let Some((x, y)) = visible_hit_point(node, bounds) else {
-            panic!("expected visible overlap")
-        };
-        assert!(bounds.contains(x, y));
-        assert!(node.contains(x, y));
+        let point = visible_hit_point(node, bounds);
+        assert!(point.is_some(), "expected visible overlap");
+        if let Some((x, y)) = point {
+            assert!(bounds.contains(x, y));
+            assert!(node.contains(x, y));
+        }
     }
     #[test]
     fn offscreen_node_has_no_click_target() {

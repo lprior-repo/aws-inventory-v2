@@ -1,5 +1,5 @@
 use super::DagView;
-use super::paint_style::{ACCENT, clamp_chars, edge_box, edge_style, max_chars, mix_rgb, rgb};
+use super::paint_style::{ACCENT, clamp_chars, edge_style, max_chars, mix_rgb, rgb};
 use crate::dag::layout::LayoutRect;
 use crate::dag::motion::ease_out_cubic;
 use crate::dag::view::{LABEL_MIN_SCALE, f32_of};
@@ -49,10 +49,26 @@ fn label_color(selected: bool, alpha: f32) -> Vec4f {
     }
 }
 
+#[allow(clippy::arithmetic_side_effects)]
+fn bezier_box(start: DVec2, control1: DVec2, control2: DVec2, end: DVec2) -> LayoutRect {
+    let min_x = start.x.min(control1.x).min(control2.x).min(end.x);
+    let max_x = start.x.max(control1.x).max(control2.x).max(end.x);
+    let min_y = start.y.min(control1.y).min(control2.y).min(end.y);
+    let max_y = start.y.max(control1.y).max(control2.y).max(end.y);
+    LayoutRect {
+        x: as_f32(min_x),
+        y: as_f32(min_y),
+        width: as_f32(max_x - min_x),
+        height: as_f32(max_y - min_y),
+    }
+}
+
 impl DagView {
     pub(super) fn paint(&mut self, cx: &mut Cx2d) {
+        // Edge anchors and Bézier controls are screen-space; cull against the
+        // screen viewport rather than the world-space node envelope.
         let visible = self.visible_world();
-        self.paint_edge_quads(cx, visible);
+        self.paint_edge_quads(cx, self.visible_screen());
         self.paint_node_quads(cx, visible);
         self.paint_pulse_quad(cx);
         self.paint_relation_chips(cx);
@@ -107,7 +123,18 @@ impl DagView {
             let (Some(from), Some(to)) = (self.dag.rect(edge.from), self.dag.rect(edge.to)) else {
                 continue;
             };
-            if !edge_box(from, to).intersects(visible) {
+            let (start, end, forward, bend) = self.edge_anchors(from, to);
+            let control1 = dvec2(start.x + bend, start.y);
+            let same_tier = (end.x - start.x).abs() < 1.0;
+            let control2 = dvec2(
+                if same_tier {
+                    end.x + bend
+                } else {
+                    end.x - bend
+                },
+                end.y,
+            );
+            if !bezier_box(start, control1, control2, end).intersects(visible) {
                 continue;
             }
             let (style, style_width) = edge_style(edge, self.selection);
@@ -134,21 +161,10 @@ impl DagView {
             } else {
                 style_width + glow * 0.9
             };
-            let (start, end, forward, bend) = self.edge_anchors(from, to);
             let color = vec4(paint[0], paint[1], paint[2], alpha);
             // Cubic edges are represented by bounded, screen-space adaptive
             // line quads. This retains the directional curve while avoiding
             // per-edge vector tessellation and stroke submissions.
-            let control1 = dvec2(start.x + bend, start.y);
-            let same_tier = (end.x - start.x).abs() < 1.0;
-            let control2 = dvec2(
-                if same_tier {
-                    end.x + bend
-                } else {
-                    end.x - bend
-                },
-                end.y,
-            );
             let chord = (end - start).length();
             let complexity = chord + bend.abs() * 0.55;
             let steps = if overview && !emphasized {
@@ -526,5 +542,42 @@ impl DagView {
             width: (max.0 - min.0).abs() + margin * 2.0,
             height: (max.1 - min.1).abs() + margin * 2.0,
         }
+    }
+
+    fn visible_screen(&self) -> LayoutRect {
+        let margin = 16.0;
+        LayoutRect {
+            x: as_f32(self.rect.pos.x - margin),
+            y: as_f32(self.rect.pos.y - margin),
+            width: as_f32(self.rect.size.x + margin * 2.0),
+            height: as_f32(self.rect.size.y + margin * 2.0),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bezier_box;
+    use crate::dag::layout::LayoutRect;
+    use makepad_widgets::dvec2;
+
+    #[test]
+    fn bezier_cull_keeps_edges_visible_between_offscreen_endpoints() {
+        let curve = bezier_box(
+            dvec2(0.0, 0.0),
+            dvec2(180.0, 0.0),
+            dvec2(180.0, 100.0),
+            dvec2(0.0, 100.0),
+        );
+        let viewport = LayoutRect {
+            x: 125.0,
+            y: 40.0,
+            width: 20.0,
+            height: 20.0,
+        };
+        assert!(!viewport.contains(0.0, 0.0));
+        assert!(!viewport.contains(0.0, 100.0));
+        assert!(viewport.contains(135.0, 50.0));
+        assert!(curve.intersects(viewport));
     }
 }
