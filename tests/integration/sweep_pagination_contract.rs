@@ -423,15 +423,20 @@ async fn ctrl_c_during_blocked_memory_publication_aborts_before_commit_and_clean
     sqlx::query("SELECT pg_advisory_lock(935173, 432292)")
         .execute(&mut blocker)
         .await?;
+    let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut blocker)
+        .await?;
 
-    let child = fixture.spawn_mode(&peer, false, true)?;
-    tokio::time::timeout(DEADLINE, async {
+    let mut child = fixture.spawn_mode(&peer, false, true)?;
+    let blocked = tokio::time::timeout(DEADLINE, async {
         loop {
             let blocked: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
                  WHERE datname=current_database() AND wait_event_type='Lock'
+                   AND wait_event='advisory' AND $1 = ANY(pg_blocking_pids(pid))
                    AND query ILIKE '%INSERT INTO inventory.sweeps%')",
             )
+            .bind(blocker_pid)
             .fetch_one(&mut blocker)
             .await?;
             if blocked {
@@ -439,8 +444,18 @@ async fn ctrl_c_during_blocked_memory_publication_aborts_before_commit_and_clean
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-    })
-    .await??;
+    });
+    tokio::select! {
+        reached = blocked => reached.context("publication never reached the held advisory lock")??,
+        status = child.wait() => {
+            status.context("waiting for memory shadow to reach publication")?;
+            let output = child.wait_with_output().await?;
+            anyhow::bail!(
+                "memory shadow exited before the lock: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
 
     let pid = child
         .id()
@@ -450,7 +465,9 @@ async fn ctrl_c_during_blocked_memory_publication_aborts_before_commit_and_clean
         .status()
         .await?;
     ensure!(signal.success(), "sending SIGINT to memory shadow failed");
-    let output = tokio::time::timeout(DEADLINE, child.wait_with_output()).await??;
+    let output = tokio::time::timeout(DEADLINE, child.wait_with_output())
+        .await
+        .context("memory shadow did not exit after SIGINT while publication was blocked")??;
     ensure!(
         !output.status.success(),
         "cancelled memory shadow reported success"
