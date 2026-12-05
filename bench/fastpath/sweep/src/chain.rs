@@ -1302,8 +1302,7 @@ impl Run {
     /// sweep has already stopped sends nothing more.
     async fn close(&mut self) {
         // A connection left in a known state goes back to the pool for the next chain.
-        if let (Some(mut credited), Some(host)) = (self.credited.take(), self.host.take()) {
-            credited.conn.trim();
+        if let (Some(credited), Some(host)) = (self.credited.take(), self.host.take()) {
             self.conns.put_credited(host, credited, Instant::now());
         }
         if let Err(code) = self.flush().await

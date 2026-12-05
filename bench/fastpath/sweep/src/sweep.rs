@@ -382,7 +382,11 @@ async fn sweep(
         budget_units,
         pool: pool.clone(),
         conns: Arc::new(ConnPool::with_capacity(
-            crate::pool::MAX_IDLE_PER_HOST,
+            if cfg.reuse_connections {
+                crate::pool::MAX_IDLE_PER_HOST
+            } else {
+                0
+            },
             crate::pool::MAX_IDLE,
             cfg.max_connections,
         )),

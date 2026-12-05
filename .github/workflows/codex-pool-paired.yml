@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 75
     env:
       BASE: ed723577b12220c005c9fe82ab23b2fe5d492636
-      CANDIDATE: 26179a1f74c65032813151c0b2e913d339db0e8d
+      CANDIDATE: 53f222e930292ed48271f9a90c38e4009a663098
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: never
     steps:

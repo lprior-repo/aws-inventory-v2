@@ -16,7 +16,7 @@ def accepted(endpoint, cert):
     )["connections"]
 
 
-def sweep(binary, path, endpoint, cert, cap):
+def sweep(binary, path, endpoint, cert, cap, reuse=False):
     env = os.environ.copy()
     env.update(AWS_ACCESS_KEY_ID="AKIDEXAMPLE", AWS_SECRET_ACCESS_KEY="local-fixture-not-real")
     for key in ("AWS_SESSION_TOKEN", "AWS_PROFILE", "AWS_DEFAULT_PROFILE"):
@@ -24,6 +24,7 @@ def sweep(binary, path, endpoint, cert, cap):
     before = accepted(endpoint, cert)
     report = path.with_suffix(".json")
     memory = path.with_suffix(".rss")
+    reuse_args = ["--reuse-connections"] if reuse else []
     with path.open("wb") as output:
         start = time.perf_counter()
         process = subprocess.run(
@@ -32,7 +33,7 @@ def sweep(binary, path, endpoint, cert, cap):
                 binary, "--no-db", "--endpoint-override", f"https://{endpoint}",
                 "--ca-file", cert, "--json-report", report, "--regions",
                 "us-east-1,us-east-2,us-west-1,us-west-2", "--services", "ec2",
-                "--max-connections", str(cap), "--deadline-secs", "100",
+                "--max-connections", str(cap), "--deadline-secs", "100", *reuse_args,
             ],
             stdout=output,
             stderr=subprocess.STDOUT,
@@ -78,6 +79,7 @@ def main():
                                     sweep(
                                         BASE if arm == "base" else HEAD,
                                         root / f"{cap}-{count}-{arm}.txt", endpoint, cert, cap,
+                                        reuse=arm == "head",
                                     )
                                 )
                         assert len({x[3] for arm in pairs.values() for x in arm}) == 1
@@ -88,6 +90,11 @@ def main():
                                 f"{before} -> {after}; medians {statistics.median(before)} -> {statistics.median(after)}",
                                 flush=True,
                             )
+                        if accept_ms == 35 and cap == 4:
+                            off = sweep(HEAD, root / "default-off.txt", endpoint, cert, cap)
+                            assert off[1] == statistics.median([run[1] for run in pairs["base"]])
+                            assert off[3] == pairs["base"][0][3]
+                            print(f"Disabled flag accepts {off[1]} sockets, matching the baseline.", flush=True)
                 finally:
                     mock.terminate()
                     mock.wait(timeout=10)

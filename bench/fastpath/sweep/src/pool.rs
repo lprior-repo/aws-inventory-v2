@@ -86,18 +86,19 @@ impl ConnPool {
 
     /// Keeps a connection for the next chain to `key`. A connection that is not reusable is
     /// dropped, and so is the oldest idle one when the host is full.
-    pub fn put(&self, key: HostKey, conn: Conn, now: Instant) {
+    #[cfg(test)]
+    fn put(&self, key: HostKey, conn: Conn, now: Instant) {
         let Ok(permit) = self.slots.clone().try_acquire_owned() else {
             return;
         };
         self.put_credited(key, CreditedConn { conn, permit }, now);
     }
 
-    pub fn put_credited(&self, key: HostKey, credited: CreditedConn, now: Instant) {
-        let conn = &credited.conn;
-        if !conn.is_reusable() || self.per_host == 0 {
+    pub fn put_credited(&self, key: HostKey, mut credited: CreditedConn, now: Instant) {
+        if self.per_host == 0 || !credited.conn.is_reusable() {
             return;
         }
+        credited.conn.trim();
         let mut map = self.lock();
         self.purge(&mut map, now);
         let list = map.entry(key).or_default();
@@ -111,13 +112,21 @@ impl ConnPool {
     }
 
     /// Checks out a matching idle socket first. Otherwise reserves one global socket slot;
-    /// when only nonmatching idle sockets occupy the cap, evicts one before waiting.
+    /// when only nonmatching idle sockets occupy the cap, evicts one to free a credit.
     pub fn checkout(
         &self,
         key: &HostKey,
         now: Instant,
         skip_idle: bool,
     ) -> Result<Checkout, &'static str> {
+        if self.per_host == 0 {
+            return self
+                .slots
+                .clone()
+                .try_acquire_owned()
+                .map(Checkout::Open)
+                .map_err(|_| "ConnectionPoolExhausted");
+        }
         let mut map = self.lock();
         self.purge(&mut map, now);
         loop {
