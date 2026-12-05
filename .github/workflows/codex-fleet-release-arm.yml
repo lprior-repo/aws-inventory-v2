@@ -1,0 +1,49 @@
+name: Fleet optimized release verification on ARM64
+
+on:
+  push:
+    branches: [codex/fleet-release-arm-ci]
+
+permissions:
+  contents: read
+
+jobs:
+  optimized:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 235
+    env:
+      REVIEW_SOURCE: ed723577b12220c005c9fe82ab23b2fe5d492636
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ed723577b12220c005c9fe82ab23b2fe5d492636
+          lfs: true
+          persist-credentials: false
+      - name: Restore pinned catalog sources and compiler
+        run: |
+          git submodule update --init --depth 1 -- .local/aws-models
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup default 1.100.0
+          test "$(git rev-parse HEAD)" = "$REVIEW_SOURCE"
+          rustc --version
+          uname -m
+          sudo apt-get update -q
+          sudo apt-get install -y -q cmake pkg-config lld
+      - name: Bootstrap SDK-free catalog and verify manifest
+        run: |
+          cargo run --locked -j 2 -p inventory-harness --no-default-features \
+            --bin inventory-catalog-bootstrap -- --root .
+          sha256sum --check MANIFEST.sha256
+      - name: Build the official optimized fleet binary with one compiler job
+        run: |
+          set -euo pipefail
+          df -h "$GITHUB_WORKSPACE"
+          cargo rustc --locked --release --bin aws-inventory \
+            --features fleet,memory-shadow -j 1 -- \
+            -C link-arg=-fuse-ld=lld -C link-arg=-Wl,--threads=1
+          file target/release/aws-inventory
+          target/release/aws-inventory --version
+          target/release/aws-inventory fleet --help
+          df -h "$GITHUB_WORKSPACE"
