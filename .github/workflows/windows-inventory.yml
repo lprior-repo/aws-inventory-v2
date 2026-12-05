@@ -40,7 +40,7 @@ jobs:
           - { platform: linux-x64, runner: ubuntu-24.04, triple: x86_64-unknown-linux-gnu, binary: aws-inventory, jobs: 2 }
           - { platform: macos-arm64, runner: macos-15, triple: aarch64-apple-darwin, binary: aws-inventory, jobs: 1 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 350
     defaults:
       run:
         shell: pwsh
