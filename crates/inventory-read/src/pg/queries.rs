@@ -32,11 +32,19 @@ pub(super) fn pattern(text: &str) -> String {
 
 // Keep the account equality visible to generic prepared plans. The optional
 // predicate still handles unscoped reads without changing bind positions.
-fn account_filter(filter: &ResourceFilter) -> &'static str {
-    if filter.account.is_some() {
-        "r.account=$1"
-    } else {
+fn account_filter(filter: &ResourceFilter, c_seek: bool) -> &'static str {
+    // Account filters coming through QuerySpec are AccountId-validated (12 ASCII
+    // digits). Direct ResourceFilter users may supply arbitrary strings, for which
+    // changing collation could alter matching semantics; keep the old predicate then.
+    let canonical = filter.account.as_deref().is_some_and(|account| {
+        account.len() == 12 && account.bytes().all(|byte| byte.is_ascii_digit())
+    });
+    if !canonical {
         "($1::text IS NULL OR r.account=$1)"
+    } else if c_seek {
+        "r.account COLLATE \"C\"=$1"
+    } else {
+        "r.account=$1"
     }
 }
 
@@ -57,7 +65,7 @@ pub(super) async fn count_filtered(
     let mut builder = sqlx::QueryBuilder::<Postgres>::new(
         "SELECT count(*) AS count FROM inventory.resources r WHERE ",
     );
-    builder.push(account_filter(filter)).push(FILTER);
+    builder.push(account_filter(filter, false)).push(FILTER);
     #[cfg(test)]
     probes::query();
     let row = bind_filter(builder.build(), filter)
@@ -78,7 +86,7 @@ pub(super) async fn fetch_page(
         .push("(SELECT r.account,r.region,r.kind,r.id,r.name,r.content_hash,r.first_seen,r.last_changed FROM ")
         .push(RESOURCE_SOURCE)
         .push(" WHERE ")
-        .push(account_filter(filter))
+        .push(account_filter(filter, true))
         .push(FILTER);
     // A distinct continuation statement lets even a generic plan seek on the tuple.
     if cursor.is_some() {
@@ -351,4 +359,31 @@ pub(super) fn unsigned(row: &PgRow, column: &str) -> Result<u64, StoreError> {
 fn page_limit(limit: usize) -> Result<i64, StoreError> {
     i64::try_from(limit.checked_add(1).ok_or(StoreError::PageLimit)?)
         .map_err(|_| StoreError::PageLimit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn account_seek_uses_c_collation_only_for_valid_account_ids() {
+        let valid = ResourceFilter {
+            account: Some("111111111111".to_owned()),
+            ..ResourceFilter::default()
+        };
+        assert_eq!(account_filter(&valid, false), "r.account=$1");
+        assert_eq!(account_filter(&valid, true), "r.account COLLATE \"C\"=$1");
+        let arbitrary = ResourceFilter {
+            account: Some("account-b".to_owned()),
+            ..ResourceFilter::default()
+        };
+        assert_eq!(
+            account_filter(&arbitrary, true),
+            "($1::text IS NULL OR r.account=$1)"
+        );
+        assert_eq!(
+            account_filter(&ResourceFilter::default(), true),
+            "($1::text IS NULL OR r.account=$1)"
+        );
+    }
 }
