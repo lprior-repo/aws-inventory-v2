@@ -115,6 +115,10 @@ jobs:
         run: cargo +1.100.0 build --locked --release -p cmdb-bench --no-default-features
       - name: Database smoke with owned server and cleanup
         run: target/release/cmdb-bench suite postgres-fixture -- target/release/cmdb-bench suite run --profile smoke --family database --samples 2 --warmup 1 --out target/suite-postgres-smoke
+      - name: Existing PostgreSQL consumer regression tests
+        run: |
+          set -o pipefail
+          target/release/cmdb-bench suite postgres-fixture -- cargo +1.100.0 test --locked -p cmdb-bench --no-default-features --bin cmdb-bench -- --ignored --test-threads=1 2>&1 | tee target/suite-postgres-smoke/postgres-regressions.log
       - name: Publish raw observations and diagnostics
         if: always()
         uses: actions/upload-artifact@v4
