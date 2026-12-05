@@ -1,0 +1,49 @@
+name: Windows IAM catalog publication proof
+
+on:
+  push:
+    branches: [codex/windows-iam-bootstrap-ci]
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      RUST_TOOLCHAIN: 1.100.0-x86_64-pc-windows-msvc
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - name: Preserve pinned checkout bytes
+        run: |
+          git config --global core.autocrlf false
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git config --global core.longpaths true
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 10ba3c7fa1340f2b3f8d85f4dfee8d27511dceb5
+          lfs: true
+          persist-credentials: false
+      - name: Restore pinned models and compiler
+        run: |
+          $head = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $head -ne '10ba3c7fa1340f2b3f8d85f4dfee8d27511dceb5') { throw 'Unexpected source revision' }
+          git submodule update --init --depth 1 -- .local/aws-models
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal
+      - name: Bootstrap and replace generated IAM files twice
+        run: |
+          cargo "+$env:RUST_TOOLCHAIN" run --locked --release -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $first = (Get-FileHash 'catalog/aws-api.catalog' -Algorithm SHA256).Hash.ToLowerInvariant()
+          & ./target/release/inventory-catalog-bootstrap.exe --root .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $second = (Get-FileHash 'catalog/aws-api.catalog' -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($first -ne '36db128af6bf10c6628d3f5dd88405c2490756a0e404008f22a790a3131c7cbe' -or $first -ne $second) { throw "Unstable catalog digest: $first, $second" }
+          "Reproduced pinned catalog SHA-256 twice: $second"
