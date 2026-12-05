@@ -87,6 +87,8 @@ struct Db {
     writers: Writers,
     /// Schema setup, while it runs. The failure path waits for it first.
     setup: Option<JoinHandle<Result<()>>>,
+    /// Writer tasks stay owned by the database until cleanup has made their COPYs inert.
+    writer_tasks: Vec<JoinHandle<Result<u64>>>,
 }
 
 impl Db {
@@ -113,18 +115,29 @@ impl Db {
                 count: writers,
             },
             setup: None,
+            writer_tasks: Vec::new(),
         })
     }
 
-    /// Marks the sweep failed, then deletes what it wrote. The control connection may be
-    /// stuck in setup, so the setup task is aborted and the control connection dropped,
-    /// and the failure path uses a fresh connection. Each step is bounded, and errors are
-    /// dropped: the original error is what the user needs to see.
+    /// Marks the sweep failed, then deletes what it wrote. All setup and writer tasks are
+    /// joined before failure handling: dropping a writer handle would detach a COPY that
+    /// could still commit after cleanup. The control connection remains alive until the
+    /// failure transaction is done, so its advisory lock covers the whole cleanup.
     async fn fail(&mut self, error: &Error) {
         if let Some(task) = self.setup.take() {
             task.abort();
-            let _ = tokio::time::timeout(FAIL_STEP, task).await;
+            let _ = task.await;
         }
+        for task in &self.writer_tasks {
+            task.abort();
+        }
+        for task in self.writer_tasks.drain(..) {
+            let _ = task.await;
+        }
+        // Setup may have left a transaction open. Roll it back while retaining the
+        // connection (and therefore the critical advisory lock) through cleanup.
+        pg::rollback(&self.control).await;
+
         let connected = tokio::time::timeout(
             FAIL_STEP,
             pg::conn::connect(
@@ -137,20 +150,18 @@ impl Db {
         let Ok(Ok(fresh)) = connected else {
             return;
         };
-        // Replacing the Arc drops the old control connection, once the aborted setup task
-        // has released its clone. The server then ends any transaction it had open.
-        self.control = Arc::new(fresh);
+        let fresh = Arc::new(fresh);
         // Rows are deleted only if this call marked the sweep failed. If the final commit
         // won the race, the sweep is complete and its rows stay.
         let marked = tokio::time::timeout(
             FAIL_STEP,
-            pg::mark_failed(&self.control, self.sweep_id, &error.to_string()),
+            pg::mark_failed(&fresh, self.sweep_id, &error.to_string()),
         )
         .await;
         if let Ok(Ok(true)) = marked {
             let _ = tokio::time::timeout(
                 FAIL_STEP * 2,
-                pg::delete_sweep_rows(&self.control, fastpath::ops::ALL, self.sweep_id),
+                pg::delete_sweep_rows(&fresh, fastpath::ops::ALL, self.sweep_id),
             )
             .await;
         }
@@ -193,13 +204,14 @@ async fn load_tls(
         .map_err(|_| Error::Usage("TLS setup panicked".into()))?
 }
 
-async fn open_database(cfg: &Config) -> Result<(Option<Db>, Duration)> {
+async fn open_database(cfg: &Config, slot: &mut Option<Db>) -> Result<Duration> {
     let started = Instant::now();
-    let db = match &cfg.database_url {
-        Some(url) => Some(Db::open(url, cfg.pg_ca_file.as_deref(), cfg.writers).await?),
-        None => None,
-    };
-    Ok((db, started.elapsed()))
+    if let Some(url) = &cfg.database_url {
+        // Publish the reserved handle before the other startup branches complete. If
+        // startup exceeds grace, run() can still fail this sweep and release its lock.
+        *slot = Some(Db::open(url, cfg.pg_ca_file.as_deref(), cfg.writers).await?);
+    }
+    Ok(started.elapsed())
 }
 
 fn warn_if_expiring(loaded: &creds::Loaded, deadline: Duration) {
@@ -228,25 +240,29 @@ async fn sweep(
 ) -> Result<Report> {
     // Credentials, TLS roots and the database open run together.
     let (opened, loaded, tls) = tokio::join!(
-        open_database(cfg),
+        open_database(cfg, slot),
         load_credentials(cfg.profile.clone()),
         load_tls(cfg.ca_file.clone()),
     );
-    let (db, setup_time) = opened?;
-    *slot = db;
+    let setup_time = opened?;
     let (loaded, credentials_time) = loaded?;
     let tls = tls?;
     warn_if_expiring(&loaded, cfg.deadline);
     let ops = fastpath::ops::ALL;
 
     let pool = Arc::new(BufferPool::default());
-    let mut writer_tasks: Vec<JoinHandle<Result<u64>>> = Vec::new();
     let mut sink = None;
     if let Some(db) = slot.as_mut() {
         let (tx, rx) = async_channel::bounded::<Batch>(CHANNEL_CAPACITY);
         let (ready_tx, ready_rx) = watch::channel(Setup::Pending);
         let queue: Queue = rx;
-        writer_tasks = writer::spawn(&db.writers, queue, ready_rx, pool.clone(), stop_tx.clone());
+        db.writer_tasks = writer::spawn(
+            &db.writers,
+            queue,
+            ready_rx,
+            pool.clone(),
+            stop_tx.clone(),
+        );
         db.setup = Some(tokio::spawn(prepare_schema(
             db.control.clone(),
             db.sweep_id,
@@ -295,7 +311,10 @@ async fn sweep(
             .and_then(|r| r),
         None => Ok(()),
     };
-    let written = join_writers(writer_tasks).await;
+    let written = match slot.as_mut() {
+        Some(db) => join_writers(std::mem::take(&mut db.writer_tasks)).await,
+        None => Ok(0),
+    };
     let collection_time = collection_started.elapsed();
     setup_result?;
     written?;
