@@ -18,6 +18,10 @@ async fn fleet_parallel_worker_deadline_releases_claims_and_preserves_resume_cur
 }
 
 async fn exercise(session: &mut Session, script: &Script) -> Result<()> {
+    // Keep the selected roots stable across baseline and deadline runs. The deadline
+    // scenario intentionally gates only the EC2 continuation; changing selectors after
+    // baseline would make the sibling outcome depend on a different plan.
+    parallel_budget(session, 40)?;
     let baseline = session
         .fixture
         .collect(&session.peer, session.database.url())
@@ -45,12 +49,18 @@ async fn exercise(session: &mut Session, script: &Script) -> Result<()> {
     );
     let report = artifacts::receipt(&directory, &output).await?;
     artifacts::status(&report, "partial", 2, false, true, true)?;
+    let first_outcome = fixture::outcome(&report, FIRST)?;
+    let second_outcome = fixture::outcome(&report, SECOND)?;
+    ensure!(
+        first_outcome == "timed_out" && second_outcome == "complete",
+        "deadline account outcomes differ: first={first_outcome}, second={second_outcome}, receipt={report}"
+    );
     artifacts::fleet_outcomes(&directory, &report, "timed_out", "complete").await?;
     ensure!(
         fixture::number(&report, "/phases/durable_collection_elapsed_ms")? < 8_000,
         "parallel deadline failed to cancel blocked work promptly"
     );
-    assertions::sql_state(session, Image::Changed).await?;
+    assertions::sql_state_with_buckets(session, Image::Changed, 0).await?;
     artifacts::exports(session, &directory, &report, Image::Changed).await?;
     let checkpoint = assertions::checkpoint(session).await?;
     ensure!(

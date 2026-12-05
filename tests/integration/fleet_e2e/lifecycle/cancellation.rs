@@ -7,14 +7,15 @@ use assertions::{Checkpoint, checkpoint, sibling_completed};
 async fn cancelled_warm_job_preserves_committed_cursor_and_recovers_in_the_same_daemon()
 -> Result<()> {
     let script = Script::new(Phase::Unchanged);
-    let session = Session::new(
+    let mut session = Session::new(
         &[FIRST.to_owned(), SECOND.to_owned()],
-        1,
+        2,
         3,
         Behavior::Scripted(Arc::clone(&script)),
     )
     .await?;
     let result = async {
+        session.fixture.configure_probe(1, &json!({}), None, &json!({}))?;
         let worker = Worker::launch(&session).await?;
         let exercised = tokio::time::timeout(DEADLINE, exercise(&session, &worker, &script)).await;
         let exercised = match exercised { Ok(result) => result, Err(error) => Err(error.into()) };
