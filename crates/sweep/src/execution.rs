@@ -296,6 +296,13 @@ fn connection_limit(limit: Option<descriptors::SoftLimit>) -> usize {
 fn raise_nofile_soft_limit(
     configured: Option<descriptors::SoftLimit>,
 ) -> Option<descriptors::SoftLimit> {
+    raise_nofile_soft_limit_unix(configured)
+}
+
+#[cfg(unix)]
+fn raise_nofile_soft_limit_unix(
+    configured: Option<descriptors::SoftLimit>,
+) -> Option<descriptors::SoftLimit> {
     use nix::sys::resource::{Resource, getrlimit, setrlimit};
 
     let (soft, hard) = match getrlimit(Resource::RLIMIT_NOFILE) {
@@ -326,6 +333,13 @@ fn raise_nofile_soft_limit(
         }
         _ => Some(descriptors::SoftLimit::Files(after)),
     }
+}
+
+#[cfg(not(unix))]
+fn raise_nofile_soft_limit_unix(
+    configured: Option<descriptors::SoftLimit>,
+) -> Option<descriptors::SoftLimit> {
+    configured
 }
 
 fn pool_settings(config: &SweepConfig) -> Result<(Duration, usize), SweepError> {

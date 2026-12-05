@@ -22,7 +22,6 @@ futures-util.workspace = true
 tracing.workspace = true
 sha2.workspace = true
 uuid = { version = "1.29.2", features = ["v4"] }
-nix = { version = "0.31.3", features = ["resource"] }
 
 [features]
 default = []
@@ -40,3 +39,6 @@ tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_
 
 [lints]
 workspace = true
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.31.3", features = ["resource"] }
