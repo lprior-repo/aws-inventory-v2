@@ -1,4 +1,4 @@
-name: Fleet ARM64 integration confirmation
+name: Fleet ARM64 integration confirmation with retained build
 
 on:
   push:
@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 992196807bfe156c2f112ed5595f977d058c672a
+          ref: a42275d064bbe70b9d0a0681da4056905154b541
           lfs: true
           persist-credentials: false
 
@@ -52,9 +52,12 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: target/debug
-          key: fleet-arm-test-rust-1.100-locked-${{ hashFiles('Cargo.lock') }}
+          key: fleet-arm-test-rust-1.100-locked-${{ hashFiles('Cargo.lock') }}-a42275d064bbe70b9d0a0681da4056905154b541
+          restore-keys: |
+            fleet-arm-test-rust-1.100-locked-${{ hashFiles('Cargo.lock') }}-
 
       - name: Compile the AWS Inventory integration target
+        id: fleet_compile
         env:
           RUSTFLAGS: "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--threads=1"
         run: |
@@ -62,14 +65,6 @@ jobs:
           df -h "$GITHUB_WORKSPACE"
           cargo test --locked -j 1 --features fleet,memory-shadow --test integration --no-run
           du -sh target/debug
-
-      - name: Retain the built dependencies for exact follow-up runs
-        if: always() && steps.fleet_cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        continue-on-error: true
-        with:
-          path: target/debug
-          key: fleet-arm-test-rust-1.100-locked-${{ hashFiles('Cargo.lock') }}
 
       - name: Start disposable PostgreSQL 18 TLS loopback
         run: |
@@ -140,3 +135,11 @@ jobs:
           if [[ -n "${FLEET_PG_WORK:-}" && -f "$FLEET_PG_WORK/data/postmaster.pid" ]]; then
             pg_ctl -D "$FLEET_PG_WORK/data" -m fast -w stop || true
           fi
+
+      - name: Retain the built dependencies for exact follow-up runs
+        if: ${{ !cancelled() && steps.fleet_compile.outcome == 'success' && steps.fleet_cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: target/debug
+          key: fleet-arm-test-rust-1.100-locked-${{ hashFiles('Cargo.lock') }}-a42275d064bbe70b9d0a0681da4056905154b541

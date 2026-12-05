@@ -7,7 +7,7 @@ use crate::inventory::{
     work::transitions::{encode_scope, put_text},
 };
 use inventory_core::inventory::{AccountId, ScopeOutcome};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::{Connection, PgConnection, Postgres, Row, Transaction};
 use tokio_util::sync::CancellationToken;
 
 const TRACE_ITEMS: usize = 100_000;
@@ -28,6 +28,11 @@ const VERIFIED: &str = "SELECT \
     count(*) FILTER (WHERE outcome<>'complete' AND NOT (outcome='unobserved' AND detail IS NOT DISTINCT FROM $2)) AS incomplete, \
     (SELECT count(*) FROM (SELECT account,region,kind,id FROM inventory.resource_scopes WHERE observed_sweep=$1 GROUP BY account,region,kind,id) r) AS resources \
     FROM inventory.scope_outcomes WHERE sweep_id=$1";
+
+enum PublishConnectionResult {
+    Cancelled,
+    Finished(Result<ChangeStats, StoreError>),
+}
 
 impl PgStore {
     /// Reject persisted account history before an expensive volatile scan.
@@ -77,59 +82,104 @@ impl PgStore {
         mut trace: MemoryTrace,
         cancellation: &CancellationToken,
     ) -> Result<ChangeStats, StoreError> {
-        let (first, last) = self.validate_shadow(&trace)?;
-        let prepare = async {
-            if sqlx::query_scalar::<_, String>("SHOW fsync")
-                .fetch_one(&self.pool)
-                .await?
-                != "on"
-            {
-                return Err(StoreError::Invalid(
-                    "memory shadow durable publication requires fsync=on",
-                ));
-            }
-            let mut tx = self
-                .pool
-                .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED")
-                .await?;
-            // Same lock order as the normal commit plan. Its account-wide
-            // retirement is safe only under the exclusive reference fence.
-            lease::references(&mut tx, true).await?;
-            lease::lock(&mut tx).await?;
-            sqlx::query("SET LOCAL synchronous_commit=on")
-                .execute(&mut *tx)
-                .await?;
-            admit(&mut tx, &trace.account, &trace.sweep, first).await?;
-            let mut pending = outbox::Pending::default();
-            let mut stats = self
-                .replay_shadow(&mut tx, &mut trace, &mut pending, first)
-                .await?;
-            let completed = completion::drain(
-                self,
-                &mut tx,
-                &trace.sweep,
-                &trace.account,
-                last,
-                &mut pending,
-            )
-            .await?;
-            completion::add(&mut stats, completed)?;
-            verify(&mut tx, &trace).await?;
-            pending.flush(&mut tx).await?;
-            Ok::<_, StoreError>((tx, stats))
-        };
-        let (tx, stats) = tokio::select! {
+        let bounds = self.validate_shadow(&trace)?;
+        let mut connection = tokio::select! {
             biased;
             () = cancellation.cancelled() => return Err(StoreError::Cancelled),
-            result = prepare => result?,
+            result = self.pool.acquire() => result?,
+        };
+        match self
+            .publish_memory_shadow_on_connection(&mut connection, &mut trace, bounds, cancellation)
+            .await
+        {
+            PublishConnectionResult::Cancelled => {
+                // The helper has dropped its borrowed transaction before
+                // returning, so this detaches only the interrupted socket.
+                drop(connection.detach());
+                Err(StoreError::Cancelled)
+            }
+            PublishConnectionResult::Finished(result) => result,
+        }
+    }
+
+    async fn publish_memory_shadow_on_connection(
+        &self,
+        connection: &mut PgConnection,
+        trace: &mut MemoryTrace,
+        (first, last): (i64, i64),
+        cancellation: &CancellationToken,
+    ) -> PublishConnectionResult {
+        let fsync = tokio::select! {
+            biased;
+            () = cancellation.cancelled() => return PublishConnectionResult::Cancelled,
+            result = sqlx::query_scalar::<_, String>("SHOW fsync").fetch_one(&mut *connection) => match result {
+                Ok(value) => value,
+                Err(error) => return PublishConnectionResult::Finished(Err(error.into())),
+            },
+        };
+        if fsync != "on" {
+            return PublishConnectionResult::Finished(Err(StoreError::Invalid(
+                "memory shadow durable publication requires fsync=on",
+            )));
+        }
+        let begun = tokio::select! {
+            biased;
+            () = cancellation.cancelled() => return PublishConnectionResult::Cancelled,
+            result = connection.begin_with("BEGIN ISOLATION LEVEL READ COMMITTED") => result,
+        };
+        let mut tx = match begun {
+            Ok(tx) => tx,
+            Err(error) => return PublishConnectionResult::Finished(Err(error.into())),
+        };
+        let prepared = tokio::select! {
+            biased;
+            () = cancellation.cancelled() => Err(StoreError::Cancelled),
+            result = async {
+                // Same lock order as the normal commit plan. Its account-wide
+                // retirement is safe only under the exclusive reference fence.
+                lease::references(&mut tx, true).await?;
+                lease::lock(&mut tx).await?;
+                sqlx::query("SET LOCAL synchronous_commit=on")
+                    .execute(&mut *tx)
+                    .await?;
+                admit(&mut tx, &trace.account, &trace.sweep, first).await?;
+                let mut pending = outbox::Pending::default();
+                let mut stats = self
+                    .replay_shadow(&mut tx, trace, &mut pending, first)
+                    .await?;
+                let completed = completion::drain(
+                    self,
+                    &mut tx,
+                    &trace.sweep,
+                    &trace.account,
+                    last,
+                    &mut pending,
+                )
+                .await?;
+                completion::add(&mut stats, completed)?;
+                verify(&mut tx, trace).await?;
+                pending.flush(&mut tx).await?;
+                Ok::<_, StoreError>(stats)
+            } => result,
+        };
+        let stats = match prepared {
+            Ok(stats) => stats,
+            Err(error) if matches!(error, StoreError::Cancelled) => {
+                drop(tx);
+                return PublishConnectionResult::Cancelled;
+            }
+            Err(error) => return PublishConnectionResult::Finished(Err(error)),
         };
         if cancellation.is_cancelled() {
-            return Err(StoreError::Cancelled);
+            drop(tx);
+            return PublishConnectionResult::Cancelled;
         }
         // Never race cancellation with COMMIT: cancellation during COMMIT
         // cannot establish whether PostgreSQL committed. Await its result.
-        tx.commit().await?;
-        Ok(stats)
+        match tx.commit().await {
+            Ok(()) => PublishConnectionResult::Finished(Ok(stats)),
+            Err(error) => PublishConnectionResult::Finished(Err(error.into())),
+        }
     }
 
     fn validate_shadow(&self, trace: &MemoryTrace) -> Result<(i64, i64), StoreError> {
