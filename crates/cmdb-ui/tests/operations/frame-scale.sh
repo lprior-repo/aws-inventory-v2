@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Requires GNU coreutils `timeout` for bounded captures and descendant cleanup.
 set -euo pipefail
 umask 077
 
@@ -8,7 +9,20 @@ ui_bin=${CMDB_UI_BIN:-$build_dir/fast/cmdb-ui}
 harness_bin=${INVENTORY_HARNESS_BIN:-$build_dir/debug/inventory-harness}
 artifacts=$(mktemp -d "${CMDB_FRAME_ARTIFACTS:-${TMPDIR:-/tmp}}/cmdb-frame-scale.XXXXXXXX")
 frame_seconds=${CMDB_FRAME_SECONDS:-12}
+capture_timeout=${CMDB_FRAME_CAPTURE_TIMEOUT_S:-180}
+kill_grace=${CMDB_FRAME_CAPTURE_KILL_GRACE_S:-5}
 warm_budget=${CMDB_FRAME_WARM_P95_MS:-}
+if ! command -v timeout >/dev/null 2>&1; then
+    echo "frame-scale.sh requires the timeout command" >&2
+    exit 2
+fi
+for setting in capture_timeout kill_grace; do
+    value=${!setting}
+    if ! awk -v n="$value" 'BEGIN { exit !(n ~ /^[0-9]+([.][0-9]+)?$/ && n+0 > 0) }'; then
+        echo "${setting} must be a positive number of seconds" >&2
+        exit 2
+    fi
+done
 if [[ -n $warm_budget ]] && ! awk -v n="$warm_budget" 'BEGIN { exit !(n ~ /^[0-9]+([.][0-9]+)?$/ && n+0 > 0) }'; then
     echo "CMDB_FRAME_WARM_P95_MS must be a positive number of milliseconds" >&2
     exit 2
@@ -29,7 +43,8 @@ printf 'Dense frame artifacts: %s\nCache: %s\n' "$artifacts" "$cache_dir"
 for run in "$first_run" warm; do
     mkdir -p -- "$artifacts/$run"
     log="$artifacts/frame-$run.log"
-    if ! XDG_STATE_HOME="$artifacts/$run/state" "$harness_bin" postgres fixture -- bash -c '
+    set +e
+    XDG_STATE_HOME="$artifacts/$run/state" "$harness_bin" postgres fixture -- bash -c '
         set -euo pipefail
         psql -v ON_ERROR_STOP=1 -v items=500 -v dense_map=on -f "$1/fixture.sql" > "$2/fixture-base.log"
         psql -v ON_ERROR_STOP=1 -f "$1/binary-tree.sql" > "$2/fixture-tree.log"
@@ -39,8 +54,25 @@ for run in "$first_run" warm; do
             exit 1
         fi
         printf "fixture_resources=%s fixture_edges=%s\\n" "${counts%|*}" "${counts#*|}"
-        exec "$3" --database-env INVENTORY_POSTGRES_URL --frame-harness "$4"
-    ' bash "$fixture" "$artifacts/$run" "$ui_bin" "$frame_seconds" > "$log" 2>&1; then
+        set +e
+        timeout --signal=TERM --kill-after="${6}s" "${5}s" \
+            "$3" --database-env INVENTORY_POSTGRES_URL --frame-harness "$4"
+        status=$?
+        set -e
+        if (( status == 124 || status == 137 )); then
+            echo "frame capture exceeded ${5}s (kill grace ${6}s); fixture cleanup will continue" >&2
+        fi
+        exit "$status"
+    ' bash "$fixture" "$artifacts/$run" "$ui_bin" "$frame_seconds" "$capture_timeout" "$kill_grace" > "$log" 2>&1
+    status=$?
+    set -e
+    if (( status != 0 )); then
+        if (( status == 124 || status == 137 )); then
+            echo "$run capture exceeded ${capture_timeout}s (kill grace ${kill_grace}s)" >&2
+        else
+            echo "$run capture failed with status $status" >&2
+        fi
+        echo "Capture log preserved at: $log" >&2
         tail -n 50 "$log" >&2
         exit 1
     fi
