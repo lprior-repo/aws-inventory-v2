@@ -31,6 +31,7 @@ impl Owner {
             bytes: Arc::new(Semaphore::new(options.max_pending_bytes)),
             closing: CancellationToken::new(),
             counters: Arc::new(Counters::default()),
+            account_barriers: std::sync::Mutex::new(std::collections::HashMap::new()),
         });
         let mut tasks = JoinSet::new();
         let mut lanes = Vec::with_capacity(options.lanes);
