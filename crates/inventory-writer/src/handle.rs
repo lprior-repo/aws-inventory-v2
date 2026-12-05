@@ -1,7 +1,7 @@
 use std::{fmt, sync::Arc};
 
 use futures_util::{TryStreamExt, stream};
-use inventory_core::inventory::{AccountId, ScopeOutcome};
+use inventory_core::inventory::{ScopeKey, ScopeOutcome};
 use inventory_engine::inventory::{
     BatchCommit, ChangeStats, CommitResult, FleetLease, MAX_OUTCOME_DETAIL_BYTES, PageCommit,
     PgStore, ScopeFinish, StoreError, WorkLease,
@@ -78,8 +78,8 @@ impl WriterHandle {
         .await
     }
 
-    pub async fn flush_account(&self, account: &AccountId) -> Result<(), StoreError> {
-        self.producer.flush_lane(self.producer.lane(account)?).await
+    pub async fn flush_scope(&self, scope: &ScopeKey) -> Result<(), StoreError> {
+        self.producer.flush_lane(self.producer.lane(scope)?).await
     }
 
     pub async fn flush(&self) -> Result<(), StoreError> {

@@ -24,6 +24,11 @@ pub(super) struct Plan {
     mode: Mode,
 }
 
+pub(super) struct Held<'a> {
+    pub drains: Vec<lifecycle::Drain<'a>>,
+    pub deferred: Option<lifecycle::Deferred<'a>>,
+}
+
 impl Plan {
     pub(super) fn new(prepared: &Prepared<'_>) -> Self {
         let base: BTreeSet<_> = prepared
@@ -71,19 +76,23 @@ impl Plan {
         }
     }
 
-    /// False means the caller must roll back before retrying. Never upgrade the
+    /// None means the caller must roll back before retrying. Never upgrade the
     /// shared reference gate, or acquire additional group locks out of order.
     pub(super) async fn acquire<'a>(
         &mut self,
         tx: &mut Transaction<'_, Postgres>,
         prepared: &'a Prepared<'_>,
-    ) -> Result<Option<Vec<lifecycle::Drain<'a>>>, StoreError> {
+    ) -> Result<Option<Held<'a>>, StoreError> {
         self.gate(tx).await?;
-        let drains = lifecycle::acquire(tx, prepared).await?;
-        if !drains.is_empty() && self.mode == Mode::Shared {
-            self.fallback();
-            return Ok(None);
-        }
+        let fenced = self.mode == Mode::Exclusive;
+        let (drains, deferred) = match lifecycle::acquire(tx, prepared, fenced).await? {
+            lifecycle::Lifecycle::Decided(drains) => (drains, None),
+            lifecycle::Lifecycle::Deferred(deferred) => (Vec::new(), Some(deferred)),
+            lifecycle::Lifecycle::Contended => {
+                self.fallback();
+                return Ok(None);
+            }
+        };
         if self.mode == Mode::Shared {
             if !self.concurrent(tx).await? {
                 return Ok(None);
@@ -98,7 +107,7 @@ impl Plan {
         // A same-lease advance changes the exact lease deadline. If terminal
         // discovery raced another successful commit, this check rejects it.
         prepared.validate_leases(tx).await?;
-        Ok(Some(drains))
+        Ok(Some(Held { drains, deferred }))
     }
 
     async fn gate(&self, tx: &mut Transaction<'_, Postgres>) -> Result<(), StoreError> {

@@ -1,6 +1,8 @@
-//! Queue emptiness is decided under the same lifecycle fence as every admission,
-//! resume, child insertion, and terminal transition. Claims/release only move
-//! between pending states and cannot invalidate this predicate.
+//! Admission, resume, and a draining commit decide queue emptiness under the
+//! exclusive lifecycle fence. Other child insertions and terminal transitions
+//! share the fence and recheck emptiness under the settle latch, held through
+//! COMMIT; a recheck that finds the queue empty retries fenced. Claims/release
+//! only move between pending states and cannot invalidate this predicate.
 
 use super::batching::Prepared;
 use crate::inventory::postgres::lease;
@@ -99,23 +101,23 @@ impl<'a> Transitions<'a> {
         Ok(transitions)
     }
 
-    async fn draining(
-        mut self,
-        tx: &mut Transaction<'_, Postgres>,
-    ) -> Result<Vec<Drain<'a>>, StoreError> {
+    async fn drained(&self, tx: &mut Transaction<'_, Postgres>) -> Result<Vec<String>, StoreError> {
         if self.candidates.is_empty() {
             return Ok(Vec::new());
         }
         let sweeps: Vec<_> = self.candidates.keys().copied().collect();
-        let drained: Vec<String> = sqlx::query_scalar(DRAINS)
+        Ok(sqlx::query_scalar(DRAINS)
             .bind(sweeps)
-            .bind(self.terminal_sweeps)
-            .bind(self.terminal_scopes)
-            .bind(self.child_sweeps)
-            .bind(self.child_scopes)
-            .bind(self.child_unavailable)
+            .bind(&self.terminal_sweeps)
+            .bind(&self.terminal_scopes)
+            .bind(&self.child_sweeps)
+            .bind(&self.child_scopes)
+            .bind(&self.child_unavailable)
             .fetch_all(&mut **tx)
-            .await?;
+            .await?)
+    }
+
+    fn drains(mut self, drained: &[String]) -> Result<Vec<Drain<'a>>, StoreError> {
         drained
             .iter()
             .map(|sweep| {
@@ -129,12 +131,32 @@ impl<'a> Transitions<'a> {
     }
 }
 
-/// Empty means no completion can run. Any nonempty result requires the caller
-/// to own the exclusive reference gate before touching resource state.
+pub(super) struct Deferred<'a>(Transitions<'a>);
+
+impl Deferred<'_> {
+    pub(super) async fn settle(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<bool, StoreError> {
+        if self.0.candidates.is_empty() {
+            return Ok(true);
+        }
+        lease::settle(tx).await?;
+        Ok(self.0.drained(tx).await?.is_empty())
+    }
+}
+
+pub(super) enum Lifecycle<'a> {
+    Decided(Vec<Drain<'a>>),
+    Deferred(Deferred<'a>),
+    Contended,
+}
+
 pub(super) async fn acquire<'a>(
     tx: &mut Transaction<'_, Postgres>,
     prepared: &'a Prepared<'_>,
-) -> Result<Vec<Drain<'a>>, StoreError> {
+    fenced: bool,
+) -> Result<Lifecycle<'a>, StoreError> {
     let definite_transition = prepared.inputs.iter().any(|input| {
         input.item.done()
             || input
@@ -143,12 +165,24 @@ pub(super) async fn acquire<'a>(
                 .is_some_and(|page| !page.children.is_empty())
     });
     if !definite_transition && !terminal(tx, prepared).await?.iter().any(|done| *done) {
-        return Ok(Vec::new());
+        return Ok(Lifecycle::Decided(Vec::new()));
     }
-    lease::lock(tx).await?;
+    if fenced {
+        lease::lock(tx).await?;
+    } else {
+        lease::lock_shared(tx).await?;
+    }
     // Fresh flags after the lifecycle wait include competing terminal commits.
     let transitions = Transitions::new(prepared, terminal(tx, prepared).await?)?;
-    transitions.draining(tx).await
+    let drained = transitions.drained(tx).await?;
+    if fenced {
+        return Ok(Lifecycle::Decided(transitions.drains(&drained)?));
+    }
+    Ok(if drained.is_empty() {
+        Lifecycle::Deferred(Deferred(transitions))
+    } else {
+        Lifecycle::Contended
+    })
 }
 
 async fn terminal(

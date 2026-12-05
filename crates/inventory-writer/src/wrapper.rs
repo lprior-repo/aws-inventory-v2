@@ -100,12 +100,12 @@ impl InventoryStore for BufferedFleetStore<'_> {
     }
     async fn renew_lease(&self, lease: &WorkLease, lease_ms: i64) -> Result<(), StoreError> {
         self.require_account(lease.scope().account())?;
-        self.writer.flush_account(&self.account).await?;
+        self.writer.flush_scope(lease.scope()).await?;
         self.inner.renew_lease(lease, lease_ms).await
     }
     async fn release_lease(&self, lease: WorkLease) -> Result<(), StoreError> {
         self.require_account(lease.scope().account())?;
-        self.writer.flush_account(&self.account).await?;
+        self.writer.flush_scope(lease.scope()).await?;
         self.inner.release_lease(lease).await
     }
     async fn discover_active_sweep(&self) -> Result<Option<SweepId>, StoreError> {
@@ -128,7 +128,7 @@ impl InventoryStore for BufferedFleetStore<'_> {
         self.inner.resume_sweep(sweep, account).await
     }
     async fn sweep_summary(&self, sweep: &SweepId) -> Result<SweepSummary, StoreError> {
-        self.writer.flush_account(&self.account).await?;
+        self.writer.flush().await?;
         self.inner.sweep_summary(sweep).await
     }
 

@@ -365,10 +365,10 @@ impl PgRunner<'_, '_> {
                     Box::pin(self.collect(target, &account, &store, control, multiplexed)).await
                 }
             };
-            // An accepted page outlives a cancelled ticket. Settle the lane
+            // An accepted page outlives a cancelled ticket. Settle every lane
             // before releasing this account's coordinator lease.
             if let Some(writer) = &self.options.writer {
-                writer.flush_account(&account).await.map_err(|error| {
+                writer.flush().await.map_err(|error| {
                     tracing::warn!(account = target.account(), %error,
                             "writer flush did not establish that accepted account pages settled");
                     RunFailure::failed("shutdown_deadline_leases_may_remain")

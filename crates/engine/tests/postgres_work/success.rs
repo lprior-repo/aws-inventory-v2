@@ -108,3 +108,34 @@ async fn freshness(pool: &PgPool, sweep: &str) -> TestResult<(i64, i64)> {
     .fetch_one(pool)
     .await?)
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_work_given_last_scopes_finish_concurrently_when_drained_then_sweep_completes()
+-> TestResult {
+    run(concurrent_drain).await
+}
+
+async fn concurrent_drain(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
+    for round in 0..24 {
+        let sweep = format!("s{round}");
+        manifest(
+            store,
+            &sweep,
+            &["us-east-1", "us-west-2", "eu-west-1", "ap-south-1"],
+        )
+        .await?;
+        let first = claim(store, &sweep, 100).await?;
+        let second = claim(store, &sweep, 100).await?;
+        let third = claim(store, &sweep, 100).await?;
+        let fourth = claim(store, &sweep, 100).await?;
+        tokio::try_join!(
+            store.finish_scope(first, ScopeOutcome::Complete, 101, None),
+            store.finish_scope(second, ScopeOutcome::Complete, 102, None),
+            store.finish_scope(third, ScopeOutcome::Complete, 103, None),
+            store.finish_scope(fourth, ScopeOutcome::Complete, 104, None),
+        )?;
+        assert_eq!(freshness(pool, &sweep).await?, (1, 104), "sweep {sweep}");
+    }
+    Ok(())
+}

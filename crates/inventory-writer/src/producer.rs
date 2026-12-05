@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use inventory_core::inventory::AccountId;
+use inventory_core::inventory::ScopeKey;
 use inventory_engine::inventory::{
     BatchCommit, BatchCounts, ChangeStats, ScopeFinish, StoreError, WorkCommit, WorkCommitResult,
 };
@@ -143,7 +143,7 @@ impl Producer {
                 "work item exceeds configured group-commit byte bound",
             ));
         }
-        let lane = self.lane(item.lease().scope().account())?;
+        let lane = self.lane(item.lease().scope())?;
         let deadline = self.deadline()?;
         let admission = self.reserve_lane(lane, deadline).await?;
         let payload = self.reserve_bytes(bytes, deadline).await?;
@@ -221,14 +221,10 @@ impl Producer {
             .map_err(|_| error::unknown())
     }
 
-    pub fn lane(&self, account: &AccountId) -> Result<usize, StoreError> {
-        let account = account
-            .as_str()
-            .parse::<u64>()
-            .map_err(|_| StoreError::Invalid("invalid typed account"))?;
+    pub fn lane(&self, scope: &ScopeKey) -> Result<usize, StoreError> {
         let lanes = u64::try_from(self.lanes.len())
             .map_err(|_| StoreError::Invalid("writer lane count"))?;
-        let lane = account
+        let lane = shard(scope)
             .checked_rem(lanes)
             .ok_or(StoreError::Invalid("writer has no lanes"))?;
         usize::try_from(lane).map_err(|_| StoreError::Invalid("writer lane index overflow"))
@@ -262,4 +258,19 @@ impl Producer {
         self.shared.closing.cancel();
         self.shared.bytes.close();
     }
+}
+
+fn shard(scope: &ScopeKey) -> u64 {
+    let hash = [
+        scope.account().as_str(),
+        scope.region().as_str(),
+        scope.service().as_str(),
+    ]
+    .into_iter()
+    .fold(0xcbf2_9ce4_8422_2325_u64, |hash, part| {
+        part.bytes().chain([0xff]).fold(hash, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+        })
+    });
+    hash ^ (hash >> 32)
 }
