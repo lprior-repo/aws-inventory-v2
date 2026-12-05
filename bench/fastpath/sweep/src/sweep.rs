@@ -124,16 +124,15 @@ impl Db {
     /// could still commit after cleanup. The control connection remains alive until the
     /// failure transaction is done, so its advisory lock covers the whole cleanup.
     async fn fail(&mut self, error: &Error) {
-        if let Some(task) = self.setup.take() {
+        if let Some(task) = self.setup.as_mut() {
             task.abort();
             let _ = task.await;
+            self.setup = None;
         }
         for task in &self.writer_tasks {
             task.abort();
         }
-        for task in self.writer_tasks.drain(..) {
-            let _ = task.await;
-        }
+        let _ = join_writers(&mut self.writer_tasks).await;
         // Setup may have left a transaction open. Roll it back while retaining the
         // connection (and therefore the critical advisory lock) through cleanup.
         pg::rollback(&self.control).await;
@@ -304,15 +303,19 @@ async fn sweep(
         &cfg.home_region,
     )
     .await;
-    let setup_result = match slot.as_mut().and_then(|d| d.setup.take()) {
-        Some(task) => task
-            .await
-            .map_err(|_| Error::Sweep("schema setup panicked".into()))
-            .and_then(|r| r),
+    let setup_result = match slot.as_mut().and_then(|d| d.setup.as_mut()) {
+        Some(task) => {
+            let result = task
+                .await
+                .map_err(|_| Error::Sweep("schema setup panicked".into()))
+                .and_then(|r| r);
+            slot.as_mut().expect("database slot").setup = None;
+            result
+        }
         None => Ok(()),
     };
     let written = match slot.as_mut() {
-        Some(db) => join_writers(std::mem::take(&mut db.writer_tasks)).await,
+        Some(db) => join_writers(&mut db.writer_tasks).await,
         None => Ok(0),
     };
     let collection_time = collection_started.elapsed();
@@ -392,11 +395,16 @@ async fn sweep(
 }
 
 /// Waits for every writer and returns the rows they stored. The first error wins.
-async fn join_writers(tasks: Vec<JoinHandle<Result<u64>>>) -> Result<u64> {
+async fn join_writers(tasks: &mut Vec<JoinHandle<Result<u64>>>) -> Result<u64> {
     let mut stored = 0_u64;
     let mut first_error = None;
-    for task in tasks {
-        match task.await {
+    while let Some(task) = tasks.last_mut() {
+        // Keep the handle in `tasks` until its await completes. If our caller is
+        // cancelled while a COPY is in flight, dropping its future must not detach
+        // the task (and allow the server transaction to commit after cleanup).
+        let result = task.await;
+        tasks.pop();
+        match result {
             Ok(Ok(rows)) => stored += rows,
             Ok(Err(e)) => {
                 first_error.get_or_insert(e);

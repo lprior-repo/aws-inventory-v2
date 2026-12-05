@@ -802,7 +802,7 @@ fn emit_decode_fn(w: &mut String, plan: &Plan, simd: bool, attr: &str) {
         Protocol::AwsQuery => {
             let response = format!("{}Response", plan.name);
             let result = format!("{}Result", plan.name);
-            writeln!(w, "            if c.name(root) != b{response:?} {{ return Err(DecodeError::Type(root)); }}").ok();
+            writeln!(w, "            if c.name(root) != b{response:?} {{ return Err(DecodeError::Type(root.name_start as usize)); }}").ok();
             writeln!(w, "            if root.empty {{ return Ok(x.page); }}").ok();
             writeln!(w, "            loop {{").ok();
             writeln!(w, "                let lt = c.lt()?;").ok();
