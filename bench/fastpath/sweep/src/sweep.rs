@@ -66,17 +66,24 @@ pub async fn run(cfg: Config) -> Result<Report> {
     if let Err(error) = &result {
         // Anything still running stops now and releases its writer sender.
         let _ = stop_tx.send(Stop::Aborted);
-        fail_slot(&mut slot, error).await;
+        if let Some(report) = fail_slot(&mut slot, error).await {
+            timer.abort();
+            return Ok(report);
+        }
     }
     timer.abort();
     result
 }
 
 /// Rolls back and marks the sweep failed, if the sweep has a database.
-async fn fail_slot(slot: &mut Option<Db>, error: &Error) {
+async fn fail_slot(slot: &mut Option<Db>, error: &Error) -> Option<Report> {
     if let Some(db) = slot.as_mut() {
+        if let Some(report) = db.published_report.clone() {
+            return Some(report);
+        }
         db.fail(error).await;
     }
+    None
 }
 
 /// The control connection of one sweep, which holds its lock, and the sweep's id.
@@ -89,6 +96,8 @@ struct Db {
     setup: Option<JoinHandle<Result<()>>>,
     /// Writer tasks stay owned by the database until cleanup has made their COPYs inert.
     writer_tasks: Vec<JoinHandle<Result<u64>>>,
+    /// Report saved immediately after publication, before optional retention work.
+    published_report: Option<Report>,
 }
 
 impl Db {
@@ -116,6 +125,7 @@ impl Db {
             },
             setup: None,
             writer_tasks: Vec::new(),
+            published_report: None,
         })
     }
 
@@ -389,6 +399,11 @@ async fn sweep(
             outcomes: &collected.results,
         };
         stale = pg::finalize(&db.control, &finish).await?;
+        let mut published = Report::build(header(commit_started.elapsed(), None), &collected.results);
+        published.stale_scopes = stale;
+        if let Some(db) = slot.as_mut() {
+            db.published_report = Some(published);
+        }
         // Retention runs after the commit. Its failure does not fail the sweep.
         let tables: Vec<&str> = ops.iter().map(|e| e.meta.table).collect();
         let forget = cfg
