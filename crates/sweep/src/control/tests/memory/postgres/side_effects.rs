@@ -117,42 +117,44 @@ async fn cancellation_during_blocked_shadow_publication_rolls_back_and_releases_
             .execute(&mut blocker)
             .await?;
 
-        let cancellation = CancellationToken::new();
-        let publication = store.publish_memory_shadow_with_cancel(trace, &cancellation);
-        tokio::pin!(publication);
-        let blocked = tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                let blocked: bool = sqlx::query_scalar(
-                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
-                     WHERE datname=current_database() AND wait_event_type='Lock'
-                       AND query ILIKE '%INSERT INTO inventory.sweeps%')",
-                )
-                .fetch_one(&mut blocker)
-                .await?;
-                if blocked {
-                    return Ok::<_, sqlx::Error>(());
+        {
+            let cancellation = CancellationToken::new();
+            let publication = store.publish_memory_shadow_with_cancel(trace, &cancellation);
+            tokio::pin!(publication);
+            let blocked = tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let blocked: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                         WHERE datname=current_database() AND wait_event_type='Lock'
+                           AND query ILIKE '%INSERT INTO inventory.sweeps%')",
+                    )
+                    .fetch_one(&mut blocker)
+                    .await?;
+                    if blocked {
+                        return Ok::<_, sqlx::Error>(());
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
                 }
-                tokio::time::sleep(Duration::from_millis(10)).await;
+            });
+            tokio::select! {
+                _ = &mut publication => {
+                    let _ = sqlx::query("SELECT pg_advisory_unlock(935172, 432291)")
+                        .execute(&mut blocker)
+                        .await;
+                    return Err(StoreError::Invalid("shadow publication bypassed its blocked marker insert").into());
+                }
+                result = blocked => {
+                    result
+                        .map_err(|_| StoreError::Invalid("shadow publication did not block at marker insert"))??;
+                }
             }
-        });
-        tokio::select! {
-            _ = &mut publication => {
-                let _ = sqlx::query("SELECT pg_advisory_unlock(935172, 432291)")
-                    .execute(&mut blocker)
-                    .await;
-                return Err(StoreError::Invalid("shadow publication bypassed its blocked marker insert").into());
-            }
-            result = blocked => {
-                result
-                    .map_err(|_| StoreError::Invalid("shadow publication did not block at marker insert"))??;
-            }
-        }
 
-        cancellation.cancel();
-        let interrupted = tokio::time::timeout(Duration::from_secs(5), &mut publication)
-            .await
-            .map_err(|_| StoreError::Invalid("cancelled shadow publication did not return"))?;
-        assert!(matches!(interrupted, Err(StoreError::Cancelled)));
+            cancellation.cancel();
+            let interrupted = tokio::time::timeout(Duration::from_secs(5), &mut publication)
+                .await
+                .map_err(|_| StoreError::Invalid("cancelled shadow publication did not return"))?;
+            assert!(matches!(interrupted, Err(StoreError::Cancelled)));
+        }
         let unlocked: bool = sqlx::query_scalar("SELECT pg_advisory_unlock(935172, 432291)")
             .fetch_one(&mut blocker)
             .await?;

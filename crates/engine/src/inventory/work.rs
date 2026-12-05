@@ -127,6 +127,9 @@ impl WorkSpec {
     pub fn scope(&self) -> &ScopeKey {
         &self.scope
     }
+    pub fn bindings(&self) -> &[u8] {
+        &self.bindings
+    }
 }
 
 #[derive(Clone, Debug)]

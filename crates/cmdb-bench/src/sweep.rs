@@ -107,7 +107,11 @@ fn snapshot_catalog(source: &Path, work: &Path) -> Result<(PathBuf, String), Str
     let limit = u64::try_from(inventory_core::catalog::MAX_CATALOG_BYTES)
         .map_err(|error| error.to_string())?
         .saturating_add(1);
-    let copied = std::io::copy(&mut input.by_ref().take(limit), &mut output).map_err(text)?;
+    let copied = std::io::copy(
+        &mut std::io::Read::by_ref(&mut input).take(limit),
+        &mut output,
+    )
+    .map_err(text)?;
     if copied == 0 || copied >= limit {
         let _ = std::fs::remove_file(&destination);
         return Err("catalog snapshot is empty or exceeds the size limit".into());
