@@ -11,9 +11,12 @@ use std::path::PathBuf;
 
 mod compare;
 mod generate;
+#[cfg(feature = "desktop")]
 mod layout;
 mod measure;
 mod open;
+mod suite;
+#[cfg(feature = "collector")]
 mod sweep;
 
 mod pipeline;
@@ -23,7 +26,7 @@ mod pipeline_oracle;
 #[cfg(test)]
 mod tests;
 
-const USAGE: &str = "usage: cmdb-bench generate <postgres-url> <catalog> <accounts> <resources-per-account> | measure <postgres-url> | pipeline <postgres-url> <compiled-catalog> <pages-per-scope> <rows-per-page:0..1000> <concurrency:1..64> [<loopback-redis-url> <fresh-cmdb_bench_graph>] | sql-batch <postgres-url> <compiled-catalog> <rows-per-page:1..97> <batches-per-size> <copy-min-rows> | sql-trickle <postgres-url> <compiled-catalog> <rows-per-page:1..97> <pages:1..256> <batch-pages:1..256> <arrival-us:1..1000000> <flush-us:1..1000000> | sweep --collector <path> --profile thin|full|proxy [--runs <1..100>] [--proxy latency_ms=<n>,rps=<n>] [--idle-timeout-ms <1..90000>] [--pool-idle-per-host <n>] [--out <file>] [--catalog <file>] [--work <empty-dir>] [--service <recipe>]... [--server container|native|managed] [--volume named|bind|native-disk] [--build release|debug] | layout <target-nodes:1..4000000> | open --catalog <file> | compare <before> <after>";
+const USAGE: &str = "usage: cmdb-bench suite --help | generate <postgres-url> <catalog> <accounts> <resources-per-account> | measure <postgres-url> | pipeline <postgres-url> <compiled-catalog> <pages-per-scope> <rows-per-page:0..1000> <concurrency:1..64> [<loopback-redis-url> <fresh-cmdb_bench_graph>] | sql-batch <postgres-url> <compiled-catalog> <rows-per-page:1..97> <batches-per-size> <copy-min-rows> | sql-trickle <postgres-url> <compiled-catalog> <rows-per-page:1..97> <pages:1..256> <batch-pages:1..256> <arrival-us:1..1000000> <flush-us:1..1000000> | sweep --collector <path> --profile thin|full|proxy [--runs <1..100>] [--proxy latency_ms=<n>,rps=<n>] [--idle-timeout-ms <1..90000>] [--pool-idle-per-host <n>] [--out <file>] [--catalog <file>] [--work <empty-dir>] [--service <recipe>]... [--server container|native|managed] [--volume named|bind|native-disk] [--build release|debug] | layout <target-nodes:1..4000000> | open --catalog <file> | compare <before> <after>";
 const MAX_RESOURCES: usize = 10_000_000;
 
 #[derive(Debug)]
@@ -31,7 +34,9 @@ enum Command {
     Pipeline(pipeline::Workload),
     SqlBatch(pipeline::BatchWorkload),
     SqlTrickle(pipeline::TrickleWorkload),
+    #[cfg(feature = "collector")]
     Sweep(sweep::args::SweepArgs),
+    Suite(suite::Command),
     Open(open::OpenArgs),
     Compare(compare::CompareArgs),
     Generate {
@@ -43,6 +48,7 @@ enum Command {
     Measure {
         target: BenchDatabase,
     },
+    #[cfg(feature = "desktop")]
     Layout(layout::LayoutArgs),
 }
 
@@ -65,7 +71,12 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Box<
         "pipeline" => parse_pipeline(&mut args),
         "sql-batch" => parse_sql_batch(&mut args),
         "sql-trickle" => parse_sql_trickle(&mut args),
+        #[cfg(feature = "collector")]
         "sweep" => Ok(Command::Sweep(sweep::args::parse(&mut args)?)),
+        "suite" => Ok(Command::Suite(
+            suite::parse(args).map_err(|error| error.to_string())?,
+        )),
+        #[cfg(feature = "desktop")]
         "layout" => Ok(Command::Layout(layout::parse(&mut args)?)),
         "open" => Ok(Command::Open(open::parse(&mut args)?)),
         "compare" => Ok(Command::Compare(compare::parse_args(&mut args)?)),
@@ -191,7 +202,13 @@ async fn main() -> Result<std::process::ExitCode, Box<dyn Error>> {
         Err(error) => return Err(error),
     };
     let result = match command {
+        #[cfg(feature = "collector")]
         Command::Sweep(args) => benchmark_exit(sweep::run(args).await),
+        Command::Suite(args) => {
+            return suite::run(args)
+                .await
+                .map_err(|error| -> Box<dyn Error> { error });
+        }
         Command::Open(args) => open::run(&args).await.map_err(Into::into),
         Command::Compare(args) => {
             return Ok(match compare::run(&args) {
@@ -219,11 +236,13 @@ async fn main() -> Result<std::process::ExitCode, Box<dyn Error>> {
             per_account,
         } => generate(target, catalog, accounts, per_account).await,
         Command::Measure { target } => measure(target).await,
+        #[cfg(feature = "desktop")]
         Command::Layout(args) => layout::run(&args).map_err(Into::into),
     };
     result.map(|()| std::process::ExitCode::SUCCESS)
 }
 
+#[cfg(feature = "collector")]
 fn benchmark_exit(outcome: Result<bool, String>) -> Result<(), Box<dyn Error>> {
     match outcome? {
         true => Ok(()),

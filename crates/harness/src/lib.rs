@@ -16,7 +16,7 @@ pub mod inventory_seed;
 pub mod json;
 #[cfg(feature = "runtime")]
 pub mod package;
-#[cfg(feature = "runtime")]
+#[cfg(feature = "postgres")]
 pub mod postgres;
 #[cfg(feature = "runtime")]
 pub mod probe;
@@ -39,7 +39,7 @@ pub enum HarnessError {
     #[error("{0}")]
     Json(#[from] serde_json::Error),
 
-    #[cfg(feature = "runtime")]
+    #[cfg(feature = "postgres")]
     #[error("{0}")]
     Sqlx(#[from] sqlx::Error),
 
