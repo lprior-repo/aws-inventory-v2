@@ -18,8 +18,11 @@ jobs:
       MAKEPAD_HAL_BACKEND: offscreen
       LIBGL_ALWAYS_SOFTWARE: 'true'
       MESA_SHADER_CACHE_SHOW_STATS: 'true'
+      CMDB_SOURCE_REVISION: e35424caeba9e0543c3c399bb1e5ebbe252825c5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 3
 
       - name: Install software renderer and PostgreSQL
         run: |
@@ -39,7 +42,7 @@ jobs:
 
       - name: Build and lint the desktop application
         run: |
-          git diff --exit-code HEAD^ HEAD -- Cargo.toml Cargo.lock crates/cmdb-ui crates/cmdb-view crates/inventory-read scripts/cmdb-ui-renderer-cache.sh
+          git diff --exit-code "$CMDB_SOURCE_REVISION" HEAD -- Cargo.toml Cargo.lock crates/cmdb-ui crates/cmdb-view crates/inventory-read scripts/cmdb-ui-renderer-cache.sh
           cargo +1.100.0 clippy --locked -p cmdb-ui --bin cmdb-ui -- -D warnings
           cargo +1.100.0 build --locked -p cmdb-ui --bin cmdb-ui
           sha256sum target/debug/cmdb-ui
