@@ -285,8 +285,14 @@ fn scalar_closing_tags_require_the_same_name() {
         list_things_q_accepts("<Id>a</Id>"),
         "matching close is accepted"
     );
-    assert!(!list_things_q_accepts("<Id>a</Ix>"), "same length, other name");
-    assert!(!list_things_q_accepts("<Id>a</ID>"), "same length, other case");
+    assert!(
+        !list_things_q_accepts("<Id>a</Ix>"),
+        "same length, other name"
+    );
+    assert!(
+        !list_things_q_accepts("<Id>a</ID>"),
+        "same length, other case"
+    );
     assert!(
         list_things_q_accepts("<Id>a</Id >"),
         "XML space before > is accepted"

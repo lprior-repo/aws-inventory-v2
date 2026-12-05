@@ -271,9 +271,7 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
             .b
             .get(t.name_start as usize..t.name_end as usize)
             .ok_or(DecodeError::Eof)?;
-        let end = start
-            .checked_add(expected.len())
-            .ok_or(DecodeError::Eof)?;
+        let end = start.checked_add(expected.len()).ok_or(DecodeError::Eof)?;
         if self.b.len() < end {
             return Err(DecodeError::Eof);
         }
