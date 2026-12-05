@@ -117,6 +117,21 @@ fn compatible_reports_compare_using_validated_raw_observations() -> SuiteResult 
 }
 
 #[test]
+fn successful_case_must_report_positive_process_wall_time() -> SuiteResult {
+    let before = fixture(100_000)?;
+    let mut after = fixture(100_000)?;
+    after
+        .results
+        .first_mut()
+        .ok_or("missing result")?
+        .process_wall_ns = 0;
+    check(
+        compare(&before, &after, &options()).is_err(),
+        "successful case with zero process wall time was accepted",
+    )
+}
+
+#[test]
 fn machine_profile_seed_catalog_and_dependency_changes_are_rejected() -> SuiteResult {
     let before = fixture(100_000)?;
     for change in 0..6 {

@@ -122,10 +122,7 @@ pub(super) fn write_json(path: &Path, value: &impl Serialize) -> SuiteResult {
 }
 
 pub(super) fn create_exclusive(path: &Path) -> SuiteResult<std::fs::File> {
-    Ok(OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)?)
+    Ok(OpenOptions::new().write(true).create_new(true).open(path)?)
 }
 
 pub(super) fn read_json<T: DeserializeOwned>(path: &Path) -> SuiteResult<T> {

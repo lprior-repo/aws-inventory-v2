@@ -146,3 +146,17 @@ fn observations_must_match_declared_latency_and_metadata_bounds() -> SuiteResult
     )?;
     Ok(())
 }
+
+#[test]
+fn database_observations_must_report_operation_latencies() -> SuiteResult {
+    let entry = manifest::catalogue(Profile::Smoke)?
+        .into_iter()
+        .find(|entry| matches!(entry, Workload::Database(_)))
+        .ok_or("missing database case")?;
+    let mut sample = observation(100, 1);
+    sample.latencies_ns.clear();
+    check(
+        validate_observation(&entry, &sample).is_err(),
+        "database observation without operation latency was accepted",
+    )
+}

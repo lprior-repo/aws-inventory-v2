@@ -46,9 +46,8 @@ fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let lockfile = root.join("../../Cargo.lock");
     println!("cargo:rerun-if-changed={}", lockfile.display());
-    let bytes = fs::read(&lockfile).unwrap_or_else(|error| {
-        panic!("failed to read {}: {error}", lockfile.display())
-    });
+    let bytes = fs::read(&lockfile)
+        .unwrap_or_else(|error| panic!("failed to read {}: {error}", lockfile.display()));
     let digest = Sha256::digest(bytes);
     let digest = digest
         .iter()
