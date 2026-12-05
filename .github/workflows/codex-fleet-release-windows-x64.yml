@@ -1,4 +1,4 @@
-Windows x64 optimized Inventory release verification
+name: Windows x64 optimized Inventory release verification
 
 on:
   push:
