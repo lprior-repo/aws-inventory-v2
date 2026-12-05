@@ -1,4 +1,4 @@
-name: Windows inventory CLI
+name: Inventory release platforms
 
 on:
   pull_request:
@@ -22,22 +22,37 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-inventory-${{ github.ref }}
-  cancel-in-progress: false
+  group: inventory-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  windows:
-    name: Windows x64 fleet CLI
-    runs-on: windows-2025
+  native:
+    name: Release CLI (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: windows-x64, runner: windows-2025, triple: x86_64-pc-windows-msvc, binary: aws-inventory.exe, jobs: 2 }
+          - { platform: linux-x64, runner: ubuntu-24.04, triple: x86_64-unknown-linux-gnu, binary: aws-inventory, jobs: 2 }
+          - { platform: macos-arm64, runner: macos-15, triple: aarch64-apple-darwin, binary: aws-inventory, jobs: 1 }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
     env:
-      CARGO_BUILD_JOBS: '2'
+      RUST_TOOLCHAIN: 1.100.0-${{ matrix.triple }}
+      CARGO_BUILD_JOBS: ${{ matrix.jobs }}
       CARGO_INCREMENTAL: '0'
       CARGO_TERM_COLOR: never
       AWS_EC2_METADATA_DISABLED: 'true'
+      CLI_PATH: ./target/release/${{ matrix.binary }}
     steps:
-      - name: Allow long paths in Git
-        run: git config --global core.longpaths true
+      - name: Preserve checkout bytes and allow long paths
+        run: |
+          git config --global core.autocrlf false
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git config --global core.longpaths true
 
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
@@ -45,30 +60,50 @@ jobs:
         run: |
           git submodule update --init --depth 1 -- .local/aws-models
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          rustup toolchain install 1.100.0-x86_64-pc-windows-msvc --profile minimal
+          rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          rustc +1.100.0-x86_64-pc-windows-msvc --version
+          $hostInfo = & rustc "+$env:RUST_TOOLCHAIN" -vV
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($hostInfo -notcontains "host: ${{ matrix.triple }}") { throw 'Unexpected compiler host' }
+          $hostInfo
 
       - name: Generate the embedded catalog
-        run: cargo +1.100.0-x86_64-pc-windows-msvc run --locked --release -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
+        run: cargo "+$env:RUST_TOOLCHAIN" run --locked --release -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
 
-      - name: Build the Windows release CLI
-        run: cargo +1.100.0-x86_64-pc-windows-msvc build --locked --release --features fleet,memory-shadow --bin aws-inventory
-
-      - name: Smoke-test the executable without AWS
+      - name: Build the native release CLI
         run: |
-          $cli = './target/release/aws-inventory.exe'
-          & $cli --version
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          cargo "+$env:RUST_TOOLCHAIN" build --locked --release --features fleet,memory-shadow --bin aws-inventory
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $cli sweep --help
+          $timer.Stop()
+          "Release build: $($timer.Elapsed.TotalSeconds.ToString('F3')) seconds" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Verify executable and embedded catalog offline
+        run: |
+          & $env:CLI_PATH --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $cli fleet --help
+          & $env:CLI_PATH sweep --help
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Get-FileHash $cli -Algorithm SHA256
+          & $env:CLI_PATH fleet --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $times = @(1..5 | ForEach-Object {
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            $report = & $env:CLI_PATH catalog --models
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $timer.Stop()
+            if (-not $report) { throw 'Embedded catalog returned no report' }
+            $timer.Elapsed.TotalMilliseconds
+          } | Sort-Object)
+          $exe = Get-Item $env:CLI_PATH
+          $exeHash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash
+          $catalogHash = (Get-FileHash 'catalog/aws-api.catalog' -Algorithm SHA256).Hash
+          "Executable: $($exe.Length) bytes; SHA-256: $exeHash" >> $env:GITHUB_STEP_SUMMARY
+          "Embedded catalog SHA-256: $catalogHash" >> $env:GITHUB_STEP_SUMMARY
+          "Catalog command median (5 local runs): $($times[2].ToString('F3')) ms" >> $env:GITHUB_STEP_SUMMARY
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: aws-inventory-windows-x64-${{ github.sha }}
-          path: target/release/aws-inventory.exe
+          name: aws-inventory-${{ matrix.platform }}-${{ github.sha }}
+          path: target/release/${{ matrix.binary }}
           if-no-files-found: error
           retention-days: 1
