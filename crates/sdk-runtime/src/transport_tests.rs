@@ -45,6 +45,9 @@ async fn idle_socket_holds_connection_permit_until_closed() -> TestResult {
         idle: Arc::new(super::IdleRegistry::default()),
     };
     let uri: http::Uri = format!("http://{address}/").parse()?;
+    let _request = connector
+        .idle
+        .begin_request(format!("http://{address}").into());
     let first = connector.clone().call(uri.clone()).await?;
     ensure(
         timeout(Duration::from_millis(20), connector.call(uri.clone()))
@@ -75,7 +78,10 @@ fn idle_registry_evicts_idle_connections_without_evicting_active_ones() -> TestR
     let _active_request = registry.begin_request(active_host.clone());
     let active = Arc::new(super::ConnectionState::new());
     registry.register_connection(active_host, &active);
-    ensure(registry.evict_one(), "an idle connection should be evicted")?;
+    ensure(
+        registry.evict_one(None)?,
+        "an idle connection should be evicted",
+    )?;
     ensure(
         idle.closing.load(Ordering::Acquire),
         "the idle connection should close",
@@ -85,6 +91,118 @@ fn idle_registry_evicts_idle_connections_without_evicting_active_ones() -> TestR
         "an active connection should remain open",
     )?;
     Ok(())
+}
+
+#[tokio::test]
+async fn background_connection_registered_after_request_finishes_wakes_eviction() -> TestResult {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    let registry = Arc::new(super::IdleRegistry::default());
+    let host: Box<str> = "https://background.example:443".into();
+    let activity = registry.begin_request(host.clone());
+    activity.finish();
+    // Consume the request-completion notification before the late connection.
+    registry.wait_for_idle().await;
+    let connection = Arc::new(super::ConnectionState::new());
+    registry.register_connection(host, &connection);
+    tokio::time::timeout(Duration::from_secs(1), registry.wait_for_idle()).await?;
+    ensure(
+        registry.evict_one(None)?,
+        "late unused connection must be evictable",
+    )?;
+    ensure(
+        connection
+            .closing
+            .load(std::sync::atomic::Ordering::Acquire),
+        "eviction must close the unused background connection",
+    )
+}
+
+#[test]
+fn request_start_protects_a_previously_unused_connection_from_eviction() -> TestResult {
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+
+    let registry = Arc::new(super::IdleRegistry::default());
+    let host: Box<str> = "https://reuse.example:443".into();
+    let connection = Arc::new(super::ConnectionState::new());
+    registry.register_connection(host.clone(), &connection);
+    let activity = registry.begin_request(host);
+    ensure(
+        !registry.evict_one(None)?,
+        "a new request must protect its origin's socket",
+    )?;
+    ensure(
+        !connection.closing.load(Ordering::Acquire),
+        "active socket closed",
+    )?;
+    activity.finish();
+    ensure(
+        registry.evict_one(None)?,
+        "completed request must release idle protection",
+    )
+}
+
+#[tokio::test]
+async fn transport_control_writes_do_not_revive_unused_connections() -> TestResult {
+    use std::sync::Arc;
+    use tokio::io::AsyncWriteExt;
+    use tokio::net::{TcpListener, TcpStream};
+
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let (connected, accepted) = tokio::join!(TcpStream::connect(address), listener.accept());
+    let socket = connected?;
+    let (_peer, _) = accepted?;
+    let registry = Arc::new(super::IdleRegistry::default());
+    let lifecycle = Arc::new(super::ConnectionState::new());
+    registry.register_connection("https://control.example:443".into(), &lifecycle);
+    let mut stream = super::CountingStream {
+        inner: socket,
+        telemetry: Arc::new(super::SocketTelemetry::default()),
+        lifecycle,
+    };
+    stream.write_all(b"control").await?;
+    ensure(
+        registry.evict_one(None)?,
+        "control writes must leave an unused socket evictable",
+    )?;
+    ensure(
+        stream.write_all(b"closed").await.is_err(),
+        "closing cannot be reversed by a write",
+    )
+}
+
+#[tokio::test]
+async fn obsolete_connect_demand_preserves_idle_socket_and_wakes_other_waiters() -> TestResult {
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
+
+    let registry = Arc::new(super::IdleRegistry::default());
+    let host: Box<str> = "https://pooled.example:443".into();
+    let activity = registry.begin_request(host.clone());
+    let connection = Arc::new(super::ConnectionState::new());
+    registry.register_connection(host.clone(), &connection);
+    activity.finish();
+    // Model the obsolete waiter consuming the completion notification.
+    registry.wait_for_idle().await;
+    let rejection = registry.evict_one(Some(&host));
+    ensure(
+        rejection.is_err_and(|error| error.kind() == std::io::ErrorKind::Interrupted),
+        "an obsolete speculative connect must stop without evicting a pooled socket",
+    )?;
+    ensure(
+        !connection.closing.load(Ordering::Acquire),
+        "idle pooled socket was replaced",
+    )?;
+    tokio::time::timeout(Duration::from_secs(1), registry.wait_for_idle()).await?;
+    let _other_request = registry.begin_request("https://other.example:443".into());
+    ensure(
+        registry.evict_one(Some("https://other.example:443"))?,
+        "real cross-origin demand must still be allowed to reclaim an idle socket",
+    )
 }
 
 #[tokio::test]

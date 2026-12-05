@@ -365,7 +365,7 @@ impl IdleRegistry {
         if let Some(connections) = state.by_host.get(&host) {
             for connection in connections {
                 if let Some(connection) = connection.upgrade() {
-                    connection.idle.store(false, Ordering::Release);
+                    connection.mark_active();
                 }
             }
         }
@@ -380,6 +380,11 @@ impl IdleRegistry {
     fn register_connection(&self, host: Box<str>, connection: &Arc<ConnectionState>) {
         let mut guard = lock(&self.state);
         let state = &mut *guard;
+        // Hyper can finish a speculative connect after the request already
+        // obtained another pooled socket. Register that unused socket as idle
+        // under the same lock used by begin_request and evict_one.
+        let idle = !state.active_requests.contains_key(&host);
+        connection.idle.store(idle, Ordering::Release);
         if state.connections.len() >= state.prune_at {
             state.connections.retain(|entry| entry.strong_count() > 0);
             state.prune_at = state.connections.len().saturating_mul(2).max(1024);
@@ -388,6 +393,10 @@ impl IdleRegistry {
         let host_connections = state.by_host.entry(host).or_default();
         host_connections.retain(|entry| entry.strong_count() > 0);
         host_connections.push(Arc::downgrade(connection));
+        drop(guard);
+        if idle {
+            self.idle_notify.notify_one();
+        }
     }
 
     fn finish_request(&self, host: &str) {
@@ -420,9 +429,23 @@ impl IdleRegistry {
         }
     }
 
-    fn evict_one(&self) -> bool {
+    fn evict_one(&self, requested_origin: Option<&str>) -> io::Result<bool> {
         let mut evicted = false;
         let mut registry = lock(&self.state);
+        // A connect that lost Hyper's pool-checkout race can outlive all
+        // requests for its origin. It must not evict an idle pooled socket
+        // merely to replace it with an unused speculative connection.
+        if requested_origin.is_some_and(|host| !registry.active_requests.contains_key(host)) {
+            drop(registry);
+            // This waiter may have consumed the sole idle notification. Pass
+            // it on so a different origin with live demand can reclaim the
+            // socket instead of waiting forever for another completion.
+            self.idle_notify.notify_one();
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "speculative connection no longer has an active request",
+            ));
+        }
         registry.connections.retain(|entry| {
             let Some(connection) = entry.upgrade() else {
                 return false;
@@ -435,7 +458,7 @@ impl IdleRegistry {
                 !connection.closing.load(Ordering::Acquire)
             }
         });
-        evicted
+        Ok(evicted)
     }
     async fn wait_for_idle(&self) {
         self.idle_notify.notified().await;
@@ -486,13 +509,14 @@ async fn acquire_permit(
     permits: Arc<Semaphore>,
     idle: Arc<IdleRegistry>,
     telemetry: Arc<SocketTelemetry>,
+    host: &str,
 ) -> io::Result<tokio::sync::OwnedSemaphorePermit> {
     if let Ok(permit) = Arc::clone(&permits).try_acquire_owned() {
         return Ok(permit);
     }
     let _wait = AdmissionWaitGuard::new(Arc::clone(&telemetry));
     loop {
-        if idle.evict_one() {
+        if idle.evict_one(Some(host))? {
             telemetry.evicted_idle_connection();
         }
         tokio::select! {
@@ -555,6 +579,7 @@ impl Service<Uri> for LimitedTcpConnector {
                 Arc::clone(&permits),
                 Arc::clone(&idle),
                 Arc::clone(&telemetry),
+                &host,
             )
             .await?;
             poll_fn(|context| inner.poll_ready(context))
@@ -639,7 +664,10 @@ impl AsyncWrite for CountingStream {
         buffer: &[u8],
     ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
-        this.lifecycle.mark_active();
+        // Request ownership, not transport writes, defines activity. TLS and
+        // HTTP/2 control writes may occur on unused speculative/idle sockets.
+        // begin_request protects existing sockets; registration protects new
+        // sockets when their origin still has an outstanding request.
         let result = match ensure_connection_open(&this.lifecycle) {
             Ok(()) => Pin::new(&mut this.inner).poll_write(context, buffer),
             Err(error) => Poll::Ready(Err(error)),
