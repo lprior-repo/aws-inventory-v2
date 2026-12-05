@@ -76,6 +76,27 @@ fn nested_query_page_decodes_items_and_token_under_result_element() {
 }
 
 #[test]
+fn query_decoder_rejects_wrong_response_root_but_accepts_valid_empty_response() {
+    let mut out = CopyBuf::with_capacity(256);
+    let mut token = Vec::new();
+    let empty = synth_query::list_things_q::decode_page(
+        b"<ListThingsQResponse/>",
+        &mut out,
+        &mut token,
+        &row_prefix(1, "us-east-1"),
+    )
+    .expect("the modeled empty response is a valid page");
+    assert_eq!((empty.rows, empty.has_token), (0, false));
+    assert!(synth_query::list_things_q::decode_page(
+        b"<OtherResponse/>",
+        &mut out,
+        &mut token,
+        &row_prefix(1, "us-east-1"),
+    )
+    .is_err());
+}
+
+#[test]
 fn scalar_list_writes_one_value_column_per_element() {
     let mut out = CopyBuf::with_capacity(256);
     let mut token = Vec::new();

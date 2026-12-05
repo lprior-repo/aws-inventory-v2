@@ -7,7 +7,7 @@
 //! ```
 
 use super::*;
-use crate::chain::{Batch, ChainResult, Status};
+use crate::chain::{Batch, ChainResult, Status, Stop};
 use bytes::Buf;
 use fastpath::copy::{CopyBuf, HEADER, row_prefix};
 use std::sync::Arc;
@@ -120,9 +120,18 @@ impl Target {
 
     /// Writes `batches` through the writers, as a sweep does, and returns when the queue is drained.
     async fn write(&self, batches: Vec<Batch>) -> Result<u64> {
+        let reader = self.reader().await;
+        let sweep_id: i64 = reader
+            .query_one(
+                "SELECT id FROM fastsweep.sweeps WHERE status = 'running' ORDER BY id DESC LIMIT 1",
+                &[],
+            )
+            .await
+            .expect("running sweep")
+            .get(0);
         let (ready_tx, ready_rx) = watch::channel(Setup::Ready);
         let pool = Arc::new(crate::chain::BufferPool::default());
-        let stored = writer::write_all(&self.writers(), batches, ready_rx, pool).await;
+        let stored = writer::write_all(&self.writers(), sweep_id, batches, ready_rx, pool).await;
         drop(ready_tx);
         stored
     }
@@ -364,6 +373,92 @@ async fn a_failing_copy_leaves_no_visible_rows_and_the_failure_cleans_up() {
         3,
         "the previous sweep is still what readers see"
     );
+}
+
+#[tokio::test]
+#[ignore = "needs FASTSWEEP_TEST_DATABASE_URL pointing at a scratch database"]
+async fn blocked_copy_cancelled_before_commit_cannot_write_after_cleanup() {
+    let target = Target::new(&env_url()).await;
+    target.reset().await;
+    let control = target.control().await;
+    let sweep_id = reserve(&control).await.expect("reserve");
+    prepare(&control, fastpath::ops::ALL, sweep_id)
+        .await
+        .expect("prepare");
+
+    // Hold the table lock so the writer reaches COPY and waits in PostgreSQL.
+    let blocker = target.reader().await;
+    blocker
+        .batch_execute(&format!(
+            "BEGIN; LOCK TABLE fastsweep.{} IN ACCESS EXCLUSIVE MODE",
+            TABLE
+        ))
+        .await
+        .expect("blocker lock");
+    let (tx, rx) = async_channel::bounded(1);
+    tx.send(batch_for(sweep_id, "us-east-1", ECR_PAGE))
+        .await
+        .expect("queue batch");
+    drop(tx);
+    let (ready_tx, ready_rx) = watch::channel(Setup::Ready);
+    let pool = Arc::new(crate::chain::BufferPool::default());
+    let (stop, _) = watch::channel(Stop::Run);
+    let mut tasks = writer::spawn(&target.writers(), sweep_id, rx, ready_rx, pool, stop);
+    let blocked = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let waiting: i64 = blocker
+                .query_one(
+                    &format!(
+                        "SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation \
+                         WHERE c.oid = 'fastsweep.{}'::regclass AND NOT l.granted",
+                        TABLE
+                    ),
+                    &[],
+                )
+                .await
+                .expect("lock probe")
+                .get(0);
+            if waiting > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert!(blocked.is_ok(), "writer never reached blocked COPY");
+
+    // Cancellation drops the client while COPY is blocked; releasing the blocker
+    // afterwards must not allow a late COPY commit or resurrected orphan rows.
+    for task in &tasks {
+        task.abort();
+    }
+    blocker.batch_execute("ROLLBACK").await.expect("unblock");
+    for task in tasks.drain(..) {
+        let _ = task.await;
+    }
+    drop(ready_tx);
+    mark_failed(&control, sweep_id, "cancelled blocked COPY")
+        .await
+        .expect("mark failed");
+    delete_sweep_rows(&control, fastpath::ops::ALL, sweep_id)
+        .await
+        .expect("delete");
+    let check = target.reader().await;
+    assert_eq!(
+        count(
+            &check,
+            &format!("SELECT count(*) FROM fastsweep.{TABLE} WHERE sweep_id = {sweep_id}")
+        )
+        .await,
+        0
+    );
+    // The advisory sweep lock is reusable only after all writer cleanup is done.
+    drop(control);
+    let next = tokio::time::timeout(Duration::from_secs(5), target.control())
+        .await
+        .expect("advisory lock reusable") ;
+    let next_id = reserve(&next).await.expect("next reserve");
+    assert!(next_id > sweep_id);
 }
 
 #[tokio::test]

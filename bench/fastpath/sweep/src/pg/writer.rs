@@ -53,15 +53,19 @@ pub type Queue = async_channel::Receiver<Batch>;
 /// chains stop instead of filling the queue for a writer that is gone.
 pub fn spawn(
     writers: &Writers,
+    sweep_id: i64,
     queue: Queue,
     ready: watch::Receiver<Setup>,
     pool: Arc<BufferPool>,
     stop: watch::Sender<Stop>,
 ) -> Vec<JoinHandle<Result<u64>>> {
     (0..writers.count)
-        .map(|_| {
+        .enumerate()
+        .map(|(index, _)| {
             let work = run(
                 writers.config.clone(),
+                sweep_id,
+                super::writer_fence_key(sweep_id, index),
                 writers.choice,
                 writers.tls.clone(),
                 queue.clone(),
@@ -88,6 +92,8 @@ pub fn spawn(
 
 async fn run(
     config: Config,
+    sweep_id: i64,
+    fence_key: i64,
     choice: SslChoice,
     tls: Option<Arc<ClientConfig>>,
     queue: Queue,
@@ -102,6 +108,10 @@ async fn run(
         ))
         .await
         .map_err(db)?;
+    client
+        .execute("SELECT pg_advisory_lock($1)", &[&fence_key])
+        .await
+        .map_err(db)?;
     let state: Setup = *ready
         .wait_for(|s| *s != Setup::Pending)
         .await
@@ -111,10 +121,15 @@ async fn run(
             "schema setup failed; no rows were written".into(),
         ));
     }
-    writer_loop(&client, &queue, &pool).await
+    writer_loop(&client, &queue, &pool, sweep_id).await
 }
 
-async fn writer_loop(client: &Client, queue: &Queue, pool: &BufferPool) -> Result<u64> {
+async fn writer_loop(
+    client: &Client,
+    queue: &Queue,
+    pool: &BufferPool,
+    sweep_id: i64,
+) -> Result<u64> {
     let mut written = 0_u64;
     // A batch for another table that was taken while merging. It starts the next COPY.
     let mut carry: Option<Batch> = None;
@@ -142,18 +157,34 @@ async fn writer_loop(client: &Client, queue: &Queue, pool: &BufferPool) -> Resul
                 Err(_) => break,
             }
         }
-        written += copy_group(client, group, pool).await?;
+        written += copy_group(client, group, pool, sweep_id).await?;
     }
 }
 
 /// One binary COPY for batches of one table. Returns the rows stored.
-async fn copy_group(client: &Client, group: Vec<Batch>, pool: &BufferPool) -> Result<u64> {
+async fn copy_group(
+    client: &Client,
+    group: Vec<Batch>,
+    pool: &BufferPool,
+    sweep_id: i64,
+) -> Result<u64> {
     let first = group
         .first()
         .ok_or_else(|| Error::Database("empty COPY group".into()))?;
     let table = table_name(first.entry);
     let statement = (first.entry.copy_statement)(&table);
     let expected: u64 = group.iter().map(|b| b.rows).sum();
+    // Keep a row-level lock in the same transaction as COPY. Failure marking and
+    // the next sweep's abandoned-row update both conflict with FOR SHARE, so they
+    // cannot race a backend that is still able to commit this COPY.
+    client.batch_execute("BEGIN").await.map_err(db)?;
+    client
+        .query_one(
+            "SELECT status FROM fastsweep.sweeps WHERE id = $1 AND status = 'running' FOR SHARE",
+            &[&sweep_id],
+        )
+        .await
+        .map_err(db)?;
     let sink = client
         .copy_in::<_, SharedBuf>(statement.as_str())
         .await
@@ -181,6 +212,7 @@ async fn copy_group(client: &Client, group: Vec<Batch>, pool: &BufferPool) -> Re
     .await
     .map_err(db)?;
     let stored = sink.as_mut().finish().await.map_err(db)?;
+    client.batch_execute("COMMIT").await.map_err(db)?;
     for part in parts {
         if let Some(buf) = Arc::into_inner(part) {
             pool.give(buf);
@@ -231,6 +263,7 @@ impl Buf for SharedBuf {
 #[cfg(test)]
 pub async fn write_all(
     writers: &Writers,
+    sweep_id: i64,
     batches: Vec<Batch>,
     ready: watch::Receiver<Setup>,
     pool: Arc<BufferPool>,
@@ -245,7 +278,7 @@ pub async fn write_all(
     let queue: Queue = rx;
     let (stop, _) = watch::channel(Stop::Run);
     let mut total = 0;
-    for task in spawn(writers, queue, ready, pool, stop) {
+    for task in spawn(writers, sweep_id, queue, ready, pool, stop) {
         total += task
             .await
             .map_err(|_| Error::Database("writer panicked".into()))??;

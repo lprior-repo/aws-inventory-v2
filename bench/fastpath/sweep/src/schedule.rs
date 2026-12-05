@@ -145,10 +145,11 @@ pub struct Sharding {
     pub learn: Option<Writers>,
 }
 
-/// Runs every selected chain. Discovery and identity always run; their rows are
-/// recorded only when their operation is selected. Global chains start at once. The
-/// regional chains start once the account is known (identity answers) and the regions
-/// are known (discovery answers). The other regions start when discovery answers.
+/// Runs every selected chain. Identity always runs; automatic region discovery
+/// runs only when regions were not supplied explicitly. Explicit regions also
+/// suppress the discovery operation (there is currently no separate
+/// `--operation` selector). Global chains and the selected regions start at
+/// once. The other regions start when discovery answers.
 pub async fn collect(
     shared: Shared,
     ops: &[&'static OpEntry],
@@ -162,19 +163,7 @@ pub async fn collect(
             Error::Sweep("operation registry lacks a discovery or identity operation".into())
         })
     };
-    let discovery_entry = find(is_discovery)?;
     let identity_entry = find(is_identity)?;
-    let home_route = endpoints::routes(&discovery_entry.meta, &[home_region.to_owned()])
-        .into_iter()
-        .next()
-        .ok_or_else(|| Error::Sweep("no route for region discovery".into()))?;
-    let discovery = ChainSpec {
-        entry: discovery_entry,
-        route: home_route,
-        capture: Capture::RegionNames,
-        record: selection.selects(discovery_entry),
-        shard: None,
-    };
     let identity = ChainSpec {
         entry: identity_entry,
         route: endpoints::identity_route(&identity_entry.meta),
@@ -182,13 +171,35 @@ pub async fn collect(
         record: selection.selects(identity_entry),
         shard: None,
     };
-    let mut discovery_task = tokio::spawn(chain::run(shared.clone(), discovery));
+    // Explicit regions are already authoritative, so do not construct or
+    // start DescribeRegions. This keeps a broad/default explicit-region sweep
+    // from making an unnecessary call (and from becoming partial if it fails).
+    let discovery_task = if explicit_regions.is_none() {
+        Some({
+            let discovery_entry = find(is_discovery)?;
+            let home_route = endpoints::routes(&discovery_entry.meta, &[home_region.to_owned()])
+                .into_iter()
+                .next()
+                .ok_or_else(|| Error::Sweep("no route for region discovery".into()))?;
+            let discovery = ChainSpec {
+                entry: discovery_entry,
+                route: home_route,
+                capture: Capture::RegionNames,
+                record: selection.selects(discovery_entry),
+                shard: None,
+            };
+            tokio::spawn(chain::run(shared.clone(), discovery))
+        })
+    } else {
+        None
+    };
     let mut identity_task = tokio::spawn(chain::run(shared.clone(), identity));
     let mut set = JoinSet::new();
-    let _guard = AbortOnDrop(vec![
-        discovery_task.abort_handle(),
-        identity_task.abort_handle(),
-    ]);
+    let mut handles = vec![identity_task.abort_handle()];
+    if let Some(task) = &discovery_task {
+        handles.push(task.abort_handle());
+    }
+    let _guard = AbortOnDrop(handles);
 
     let plain: Vec<&'static OpEntry> = ops
         .iter()
@@ -232,17 +243,17 @@ pub async fn collect(
     spawn_regional(&mut set, &shared, &plain, &started_now, &plan);
 
     let mut results = Vec::new();
-    let found = (&mut discovery_task).await.map_err(join_error)?;
-    let discovery_time = found.elapsed();
-    let regions = match explicit_regions {
-        Some(list) => list,
-        None => {
-            let mut names = if found.status == Status::Ok {
+    let (regions, discovery_time) = match (explicit_regions, discovery_task) {
+        (Some(list), None) => (list, Duration::ZERO),
+        (None, Some(discovery_task)) => {
+            let found = discovery_task.await.map_err(join_error)?;
+            let discovery_time = found.elapsed();
+            let regions = if found.status == Status::Ok {
                 region_names(&found.captured)
             } else {
                 Vec::new()
             };
-            if names.is_empty() {
+            let regions = if regions.is_empty() {
                 let (status, code) = if found.status == Status::Ok {
                     (Status::Error, Some("NoRegions".to_owned()))
                 } else {
@@ -252,6 +263,7 @@ pub async fn collect(
                 home
             } else {
                 // The home region already runs; start the rest.
+                let mut names = regions;
                 names.retain(|r| r != home_region);
                 spawn_regional(&mut set, &shared, &plain, &names, &plan);
                 let mut all = names;
@@ -259,10 +271,12 @@ pub async fn collect(
                 all.sort();
                 all.dedup();
                 all
-            }
+            };
+            results.push(found);
+            (regions, discovery_time)
         }
+        _ => unreachable!("discovery task must match explicit region selection"),
     };
-    results.push(found);
     results.push(identity_result);
 
     while let Some(joined) = set.join_next().await {

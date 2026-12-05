@@ -246,13 +246,20 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
     /// when it is the exact length, otherwise searches for `>`.
     #[inline(always)]
     pub fn close_tag(&mut self, lt: usize, t: Tag) -> Result<(), DecodeError> {
-        let gt = lt + 2 + (t.name_end - t.name_start) as usize;
-        if self.b.get(gt) == Some(&b'>') {
-            self.i = gt + 1;
-            Ok(())
-        } else {
-            self.close(lt)
+        let start = lt + 2;
+        let mut end = start;
+        while let Some(&c) = self.b.get(end) {
+            if c == b'>' || c <= b' ' {
+                break;
+            }
+            end += 1;
         }
+        let expected = &self.b[t.name_start as usize..t.name_end as usize];
+        if self.b.get(start..end) != Some(expected) {
+            return Err(DecodeError::Type(lt));
+        }
+        self.i = self.find_byte(end, b'>')? + 1;
+        Ok(())
     }
 
     /// XML text span -> JSON string. Values up to 32 bytes with nothing to

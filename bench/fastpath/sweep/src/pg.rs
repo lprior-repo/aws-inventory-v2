@@ -31,6 +31,12 @@ use fastpath::OpEntry;
 use tokio_postgres::Client;
 
 pub const SCHEMA: &str = "fastsweep";
+/// Per-writer session fence used to prove backend shutdown before cleanup.
+pub fn writer_fence_key(sweep_id: i64, writer: usize) -> i64 {
+    sweep_id
+        .wrapping_mul(131)
+        .wrapping_add(i64::try_from(writer).unwrap_or(i64::MAX))
+}
 /// Session advisory lock key that keeps two sweeps from running against one database.
 const SWEEP_LOCK: i64 = 0x6673_7765_6570;
 /// Statement timeout of the control connection: setup, the final transaction and retention.
