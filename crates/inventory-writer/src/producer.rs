@@ -1,9 +1,10 @@
 use std::{
-    sync::Arc,
+    collections::HashMap,
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    sync::{Arc, Mutex, Weak},
 };
 
-use inventory_core::inventory::ScopeKey;
+use inventory_core::inventory::{AccountId, ScopeKey};
 use inventory_engine::inventory::{
     BatchCommit, BatchCounts, ChangeStats, ScopeFinish, StoreError, WorkCommit, WorkCommitResult,
 };
@@ -106,7 +107,7 @@ pub(crate) struct Delivery {
     kind: Kind,
     _payload: OwnedSemaphorePermit,
     counters: Arc<Counters>,
-    account_barrier: Option<Arc<AccountBarrier>>,
+    account_barrier: Arc<AccountBarrier>,
 }
 
 enum Reply {
@@ -125,12 +126,8 @@ impl Delivery {
         };
         if let Err(error) = &result
             && !crate::error::definitely_rejected(error)
-            && let Some(barrier) = &self.account_barrier
         {
-            barrier.uncertain();
-        }
-        if let Some(barrier) = &self.account_barrier {
-            barrier.settle();
+            self.account_barrier.uncertain();
         }
         let dropped = match sender {
             Reply::Page(sender) => sender
@@ -157,14 +154,12 @@ impl Delivery {
 impl Drop for Delivery {
     fn drop(&mut self) {
         if self.sender.is_some() {
-            if let Some(barrier) = &self.account_barrier {
-                barrier.uncertain();
-                barrier.settle();
-            }
+            self.account_barrier.uncertain();
             let counters = self.counters.outcomes(self.kind);
             stats::add(&counters.aborted, 1);
             stats::add(&counters.ambiguous, 1);
         }
+        self.account_barrier.settle();
     }
 }
 
@@ -173,6 +168,7 @@ pub(crate) struct Shared {
     pub bytes: Arc<Semaphore>,
     pub closing: CancellationToken,
     pub counters: Arc<Counters>,
+    pub account_barriers: Mutex<HashMap<AccountId, Weak<AccountBarrier>>>,
 }
 
 #[derive(Clone)]
@@ -182,8 +178,24 @@ pub(crate) struct Producer {
 }
 
 impl Producer {
+    pub(crate) fn account_barrier(&self, account: &AccountId) -> Arc<AccountBarrier> {
+        let mut barriers = match self.shared.account_barriers.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if let Some(barrier) = barriers.get(account).and_then(Weak::upgrade) {
+            return barrier;
+        }
+        barriers.retain(|_, barrier| barrier.strong_count() > 0);
+        let barrier = Arc::new(AccountBarrier::new());
+        barriers.insert(account.clone(), Arc::downgrade(&barrier));
+        barrier
+    }
+
     pub(crate) async fn flush_account(&self, barrier: &AccountBarrier) -> Result<(), StoreError> {
-        barrier.wait(self.deadline()?).await
+        barrier.wait(self.deadline()?).await?;
+        stats::add(&self.shared.counters.barriers, 1);
+        Ok(())
     }
 
     pub async fn enqueue(&self, item: BatchCommit) -> Result<CommitTicket, StoreError> {
@@ -249,9 +261,9 @@ impl Producer {
             return Err(error::closed());
         }
         let kind = Kind::of(&item);
-        if let Some(barrier) = &account_barrier {
-            barrier.accepted();
-        }
+        let account_barrier =
+            account_barrier.unwrap_or_else(|| self.account_barrier(item.lease().scope().account()));
+        account_barrier.accepted();
         stats::add(&self.shared.counters.outcomes(kind).accepted, 1);
         slot.send(Queued::new(
             Command::Work(Box::new(Envelope {
