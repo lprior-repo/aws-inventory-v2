@@ -196,12 +196,12 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
         vec![(sweep.clone(), scope.clone(), token.clone())],
         "SIGKILL must preserve the complete committed cursor"
     );
-    assert_eq!(
-        inventory_engine::inventory::decode_scope_key(&scope)?
-            .operation()
-            .as_str(),
-        "ListRoleTags"
-    );
+    let scope_key = inventory_engine::inventory::decode_scope_key(&scope)?;
+    assert_eq!(scope_key.operation().as_str(), "ListRoleTags");
+    let owner = scope_key
+        .parent()
+        .context("checkpoint scope has no tag owner")?;
+    assert_eq!((owner.kind.as_str(), owner.id.as_str()), (PARENT, OWNER));
     let value = inventory_core::record::Record::from_bytes(token)?;
     let Some(inventory_core::record::ValueRef::Map(accumulation)) = value
         .root()
@@ -209,6 +209,10 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
     else {
         anyhow::bail!("pending tag snapshot absent from durable cursor");
     };
+    assert!(matches!(
+        accumulation.get_field(inventory_core::record::FieldId::new(1)?)?,
+        Some(inventory_core::record::ValueRef::Bytes(digest)) if digest == owner.digest().as_bytes()
+    ));
     let Some(inventory_core::record::ValueRef::List(pairs)) =
         accumulation.get_field(inventory_core::record::FieldId::new(2)?)?
     else {
@@ -219,6 +223,21 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
         1,
         "pending pairs must be durable work, not authoritative tags"
     );
+    let pair = pairs
+        .iter()?
+        .next()
+        .context("checkpoint contains no tag pair")??;
+    let inventory_core::record::ValueRef::List(pair) = pair else {
+        anyhow::bail!("checkpoint tag pair is not a list");
+    };
+    let values = pair.iter()?.collect::<std::result::Result<Vec<_>, _>>()?;
+    assert!(matches!(
+        values.as_slice(),
+        [
+            inventory_core::record::ValueRef::Text("alpha"),
+            inventory_core::record::ValueRef::Text("one")
+        ]
+    ));
     pool.close().await;
     assert_identity_isolation(&fixture.database, &[("known", "old")]).await?;
     let refused = fixture.collect(&peer, true, 20).await?;
