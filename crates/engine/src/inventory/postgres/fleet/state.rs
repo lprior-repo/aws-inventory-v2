@@ -5,11 +5,19 @@ use sqlx::{Postgres, Row, Transaction};
 
 // The clock CTE consumes the locked row before reading wall-clock time. A lock
 // wait must not allow an already-expired owner to pass a stale timestamp check.
-const READ: &str = concat!(
-    "WITH locked AS MATERIALIZED (SELECT owner::text,epoch,contract_hash,lease_until FROM inventory.fleet_accounts WHERE account=$1 FOR UPDATE), ",
-    "clock AS MATERIALIZED (SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now FROM (SELECT count(*) FROM locked) held) ",
-    "SELECT clock.now,locked.owner,locked.epoch,locked.contract_hash,locked.lease_until FROM clock LEFT JOIN locked ON true"
-);
+macro_rules! read {
+    ($strength:literal) => {
+        concat!(
+            "WITH locked AS MATERIALIZED (SELECT owner::text,epoch,contract_hash,lease_until FROM inventory.fleet_accounts WHERE account=$1 FOR ",
+            $strength,
+            "), ",
+            "clock AS MATERIALIZED (SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now FROM (SELECT count(*) FROM locked) held) ",
+            "SELECT clock.now,locked.owner,locked.epoch,locked.contract_hash,locked.lease_until FROM clock LEFT JOIN locked ON true"
+        )
+    };
+}
+const READ: &str = read!("UPDATE");
+const READ_SHARED: &str = read!("SHARE");
 
 pub(super) struct State {
     pub now: i64,
@@ -20,7 +28,15 @@ pub(super) async fn lock(
     tx: &mut Transaction<'_, Postgres>,
     account: &AccountId,
 ) -> Result<State, StoreError> {
-    let row = sqlx::query(READ)
+    read(tx, account, READ).await
+}
+
+async fn read(
+    tx: &mut Transaction<'_, Postgres>,
+    account: &AccountId,
+    statement: &'static str,
+) -> Result<State, StoreError> {
+    let row = sqlx::query(statement)
         .bind(account.as_str())
         .fetch_one(&mut **tx)
         .await?;
@@ -60,7 +76,17 @@ pub(super) async fn require(
     tx: &mut Transaction<'_, Postgres>,
     expected: &FleetLease,
 ) -> Result<State, StoreError> {
-    let state = lock(tx, expected.account()).await?;
+    live(lock(tx, expected.account()).await?, expected)
+}
+
+pub(super) async fn require_shared(
+    tx: &mut Transaction<'_, Postgres>,
+    expected: &FleetLease,
+) -> Result<State, StoreError> {
+    live(read(tx, expected.account(), READ_SHARED).await?, expected)
+}
+
+fn live(state: State, expected: &FleetLease) -> Result<State, StoreError> {
     if !state
         .current
         .as_ref()

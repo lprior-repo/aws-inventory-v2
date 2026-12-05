@@ -135,8 +135,8 @@ async fn authorize(
     guard: Option<&fleet::FleetLease>,
 ) -> Result<(), StoreError> {
     if let Some(guard) = guard {
-        lock(tx).await?;
-        fleet::validate(tx, Some(guard), guard.account()).await?;
+        lock_shared(tx).await?;
+        fleet::validate_shared(tx, guard).await?;
         accounts::validate(tx, sweep, guard.account(), false).await?;
         accounts::active(tx, guard.account(), Some(sweep)).await?;
     } else {
@@ -214,6 +214,13 @@ fn decode(row: PgRow, sweep: &SweepId) -> Result<WorkLease, StoreError> {
 
 pub(super) async fn lock(tx: &mut Transaction<'_, Postgres>) -> Result<(), StoreError> {
     sqlx::query("SELECT pg_advisory_xact_lock(14)")
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+async fn lock_shared(tx: &mut Transaction<'_, Postgres>) -> Result<(), StoreError> {
+    sqlx::query("SELECT pg_advisory_xact_lock_shared(14)")
         .execute(&mut **tx)
         .await?;
     Ok(())

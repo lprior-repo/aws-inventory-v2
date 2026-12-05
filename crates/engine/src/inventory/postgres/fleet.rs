@@ -42,6 +42,14 @@ pub(super) async fn validate(
     Ok(())
 }
 
+pub(super) async fn validate_shared(
+    tx: &mut Transaction<'_, Postgres>,
+    guard: &FleetLease,
+) -> Result<(), StoreError> {
+    state::require_shared(tx, guard).await?;
+    Ok(())
+}
+
 fn same_account(guard: &FleetLease, account: &AccountId) -> Result<(), StoreError> {
     if guard.account() != account {
         return Err(StoreError::AccountMismatch(
