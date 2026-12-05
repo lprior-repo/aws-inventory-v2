@@ -91,6 +91,11 @@ impl Config {
         if !(1..=3_600).contains(&cli.chain_budget_secs) {
             return Err(usage("--chain-budget-secs must be between 1 and 3600"));
         }
+        if cli.chain_budget_secs >= cli.deadline_secs {
+            return Err(usage(
+                "--chain-budget-secs must be less than --deadline-secs, so chains end before the sweep does",
+            ));
+        }
         if !(1..=64).contains(&cli.writers) {
             return Err(usage("--writers must be between 1 and 64"));
         }
@@ -298,7 +303,7 @@ mod tests {
         let cfg = parse(&["--no-db"]).unwrap();
         assert_eq!(cfg.max_buffer_bytes, 512 << 20);
         assert_eq!(cfg.request_timeout, Duration::from_secs(15));
-        assert_eq!(cfg.chain_budget, Duration::from_secs(60));
+        assert_eq!(cfg.chain_budget, Duration::from_secs(240));
         assert_eq!(cfg.writers, 4);
         assert!(cfg.forget_scopes_older_than_days.is_none());
     }

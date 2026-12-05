@@ -45,6 +45,9 @@ pub enum SslChoice {
 /// Parses the URL. `sslmode` must be present and one of `disable`, `require`
 /// or `verify-full`. tokio-postgres only knows the first two, so `verify-full`
 /// is rewritten to `require` for parsing, and the real check happens in our TLS config.
+/// Idle time before TCP keepalive probes start on every PostgreSQL connection.
+const KEEPALIVE_IDLE: std::time::Duration = std::time::Duration::from_secs(30);
+
 pub fn parse_url(url: &str) -> Result<(Config, SslChoice)> {
     let (rewritten, choice) = match split_sslmode(url)? {
         Some(found) => found,
@@ -53,6 +56,8 @@ pub fn parse_url(url: &str) -> Result<(Config, SslChoice)> {
     let mut config: Config = rewritten
         .parse()
         .map_err(|_| Error::Database("invalid database URL".into()))?;
+    // A silent network path is noticed within a few probes, not at the next query.
+    config.keepalives(true).keepalives_idle(KEEPALIVE_IDLE);
     config.ssl_mode(match choice {
         SslChoice::Disable => SslMode::Disable,
         SslChoice::Require | SslChoice::VerifyFull => SslMode::Require,

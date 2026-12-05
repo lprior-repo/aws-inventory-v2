@@ -148,8 +148,21 @@ fn load_unchecked(
     ))
 }
 
-/// Whether the shared files define the profile at all, with any keys.
+/// Whether the shared files give the implicit default profile something to sign with:
+/// keys, `credential_process`, or the assume-role and SSO settings that this tool
+/// refuses with a clear error. A section that only sets `region` does not count, so the
+/// chain goes on to the container and instance sources.
 fn profile_defined(name: &str, paths: &Paths) -> Result<bool> {
+    const CREDENTIAL_KEYS: &[&str] = &[
+        "aws_access_key_id",
+        "credential_process",
+        "role_arn",
+        "source_profile",
+        "sso_session",
+        "sso_start_url",
+        "sso_account_id",
+        "sso_role_name",
+    ];
     let creds_ini = read_ini(paths.credentials.as_deref())?;
     let config_ini = read_ini(paths.config.as_deref())?;
     let config_section = if name == "default" {
@@ -157,7 +170,9 @@ fn profile_defined(name: &str, paths: &Paths) -> Result<bool> {
     } else {
         format!("profile {name}")
     };
-    Ok(creds_ini.has_section(name) || config_ini.has_section(&config_section))
+    Ok(CREDENTIAL_KEYS.iter().any(|key| {
+        creds_ini.get(name, key).is_some() || config_ini.get(&config_section, key).is_some()
+    }))
 }
 
 fn env_keys(get: &impl Fn(&str) -> Option<String>) -> Result<Option<Credentials>> {
@@ -594,6 +609,45 @@ mod tests {
         assert_eq!(ini.get("broken", "lost"), None);
         assert_eq!(ini.get("also", "lost2"), None);
         assert_eq!(ini.get("fine", "k"), Some("v;c"));
+    }
+
+    #[test]
+    fn an_implicit_default_profile_without_keys_falls_through_to_the_metadata_chain() {
+        // `[default]` with only a region is not a credential source: the chain goes on.
+        let dir = Scratch::new("implicit");
+        let config = dir.write("config", "[default]\nregion = us-east-1\n");
+        let paths = Paths {
+            credentials: None,
+            config: Some(config),
+        };
+        let get = env(&[("AWS_EC2_METADATA_DISABLED", "true")]);
+        let err = match load_with(None, &get, &paths, &no_process) {
+            Ok(_) => panic!("no source was expected"),
+            Err(e) => e.to_string(),
+        };
+        assert!(err.contains("no credentials found"), "{err}");
+    }
+
+    #[test]
+    fn an_explicit_profile_without_keys_is_still_a_hard_error() {
+        let dir = Scratch::new("explicit");
+        let config = dir.write("config", "[default]\nregion = us-east-1\n");
+        let paths = Paths {
+            credentials: None,
+            config: Some(config),
+        };
+        let get = env(&[("AWS_EC2_METADATA_DISABLED", "true")]);
+        let err = match load_with(Some("default"), &get, &paths, &no_process) {
+            Ok(_) => panic!("an explicit profile without keys must fail"),
+            Err(e) => e.to_string(),
+        };
+        assert!(err.contains("has no aws_access_key_id"), "{err}");
+        // AWS_PROFILE is explicit too.
+        let get = env(&[
+            ("AWS_PROFILE", "default"),
+            ("AWS_EC2_METADATA_DISABLED", "true"),
+        ]);
+        assert!(load_with(None, &get, &paths, &no_process).is_err());
     }
 
     #[test]

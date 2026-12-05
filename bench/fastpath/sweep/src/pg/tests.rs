@@ -503,14 +503,14 @@ async fn two_accounts_in_one_database_never_touch_each_others_current_rows() {
     .await;
     let reader = target.reader().await;
     assert_eq!(
-        count(&reader, &format!("SELECT count(*) FROM fastsweep.{TABLE}_current WHERE account = '{ACCOUNT}' AND sweep_id = {a1}")).await,
+        count(&reader, &format!("SELECT count(*) FROM fastsweep.{TABLE}_current WHERE sweep_id IN (SELECT id FROM fastsweep.sweeps WHERE account = '{ACCOUNT}') AND sweep_id = {a1}")).await,
         3
     );
     assert_eq!(
         count(
             &reader,
             &format!(
-                "SELECT count(*) FROM fastsweep.{TABLE}_current WHERE account = '{OTHER_ACCOUNT}'"
+                "SELECT count(*) FROM fastsweep.{TABLE}_current WHERE sweep_id IN (SELECT id FROM fastsweep.sweeps WHERE account = '{OTHER_ACCOUNT}')"
             )
         )
         .await,
@@ -523,14 +523,14 @@ async fn two_accounts_in_one_database_never_touch_each_others_current_rows() {
     assert_eq!(
         count(
             &reader,
-            &format!("SELECT count(*) FROM fastsweep.{TABLE}_current WHERE account = '{ACCOUNT}'")
+            &format!("SELECT count(*) FROM fastsweep.{TABLE}_current WHERE sweep_id IN (SELECT id FROM fastsweep.sweeps WHERE account = '{ACCOUNT}')")
         )
         .await,
         3,
         "a failed chain of A keeps A's previous rows"
     );
     assert_eq!(
-        count(&reader, &format!("SELECT count(*) FROM fastsweep.{TABLE}_current WHERE account = '{OTHER_ACCOUNT}' AND sweep_id = {b1}")).await,
+        count(&reader, &format!("SELECT count(*) FROM fastsweep.{TABLE}_current WHERE sweep_id IN (SELECT id FROM fastsweep.sweeps WHERE account = '{OTHER_ACCOUNT}') AND sweep_id = {b1}")).await,
         6
     );
     assert_eq!(
@@ -547,10 +547,19 @@ async fn two_accounts_in_one_database_never_touch_each_others_current_rows() {
 
 #[tokio::test]
 #[ignore = "needs FASTSWEEP_TEST_DATABASE_URL pointing at a scratch database"]
-async fn an_unavailable_region_is_complete_with_no_rows() {
+async fn an_unavailable_region_keeps_its_previous_rows_current() {
     let target = Target::new(&env_url()).await;
     target.reset().await;
-    let sweep = sweep_with(
+    let first = sweep_with(
+        &target,
+        ACCOUNT,
+        2,
+        &[("us-east-1", Status::Ok), ("sa-east-2", Status::Ok)],
+    )
+    .await;
+    // The service is not offered in sa-east-2 this time: NXDOMAIN. The sweep is still
+    // complete, but the scope keeps the rows and the pointer of the last OK sweep.
+    let second = sweep_with(
         &target,
         ACCOUNT,
         2,
@@ -565,7 +574,7 @@ async fn an_unavailable_region_is_complete_with_no_rows() {
         count(
             &reader,
             &format!(
-                "SELECT count(*) FROM fastsweep.sweeps WHERE id = {sweep} AND status = 'complete'"
+                "SELECT count(*) FROM fastsweep.sweeps WHERE id = {second} AND status = 'complete'"
             )
         )
         .await,
@@ -573,13 +582,25 @@ async fn an_unavailable_region_is_complete_with_no_rows() {
         "unavailable does not make the sweep partial"
     );
     assert_eq!(
-        count(&reader, &format!("SELECT count(*) FROM fastsweep.outcomes WHERE sweep_id = {sweep} AND status = 'unavailable'")).await,
+        count(&reader, &format!("SELECT count(*) FROM fastsweep.outcomes WHERE sweep_id = {second} AND status = 'unavailable'")).await,
         1
     );
     assert_eq!(
-        count(&reader, &format!("SELECT count(*) FROM fastsweep.scope_state WHERE account = '{ACCOUNT}' AND region = 'sa-east-2' AND sweep_id = {sweep}")).await,
+        count(&reader, &format!("SELECT count(*) FROM fastsweep.scope_state WHERE account = '{ACCOUNT}' AND region = 'sa-east-2' AND sweep_id = {first}")).await,
         1,
-        "its scope points at this sweep, with no rows"
+        "the scope still points at the last OK sweep"
+    );
+    let view = format!("fastsweep.{}_current", ecr().meta.table);
+    assert!(
+        count(
+            &reader,
+            &format!(
+                "SELECT count(*) FROM {view} WHERE region = 'sa-east-2' AND sweep_id = {first}"
+            )
+        )
+        .await
+            > 0,
+        "the previous rows stay current"
     );
 }
 
@@ -650,31 +671,34 @@ async fn an_old_layout_database_is_upgraded_in_place() {
         1,
         "scope rows gained the account of their sweep"
     );
-    let first: Vec<String> = reader
-        .query("SELECT column_name FROM information_schema.columns WHERE table_schema = 'fastsweep' AND table_name = $1 ORDER BY ordinal_position LIMIT 2", &[&format!("{TABLE}_current")])
+    let names: Vec<String> = reader
+        .query("SELECT column_name FROM information_schema.columns WHERE table_schema = 'fastsweep' AND table_name = $1 ORDER BY ordinal_position", &[&format!("{TABLE}_current")])
         .await
         .expect("view columns")
         .iter()
         .map(|r| r.get(0))
         .collect();
     assert_eq!(
-        first,
-        ["scope_finished_at", "account"],
-        "the view was recreated in the new layout"
+        names.last().map(String::as_str),
+        Some("scope_finished_at"),
+        "the view was recreated: scope_finished_at stays last"
     );
+    assert!(!names.iter().any(|n| n == "account"), "{names:?}");
     assert_eq!(
         count(
             &reader,
             &format!(
-                "SELECT count(*) FROM fastsweep.{TABLE}_current WHERE account = '111122223333'"
+                "SELECT count(*) FROM fastsweep.{TABLE}_current WHERE sweep_id IN (SELECT id FROM fastsweep.sweeps WHERE account = '111122223333')"
             )
         )
         .await,
         1,
         "the legacy rows are still current after the upgrade"
     );
-    // The upgraded database takes a normal sweep.
+    // The upgraded database takes a normal sweep. The server releases the lock only when
+    // it sees the dropped connection go, so wait for that before the next sweep takes it.
     drop(control);
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     sweep_with(&target, ACCOUNT, 2, &[("us-east-1", Status::Ok)]).await;
 }
 

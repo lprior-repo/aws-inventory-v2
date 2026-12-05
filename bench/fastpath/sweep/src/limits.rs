@@ -3,9 +3,16 @@
 
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 
+/// macOS refuses an open-file soft limit above `OPEN_MAX` (`sys/syslimits.h`).
+const OPEN_MAX_MACOS: u64 = 10_240;
 /// Ceiling used when the hard limit is "unlimited". Raising it further is pointless:
 /// the kernel caps descriptors by `nr_open`, and the database and TLS need some too.
-const UNLIMITED_CAP: u64 = 1 << 20;
+/// On macOS the ceiling is `OPEN_MAX`, because a higher `setrlimit` fails with EINVAL.
+const UNLIMITED_CAP: u64 = if cfg!(target_os = "macos") {
+    OPEN_MAX_MACOS
+} else {
+    1 << 20
+};
 
 /// Raises the soft open-file limit to the hard limit and returns the soft limit in
 /// effect. `None` when the limit cannot be read, in which case no clamp applies.

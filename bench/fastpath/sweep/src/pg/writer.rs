@@ -9,14 +9,14 @@
 
 use super::conn::{SslChoice, connect, db};
 use super::{literal, table_name};
-use crate::chain::{Batch, BufferPool};
+use crate::chain::{Batch, BufferPool, Stop};
 use crate::{Error, Result};
 use bytes::Buf;
 use fastpath::copy::HEADER;
 use futures_util::SinkExt;
 use rustls::ClientConfig;
 use std::sync::Arc;
-use tokio::sync::{Mutex, mpsc, watch};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio_postgres::{Client, Config};
 
@@ -44,27 +44,44 @@ pub struct Writers {
     pub count: usize,
 }
 
-/// The queue of batches, shared by all writers.
-pub type Queue = Arc<Mutex<mpsc::Receiver<Batch>>>;
+/// The queue of batches. Every writer holds a clone of the receiver: an MPMC channel,
+/// so no lock is held while a writer waits for work.
+pub type Queue = async_channel::Receiver<Batch>;
 
 /// Starts the writers. Each one connects, then waits for `ready`. Their results are the
-/// rows each one stored.
+/// rows each one stored. A writer that fails sends `Stop::Aborted` at once, so the
+/// chains stop instead of filling the queue for a writer that is gone.
 pub fn spawn(
     writers: &Writers,
     queue: Queue,
     ready: watch::Receiver<Setup>,
     pool: Arc<BufferPool>,
+    stop: watch::Sender<Stop>,
 ) -> Vec<JoinHandle<Result<u64>>> {
     (0..writers.count)
         .map(|_| {
-            tokio::spawn(run(
+            let work = run(
                 writers.config.clone(),
                 writers.choice,
                 writers.tls.clone(),
                 queue.clone(),
                 ready.clone(),
                 pool.clone(),
-            ))
+            );
+            let stop = stop.clone();
+            tokio::spawn(async move {
+                let result = work.await;
+                if result.is_err() {
+                    stop.send_if_modified(|s| {
+                        let changed = *s == Stop::Run;
+                        if changed {
+                            *s = Stop::Aborted;
+                        }
+                        changed
+                    });
+                }
+                result
+            })
         })
         .collect()
 }
@@ -104,28 +121,25 @@ async fn writer_loop(client: &Client, queue: &Queue, pool: &BufferPool) -> Resul
     loop {
         let first = match carry.take() {
             Some(batch) => batch,
-            None => match queue.lock().await.recv().await {
-                Some(batch) => batch,
-                None => return Ok(written),
+            None => match queue.recv().await {
+                Ok(batch) => batch,
+                Err(_) => return Ok(written),
             },
         };
         let mut bytes = first.bytes.len();
         let table = first.entry.meta.table;
         let mut group = vec![first];
-        {
-            let mut queued = queue.lock().await;
-            while bytes < MERGE_LIMIT {
-                match queued.try_recv() {
-                    Ok(next) if next.entry.meta.table == table => {
-                        bytes += next.bytes.len();
-                        group.push(next);
-                    }
-                    Ok(next) => {
-                        carry = Some(next);
-                        break;
-                    }
-                    Err(_) => break,
+        while bytes < MERGE_LIMIT {
+            match queue.try_recv() {
+                Ok(next) if next.entry.meta.table == table => {
+                    bytes += next.bytes.len();
+                    group.push(next);
                 }
+                Ok(next) => {
+                    carry = Some(next);
+                    break;
+                }
+                Err(_) => break,
             }
         }
         written += copy_group(client, group, pool).await?;
@@ -221,16 +235,17 @@ pub async fn write_all(
     ready: watch::Receiver<Setup>,
     pool: Arc<BufferPool>,
 ) -> Result<u64> {
-    let (tx, rx) = mpsc::channel(batches.len().max(1));
+    let (tx, rx) = async_channel::bounded(batches.len().max(1));
     for batch in batches {
         tx.send(batch)
             .await
             .map_err(|_| Error::Database("queue closed".into()))?;
     }
     drop(tx);
-    let queue: Queue = Arc::new(Mutex::new(rx));
+    let queue: Queue = rx;
+    let (stop, _) = watch::channel(Stop::Run);
     let mut total = 0;
-    for task in spawn(writers, queue, ready, pool) {
+    for task in spawn(writers, queue, ready, pool, stop) {
         total += task
             .await
             .map_err(|_| Error::Database("writer panicked".into()))??;

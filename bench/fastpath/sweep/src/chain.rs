@@ -16,7 +16,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tokio::sync::{OnceCell, OwnedSemaphorePermit, Semaphore, mpsc, watch};
+use tokio::sync::{OnceCell, OwnedSemaphorePermit, Semaphore, watch};
 
 /// Budget is taken in steps of this many units (256 KiB), so chains do not contend per page.
 const RESERVE_STEP_UNITS: usize = 256;
@@ -142,8 +142,8 @@ enum Resolved {
     Addr(SocketAddr),
     /// The resolver confirmed the name does not exist.
     Absent,
-    /// The final attempt failed for a reason that may pass. It is cached like the
-    /// other answers, so the chains of this host do not repeat the attempts.
+    /// The final attempt failed for a reason that may pass. Never cached: the next
+    /// chain that needs the host looks it up again.
     Failed(io::ErrorKind),
 }
 
@@ -156,9 +156,9 @@ pub enum DnsError {
 }
 
 /// Resolved addresses for each authority, looked up once per sweep. A transient
-/// failure is retried up to [`retry::DNS_ATTEMPTS`] times inside the lookup; the
-/// final result, success or failure, is cached for the sweep. Concurrent callers for
-/// one name wait for a single lookup.
+/// failure is retried up to [`retry::DNS_ATTEMPTS`] times inside the lookup. Only the
+/// answers (an address, or NXDOMAIN) are cached for the sweep; a failed lookup is not,
+/// so a later chain tries again. Concurrent callers for one name wait for a single lookup.
 #[derive(Default)]
 pub struct DnsCache {
     cells: Mutex<HashMap<String, Arc<OnceCell<Resolved>>>>,
@@ -183,7 +183,15 @@ impl DnsCache {
         match *resolved {
             Resolved::Addr(addr) => Ok(addr),
             Resolved::Absent => Err(DnsError::NotFound),
-            Resolved::Failed(kind) => Err(DnsError::Transient(kind)),
+            Resolved::Failed(kind) => {
+                // Only NXDOMAIN is kept for the sweep. Drop this failed cell so the
+                // next caller starts a fresh lookup.
+                let mut cells = lock(&self.cells);
+                if cells.get(authority).is_some_and(|c| Arc::ptr_eq(c, &cell)) {
+                    cells.remove(authority);
+                }
+                Err(DnsError::Transient(kind))
+            }
         }
     }
 
@@ -267,7 +275,7 @@ pub struct Shared {
     pub permits: Arc<Semaphore>,
     pub stop: watch::Receiver<Stop>,
     /// Batches for the writer. `None` discards rows (`--no-db`).
-    pub sink: Option<mpsc::Sender<Batch>>,
+    pub sink: Option<async_channel::Sender<Batch>>,
     /// In-flight batch memory, in KiB permits.
     pub budget: Arc<Semaphore>,
     /// Total budget permits; one batch never asks for more than this.
@@ -328,6 +336,70 @@ impl ChainResult {
     }
 }
 
+/// One chain's clock. Time spent waiting for the writer or for budget does not count
+/// toward the chain budget: the chain is not making progress then, and the sweep is.
+struct Clock {
+    started: Instant,
+    waits: std::sync::Mutex<Waits>,
+}
+
+#[derive(Default)]
+struct Waits {
+    total: Duration,
+    since: Option<Instant>,
+}
+
+impl Clock {
+    fn new() -> Self {
+        Self {
+            started: Instant::now(),
+            waits: std::sync::Mutex::default(),
+        }
+    }
+
+    /// Time charged so far: elapsed, minus finished and ongoing waits.
+    fn charged(&self) -> Duration {
+        let now = Instant::now();
+        let waits = lock(&self.waits);
+        let mut charged = now.duration_since(self.started).saturating_sub(waits.total);
+        if let Some(since) = waits.since {
+            charged = charged.saturating_sub(now.duration_since(since));
+        }
+        charged
+    }
+
+    /// Marks a wait until the returned guard drops. Waits do not nest.
+    fn waiting(&self) -> Waiting<'_> {
+        lock(&self.waits).since = Some(Instant::now());
+        Waiting(self)
+    }
+}
+
+/// Ends a wait on the clock when dropped.
+struct Waiting<'a>(&'a Clock);
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        let mut waits = lock(&self.0.waits);
+        if let Some(since) = waits.since.take() {
+            waits.total += since.elapsed();
+        }
+    }
+}
+
+/// Completes once `budget` of charged time has passed. Checks at most every quarter
+/// second, so a chain that is waiting is not woken more often than that.
+async fn spend(clock: Arc<Clock>, budget: Duration) {
+    const STEP: Duration = Duration::from_millis(250);
+    loop {
+        let charged = clock.charged();
+        if charged >= budget {
+            return;
+        }
+        tokio::time::sleep((budget - charged).min(STEP)).await;
+    }
+}
+
 /// Runs one chain to completion, deadline or abort.
 pub async fn run(shared: Shared, spec: ChainSpec) -> ChainResult {
     let mut stop = shared.stop.clone();
@@ -343,12 +415,11 @@ pub async fn run(shared: Shared, spec: ChainSpec) -> ChainResult {
     };
     let started = Instant::now();
     let mut chain = Run::new(&shared, spec);
-    let budget = tokio::time::sleep(shared.chain_budget);
-    tokio::pin!(budget);
+    let clock = chain.clock.clone();
     let outcome = tokio::select! {
         biased;
         s = stopped(&mut stop) => Err(Interrupt::Stopped(s)),
-        _ = &mut budget => Err(Interrupt::Budget),
+        _ = spend(clock, shared.chain_budget) => Err(Interrupt::Budget),
         result = chain.pages() => Ok(result),
     };
     match outcome {
@@ -449,13 +520,16 @@ impl Failure {
 
     fn retryable(&self) -> bool {
         match self {
-            Failure::Transport | Failure::ConnectTimeout | Failure::ReadTimeout => true,
+            // A transient resolver failure is retried under the page retry budget.
+            Failure::Transport
+            | Failure::ConnectTimeout
+            | Failure::ReadTimeout
+            | Failure::DnsFailed => true,
             Failure::Http { status, code, .. } => retry::classify(*status, code) == Verdict::Retry,
             Failure::Stale
             | Failure::Malformed
             | Failure::Tls
             | Failure::Dns
-            | Failure::DnsFailed
             | Failure::Repeated
             | Failure::Local(_) => false,
         }
@@ -490,7 +564,7 @@ struct Run {
     over: Option<Override>,
     tls: Option<Arc<rustls::ClientConfig>>,
     request_timeout: Duration,
-    sink: Option<mpsc::Sender<Batch>>,
+    sink: Option<async_channel::Sender<Batch>>,
     budget: Arc<Semaphore>,
     budget_units: usize,
     pool: Arc<BufferPool>,
@@ -521,6 +595,8 @@ struct Run {
     bytes: u64,
     retries: u32,
     captured: Vec<String>,
+    /// Charged against the chain budget; waits on the writer or the budget are not.
+    clock: Arc<Clock>,
 }
 
 impl Run {
@@ -573,6 +649,7 @@ impl Run {
             retries: 0,
             captured: Vec::new(),
             route: spec.route,
+            clock: Arc::new(Clock::new()),
         }
     }
 
@@ -842,12 +919,15 @@ impl Run {
         if want == 0 {
             return Ok(());
         }
+        let clock = self.clock.clone();
+        let waiting = clock.waiting();
         let permit = self
             .budget
             .clone()
             .acquire_many_owned(want as u32)
             .await
             .map_err(|_| Failure::Local("SinkClosed".to_owned()))?;
+        drop(waiting);
         self.add_held(permit, want);
         Ok(())
     }
@@ -875,6 +955,8 @@ impl Run {
                     budget,
                 };
                 let mut stop = self.stop.clone();
+                let clock = self.clock.clone();
+                let _waiting = clock.waiting();
                 tokio::select! {
                     biased;
                     _ = stopped(&mut stop) => return Err(STOPPED.to_owned()),
@@ -1024,7 +1106,7 @@ mod tests {
     fn shared(
         addr: SocketAddr,
         stop: watch::Receiver<Stop>,
-        sink: Option<mpsc::Sender<Batch>>,
+        sink: Option<async_channel::Sender<Batch>>,
     ) -> Shared {
         Shared {
             sweep_id: 9,
@@ -1068,7 +1150,7 @@ mod tests {
             listener,
             vec![(503, THROTTLED), (200, PAGE_1), (200, PAGE_2)],
         ));
-        let (tx, mut rx) = mpsc::channel(8);
+        let (tx, rx) = async_channel::bounded(8);
         let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
         let result = run(shared(addr, stop_rx, Some(tx)), spec(ecr_describe())).await;
 
@@ -1085,7 +1167,7 @@ mod tests {
             batch.bytes.starts_with(HEADER),
             "batch starts with the PGCOPY header"
         );
-        assert!(rx.recv().await.is_none(), "the chain sent one batch");
+        assert!(rx.recv().await.is_err(), "the chain sent one batch");
 
         let seen = server.await.expect("server");
         assert_eq!(seen.len(), 3);
@@ -1129,7 +1211,7 @@ mod tests {
             tokio::time::sleep(Duration::from_secs(5)).await;
         });
         let (stop_tx, stop_rx) = watch::channel(Stop::Run);
-        let (tx, mut rx) = mpsc::channel(8);
+        let (tx, rx) = async_channel::bounded(8);
         let chain = tokio::spawn(run(shared(addr, stop_rx, Some(tx)), spec(ecr_describe())));
         tokio::time::sleep(Duration::from_millis(100)).await;
         stop_tx.send(Stop::Deadline).expect("send");
@@ -1137,7 +1219,7 @@ mod tests {
         assert_eq!(result.status, Status::Timeout);
         assert_eq!(result.rows, 0);
         assert!(
-            rx.recv().await.is_none(),
+            rx.recv().await.is_err(),
             "nothing was decoded, so nothing was sent"
         );
         server.abort();
@@ -1243,7 +1325,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_transient_resolver_failure_is_retried_twice_then_cached() {
+    async fn time_spent_waiting_is_not_charged_to_the_chain_budget() {
+        let clock = Arc::new(Clock::new());
+        {
+            let _waiting = clock.waiting();
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        assert!(
+            clock.charged() < Duration::from_millis(100),
+            "{:?}",
+            clock.charged()
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(
+            clock.charged() >= Duration::from_millis(150),
+            "{:?}",
+            clock.charged()
+        );
+        // The budget ends once 400 ms are charged: about 200 ms more from here.
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            spend(clock.clone(), Duration::from_millis(400)),
+        )
+        .await
+        .expect("the budget ends on charged time");
+    }
+
+    #[tokio::test]
+    async fn a_transient_resolver_failure_is_retried_and_never_cached() {
         let cache = DnsCache::default();
         // One failure is absorbed by the retries inside the lookup.
         cache.fail_next.store(1, Ordering::SeqCst);
@@ -1251,7 +1360,8 @@ mod tests {
         assert!(recovered.is_ok(), "{recovered:?}");
         assert_eq!(cache.lookups.load(Ordering::SeqCst), 2);
 
-        // Failing every attempt: three lookups in all, and the final failure is cached.
+        // Failing every attempt: three lookups in all. The failure is not cached, so the
+        // next chain looks the name up again.
         let failing = DnsCache::default();
         failing.fail_next.store(10, Ordering::SeqCst);
         let first = failing.resolve("example.invalid:80").await;
@@ -1261,11 +1371,11 @@ mod tests {
             retry::DNS_ATTEMPTS as usize
         );
         let second = failing.resolve("example.invalid:80").await;
-        assert_eq!(second, first, "the final result is shared by other chains");
+        assert_eq!(second, first);
         assert_eq!(
             failing.lookups.load(Ordering::SeqCst),
-            retry::DNS_ATTEMPTS as usize,
-            "no further lookups for a cached failure"
+            2 * retry::DNS_ATTEMPTS as usize,
+            "a transient failure is looked up again, not answered from the cache"
         );
     }
 
@@ -1324,16 +1434,24 @@ mod tests {
         tokio::spawn(serve_each(listener, big_page(REPOS)));
 
         let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
-        let (tx, mut rx) = mpsc::channel::<Batch>(64);
-        let drain = tokio::spawn(async move {
-            let mut rows = 0_u64;
-            while let Some(batch) = rx.recv().await {
-                rows += batch.rows;
-                // Dropping the batch releases its budget, as the writer does.
-                drop(batch);
-            }
-            rows
-        });
+        let (tx, rx) = async_channel::bounded::<Batch>(64);
+        // Four consumers share one receiver, as the writers do. Each takes a batch,
+        // "stores" it for a moment, then drops it, which releases its budget.
+        let drains: Vec<_> = (0..4)
+            .map(|_| {
+                let rx = rx.clone();
+                tokio::spawn(async move {
+                    let mut rows = 0_u64;
+                    while let Ok(batch) = rx.recv().await {
+                        rows += batch.rows;
+                        tokio::time::sleep(Duration::from_millis(2)).await;
+                        drop(batch);
+                    }
+                    rows
+                })
+            })
+            .collect();
+        drop(rx);
         let mut shared = shared(addr, stop_rx, Some(tx));
         // A 1 MiB budget: each chain's page reserves 512 KiB, so only two fit at once.
         shared.budget = Arc::new(Semaphore::new(1024));
@@ -1359,7 +1477,10 @@ mod tests {
             "{:?}",
             finished.iter().map(|r| r.status).collect::<Vec<_>>()
         );
-        let rows = drain.await.expect("drain");
+        let mut rows = 0;
+        for drain in drains {
+            rows += drain.await.expect("drain");
+        }
         assert_eq!(rows, (CHAINS * REPOS) as u64);
     }
 }

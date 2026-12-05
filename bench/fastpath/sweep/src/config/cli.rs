@@ -53,8 +53,9 @@ pub struct Cli {
     pub request_timeout_secs: u64,
 
     /// Wall-clock budget of one chain (one operation in one region), including retries.
-    /// A chain past its budget is recorded as `timeout` with code ChainBudget.
-    #[arg(long, default_value_t = 60)]
+    /// Time spent waiting for the writer or for memory budget does not count. A chain past
+    /// its budget is recorded as `timeout` with code ChainBudget. Must be below the deadline.
+    #[arg(long, default_value_t = 240)]
     pub chain_budget_secs: u64,
 
     /// Also write the report as JSON to this file.

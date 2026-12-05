@@ -75,8 +75,14 @@ pub struct Report {
     pub bytes: u64,
     pub rows: u64,
     pub timed_out: u64,
-    /// Chains whose service is not offered in their region. Not counted as failed.
+    /// Chains whose service is not offered in their region. Not counted as failed, and
+    /// their scopes keep the rows they already had.
     pub unavailable: u64,
+    /// `unavailable` per service, from every chain (recorded or not).
+    pub unavailable_by_service: BTreeMap<String, u64>,
+    /// Scopes of this account whose last completed sweep is older than the third most
+    /// recent one. Set after the commit; zero when there is no database.
+    pub stale_scopes: u64,
     pub failed: u64,
     pub operations: Vec<OperationLine>,
     pub failures: Vec<FailureLine>,
@@ -109,6 +115,7 @@ impl Report {
         let mut timed: Vec<SlowLine> = Vec::new();
         let (mut requests, mut retries, mut bytes, mut rows) = (0_u64, 0_u64, 0_u64, 0_u64);
         let (mut timed_out, mut unavailable, mut failed, mut chains) = (0_u64, 0_u64, 0_u64, 0_u64);
+        let mut unavailable_by_service: BTreeMap<String, u64> = BTreeMap::new();
         for r in results {
             requests += u64::from(r.requests);
             retries += u64::from(r.retries);
@@ -118,6 +125,9 @@ impl Report {
             }
             if r.status == Status::Unavailable {
                 unavailable += 1;
+                *unavailable_by_service
+                    .entry(module_of(r.entry))
+                    .or_default() += 1;
             }
             if !r.record {
                 continue;
@@ -194,6 +204,8 @@ impl Report {
             rows,
             timed_out,
             unavailable,
+            unavailable_by_service,
+            stale_scopes: 0,
             failed,
             operations: ops.into_values().collect(),
             failures,
@@ -346,7 +358,9 @@ impl Report {
                 "chains": self.chains, "requests": self.requests, "retries": self.retries,
                 "bytes": self.bytes, "rows": self.rows, "failed": self.failed, "timed_out": self.timed_out,
                 "unavailable": self.unavailable,
+                "stale_scopes": self.stale_scopes,
             },
+            "unavailable_by_service": self.unavailable_by_service,
             "cpu_ms": self.cpu.map(|(u, s)| json!({ "user": ms(u), "system": ms(s) })),
             "operations": self.operations.iter().map(|op| json!({
                 "service": op.service, "operation": op.operation, "chains": op.chains, "rows": op.rows,

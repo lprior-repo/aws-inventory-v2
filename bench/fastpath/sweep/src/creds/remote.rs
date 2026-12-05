@@ -12,6 +12,9 @@ use std::time::Duration;
 
 /// Host of the ECS task-credential endpoint, used with `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`.
 const ECS_HOST: &str = "169.254.170.2";
+/// Pod Identity endpoints: IPv4 and IPv6 (`fd00:ec2::23`, reached as `[fd00:ec2::23]`).
+const POD_IDENTITY_V4: &str = "169.254.170.23";
+const POD_IDENTITY_V6: &str = "fd00:ec2::23";
 /// Default instance metadata endpoint.
 const IMDS_DEFAULT: &str = "http://169.254.169.254";
 /// Fixed IMDS and container budgets. A laptop with no metadata service fails at the connect.
@@ -38,6 +41,9 @@ fn parse_http(url: &str) -> Option<Target> {
         Some(i) => (&rest[..i], &rest[i..]),
         None => (rest, "/"),
     };
+    if url.chars().any(|c| c.is_control()) {
+        return None;
+    }
     if authority.is_empty() || authority.contains('@') || authority.contains(char::is_whitespace) {
         return None;
     }
@@ -65,12 +71,13 @@ fn parse_http(url: &str) -> Option<Target> {
     })
 }
 
-/// Whether a container endpoint may receive the authorization token: link-local
-/// ECS and Pod Identity addresses, or loopback for local testing.
+/// Whether a container endpoint may receive the authorization token: the link-local
+/// ECS and Pod Identity addresses (IPv4 and the Pod Identity IPv6 one), or loopback for
+/// local testing.
 fn container_host_allowed(host: &str) -> bool {
     matches!(
         host,
-        ECS_HOST | "169.254.170.23" | "localhost" | "127.0.0.1" | "::1"
+        ECS_HOST | POD_IDENTITY_V4 | POD_IDENTITY_V6 | "localhost" | "127.0.0.1" | "::1"
     )
 }
 
@@ -90,6 +97,15 @@ fn request(
     connect: Duration,
     read: Duration,
 ) -> std::io::Result<Reply> {
+    let line_break = |s: &str| s.bytes().any(|b| b == b'\r' || b == b'\n');
+    if line_break(&target.path)
+        || headers
+            .iter()
+            .any(|(name, value)| line_break(name) || line_break(value))
+    {
+        // Never send a header that a line break could split. The message names no value.
+        return Err(std::io::Error::other("header with a line break refused"));
+    }
     let unreachable = |what: std::io::ErrorKind| {
         std::io::Error::new(std::io::ErrorKind::NotConnected, format!("connect: {what}"))
     };
@@ -114,14 +130,74 @@ fn request(
     }
     head.push_str("\r\n");
     stream.write_all(head.as_bytes())?;
+    // Read until the framing says the response is complete, not until the server closes.
     let mut raw = Vec::new();
-    (&mut stream)
-        .take(MAX_RESPONSE as u64 + 1)
-        .read_to_end(&mut raw)?;
+    let mut chunk = [0_u8; 4096];
+    loop {
+        if response_complete(&raw) {
+            break;
+        }
+        if raw.len() > MAX_RESPONSE {
+            return Err(std::io::Error::other("response too large"));
+        }
+        match stream.read(&mut chunk)? {
+            0 => break,
+            n => raw.extend_from_slice(&chunk[..n]),
+        }
+    }
     if raw.len() > MAX_RESPONSE {
         return Err(std::io::Error::other("response too large"));
     }
     parse_reply(&raw)
+}
+
+/// Whether `raw` holds a whole response: the head, then either `Content-Length` bytes
+/// or the final chunk. Without either, the response ends when the server closes.
+fn response_complete(raw: &[u8]) -> bool {
+    let Some(split) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return false;
+    };
+    let body = &raw[split + 4..];
+    match framing(&raw[..split]) {
+        Framing::Length(n) => body.len() >= n,
+        // `dechunk` succeeds only once the zero-size last chunk has arrived.
+        Framing::Chunked => dechunk(body).is_some(),
+        Framing::Close => false,
+    }
+}
+
+enum Framing {
+    Length(usize),
+    Chunked,
+    Close,
+}
+
+/// The body framing named by a response head. `Transfer-Encoding: chunked` wins over
+/// `Content-Length`, as RFC 9112 requires.
+fn framing(head: &[u8]) -> Framing {
+    let Ok(head) = std::str::from_utf8(head) else {
+        return Framing::Close;
+    };
+    let mut length = None;
+    let mut chunked = false;
+    for line in head.lines().skip(1) {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let value = value.trim();
+        if name.eq_ignore_ascii_case("transfer-encoding")
+            && value.to_ascii_lowercase().contains("chunked")
+        {
+            chunked = true;
+        } else if name.eq_ignore_ascii_case("content-length") {
+            length = value.parse::<usize>().ok().or(length);
+        }
+    }
+    match (chunked, length) {
+        (true, _) => Framing::Chunked,
+        (false, Some(n)) => Framing::Length(n),
+        (false, None) => Framing::Close,
+    }
 }
 
 fn parse_reply(raw: &[u8]) -> std::io::Result<Reply> {
@@ -138,14 +214,11 @@ fn parse_reply(raw: &[u8]) -> std::io::Result<Reply> {
         .and_then(|s| s.parse().ok())
         .ok_or_else(bad)?;
     let body = &raw[split + 4..];
-    let chunked = head.lines().any(|l| {
-        l.to_ascii_lowercase().starts_with("transfer-encoding:")
-            && l.to_ascii_lowercase().contains("chunked")
-    });
-    let body = if chunked {
-        dechunk(body).ok_or_else(bad)?
-    } else {
-        body.to_vec()
+    let body = match framing(&raw[..split]) {
+        Framing::Chunked => dechunk(body).ok_or_else(bad)?,
+        Framing::Length(n) if n <= body.len() => body[..n].to_vec(),
+        Framing::Length(_) => return Err(bad()),
+        Framing::Close => body.to_vec(),
     };
     Ok(Reply { status, body })
 }
@@ -437,6 +510,86 @@ mod tests {
     }
 
     const CREDS: &str = r#"{"AccessKeyId":"ASIAEXAMPLE","SecretAccessKey":"secret-x","Token":"tok-x","Expiration":"2099-01-01T00:00:00Z"}"#;
+
+    #[test]
+    fn a_response_is_complete_at_its_content_length_even_if_the_server_stays_open() {
+        // The server writes a whole response and keeps the connection open. The client must
+        // not wait for the close: it has the framed body already.
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        std::thread::spawn(move || {
+            let Ok((mut sock, _)) = listener.accept() else {
+                return;
+            };
+            let mut buf = [0_u8; 1024];
+            let _ = sock.read(&mut buf);
+            let _ = sock.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\n{}",
+            );
+            std::thread::sleep(Duration::from_secs(4));
+        });
+        let target = Target {
+            host: "127.0.0.1".into(),
+            port,
+            path: "/".into(),
+        };
+        let started = std::time::Instant::now();
+        let reply = request(&target, "GET", &[], CONNECT, READ).expect("reply");
+        assert_eq!(reply.status, 200);
+        assert_eq!(reply.body, b"{}");
+        assert!(
+            started.elapsed() < READ,
+            "waited for the close: {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn header_values_with_a_line_break_are_refused_before_any_connection() {
+        let target = Target {
+            host: "127.0.0.1".into(),
+            port: 9,
+            path: "/".into(),
+        };
+        let bad = request(
+            &target,
+            "GET",
+            &[("Authorization", "token\r\nX-Injected: 1")],
+            CONNECT,
+            READ,
+        )
+        .expect_err("refused");
+        assert!(bad.to_string().contains("line break"), "{bad}");
+        assert!(
+            request(
+                &Target {
+                    path: "/a\nb".into(),
+                    ..target
+                },
+                "GET",
+                &[],
+                CONNECT,
+                READ
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn the_pod_identity_addresses_are_accepted_for_the_container_token() {
+        assert!(container_host_allowed("169.254.170.23"));
+        assert!(container_host_allowed("fd00:ec2::23"));
+        assert!(container_host_allowed("169.254.170.2"));
+        assert!(!container_host_allowed("203.0.113.9"));
+        assert_eq!(
+            parse_http("http://[fd00:ec2::23]/v1/credentials"),
+            Some(Target {
+                host: "fd00:ec2::23".into(),
+                port: 80,
+                path: "/v1/credentials".into(),
+            })
+        );
+    }
 
     #[test]
     fn urls_split_into_host_port_and_path() {

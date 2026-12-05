@@ -25,7 +25,7 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::{Mutex, Semaphore, mpsc, watch};
+use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinHandle;
 use tokio_postgres::Client;
 
@@ -116,13 +116,30 @@ impl Db {
         })
     }
 
-    /// Rolls back and marks the sweep failed, then deletes what it wrote. Each step is
-    /// bounded, and errors are dropped: the original error is what the user needs to see.
+    /// Marks the sweep failed, then deletes what it wrote. The control connection may be
+    /// stuck in setup, so the setup task is aborted and the control connection dropped,
+    /// and the failure path uses a fresh connection. Each step is bounded, and errors are
+    /// dropped: the original error is what the user needs to see.
     async fn fail(&mut self, error: &Error) {
         if let Some(task) = self.setup.take() {
+            task.abort();
             let _ = tokio::time::timeout(FAIL_STEP, task).await;
         }
-        let _ = tokio::time::timeout(FAIL_STEP, pg::rollback(&self.control)).await;
+        let connected = tokio::time::timeout(
+            FAIL_STEP,
+            pg::conn::connect(
+                &self.writers.config,
+                self.writers.choice,
+                self.writers.tls.clone(),
+            ),
+        )
+        .await;
+        let Ok(Ok(fresh)) = connected else {
+            return;
+        };
+        // Replacing the Arc drops the old control connection, once the aborted setup task
+        // has released its clone. The server then ends any transaction it had open.
+        self.control = Arc::new(fresh);
         let _ = tokio::time::timeout(
             FAIL_STEP,
             pg::mark_failed(&self.control, self.sweep_id, &error.to_string()),
@@ -222,10 +239,10 @@ async fn sweep(
     let mut writer_tasks: Vec<JoinHandle<Result<u64>>> = Vec::new();
     let mut sink = None;
     if let Some(db) = slot.as_mut() {
-        let (tx, rx) = mpsc::channel::<Batch>(CHANNEL_CAPACITY);
+        let (tx, rx) = async_channel::bounded::<Batch>(CHANNEL_CAPACITY);
         let (ready_tx, ready_rx) = watch::channel(Setup::Pending);
-        let queue: Queue = Arc::new(Mutex::new(rx));
-        writer_tasks = writer::spawn(&db.writers, queue, ready_rx, pool.clone());
+        let queue: Queue = rx;
+        writer_tasks = writer::spawn(&db.writers, queue, ready_rx, pool.clone(), stop_tx.clone());
         db.setup = Some(tokio::spawn(prepare_schema(
             db.control.clone(),
             db.sweep_id,
@@ -308,6 +325,7 @@ async fn sweep(
     };
 
     let commit_started = Instant::now();
+    let mut stale = 0_u64;
     if let Some(db) = slot.as_ref() {
         let account = collected.account.clone().unwrap_or_default();
         // The stored report carries the timings known before the commit.
@@ -324,7 +342,7 @@ async fn sweep(
             report: stored.to_json(),
             outcomes: &collected.results,
         };
-        pg::finalize(&db.control, &finish).await?;
+        stale = pg::finalize(&db.control, &finish).await?;
         // Retention runs after the commit. Its failure does not fail the sweep.
         let tables: Vec<&str> = ops.iter().map(|e| e.meta.table).collect();
         let forget = cfg
@@ -345,7 +363,9 @@ async fn sweep(
         }
     }
     let commit_time = commit_started.elapsed();
-    Ok(Report::build(header(commit_time, None), &collected.results))
+    let mut report = Report::build(header(commit_time, None), &collected.results);
+    report.stale_scopes = stale;
+    Ok(report)
 }
 
 /// Waits for every writer and returns the rows they stored. The first error wins.

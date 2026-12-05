@@ -9,7 +9,7 @@
 
 use super::conn::db;
 use super::qualified;
-use crate::chain::ChainResult;
+use crate::chain::{ChainResult, Status};
 use crate::schedule::module_of;
 use crate::{Error, Result};
 use fastpath::OpEntry;
@@ -33,12 +33,16 @@ pub struct Finish<'a> {
     pub outcomes: &'a [ChainResult],
 }
 
-/// Runs the final transaction and commits it. On any error it rolls back, and the
-/// caller marks the sweep failed.
-pub async fn finalize(control: &Client, f: &Finish<'_>) -> Result<()> {
+/// Runs the final transaction and commits it. Returns the number of stale scopes of the
+/// account (see [`stale_scopes`]). On any error it rolls back, and the caller marks the
+/// sweep failed.
+pub async fn finalize(control: &Client, f: &Finish<'_>) -> Result<u64> {
     control.batch_execute("BEGIN").await.map_err(db)?;
     match finalize_in_txn(control, f).await {
-        Ok(()) => control.batch_execute("COMMIT").await.map_err(db),
+        Ok(stale) => {
+            control.batch_execute("COMMIT").await.map_err(db)?;
+            Ok(stale)
+        }
         Err(e) => {
             rollback(control).await;
             Err(e)
@@ -46,12 +50,14 @@ pub async fn finalize(control: &Client, f: &Finish<'_>) -> Result<()> {
     }
 }
 
-async fn finalize_in_txn(c: &Client, f: &Finish<'_>) -> Result<()> {
+async fn finalize_in_txn(c: &Client, f: &Finish<'_>) -> Result<u64> {
     let recorded: Vec<&ChainResult> = f.outcomes.iter().filter(|o| o.record).collect();
     delete_unfinished_rows(c, f.sweep_id, &recorded).await?;
+    // Only OK scopes move. An unavailable scope keeps the rows and pointer it had: it is
+    // not a fresh result, so it is neither partial nor a reason to drop old data.
     let scopes: Vec<&ChainResult> = recorded
         .iter()
-        .filter(|o| o.status.scope_complete())
+        .filter(|o| o.status == Status::Ok)
         .copied()
         .collect();
     if !scopes.is_empty() {
@@ -76,7 +82,33 @@ async fn finalize_in_txn(c: &Client, f: &Finish<'_>) -> Result<()> {
     )
     .await
     .map_err(db)?;
-    Ok(())
+    let stale = stale_scopes(c, f.account).await?;
+    c.execute(
+        "UPDATE fastsweep.sweeps SET report = report || jsonb_build_object('stale_scopes', $2::int8) \
+         WHERE id = $1",
+        &[&f.sweep_id, &stale],
+    )
+    .await
+    .map_err(db)?;
+    Ok(u64::try_from(stale).unwrap_or(0))
+}
+
+/// Scopes of `account` whose current sweep finished before the third most recent
+/// completed sweep of that account. Counted inside the final transaction, after this
+/// sweep is marked complete, so this sweep counts as the most recent one.
+async fn stale_scopes(c: &Client, account: &str) -> Result<i64> {
+    let stale: i64 = c
+        .query_one(
+            "SELECT count(*) FROM fastsweep.scope_state s WHERE s.account = $1 \
+             AND s.finished_at < COALESCE((SELECT f.finished_at FROM fastsweep.sweeps f \
+             WHERE f.account = $1 AND f.status IN ('complete', 'partial') \
+             ORDER BY f.id DESC OFFSET 2 LIMIT 1), '-infinity'::timestamptz)",
+            &[&account],
+        )
+        .await
+        .map_err(db)?
+        .get(0);
+    Ok(stale)
 }
 
 /// Rows of chains that did not finish OK, and that flushed rows, are deleted: they must
@@ -85,7 +117,7 @@ async fn delete_unfinished_rows(c: &Client, sweep_id: i64, chains: &[&ChainResul
     let mut by_table: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for chain in chains
         .iter()
-        .filter(|o| !o.status.scope_complete() && o.rows > 0)
+        .filter(|o| o.status != Status::Ok && o.rows > 0)
     {
         by_table
             .entry(chain.entry.meta.table)
@@ -229,10 +261,12 @@ pub async fn prune(
             forget_scopes(control, &registry, days).await?;
         }
         prune_history(control, &registry, keep).await?;
+        // The newest non-complete sweeps keep their sweep and outcome rows for diagnosis.
         control
             .execute(
                 "DELETE FROM fastsweep.outcomes o WHERE o.sweep_id <> $1 \
-                 AND NOT EXISTS (SELECT 1 FROM fastsweep.scope_history h WHERE h.sweep_id = o.sweep_id)",
+                 AND NOT EXISTS (SELECT 1 FROM fastsweep.scope_history h WHERE h.sweep_id = o.sweep_id) \
+                 AND o.sweep_id NOT IN (SELECT id FROM fastsweep.sweeps WHERE status NOT IN ('complete', 'partial') ORDER BY id DESC LIMIT 10)",
                 &[&current],
             )
             .await
@@ -240,7 +274,8 @@ pub async fn prune(
         control
             .execute(
                 "DELETE FROM fastsweep.sweeps s WHERE s.id <> $1 \
-                 AND NOT EXISTS (SELECT 1 FROM fastsweep.scope_history h WHERE h.sweep_id = s.id)",
+                 AND NOT EXISTS (SELECT 1 FROM fastsweep.scope_history h WHERE h.sweep_id = s.id) \
+                 AND s.id NOT IN (SELECT id FROM fastsweep.sweeps WHERE status NOT IN ('complete', 'partial') ORDER BY id DESC LIMIT 10)",
                 &[&current],
             )
             .await
