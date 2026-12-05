@@ -143,7 +143,7 @@ jobs:
           printf "\nlisten_addresses = ''\nunix_socket_directories = '%s'\n" "$sock" >> "$pgdata/postgresql.conf"
           /usr/lib/postgresql/16/bin/pg_ctl -D "$pgdata" -l "$RUNNER_TEMP/pg.log" -w -t 120 start
           psql -h "$sock" -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE scratch"
-          echo "FASTSWEEP_TEST_DATABASE_URL=postgres:///scratch?host=$sock&sslmode=disable" >> "$GITHUB_ENV"
+          echo "FASTSWEEP_TEST_DATABASE_URL=postgres:///scratch?user=postgres&host=$sock&sslmode=disable" >> "$GITHUB_ENV"
 
       - name: Tests (debug build, no ignored tests)
         run: cargo test -p fastpath -p fastpath-codegen -p synth -p mockserver -p sweep

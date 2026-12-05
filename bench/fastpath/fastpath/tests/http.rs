@@ -275,20 +275,22 @@ fn interim_100_is_skipped_and_a_204_without_length_has_no_body() {
 
 #[test]
 fn a_slow_body_that_keeps_flowing_is_not_timed_out() {
-    // Each wait for bytes is shorter than the timeout; the whole body takes about 4x it.
-    let head: &'static [u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n";
+    // Each wait for bytes is half the timeout (wide margin for virtualized CI timers); the
+    // whole body takes about 2x the timeout, so only an idle timeout lets it through.
+    let head: &'static [u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\n";
     let addr = trickling_peer(vec![
         (head, Duration::from_millis(0)),
-        (b"ab", Duration::from_millis(80)),
-        (b"cd", Duration::from_millis(80)),
-        (b"ef", Duration::from_millis(80)),
+        (b"ab", Duration::from_millis(250)),
+        (b"cd", Duration::from_millis(250)),
+        (b"ef", Duration::from_millis(250)),
+        (b"gh", Duration::from_millis(250)),
     ]);
     let body = block_on(async {
-        let mut conn = connect(addr, None, Duration::from_millis(150)).await?;
+        let mut conn = connect(addr, None, Duration::from_millis(500)).await?;
         get(&mut conn, 1).await
     })
     .unwrap();
-    assert_eq!(body, b"abcdef");
+    assert_eq!(body, b"abcdefgh");
 }
 
 #[test]
