@@ -107,7 +107,7 @@ pub(crate) struct Delivery {
     kind: Kind,
     _payload: OwnedSemaphorePermit,
     counters: Arc<Counters>,
-    account_barrier: Option<Arc<AccountBarrier>>,
+    account_barrier: Arc<AccountBarrier>,
 }
 
 enum Reply {
@@ -126,12 +126,8 @@ impl Delivery {
         };
         if let Err(error) = &result
             && !crate::error::definitely_rejected(error)
-            && let Some(barrier) = &self.account_barrier
         {
-            barrier.uncertain();
-        }
-        if let Some(barrier) = &self.account_barrier {
-            barrier.settle();
+            self.account_barrier.uncertain();
         }
         let dropped = match sender {
             Reply::Page(sender) => sender
@@ -158,14 +154,12 @@ impl Delivery {
 impl Drop for Delivery {
     fn drop(&mut self) {
         if self.sender.is_some() {
-            if let Some(barrier) = &self.account_barrier {
-                barrier.uncertain();
-                barrier.settle();
-            }
+            self.account_barrier.uncertain();
             let counters = self.counters.outcomes(self.kind);
             stats::add(&counters.aborted, 1);
             stats::add(&counters.ambiguous, 1);
         }
+        self.account_barrier.settle();
     }
 }
 
@@ -189,10 +183,10 @@ impl Producer {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         };
-        barriers.retain(|_, barrier| barrier.strong_count() > 0);
         if let Some(barrier) = barriers.get(account).and_then(Weak::upgrade) {
             return barrier;
         }
+        barriers.retain(|_, barrier| barrier.strong_count() > 0);
         let barrier = Arc::new(AccountBarrier::new());
         barriers.insert(account.clone(), Arc::downgrade(&barrier));
         barrier
@@ -267,12 +261,9 @@ impl Producer {
             return Err(error::closed());
         }
         let kind = Kind::of(&item);
-        let account_barrier = Some(
-            account_barrier.unwrap_or_else(|| self.account_barrier(item.lease().scope().account())),
-        );
-        if let Some(barrier) = &account_barrier {
-            barrier.accepted();
-        }
+        let account_barrier =
+            account_barrier.unwrap_or_else(|| self.account_barrier(item.lease().scope().account()));
+        account_barrier.accepted();
         stats::add(&self.shared.counters.outcomes(kind).accepted, 1);
         slot.send(Queued::new(
             Command::Work(Box::new(Envelope {
