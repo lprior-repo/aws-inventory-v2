@@ -99,6 +99,8 @@ async fn given_malformed_absent_or_partial_tags_when_collected_then_previous_kno
     for (map, mode, code, max_pages, expected_calls, outcome) in [
         (false, Mode::MissingKey, 0, 20, 1, None),
         (false, Mode::MissingValue, 0, 20, 1, None),
+        (false, Mode::MixedMissingValue, 0, 20, 1, None),
+        (false, Mode::CommentMissingValue, 0, 20, 1, None),
         (false, Mode::NullEntry, 2, 20, 1, Some("failed")),
         (false, Mode::MixedNullEntry, 2, 20, 1, Some("failed")),
         (true, Mode::NullMap, 2, 20, 1, Some("failed")),

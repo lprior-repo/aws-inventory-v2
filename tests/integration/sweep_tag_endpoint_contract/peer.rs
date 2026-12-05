@@ -23,6 +23,8 @@ pub(super) enum Mode {
     MapComplete,
     MissingKey,
     MissingValue,
+    MixedMissingValue,
+    CommentMissingValue,
     MissingCompletion,
     NullEntry,
     MixedNullEntry,
@@ -388,6 +390,16 @@ async fn iam_response(
 fn first_iam_page(mode: Mode) -> Result<Vec<u8>> {
     let (members, truncated, marker) = match mode {
         Mode::MissingValue => ("<member><Key>owner</Key></member>", false, ""),
+        Mode::MixedMissingValue => (
+            "<member><Key>owner</Key></member><member><Key>valid</Key><Value>pair</Value></member>",
+            false,
+            "",
+        ),
+        Mode::CommentMissingValue => (
+            "<member><Key>owner</Key><!-- > <Value/> --></member>",
+            false,
+            "",
+        ),
         Mode::MissingKey => ("<member><Value>owner</Value></member>", false, ""),
         Mode::MissingCompletion => ("", false, ""),
         Mode::NullEntry => ("<member/>", false, ""),
@@ -481,6 +493,8 @@ fn appregistry_response(
         Mode::Complete
         | Mode::MissingKey
         | Mode::MissingValue
+        | Mode::MixedMissingValue
+        | Mode::CommentMissingValue
         | Mode::MissingCompletion
         | Mode::NullEntry
         | Mode::MixedNullEntry
