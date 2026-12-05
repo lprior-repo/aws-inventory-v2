@@ -223,10 +223,10 @@ async fn settle_registered(connection: &mut PgConnection, ledger: &Ledger) -> Su
     let owned_error = remove_owned(connection, &ledger.owned).await.err();
     let mut pending_error = None;
     for name in &ledger.pending {
-        if let Err(error) = settle_creation(connection, name).await {
-            if pending_error.is_none() {
-                pending_error = Some(error);
-            }
+        if let Err(error) = settle_creation(connection, name).await
+            && pending_error.is_none()
+        {
+            pending_error = Some(error);
         }
     }
     if let Some(owned_error) = owned_error.as_ref()
