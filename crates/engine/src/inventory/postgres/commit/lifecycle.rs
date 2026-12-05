@@ -1,8 +1,10 @@
 //! Admission, resume, and a draining commit decide queue emptiness under the
-//! exclusive lifecycle fence. Other child insertions and terminal transitions
-//! share the fence and recheck emptiness under the settle latch, held through
-//! COMMIT; a recheck that finds the queue empty retries fenced. Claims/release
-//! only move between pending states and cannot invalidate this predicate.
+//! exclusive lifecycle fence. Other terminal transitions share the fence and
+//! recheck emptiness under the settle latch, held through COMMIT; a recheck
+//! that finds the queue empty retries fenced. A batch without a terminal
+//! transition shares the fence without the latch: its own scopes stay pending.
+//! Claims/release only move between pending states and cannot invalidate this
+//! predicate.
 
 use super::batching::Prepared;
 use crate::inventory::postgres::lease;
