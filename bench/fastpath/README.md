@@ -437,11 +437,11 @@ modules, and `--include list_resources` adds the opt-in operation.
 
 - `--deadline-secs` (default 300, at most 86400) bounds the whole run, credentials included.
   Chains still running at the deadline are recorded as `timeout`, and the sweep is `partial`.
-- `--chain-budget-secs` (default 240, 1 to 3600) bounds one chain: one operation in one
-  region, retries included. A chain past its budget is recorded as `timeout` with code
-  `ChainBudget`. Time spent waiting for a writer or for the memory budget (`--max-buffer-mb`)
-  is not charged to the chain. It must be less than `--deadline-secs`, and the sweep refuses
-  to start otherwise. The budget is not clamped automatically.
+- `--chain-budget-secs` (1 to 3600) bounds one chain: one operation in one region, retries
+  included. A chain past its budget is recorded as `timeout` with code `ChainBudget`. Time
+  spent waiting for a writer or for the memory budget (`--max-buffer-mb`) is not charged to
+  the chain. When not given it is `min(240, max(10, deadline - 10))` seconds. An explicit
+  value at or above `--deadline-secs` is a usage error naming both values.
 - `--request-timeout-secs` (default 15, 1 to 600) bounds each send and each wait for bytes
   on a connection. An exchange as a whole is capped at 5 times that value. TCP and TLS
   connects have their own fixed 5 s cap. Connect and read timeouts are each retried at most
@@ -596,9 +596,10 @@ Everything lives in schema `fastsweep`, created on the first run.
   scope.
 - `<table>_current` views show the rows of the latest complete sweep for each scope. A view
   has the table's columns, then `scope_finished_at`, the time its scope was last completed.
-  `scope_finished_at` stays last: when a table gains a column, its view is dropped and
-  recreated (grants are re-applied, with a warning), and it fails if other objects depend
-  on it. Query the views, not the tables. A view is not filtered by account and has no `account`
+  When a table gains a column (a codegen or model update), the new column is appended after
+  `scope_finished_at` with `CREATE OR REPLACE VIEW`, so grants and dependent objects are kept.
+  A view is dropped and recreated only when a column left its table. Grants are then
+  re-applied with a warning, and the sweep fails if other objects depend on the view. Query the views, not the tables. A view is not filtered by account and has no `account`
   column: when a database holds more than one account, join `fastsweep.sweeps` on `sweep_id`
   to get `account`.
 
