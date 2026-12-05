@@ -221,7 +221,7 @@ fn compare_with_tree(
     p: &SynthParams<'_>,
     rows: &[Row],
 ) -> Result<(), String> {
-    let built = build_output(model, op, p).map_err(|e| e.to_string())?;
+    let built = build_output(model, op, p, None).map_err(|e| e.to_string())?;
     let proto = model.protocol();
     let Some(out_shape) = built.out_shape.as_deref() else {
         return Ok(());

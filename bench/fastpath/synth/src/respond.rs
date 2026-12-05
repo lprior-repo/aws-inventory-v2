@@ -53,7 +53,12 @@ pub(crate) struct Built {
 }
 
 /// Builds the output tree for `op` under `p`, placing items and the token.
-pub(crate) fn build_output(model: &Model, op: &str, p: &SynthParams<'_>) -> Result<Built> {
+pub(crate) fn build_output(
+    model: &Model,
+    op: &str,
+    p: &SynthParams<'_>,
+    ids: Option<&[String]>,
+) -> Result<Built> {
     if p.items > MAX_ITEMS {
         return Err(model_err(format!(
             "{} items exceeds the cap of {MAX_ITEMS}",
@@ -100,7 +105,19 @@ pub(crate) fn build_output(model: &Model, op: &str, p: &SynthParams<'_>) -> Resu
             let item_shape = target_of(model.list_member(&list_shape)?)?;
             // The page index is part of each item's key, so pages differ.
             let items = (0..p.items)
-                .map(|i| generator.item(item_shape, &format!("{path}#p{}[{i}]", p.page)))
+                .map(|i| {
+                    let item_generator =
+                        ids.and_then(|values| values.get(i))
+                            .map_or(generator, |id| Gen {
+                                model,
+                                seed: stable_seed(p.seed, id),
+                            });
+                    let key = ids.and_then(|values| values.get(i)).map_or_else(
+                        || format!("{path}#p{}[{i}]", p.page),
+                        |id| format!("{path}#id[{id}]"),
+                    );
+                    item_generator.item(item_shape, &key)
+                })
                 .collect::<Result<Vec<_>>>()?;
             set_member(&mut out, &segs, V::List(items))?;
         }
@@ -157,7 +174,7 @@ fn respond_inner(
     ids: Option<(&str, &[String])>,
 ) -> Result<Response> {
     let operation = model.operation(op)?;
-    let built = build_output(model, op, p)?;
+    let built = build_output(model, op, p, ids)?;
     let protocol = model.protocol();
     let request_id = request_id(p.seed);
     let status_code = status_default(operation);
@@ -194,6 +211,14 @@ fn respond_inner(
         headers,
         body,
         next_token: built.next_token,
+    })
+}
+
+/// Stable per-resource seed for mock fields.  Sharded and unsharded pages then carry the
+/// same payload for an ID instead of generating fields from its page ordinal.
+fn stable_seed(seed: u64, id: &str) -> u64 {
+    id.bytes().fold(seed ^ 0x9e37_79b9_7f4a_7c15, |h, b| {
+        h.wrapping_mul(1_099_511_628_211).wrapping_add(u64::from(b))
     })
 }
 

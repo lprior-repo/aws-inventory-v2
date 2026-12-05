@@ -63,20 +63,23 @@ pub async fn load(
     // removing their mandatory (possibly empty) first responses.
     let rows = client
         .query(
-            "WITH latest AS ( \
-                 SELECT o.service, o.operation, o.region, max(o.sweep_id) AS sweep_id \
+            "WITH successful AS ( \
+                 SELECT o.service, o.operation, o.region, o.sweep_id \
                  FROM fastsweep.outcomes o \
                  JOIN fastsweep.sweeps f ON f.id = o.sweep_id \
                  WHERE f.account = $1 AND f.status IN ('complete', 'partial') \
-                   AND o.status = 'ok' \
-                 GROUP BY o.service, o.operation, o.region \
+                 GROUP BY o.service, o.operation, o.region, o.sweep_id \
+                 HAVING bool_and(o.status = 'ok') \
+             ), latest AS ( \
+                 SELECT service, operation, region, max(sweep_id) AS sweep_id \
+                 FROM successful \
+                 GROUP BY service, operation, region \
              ) \
              SELECT o.service, o.operation, o.region, \
                     sum(o.pages)::int8, count(*)::int8 \
              FROM fastsweep.outcomes o \
              JOIN latest l ON l.service = o.service AND l.operation = o.operation \
                           AND l.region = o.region AND l.sweep_id = o.sweep_id \
-             WHERE o.status = 'ok' \
              GROUP BY o.service, o.operation, o.region",
             &[&account],
         )

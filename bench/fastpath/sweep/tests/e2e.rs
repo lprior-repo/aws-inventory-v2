@@ -98,13 +98,20 @@ impl Postgres {
     }
 
     fn as_user(&self, tool: &str) -> Command {
-        let bin = Path::new(PG_BIN).join(tool);
+        let bin = postgres_bin_dir().map(|dir| dir.join(tool));
         if self.as_nobody {
             let mut c = Command::new("runuser");
-            c.args(["-u", "nobody", "--"]).arg(bin);
+            c.args(["-u", "nobody", "--"]);
+            match bin {
+                Some(path) => c.arg(path),
+                None => c.arg(tool),
+            };
             c
         } else {
-            Command::new(bin)
+            match bin {
+                Some(path) => Command::new(path),
+                None => Command::new(tool),
+            }
         }
     }
 
@@ -123,6 +130,23 @@ impl Postgres {
             let _ = connection.await;
         });
         client
+    }
+}
+
+/// Resolve PostgreSQL utilities for the fixture. CI can provide either the historical
+/// `POSTGRES_BIN_DIR` or the sweep-specific override; otherwise use the stable PostgreSQL 16
+/// location when installed and finally fall back to `PATH` (for PostgreSQL 17/18 runners).
+fn postgres_bin_dir() -> Option<PathBuf> {
+    for name in ["FASTSWEEP_PG_BIN_DIR", "POSTGRES_BIN_DIR"] {
+        if let Some(dir) = std::env::var_os(name).filter(|v| !v.is_empty()) {
+            return Some(PathBuf::from(dir));
+        }
+    }
+    let stable = Path::new(PG_BIN);
+    if stable.join("initdb").is_file() && stable.join("pg_ctl").is_file() {
+        Some(stable.to_owned())
+    } else {
+        None
     }
 }
 
@@ -400,7 +424,7 @@ async fn current_payloads(
         let rows = db
             .query(
                 &format!(
-                    "SELECT region, to_jsonb(t)::text FROM fastsweep.{table}_current t ORDER BY region, to_jsonb(t)::text"
+                    "SELECT region, (to_jsonb(t) - 'sweep_id' - 'scope_finished_at')::text FROM fastsweep.{table}_current t ORDER BY region, (to_jsonb(t) - 'sweep_id' - 'scope_finished_at')::text"
                 ),
                 &[],
             )
