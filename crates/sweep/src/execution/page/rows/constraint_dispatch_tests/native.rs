@@ -8,10 +8,9 @@ fn given_mixed_observed_kinds_then_cached_reference_order_matches_uncached_rows(
         .ok_or("constraint plan absent")?;
     let request = request()?;
     let home = RegionId::parse("us-east-1")?;
-    let details = MAPPINGS
-        .iter()
-        .enumerate()
-        .map(|(index, (value, _))| {
+    let details = (0..MAPPINGS.len() * 2)
+        .map(|index| {
+            let (value, _) = MAPPINGS[index % MAPPINGS.len()];
             json!({
                 "ConstraintId": format!("cons-{index}"),
                 "Type": value,
@@ -35,6 +34,7 @@ fn given_mixed_observed_kinds_then_cached_reference_order_matches_uncached_rows(
         }
         .append_plan(&catalog, plan, &mut expected, usize::MAX)?;
     }
+    assert_eq!(expected.len(), rows.len());
     assert_eq!(actual.len(), expected.len());
     for (actual, expected) in actual.iter().zip(&expected) {
         assert_eq!(actual.from, expected.from);
