@@ -37,7 +37,7 @@ jobs:
       matrix:
         include:
           - { platform: windows-x64, runner: windows-2025, triple: x86_64-pc-windows-msvc, binary: aws-inventory.exe, jobs: 2 }
-          - { platform: linux-x64, runner: ubuntu-24.04, triple: x86_64-unknown-linux-gnu, binary: aws-inventory, jobs: 2 }
+          - { platform: linux-x64, runner: ubuntu-24.04, triple: x86_64-unknown-linux-gnu, binary: aws-inventory, jobs: 1 }
           - { platform: macos-arm64, runner: macos-15, triple: aarch64-apple-darwin, binary: aws-inventory, jobs: 1 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 350
@@ -72,6 +72,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ($hostInfo -notcontains "host: ${{ matrix.triple }}") { throw 'Unexpected compiler host' }
           $hostInfo
+
+      - name: Install single-threaded Linux linker
+        if: matrix.platform == 'linux-x64'
+        run: |
+          sudo apt-get update
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          sudo apt-get install -y lld
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Content -Path $env:GITHUB_ENV -Value 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=ld.lld'
+          Add-Content -Path $env:GITHUB_ENV -Value 'RUSTFLAGS=-C link-arg=--threads=1'
 
       - name: Generate the embedded catalog
         run: cargo "+$env:RUST_TOOLCHAIN" run --locked --release -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
