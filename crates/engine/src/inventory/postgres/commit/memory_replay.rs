@@ -164,7 +164,7 @@ impl PgStore {
         };
         let stats = match prepared {
             Ok(stats) => stats,
-            Err(error) if matches!(error, StoreError::Cancelled) => {
+            Err(StoreError::Cancelled) => {
                 drop(tx);
                 return PublishConnectionResult::Cancelled;
             }
