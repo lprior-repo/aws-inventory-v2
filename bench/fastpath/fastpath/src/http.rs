@@ -487,6 +487,13 @@ fn gunzip(input: &[u8], out: &mut Vec<u8>) -> io::Result<()> {
     Ok(())
 }
 
+/// Writes all of `bytes` and flushes. Over TLS a write can return with its last records still
+/// queued in rustls, which only a flush sends; until then the peer never sees the request.
+async fn write_flushed<W: AsyncWrite + Unpin>(stream: &mut W, bytes: &[u8]) -> io::Result<()> {
+    stream.write_all(bytes).await?;
+    stream.flush().await
+}
+
 async fn deadline<T>(limit: Duration, work: impl Future<Output = io::Result<T>>) -> io::Result<T> {
     tokio::time::timeout(limit, work)
         .await
@@ -663,7 +670,7 @@ impl Conn {
     /// Writes the request, with the unsigned headers inserted after its request line.
     async fn send(&mut self) -> io::Result<()> {
         let Some(line_end) = memchr::memmem::find(&self.wbuf, b"\r\n").map(|i| i + 2) else {
-            return self.stream.write_all(&self.wbuf).await;
+            return write_flushed(&mut self.stream, &self.wbuf).await;
         };
         self.sbuf.clear();
         self.sbuf.extend_from_slice(&self.wbuf[..line_end]);
@@ -672,7 +679,7 @@ impl Conn {
             self.sbuf.extend_from_slice(ACCEPT_GZIP);
         }
         self.sbuf.extend_from_slice(&self.wbuf[line_end..]);
-        self.stream.write_all(&self.sbuf).await
+        write_flushed(&mut self.stream, &self.sbuf).await
     }
 
     /// Decodes the chunked body that starts at `rbuf[from..]` into `dbuf`, reading more
@@ -980,5 +987,94 @@ mod tests {
         let bomb = gz(&vec![0u8; MAX_BODY + 1]);
         let err = gunzip(&bomb, &mut out).unwrap_err();
         assert!(err.to_string().contains("too large"), "{err}");
+    }
+
+    /// Accepts at most 16 bytes per write, then reports itself full once: a socket whose
+    /// buffer runs out partway through a TLS record.
+    struct Stingy<S> {
+        inner: S,
+        full: bool,
+    }
+
+    impl<S: AsyncRead + Unpin> AsyncRead for Stingy<S> {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.get_mut().inner).poll_read(cx, buf)
+        }
+    }
+
+    impl<S: AsyncWrite + Unpin> AsyncWrite for Stingy<S> {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            let this = self.get_mut();
+            if std::mem::take(&mut this.full) {
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            match Pin::new(&mut this.inner).poll_write(cx, &buf[..buf.len().min(16)]) {
+                Poll::Ready(Ok(n)) => {
+                    this.full = true;
+                    Poll::Ready(Ok(n))
+                }
+                other => other,
+            }
+        }
+        fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.get_mut().inner).poll_flush(cx)
+        }
+        fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.get_mut().inner).poll_shutdown(cx)
+        }
+    }
+
+    /// A request that meets a full socket must be out of rustls when the write returns: a
+    /// write that returns with records still queued sends nothing more until something
+    /// writes again, so the request never reaches the peer.
+    #[tokio::test]
+    async fn a_request_leaves_rustls_before_its_write_returns() {
+        let (client_io, server_io) = tokio::io::duplex(64 << 10);
+        let ck = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+        let key = rustls::pki_types::PrivateKeyDer::Pkcs8(ck.signing_key.serialize_der().into());
+        let server_cfg = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![ck.cert.der().clone()], key)
+        .unwrap();
+        // The peer finishes the handshake, keeps its end open, and then reads nothing more.
+        let peer = tokio::spawn(async move {
+            let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(server_cfg));
+            let _open = acceptor.accept(server_io).await;
+            std::future::pending::<()>().await
+        });
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(ck.cert.der().clone()).unwrap();
+        let connector = tokio_rustls::TlsConnector::from(tls_config(roots).unwrap());
+        let name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
+        let mut tls = connector
+            .connect(
+                name,
+                Stingy {
+                    inner: client_io,
+                    full: false,
+                },
+            )
+            .await
+            .unwrap();
+
+        write_flushed(&mut tls, b"GET /7/1 HTTP/1.1\r\n\r\n")
+            .await
+            .unwrap();
+        let (_, conn) = tls.get_ref();
+        assert!(!conn.wants_write(), "request left queued in rustls");
+        peer.abort();
     }
 }
