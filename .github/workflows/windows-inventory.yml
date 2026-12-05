@@ -1,0 +1,74 @@
+name: Windows inventory CLI
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-inventory.yml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'build.rs'
+      - 'models.lock'
+      - '.local/aws-models'
+      - 'catalog/**'
+      - 'crates/**'
+      - 'src/**'
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-inventory-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Windows x64 fleet CLI
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+      AWS_EC2_METADATA_DISABLED: 'true'
+    steps:
+      - name: Allow long paths in Git
+        run: git config --global core.longpaths true
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Restore pinned models and toolchain
+        run: |
+          git submodule update --init --depth 1 -- .local/aws-models
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup toolchain install 1.100.0-x86_64-pc-windows-msvc --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc +1.100.0-x86_64-pc-windows-msvc --version
+
+      - name: Generate the embedded catalog
+        run: cargo +1.100.0-x86_64-pc-windows-msvc run --locked --release -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
+
+      - name: Build the Windows release CLI
+        run: cargo +1.100.0-x86_64-pc-windows-msvc build --locked --release --features fleet,memory-shadow --bin aws-inventory
+
+      - name: Smoke-test the executable without AWS
+        run: |
+          $cli = './target/release/aws-inventory.exe'
+          & $cli --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $cli sweep --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $cli fleet --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash $cli -Algorithm SHA256
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: aws-inventory-windows-x64-${{ github.sha }}
+          path: target/release/aws-inventory.exe
+          if-no-files-found: error
+          retention-days: 1
