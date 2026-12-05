@@ -154,13 +154,16 @@ drop the suite's temporary databases. This works with an externally provisioned
 server on Windows too. The URL is passed through the environment and is not a
 report field or command-line argument.
 
-Each sample creates its own database. Its name is durably registered before
-database creation starts. Normal completion drains writers, closes readers and
-drops that database. If the worker times out, the parent kills and reaps it,
-settles an in-flight creation, and drops only databases in that worker's durable
-registration ledger, after validating the PID and creation window. Cleanup failures fail the
-case. Cancellation stops further intake, reaps the current child, completes
-database cleanup and retains the run report.
+Each sample creates its own database. Its generated name is durably recorded as
+`pending` before database creation starts and changed to `owned` only after the
+server confirms CREATE succeeded. Normal completion drains writers, closes readers
+and drops that owned database. A duplicate or otherwise ambiguous CREATE remains
+pending and is never guessed to be ours. If the worker times out, the parent kills
+and reaps it. Confirmed-owned databases are settled and dropped from that worker's
+durable ledger after validating the PID and creation window; pending ambiguous
+creates are preserved for diagnosis and are never automatically settled or dropped.
+Cleanup failures fail the case. Cancellation stops further intake, reaps the current
+child, completes confirmed database cleanup and retains the run report.
 
 The data-plane fixture uses the existing deterministic DynamoDB ListTables resource
 shape with the complete catalog schema installed. It covers typed records, claims,

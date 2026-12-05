@@ -30,7 +30,7 @@ async fn registration_failure_returns_before_database_connection() -> TestResult
         TestDatabase::create_registered(&admin, |name| {
             registered = Some(name);
             ready(Err(HarnessError::invalid("registration disk unavailable")))
-        }),
+        }, |_| ready(Ok(()))),
     )
     .await?;
     check(
@@ -58,7 +58,7 @@ async fn cancellation_during_registration_never_starts_database_creation() -> Te
     let mut creation = Box::pin(TestDatabase::create_registered(&admin, |name| {
         registered = Some(name);
         pending::<Result<(), HarnessError>>()
-    }));
+    }, |_| ready(Ok(()))));
     check(
         futures_util::poll!(&mut creation).is_pending(),
         "creation did not await registration",
@@ -80,7 +80,7 @@ async fn invalid_admin_does_not_register_a_database() -> TestResult {
     let result = TestDatabase::create_registered("not-a-postgres-url", |_| {
         called = true;
         ready(Ok(()))
-    })
+    }, |_| ready(Ok(())))
     .await;
     check(result.is_err(), "invalid administrative URL was accepted")?;
     check(!called, "invalid URL registered a database")?;

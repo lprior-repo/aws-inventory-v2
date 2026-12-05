@@ -25,11 +25,19 @@ pub(crate) async fn run(case: &Case, context: &RunContext) -> SuiteResult<Observ
         .ok_or("PostgreSQL capability missing")?;
     let bytes = catalog(context)?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let database = TestDatabase::create_registered(admin, |name| async move {
-        fixture::register_database(context, &name)
-            .await
-            .map_err(|error| inventory_harness::HarnessError::invalid(error.to_string()))
-    })
+    let database = TestDatabase::create_registered(
+        admin,
+        |name| async move {
+            fixture::register_database(context, &name)
+                .await
+                .map_err(|error| inventory_harness::HarnessError::invalid(error.to_string()))
+        },
+        |name| async move {
+            fixture::confirm_database(context, &name)
+                .await
+                .map_err(|error| inventory_harness::HarnessError::invalid(error.to_string()))
+        },
+    )
     .await?;
     let result = run_owned(case, context, &catalog, &database).await;
     let cleanup = database.finish().await;

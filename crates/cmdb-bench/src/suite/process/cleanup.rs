@@ -22,6 +22,8 @@ const SETTINGS: [&str; 13] = [
     "max_locks_per_transaction",
 ];
 
+type LedgerIssue = Option<Box<dyn std::error::Error + Send + Sync>>;
+
 async fn connect(admin: &str) -> SuiteResult<PgConnection> {
     let options = admin
         .parse::<PgConnectOptions>()?
@@ -107,36 +109,88 @@ pub(super) async fn databases(admin: &str, scratch: &Path, pid: u32, started: u6
 }
 
 async fn databases_owned(admin: &str, scratch: &Path, pid: u32, started: u64) -> SuiteResult {
-    let owned = registered_names(scratch, pid, started)?;
+    let (owned, issue) = ledger_names(scratch, pid, started)?;
     if owned.is_empty() {
-        return Ok(());
+        return issue.map_or(Ok(()), Err);
     }
     let mut connection = connect(admin).await?;
     let result = remove_owned(&mut connection, owned).await;
     let closed = connection.close().await;
     result?;
     closed?;
-    Ok(())
+    issue.map_or(Ok(()), Err)
 }
 
+#[cfg(test)]
 fn registered_names(scratch: &Path, pid: u32, started: u64) -> SuiteResult<BTreeSet<String>> {
-    let mut owned = BTreeSet::new();
+    let (owned, issue) = ledger_names(scratch, pid, started)?;
+    issue.map_or(Ok(owned), Err)
+}
+
+fn ledger_names(
+    scratch: &Path,
+    pid: u32,
+    started: u64,
+) -> SuiteResult<(BTreeSet<String>, LedgerIssue)> {
+    let mut states = BTreeMap::new();
+    let mut issue = None;
     let ledger = scratch.join("db-names");
     if ledger.is_file() {
         let bytes = super::super::report::read_bounded(&ledger, 65_536)?;
-        for (index, name) in std::str::from_utf8(&bytes)?.lines().enumerate() {
-            if index >= 110 {
-                return Err("worker database count exceeded sample limit".into());
+        let text = match std::str::from_utf8(&bytes) {
+            Ok(text) => text,
+            Err(error) => {
+                let valid = error.valid_up_to();
+                issue = Some(
+                    format!("database ledger contains invalid trailing bytes at {valid}").into(),
+                );
+                std::str::from_utf8(&bytes[..valid]).unwrap_or_default()
+            }
+        };
+        for (index, line) in text.split_inclusive('\n').enumerate() {
+            if index >= 220 {
+                issue = Some("database ledger event limit exceeded; cleanup was truncated".into());
+                break;
+            }
+            let Some(line) = line.strip_suffix('\n') else {
+                issue = Some("database ledger ended with an incomplete record".into());
+                break;
+            };
+            let Some((state, name)) = line.split_once('\t') else {
+                issue = Some(
+                    "database ledger contains an unconfirmed legacy entry; refusing cleanup".into(),
+                );
+                break;
+            };
+            if state != "pending" && state != "owned" {
+                issue = Some("database ledger contains an unknown ownership state".into());
+                break;
             }
             if !owns(name, pid, started) {
-                return Err(
-                    "refusing cleanup of a database outside this worker's ownership".into(),
-                );
+                issue =
+                    Some("refusing cleanup of a database outside this worker's ownership".into());
+                break;
             }
-            owned.insert(name.to_owned());
+            if state == "owned" && states.get(name) != Some(&"pending") {
+                issue =
+                    Some("database ledger confirmed a name without a pending registration".into());
+                break;
+            }
+            if states.len() >= 110 && !states.contains_key(name) {
+                issue = Some("worker database count exceeded sample limit".into());
+                break;
+            }
+            // A later pending state is conservative if a ledger write was
+            // interrupted around confirmation: never turn ambiguity into a
+            // destructive DROP.
+            states.insert(name.to_owned(), state);
         }
     }
-    Ok(owned)
+    let owned = states
+        .into_iter()
+        .filter_map(|(name, state)| (state == "owned").then_some(name))
+        .collect();
+    Ok((owned, issue))
 }
 
 async fn remove_owned(connection: &mut PgConnection, owned: BTreeSet<String>) -> SuiteResult {
@@ -201,7 +255,7 @@ fn owns(name: &str, pid: u32, started: u64) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{owns, registered_names};
+    use super::{ledger_names, owns, registered_names};
     use crate::suite::check;
     #[test]
     fn cleanup_requires_exact_worker_and_creation_window() {
@@ -221,7 +275,10 @@ mod tests {
             "missing ledger must own no databases",
         )?;
         let ledger = root.path().join("db-names");
-        std::fs::write(&ledger, "inv_t_00000064_7b_12345678\n")?;
+        std::fs::write(
+            &ledger,
+            "pending\tinv_t_00000064_7b_12345678\nowned\tinv_t_00000064_7b_12345678\n",
+        )?;
         let names = registered_names(root.path(), 123, 100)?;
         check(names.len() == 1, "ledger returned wrong database count")?;
         check(
@@ -230,11 +287,36 @@ mod tests {
         )?;
         std::fs::write(
             &ledger,
-            "inv_t_00000064_7b_12345678\ninv_t_00000064_7c_12345678\n",
+            "pending\tinv_t_00000064_7b_12345678\nowned\tinv_t_00000064_7b_12345678\npending\tinv_t_00000064_7c_12345678\n",
         )?;
         check(
             registered_names(root.path(), 123, 100).is_err(),
             "ledger accepted foreign database",
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn cleanup_never_drops_pending_or_legacy_registration() -> super::SuiteResult {
+        let root = tempfile::tempdir()?;
+        let ledger = root.path().join("db-names");
+        std::fs::write(
+            &ledger,
+            "pending\tinv_t_00000064_7b_12345678\nowned\tinv_t_00000064_7b_12345678\npending\tinv_t_00000064_7c_12345678\n",
+        )?;
+        let names = registered_names(root.path(), 123, 100)?;
+        check(
+            names.len() == 1,
+            "pending database was made cleanup-eligible",
+        )?;
+        check(
+            names.contains("inv_t_00000064_7b_12345678"),
+            "owned database was not retained for cleanup",
+        )?;
+        std::fs::write(&ledger, "inv_t_00000064_7b_12345678\n")?;
+        check(
+            registered_names(root.path(), 123, 100).is_err(),
+            "legacy ambiguous entry was silently accepted",
         )?;
         Ok(())
     }
@@ -249,6 +331,68 @@ mod tests {
         check(
             registered_names(root.path(), 123, 100).is_err(),
             "ledger accepted excess entries",
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn cleanup_accepts_two_events_for_each_of_110_registered_databases() -> super::SuiteResult {
+        let root = tempfile::tempdir()?;
+        let mut ledger = String::new();
+        for random in 0..110_u32 {
+            let name = format!("inv_t_00000064_7b_{random:08x}");
+            ledger.push_str(&format!("pending\t{name}\nowned\t{name}\n"));
+        }
+        std::fs::write(root.path().join("db-names"), ledger)?;
+        check(
+            registered_names(root.path(), 123, 100)?.len() == 110,
+            "valid two-event registrations were rejected",
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn cleanup_rejects_owned_without_matching_pending() -> super::SuiteResult {
+        let root = tempfile::tempdir()?;
+        std::fs::write(
+            root.path().join("db-names"),
+            "owned\tinv_t_00000064_7b_12345678\n",
+        )?;
+        check(
+            registered_names(root.path(), 123, 100).is_err(),
+            "unmatched ownership confirmation was accepted",
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn cleanup_keeps_complete_owned_names_before_torn_record() -> super::SuiteResult {
+        let root = tempfile::tempdir()?;
+        std::fs::write(
+            root.path().join("db-names"),
+            "pending\tinv_t_00000064_7b_12345678\nowned\tinv_t_00000064_7b_12345678\npending\tinv_t_00000064_7b_87654321",
+        )?;
+        let (owned, issue) = ledger_names(root.path(), 123, 100)?;
+        check(owned.len() == 1, "complete owned record was discarded")?;
+        check(issue.is_some(), "torn record was not reported")?;
+        Ok(())
+    }
+
+    #[test]
+    fn cleanup_does_not_drop_unterminated_owned_record() -> super::SuiteResult {
+        let root = tempfile::tempdir()?;
+        std::fs::write(
+            root.path().join("db-names"),
+            "pending\tinv_t_00000064_7b_12345678\nowned\tinv_t_00000064_7b_12345678",
+        )?;
+        let (owned, issue) = ledger_names(root.path(), 123, 100)?;
+        check(
+            owned.is_empty(),
+            "unterminated owned record became droppable",
+        )?;
+        check(
+            issue.is_some(),
+            "unterminated owned record was not reported",
         )?;
         Ok(())
     }
