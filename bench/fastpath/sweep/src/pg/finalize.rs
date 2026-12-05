@@ -96,6 +96,15 @@ async fn finalize_in_txn(c: &Client, f: &Finish<'_>) -> Result<u64> {
     )
     .await
     .map_err(db)?;
+    // The account's ordinal counts this sweep. Retention deletes old sweep rows, so the
+    // reconcile decision reads this counter instead of counting `sweeps`.
+    c.execute(
+        "INSERT INTO fastsweep.accounts (account, sweeps) VALUES ($1, 1) \
+         ON CONFLICT (account) DO UPDATE SET sweeps = fastsweep.accounts.sweeps + 1",
+        &[&f.account],
+    )
+    .await
+    .map_err(db)?;
     // Scopes this sweep selected and reached (an unavailable scope is not counted).
     let candidates: BTreeSet<(String, String)> = recorded
         .iter()

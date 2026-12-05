@@ -97,12 +97,15 @@ pub async fn load(
     names: &[NameScope],
 ) -> Result<Learned> {
     let client = connect(config, choice, tls).await?;
-    let present: Option<String> = client
-        .query_one("SELECT to_regclass('fastsweep.outcomes')::text", &[])
+    let present = client
+        .query_one(
+            "SELECT to_regclass('fastsweep.outcomes')::text, to_regclass('fastsweep.accounts')::text",
+            &[],
+        )
         .await
-        .map_err(db)?
-        .get(0);
-    if present.is_none() {
+        .map_err(db)?;
+    let (outcomes, accounts): (Option<String>, Option<String>) = (present.get(0), present.get(1));
+    if outcomes.is_none() || accounts.is_none() {
         return Ok(Learned::default());
     }
     // Pick the newest successful measurement independently for every scope.  A filtered
@@ -136,7 +139,7 @@ pub async fn load(
     let mut learned = Learned::default();
     let sweeps: i64 = client
         .query_one(
-            "SELECT count(*)::int8 FROM fastsweep.sweeps WHERE account = $1",
+            "SELECT coalesce((SELECT sweeps FROM fastsweep.accounts WHERE account = $1), 0)::int8",
             &[&account],
         )
         .await

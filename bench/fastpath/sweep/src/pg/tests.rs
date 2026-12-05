@@ -1077,3 +1077,76 @@ fn identifiers_in_generated_sql_are_quoted_once() {
     );
     assert!(!sql.contains("\"\"fastsweep"), "{sql}");
 }
+
+#[tokio::test]
+#[ignore = "needs FASTSWEEP_TEST_DATABASE_URL pointing at a scratch database"]
+async fn the_account_sweep_count_reaches_the_reconcile_interval_under_default_keep() {
+    let target = Target::new(&env_url()).await;
+    target.reset().await;
+    // Twelve complete sweeps with the default --keep 2. Prune trims the sweep rows, so the
+    // reconcile decision must read the account's ordinal instead of counting them.
+    for _ in 0..12 {
+        sweep_with(&target, ACCOUNT, 2, &[("us-east-1", Status::Ok)]).await;
+    }
+    let learned = learned_of(&target).await;
+    assert!(
+        learned.sweeps() >= 12,
+        "12 sweeps ran but the account counts {}, so sweeps()+1 never reaches a multiple of 10",
+        learned.sweeps()
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs FASTSWEEP_TEST_DATABASE_URL pointing at a scratch database"]
+async fn a_sweep_at_the_reconcile_interval_takes_the_unsharded_name_lane() {
+    let target = Target::new(&env_url()).await;
+    target.reset().await;
+    for _ in 0..9 {
+        sweep_with(&target, ACCOUNT, 2, &[("us-west-1", Status::Ok)]).await;
+    }
+    // Nine sweeps are counted in the database, so the tenth sweep reconciles. The scope's
+    // pages and name heads are set as a previous sweep would have measured them.
+    let mut learned = learned_of(&target).await;
+    assert_eq!(learned.sweeps(), 9);
+    learned.insert("cloudwatch_logs", "DescribeLogGroups", "us-west-1", 60);
+    let mut heads = std::collections::BTreeMap::new();
+    for i in 0..400 {
+        let name = format!("/aws/lambda/fn-{i:05}");
+        let head: String = name.chars().take(fastpath::shard::NAME_DEPTH).collect();
+        *heads.entry(head).or_insert(0_u64) += 1;
+    }
+    learned.insert_heads(
+        "cloudwatch_logs",
+        "DescribeLogGroups",
+        "us-west-1",
+        heads.into_iter().collect(),
+    );
+    let plan = crate::shard::Plan::new_with_adaptive(4, 16, 256, 10, false, learned);
+    let entry = fastpath::ops::ALL
+        .iter()
+        .copied()
+        .find(|e| e.meta.operation == "DescribeLogGroups")
+        .expect("DescribeLogGroups");
+    let route = crate::endpoints::Route {
+        region: "us-west-1".to_owned(),
+        host: "logs.us-west-1.amazonaws.com".to_owned(),
+        signing_region: "us-west-1".to_owned(),
+    };
+    let specs = plan.specs(entry, route, true);
+    assert_eq!(specs.len(), 1, "one unsharded chain");
+    assert!(specs[0].reconcile && specs[0].shard.is_none());
+}
+
+/// The learned state the next sweep of [`ACCOUNT`] would read.
+async fn learned_of(target: &Target) -> learned::Learned {
+    learned::load(
+        &target.config,
+        target.choice,
+        target.tls.clone(),
+        ACCOUNT,
+        1,
+        &[],
+    )
+    .await
+    .expect("learned")
+}

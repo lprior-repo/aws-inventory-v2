@@ -171,23 +171,6 @@ pub struct Plan {
 }
 
 impl Plan {
-    pub fn new(
-        shard_pages: u32,
-        shards: usize,
-        name_shards: usize,
-        reconcile_every: u32,
-        learned: Learned,
-    ) -> Self {
-        Self::new_with_adaptive(
-            shard_pages,
-            shards,
-            name_shards,
-            reconcile_every,
-            false,
-            learned,
-        )
-    }
-
     pub fn new_with_adaptive(
         shard_pages: u32,
         shards: usize,
@@ -290,14 +273,6 @@ impl Plan {
         }
     }
 
-    /// The slices of a route, or `None` when the scope does not run as sliced chains.
-    pub fn slices(&self, entry: &fastpath::OpEntry, region: &str) -> Option<Vec<Slice>> {
-        match self.split(entry, region) {
-            Split::Slices(slices) => Some(slices),
-            Split::Whole | Split::Reconcile => None,
-        }
-    }
-
     /// The name partition of a scope, from its previous rows. `None` without name heads: a
     /// partition of nothing would be one empty request per leaf.
     fn leaves(
@@ -381,6 +356,15 @@ fn verify_of(entry: &fastpath::OpEntry, narrow: &Narrow, scope: Arc<ScopeNames>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The slices of `entry` in `region` under `plan`, or `None` when the scope runs whole or as
+    /// one reconcile chain.
+    fn slices_of(plan: &Plan, entry: &fastpath::OpEntry, region: &str) -> Option<Vec<Slice>> {
+        match plan.split(entry, region) {
+            Split::Slices(slices) => Some(slices),
+            Split::Whole | Split::Reconcile => None,
+        }
+    }
 
     /// Filter matching for the patterns here, which end in one `*` (or have none).
     fn glob(pattern: &str, text: &str) -> bool {
@@ -475,19 +459,18 @@ mod tests {
 
     #[test]
     fn a_small_scope_is_not_sharded() {
-        let plan = Plan::new(4, 16, DEFAULT_NAME_SHARDS, 0, Learned::default());
+        let plan =
+            Plan::new_with_adaptive(4, 16, DEFAULT_NAME_SHARDS, 0, false, Learned::default());
         let entry = instances();
-        assert!(plan.slices(entry, "us-east-1").is_none());
+        assert!(slices_of(&plan, entry, "us-east-1").is_none());
     }
 
     #[test]
     fn a_scope_at_the_threshold_is_sharded_with_one_slice_per_chain() {
         let mut learned = Learned::default();
         learned.insert("ec2", "DescribeInstances", "eu-west-1", 4);
-        let plan = Plan::new(4, 16, DEFAULT_NAME_SHARDS, 0, learned);
-        let slices = plan
-            .slices(instances(), "eu-west-1")
-            .expect("sharded at the threshold");
+        let plan = Plan::new_with_adaptive(4, 16, DEFAULT_NAME_SHARDS, 0, false, learned);
+        let slices = slices_of(&plan, instances(), "eu-west-1").expect("sharded at the threshold");
         assert_eq!(slices.len(), 16);
         assert!(slices.iter().all(|s| matches!(
             s.narrow,
@@ -497,7 +480,7 @@ mod tests {
             }
         )));
         assert_eq!(slices[15].index, 15);
-        assert!(plan.slices(instances(), "us-east-1").is_none());
+        assert!(slices_of(&plan, instances(), "us-east-1").is_none());
     }
 
     #[test]
@@ -505,8 +488,8 @@ mod tests {
         let mut learned = Learned::default();
         // This is the normalized estimate from a prior 16-way run whose slices were empty.
         learned.insert("ec2", "DescribeInstances", "eu-west-1", 1);
-        let plan = Plan::new(4, 16, DEFAULT_NAME_SHARDS, 0, learned);
-        assert!(plan.slices(instances(), "eu-west-1").is_none());
+        let plan = Plan::new_with_adaptive(4, 16, DEFAULT_NAME_SHARDS, 0, false, learned);
+        assert!(slices_of(&plan, instances(), "eu-west-1").is_none());
         assert_eq!(
             plan.specs(
                 instances(),
@@ -526,13 +509,13 @@ mod tests {
     fn operations_without_a_shard_spec_are_never_split() {
         let mut learned = Learned::default();
         learned.insert("ec2", "DescribeRegions", "us-east-1", 99);
-        let plan = Plan::new(4, 16, DEFAULT_NAME_SHARDS, 0, learned);
+        let plan = Plan::new_with_adaptive(4, 16, DEFAULT_NAME_SHARDS, 0, false, learned);
         let entry = fastpath::ops::ALL
             .iter()
             .copied()
             .find(|e| e.meta.operation == "DescribeRegions")
             .expect("registered");
-        assert!(plan.slices(entry, "us-east-1").is_none());
+        assert!(slices_of(&plan, entry, "us-east-1").is_none());
     }
 
     fn route(region: &str) -> crate::endpoints::Route {
@@ -588,9 +571,7 @@ mod tests {
             heads_of(&names),
         );
         let plan = Plan::new_with_adaptive(4, 16, 256, 0, true, learned);
-        let slices = plan
-            .slices(op("DescribeLogGroups"), "us-west-1")
-            .expect("sharded");
+        let slices = slices_of(&plan, op("DescribeLogGroups"), "us-west-1").expect("sharded");
         // The hot `/aws/lambda/` family is expanded below the root, so there are more shards
         // than root leaves (the root-only behavior this test used to check), within the budget.
         assert!(slices.len() > fastpath::shard::LOG_NAME_CHARS.len());
@@ -630,7 +611,7 @@ mod tests {
         learned.insert("ec2", "DescribeInstances", "us-west-1", 60);
         // The ninth sweep of the account is the tenth with this one, which reconciles.
         learned.set_sweeps(9);
-        let plan = Plan::new(4, 16, 256, 10, learned);
+        let plan = Plan::new_with_adaptive(4, 16, 256, 10, false, learned);
         assert!(plan.reconciles());
         assert_eq!(
             plan.split(op("DescribeLogGroups"), "us-west-1"),
@@ -660,7 +641,7 @@ mod tests {
         ] {
             let mut learned = Learned::default();
             learned.set_sweeps(before);
-            let plan = Plan::new(4, 16, 256, every, learned);
+            let plan = Plan::new_with_adaptive(4, 16, 256, every, false, learned);
             assert_eq!(plan.reconciles(), want, "{before} sweeps, every {every}");
         }
     }
@@ -721,12 +702,9 @@ mod tests {
             learned.insert_heads("ssm", "DescribeParameters", "eu-west-1", heads_of(&names));
             Plan::new_with_adaptive(4, 16, budget, 0, true, learned)
         };
-        let logs_requests = logs
-            .slices(op("DescribeLogGroups"), "us-west-1")
-            .expect("sliced");
-        let param_requests = params
-            .slices(op("DescribeParameters"), "eu-west-1")
-            .expect("sliced");
+        let logs_requests = slices_of(&logs, op("DescribeLogGroups"), "us-west-1").expect("sliced");
+        let param_requests =
+            slices_of(&params, op("DescribeParameters"), "eu-west-1").expect("sliced");
         assert!(
             logs_requests.len() <= budget,
             "logs: {}",
@@ -754,9 +732,7 @@ mod tests {
             heads_of(&names),
         );
         let plan = Plan::new_with_adaptive(4, 16, 256, 0, true, learned);
-        let slices = plan
-            .slices(op("DescribeLogGroups"), "us-west-1")
-            .expect("sharded");
+        let slices = slices_of(&plan, op("DescribeLogGroups"), "us-west-1").expect("sharded");
         let leaves: Vec<Leaf> = slices
             .iter()
             .filter_map(|s| match &s.narrow {
@@ -793,9 +769,7 @@ mod tests {
         learned.insert("ssm", "DescribeParameters", "eu-west-1", 60);
         learned.insert_heads("ssm", "DescribeParameters", "eu-west-1", heads_of(&names));
         let plan = Plan::new_with_adaptive(4, 16, 8192, 0, true, learned);
-        let slices = plan
-            .slices(op("DescribeParameters"), "eu-west-1")
-            .expect("sharded");
+        let slices = slices_of(&plan, op("DescribeParameters"), "eu-west-1").expect("sharded");
         let equals: Vec<usize> = slices
             .iter()
             .filter_map(|s| match &s.narrow {
@@ -834,9 +808,9 @@ mod tests {
         );
         // Reconciling and having no heads both give one chain, but only the reconcile is marked.
         learned.set_sweeps(9);
-        let plan = Plan::new(4, 16, 256, 10, learned);
+        let plan = Plan::new_with_adaptive(4, 16, 256, 10, false, learned);
         assert!(plan.reconciles());
-        let headless = Plan::new(4, 16, 256, 10, Learned::default());
+        let headless = Plan::new_with_adaptive(4, 16, 256, 10, false, Learned::default());
         assert_eq!(
             headless.split(op("DescribeLogGroups"), "us-west-1"),
             Split::Whole
@@ -854,10 +828,8 @@ mod tests {
             "us-west-1",
             heads_of(&names),
         );
-        let plan = Plan::new(4, 16, 256, 0, learned);
-        let slices = plan
-            .slices(op("DescribeLogGroups"), "us-west-1")
-            .expect("root lanes");
+        let plan = Plan::new_with_adaptive(4, 16, 256, 0, false, learned);
+        let slices = slices_of(&plan, op("DescribeLogGroups"), "us-west-1").expect("root lanes");
         assert!(
             slices
                 .iter()
@@ -871,7 +843,7 @@ mod tests {
         let mut learned = Learned::default();
         learned.insert("cloudwatch_logs", "DescribeLogGroups", "us-west-1", 25);
         let plan = Plan::new_with_adaptive(4, 16, 256, 0, true, learned);
-        assert!(plan.slices(op("DescribeLogGroups"), "us-west-1").is_none());
+        assert!(slices_of(&plan, op("DescribeLogGroups"), "us-west-1").is_none());
     }
 
     /// Whether a shard's request lists `name`, as the service matches it: a prefix or a
@@ -925,7 +897,7 @@ mod tests {
         region: &str,
         names: &[String],
     ) {
-        let slices = plan.slices(entry, region).expect("sharded");
+        let slices = slices_of(&plan, entry, region).expect("sharded");
         // The leaves the plan split the names into, from its prefix and BeginsWith values.
         let leaves: Vec<Leaf> = slices
             .iter()
@@ -981,9 +953,7 @@ mod tests {
             learned.insert("ssm", "DescribeParameters", "eu-west-1", 60);
             learned.insert_heads("ssm", "DescribeParameters", "eu-west-1", heads_of(&names));
             let plan = Plan::new_with_adaptive(4, 16, 256, 0, true, learned);
-            let slices = plan
-                .slices(op("DescribeParameters"), "eu-west-1")
-                .expect("sharded");
+            let slices = slices_of(&plan, op("DescribeParameters"), "eu-west-1").expect("sharded");
             for slice in &slices {
                 if let Narrow::Names { values } | Narrow::Equals { values } = &slice.narrow {
                     assert!(!values.is_empty() && values.len() <= fastpath::shard::MAX_BEGINS_WITH);
