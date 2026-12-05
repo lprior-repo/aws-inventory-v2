@@ -131,8 +131,23 @@ pub(super) fn request_with(
     connect: Duration,
     read: Duration,
 ) -> std::io::Result<Reply> {
+    request_with_authority(target, None, method, headers, body, tls, connect, read)
+}
+
+/// As [`request_with`], with an optional dial authority while preserving the target's
+/// Host header, TLS server name and request signature.
+pub(super) fn request_with_authority(
+    target: &Target,
+    authority: Option<&Target>,
+    method: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+    tls: Option<&Arc<ClientConfig>>,
+    connect: Duration,
+    read: Duration,
+) -> std::io::Result<Reply> {
     check_head(target, headers)?;
-    let mut tcp = connect_tcp(target, connect)?;
+    let mut tcp = connect_tcp(authority.unwrap_or(target), connect)?;
     tcp.set_read_timeout(Some(read))?;
     tcp.set_write_timeout(Some(read))?;
     match tls {

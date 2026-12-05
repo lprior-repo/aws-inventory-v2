@@ -1,6 +1,6 @@
 //! Credentials that expire are renewed before they lapse.
 //!
-//! [`open`] loads the chain once. If the credentials expire, it starts one background
+//! The sweep-bound opener loads the chain once. If the credentials expire, it starts one background
 //! thread (a blocking thread, since the chain makes blocking HTTPS calls) that reloads
 //! the whole chain `refresh_margin_secs` before expiry, or at once when a caller reports
 //! that the credentials were refused as expired. Readers call
@@ -9,9 +9,27 @@
 use super::{Error, Loaded, Result, now_unix};
 use super::{Options, Paths, Source, load_with_options, run_process};
 use fastpath::sigv4::Credentials;
-use std::sync::{Arc, mpsc};
-use std::time::Duration;
+use std::sync::{Arc, OnceLock, mpsc};
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
+
+/// Authenticates a credential set and returns its AWS account ID. The caller owns the
+/// transport and should enforce its own bounded deadline; refresh invokes it only on the
+/// dedicated blocking refresher thread, before publishing a generation.
+pub type AccountValidator = Arc<dyn Fn(&Credentials) -> Result<String> + Send + Sync>;
+
+fn account_matches(
+    credentials: &Credentials,
+    expected: Option<&str>,
+    validator: Option<&AccountValidator>,
+) -> bool {
+    match (expected, validator) {
+        (Some(expected), Some(validate)) => {
+            validate(credentials).is_ok_and(|actual| actual == expected)
+        }
+        _ => expected.is_none() && validator.is_none(),
+    }
+}
 
 /// Shortest wait between two refreshes.
 const MIN_REFRESH_WAIT: Duration = Duration::from_secs(1);
@@ -48,7 +66,7 @@ impl Current {
 pub struct CredentialsHandle {
     rx: watch::Receiver<Arc<Current>>,
     /// Sends the generation a caller saw expire. `None` when no refresher runs.
-    nudge: Option<mpsc::Sender<u64>>,
+    nudge: Option<mpsc::SyncSender<u64>>,
 }
 
 impl CredentialsHandle {
@@ -71,7 +89,7 @@ impl CredentialsHandle {
     /// reloads at once, unless it has already replaced them. Does nothing when no refresher runs.
     pub fn report_expired(&self, generation: u64) {
         if let Some(nudge) = &self.nudge {
-            let _ = nudge.send(generation);
+            let _ = nudge.try_send(generation);
         }
     }
 
@@ -87,21 +105,48 @@ impl CredentialsHandle {
     }
 }
 
-/// Loads the credentials once and, when they expire, keeps them fresh in the background.
-/// `profile` is as for [`super::load`]. Each refresh reads the environment and the shared
-/// files again, as the chain does.
-pub fn open(profile: Option<&str>, opts: Options) -> Result<CredentialsHandle> {
-    let get: Arc<dyn Fn(&str) -> Option<String> + Send + Sync> = Arc::new(super::env_var);
-    let paths = Paths::from_env(&super::env_var);
-    open_with(profile.map(str::to_owned), get, paths, opts)
-}
-
-/// [`open`] with the environment and files injected.
+/// Test-only opener with the environment and files injected.
+#[cfg(test)]
 pub(super) fn open_with(
     profile: Option<String>,
     get: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
     paths: Paths,
     opts: Options,
+) -> Result<CredentialsHandle> {
+    open_with_account_validator(profile, get, paths, opts, None, None, None)
+}
+
+/// Open with shared sweep identity state. The refresher remains unable to publish a
+/// generation until the initial GetCallerIdentity chain binds the account.
+pub(super) fn open_with_identity_state(
+    profile: Option<String>,
+    get: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
+    paths: Paths,
+    opts: Options,
+    identity: Arc<OnceLock<String>>,
+    validator: AccountValidator,
+) -> Result<CredentialsHandle> {
+    open_with_account_validator(
+        profile,
+        get,
+        paths,
+        opts,
+        None,
+        Some(validator),
+        Some(identity),
+    )
+}
+
+/// Open with an established account and an injectable authenticated identity check. A
+/// refreshed set is never published unless the validator returns the established account.
+pub(super) fn open_with_account_validator(
+    profile: Option<String>,
+    get: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
+    paths: Paths,
+    opts: Options,
+    expected_account: Option<String>,
+    validator: Option<AccountValidator>,
+    identity: Option<Arc<OnceLock<String>>>,
 ) -> Result<CredentialsHandle> {
     let loaded = load_with_options(profile.as_deref(), &*get, &paths, &run_process, &opts)?;
     let Some(expires) = loaded.expires_at else {
@@ -110,7 +155,7 @@ pub(super) fn open_with(
         return Ok(CredentialsHandle { rx, nudge: None });
     };
     let (tx, rx) = watch::channel(Arc::new(Current::new(loaded, 0)));
-    let (nudge_tx, nudge_rx) = mpsc::channel();
+    let (nudge_tx, nudge_rx) = mpsc::sync_channel(1);
     let refresher = Refresher {
         profile,
         get,
@@ -118,6 +163,9 @@ pub(super) fn open_with(
         opts,
         tx,
         expires,
+        expected_account,
+        validator,
+        identity,
     };
     std::thread::Builder::new()
         .name("fastsweep-creds".into())
@@ -144,6 +192,9 @@ struct Refresher {
     tx: watch::Sender<Arc<Current>>,
     /// Expiry of the credentials in place when the thread started.
     expires: i64,
+    expected_account: Option<String>,
+    validator: Option<AccountValidator>,
+    identity: Option<Arc<OnceLock<String>>>,
 }
 
 impl Refresher {
@@ -156,13 +207,45 @@ impl Refresher {
                 0 => refresh_wait(expires, now_unix(), self.opts.refresh_margin_secs),
                 n => retry_wait(n),
             };
+            let deadline = Instant::now() + wait;
             let due = match nudges.recv_timeout(wait) {
-                Ok(seen) => seen == current.generation,
+                // A burst of reports for the same generation is one nudge.  Once a
+                // refresh has failed, do not let that burst bypass the retry timer.
+                Ok(seen) if failures == 0 && seen == current.generation => {
+                    while nudges.try_recv().is_ok() {}
+                    true
+                }
+                Ok(_) if failures != 0 => {
+                    while nudges.try_recv().is_ok() {}
+                    // Keep the failure backoff anchored to its original deadline;
+                    // a continuous nudge stream must not starve the retry.
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        true
+                    } else {
+                        std::thread::sleep(remaining);
+                        true
+                    }
+                }
+                Ok(_) => {
+                    while nudges.try_recv().is_ok() {}
+                    false
+                }
                 Err(mpsc::RecvTimeoutError::Timeout) => true,
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
             };
             if !due {
                 continue;
+            }
+            // An expiry refusal can arrive before the identity chain completes. Keep
+            // the old generation in place until that chain has authenticated it.
+            if let Some(identity) = &self.identity {
+                while identity.get().is_none() {
+                    match nudges.recv_timeout(Duration::from_millis(100)) {
+                        Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                        Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    }
+                }
             }
             let loaded = load_with_options(
                 self.profile.as_deref(),
@@ -173,6 +256,36 @@ impl Refresher {
             );
             match loaded {
                 Ok(loaded) => {
+                    // A provider reload must not silently change credential source while
+                    // collectors are still scoped to the original identity. Keep the old
+                    // generation and enter the normal bounded backoff instead.
+                    if loaded.source != current.source {
+                        failures += 1;
+                        if failures >= MAX_REFRESH_FAILURES {
+                            return;
+                        }
+                        continue;
+                    }
+                    let expected = self.expected_account.as_deref().or_else(|| {
+                        self.identity
+                            .as_ref()
+                            .and_then(|identity| identity.get().map(String::as_str))
+                    });
+                    let validation = if self.identity.is_some()
+                        || self.expected_account.is_some()
+                        || self.validator.is_some()
+                    {
+                        account_matches(&loaded.credentials, expected, self.validator.as_ref())
+                    } else {
+                        true
+                    };
+                    if !validation {
+                        failures += 1;
+                        if failures >= MAX_REFRESH_FAILURES {
+                            return;
+                        }
+                        continue;
+                    }
                     failures = 0;
                     let Some(next) = loaded.expires_at else {
                         self.tx
@@ -234,6 +347,7 @@ mod tests {
             sts_endpoint: Some(url.to_owned()),
             tls: None,
             refresh_margin_secs: margin,
+            ..Options::default()
         }
     }
 
@@ -272,6 +386,154 @@ mod tests {
         assert_eq!(renewed.generation, 1);
         assert_eq!(handle.current().access_key_id, "ASIASECOND");
         assert!(calls.load(Ordering::SeqCst) >= 2);
+    }
+
+    #[test]
+    fn account_checker_rejects_credentials_from_another_account() {
+        let credentials = Credentials {
+            access_key_id: "ASIAREFRESH".into(),
+            secret_access_key: "secret".into(),
+            session_token: None,
+        };
+        let validator: AccountValidator = Arc::new(|_| Ok("999999999999".to_owned()));
+        assert!(!account_matches(
+            &credentials,
+            Some("123456789012"),
+            Some(&validator)
+        ));
+        let validator: AccountValidator = Arc::new(|_| Ok("123456789012".to_owned()));
+        assert!(account_matches(
+            &credentials,
+            Some("123456789012"),
+            Some(&validator)
+        ));
+        assert!(!account_matches(&credentials, Some("123456789012"), None));
+    }
+
+    #[tokio::test]
+    async fn bound_refresh_waits_for_identity_then_verifies_with_signed_sts() {
+        let assume_calls = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&assume_calls);
+        let provider = serve(move |request| match request.param("Action").as_deref() {
+            Some("AssumeRoleWithWebIdentity") => {
+                let n = counter.fetch_add(1, Ordering::SeqCst);
+                let key = if n == 0 { "ASIAFIRST" } else { "ASIASECOND" };
+                (200, creds_xml(key, "secret", "session", 3600))
+            }
+            _ => (400, String::new()),
+        });
+        let verifier = serve(|request| {
+            if request.param("Action").as_deref() == Some("GetCallerIdentity") {
+                (
+                    200,
+                    "<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account></GetCallerIdentityResult></GetCallerIdentityResponse>".to_owned(),
+                )
+            } else {
+                (400, String::new())
+            }
+        });
+        let dir = Scratch::new("bound-refresh");
+        let (get, paths) = token_env(&dir);
+        let identity = Arc::new(OnceLock::new());
+        let validator_calls = Arc::new(AtomicUsize::new(0));
+        let calls = Arc::clone(&validator_calls);
+        let verifier_url = verifier.url.clone();
+        let validator: AccountValidator = Arc::new(move |credentials| {
+            assert_eq!(credentials.access_key_id, "ASIASECOND");
+            calls.fetch_add(1, Ordering::SeqCst);
+            super::super::sts::caller_identity(&opts(&verifier_url, 300), "us-east-1", credentials)
+        });
+        let handle = open_with_identity_state(
+            None,
+            get,
+            paths,
+            opts(&provider.url, 300),
+            Arc::clone(&identity),
+            validator,
+        )
+        .expect("open");
+        handle.report_expired(0);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(
+            handle.generation(),
+            0,
+            "unbound identity must block refresh"
+        );
+        assert_eq!(assume_calls.load(Ordering::SeqCst), 1);
+
+        identity
+            .set("123456789012".to_owned())
+            .expect("bind account");
+        let next = tokio::time::timeout(Duration::from_secs(5), handle.refreshed_after(0))
+            .await
+            .expect("refresh deadline")
+            .expect("validated generation");
+        assert_eq!(next.credentials.access_key_id, "ASIASECOND");
+        assert_eq!(validator_calls.load(Ordering::SeqCst), 1);
+        let identity_request = verifier
+            .requests()
+            .into_iter()
+            .find(|r| r.param("Action").as_deref() == Some("GetCallerIdentity"))
+            .expect("STS identity request");
+        assert!(identity_request.header("authorization").is_some());
+        assert_eq!(
+            identity_request.header("x-amz-security-token"),
+            Some("session")
+        );
+    }
+
+    #[tokio::test]
+    async fn bound_refresh_rejects_an_account_mismatch() {
+        let assume_calls = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&assume_calls);
+        let provider = serve(move |request| match request.param("Action").as_deref() {
+            Some("AssumeRoleWithWebIdentity") => {
+                let n = counter.fetch_add(1, Ordering::SeqCst);
+                let key = if n == 0 { "ASIAFIRST" } else { "ASIASECOND" };
+                (200, creds_xml(key, "secret", "session", 3600))
+            }
+            _ => (400, String::new()),
+        });
+        let verifier = serve(|request| {
+            if request.param("Action").as_deref() == Some("GetCallerIdentity") {
+                (
+                    200,
+                    "<GetCallerIdentityResponse><GetCallerIdentityResult><Account>999999999999</Account></GetCallerIdentityResult></GetCallerIdentityResponse>".to_owned(),
+                )
+            } else {
+                (400, String::new())
+            }
+        });
+        let dir = Scratch::new("wrong-account-refresh");
+        let (get, paths) = token_env(&dir);
+        let identity = Arc::new(OnceLock::new());
+        identity
+            .set("123456789012".to_owned())
+            .expect("bind account");
+        let validator_url = verifier.url.clone();
+        let validator: AccountValidator = Arc::new(move |credentials| {
+            super::super::sts::caller_identity(&opts(&validator_url, 300), "us-east-1", credentials)
+        });
+        let handle = open_with_identity_state(
+            None,
+            get,
+            paths,
+            opts(&provider.url, 300),
+            identity,
+            validator,
+        )
+        .expect("open");
+        handle.report_expired(0);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(handle.generation(), 0);
+        assert_eq!(handle.current().access_key_id, "ASIAFIRST");
+        assert_eq!(assume_calls.load(Ordering::SeqCst), 2);
+        let identity_request = verifier
+            .requests()
+            .into_iter()
+            .find(|r| r.param("Action").as_deref() == Some("GetCallerIdentity"))
+            .expect("STS identity request");
+        assert!(identity_request.header("authorization").is_some());
     }
 
     #[tokio::test]

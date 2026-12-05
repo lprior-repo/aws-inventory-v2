@@ -217,6 +217,12 @@ pub async fn collect(
         .first()
         .cloned()
         .filter(|a| a.len() == 12);
+    if let Some(account) = &account {
+        shared
+            .identity
+            .set(account.clone())
+            .map_err(|_| Error::Sweep("the sweep account identity was already bound".into()))?;
+    }
     let identity_time = identity_result.elapsed();
     let learning_needed = plain.iter().any(|entry| entry.meta.shard.is_some());
     let plan = plan_for(&sharding, account.as_deref(), learning_needed).await;
@@ -555,6 +561,7 @@ mod tests {
         });
         let shared = Shared {
             sweep_id: 1,
+            identity: Arc::new(std::sync::OnceLock::new()),
             t0: std::time::Instant::now(),
             creds: Arc::new(crate::chain::Fixed(Arc::new(
                 fastpath::sigv4::Credentials {

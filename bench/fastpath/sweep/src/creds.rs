@@ -2,7 +2,8 @@
 //! identity from the environment, shared profiles (static keys, web identity,
 //! assume-role, `credential_process`), container endpoints, then instance metadata.
 //! Values are never printed; errors name only files, profiles, keys and STS error codes.
-//! [`open`] keeps expiring credentials fresh in a background refresher.
+//! The sweep binds expiring credentials to its initial account lookup before refreshes
+//! are allowed to publish new generations.
 
 mod refresh;
 mod remote;
@@ -12,7 +13,33 @@ mod sts;
 #[cfg(test)]
 mod testkit;
 
-pub use refresh::{CredentialsHandle, Current, open};
+pub use refresh::{CredentialsHandle, Current};
+
+/// Open the refreshing source with an identity binding shared by the sweep scheduler.
+pub(crate) fn open_bound(
+    profile: Option<&str>,
+    provider_opts: Options,
+    verifier_opts: Options,
+    identity: Arc<std::sync::OnceLock<String>>,
+) -> Result<CredentialsHandle> {
+    let get: Arc<dyn Fn(&str) -> Option<String> + Send + Sync> = Arc::new(env_var);
+    let paths = Paths::from_env(&env_var);
+    let validator: refresh::AccountValidator = Arc::new(move |credentials| {
+        sts::caller_identity(
+            &verifier_opts,
+            crate::endpoints::IDENTITY_REGION,
+            credentials,
+        )
+    });
+    refresh::open_with_identity_state(
+        profile.map(str::to_owned),
+        get,
+        paths,
+        provider_opts,
+        identity,
+        validator,
+    )
+}
 
 use crate::{Error, Result};
 use fastpath::sigv4::Credentials;
@@ -82,6 +109,11 @@ pub struct Options {
     /// Test hook: an `http://` or `https://` URL that receives every STS call in place
     /// of `sts.{region}.amazonaws.com`. [`load`] and [`open`] never set it.
     pub sts_endpoint: Option<String>,
+    /// Optional network dial authority. The request keeps the AWS STS Host, TLS name
+    /// and SigV4 signature, matching the sweep's endpoint override behavior.
+    pub sts_connect_authority: Option<String>,
+    /// TLS setting for the optional dial override.
+    pub sts_override_tls: Option<bool>,
     /// TLS configuration for STS. `None` uses the system roots.
     pub tls: Option<Arc<rustls::ClientConfig>>,
     /// Seconds before expiry at which credentials are renewed.
@@ -92,6 +124,8 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             sts_endpoint: None,
+            sts_connect_authority: None,
+            sts_override_tls: None,
             tls: None,
             refresh_margin_secs: REFRESH_MARGIN_SECS,
         }
@@ -228,10 +262,15 @@ fn load_unchecked(profile: Option<&str>, ctx: &Ctx) -> Result<Loaded> {
 /// Web identity from `AWS_WEB_IDENTITY_TOKEN_FILE` and `AWS_ROLE_ARN` (as the SDK reads
 /// them, both required). The token file is read on every call, since EKS rotates it.
 fn env_web_identity(ctx: &Ctx) -> Result<Option<Loaded>> {
-    let (Some(token_file), Some(role_arn)) = (
-        (ctx.get)("AWS_WEB_IDENTITY_TOKEN_FILE"),
-        (ctx.get)("AWS_ROLE_ARN"),
-    ) else {
+    let token_file = (ctx.get)("AWS_WEB_IDENTITY_TOKEN_FILE");
+    let role_arn = (ctx.get)("AWS_ROLE_ARN");
+    let incomplete = token_file.is_some() != role_arn.is_some();
+    let (Some(token_file), Some(role_arn)) = (token_file, role_arn) else {
+        if incomplete {
+            return Err(Error::Credentials(
+                "web identity requires both AWS_WEB_IDENTITY_TOKEN_FILE and AWS_ROLE_ARN".into(),
+            ));
+        }
         return Ok(None);
     };
     let profile = (ctx.get)("AWS_PROFILE").unwrap_or_else(|| "default".to_owned());
@@ -839,6 +878,24 @@ mod tests {
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
         move |k| map.get(k).cloned()
+    }
+
+    #[test]
+    fn incomplete_irsa_environment_fails_closed() {
+        let paths = Paths {
+            credentials: None,
+            config: None,
+        };
+        let err = match load_with(
+            None,
+            &env(&[("AWS_ROLE_ARN", "arn:aws:iam::1:role/irsa")]),
+            &paths,
+            &run_process,
+        ) {
+            Ok(_) => panic!("partial IRSA must not fall through to another provider"),
+            Err(err) => err,
+        };
+        assert!(err.to_string().contains("requires both"), "{err}");
     }
 
     fn no_process(_: &[String]) -> Result<String> {
