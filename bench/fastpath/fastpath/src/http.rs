@@ -452,36 +452,39 @@ impl ChunkDecoder {
     }
 }
 
-/// Inflates a complete gzip member into `out` (cleared first). The output is capped at
-/// `MAX_BODY`; bytes after the end of the gzip stream are ignored.
+/// Inflates one or more concatenated gzip members into `out` (cleared first). The output
+/// is capped at `MAX_BODY`; non-gzip trailing bytes are rejected.
 fn gunzip(input: &[u8], out: &mut Vec<u8>) -> io::Result<()> {
     out.clear();
     if input.is_empty() {
         // A zero-length body is still labelled gzip by some servers; it has nothing to inflate.
         return Ok(());
     }
-    let mut z = Decompress::new_gzip(15);
     let mut chunk = [0u8; 64 << 10];
-    loop {
-        let (in_before, out_before) = (z.total_in(), z.total_out());
-        let at = in_before as usize;
-        let status = z
-            .decompress(&input[at..], &mut chunk, FlushDecompress::None)
-            .map_err(|_| invalid("malformed gzip body"))?;
-        let produced = (z.total_out() - out_before) as usize;
-        if out.len() + produced > MAX_BODY {
-            return Err(invalid("inflated body too large"));
-        }
-        reserve(out, produced)?;
-        out.extend_from_slice(&chunk[..produced]);
-        if status == Status::StreamEnd {
-            return Ok(());
-        }
-        let consumed = z.total_in() - in_before;
-        if consumed == 0 && produced == 0 {
-            return Err(invalid("truncated gzip body"));
+    let mut at = 0usize;
+    while at < input.len() {
+        let mut z = Decompress::new_gzip(15);
+        loop {
+            let (in_before, out_before) = (z.total_in(), z.total_out());
+            let status = z
+                .decompress(&input[at..], &mut chunk, FlushDecompress::None)
+                .map_err(|_| invalid("malformed gzip body"))?;
+            let produced = (z.total_out() - out_before) as usize;
+            if out.len() + produced > MAX_BODY {
+                return Err(invalid("inflated body too large"));
+            }
+            reserve(out, produced)?;
+            out.extend_from_slice(&chunk[..produced]);
+            at += (z.total_in() - in_before) as usize;
+            if status == Status::StreamEnd {
+                break;
+            }
+            if z.total_in() == in_before && produced == 0 {
+                return Err(invalid("truncated gzip body"));
+            }
         }
     }
+    Ok(())
 }
 
 async fn deadline<T>(limit: Duration, work: impl Future<Output = io::Result<T>>) -> io::Result<T> {
@@ -963,10 +966,13 @@ mod tests {
         let mut out = Vec::new();
         gunzip(&gz(&text), &mut out).unwrap();
         assert_eq!(out, text);
+        let mut members = gz(b"ok");
+        members.extend_from_slice(&gz(b" + second member"));
+        gunzip(&members, &mut out).unwrap();
+        assert_eq!(out, b"ok + second member");
         let mut tail = gz(b"ok");
         tail.extend_from_slice(b"trailing junk");
-        gunzip(&tail, &mut out).unwrap();
-        assert_eq!(out, b"ok");
+        assert!(gunzip(&tail, &mut out).is_err());
         gunzip(&[], &mut out).unwrap();
         assert!(out.is_empty());
         let err = gunzip(&gz(b"truncate me")[..8], &mut out).unwrap_err();
