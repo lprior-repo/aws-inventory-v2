@@ -1,9 +1,11 @@
 use crate::HarnessError;
 
 mod cleanup;
+#[cfg(unix)]
 pub mod command;
 mod creation;
 mod database;
+#[cfg(unix)]
 mod fixture;
 mod names;
 mod prune;
@@ -11,6 +13,7 @@ pub mod runtime;
 pub(crate) mod worker;
 
 pub use cleanup::{CleanupFailure, CleanupFailures};
+pub use creation::application_name as creation_application_name;
 
 pub use database::{TestDatabase, url_with_credentials};
 pub use prune::prune;

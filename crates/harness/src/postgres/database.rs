@@ -31,6 +31,38 @@ impl TestDatabase {
         Self::create_tracked(admin_url, &CleanupFailures::default()).await
     }
 
+    /// Records the generated name before starting any database connection or
+    /// creation worker. A supervising process can preserve the pending record
+    /// if the owner process is killed during an ambiguous `CREATE DATABASE`;
+    /// only the post-CREATE confirmation is cleanup-eligible.
+    /// Registration failure creates no database and starts no cleanup worker.
+    /// Confirmation failure awaits removal of the successfully created database
+    /// and reports both failures if removal also fails. A process killed while
+    /// confirming leaves a pending record whose ownership must remain unproven.
+    pub async fn create_registered<F, G>(
+        admin_url: &str,
+        register: impl FnOnce(String) -> F,
+        confirm: impl FnOnce(String) -> G,
+    ) -> Result<Self, HarnessError>
+    where
+        F: Future<Output = Result<(), HarnessError>>,
+        G: Future<Output = Result<(), HarnessError>>,
+    {
+        let name = names::generate()?;
+        database_url(admin_url, name.as_str())?;
+        register(name.as_str().to_owned()).await?;
+        let database = Self::create_named(admin_url, name, &CleanupFailures::default()).await?;
+        match confirm(database.name().to_owned()).await {
+            Ok(()) => Ok(database),
+            Err(error) => match database.finish().await {
+                Ok(()) => Err(error),
+                Err(cleanup) => Err(HarnessError::invalid(format!(
+                    "database ownership confirmation failed: {error}; cleanup failed: {cleanup}"
+                ))),
+            },
+        }
+    }
+
     pub async fn create_tracked(
         admin_url: &str,
         failures: &CleanupFailures,
