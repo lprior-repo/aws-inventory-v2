@@ -255,32 +255,6 @@ fn xml(status: u16, text: String) -> Reply {
     }
 }
 
-/// Replaces the text of the n-th `<tag>` element with the n-th of `values`. Elements beyond
-/// `values` keep their text. Used for the account id, which the model can only synthesize.
-pub fn set_element_texts(body: &[u8], tag: &str, values: &[String]) -> Vec<u8> {
-    let open = format!("<{tag}>");
-    let close = format!("</{tag}>");
-    let mut out = Vec::with_capacity(body.len());
-    let mut rest = body;
-    let mut n = 0;
-    while let Some(at) = memchr::memmem::find(rest, open.as_bytes()) {
-        let start = at + open.len();
-        let Some(end) = memchr::memmem::find(&rest[start..], close.as_bytes()) else {
-            break;
-        };
-        out.extend_from_slice(&rest[..start]);
-        match values.get(n) {
-            Some(v) => out.extend_from_slice(xml_escape(v).as_bytes()),
-            None => out.extend_from_slice(&rest[start..start + end]),
-        }
-        out.extend_from_slice(close.as_bytes());
-        rest = &rest[start + end + close.len()..];
-        n += 1;
-    }
-    out.extend_from_slice(rest);
-    out
-}
-
 /// The `regionInfo` items of a DescribeRegions response: one complete item per region, with
 /// the endpoint AWS would report. The synthesized items may omit optional members, so the
 /// list is written out whole.
@@ -294,31 +268,6 @@ pub fn region_items(regions: &[String]) -> String {
             )
         })
         .collect()
-}
-
-/// Replaces the content of the first `<tag>` element with `inner`. Bodies without the element
-/// are returned unchanged.
-pub fn replace_element_content(body: &[u8], tag: &str, inner: &str) -> Vec<u8> {
-    let open = format!("<{tag}>");
-    let close = format!("</{tag}>");
-    let Some(at) = memchr::memmem::find(body, open.as_bytes()) else {
-        return body.to_vec();
-    };
-    let start = at + open.len();
-    let Some(end) = memchr::memmem::find(&body[start..], close.as_bytes()) else {
-        return body.to_vec();
-    };
-    let mut out = Vec::with_capacity(body.len() + inner.len());
-    out.extend_from_slice(&body[..start]);
-    out.extend_from_slice(inner.as_bytes());
-    out.extend_from_slice(&body[start + end..]);
-    out
-}
-
-fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
 }
 
 /// A request id that looks like AWS's: 36 characters, from a counter.
@@ -377,16 +326,6 @@ mod tests {
         );
         let x = error("x", Protocol::RestXml, 403, "AccessDenied", "m", "r", false);
         assert!(String::from_utf8_lossy(&x.body).contains("<Code>AccessDenied</Code>"));
-    }
-
-    #[test]
-    fn element_texts_are_replaced_in_order_and_escaped() {
-        let body = b"<r><regionName>x</regionName><regionName>y</regionName></r>";
-        let out = set_element_texts(body, "regionName", &["us-east-1".into(), "a&b".into()]);
-        assert_eq!(
-            String::from_utf8(out).unwrap(),
-            "<r><regionName>us-east-1</regionName><regionName>a&amp;b</regionName></r>"
-        );
     }
 
     #[test]

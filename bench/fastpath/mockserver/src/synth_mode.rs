@@ -14,10 +14,7 @@ use crate::catalog::{
     ACCOUNT, Catalog, GLOBAL_REGION, Op, Page, Scope, page_count, page_of, page_size,
 };
 use crate::faults::{FaultConfig, Faults, Stats};
-use crate::reply::{
-    Encoding, Reply, Wire, error, region_items, replace_element_content, request_id,
-    set_element_texts,
-};
+use crate::reply::{Encoding, Reply, Wire, error, region_items, request_id};
 use crate::request::{self, Head, MAX_BODY, check_sigv4, parse_host};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -610,12 +607,8 @@ fn build_reply(
     let resp = synth::respond(&service.model, &entry.name, &params)
         .map_err(|e| format!("mockserver: synthesis failed: {e}"))?;
     let body = match (service.prefix.as_str(), entry.name.as_str()) {
-        ("ec2", "DescribeRegions") => {
-            replace_element_content(&resp.body, "regionInfo", &region_items(&cat.regions))
-        }
-        ("sts", "GetCallerIdentity") => {
-            set_element_texts(&resp.body, "Account", &[ACCOUNT.to_owned()])
-        }
+        ("ec2", "DescribeRegions") => describe_regions_body(&cat.regions),
+        ("sts", "GetCallerIdentity") => caller_identity_body(),
         _ => resp.body,
     };
     Ok(Reply {
@@ -623,6 +616,30 @@ fn build_reply(
         headers: resp.headers,
         body,
     })
+}
+
+/// A whole DescribeRegions response (ec2Query), one `regionInfo` item per region.
+fn describe_regions_body(regions: &[String]) -> Vec<u8> {
+    format!(
+        "<DescribeRegionsResponse xmlns=\"http://ec2.amazonaws.com/doc/2016-11-15/\">\
+         <requestId>{}</requestId><regionInfo>{}</regionInfo></DescribeRegionsResponse>",
+        request_id(0),
+        region_items(regions)
+    )
+    .into_bytes()
+}
+
+/// A whole GetCallerIdentity response (awsQuery). Account, UserId and Arn are always present.
+fn caller_identity_body() -> Vec<u8> {
+    format!(
+        "<GetCallerIdentityResponse xmlns=\"https://sts.amazonaws.com/doc/2011-06-15/\">\
+         <GetCallerIdentityResult><Arn>arn:aws:iam::{ACCOUNT}:user/bench</Arn>\
+         <UserId>AIDABENCHEXAMPLE</UserId><Account>{ACCOUNT}</Account></GetCallerIdentityResult>\
+         <ResponseMetadata><RequestId>{}</RequestId></ResponseMetadata>\
+         </GetCallerIdentityResponse>",
+        request_id(0)
+    )
+    .into_bytes()
 }
 
 /// Generates every page the configured scale can ask for, on `threads` threads, and returns
@@ -999,6 +1016,17 @@ mod tests {
         assert_eq!(first.body, second.body);
         assert_eq!((st.cache.misses(), st.cache.hits()), (1, 1));
         assert_eq!((st.encoded.misses(), st.encoded.hits()), (1, 1));
+    }
+
+    #[test]
+    fn identity_and_region_bodies_are_whole() {
+        let identity = String::from_utf8(caller_identity_body()).unwrap();
+        for element in ["<Arn>", "<UserId>", "<Account>123456789012</Account>"] {
+            assert!(identity.contains(element), "{element} in {identity}");
+        }
+        let regions = String::from_utf8(describe_regions_body(&["us-east-1".to_owned()])).unwrap();
+        assert!(regions.contains("<regionInfo><item><regionName>us-east-1</regionName>"));
+        assert!(regions.ends_with("</DescribeRegionsResponse>"));
     }
 }
 
