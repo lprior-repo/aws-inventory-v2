@@ -177,22 +177,27 @@ async fn account_rows(session: &Session, account: &str) -> Result<Vec<Expected>>
                     .all(|b| b.is_ascii_alphanumeric() || b == b'_'),
             "unsafe native fixture table name"
         );
-        let detail = sqlx::query(&format!(
-            "SELECT record FROM inventory.\"{table}\" WHERE account=$1 AND region=$2 AND id=$3"
-        ))
-        .bind(account)
-        .bind(row.try_get::<String, _>("region")?)
-        .bind(row.try_get::<String, _>("id")?)
-        .fetch_one(&session.pool)
-        .await?;
+        let region: String = row.try_get("region")?;
+        let id: String = row.try_get("id")?;
+        let mut detail =
+            sqlx::QueryBuilder::<sqlx::Postgres>::new("SELECT record FROM inventory.\"");
+        detail
+            .push(&table)
+            .push("\" WHERE account=")
+            .push_bind(account)
+            .push(" AND region=")
+            .push_bind(&region)
+            .push(" AND id=")
+            .push_bind(&id);
+        let record: Vec<u8> = detail.build_query_scalar().fetch_one(&session.pool).await?;
         expected.push(Expected {
             kind,
-            region: row.try_get("region")?,
-            id: row.try_get("id")?,
+            region,
+            id,
             hash: row.try_get("content_hash")?,
             first_seen: row.try_get("first_seen")?,
             last_changed: row.try_get("last_changed")?,
-            record: detail.try_get("record")?,
+            record,
         });
     }
     Ok(expected)
