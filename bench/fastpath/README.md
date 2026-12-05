@@ -199,6 +199,46 @@ before and after each sweep. Wall time includes CPU contention that a real AWS
 run would not have. The benchmark checks the pipeline end to end, not AWS-side
 limits, quotas, or the latency of a real account.
 
+### Mock: the transport a real AWS sends
+
+The mock frames and encodes responses the way the services do, so the client is
+tested against that, not against a simplified form:
+
+- `--chunked all|real|none` (default `real`): ec2 and s3 responses use
+  `Transfer-Encoding: chunked`, with chunk sizes drawn from the seed (about a
+  quarter of them 1 to 8 bytes, a quarter 1 to 64, the rest up to 16 KiB). The
+  same page always gets the same framing.
+- `Content-Encoding: gzip` when the client sends `Accept-Encoding: gzip`
+  (default on, `--no-gzip` to turn off).
+- Encoded forms are memoized beside the plain pages, so a request is a cache hit
+  whatever framing it asks for. `--warm` builds the framings each endpoint can use.
+- restJson1 errors (Lambda, EKS) carry the code only in `x-amzn-ErrorType`, as
+  `Code:http://internal.amazon.com/...`, with a body of `{"message": ...}`.
+  awsJson errors keep `__type` in the body, and every other one has the namespace
+  (`com.amazonaws.<service>#Code`), as some real services do.
+- `--throttle` on restJson1 hosts is a 429 with `Retry-After: 1`
+  (`TooManyRequestsException`). Other protocols keep their own throttling codes.
+- A denied restJson1 operation (`--deny lambda:ListFunctions`) is
+  `AccessDeniedException`.
+- The GetCallerIdentity and DescribeRegions bodies are written whole, with
+  Account, UserId and Arn always present.
+- Not modelled: a service unavailable in one region as an NXDOMAIN (the mock
+  cannot fake DNS). `fastsweep` needs a unit test for that path instead.
+
+`/__stats` reports `framing.chunked` and `framing.gzip` (responses sent that way),
+and the cache counters.
+
+### Accept queue
+
+The mock listens with a backlog of 4096 (`listen(4096)` on a `TcpSocket`, with
+`SO_REUSEADDR`). A sweep opens about 670 connections at once, and with the default
+backlog the accept queue overflowed: the kernel dropped SYNs, and the clients waited
+for the 1 s SYN retransmit. The coordinator measured this, and it accounts for the
+fixed cost per chain that an earlier version of this section reported as an
+unexplained ~1 s. The benchmark script now
+counts `TcpExt ListenOverflows` around each sweep (`listen_overflows.tsv`). With the
+deep backlog, every sweep below records 0 overflows.
+
 ### Mock response cache
 
 The mock memoizes each page it serves (`mockserver/src/cache.rs`). The key is the
@@ -210,16 +250,11 @@ change the mock synthesized every response on every request, which cost about
 
 - Faults are decided per request, before the cache: throttling, denial and
   disabled regions behave as before. Errors are never stored.
-- The status line and header block are rendered per request, because
-  `Connection: close` depends on the request; the body is written from the
-  shared copy.
 - `--warm` builds every page of the configured scale in parallel before the
   listener opens and prints `warm: N responses, M MiB, in T ms` to stderr. It
   covers the model's maximum page size (or the default, for operations without
   one). Other sizes are built on first use. The shutdown stats and `/__stats`
-  report hits and misses.
-- The test `repeated_request_gets_identical_bytes_from_the_cache` sends one
-  request twice, checks the frames are identical, and checks the second is a hit.
+  report hits and misses; in these runs every miss came from warm-up.
 
 ### Deep pagination: `--page-cap N`
 
@@ -252,26 +287,22 @@ Five full sweeps that commit to PostgreSQL, `SCENARIO=default RUNS=5 scripts/swe
 
 | run | status | wall ms | collection ms | commit ms | requests | pages | retries | rows | CPU s | mock CPU s | slowest chain |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | complete | 1478 | 1303 | 12 | 695 | 695 | 0 | 10018 | 0.32 | 0.14 | ssm.DescribeParameters in ap-northeast-1, 2 pages, 1185 ms |
-| 2 | complete | 1247 | 1199 | 16 | 695 | 695 | 0 | 10018 | 0.35 | 0.15 | cloudformation.DescribeStacks in eu-west-1, 1 pages, 1091 ms |
-| 3 | complete | 1275 | 1203 | 52 | 695 | 695 | 0 | 10018 | 0.33 | 0.13 | kms.ListAliases in us-west-2, 1 pages, 1117 ms |
-| 4 | complete | 1276 | 1215 | 34 | 695 | 695 | 0 | 10018 | 0.33 | 0.15 | sns.ListSubscriptions in ap-northeast-2, 1 pages, 1126 ms |
-| 5 | complete | 1295 | 1238 | 31 | 695 | 695 | 0 | 10018 | 0.33 | 0.13 | rds.DescribeDBClusters in ap-northeast-1, 1 pages, 1111 ms |
-| **median** | | **1276** | **1215** | **31** | **695** | **695** | **0** | **10018** | **0.33** | **0.14** | |
+| 1 | complete | 925 | 882 | 31 | 695 | 695 | 0 | 10018 | 0.42 | 0.16 | ssm.DescribeParameters in ap-northeast-1, 2 pages, 765 ms |
+| 2 | complete | 639 | 614 | 19 | 695 | 695 | 0 | 10018 | 0.44 | 0.15 | cloudwatch_logs.DescribeLogGroups in eu-west-2, 2 pages, 460 ms |
+| 3 | complete | 650 | 596 | 49 | 695 | 695 | 0 | 10018 | 0.41 | 0.16 | cloudwatch_logs.DescribeLogGroups in us-east-2, 2 pages, 459 ms |
+| 4 | complete | 620 | 566 | 49 | 695 | 695 | 0 | 10018 | 0.41 | 0.14 | ec2.DescribeNatGateways in eu-west-2, 1 pages, 464 ms |
+| 5 | complete | 633 | 575 | 53 | 695 | 695 | 0 | 10018 | 0.41 | 0.15 | cloudwatch_logs.DescribeLogGroups in ap-southeast-2, 2 pages, 466 ms |
+| **median** | | **639** | **596** | **49** | **695** | **695** | **0** | **10018** | **0.41** | **0.15** | |
 
-Warm-up: 727 responses, 15 MiB, 623 ms. Shutdown stats after six sweeps (five
-database runs and the `--no-db` run): 4170 cache hits and 727 misses, all from
-warm-up.
+Warm-up: 727 responses, 15 MiB, 854 ms. ListenOverflows: 0 in every sweep. The
+`--no-db` run: wall 418 ms, CPU 0.37 s, mock CPU 0.15 s.
 
-Interpretation. The mock now uses about 0.14 s of CPU per sweep, down from the
-earlier ~1.0 s, and the sweep uses 0.33 s. Together they are about 0.5 s of CPU
-in a 1.3 s wall on two cores, so the run is no longer CPU-bound. The critical
-path is latency. The slowest chains have one or two pages and still take
-1.1 to 1.2 s, against 50 ms per simulated response. That fixed cost per chain
-is the largest unexplained part of the wall time; it was not profiled. Compared
-with the earlier README numbers (median wall 1492 ms, CPU 0.43 s), wall is about
-15% lower and sweep CPU about 25% lower. Those runs were in another session on
-this host, not an A/B test, so the change is not credited with that difference.
+Interpretation. The mock uses about 0.15 s of CPU per sweep and the sweep about
+0.41 s, so the run is nowhere near CPU-bound on two cores. The wall time is now
+about two simulated round trips for the slowest chains (1 or 2 pages, 460 to 470
+ms). The earlier 1.1 to 1.3 s is the accept-queue overflow described above (the
+coordinator's measurement), not per-chain work. Earlier README numbers (median wall 1492 ms, sweep CPU 0.43 s)
+came from another session and are not an A/B comparison.
 
 ### Results: deep (100,000 resources, 5 regions, every page capped at 100, 50 +/- 20 ms, TLS)
 
@@ -279,37 +310,25 @@ Three full sweeps, `SCENARIO=deep RUNS=3 scripts/sweep_bench.sh`:
 
 | run | status | wall ms | collection ms | commit ms | requests | pages | retries | rows | CPU s | mock CPU s | slowest chain |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | complete | 4297 | 4093 | 7 | 1211 | 1211 | 0 | 100006 | 0.62 | 0.21 | ssm.DescribeParameters in us-west-1, 59 pages, 3991 ms |
-| 2 | complete | 4236 | 4210 | 9 | 1211 | 1211 | 0 | 100006 | 0.55 | 0.18 | ssm.DescribeParameters in us-west-1, 59 pages, 4129 ms |
-| 3 | complete | 4356 | 4199 | 137 | 1211 | 1211 | 0 | 100006 | 0.64 | 0.21 | ssm.DescribeParameters in us-west-1, 59 pages, 4067 ms |
-| **median** | | **4297** | **4199** | **9** | **1211** | **1211** | **0** | **100006** | **0.62** | **0.21** | |
+| 1 | complete | 3507 | 3488 | 7 | 1211 | 1211 | 0 | 100006 | 0.86 | 0.14 | cloudwatch_logs.DescribeLogGroups in us-west-1, 59 pages, 3345 ms |
+| 2 | complete | 3432 | 3419 | 9 | 1211 | 1211 | 0 | 100006 | 0.79 | 0.14 | cloudwatch_logs.DescribeLogGroups in us-west-1, 59 pages, 3331 ms |
+| 3 | complete | 3443 | 3288 | 149 | 1211 | 1211 | 0 | 100006 | 0.82 | 0.13 | cloudwatch_logs.DescribeLogGroups in us-west-1, 59 pages, 3170 ms |
+| **median** | | **3443** | **3419** | **9** | **1211** | **1211** | **0** | **100006** | **0.82** | **0.14** | |
 
-Warm-up: 1219 responses, 154 MiB, 6871 ms (before the listener opens). The
-deep sweeps made 1211 requests each, all cache hits. The page count in the
-client matches the mock's `__pages` total (1211). No chain failed and none was
-retried. The `--no-db` run also finished clean (wall 4234 ms, 1211 pages).
+Warm-up: 1219 responses, 154 MiB, 7786 ms, before the listener opens. The `--no-db`
+run: wall 3308 ms, CPU 0.72 s. The client's page count matches the mock's
+`__pages` total (1211). ListenOverflows: 0.
 
 Model check. For a deep chain, the critical path should be about
-pages x (latency + transfer). The slowest chain, 59 pages, predicts about
-59 x 50 ms = 2.95 s of latency plus transfer. Transfer is 162 MB over 1211 pages,
-about 134 KB a page; it was not timed on its own. The observed chain took
-3.99 to 4.13 s, so the model is short by about 1.0 s. That gap is close to the
-1.1 to 1.2 s that the slowest one-page chains of the default run take, so it
-looks like a per-chain cost rather than a per-page one. Removing it gives about 50 ms a page,
-which matches the model. This is an inference from two measurements, not a
-profile. The sweep's CPU is about 0.5 ms a page, so CPU does not explain the
-gap either. The collection time follows the deepest chain: the slowest chain
-ended at 4280 ms, against a wall of 4297 ms.
+pages x (latency + transfer). The slowest chain, 59 pages, predicts 59 x 50 ms =
+2.95 s of simulated latency. It took 3.17 to 3.35 s, so the remaining 0.2 to 0.4 s
+is connection setup, transfer and scheduling. Transfer is 162 MB over 1211 pages,
+about 134 KB a page, not timed on its own. The gap is about 4 to 7 ms a page,
+against 50 ms of latency. The collection ends with the deepest chain.
 
-Failed attempt. The first deep run died during a COPY because the root
-filesystem ran out of space: PostgreSQL logged `PANIC: could not write to file
-"pg_wal/xlogtemp...": No space left on device` and aborted. `fastsweep` then
-exited with `rollback failed: connection closed` and `database: db error`. It did
-not report the original COPY error; that text is only in the PostgreSQL log. The
-cluster is in `BENCH_TMP` (default `/tmp`); a deep sweep needs several gigabytes
-free there for WAL, and about 1.5 GB was free when that run failed. No numbers from that
-attempt are used above. The failure was environmental, but the error message
-hides the first failure, which is worth fixing in `sweep/`.
+Row totals include `resource_explorer_2_list_resources`, the opt-in operation,
+because the script passes `--include list_resources`. Without that flag the deep
+sweep loads 99136 rows (870 fewer); the mock's expected total is 100006.
 
 ### Reproduce
 
@@ -318,24 +337,28 @@ cd bench/fastpath
 FASTPATH_MODELS=/path/to/api-models-aws/models ./scripts/sweep_bench.sh
 FASTPATH_MODELS=/path/to/api-models-aws/models SCENARIO=deep ./scripts/sweep_bench.sh
 # knobs: SCENARIO=default|deep RUNS RESOURCES REGIONS PAGE_CAP LATENCY_MS JITTER_MS
-#        MOCK_CPU=1 OUT=dir BENCH_TMP=/tmp MOCK_PORT PG_PORT
+#        MOCK_CPU=1 OUT=dir BENCH_TMP=/tmp MOCK_PORT PG_PORT CARGO_TARGET_DIR
 ```
 
 The script builds `sweep` and `mockserver` in release, starts a private
 PostgreSQL 16 on a unix socket (as `nobody` when run as root), starts the mock
 with TLS, `--stats`, `--warm` and, for deep, `--page-cap`, runs the database
 sweeps and one `--no-db` sweep, and prints the tables. JSON reports go to
-`$OUT/run<N>.json` and `$OUT/nodb.json`; mock CPU ticks to `$OUT/mock_ticks.tsv`.
+`$OUT/run<N>.json` and `$OUT/nodb.json`; mock CPU ticks to `$OUT/mock_ticks.tsv`,
+accept-queue overflows to `$OUT/listen_overflows.tsv`.
 
-The end-to-end check runs on the same machinery:
+The end-to-end check runs on the same machinery. It covers, on a 2,000-resource
+account: a clean sweep (every table, region and outcome against the mock's
+promise, and chunked and gzipped responses actually sent); a throttled sweep, where
+restJson1 (lambda, eks) throttling must retry to success; a denied ec2 operation
+and a denied restJson1 `lambda:ListFunctions`, whose code must classify as
+`AccessDeniedException` from the header; and a disabled region. Run it with:
 
 ```sh
 FASTPATH_MODELS=/path/to/models cargo test -p sweep --test e2e -- --ignored
 ```
 
-It runs four sweeps (clean, throttled, one denied operation, one disabled
-region) and checks the rows, outcomes, and statuses against the mock's own
-expectation.
+The test starts the mock with `curl` available (it reads `/__stats` over TLS).
 
 ### Against real AWS
 

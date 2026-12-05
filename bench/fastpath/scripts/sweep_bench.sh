@@ -90,24 +90,37 @@ mock_ticks() {
 }
 MOCK_TICKS="$OUT/mock_ticks.tsv"
 : > "$MOCK_TICKS"
+# Kernel accept-queue overflows (TcpExt ListenOverflows), read around each sweep.
+listen_overflows() {
+  awk '/^TcpExt:/ { if (!h) { for (i = 2; i <= NF; i++) n[i] = $i; h = 1 }
+                    else { for (i = 2; i <= NF; i++) if (n[i] == "ListenOverflows") print $i } }' /proc/net/netstat
+}
+OVERFLOWS="$OUT/listen_overflows.tsv"
+: > "$OVERFLOWS"
 
 export AWS_ACCESS_KEY_ID=AKIDBENCHEXAMPLE AWS_SECRET_ACCESS_KEY=bench-not-a-real-secret
 unset AWS_SESSION_TOKEN
-SWEEP_ARGS=(--endpoint-override "https://127.0.0.1:$MOCK_PORT" --ca-file "$WORK/ca.pem")
+# --include list_resources: the opt-in Resource Explorer operation, so the workload matches the
+# earlier measurements (the sweep runs it only when asked).
+SWEEP_ARGS=(--endpoint-override "https://127.0.0.1:$MOCK_PORT" --ca-file "$WORK/ca.pem" --include list_resources)
 
 for i in $(seq "$RUNS"); do
   rc=0
   before=$(mock_ticks)
+  ov_before=$(listen_overflows)
   FASTSWEEP_DATABASE_URL="$DB" "$SWEEP" "${SWEEP_ARGS[@]}" --json-report "$OUT/run$i.json" \
     >"$OUT/run$i.txt" 2>&1 || rc=$?
   after=$(mock_ticks)
   printf '%s\t%s\t%s\n' "run$i" "$before" "$after" >> "$MOCK_TICKS"
+  printf '%s\t%s\t%s\n' "run$i" "$ov_before" "$(listen_overflows)" >> "$OVERFLOWS"
   echo "run $i: exit $rc" >&2
   [ "$rc" = 0 ] || exit "$rc"
 done
 before=$(mock_ticks)
+ov_before=$(listen_overflows)
 "$SWEEP" "${SWEEP_ARGS[@]}" --no-db --json-report "$OUT/nodb.json" >"$OUT/nodb.txt" 2>&1 || true
 printf '%s\t%s\t%s\n' "nodb" "$before" "$(mock_ticks)" >> "$MOCK_TICKS"
+printf '%s\t%s\t%s\n' "nodb" "$ov_before" "$(listen_overflows)" >> "$OVERFLOWS"
 
 python3 -I - "$OUT" "$RUNS" "$RESOURCES" "$REGIONS" "$LATENCY_MS" "$JITTER_MS" "$SCENARIO" "$PAGE_CAP" "$(getconf CLK_TCK)" <<'PY'
 import json, os, re, statistics, subprocess, sys
@@ -145,6 +158,12 @@ with open(os.path.join(out, "mock_ticks.tsv")) as f:
     for line in f:
         name, before, after = line.split("\t")
         ticks[name] = (int(before), int(after))
+
+overflows = {}
+with open(os.path.join(out, "listen_overflows.tsv")) as f:
+    for line in f:
+        name, before, after = line.split("\t")
+        overflows[name] = int(after) - int(before)
 
 warm = "not reported"
 with open(os.path.join(out, "mock.err")) as f:
@@ -186,6 +205,7 @@ for i, r in enumerate(rows, 1):
 med = lambda k: statistics.median(r[k] for r in rows)
 print(f"| median | | {med('wall'):.0f} | {med('collection'):.0f} | {med('commit'):.0f} | {med('requests'):.0f} | {med('pages'):.0f} | {med('retries'):.0f} | {med('rows'):.0f} | {med('cpu'):.2f} | {med('mock_cpu'):.2f} | |")
 print()
+print("ListenOverflows per sweep: " + ", ".join(f"{k} {v}" for k, v in overflows.items()))
 print(f"--no-db run: status {nodb['status']}, wall {nodb['wall']} ms, collection {nodb['collection']} ms, requests {nodb['requests']}, pages {nodb['pages']}, rows {nodb['rows']}, CPU {nodb['cpu']:.2f} s, mock CPU {nodb['mock_cpu']:.2f} s, slowest {nodb['slowest']}")
 PY
 echo "results: $OUT" >&2
