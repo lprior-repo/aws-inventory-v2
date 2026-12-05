@@ -1,0 +1,68 @@
+name: Paired scalar XML close verification
+
+on:
+  push:
+    branches: [codex/xml-close-paired-ci]
+
+permissions:
+  contents: read
+
+jobs:
+  paired:
+    name: Paired decode on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    env:
+      BASE: 85b7d2b92a0da5c20683072fddc6212fd8c11fcb
+      CANDIDATE: 52d493a17eca7ce5e0a5d7544b69a32d380a716d
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Install pinned compiler and models
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup default 1.100.0
+          bash bench/fastpath/scripts/fetch-models.sh "$GITHUB_WORKSPACE"
+      - name: Build, test and alternate exact candidate and baseline
+        run: |
+          set -euo pipefail
+          export FASTPATH_MODELS="$GITHUB_WORKSPACE/api-models-aws/models"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/paired-cargo"
+          mkdir "$RUNNER_TEMP/paired-binaries"
+          for arm in base head; do
+            if [ "$arm" = base ]; then ref="$BASE"; else ref="$CANDIDATE"; fi
+            git switch --detach "$ref"
+            git show -s --format='%H %T'
+            cargo build --manifest-path bench/fastpath/Cargo.toml --locked --release -p bench --example platform -j 2
+            install "$CARGO_TARGET_DIR/release/examples/platform" "$RUNNER_TEMP/paired-binaries/$arm-platform"
+            size "$RUNNER_TEMP/paired-binaries/$arm-platform"
+          done
+          cargo test --manifest-path bench/fastpath/Cargo.toml --locked --release -p fastpath -p fastpath-codegen -j 2
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, os, platform, statistics, subprocess
+          from pathlib import Path
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "paired-binaries"
+          cpu = min(os.sched_getaffinity(0))
+          os.sched_setaffinity(0, {cpu})
+          print(f"{platform.platform()} pinned to logical CPU {cpu}", flush=True)
+          arms = {arm: [] for arm in ("base", "head")}
+          for sample in range(7):
+              for arm in (("base", "head") if sample % 2 == 0 else ("head", "base")):
+                  raw = subprocess.check_output(root / f"{arm}-platform", text=True)
+                  rows = [json.loads(line) for line in raw.splitlines()]
+                  arms[arm].append({(r["op"], r.get("items"), r.get("page_bytes")): r for r in rows})
+          for key in arms["base"][0]:
+              for field in (("ns",) if key[1] is None else ("simd_us", "portable_us")):
+                  base, head = ([sample[key][field] for sample in arms[arm]] for arm in ("base", "head"))
+                  changes = [(right / left - 1) * 100 for left, right in zip(base, head)]
+                  print(f"{key} {field} {base} -> {head}; paired median {statistics.median(changes):+.2f}%")
+          PY
