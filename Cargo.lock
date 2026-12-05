@@ -10859,6 +10859,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tower-service",
+ "xmlparser",
 ]
 
 [[package]]
