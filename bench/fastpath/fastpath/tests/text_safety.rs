@@ -334,3 +334,45 @@ fn jsonb_container_bad_byte_is_caught_at_every_position_around_the_skip_blocks()
         }
     }
 }
+
+#[test]
+fn jsonb_container_control_byte_is_escaped_at_every_position_around_the_skip_blocks() {
+    // A raw control byte inside a nested string must become a \u00XX escape (jsonb rejects
+    // it); the same byte as whitespace between tokens is legal and must stay as it is.
+    let e = entry("secrets_manager_list_secrets");
+    for len in [1usize, 7, 40, 63, 64, 65, 129] {
+        for at in 0..len {
+            for bad in [0x01u8, 0x0a, 0x1f] {
+                let mut value = vec![b'a'; len];
+                value[at] = bad;
+                let mut body = secrets_prefix();
+                body.extend_from_slice(br#"{"Name":"n","Tags":[{"Key":"k","Value":""#);
+                body.extend_from_slice(&value);
+                body.extend_from_slice(br#""}]}]}"#);
+                let rows = decode(e, &body);
+                let expected: String = value.iter().map(|&c| c as char).collect();
+                let tags = jsonb_of(&rows[0], column(e, "tags"));
+                assert_eq!(
+                    tags,
+                    json!([{"Key": "k", "Value": expected}]),
+                    "len {len} at {at} byte {bad:#x}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn whitespace_between_container_tokens_is_kept_and_text_keeps_control_bytes() {
+    let e = entry("secrets_manager_list_secrets");
+    // Newlines and tabs between tokens of a nested container (not inside strings).
+    let body =
+        json_secrets("{\"Name\":\"a\u{1}b\",\n\"Tags\":[\n\t{\"Key\":\"k\",\n\"Value\":\"v\"}\n]}");
+    let rows = decode(e, &body);
+    // Text columns keep raw control bytes, which PostgreSQL accepts.
+    assert_eq!(text_of(&rows[0], column(e, "name")), "a\u{1}b");
+    assert_eq!(
+        jsonb_of(&rows[0], column(e, "tags")),
+        json!([{"Key": "k", "Value": "v"}])
+    );
+}

@@ -212,3 +212,120 @@ fn an_idle_connection_gives_back_the_buffer_of_a_large_response() {
         assert!(body.starts_with(b"7/2:"));
     });
 }
+
+/// A plain-TCP peer that reads one request, then writes each piece after its pause.
+fn trickling_peer(pieces: Vec<(&'static [u8], Duration)>) -> SocketAddr {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let Ok((mut sock, _)) = listener.accept() else {
+            return;
+        };
+        let mut req = Vec::new();
+        let mut one = [0u8; 1];
+        while !req.ends_with(b"\r\n\r\n") {
+            if sock.read(&mut one).unwrap_or(0) == 0 {
+                return;
+            }
+            req.push(one[0]);
+        }
+        for (bytes, pause) in pieces {
+            std::thread::sleep(pause);
+            if sock.write_all(bytes).and_then(|()| sock.flush()).is_err() {
+                return;
+            }
+        }
+        // Keep the socket open a while so the client, not EOF, decides how the exchange ends.
+        std::thread::sleep(Duration::from_secs(3));
+    });
+    addr
+}
+
+#[test]
+fn interim_100_is_skipped_and_a_204_without_length_has_no_body() {
+    let (addr, _) = server(
+        Reply::Raw(|| {
+            b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".to_vec()
+        }),
+        false,
+    );
+    let body = block_on(async {
+        let mut conn = connect(addr, None, PATIENT).await?;
+        get(&mut conn, 1).await
+    })
+    .unwrap();
+    assert_eq!(body, b"ok");
+
+    let (addr, _) = server(
+        Reply::Raw(|| b"HTTP/1.1 204 No Content\r\nDate: x\r\n\r\n".to_vec()),
+        false,
+    );
+    let (status, body) = block_on(async {
+        let mut conn = connect(addr, None, PATIENT).await?;
+        conn.wbuf.clear();
+        conn.wbuf
+            .extend_from_slice(b"GET / HTTP/1.1\r\nHost: t\r\n\r\n");
+        let (status, body) = conn.roundtrip().await?;
+        Ok::<_, io::Error>((status, body.to_vec()))
+    })
+    .unwrap();
+    assert_eq!((status, body.len()), (204, 0));
+}
+
+#[test]
+fn a_slow_body_that_keeps_flowing_is_not_timed_out() {
+    // Each wait for bytes is shorter than the timeout; the whole body takes about 4x it.
+    let head: &'static [u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n";
+    let addr = trickling_peer(vec![
+        (head, Duration::from_millis(0)),
+        (b"ab", Duration::from_millis(80)),
+        (b"cd", Duration::from_millis(80)),
+        (b"ef", Duration::from_millis(80)),
+    ]);
+    let body = block_on(async {
+        let mut conn = connect(addr, None, Duration::from_millis(150)).await?;
+        get(&mut conn, 1).await
+    })
+    .unwrap();
+    assert_eq!(body, b"abcdef");
+}
+
+#[test]
+fn a_stalled_body_times_out_and_so_does_a_steady_trickle_past_the_hard_cap() {
+    let head: &'static [u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n";
+    // Stalls longer than the timeout after the first bytes.
+    let addr = trickling_peer(vec![
+        (head, Duration::from_millis(0)),
+        (b"ab", Duration::from_millis(0)),
+        (b"cd", Duration::from_millis(600)),
+    ]);
+    let err = block_on(async {
+        let mut conn = connect(addr, None, Duration::from_millis(150)).await?;
+        get(&mut conn, 1).await
+    })
+    .err()
+    .unwrap();
+    assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+
+    // Bytes keep arriving every 60 ms, but the exchange passes the 5x cap (5 x 100 ms).
+    let started = Instant::now();
+    let long_head: &'static [u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 40\r\n\r\n";
+    let mut pieces: Vec<(&'static [u8], Duration)> = vec![(long_head, Duration::from_millis(0))];
+    pieces.extend(std::iter::repeat_n(
+        (&b"x"[..], Duration::from_millis(60)),
+        40,
+    ));
+    let addr = trickling_peer(pieces);
+    let err = block_on(async {
+        let mut conn = connect(addr, None, Duration::from_millis(100)).await?;
+        get(&mut conn, 1).await
+    })
+    .err()
+    .unwrap();
+    assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "hard cap not applied"
+    );
+}

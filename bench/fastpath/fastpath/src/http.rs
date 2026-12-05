@@ -9,7 +9,14 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpStream;
 
 pub const MAX_HEAD: usize = 64 << 10;
+/// Largest body accepted, both on the wire and after gzip decoding. A gzip body whose
+/// inflated size exceeds this is an error, not a truncated result: the output cap is the
+/// same 64 MiB as the wire cap, so a compressed body is limited by what it inflates to.
 pub const MAX_BODY: usize = 64 << 20;
+/// Overall cap on one exchange, as a multiple of the connection timeout. Within it, the
+/// timeout applies to each wait for bytes (see `Conn::fill`), so a slow link that keeps
+/// delivering a large page is not cut off, while a stalled peer is.
+const HARD_CAP_FACTOR: u32 = 5;
 const READ_CHUNK: usize = 32 << 10;
 /// Size a connection's read buffer starts with, and returns to after a large response.
 const BUF_INITIAL: usize = 256 << 10;
@@ -174,6 +181,11 @@ fn content_coding(value: &[u8]) -> io::Result<bool> {
     }
 }
 
+/// Responses that never carry a body, whatever their headers say: interim 1xx, 204 and 304.
+fn bodiless(status: u16) -> bool {
+    (100..200).contains(&status) || status == 204 || status == 304
+}
+
 fn parse_head(buf: &[u8], meta: &mut ResponseMeta) -> io::Result<Option<Head>> {
     let mut headers = [httparse::EMPTY_HEADER; 32];
     let mut resp = httparse::Response::new(&mut headers);
@@ -224,7 +236,10 @@ fn parse_head(buf: &[u8], meta: &mut ResponseMeta) -> io::Result<Option<Head>> {
                 .and_then(|v| v.trim().parse::<u64>().ok());
         }
     }
-    let framing = if chunked {
+    let status = resp.code.unwrap_or(0);
+    let framing = if bodiless(status) {
+        Framing::Length(0)
+    } else if chunked {
         Framing::Chunked
     } else {
         let n = length.ok_or_else(|| invalid("missing content-length"))?;
@@ -234,7 +249,7 @@ fn parse_head(buf: &[u8], meta: &mut ResponseMeta) -> io::Result<Option<Head>> {
         Framing::Length(n)
     };
     Ok(Some(Head {
-        status: resp.code.unwrap_or(0),
+        status,
         len,
         framing,
         gzip,
@@ -586,7 +601,7 @@ impl Conn {
             self.stream = self.peer.open(self.timeout).await?;
             self.stale = false;
         }
-        let head = deadline(self.timeout, self.exchange()).await?;
+        let head = deadline(self.timeout * HARD_CAP_FACTOR, self.exchange()).await?;
         self.stale = head.close;
         Ok((head.status, self.body_bytes()))
     }
@@ -601,12 +616,16 @@ impl Conn {
 
     async fn exchange(&mut self) -> io::Result<Head> {
         self.trim();
-        self.send().await?;
+        deadline(self.timeout, self.send()).await?;
         self.rbuf.clear();
         let head = loop {
-            self.fill(READ_CHUNK).await?;
-            if let Some(head) = parse_head(&self.rbuf, &mut self.meta)? {
-                break head;
+            match parse_head(&self.rbuf, &mut self.meta)? {
+                // Interim responses (100 Continue and the like) are skipped.
+                Some(head) if (100..200).contains(&head.status) => {
+                    self.rbuf.drain(..head.len);
+                }
+                Some(head) => break head,
+                None => self.fill(READ_CHUNK).await?,
             }
         };
         let wire = match head.framing {
@@ -673,9 +692,12 @@ impl Conn {
         }
     }
 
+    /// Reads at least one more byte. The connection timeout bounds this one wait: a peer
+    /// that keeps sending, however slowly, is never timed out here.
     async fn fill(&mut self, want: usize) -> io::Result<()> {
         reserve(&mut self.rbuf, want)?;
-        match self.stream.read_buf(&mut self.rbuf).await? {
+        let timeout = self.timeout;
+        match deadline(timeout, self.stream.read_buf(&mut self.rbuf)).await? {
             0 => Err(io::ErrorKind::UnexpectedEof.into()),
             _ => Ok(()),
         }
