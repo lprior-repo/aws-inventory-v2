@@ -10,15 +10,15 @@ permissions:
 jobs:
   optimized:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 235
+    timeout-minutes: 350
     env:
-      REVIEW_SOURCE: ed723577b12220c005c9fe82ab23b2fe5d492636
+      REVIEW_SOURCE: 003c07fc2279ef58421d30663a942c3b3b1f8c13
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: never
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ed723577b12220c005c9fe82ab23b2fe5d492636
+          ref: 003c07fc2279ef58421d30663a942c3b3b1f8c13
           lfs: true
           persist-credentials: false
       - name: Restore pinned catalog sources and compiler
@@ -36,14 +36,18 @@ jobs:
           cargo run --locked -j 2 -p inventory-harness --no-default-features \
             --bin inventory-catalog-bootstrap -- --root .
           sha256sum --check MANIFEST.sha256
-      - name: Build the official optimized fleet binary with one compiler job
+      - name: Build the official optimized fleet binary with two compiler jobs
         run: |
           set -euo pipefail
           df -h "$GITHUB_WORKSPACE"
+          free -h
           cargo rustc --locked --release --bin aws-inventory \
-            --features fleet,memory-shadow -j 1 -- \
+            --features fleet,memory-shadow -j 2 -- \
             -C link-arg=-fuse-ld=lld -C link-arg=-Wl,--threads=1
           file target/release/aws-inventory
           target/release/aws-inventory --version
           target/release/aws-inventory fleet --help
+          target/release/aws-inventory catalog --models > "$RUNNER_TEMP/catalog-models.txt"
+          test -s "$RUNNER_TEMP/catalog-models.txt"
+          sha256sum target/release/aws-inventory
           df -h "$GITHUB_WORKSPACE"

@@ -20,6 +20,36 @@ pub(super) struct Context<'a, T: AsRef<ResourceKey> = Observation> {
 }
 
 impl<T: AsRef<ResourceKey>> Context<'_, T> {
+    pub(super) fn append_plan_recording<'a>(
+        &self,
+        catalog: &'a inventory_core::catalog::runtime::RuntimeCatalog<'_>,
+        plan: &CallablePlan<'_>,
+        output: &mut Vec<UnresolvedReference>,
+        limit: usize,
+        supported: &mut Vec<&'a RelationshipPlan>,
+    ) -> Result<(), SweepError> {
+        self.walk_plan(catalog, plan, output, limit, |relation| {
+            supported.try_reserve(1)?;
+            supported.push(relation);
+            Ok(())
+        })
+    }
+
+    pub(super) fn append_supported_plan(
+        &self,
+        plan: &CallablePlan<'_>,
+        relations: &[&RelationshipPlan],
+        output: &mut Vec<UnresolvedReference>,
+        limit: usize,
+    ) -> Result<(), SweepError> {
+        for relation in relations {
+            if !self.is_identity_member(plan, relation)? {
+                self.append(relation, output, limit)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn append_plan(
         &self,
         catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
@@ -27,11 +57,28 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
         output: &mut Vec<UnresolvedReference>,
         limit: usize,
     ) -> Result<(), SweepError> {
+        self.walk_plan(catalog, plan, output, limit, |_| Ok(()))
+    }
+
+    fn walk_plan<'a, F>(
+        &self,
+        catalog: &'a inventory_core::catalog::runtime::RuntimeCatalog<'_>,
+        plan: &CallablePlan<'_>,
+        output: &mut Vec<UnresolvedReference>,
+        limit: usize,
+        mut capture: F,
+    ) -> Result<(), SweepError>
+    where
+        F: FnMut(&'a RelationshipPlan) -> Result<(), SweepError>,
+    {
         for relation in catalog.relationships_from(&self.observation.as_ref().kind) {
-            if !plan.supports_relationship(relation)? || self.is_identity_member(plan, relation)? {
+            if !plan.supports_relationship(relation)? {
                 continue;
             }
-            self.append(relation, output, limit)?;
+            capture(relation)?;
+            if !self.is_identity_member(plan, relation)? {
+                self.append(relation, output, limit)?;
+            }
         }
         Ok(())
     }
