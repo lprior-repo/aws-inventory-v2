@@ -453,7 +453,15 @@ pub fn json_string(out: &mut Vec<u8>, s: &str) {
 
 /// The `ParameterFilters` fragment for one `Name` `BeginsWith` filter over `values`.
 pub fn begins_with_fragment(values: &[String]) -> Vec<u8> {
-    let mut out = b"[{\"Key\":\"Name\",\"Option\":\"BeginsWith\",\"Values\":[".to_vec();
+    name_filter_fragment("BeginsWith", values)
+}
+
+/// The `ParameterFilters` fragment for one `Name` filter with `option` (`BeginsWith` or
+/// `Equals`) over `values`.
+pub fn name_filter_fragment(option: &str, values: &[String]) -> Vec<u8> {
+    let mut out = b"[{\"Key\":\"Name\",\"Option\":".to_vec();
+    json_string(&mut out, option);
+    out.extend_from_slice(b",\"Values\":[");
     for (i, value) in values.iter().enumerate() {
         if i > 0 {
             out.push(b',');
@@ -603,6 +611,15 @@ mod json_member_tests {
         let mut q = parts(br#"{"limit":50}"#);
         append_json_member(&m, &mut q, "logGroupNamePrefix", b"\"a\"").unwrap();
         assert_eq!(q.body, br#"{"limit":50,"logGroupNamePrefix":"a"}"#);
+    }
+
+    #[test]
+    fn name_filters_take_their_option_and_values() {
+        let values = ["/aws/lambda/".to_owned()];
+        assert_eq!(
+            name_filter_fragment("Equals", &values),
+            br#"[{"Key":"Name","Option":"Equals","Values":["/aws/lambda/"]}]"#
+        );
     }
 
     #[test]

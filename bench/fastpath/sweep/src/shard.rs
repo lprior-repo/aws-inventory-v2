@@ -7,22 +7,27 @@
 //!   resource is the row: for DescribeInstances that is the reservation, which holds its
 //!   instances, so the filter is on `reservation-id`. Filtering on instance IDs would return part
 //!   of a reservation in each shard it spans.
-//! - CloudWatch Logs and SSM split by one-character name lanes from their complete modeled
-//!   alphabets (`fastpath::shard::name_leaves`). Logs takes one prefix per request. SSM takes
-//!   up to fifty `BeginsWith` values per request, so its root lanes are packed into shards.
+//! - CloudWatch Logs and SSM split by name prefixes from their complete modeled alphabets
+//!   (`fastpath::shard::name_leaves`). A prefix whose previous rows were heavy is expanded one
+//!   character further, within a budget. Each expanded prefix also gets an exact-name shard, so
+//!   a name equal to it is still listed. Logs takes one prefix per request. SSM takes up to fifty
+//!   `BeginsWith` values per request, so its leaves are packed into shards.
 
 use crate::chain::ChainSpec;
 use crate::pg::learned::Learned;
-use fastpath::shard::{name_leaves, pack_begins_with, Leaf, Shard};
-pub use fastpath::shard::{partition, MAX_SHARDS, MIN_SHARDS};
+use fastpath::shard::{
+    Leaf, MAX_BEGINS_WITH, Shard, expanded_prefixes, name_leaves, pack_begins_with,
+};
+pub use fastpath::shard::{MAX_SHARDS, MIN_SHARDS, partition};
 use std::sync::Arc;
 
 /// Pages of the previous sweep at or above which a scope is sharded, by default.
 pub const DEFAULT_SHARD_PAGES: u32 = 4;
 /// Chains per EC2 scope, by default.
 pub const DEFAULT_SHARDS: usize = 16;
-/// Maximum complete name lanes per name-split scope, by default. A name scope falls back to an
-/// unsharded request if its modeled alphabet does not fit in this budget.
+/// Maximum leaves per name-split scope, by default. A name scope falls back to an unsharded
+/// request if its modeled alphabet does not fit in this budget. Heavy prefixes are expanded
+/// while the budget allows.
 pub const DEFAULT_NAME_SHARDS: usize = 1024;
 
 /// One shard of a sharded scope: its position and the narrowing its requests carry.
@@ -47,6 +52,16 @@ pub enum Narrow {
     },
     /// awsJson: `ParameterFilters` with `Name` `BeginsWith`, over these prefixes.
     Names { values: Arc<[String]> },
+    /// awsJson: the exact name `prefix` of an expanded prefix, listed in one page of one row
+    /// (`limit` 1, no token). `column` is the name column; a row is kept only when its name is
+    /// `prefix`, since the page may hold the next name under it.
+    Exact {
+        member: &'static str,
+        column: &'static str,
+        prefix: String,
+    },
+    /// awsJson: `ParameterFilters` with `Name` `Equals`, over up to fifty exact names.
+    Equals { values: Arc<[String]> },
 }
 
 /// Adds the shard's narrowing to the request in `req` (after the operation's own members).
@@ -68,7 +83,32 @@ pub fn apply_narrow(
             "ParameterFilters",
             &fastpath::begins_with_fragment(values),
         ),
+        Narrow::Exact { member, prefix, .. } => {
+            // DescribeLogGroups' only other request member is `limit`, and the first page has no
+            // token, so the exact request is rebuilt from these two members alone.
+            req.body.clear();
+            req.body.extend_from_slice(b"{}");
+            fastpath::append_json_member(meta, req, "limit", b"1")?;
+            let mut name = Vec::with_capacity(prefix.len() + 2);
+            fastpath::json_string(&mut name, prefix);
+            fastpath::append_json_member(meta, req, member, &name)
+        }
+        Narrow::Equals { values } => fastpath::append_json_member(
+            meta,
+            req,
+            "ParameterFilters",
+            &fastpath::name_filter_fragment("Equals", values),
+        ),
     }
+}
+
+/// Numbers the narrowings of one scope as its slices, in order.
+fn number(narrows: Vec<Narrow>) -> Vec<Slice> {
+    narrows
+        .into_iter()
+        .enumerate()
+        .map(|(index, narrow)| Slice { index, narrow })
+        .collect()
 }
 
 /// Which scopes are sharded, decided from the previous sweep of the account.
@@ -121,36 +161,41 @@ impl Plan {
                         .collect(),
                 )
             }
-            Shard::Prefix { member, chars, .. } => {
+            Shard::Prefix {
+                member,
+                column,
+                chars,
+            } => {
                 let leaves = self.leaves(entry, &service, region, chars)?;
-                Some(
-                    leaves
-                        .into_iter()
-                        .enumerate()
-                        .map(|(index, leaf)| Slice {
-                            index,
-                            narrow: Narrow::Prefix {
-                                member,
-                                prefix: leaf.prefix,
-                            },
-                        })
-                        .collect(),
-                )
+                // Every leaf, then one exact-name shard per expanded prefix.
+                let exact = expanded_prefixes(&leaves);
+                let mut narrows: Vec<Narrow> = leaves
+                    .into_iter()
+                    .map(|leaf| Narrow::Prefix {
+                        member,
+                        prefix: leaf.prefix,
+                    })
+                    .collect();
+                narrows.extend(exact.into_iter().map(|prefix| Narrow::Exact {
+                    member,
+                    column,
+                    prefix,
+                }));
+                Some(number(narrows))
             }
             Shard::BeginsWith { chars, .. } => {
                 let leaves = self.leaves(entry, &service, region, chars)?;
-                Some(
-                    pack_begins_with(&leaves)
-                        .into_iter()
-                        .enumerate()
-                        .map(|(index, values)| Slice {
-                            index,
-                            narrow: Narrow::Names {
-                                values: values.into(),
-                            },
-                        })
-                        .collect(),
-                )
+                let mut narrows: Vec<Narrow> = pack_begins_with(&leaves)
+                    .into_iter()
+                    .map(|values| Narrow::Names {
+                        values: values.into(),
+                    })
+                    .collect();
+                let exact = expanded_prefixes(&leaves);
+                narrows.extend(exact.chunks(MAX_BEGINS_WITH).map(|values| Narrow::Equals {
+                    values: values.to_vec().into(),
+                }));
+                Some(number(narrows))
             }
         }
     }
@@ -168,7 +213,9 @@ impl Plan {
         if heads.is_empty() {
             return None;
         }
-        name_leaves(chars, heads, self.name_shards)
+        // A prefix holding more than two pages of names is split further.
+        let page = entry.meta.max_page_size.unwrap_or(100).max(1) as u64;
+        name_leaves(chars, heads, self.name_shards, page.saturating_mul(2))
     }
 
     /// Chain specs for one route: one per slice when sharded, otherwise one.
@@ -398,15 +445,18 @@ mod tests {
         let slices = plan
             .slices(op("DescribeLogGroups"), "us-west-1")
             .expect("sharded");
-        assert_eq!(slices.len(), fastpath::shard::LOG_NAME_CHARS.len());
+        // The hot `/aws/lambda/` family is expanded below the root, so there are more shards
+        // than root lanes (the root-only behavior this test used to check), within the budget.
+        assert!(slices.len() > fastpath::shard::LOG_NAME_CHARS.len());
         assert!(slices.len() <= 256, "budget: {}", slices.len());
         let prefixes: Vec<String> = slices
             .iter()
-            .map(|s| match &s.narrow {
+            .filter_map(|s| match &s.narrow {
                 Narrow::Prefix { member, prefix } => {
                     assert_eq!(*member, "logGroupNamePrefix");
-                    prefix.clone()
+                    Some(prefix.clone())
                 }
+                Narrow::Exact { .. } => None,
                 other => panic!("{other:?}"),
             })
             .collect();
@@ -428,31 +478,159 @@ mod tests {
         assert!(plan.slices(op("DescribeLogGroups"), "us-west-1").is_none());
     }
 
-    #[test]
-    fn parameters_pack_into_begins_with_shards_of_at_most_fifty_values() {
-        let names: Vec<String> = (0..3000)
-            .map(|i| format!("/app/prod/svc{}/key{i}", i % 37))
+    /// Whether a shard's request lists `name`, as the service matches it: a prefix or a
+    /// `BeginsWith` value selects names under it, an `Equals` value selects that name alone, and
+    /// an exact-name shard keeps only the row whose name is its prefix.
+    fn serves(narrow: &Narrow, name: &str) -> bool {
+        match narrow {
+            Narrow::Prefix { prefix, .. } => name.starts_with(prefix.as_str()),
+            Narrow::Names { values } => values.iter().any(|v| name.starts_with(v.as_str())),
+            Narrow::Exact { prefix, .. } => name == prefix,
+            Narrow::Equals { values } => values.iter().any(|v| name == v),
+            Narrow::Filter { .. } => false,
+        }
+    }
+
+    /// Tiny deterministic generator for the shard tests.
+    fn lcg(state: &mut u64) -> u64 {
+        *state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        *state >> 33
+    }
+
+    /// Names that stress a split: a heavy family, random names over the charset, and names that
+    /// are prefixes of each other or share a long prefix.
+    fn sample_names(charset: &str, heavy: impl Fn(usize) -> String, seed: u64) -> Vec<String> {
+        let chars: Vec<char> = charset.chars().collect();
+        let mut state = seed;
+        let mut names: Vec<String> = (0..1500).map(heavy).collect();
+        for _ in 0..300 {
+            let len = 1 + lcg(&mut state) as usize % 12;
+            names.push(
+                (0..len)
+                    .map(|_| chars[lcg(&mut state) as usize % chars.len()])
+                    .collect(),
+            );
+        }
+        let shared: String = chars.iter().cycle().take(24).collect();
+        for i in 0..40 {
+            names.push(format!("{shared}{}", &charset[i % charset.len()..][..1]));
+        }
+        names.push(shared);
+        names
+    }
+
+    /// Every name in `names` (and every probe that stresses the split) is listed by exactly one
+    /// slice of the plan's scope: no exceptions, and no name is missed or listed twice.
+    fn assert_listed_once(
+        plan: &Plan,
+        entry: &'static fastpath::OpEntry,
+        region: &str,
+        names: &[String],
+    ) {
+        let slices = plan.slices(entry, region).expect("sharded");
+        // The leaves the plan split the names into, from its prefix and BeginsWith values.
+        let leaves: Vec<Leaf> = slices
+            .iter()
+            .flat_map(|s| match &s.narrow {
+                Narrow::Prefix { prefix, .. } => vec![prefix.clone()],
+                Narrow::Names { values } => values.to_vec(),
+                _ => Vec::new(),
+            })
+            .map(|prefix| Leaf { prefix, count: 0 })
             .collect();
-        let mut learned = Learned::default();
-        learned.insert("ssm", "DescribeParameters", "eu-west-1", 60);
-        learned.insert_heads("ssm", "DescribeParameters", "eu-west-1", heads_of(&names));
-        let plan = Plan::new(4, 16, 256, learned);
-        let slices = plan
-            .slices(op("DescribeParameters"), "eu-west-1")
-            .expect("sharded");
-        let mut values = Vec::new();
-        for slice in &slices {
-            let Narrow::Names { values: v } = &slice.narrow else {
-                panic!("{:?}", slice.narrow)
-            };
-            assert!(!v.is_empty() && v.len() <= fastpath::shard::MAX_BEGINS_WITH);
-            values.extend(v.iter().cloned());
+        // Probes: the names, and a name equal to each expanded prefix (which no leaf selects).
+        let mut probes: Vec<String> = names.to_vec();
+        for expanded in expanded_prefixes(&leaves) {
+            probes.push(format!("{expanded}{expanded}"));
+            probes.push(expanded);
         }
-        // Leaves are disjoint and cover every name exactly once.
-        for n in &names {
-            let hits = values.iter().filter(|p| n.starts_with(p.as_str())).count();
-            assert_eq!(hits, 1, "{n}");
+        for name in &probes {
+            let hits = slices.iter().filter(|s| serves(&s.narrow, name)).count();
+            assert_eq!(hits, 1, "{name:?} is listed {hits} times");
         }
+    }
+
+    #[test]
+    fn log_groups_list_every_name_once_including_names_equal_to_an_expanded_prefix() {
+        for seed in 0..6_u64 {
+            let names = sample_names(
+                fastpath::shard::LOG_NAME_CHARS,
+                |i| format!("/aws/lambda/fn-{}-{i}", seed),
+                seed + 1,
+            );
+            let mut learned = Learned::default();
+            learned.insert("cloudwatch_logs", "DescribeLogGroups", "us-west-1", 60);
+            learned.insert_heads(
+                "cloudwatch_logs",
+                "DescribeLogGroups",
+                "us-west-1",
+                heads_of(&names),
+            );
+            let plan = Plan::new(4, 16, 256, learned);
+            assert_listed_once(&plan, op("DescribeLogGroups"), "us-west-1", &names);
+        }
+    }
+
+    #[test]
+    fn parameters_list_every_name_once_including_names_equal_to_an_expanded_prefix() {
+        for seed in 0..6_u64 {
+            let names = sample_names(
+                fastpath::shard::PARAMETER_NAME_CHARS,
+                |i| format!("/app/prod/svc{}/key{i}", seed % 3),
+                seed + 7,
+            );
+            let mut learned = Learned::default();
+            learned.insert("ssm", "DescribeParameters", "eu-west-1", 60);
+            learned.insert_heads("ssm", "DescribeParameters", "eu-west-1", heads_of(&names));
+            let plan = Plan::new(4, 16, 256, learned);
+            let slices = plan
+                .slices(op("DescribeParameters"), "eu-west-1")
+                .expect("sharded");
+            for slice in &slices {
+                if let Narrow::Names { values } | Narrow::Equals { values } = &slice.narrow {
+                    assert!(!values.is_empty() && values.len() <= fastpath::shard::MAX_BEGINS_WITH);
+                }
+            }
+            assert_listed_once(&plan, op("DescribeParameters"), "eu-west-1", &names);
+        }
+    }
+
+    #[test]
+    fn an_exact_name_request_is_one_row_with_limit_one_and_no_token() {
+        let meta = op("DescribeLogGroups").meta;
+        let mut req = fastpath::RequestParts {
+            body: b"{\"limit\":50}".to_vec(),
+            ..fastpath::RequestParts::default()
+        };
+        let exact = Narrow::Exact {
+            member: "logGroupNamePrefix",
+            column: "log_group_name",
+            prefix: "/aws/lambda/".to_owned(),
+        };
+        apply_narrow(&meta, &mut req, &exact).expect("json");
+        assert_eq!(
+            req.body,
+            br#"{"limit":1,"logGroupNamePrefix":"/aws/lambda/"}"#
+        );
+    }
+
+    #[test]
+    fn an_equals_shard_is_one_parameter_filter() {
+        let meta = op("DescribeParameters").meta;
+        let mut req = fastpath::RequestParts {
+            body: b"{}".to_vec(),
+            ..fastpath::RequestParts::default()
+        };
+        let equals = Narrow::Equals {
+            values: vec!["/app/".to_owned()].into(),
+        };
+        apply_narrow(&meta, &mut req, &equals).expect("json");
+        assert_eq!(
+            req.body,
+            br#"{"ParameterFilters":[{"Key":"Name","Option":"Equals","Values":["/app/"]}]}"#
+        );
     }
 
     #[test]
