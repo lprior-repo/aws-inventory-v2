@@ -9,8 +9,8 @@ permissions:
 
 jobs:
   fleet:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 165
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: never
@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 69feab9ba6266382355a17c7565c624f964c122f
+          ref: 2514cc9ca8782f5b8c807e1193da042852fe4db6
           lfs: true
           persist-credentials: false
 
@@ -44,7 +44,7 @@ jobs:
           echo 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' \
             | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
           sudo apt-get update -q
-          sudo apt-get install -y -q postgresql-18 openssl cmake pkg-config
+          sudo apt-get install -y -q postgresql-18 openssl cmake pkg-config lld
           echo '/usr/lib/postgresql/18/bin' >> "$GITHUB_PATH"
 
       - name: Start disposable PostgreSQL 18 TLS loopback
@@ -102,9 +102,11 @@ jobs:
           INVENTORY_FLEET_PROBE_ROOTS: "8"
           INVENTORY_FLEET_PROBE_PAGES: "4"
           INVENTORY_FLEET_PROBE_ROWS: "64"
+          RUSTFLAGS: "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--threads=1"
         run: |
           set -euo pipefail
-          cargo test --locked -j 2 --features fleet,memory-shadow --test integration -- \
+          df -h "$GITHUB_WORKSPACE"
+          cargo test --locked -j 1 --features fleet,memory-shadow --test integration -- \
             --ignored --nocapture --test-threads=1 \
             fleet_e2e:: sweep_pagination_contract:: sweep_tag_endpoint_contract:: sweep_ctrl_c::
 
