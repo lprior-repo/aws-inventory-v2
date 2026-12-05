@@ -4,6 +4,8 @@
 //! are unescaped directly into the output with a back-patched length, so no
 //! field ever lives in its own allocation.
 
+use std::cmp::Ordering;
+
 use crate::json::{DecodeError, Kind, Span, jsonb_sanitize, push_text, unescape_into};
 
 pub const HEADER: &[u8; 19] = b"PGCOPY\n\xff\r\n\0\0\0\0\0\0\0\0\0";
@@ -13,7 +15,6 @@ pub struct CopyBuf {
     pub buf: Vec<u8>,
     pub rows: u64,
 }
-
 
 /// Whether a plain string's raw bytes hold a control byte (`Span::ctl` spans only). Kept out of
 /// line so the common copy path compiles as it did before the flag.
@@ -431,6 +432,95 @@ pub fn row_prefix(sweep_id: i64, region: &str) -> Vec<u8> {
     out
 }
 
+/// Appends to `dst` the tuples of `src` whose field `field` (0-based, prefix columns included)
+/// is non-null and holds exactly `value`. `src` is a whole buffer as `CopyBuf` holds it, so
+/// its tuples start after the header. Fails, appending nothing more, on a malformed tuple or one
+/// without field `field`. The caller truncates `dst` on failure.
+pub fn retain_tuples_where(
+    src: &CopyBuf,
+    field: usize,
+    value: &[u8],
+    dst: &mut CopyBuf,
+) -> Result<(), DecodeError> {
+    let data = src.buf.as_slice();
+    let mut at = HEADER.len();
+    while at < data.len() {
+        let (next, matched) = scan_tuple(data, at, field, value)?;
+        if matched {
+            dst.buf.extend_from_slice(&data[at..next]);
+            dst.rows += 1;
+        }
+        at = next;
+    }
+    Ok(())
+}
+
+/// Returns whether any decoded COPY tuple has a non-null `field` lexically greater than `value`.
+/// This uses the resolved typed row field rather than searching response JSON.
+pub fn any_tuple_field_greater(
+    src: &CopyBuf,
+    field: usize,
+    value: &[u8],
+) -> Result<bool, DecodeError> {
+    let data = src.buf.as_slice();
+    let mut at = HEADER.len();
+    while at < data.len() {
+        let (next, ordering) = scan_tuple_order(data, at, field, value)?;
+        if ordering == Ordering::Greater {
+            return Ok(true);
+        }
+        at = next;
+    }
+    Ok(false)
+}
+
+/// The end of the tuple at `at`, and whether its field `field` equals `value`.
+fn scan_tuple(
+    data: &[u8],
+    at: usize,
+    field: usize,
+    value: &[u8],
+) -> Result<(usize, bool), DecodeError> {
+    let (next, ordering) = scan_tuple_order(data, at, field, value)?;
+    Ok((next, ordering == Ordering::Equal))
+}
+
+fn scan_tuple_order(
+    data: &[u8],
+    at: usize,
+    field: usize,
+    value: &[u8],
+) -> Result<(usize, Ordering), DecodeError> {
+    let fields = data
+        .get(at..at + 2)
+        .map(|b| i16::from_be_bytes([b[0], b[1]]))
+        .ok_or(DecodeError::Eof)?;
+    let fields = usize::try_from(fields).map_err(|_| DecodeError::Unexpected(at))?;
+    if field >= fields {
+        return Err(DecodeError::Unexpected(at));
+    }
+    let mut p = at + 2;
+    let mut ordering = Ordering::Less;
+    for i in 0..fields {
+        let len = data
+            .get(p..p + 4)
+            .map(|b| i32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+            .ok_or(DecodeError::Eof)?;
+        p += 4;
+        if len < 0 {
+            // NULL: no bytes, and never equal to a value.
+            continue;
+        }
+        let n = len as usize;
+        let body = data.get(p..p + n).ok_or(DecodeError::Eof)?;
+        if i == field {
+            ordering = body.cmp(value);
+        }
+        p += n;
+    }
+    Ok((p, ordering))
+}
+
 /// Optionally signed decimal integer. Accumulates negatively so `i64::MIN` parses.
 #[inline(always)]
 fn parse_i64(b: &[u8]) -> Option<i64> {
@@ -581,6 +671,49 @@ pub fn epoch_to_pg_us(b: &[u8]) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One COPY tuple of text fields (`None` is NULL), without the prefix columns.
+    fn tuple(fields: &[Option<&[u8]>]) -> Vec<u8> {
+        let mut out = (fields.len() as i16).to_be_bytes().to_vec();
+        for f in fields {
+            match f {
+                None => out.extend_from_slice(&(-1i32).to_be_bytes()),
+                Some(b) => {
+                    out.extend_from_slice(&(b.len() as i32).to_be_bytes());
+                    out.extend_from_slice(b);
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn only_tuples_whose_field_equals_the_value_are_kept() {
+        let mut src = CopyBuf::with_capacity(64);
+        src.buf.extend(tuple(&[Some(b"x"), Some(b"/aws/lambda/")]));
+        src.buf
+            .extend(tuple(&[Some(b"y"), Some(b"/aws/lambda/fn")]));
+        src.buf.extend(tuple(&[Some(b"z"), None]));
+        src.buf.extend(tuple(&[None, Some(b"/aws/lambda/")]));
+        src.rows = 4;
+        let mut dst = CopyBuf::with_capacity(64);
+        retain_tuples_where(&src, 1, b"/aws/lambda/", &mut dst).expect("well formed");
+        assert_eq!(dst.rows, 2);
+        let mut want = tuple(&[Some(b"x"), Some(b"/aws/lambda/")]);
+        want.extend(tuple(&[None, Some(b"/aws/lambda/")]));
+        assert_eq!(dst.tuples(), want.as_slice());
+    }
+
+    #[test]
+    fn a_tuple_without_the_field_is_an_error() {
+        let mut src = CopyBuf::with_capacity(64);
+        src.buf.extend(tuple(&[Some(b"x")]));
+        let mut dst = CopyBuf::with_capacity(64);
+        assert!(retain_tuples_where(&src, 1, b"x", &mut dst).is_err());
+        let mut torn = CopyBuf::with_capacity(64);
+        torn.buf.extend_from_slice(&tuple(&[Some(b"abc")])[..5]);
+        assert!(retain_tuples_where(&torn, 0, b"abc", &mut dst).is_err());
+    }
 
     #[test]
     fn jsonb_plain_string_escapes_a_raw_control_byte() {

@@ -910,3 +910,144 @@ fn e2e_second_sweep_shards_the_learned_listings() {
     drop(mock_c);
     let _ = fs::remove_dir_all(&work);
 }
+
+/// The name-split listings: their tables, one row per log group or parameter.
+const NAME_TABLES: &[(&str, &str)] = &[
+    ("cloudwatch_logs_describe_log_groups", "log_group_name"),
+    ("ssm_describe_parameters", "name"),
+];
+
+/// The expectation restricted to some tables.
+fn only_tables(all: &Expected, tables: &[&str]) -> Expected {
+    Expected(
+        all.0
+            .iter()
+            .filter(|(t, _)| tables.contains(&t.as_str()))
+            .map(|(t, r)| (t.clone(), r.clone()))
+            .collect(),
+    )
+}
+
+#[test]
+#[ignore = "needs FASTPATH_MODELS, PostgreSQL 16 and a build of the mock; run with --ignored"]
+fn e2e_name_shards_list_a_name_equal_to_an_expanded_prefix() {
+    let work = std::env::temp_dir().join(format!("fastsweep-e2e-names-{}", std::process::id()));
+    fs::create_dir_all(&work).expect("work dir");
+    if is_root() {
+        run(
+            Command::new("chown").arg("nobody:nogroup").arg(&work),
+            "chown work dir",
+        );
+    }
+    let pg = Postgres::start();
+    let db_url = pg.url();
+    let tables: Vec<&str> = NAME_TABLES.iter().map(|(t, _)| *t).collect();
+    let services = "cloudwatch_logs,ssm";
+
+    // Region 0 holds 400 log groups and 400 parameters, so their names are heavy enough under
+    // `/aws/lambda/` and `/app/` for the learned tree to expand those prefixes.
+    let hot = [
+        "--hot-region",
+        "0",
+        "--hot-items",
+        "DescribeLogGroups=400,DescribeParameters=400",
+    ];
+
+    // 1. Unsharded. The names of this sweep are what the next one learns its tree from.
+    let mut plain = vec!["--seed", "21"];
+    plain.extend(hot);
+    let (mock_a, exp_a) = start_mock(&work, "names-plain", &plain);
+    let want_a = only_tables(&exp_a, &tables);
+    let a = run_sweep(
+        &work,
+        "names-plain",
+        &mock_a,
+        &db_url,
+        &["--shard-pages", "0", "--services", services],
+    );
+    assert!(
+        a.status.success(),
+        "unsharded names sweep failed:\n{}",
+        a.stderr
+    );
+    block_on(async {
+        let db = pg.client().await;
+        assert_rows(&db, &want_a, "names plain").await;
+    });
+    drop(mock_a);
+
+    // 2. The same resources, but the first log group and the first parameter are named exactly
+    //    `/aws/lambda/` and `/app/`. Neither name was in sweep 1, so the learned tree expands both
+    //    prefixes, and only their exact-name shards can list the names.
+    let mut exact = vec!["--seed", "21", "--exact-names"];
+    exact.extend(hot);
+    let (mock_b, exp_b) = start_mock(&work, "names-exact", &exact);
+    let want_b = only_tables(&exp_b, &tables);
+    let b = run_sweep(
+        &work,
+        "names-exact",
+        &mock_b,
+        &db_url,
+        &[
+            "--shard-pages",
+            "1",
+            "--name-shards",
+            "1024",
+            "--adaptive-name-shards",
+            "--services",
+            services,
+        ],
+    );
+    assert!(
+        b.status.success(),
+        "sharded names sweep failed:\n{}",
+        b.stderr
+    );
+    assert!(
+        !b.stderr.contains("no sharding this sweep"),
+        "the learned pages were read: {}",
+        b.stderr
+    );
+    block_on(async {
+        let db = pg.client().await;
+        assert_rows(&db, &want_b, "names exact").await;
+        let id = latest_sweep_id(&db).await;
+        assert_eq!(sweep_status(&db, id).await, "complete");
+        let shards = shard_outcomes(&db, id).await;
+        assert!(
+            NAME_TABLES
+                .iter()
+                .all(|(t, _)| shards.iter().any(|s| s.0 == *t)),
+            "both name listings were sharded: {shards:?}"
+        );
+        assert!(shards.iter().all(|s| s.3 == "ok"), "{shards:?}");
+        // The exact name is listed once in every region that has names, and nowhere else.
+        for (table, column) in NAME_TABLES {
+            let exact = if *table == "ssm_describe_parameters" {
+                "/app/"
+            } else {
+                "/aws/lambda/"
+            };
+            let rows = db
+                .query(
+                    &format!(
+                        "SELECT region, count(*)::int8 FROM fastsweep.{table}_current \
+                         WHERE {column} = $1 GROUP BY region"
+                    ),
+                    &[&exact],
+                )
+                .await
+                .expect("exact name query");
+            let got: BTreeMap<String, i64> = rows.iter().map(|r| (r.get(0), r.get(1))).collect();
+            for (region, n) in &want_b.0[*table] {
+                let want = i64::from(*n > 0);
+                assert_eq!(
+                    got.get(region).copied().unwrap_or(0),
+                    want,
+                    "{table} {exact} in {region}"
+                );
+            }
+        }
+    });
+    drop(mock_b);
+}

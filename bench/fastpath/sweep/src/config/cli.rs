@@ -92,10 +92,15 @@ pub struct Cli {
     #[arg(long, value_name = "K", default_value_t = crate::shard::DEFAULT_SHARDS)]
     pub shards: usize,
 
-    /// Maximum complete root lanes per name-split scope (CloudWatch Logs, SSM), from 2 to 1024.
-    /// A scope falls back to one chain when its full modeled alphabet does not fit.
+    /// Experimental maximum root lanes per name-split scope (CloudWatch Logs, SSM), from 2 to
+    /// 1024. The safe default keeps one root lane; explicitly set this to enable adaptive fan-out.
     #[arg(long, value_name = "N", default_value_t = crate::shard::DEFAULT_NAME_SHARDS)]
     pub name_shards: usize,
+
+    /// Enable experimental adaptive expansion of heavy name prefixes. Without this flag,
+    /// Logs and SSM use only their complete modeled root lanes.
+    #[arg(long)]
+    pub adaptive_name_shards: bool,
 
     /// Delete scopes (account, table and region) whose last OK sweep is older than this many
     /// days, with their rows. Off by default.

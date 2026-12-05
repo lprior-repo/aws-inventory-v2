@@ -4,8 +4,8 @@
 
 use crate::endpoints::{self, Override, Route};
 use crate::retry::{self, MAX_ATTEMPTS, Rng, Verdict};
-use crate::shard::{Slice, apply_narrow};
-use fastpath::copy::{CopyBuf, HEADER, row_prefix};
+use crate::shard::{Narrow, Slice, apply_narrow};
+use fastpath::copy::{CopyBuf, HEADER, any_tuple_field_greater, retain_tuples_where, row_prefix};
 use fastpath::http::Conn;
 use fastpath::sigv4::{self, Credentials};
 use fastpath::{OpEntry, RequestParts};
@@ -643,6 +643,38 @@ struct Run {
     /// The slice this chain lists, and its index for the report.
     shard: Option<Slice>,
     shard_index: Option<usize>,
+    /// Set for an exact-name shard: the one page keeps only the row with this name.
+    exact: Option<ExactName>,
+}
+
+/// The row filter of an exact-name shard.
+struct ExactName {
+    /// Field of the name column, prefix columns included. `usize::MAX` when the table has no
+    /// such column, so every page fails instead of keeping rows it cannot place.
+    field: usize,
+    name: Vec<u8>,
+}
+
+impl ExactName {
+    fn of(entry: &OpEntry, narrow: &Narrow) -> Option<Self> {
+        let Narrow::Exact {
+            column,
+            prefix,
+            ..
+        } = narrow
+        else {
+            return None;
+        };
+        let field = entry
+            .columns
+            .iter()
+            .position(|(name, _)| name == column)
+            .unwrap_or(usize::MAX);
+        Some(Self {
+            field,
+            name: prefix.as_bytes().to_vec(),
+        })
+    }
 }
 
 impl Run {
@@ -700,6 +732,10 @@ impl Run {
             route: spec.route,
             clock: Arc::new(Clock::new()),
             shard_index: spec.shard.as_ref().map(|s| s.index),
+            exact: spec
+                .shard
+                .as_ref()
+                .and_then(|s| ExactName::of(entry, &s.narrow)),
             shard: spec.shard,
         }
     }
@@ -913,6 +949,9 @@ impl Run {
     /// never holds half a page. A repeated token fails the chain after its rows are kept;
     /// the chain is then not OK, so finalize deletes those rows.
     fn decode(&mut self, body: &[u8]) -> Result<bool, Failure> {
+        if self.exact.is_some() {
+            return self.decode_exact(body);
+        }
         let (bytes_before, rows_before) = (self.buf.buf.len(), self.buf.rows);
         let page =
             (self.entry.decode_page)(body, &mut self.buf, &mut self.next_token, &self.prefix);
@@ -934,6 +973,46 @@ impl Run {
         if self.token.len() > MAX_TOKEN {
             self.buf.buf.truncate(bytes_before);
             self.buf.rows = rows_before;
+            return Err(Failure::Malformed);
+        }
+        if self.seen_bytes + self.token.len() > TOKEN_HISTORY_BYTES {
+            return Err(Failure::Local("TokenHistoryFull".to_owned()));
+        }
+        if !self.seen_tokens.insert(self.token.clone()) {
+            return Err(Failure::Repeated);
+        }
+        self.seen_bytes += self.token.len();
+        Ok(true)
+    }
+
+    /// Decodes one page of an exact-name shard. Its rows go through a scratch buffer, and only
+    /// the row named by the shard is kept. An empty page is not proof of absence: follow a
+    /// continuation token until the exact row is found or the service ends the listing.
+    fn decode_exact(&mut self, body: &[u8]) -> Result<bool, Failure> {
+        let Some(exact) = self.exact.as_ref() else {
+            return Err(Failure::Malformed);
+        };
+        let mut scratch = CopyBuf::with_capacity(1024);
+        let page = (self.entry.decode_page)(body, &mut scratch, &mut self.next_token, &self.prefix)
+            .map_err(|_| Failure::Malformed)?;
+        let (bytes_before, rows_before) = (self.buf.buf.len(), self.buf.rows);
+        if retain_tuples_where(&scratch, exact.field, &exact.name, &mut self.buf).is_err() {
+            self.buf.buf.truncate(bytes_before);
+            self.buf.rows = rows_before;
+            return Err(Failure::Malformed);
+        }
+        let found = self.buf.rows > rows_before;
+        let passed = !found
+            && any_tuple_field_greater(&scratch, exact.field, &exact.name)
+                .map_err(|_| Failure::Malformed)?;
+        self.pages += 1;
+        std::mem::swap(&mut self.token, &mut self.next_token);
+        let more = !found && !passed && page.has_token && !self.token.is_empty();
+        if !more {
+            self.token.clear();
+            return Ok(false);
+        }
+        if self.token.len() > MAX_TOKEN {
             return Err(Failure::Malformed);
         }
         if self.seen_bytes + self.token.len() > TOKEN_HISTORY_BYTES {
@@ -1403,6 +1482,106 @@ mod tests {
             "first page has no token: {}",
             seen[0]
         );
+    }
+
+    #[tokio::test]
+    async fn an_exact_name_shard_keeps_its_row_from_one_page_and_never_follows_the_token() {
+        // The page holds the exact name first and a name under it, and offers a next token.
+        const PAGE: &str = r#"{"logGroups":[{"logGroupName":"/aws/lambda/"},{"logGroupName":"/aws/lambda/x"}],"nextToken":"more"}"#;
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = tokio::spawn(serve(listener, vec![(200, PAGE)]));
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let entry = fastpath::ops::ALL
+            .iter()
+            .copied()
+            .find(|e| e.meta.operation == "DescribeLogGroups")
+            .expect("registered");
+        let mut spec = spec(entry);
+        spec.shard = Some(Slice {
+            index: 3,
+            narrow: crate::shard::Narrow::Exact {
+                member: "logGroupNamePrefix",
+                column: "log_group_name",
+                prefix: "/aws/lambda/".to_owned(),
+            },
+        });
+        let result = run(shared(addr, stop_rx, None), spec).await;
+
+        assert_eq!(result.status, Status::Ok, "{:?}", result.error_code);
+        assert_eq!(result.requests, 1, "no request follows the token");
+        assert_eq!(result.pages, 1);
+        assert_eq!(result.rows, 1, "only the row named /aws/lambda/ is kept");
+        let seen = server.await.expect("server");
+        assert_eq!(seen.len(), 1);
+        assert!(
+            seen[0].contains(r#"{"limit":1,"logGroupNamePrefix":"/aws/lambda/"}"#),
+            "{}",
+            seen[0]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_empty_exact_name_page_follows_token_until_the_name_is_found() {
+        const EMPTY: &str = r#"{"logGroups":[],"nextToken":"more"}"#;
+        const FOUND: &str = r#"{"logGroups":[{"logGroupName":"/aws/lambda/"}]}"#;
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = tokio::spawn(serve(listener, vec![(200, EMPTY), (200, FOUND)]));
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let entry = fastpath::ops::ALL
+            .iter()
+            .copied()
+            .find(|e| e.meta.operation == "DescribeLogGroups")
+            .expect("registered");
+        let mut spec = spec(entry);
+        spec.shard = Some(Slice {
+            index: 4,
+            narrow: crate::shard::Narrow::Exact {
+                member: "logGroupNamePrefix",
+                column: "log_group_name",
+                prefix: "/aws/lambda/".to_owned(),
+            },
+        });
+        let result = run(shared(addr, stop_rx, None), spec).await;
+
+        assert_eq!(result.status, Status::Ok, "{:?}", result.error_code);
+        assert_eq!(result.requests, 2);
+        assert_eq!(result.pages, 2);
+        assert_eq!(result.rows, 1);
+        let seen = server.await.expect("server");
+        assert_eq!(seen.len(), 2);
+        assert!(seen[1].contains("more"), "{seen:?}");
+    }
+
+    #[tokio::test]
+    async fn a_greater_sorted_name_proves_exact_absence_without_following_token() {
+        const PAGE: &str = r#"{"logGroups":[{"logGroupName":"/aws/lambda/a"}],"nextToken":"more"}"#;
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = tokio::spawn(serve(listener, vec![(200, PAGE)]));
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let entry = fastpath::ops::ALL
+            .iter()
+            .copied()
+            .find(|e| e.meta.operation == "DescribeLogGroups")
+            .expect("registered");
+        let mut spec = spec(entry);
+        spec.shard = Some(Slice {
+            index: 5,
+            narrow: crate::shard::Narrow::Exact {
+                member: "logGroupNamePrefix",
+                column: "log_group_name",
+                prefix: "/aws/lambda/".to_owned(),
+            },
+        });
+        let result = run(shared(addr, stop_rx, None), spec).await;
+
+        assert_eq!(result.status, Status::Ok, "{:?}", result.error_code);
+        assert_eq!(result.requests, 1);
+        assert_eq!(result.pages, 1);
+        assert_eq!(result.rows, 0);
+        assert_eq!(server.await.expect("server").len(), 1);
     }
 
     #[tokio::test]

@@ -55,6 +55,9 @@ pub struct Config {
     pub deny_shards: Vec<(String, String, usize)>,
     /// A region with fixed counts for some operations (`--hot-region`, `--hot-items`).
     pub hot: Option<crate::catalog::Hot>,
+    /// The first log group and parameter of each scope are named exactly like an expanded
+    /// prefix of the name tree (`/aws/lambda/`, `/app/`), so a sharded sweep must find them.
+    pub exact_names: bool,
 }
 
 /// Largest page count a request may produce (the synthesizer's own cap).
@@ -81,6 +84,7 @@ pub fn parse_args(args: &[String]) -> Result<Config, String> {
         shards: 16,
         deny_shards: Vec::new(),
         hot: None,
+        exact_names: false,
     };
     let mut have_models = false;
     let mut it = args.iter();
@@ -135,6 +139,7 @@ pub fn parse_args(args: &[String]) -> Result<Config, String> {
                 .deny_shards
                 .push(parse_shard_deny(&value("--deny-shard")?)?),
             "--no-gzip" => cfg.gzip = false,
+            "--exact-names" => cfg.exact_names = true,
             "--page-cap" => {
                 let cap = num(value("--page-cap")?, "--page-cap")?;
                 if cap == 0 {
@@ -208,6 +213,7 @@ struct State {
     framed_gzip: AtomicU64,
     shards: usize,
     deny_shards: Vec<(String, String, usize)>,
+    exact_names: bool,
 }
 
 /// Runs the synth-driven mock until SIGINT or SIGTERM.
@@ -246,6 +252,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         framed_gzip: AtomicU64::new(0),
         shards: cfg.shards,
         deny_shards: cfg.deny_shards.clone(),
+        exact_names: cfg.exact_names,
     });
     if cfg.warm {
         let (count, took) = warm(&state, cfg.threads)?;
@@ -705,17 +712,23 @@ fn sharded_reply(st: &State, entry: &Op, scope: Scope, head: &Head, body: &[u8])
                 .filter(|p| !p.is_empty())
                 .into_iter()
                 .collect();
-            let names = name_items(NameKind::LogGroups, base, total);
-            let matched = (0..names.len())
+            let names = name_items(NameKind::LogGroups, base, total, st.exact_names);
+            let mut matched: Vec<usize> = (0..names.len())
                 .filter(|&g| shard::begins_with_any(&prefixes, &names[g]))
                 .collect();
+            // DescribeLogGroups lists in ASCII order of name.
+            matched.sort_by(|&a, &b| names[a].cmp(&names[b]));
             ("logGroupName", names, matched)
         }
         fastpath::shard::Shard::BeginsWith { .. } => {
-            let prefixes = shard::parameter_values(body);
-            let names = name_items(NameKind::Parameters, base, total);
+            let begins = shard::parameter_values(body, "BeginsWith");
+            let equals = shard::parameter_values(body, "Equals");
+            let names = name_items(NameKind::Parameters, base, total, st.exact_names);
             let matched = (0..names.len())
-                .filter(|&g| shard::begins_with_any(&prefixes, &names[g]))
+                .filter(|&g| {
+                    (equals.is_empty() || equals.contains(&names[g]))
+                        && shard::begins_with_any(&begins, &names[g])
+                })
                 .collect();
             ("Name", names, matched)
         }
@@ -752,10 +765,15 @@ fn sharded_reply(st: &State, entry: &Op, scope: Scope, head: &Head, body: &[u8])
     }
 }
 
-/// The names of a scope's items, one per index, from the scope's hash `base`.
-fn name_items(kind: NameKind, base: u64, total: u64) -> Vec<String> {
+/// The names of a scope's items, one per index, from the scope's hash `base`. With
+/// `exact_names`, the first item is named exactly like an expanded prefix of the name tree.
+fn name_items(kind: NameKind, base: u64, total: u64, exact_names: bool) -> Vec<String> {
     (0..total)
-        .map(|g| shard::item_name(kind, mix(base, g)))
+        .map(|g| match (g, exact_names, kind) {
+            (0, true, NameKind::LogGroups) => "/aws/lambda/".to_owned(),
+            (0, true, NameKind::Parameters) => "/app/".to_owned(),
+            _ => shard::item_name(kind, mix(base, g)),
+        })
         .collect()
 }
 
@@ -1177,6 +1195,7 @@ mod tests {
             framed_gzip: AtomicU64::new(0),
             shards: 16,
             deny_shards: Vec::new(),
+            exact_names: false,
         };
         let body = b"Action=ListRoles&Version=2010-05-08";
         let head = signed_form_head("iam.amazonaws.com", "us-east-1", "iam", body);
@@ -1263,6 +1282,7 @@ mod tests {
             framed_gzip: AtomicU64::new(0),
             shards: 16,
             deny_shards: Vec::new(),
+            exact_names: false,
         };
         let list = |body: &str| {
             let head = signed_form_head(

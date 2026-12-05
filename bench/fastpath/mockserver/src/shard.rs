@@ -233,9 +233,9 @@ pub fn json_string_member(body: &[u8], key: &str) -> Option<String> {
     value.get(key)?.as_str().map(str::to_owned)
 }
 
-/// The `Values` of the `Name` `BeginsWith` parameter filters of a JSON request body. Empty
-/// when the body has none.
-pub fn parameter_values(body: &[u8]) -> Vec<String> {
+/// The `Values` of the `Name` parameter filters with `option` (`BeginsWith` or `Equals`) of a
+/// JSON request body. Empty when the body has none.
+pub fn parameter_values(body: &[u8], option: &str) -> Vec<String> {
     let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) else {
         return Vec::new();
     };
@@ -246,7 +246,7 @@ pub fn parameter_values(body: &[u8]) -> Vec<String> {
         .iter()
         .filter(|f| {
             f.get("Key").and_then(|k| k.as_str()) == Some("Name")
-                && f.get("Option").and_then(|o| o.as_str()) == Some("BeginsWith")
+                && f.get("Option").and_then(|o| o.as_str()) == Some(option)
         })
         .filter_map(|f| f.get("Values")?.as_array())
         .flatten()
@@ -314,10 +314,15 @@ mod name_tests {
         assert!(json_string_member(b"{}", "logGroupNamePrefix").is_none());
         let body = br#"{"ParameterFilters":[{"Key":"Name","Option":"BeginsWith","Values":["/app/","tools-"]}]}"#;
         assert_eq!(
-            parameter_values(body),
+            parameter_values(body, "BeginsWith"),
             vec!["/app/".to_owned(), "tools-".to_owned()]
         );
-        assert!(parameter_values(b"{}").is_empty());
+        assert!(parameter_values(body, "Equals").is_empty());
+        let exact =
+            br#"{"ParameterFilters":[{"Key":"Name","Option":"Equals","Values":["/app/"]}]}"#;
+        assert_eq!(parameter_values(exact, "Equals"), vec!["/app/".to_owned()]);
+        assert!(parameter_values(exact, "BeginsWith").is_empty());
+        assert!(parameter_values(b"{}", "Equals").is_empty());
         assert!(begins_with_any(&[], "anything"));
         assert!(!begins_with_any(&["/x".to_owned()], "/aws"));
     }
