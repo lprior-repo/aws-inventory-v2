@@ -3,6 +3,7 @@
 //! row batches to the writer.
 
 use crate::endpoints::{self, Override, Route};
+use crate::pool::{ConnPool, HostKey};
 use crate::retry::{self, MAX_ATTEMPTS, Rng, Verdict};
 use crate::shard::{Narrow, Slice, apply_narrow};
 use crate::verify::{Seen, Verify};
@@ -316,6 +317,8 @@ pub struct Shared {
     /// Total budget permits; one batch never asks for more than this.
     pub budget_units: usize,
     pub pool: Arc<BufferPool>,
+    /// Idle connections chains hand to the next chain to the same host.
+    pub conns: Arc<ConnPool>,
     pub dns: Arc<DnsCache>,
 }
 
@@ -629,6 +632,11 @@ struct Run {
     budget: Arc<Semaphore>,
     budget_units: usize,
     pool: Arc<BufferPool>,
+    conns: Arc<ConnPool>,
+    /// The host the current connection is to, for returning it to the pool.
+    host: Option<HostKey>,
+    /// Set after a stale reused connection: the retry dials instead of taking another idle one.
+    skip_pool: bool,
     dns: Arc<DnsCache>,
     creds: Arc<dyn CredentialSource>,
     /// Generation of the credentials in `signer`, and when they expire.
@@ -721,6 +729,9 @@ impl Run {
             budget: shared.budget.clone(),
             budget_units: shared.budget_units,
             pool: shared.pool.clone(),
+            conns: shared.conns.clone(),
+            host: None,
+            skip_pool: false,
             dns: shared.dns.clone(),
             creds: shared.creds.clone(),
             creds_gen: live.generation,
@@ -847,8 +858,10 @@ impl Run {
             let failure = match self.attempt().await {
                 Ok(more) => return Ok(more),
                 Err(Failure::Stale) if !stale_retried => {
-                    // Reconnect once, at once. This is not a retry and does not back off.
+                    // Reconnect once, at once, and not from the pool: the idle connections
+                    // may be stale too. This is not a retry and does not back off.
                     stale_retried = true;
+                    self.skip_pool = true;
                     continue;
                 }
                 Err(Failure::Stale) => Failure::Transport,
@@ -925,10 +938,9 @@ impl Run {
     async fn attempt(&mut self) -> Result<bool, Failure> {
         self.sync_credentials();
         self.requests += 1;
-        let reused = self.conn.is_some();
-        let mut conn = match self.conn.take() {
-            Some(conn) => conn,
-            None => self.connect().await?,
+        let (mut conn, reused) = match self.conn.take() {
+            Some(conn) => (conn, true),
+            None => self.acquire().await?,
         };
         let amz = sigv4::amz_date(now_unix());
         fastpath::write_parts(
@@ -948,8 +960,14 @@ impl Run {
                 }
             }
             Ok((status, body)) => self.handle(status, body),
-            Err(e) if reused && is_stale(e.kind()) => Err(Failure::Stale),
-            Err(e) => Err(Failure::from_io(e)),
+            Err(e) => {
+                // Only a failure before the first response byte is safe to send again.
+                if reused && is_stale(e.kind()) && !conn.got_response_bytes() {
+                    Err(Failure::Stale)
+                } else {
+                    Err(Failure::from_io(e))
+                }
+            }
         };
         // The body is no longer borrowed, so the response headers can be read now.
         if let Err(Failure::Http {
@@ -1084,15 +1102,31 @@ impl Run {
         Ok(true)
     }
 
-    async fn connect(&self) -> Result<Conn, Failure> {
+    /// A connection to this chain's host: an idle one from the pool when there is one, else
+    /// a new one. The flag is `true` for a pooled connection.
+    async fn acquire(&mut self) -> Result<(Conn, bool), Failure> {
         let authority = endpoints::connect_authority(&self.route, self.over.as_ref());
         let use_tls = self.over.as_ref().is_none_or(|o| o.tls);
-        let timeout = self.request_timeout;
         let addr = match self.dns.resolve(&authority).await {
             Ok(addr) => addr,
             Err(DnsError::NotFound) => return Err(Failure::Dns),
             Err(DnsError::Transient(_)) => return Err(Failure::DnsFailed),
         };
+        let key = HostKey {
+            addr,
+            tls_name: use_tls.then(|| self.route.host.clone()),
+        };
+        self.host = Some(key.clone());
+        let skip = std::mem::take(&mut self.skip_pool);
+        let pooled = if skip {
+            None
+        } else {
+            self.conns.take(&key, Instant::now())
+        };
+        if let Some(conn) = pooled {
+            return Ok((conn, true));
+        }
+        let timeout = self.request_timeout;
         let connect = async {
             if use_tls {
                 let cfg = self
@@ -1107,7 +1141,7 @@ impl Run {
             }
         };
         match tokio::time::timeout(CONNECT_TIMEOUT, connect).await {
-            Ok(Ok(conn)) => Ok(conn),
+            Ok(Ok(conn)) => Ok((conn, false)),
             Ok(Err(e)) => Err(Failure::from_connect(e)),
             Err(_) => Err(Failure::ConnectTimeout),
         }
@@ -1252,7 +1286,10 @@ impl Run {
     /// Flushes what is left after the page loop ended or was interrupted. A chain the
     /// sweep has already stopped sends nothing more.
     async fn close(&mut self) {
-        self.conn = None;
+        // A connection left in a known state goes back to the pool for the next chain.
+        if let (Some(conn), Some(host)) = (self.conn.take(), self.host.take()) {
+            self.conns.put(host, conn, Instant::now());
+        }
         if let Err(code) = self.flush().await
             && self.status == Status::Ok
         {
@@ -1442,6 +1479,7 @@ mod tests {
             budget: Arc::new(Semaphore::new(1024)),
             budget_units: 1024,
             pool: Arc::new(BufferPool::default()),
+            conns: Arc::new(ConnPool::default()),
             dns: Arc::new(DnsCache::default()),
         }
     }
@@ -2108,5 +2146,102 @@ mod tests {
             rows += drain.await.expect("drain");
         }
         assert_eq!(rows, (CHAINS * REPOS) as u64);
+    }
+
+    /// Accepts connections in turn. Connection `i` answers `keep[i]` requests with a page and
+    /// then closes (`usize::MAX` keeps it open). Returns how many connections were accepted.
+    async fn accepting(listener: TcpListener, keep: Vec<usize>) -> usize {
+        let mut accepted = 0;
+        for limit in keep {
+            let (mut sock, _) = listener.accept().await.expect("accept");
+            accepted += 1;
+            tokio::spawn(async move {
+                let mut buf = Vec::new();
+                for _ in 0..limit {
+                    read_request(&mut sock, &mut buf).await;
+                    let head = format!(
+                        "HTTP/1.1 200 X\r\nContent-Type: application/x-amz-json-1.1\r\nContent-Length: {}\r\n\r\n",
+                        PAGE_2.len()
+                    );
+                    if sock.write_all(head.as_bytes()).await.is_err()
+                        || sock.write_all(PAGE_2.as_bytes()).await.is_err()
+                    {
+                        return;
+                    }
+                }
+            });
+        }
+        accepted
+    }
+
+    #[tokio::test]
+    async fn a_finished_chain_hands_its_connection_to_the_next_chain_to_the_same_host() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = tokio::spawn(accepting(listener, vec![usize::MAX]));
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let shared = shared(addr, stop_rx, None);
+
+        let first = run(shared.clone(), spec(ecr_describe())).await;
+        let second = run(shared.clone(), spec(ecr_describe())).await;
+
+        assert_eq!(first.status, Status::Ok, "{:?}", first.error_code);
+        assert_eq!(second.status, Status::Ok, "{:?}", second.error_code);
+        assert_eq!(first.requests + second.requests, 2);
+        assert_eq!(second.retries, 0);
+        // One connection served both chains.
+        assert_eq!(server.await.expect("server"), 1);
+    }
+
+    #[tokio::test]
+    async fn a_pooled_connection_the_server_closed_is_retried_once_on_a_new_one() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        // The first connection serves one request and closes, as if its keep-alive timed out.
+        let server = tokio::spawn(accepting(listener, vec![1, usize::MAX]));
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let shared = shared(addr, stop_rx, None);
+
+        let first = run(shared.clone(), spec(ecr_describe())).await;
+        assert_eq!(first.status, Status::Ok, "{:?}", first.error_code);
+        // The first chain's connection is pooled now, and the server has already closed it.
+        let second = run(shared.clone(), spec(ecr_describe())).await;
+
+        assert_eq!(second.status, Status::Ok, "{:?}", second.error_code);
+        assert_eq!(second.rows, 1);
+        assert_eq!(second.retries, 0, "the stale retry is not a backoff retry");
+        assert_eq!(second.requests, 2, "one stale attempt and one fresh one");
+        assert_eq!(server.await.expect("server"), 2);
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_says_connection_close_is_not_pooled_by_a_chain() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let (done, hold) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.expect("accept");
+            let mut buf = Vec::new();
+            read_request(&mut sock, &mut buf).await;
+            let head = format!(
+                "HTTP/1.1 200 X\r\nConnection: close\r\nContent-Type: application/x-amz-json-1.1\r\nContent-Length: {}\r\n\r\n",
+                PAGE_2.len()
+            );
+            sock.write_all(head.as_bytes()).await.expect("head");
+            sock.write_all(PAGE_2.as_bytes()).await.expect("body");
+            let _ = hold.await;
+        });
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let shared = shared(addr, stop_rx, None);
+        let conns = shared.conns.clone();
+        let result = run(shared, spec(ecr_describe())).await;
+        assert_eq!(result.status, Status::Ok, "{:?}", result.error_code);
+        let key = HostKey {
+            addr,
+            tls_name: None,
+        };
+        assert_eq!(conns.idle(&key), 0);
+        let _ = done.send(());
+        server.await.expect("server");
     }
 }

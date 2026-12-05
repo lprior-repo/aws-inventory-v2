@@ -455,6 +455,7 @@ mod tests {
     use super::*;
     use crate::chain::{BufferPool, DnsCache, Stop};
     use crate::endpoints::Override;
+    use crate::pool::ConnPool;
     use std::sync::Arc;
     use tokio::net::TcpListener;
     use tokio::sync::{Semaphore, watch};
@@ -636,6 +637,7 @@ mod tests {
             budget: Arc::new(Semaphore::new(1024)),
             budget_units: 1024,
             pool: Arc::new(BufferPool::default()),
+            conns: Arc::new(ConnPool::default()),
             dns: Arc::new(DnsCache::default()),
         };
         let collected = collect(

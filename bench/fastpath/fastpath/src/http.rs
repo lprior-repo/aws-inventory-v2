@@ -530,6 +530,8 @@ pub struct Conn {
     peer: Peer,
     timeout: Duration,
     stale: bool,
+    /// Whether the current exchange has read any response bytes.
+    answered: bool,
     accept_gzip: bool,
     meta: ResponseMeta,
     body: Body,
@@ -565,6 +567,7 @@ impl Conn {
             peer,
             timeout,
             stale: false,
+            answered: false,
             accept_gzip: true,
             meta: ResponseMeta::default(),
             body: Body::Wire { start: 0, end: 0 },
@@ -606,11 +609,26 @@ impl Conn {
         }
     }
 
+    /// Whether the connection can carry another request. False once an exchange failed or
+    /// the response said `Connection: close`; the next `roundtrip` then dials again.
+    pub fn is_reusable(&self) -> bool {
+        !self.stale
+    }
+
+    /// Whether the current exchange has read any response bytes. A failure before that point
+    /// left the request unanswered, so it is safe to send the request again.
+    pub fn got_response_bytes(&self) -> bool {
+        self.answered
+    }
+
     pub async fn roundtrip(&mut self) -> io::Result<(u16, &[u8])> {
         if self.stale {
             self.stream = self.peer.open(self.timeout).await?;
             self.stale = false;
         }
+        // Stays set unless the exchange completes, so a failed exchange is never reused.
+        self.stale = true;
+        self.answered = false;
         let head = deadline(self.timeout * HARD_CAP_FACTOR, self.exchange()).await?;
         self.stale = head.close;
         Ok((head.status, self.body_bytes()))
@@ -709,7 +727,10 @@ impl Conn {
         let timeout = self.timeout;
         match deadline(timeout, self.stream.read_buf(&mut self.rbuf)).await? {
             0 => Err(io::ErrorKind::UnexpectedEof.into()),
-            _ => Ok(()),
+            _ => {
+                self.answered = true;
+                Ok(())
+            }
         }
     }
 }
