@@ -15,6 +15,7 @@ use crate::config::Config;
 use crate::creds;
 use crate::pg::writer::{self, Queue, Setup};
 use crate::pg::{self, Finish, SslChoice, Writers};
+use crate::pool::ConnPool;
 use crate::report::{self, Header, Report, Timeline};
 use crate::schedule::{self, Selection};
 use crate::verify::VerifierBudget;
@@ -380,6 +381,7 @@ async fn sweep(
         budget: Arc::new(Semaphore::new(budget_units)),
         budget_units,
         pool: pool.clone(),
+        conns: Arc::new(ConnPool::default()),
         dns: Arc::new(DnsCache::default()),
         verifier_budget: Some(Arc::new(VerifierBudget::new(
             budget_units
