@@ -13,7 +13,7 @@ use crate::chain::{ChainResult, Status};
 use crate::schedule::module_of;
 use crate::{Error, Result};
 use fastpath::OpEntry;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use tokio_postgres::Client;
 
 /// What the final transaction writes.
@@ -51,6 +51,23 @@ pub async fn finalize(control: &Client, f: &Finish<'_>) -> Result<u64> {
 }
 
 async fn finalize_in_txn(c: &Client, f: &Finish<'_>) -> Result<u64> {
+    // The first statement locks the sweep row. A failure path that runs at the same time
+    // waits here; once this commits it sees `complete` and changes nothing. If it got the
+    // lock first, the sweep is `failed` here and nothing is committed.
+    let status: String = c
+        .query_one(
+            "SELECT status FROM fastsweep.sweeps WHERE id = $1 FOR UPDATE",
+            &[&f.sweep_id],
+        )
+        .await
+        .map_err(db)?
+        .get(0);
+    if status != "running" {
+        return Err(Error::Sweep(format!(
+            "sweep {} is {status}, so its results were not committed",
+            f.sweep_id
+        )));
+    }
     let recorded: Vec<&ChainResult> = f.outcomes.iter().filter(|o| o.record).collect();
     delete_unfinished_rows(c, f.sweep_id, &recorded).await?;
     // Only OK scopes move. An unavailable scope keeps the rows and pointer it had: it is
@@ -82,7 +99,13 @@ async fn finalize_in_txn(c: &Client, f: &Finish<'_>) -> Result<u64> {
     )
     .await
     .map_err(db)?;
-    let stale = stale_scopes(c, f.account).await?;
+    // Scopes this sweep selected and reached (an unavailable scope is not counted).
+    let candidates: BTreeSet<(String, String)> = recorded
+        .iter()
+        .filter(|o| o.status != Status::Unavailable)
+        .map(|o| (o.entry.meta.table.to_owned(), o.region.clone()))
+        .collect();
+    let stale = stale_scopes(c, f.account, &candidates).await?;
     c.execute(
         "UPDATE fastsweep.sweeps SET report = report || jsonb_build_object('stale_scopes', $2::int8) \
          WHERE id = $1",
@@ -93,17 +116,26 @@ async fn finalize_in_txn(c: &Client, f: &Finish<'_>) -> Result<u64> {
     Ok(u64::try_from(stale).unwrap_or(0))
 }
 
-/// Scopes of `account` whose current sweep finished before the third most recent
-/// completed sweep of that account. Counted inside the final transaction, after this
-/// sweep is marked complete, so this sweep counts as the most recent one.
-async fn stale_scopes(c: &Client, account: &str) -> Result<i64> {
+/// Scopes of `account` among `candidates` (table, region) whose current sweep finished
+/// before the third most recent completed sweep of that account. Counted inside the final
+/// transaction, after this sweep is marked complete, so this sweep counts as the most
+/// recent one.
+async fn stale_scopes(
+    c: &Client,
+    account: &str,
+    candidates: &BTreeSet<(String, String)>,
+) -> Result<i64> {
+    let tables: Vec<String> = candidates.iter().map(|(t, _)| t.clone()).collect();
+    let regions: Vec<String> = candidates.iter().map(|(_, r)| r.clone()).collect();
     let stale: i64 = c
         .query_one(
-            "SELECT count(*) FROM fastsweep.scope_state s WHERE s.account = $1 \
+            "SELECT count(*) FROM fastsweep.scope_state s \
+             JOIN unnest($2::text[], $3::text[]) AS d(t, r) ON s.table_name = d.t AND s.region = d.r \
+             WHERE s.account = $1 \
              AND s.finished_at < COALESCE((SELECT f.finished_at FROM fastsweep.sweeps f \
              WHERE f.account = $1 AND f.status IN ('complete', 'partial') \
              ORDER BY f.id DESC OFFSET 2 LIMIT 1), '-infinity'::timestamptz)",
-            &[&account],
+            &[&account, &tables, &regions],
         )
         .await
         .map_err(db)?
@@ -403,18 +435,21 @@ pub async fn rollback(control: &Client) {
     }
 }
 
-/// Marks a running sweep failed. A sweep that already completed is left as it is.
-pub async fn mark_failed(control: &Client, sweep_id: i64, message: &str) -> Result<()> {
+/// Marks a running (or already failed) sweep failed. Returns whether this call marked it.
+/// A sweep whose final transaction committed is `complete`, so nothing changes and the
+/// caller must keep its rows. A commit in flight holds the sweep row lock, so this call
+/// waits for it and then sees `complete`.
+pub async fn mark_failed(control: &Client, sweep_id: i64, message: &str) -> Result<bool> {
     let report = serde_json::json!({ "error": message });
-    control
-        .execute(
+    let row = control
+        .query_opt(
             "UPDATE fastsweep.sweeps SET status = 'failed', finished_at = now(), report = $2 \
-             WHERE id = $1 AND status = 'running'",
+             WHERE id = $1 AND status IN ('running', 'failed') RETURNING id",
             &[&sweep_id, &report],
         )
         .await
         .map_err(db)?;
-    Ok(())
+    Ok(row.is_some())
 }
 
 /// Best-effort cleanup after a failure: deletes the rows this sweep wrote to every

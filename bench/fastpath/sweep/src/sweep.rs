@@ -140,16 +140,20 @@ impl Db {
         // Replacing the Arc drops the old control connection, once the aborted setup task
         // has released its clone. The server then ends any transaction it had open.
         self.control = Arc::new(fresh);
-        let _ = tokio::time::timeout(
+        // Rows are deleted only if this call marked the sweep failed. If the final commit
+        // won the race, the sweep is complete and its rows stay.
+        let marked = tokio::time::timeout(
             FAIL_STEP,
             pg::mark_failed(&self.control, self.sweep_id, &error.to_string()),
         )
         .await;
-        let _ = tokio::time::timeout(
-            FAIL_STEP * 2,
-            pg::delete_sweep_rows(&self.control, fastpath::ops::ALL, self.sweep_id),
-        )
-        .await;
+        if let Ok(Ok(true)) = marked {
+            let _ = tokio::time::timeout(
+                FAIL_STEP * 2,
+                pg::delete_sweep_rows(&self.control, fastpath::ops::ALL, self.sweep_id),
+            )
+            .await;
+        }
     }
 }
 

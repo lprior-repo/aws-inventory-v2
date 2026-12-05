@@ -88,14 +88,23 @@ impl Config {
         if !(1..=600).contains(&cli.request_timeout_secs) {
             return Err(usage("--request-timeout-secs must be between 1 and 600"));
         }
-        if !(1..=3_600).contains(&cli.chain_budget_secs) {
-            return Err(usage("--chain-budget-secs must be between 1 and 3600"));
-        }
-        if cli.chain_budget_secs >= cli.deadline_secs {
-            return Err(usage(
-                "--chain-budget-secs must be less than --deadline-secs, so chains end before the sweep does",
-            ));
-        }
+        let chain_budget_secs = match cli.chain_budget_secs {
+            Some(secs) => {
+                if !(1..=3_600).contains(&secs) {
+                    return Err(usage("--chain-budget-secs must be between 1 and 3600"));
+                }
+                if secs >= cli.deadline_secs {
+                    return Err(usage(&format!(
+                        "--chain-budget-secs ({secs}) must be less than --deadline-secs ({}), \
+                         so chains end before the sweep does",
+                        cli.deadline_secs
+                    )));
+                }
+                secs
+            }
+            // Not given: 240 s, clamped to the deadline minus 10 s (at least 10 s).
+            None => 240_u64.min(cli.deadline_secs.saturating_sub(10).max(10)),
+        };
         if !(1..=64).contains(&cli.writers) {
             return Err(usage("--writers must be between 1 and 64"));
         }
@@ -128,7 +137,7 @@ impl Config {
             max_connections,
             deadline: Duration::from_secs(cli.deadline_secs),
             request_timeout: Duration::from_secs(cli.request_timeout_secs),
-            chain_budget: Duration::from_secs(cli.chain_budget_secs),
+            chain_budget: Duration::from_secs(chain_budget_secs),
             json_report: cli.json_report,
             database_url: if cli.no_db { None } else { cli.database_url },
             writers: cli.writers,
@@ -333,5 +342,24 @@ mod tests {
     fn module_names_normalise() {
         assert_eq!(normalise_module("Route_53"), "route53");
         assert_eq!(normalise_module("cloudwatch-logs"), "cloudwatchlogs");
+    }
+
+    #[test]
+    fn the_chain_budget_is_clamped_below_a_short_deadline_unless_given() {
+        let cfg = parse(&["--no-db", "--deadline-secs", "30"]).unwrap();
+        assert_eq!(cfg.chain_budget, Duration::from_secs(20));
+        let cfg = parse(&["--no-db", "--deadline-secs", "15"]).unwrap();
+        assert_eq!(cfg.chain_budget, Duration::from_secs(10));
+        let err = parse(&[
+            "--no-db",
+            "--deadline-secs",
+            "30",
+            "--chain-budget-secs",
+            "45",
+        ])
+        .err()
+        .expect("an explicit conflict must fail")
+        .to_string();
+        assert!(err.contains("(45)") && err.contains("(30)"), "{err}");
     }
 }

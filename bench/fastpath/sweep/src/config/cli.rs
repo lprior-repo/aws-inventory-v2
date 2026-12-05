@@ -54,9 +54,11 @@ pub struct Cli {
 
     /// Wall-clock budget of one chain (one operation in one region), including retries.
     /// Time spent waiting for the writer or for memory budget does not count. A chain past
-    /// its budget is recorded as `timeout` with code ChainBudget. Must be below the deadline.
-    #[arg(long, default_value_t = 240)]
-    pub chain_budget_secs: u64,
+    /// its budget is recorded as `timeout` with code ChainBudget. Unset, it is 240 s, or
+    /// the deadline minus 10 s when that is shorter (never below 10 s). Set explicitly, it
+    /// must be below the deadline.
+    #[arg(long, value_name = "SECS")]
+    pub chain_budget_secs: Option<u64>,
 
     /// Also write the report as JSON to this file.
     #[arg(long, value_name = "FILE")]

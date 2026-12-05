@@ -40,6 +40,9 @@ const SCOPE_HISTORY_DDL: &str = "CREATE TABLE IF NOT EXISTS fastsweep.scope_hist
     account text NOT NULL, table_name text NOT NULL, region text NOT NULL, sweep_id int8 NOT NULL, \
     CONSTRAINT scope_history_pkey PRIMARY KEY (account, table_name, region, sweep_id))";
 
+/// Marks sweeps whose orphaned operation rows were deleted, so later setups skip them.
+const SWEEPS_PURGED_DDL: &str = "ALTER TABLE fastsweep.sweeps ADD COLUMN IF NOT EXISTS rows_purged boolean NOT NULL DEFAULT false";
+
 const MARKER_DDL: &str = "CREATE TABLE IF NOT EXISTS fastsweep.schema_marker (\
     id int PRIMARY KEY CHECK (id = 1), marker text NOT NULL)";
 
@@ -74,6 +77,7 @@ pub fn schema_marker(ops: &[&'static OpEntry]) -> String {
         OUTCOMES_DDL,
         SCOPE_STATE_DDL,
         SCOPE_HISTORY_DDL,
+        SWEEPS_PURGED_DDL,
         MARKER_DDL,
         OUTCOMES_INDEX,
         SCOPE_STATE_MIGRATION,
@@ -152,7 +156,7 @@ async fn stored_marker(control: &Client) -> Result<Option<String>> {
 async fn apply(control: &Client, ops: &[&'static OpEntry], marker: &str) -> Result<()> {
     control
         .batch_execute(&format!(
-            "{OUTCOMES_DDL}; {SCOPE_STATE_DDL}; {SCOPE_HISTORY_DDL}; {MARKER_DDL}"
+            "{OUTCOMES_DDL}; {SCOPE_STATE_DDL}; {SCOPE_HISTORY_DDL}; {SWEEPS_PURGED_DDL}; {MARKER_DDL}"
         ))
         .await
         .map_err(db)?;
@@ -254,7 +258,9 @@ async fn evolve_table(control: &Client, entry: &OpEntry) -> Result<()> {
         qualified(table)
     );
     control.batch_execute(&index).await.map_err(db)?;
-    // Orphan deletes and the final-transaction cleanup look rows up by sweep.
+    // Orphan deletes and the final-transaction cleanup look rows up by sweep. This index
+    // costs one full read of the table, once: it is created the first time setup runs
+    // after it was added, and later setups find it and skip the build.
     let by_sweep = format!(
         "CREATE INDEX IF NOT EXISTS {} ON {} (sweep_id)",
         qident(&format!("{table}_sweep")),
@@ -286,18 +292,56 @@ fn type_conflict(table: &str, column: &str, actual: &str, wanted: &str) -> Error
     ))
 }
 
-/// The `<table>_current` view: the operation's columns in table order, then the scope's
-/// finish time as `scope_finished_at`, which stays last. This is the layout the first
-/// release used. `account` is not a view column; the join reaches it through `sweeps`,
-/// so an operation with its own `account` column (STS GetCallerIdentity) needs no
-/// special case.
-pub(crate) fn current_view_sql(entry: &OpEntry, table_columns: &[String]) -> String {
-    let table = entry.meta.table;
-    let mut select: Vec<String> = table_columns
+/// Name of the scope's finish-time column in every `<table>_current` view.
+const SCOPE_FINISHED: &str = "scope_finished_at";
+
+/// The view's column list: the columns it has, with the table's new columns appended
+/// after them, so `scope_finished_at` keeps its place and `CREATE OR REPLACE` applies.
+/// A new view lists the table's columns, then `scope_finished_at`. `None` when a column
+/// the view has is gone from the table: that needs a drop.
+pub(crate) fn view_columns(have: &[String], table: &[String]) -> Option<Vec<String>> {
+    let base: Vec<String> = if have.is_empty() {
+        table
+            .iter()
+            .cloned()
+            .chain(std::iter::once(SCOPE_FINISHED.to_owned()))
+            .collect()
+    } else {
+        have.to_vec()
+    };
+    if base
         .iter()
-        .map(|c| format!("t.{}", qident(c)))
-        .collect();
-    select.push("s.finished_at AS scope_finished_at".to_owned());
+        .any(|c| c != SCOPE_FINISHED && !table.contains(c))
+    {
+        return None;
+    }
+    let mut out = base;
+    for c in table {
+        if !out.contains(c) {
+            out.push(c.clone());
+        }
+    }
+    Some(out)
+}
+
+/// The `<table>_current` view's SELECT for the given column list. Table columns come from
+/// `t`, the scope's finish time from `s`. The join reaches `account` through `sweeps`, so
+/// the view does not list it.
+pub(crate) fn current_view_sql(entry: &OpEntry, view_columns: &[String]) -> String {
+    let table = entry.meta.table;
+    let mut select = Vec::with_capacity(view_columns.len() + 1);
+    let mut has_scope = false;
+    for c in view_columns {
+        if c == SCOPE_FINISHED {
+            has_scope = true;
+            select.push("s.finished_at AS scope_finished_at".to_owned());
+        } else {
+            select.push(format!("t.{}", qident(c)));
+        }
+    }
+    if !has_scope {
+        select.push("s.finished_at AS scope_finished_at".to_owned());
+    }
     format!(
         "SELECT {} FROM {} t JOIN {} w ON w.id = t.sweep_id \
          JOIN {} s ON s.account = w.account AND s.table_name = {} AND s.region = t.region \
@@ -310,11 +354,11 @@ pub(crate) fn current_view_sql(entry: &OpEntry, table_columns: &[String]) -> Str
     )
 }
 
-/// Creates `<table>_current`, or changes it. Its columns are the table's columns and then
-/// `scope_finished_at`. A changed definition with the same columns uses `CREATE OR
-/// REPLACE`. Any other column change needs a drop, because `scope_finished_at` must stay
-/// last. The drop captures the view's grants, recreates the view, re-applies them and
-/// warns. A view that other objects depend on is an error.
+/// Creates `<table>_current`, or changes it. Columns the table gained are appended after
+/// the view's own, so `CREATE OR REPLACE` applies. A column the table lost, or a changed
+/// definition that `CREATE OR REPLACE` cannot take, drops and recreates the view. The
+/// drop captures the view's grants, re-applies them and warns. A view that other objects
+/// depend on is an error.
 async fn ensure_view(control: &Client, entry: &OpEntry) -> Result<()> {
     let view = format!("{}_current", entry.meta.table);
     let view_ref = qualified(&view);
@@ -328,24 +372,21 @@ async fn ensure_view(control: &Client, entry: &OpEntry) -> Result<()> {
         .into_iter()
         .map(|(n, _)| n)
         .collect();
-    let wanted: Vec<String> = table_names
-        .iter()
-        .cloned()
-        .chain(std::iter::once("scope_finished_at".to_owned()))
-        .collect();
-    let sql = current_view_sql(entry, &table_names);
-    if have.is_empty() {
+    if let Some(wanted) = view_columns(&have, &table_names) {
+        let sql = current_view_sql(entry, &wanted);
+        let verb = if have.is_empty() {
+            "CREATE VIEW"
+        } else {
+            "CREATE OR REPLACE VIEW"
+        };
         return control
-            .batch_execute(&format!("CREATE VIEW {view_ref} AS {sql}"))
+            .batch_execute(&format!("{verb} {view_ref} AS {sql}"))
             .await
             .map_err(db);
     }
-    if wanted == have {
-        return control
-            .batch_execute(&format!("CREATE OR REPLACE VIEW {view_ref} AS {sql}"))
-            .await
-            .map_err(db);
-    }
+    // A column went away: recreate the view with the table's current columns.
+    let wanted = view_columns(&[], &table_names).unwrap_or_default();
+    let sql = current_view_sql(entry, &wanted);
     let grants = view_grants(control, &view).await?;
     if let Err(e) = control
         .batch_execute(&format!("DROP VIEW {view_ref}"))
@@ -370,8 +411,8 @@ async fn ensure_view(control: &Client, entry: &OpEntry) -> Result<()> {
         control.batch_execute(grant).await.map_err(db)?;
     }
     eprintln!(
-        "fastsweep: warning: view {SCHEMA}.{view} was recreated to match its table's columns; \
-         {} grant(s) re-applied",
+        "fastsweep: warning: view {SCHEMA}.{view} was dropped and recreated because a column \
+         left its table; {} grant(s) re-applied",
         grants.len()
     );
     Ok(())
@@ -412,13 +453,15 @@ async fn view_grants(control: &Client, view: &str) -> Result<Vec<String>> {
         .collect())
 }
 
-/// Deletes the operation rows of every sweep that no scope points at, except the
-/// current sweep. That covers failed and abandoned runs, and sweeps that lost their
-/// history in a migration. Their rows could never become current.
+/// Deletes the operation rows of sweeps that no scope points at, except the current one
+/// and any still running. That covers failed and abandoned runs, and sweeps that lost
+/// their history in a migration. Each cleaned sweep is marked `rows_purged`, so later
+/// setups do not scan it again.
 async fn delete_orphans(control: &Client, ops: &[&'static OpEntry], current: i64) -> Result<()> {
     let rows = control
         .query(
-            "SELECT s.id FROM fastsweep.sweeps s WHERE s.id <> $1 \
+            "SELECT s.id FROM fastsweep.sweeps s WHERE s.id <> $1 AND s.status <> 'running' \
+             AND NOT s.rows_purged \
              AND NOT EXISTS (SELECT 1 FROM fastsweep.scope_history h WHERE h.sweep_id = s.id)",
             &[&current],
         )
@@ -437,6 +480,13 @@ async fn delete_orphans(control: &Client, ops: &[&'static OpEntry], current: i64
             .await
             .map_err(db)?;
     }
+    control
+        .execute(
+            "UPDATE fastsweep.sweeps SET rows_purged = true WHERE id = ANY($1)",
+            &[&orphans],
+        )
+        .await
+        .map_err(db)?;
     Ok(())
 }
 
@@ -484,6 +534,22 @@ mod tests {
             "{sql}"
         );
         assert!(sql.contains("s.account = w.account"), "{sql}");
+    }
+
+    #[test]
+    fn new_table_columns_are_appended_after_scope_finished_at() {
+        let names = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<String>>();
+        let have = names(&["a", "b", "scope_finished_at"]);
+        assert_eq!(
+            view_columns(&have, &names(&["a", "b", "c"])),
+            Some(names(&["a", "b", "scope_finished_at", "c"]))
+        );
+        // A removed column needs a drop; a new view lists the table, then the scope time.
+        assert_eq!(view_columns(&have, &names(&["a", "c"])), None);
+        assert_eq!(
+            view_columns(&[], &names(&["a", "b"])),
+            Some(names(&["a", "b", "scope_finished_at"]))
+        );
     }
 
     #[test]

@@ -606,6 +606,110 @@ async fn an_unavailable_region_keeps_its_previous_rows_current() {
 
 #[tokio::test]
 #[ignore = "needs FASTSWEEP_TEST_DATABASE_URL pointing at a scratch database"]
+async fn a_failure_racing_a_commit_never_deletes_a_committed_sweep() {
+    let target = Target::new(&env_url()).await;
+    target.reset().await;
+    let control = target.control().await;
+    let sweep_id = reserve(&control).await.expect("reserve");
+    prepare(&control, fastpath::ops::ALL, sweep_id)
+        .await
+        .expect("prepare");
+    target
+        .write(vec![batch_for(sweep_id, "us-east-1", ECR_PAGE)])
+        .await
+        .expect("write");
+    let written = count(
+        &control,
+        &format!("SELECT count(*) FROM fastsweep.{TABLE} WHERE sweep_id = {sweep_id}"),
+    )
+    .await;
+    assert!(written > 0);
+    // Another session holds the sweep row, as a commit in flight does.
+    let holder = target.reader().await;
+    holder.batch_execute("BEGIN").await.expect("begin");
+    holder
+        .query_one(
+            "SELECT id FROM fastsweep.sweeps WHERE id = $1 FOR UPDATE",
+            &[&sweep_id],
+        )
+        .await
+        .expect("lock the sweep row");
+    // The final transaction queues for the row first.
+    let committing = tokio::spawn(async move {
+        let regions = vec!["us-east-1".to_owned()];
+        let outcomes = vec![outcome("us-east-1", Status::Ok)];
+        let finish = Finish {
+            sweep_id,
+            status: "complete",
+            account: ACCOUNT,
+            regions: &regions,
+            resources: 1,
+            requests: 1,
+            retries: 0,
+            wall_ms: 5,
+            report: serde_json::json!({ "sweep": sweep_id }),
+            outcomes: &outcomes,
+        };
+        finalize(&control, &finish).await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    // The grace-period failure path, on a fresh connection, queues behind the commit.
+    let failing = target.reader().await;
+    let failure = tokio::spawn(async move {
+        let marked = mark_failed(&failing, sweep_id, "grace period")
+            .await
+            .expect("mark failed");
+        if marked {
+            delete_sweep_rows(&failing, fastpath::ops::ALL, sweep_id)
+                .await
+                .expect("cleanup");
+        }
+        marked
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    holder
+        .batch_execute("COMMIT")
+        .await
+        .expect("release the row");
+    committing
+        .await
+        .expect("join")
+        .expect("the final transaction commits");
+    assert!(
+        !failure.await.expect("join"),
+        "the failure path must see the committed sweep and change nothing"
+    );
+    let reader = target.reader().await;
+    assert_eq!(
+        count(
+            &reader,
+            &format!("SELECT count(*) FROM fastsweep.sweeps WHERE id = {sweep_id} AND status = 'complete'")
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        count(
+            &reader,
+            &format!("SELECT count(*) FROM fastsweep.{TABLE} WHERE sweep_id = {sweep_id}")
+        )
+        .await,
+        written,
+        "the committed rows are intact"
+    );
+    assert_eq!(
+        count(
+            &reader,
+            &format!("SELECT count(*) FROM fastsweep.scope_state WHERE sweep_id = {sweep_id}")
+        )
+        .await,
+        1,
+        "the scope points at the committed sweep"
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs FASTSWEEP_TEST_DATABASE_URL pointing at a scratch database"]
 async fn an_old_layout_database_is_upgraded_in_place() {
     let target = Target::new(&env_url()).await;
     target.reset().await;
@@ -678,10 +782,17 @@ async fn an_old_layout_database_is_upgraded_in_place() {
         .iter()
         .map(|r| r.get(0))
         .collect();
+    // The old columns keep their place, scope_finished_at follows them, and the table's
+    // new columns are appended after it: no drop, so CREATE OR REPLACE applied.
+    assert_eq!(
+        names.iter().position(|n| n == "scope_finished_at"),
+        Some(old_cols.len()),
+        "{names:?}"
+    );
     assert_eq!(
         names.last().map(String::as_str),
-        Some("scope_finished_at"),
-        "the view was recreated: scope_finished_at stays last"
+        Some(cols[cols.len() - 1].0),
+        "{names:?}"
     );
     assert!(!names.iter().any(|n| n == "account"), "{names:?}");
     assert_eq!(
