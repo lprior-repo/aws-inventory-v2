@@ -182,8 +182,10 @@ async fn claim(
     all_owned: &[admission::Owned],
     limit: u16,
 ) -> Result<Vec<Admitted>, SweepError> {
+    let waiting = std::time::Instant::now();
     let mut reservation =
         super::shared::reserve(context.page_slots, limit, context.bootstrap.executor).await?;
+    let claiming = std::time::Instant::now();
     let mut admitted = Vec::new();
     admitted.try_reserve_exact(usize::from(reservation.count))?;
     let leases = admission::claim_some(
@@ -194,7 +196,9 @@ async fn claim(
         context.progress.enabled(),
     )
     .await?;
-    context.bootstrap.metrics.claimed(leases.len());
+    let metrics = &context.bootstrap.metrics;
+    metrics.claim_timed(waiting, claiming, leases.is_empty());
+    metrics.claimed(leases.len());
     let (depth, in_flight) = admission::queue_report(
         leases.first().and_then(|lease| lease.pending_work()),
         all_owned.iter().fold(0_usize, |total, owned| {

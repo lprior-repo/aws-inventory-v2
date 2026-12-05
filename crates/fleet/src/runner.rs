@@ -394,6 +394,19 @@ fn report(
         .incomplete_count()
         .ok_or(RunFailure::failed("scope_count_overflow"))?;
     let complete = outcomes.is_collection_complete(summary.work_remaining);
+    let metrics = &summary.metrics;
+    tracing::info!(
+        target: "inventory::claim_path",
+        claim_calls = metrics.claim_calls,
+        claim_empty = metrics.claim_empty,
+        claims = metrics.claims,
+        claim_reserve_ns = metrics.claim_reserve_ns,
+        claim_store_ns = metrics.claim_store_ns,
+        store_commits = metrics.store_commits,
+        store_commit_ns = metrics.store_commit_ns,
+        drain_ms = metrics.drain_ms,
+        "claim path"
+    );
     Ok(AccountReport {
         account: target.account().to_owned(),
         outcome: if complete {
