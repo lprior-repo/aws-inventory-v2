@@ -181,16 +181,31 @@ fn lookup(catalog: &RuntimeCatalog<'_>, missing: bool) -> SuiteResult<Observatio
 
 fn consumers(index: &ExecutionIndex<'_, '_>, named: bool) -> SuiteResult<Observation> {
     let expected = by_id(index)?;
+    let queries = consumer_queries(index)?;
     ensure(
-        by_name(index)? == expected,
+        by_name(index, &queries)? == expected,
         "named and numeric consumer lookups disagree",
     )?;
+    // Only the named lookup has a meaningful byte-oriented input (its prepared
+    // service/operation/branch strings). StageId inputs have no equivalent
+    // wire-size semantic, so leave that operation's byte counter at zero.
+    let input_bytes = if named {
+        queries.iter().try_fold(0_usize, |total, query| {
+            total
+                .checked_add(query.service.len())
+                .and_then(|total| total.checked_add(query.operation.len()))
+                .and_then(|total| total.checked_add(query.branch.as_deref().map_or(0, str::len)))
+                .ok_or("consumer lookup input byte overflow")
+        })?
+    } else {
+        0
+    };
     let mut observation = measure(
         16,
-        0,
+        input_bytes,
         || {
             if named {
-                by_name(black_box(index))
+                by_name(black_box(index), black_box(&queries))
             } else {
                 by_id(black_box(index))
             }
@@ -212,6 +227,31 @@ fn consumers(index: &ExecutionIndex<'_, '_>, named: bool) -> SuiteResult<Observa
     Ok(observation)
 }
 
+struct ConsumerQuery {
+    service: String,
+    operation: String,
+    branch: Option<String>,
+}
+
+fn consumer_queries(index: &ExecutionIndex<'_, '_>) -> SuiteResult<Vec<ConsumerQuery>> {
+    index
+        .stages()
+        .iter()
+        .map(|stage| {
+            let plan = index
+                .plan(stage.plan_id())
+                .ok_or("execution stage has no callable plan")?;
+            Ok(ConsumerQuery {
+                service: plan.service_name().to_owned(),
+                operation: plan.operation_name().to_owned(),
+                branch: stage
+                    .branch()
+                    .map(|branch| branch.discriminator.as_str().to_owned()),
+            })
+        })
+        .collect()
+}
+
 fn by_id(index: &ExecutionIndex<'_, '_>) -> SuiteResult<(u64, u64)> {
     let total = index
         .stages()
@@ -226,28 +266,30 @@ fn by_id(index: &ExecutionIndex<'_, '_>) -> SuiteResult<(u64, u64)> {
     Ok((u64::try_from(index.stages().len())?, total))
 }
 
-fn by_name(index: &ExecutionIndex<'_, '_>) -> SuiteResult<(u64, u64)> {
-    let total = index
-        .stages()
-        .iter()
-        .try_fold(0_u64, |total, stage| -> SuiteResult<u64> {
-            let plan = index
-                .plan(stage.plan_id())
-                .ok_or("execution stage has no callable plan")?;
-            let branch = stage.branch().map(|branch| branch.discriminator.as_str());
-            let count = black_box(
-                index
-                    .candidates_for_branch(
-                        black_box(plan.service_name()),
-                        black_box(plan.operation_name()),
-                        black_box(branch),
-                    )
-                    .count(),
-            );
-            total
-                .checked_add(u64::try_from(count)?)
-                .ok_or_else(|| "consumer count overflow".into())
-        })?;
+fn by_name(index: &ExecutionIndex<'_, '_>, queries: &[ConsumerQuery]) -> SuiteResult<(u64, u64)> {
+    ensure(
+        queries.len() == index.stages().len(),
+        "consumer lookup input does not match stage count",
+    )?;
+    let total =
+        index
+            .stages()
+            .iter()
+            .zip(queries)
+            .try_fold(0_u64, |total, stage| -> SuiteResult<u64> {
+                let count = black_box(
+                    index
+                        .candidates_for_branch(
+                            black_box(&stage.1.service),
+                            black_box(&stage.1.operation),
+                            black_box(stage.1.branch.as_deref()),
+                        )
+                        .count(),
+                );
+                total
+                    .checked_add(u64::try_from(count)?)
+                    .ok_or_else(|| "consumer count overflow".into())
+            })?;
     Ok((u64::try_from(index.stages().len())?, total))
 }
 

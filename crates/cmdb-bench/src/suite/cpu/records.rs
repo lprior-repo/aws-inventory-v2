@@ -6,7 +6,7 @@ use inventory_core::record::{
     Exclusions, FieldId, Key, KeyRef, MAX_DEPTH, MAX_RECORD_BYTES, MapRef, Record, RecordBuilder,
     Value, ValueRef,
 };
-use std::{collections::BTreeMap, hint::black_box};
+use std::hint::black_box;
 
 pub(super) fn run(
     operation: RecordOperation,
@@ -98,15 +98,14 @@ fn hash(
             .map(|id| Ok(vec![FieldId::new(u32::from(id))?]))
             .collect::<SuiteResult<Vec<_>>>()?,
     )?;
-    let expected_value = pruned(&fixture.value, excluded)?;
-    let expected = Record::encode(&expected_value)?.content_hash(&Exclusions::none())?;
+    let expected = golden_hash(&fixture.value, excluded)?;
     measure(
         repeats,
         fixture.record.as_bytes().len(),
         || Ok(fixture.record.content_hash(black_box(&mask))?),
         |actual| {
             ensure(
-                actual == &expected,
+                actual.as_bytes() == &expected,
                 "record hash differs from explicitly pruned oracle",
             )?;
             Ok(1)
@@ -114,19 +113,100 @@ fn hash(
     )
 }
 
-fn pruned(value: &Value, excluded: u16) -> SuiteResult<Value> {
-    let Value::Map(entries) = value else {
-        return Err("record fixture root is not a map".into());
-    };
-    let retained = entries
-        .iter()
-        .filter(|(key, _)| match key {
-            Key::Field(id) => id.value() > u32::from(excluded),
-            Key::Name(_) => true,
-        })
-        .map(|(key, value)| (key.clone(), value.clone()))
-        .collect::<BTreeMap<_, _>>();
-    Ok(Value::Map(retained))
+// Keep this oracle independent of Record::encode/content_hash.  The fixture only
+// needs the canonical CBOR primitives below, so a small hand encoder is easier
+// to audit than making the production encoder part of the expected-value path.
+fn golden_hash(value: &Value, excluded: u16) -> SuiteResult<[u8; 32]> {
+    let mut bytes = vec![1];
+    golden_value(&mut bytes, value, excluded, true)?;
+    Ok(*blake3::hash(&bytes).as_bytes())
+}
+
+fn golden_value(bytes: &mut Vec<u8>, value: &Value, excluded: u16, root: bool) -> SuiteResult {
+    match value {
+        Value::Null => bytes.push(0xf6),
+        Value::Bool(value) => bytes.push(if *value { 0xf5 } else { 0xf4 }),
+        Value::Int(value) => golden_int(bytes, *value)?,
+        Value::Float(value) => {
+            bytes.push(0xfb);
+            bytes.extend_from_slice(&value.bits().to_be_bytes());
+        }
+        Value::Text(value) => golden_bytes(bytes, 3, value.as_bytes())?,
+        Value::Bytes(value) => golden_bytes(bytes, 2, value)?,
+        Value::Time(value) => {
+            bytes.push(0xc1);
+            bytes.push(0x82);
+            golden_int(bytes, value.seconds())?;
+            golden_uint(bytes, u64::from(value.nanoseconds()))?;
+        }
+        Value::List(values) => {
+            bytes.push(0x9f);
+            for value in values {
+                golden_value(bytes, value, 0, false)?;
+            }
+            bytes.push(0xff);
+        }
+        Value::Map(values) => {
+            bytes.push(0xbf);
+            for (key, value) in values {
+                if root && matches!(key, Key::Field(id) if id.value() <= u32::from(excluded)) {
+                    continue;
+                }
+                match key {
+                    Key::Field(id) => golden_uint(bytes, u64::from(id.value()))?,
+                    Key::Name(name) => golden_bytes(bytes, 3, name.as_bytes())?,
+                }
+                golden_value(bytes, value, 0, false)?;
+            }
+            bytes.push(0xff);
+        }
+    }
+    Ok(())
+}
+
+fn golden_int(bytes: &mut Vec<u8>, value: i64) -> SuiteResult {
+    if value >= 0 {
+        golden_uint(bytes, u64::try_from(value)?)?;
+    } else {
+        let encoded = u64::try_from(!value)?;
+        golden_header_u64(bytes, 1, encoded)?;
+    }
+    Ok(())
+}
+
+fn golden_uint(bytes: &mut Vec<u8>, value: u64) -> SuiteResult {
+    golden_header_u64(bytes, 0, value)
+}
+
+fn golden_bytes(bytes: &mut Vec<u8>, major: u8, value: &[u8]) -> SuiteResult {
+    golden_header(bytes, major, value.len())?;
+    bytes.extend_from_slice(value);
+    Ok(())
+}
+
+fn golden_header(bytes: &mut Vec<u8>, major: u8, value: usize) -> SuiteResult {
+    golden_header_u64(bytes, major, u64::try_from(value)?)
+}
+
+fn golden_header_u64(bytes: &mut Vec<u8>, major: u8, value: u64) -> SuiteResult {
+    let prefix = major << 5;
+    match value {
+        0..=23 => bytes.push(prefix | u8::try_from(value)?),
+        24..=255 => bytes.extend_from_slice(&[prefix | 24, u8::try_from(value)?]),
+        256..=65_535 => {
+            bytes.push(prefix | 25);
+            bytes.extend_from_slice(&u16::try_from(value)?.to_be_bytes());
+        }
+        65_536..=4_294_967_295 => {
+            bytes.push(prefix | 26);
+            bytes.extend_from_slice(&u32::try_from(value)?.to_be_bytes());
+        }
+        _ => {
+            bytes.push(prefix | 27);
+            bytes.extend_from_slice(&value.to_be_bytes());
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn builder(fields: u16, payload: u16, seed: u64) -> SuiteResult<Observation> {

@@ -126,9 +126,20 @@ fn node(id_bytes: u16, name_chars: u16, escaping: bool, seed: u64) -> SuiteResul
         content_hash: [7; 32],
     };
     let expected = node_oracle(&row)?;
+    let bytes = row
+        .key
+        .account
+        .as_str()
+        .len()
+        .checked_add(row.key.region.as_str().len())
+        .and_then(|bytes| bytes.checked_add(row.key.kind.as_str().len()))
+        .and_then(|bytes| bytes.checked_add(row.key.id.as_str().len()))
+        .and_then(|bytes| bytes.checked_add(row.name.as_deref().map_or(0, str::len)))
+        .and_then(|bytes| bytes.checked_add(row.content_hash.len()))
+        .ok_or("graph node input byte overflow")?;
     measure(
-        iterations(expected.len())?,
-        expected.len(),
+        iterations(bytes)?,
+        bytes,
         || Ok(cypher::node(black_box(&row))?),
         |actual| {
             ensure(
@@ -174,18 +185,30 @@ fn edges(count: u16, id_bytes: u16, seed: u64) -> SuiteResult<Observation> {
             })
         })
         .collect::<SuiteResult<Vec<_>>>()?;
-    let expected_keys = rows
+    let owner_key = base16ct::lower::encode_string(owner.digest().as_bytes());
+    let expected_rows = rows
         .iter()
-        .map(|row| base16ct::lower::encode_string(row.to.digest().as_bytes()))
+        .map(|row| {
+            (
+                owner_key.clone(),
+                base16ct::lower::encode_string(row.to.digest().as_bytes()),
+            )
+        })
         .collect::<BTreeSet<_>>();
     ensure(
-        expected_keys.len() == usize::from(count),
+        expected_rows.len() == usize::from(count),
         "graph fixture target IDs were not unique",
     )?;
     let bytes = rows
-        .len()
-        .checked_mul(usize::from(id_bytes))
-        .ok_or("graph input byte overflow")?;
+        .iter()
+        .try_fold(owner.id.as_str().len(), |bytes, row| {
+            bytes
+                .checked_add(row.from.id.as_str().len())
+                .and_then(|bytes| bytes.checked_add(row.to.id.as_str().len()))
+                .and_then(|bytes| bytes.checked_add(row.relation.as_str().len()))
+                .and_then(|bytes| bytes.checked_add(row.provenance.as_str().len()))
+                .ok_or("graph input byte overflow")
+        })?;
     measure(
         iterations(bytes)?,
         bytes,
@@ -196,14 +219,34 @@ fn edges(count: u16, id_bytes: u16, seed: u64) -> SuiteResult<Observation> {
                 "graph edge query row count mismatch",
             )?;
             ensure(
-                expected_keys.iter().all(|key| actual.contains(key)),
-                "graph edge query omitted a target identity",
+                expected_rows.iter().all(|(source, target)| {
+                    actual.contains(&format!("{{source:'{source}',target:'{target}',relation:'contains',provenance:'benchmark'}}"))
+                }),
+                "graph edge query changed an edge endpoint or metadata",
+            )?;
+            ensure(
+                actual.contains("OPTIONAL MATCH (owner)-[old]-(other:Resource) DELETE old"),
+                "graph edge replacement did not clear old edges",
             )?;
             ensure(
                 actual.ends_with(" RETURN owner.key"),
                 "graph edge replacement omitted completion result",
             )?;
-            Ok(3)
+            ensure(
+                actual.contains(&format!("key='{owner_key}'")),
+                "graph edge query used the wrong owner key",
+            )?;
+            ensure(
+                if count == 0 {
+                    !actual.contains("MERGE ")
+                } else {
+                    actual.contains(
+                        "MERGE (s)-[:`contains` {relation:row.relation,provenance:row.provenance}]->(t)",
+                    )
+                },
+                "graph edge query changed source-to-target orientation or emitted an empty merge",
+            )?;
+            Ok(6)
         },
     )
 }
