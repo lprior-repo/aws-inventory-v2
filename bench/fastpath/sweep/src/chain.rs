@@ -991,7 +991,7 @@ impl Run {
             None => match self.acquire().await {
                 Ok(value) => value,
                 Err(failure) => {
-                    drop(self.admission.take());
+                    self.admission = None;
                     return Err(failure);
                 }
             },
@@ -1044,7 +1044,7 @@ impl Run {
             self.lane.on_success(admission, Instant::now());
         } else if !matches!(&outcome, Err(Failure::Http { status, code, .. }) if retry::is_throttle(*status, code))
         {
-            drop(self.admission.take());
+            self.admission = None;
         }
         // Keep the connection only when the exchange left it in a known state.
         if matches!(outcome, Ok(_) | Err(Failure::Http { .. })) && conn.is_reusable() {

@@ -525,13 +525,13 @@ mod tests {
             let parked_tx = parked_tx.clone();
             let resumed_tx = resumed_tx.clone();
             async move {
-                let mut hold = Some(hold_rx);
+                let mut held = (Some(hold_rx), resumed_tx);
                 lane.acquire(
-                    &mut hold,
+                    &mut held,
                     |_| parked_tx.send(1).unwrap(),
-                    async |hold| {
-                        if let Some(release) = hold.take() {
-                            resumed_tx.send(()).unwrap();
+                    async |held| {
+                        if let Some(release) = held.0.take() {
+                            held.1.send(()).unwrap();
                             release.await.unwrap();
                         }
                         Ok::<(), ()>(())
