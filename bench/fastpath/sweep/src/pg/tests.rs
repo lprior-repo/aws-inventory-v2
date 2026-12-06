@@ -64,6 +64,7 @@ fn outcome(region: &str, status: Status) -> ChainResult {
         rows: if status == Status::Unavailable { 0 } else { 3 },
         bytes: 100,
         retries: 0,
+        throttles: 0,
         start: Duration::ZERO,
         end: Duration::from_millis(7),
         captured: Vec::new(),

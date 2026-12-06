@@ -5,7 +5,7 @@
 use super::conn::{SslChoice, connect, db};
 use crate::Result;
 use rustls::ClientConfig;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tokio_postgres::Config;
 
@@ -27,6 +27,8 @@ pub struct Learned {
     observations: HashMap<(String, String, String), u64>,
     /// `(first fastpath::shard::NAME_DEPTH characters of a name, names with that head)`.
     heads: HashMap<(String, String, String), Vec<(String, u64)>>,
+    /// Scopes whose latest successful sweep saw rate-limit responses.
+    throttled: HashSet<(String, String, String)>,
 }
 
 /// A sharded listing pays one successful response even when its slice is empty.  Remove
@@ -71,8 +73,15 @@ impl Learned {
     }
 
     #[cfg(test)]
-    pub fn insert_observations(&mut self, service: &str, operation: &str, region: &str, count: u64) {
-        self.observations.insert(key(service, operation, region), count);
+    pub fn insert_observations(
+        &mut self,
+        service: &str,
+        operation: &str,
+        region: &str,
+        count: u64,
+    ) {
+        self.observations
+            .insert(key(service, operation, region), count);
     }
 
     pub fn insert_heads(
@@ -83,6 +92,17 @@ impl Learned {
         heads: Vec<(String, u64)>,
     ) {
         self.heads.insert(key(service, operation, region), heads);
+    }
+
+    #[cfg(test)]
+    pub fn insert_throttled(&mut self, service: &str, operation: &str, region: &str) {
+        self.throttled.insert(key(service, operation, region));
+    }
+
+    /// Whether the scope's latest successful sweep was rate-limited. Such a scope is listed whole:
+    /// splitting a rate-limited scope adds requests to the limit it already hits.
+    pub fn throttled(&self, service: &str, operation: &str, region: &str) -> bool {
+        self.throttled.contains(&key(service, operation, region))
     }
 
     /// The name heads of the scope's previous rows. Empty when they are not known.
@@ -164,7 +184,8 @@ pub async fn load(
                  GROUP BY service, operation, region \
              ) \
              SELECT o.service, o.operation, o.region, o.sweep_id, \
-                    sum(o.pages)::int8, count(*)::int8 \
+                    sum(o.pages)::int8, count(*)::int8, \
+                    sum(coalesce(o.throttles, 0))::int8 \
              FROM fastsweep.outcomes o \
              JOIN latest l ON l.service = o.service AND l.operation = o.operation \
                           AND l.region = o.region AND l.sweep_id = o.sweep_id \
@@ -226,8 +247,12 @@ pub async fn load(
         let sweep_id: i64 = row.get(3);
         let sum: i64 = row.get(4);
         let responses: i64 = row.get(5);
+        let throttles: i64 = row.get(6);
         let pages = unsharded_pages(sum, responses);
         learned.insert(&service, &operation, &region, pages);
+        if throttles > 0 {
+            learned.throttled.insert(key(&service, &operation, &region));
+        }
         if let Some(scope) = names
             .iter()
             .find(|n| n.service == service && n.operation == operation)

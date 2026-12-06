@@ -19,12 +19,18 @@ const SEEDS: &[(&str, &str, f64)] = &[
     ("ssm", "DescribeParameters", 10.0),
     ("lambda", CONTROL_PLANE, 15.0),
 ];
-/// Multiplicative decrease applied to the rate on each throttle.
+/// Multiplicative decrease of the first throttle of an unlimited lane.
 const DECREASE: f64 = 0.7;
+/// Multiplicative decrease of a throttle that finds the lane already limited.
+const CUT_LIMITED: f64 = 0.85;
 /// Slowest rate a throttle leaves behind, in requests per second.
 const MIN_RATE: f64 = 1.0;
-/// Additive increase: `max(MIN_RATE, INCREASE_FRACTION * rate)` after every `rate` successes.
-const INCREASE_FRACTION: f64 = 0.1;
+/// Recovery after a cut: after every `rate` successes the rate multiplies by `RECOVER_FACTOR`
+/// until it reaches `RECOVER_FRACTION` of the ceiling (the rate before the cut); then it grows by
+/// `max(MIN_RATE, INCREASE_FRACTION * rate)` per `rate` successes.
+const RECOVER_FACTOR: f64 = 1.25;
+const RECOVER_FRACTION: f64 = 0.9;
+const INCREASE_FRACTION: f64 = 0.05;
 /// Pause after a throttle is `PAUSE_UNIT` times a jitter in `[0.5, 1.0]`, or Retry-After if longer.
 const PAUSE_UNIT: Duration = Duration::from_secs(1);
 /// Longest Retry-After honored, so a hostile header cannot park a lane.
@@ -82,6 +88,8 @@ pub struct Admission {
 #[derive(Debug)]
 struct State {
     rate: Option<f64>,
+    /// The rate before the last cut. Recovery climbs back toward most of it.
+    ceiling: Option<f64>,
     next_at: Instant,
     pause_until: Instant,
     generation: u64,
@@ -109,6 +117,7 @@ impl Lane {
             paced: tokio::sync::Mutex::new(()),
             state: Mutex::new(State {
                 rate: None,
+                ceiling: None,
                 next_at: now,
                 pause_until: now,
                 generation: 0,
@@ -191,21 +200,28 @@ impl Lane {
             }
             return s.pause_until.saturating_duration_since(now);
         }
+        let limited = s.rate.is_some();
         let base = s
             .rate
             .or(self.seed)
             .unwrap_or_else(|| s.window.measured(now));
-        let fraction = 0.5 + 0.5 * (roll as f64 / u64::MAX as f64);
-        let jittered = secs(PAUSE_UNIT.as_secs_f64() * fraction);
-        let pause = retry_after
-            .unwrap_or(Duration::ZERO)
-            .min(MAX_PAUSE)
-            .max(jittered);
+        let cut = (base * if limited { CUT_LIMITED } else { DECREASE }).max(MIN_RATE);
+        // An unlimited lane keeps the jittered floor. A limited one waits for Retry-After when the
+        // server sent it, else for one token interval at the rate it now admits.
+        let pause = match (limited, retry_after) {
+            (true, Some(hint)) => hint.min(MAX_PAUSE),
+            (true, None) => secs(1.0 / cut),
+            (false, hint) => {
+                let fraction = 0.5 + 0.5 * (roll as f64 / u64::MAX as f64);
+                let jittered = secs(PAUSE_UNIT.as_secs_f64() * fraction);
+                hint.unwrap_or(Duration::ZERO).min(MAX_PAUSE).max(jittered)
+            }
+        };
         s.pause_until = s.pause_until.max(now.checked_add(pause).unwrap_or(now));
         s.last_throttle_rate = Some(base);
+        s.ceiling = Some(base);
         s.quiet_since = now;
         s.successes = 0;
-        let cut = (base * DECREASE).max(MIN_RATE);
         s.rate = Some(cut);
         s.next_at = s.next_at.max(now + secs(1.0 / cut));
         s.generation = s.generation.wrapping_add(1);
@@ -225,7 +241,7 @@ impl Lane {
         s.successes += 1;
         if (s.successes as f64) >= rate.ceil() {
             s.successes = 0;
-            rate += (INCREASE_FRACTION * rate).max(1.0);
+            rate = grow(rate, s.ceiling);
             s.rate = Some(rate);
         }
         let quiet = now.saturating_duration_since(s.quiet_since);
@@ -235,6 +251,7 @@ impl Lane {
             && rate > RESET_FACTOR * baseline
         {
             s.rate = None;
+            s.ceiling = None;
             s.next_at = now;
         }
     }
@@ -306,6 +323,17 @@ impl State {
         Admission {
             generation: self.generation,
         }
+    }
+}
+
+/// The rate after `rate` successes: multiplicative up to the recovery fraction of the ceiling,
+/// then additive. Never panics.
+fn grow(rate: f64, ceiling: Option<f64>) -> f64 {
+    match ceiling {
+        Some(ceiling) if rate < RECOVER_FRACTION * ceiling => {
+            (rate * RECOVER_FACTOR).min(RECOVER_FRACTION * ceiling)
+        }
+        _ => rate + (INCREASE_FRACTION * rate).max(MIN_RATE),
     }
 }
 
@@ -479,7 +507,7 @@ mod tests {
     }
 
     #[test]
-    fn successes_grow_the_rate_additively_once_per_rate_of_them() {
+    fn successes_recover_toward_the_ceiling_once_per_rate_of_them() {
         let now = t0();
         let lane = Lane::new(Some(10.0), now);
         lane.on_throttle(Admission { generation: 0 }, now, None, 0);
@@ -489,8 +517,57 @@ mod tests {
         assert!((lane.rate().unwrap_or(0.0) - 7.0).abs() < 1e-9);
         lane.on_success(Admission { generation: 1 }, now);
         assert!(
-            (lane.rate().unwrap_or(0.0) - 8.0).abs() < 1e-9,
-            "7 successes add max(1, 0.7)"
+            (lane.rate().unwrap_or(0.0) - 8.75).abs() < 1e-9,
+            "7 successes below 0.9 x ceiling (10) multiply by 1.25, capped at 9"
+        );
+    }
+
+    #[test]
+    fn a_throttle_on_a_limited_lane_cuts_gently_and_pauses_one_token_interval() {
+        let now = t0();
+        let lane = Lane::new(Some(10.0), now);
+        lane.on_throttle(Admission { generation: 0 }, now, None, 0);
+        assert!((lane.rate().unwrap_or(0.0) - 7.0).abs() < 1e-9);
+        let pause = lane.on_throttle(
+            Admission { generation: 1 },
+            now + Duration::from_secs(2),
+            None,
+            0,
+        );
+        assert!((lane.rate().unwrap_or(0.0) - 5.95).abs() < 1e-9, "0.85 x 7");
+        assert!((pause.as_secs_f64() - 1.0 / 5.95).abs() < 1e-6, "{pause:?}");
+        let hinted = lane.on_throttle(
+            Admission { generation: 2 },
+            now + Duration::from_secs(4),
+            Some(Duration::from_secs(2)),
+            0,
+        );
+        assert_eq!(hinted, Duration::from_secs(2), "Retry-After is not padded");
+    }
+
+    #[test]
+    fn recovery_stops_at_the_ceiling_and_then_grows_additively() {
+        let now = t0();
+        let lane = Lane::new(Some(10.0), now);
+        lane.on_throttle(Admission { generation: 0 }, now, None, 0);
+        // 0.9 x ceiling (10) is 9. From 7, one step of 1.25 reaches the cap.
+        for _ in 0..7 {
+            lane.on_success(Admission { generation: 1 }, now);
+        }
+        assert!((lane.rate().unwrap_or(0.0) - 8.75).abs() < 1e-9);
+        for _ in 0..9 {
+            lane.on_success(Admission { generation: 1 }, now);
+        }
+        assert!(
+            (lane.rate().unwrap_or(0.0) - 9.0).abs() < 1e-9,
+            "capped at 0.9 x ceiling"
+        );
+        for _ in 0..9 {
+            lane.on_success(Admission { generation: 1 }, now);
+        }
+        assert!(
+            (lane.rate().unwrap_or(0.0) - 10.0).abs() < 1e-9,
+            "then additive by max(1, 5%)"
         );
     }
 
