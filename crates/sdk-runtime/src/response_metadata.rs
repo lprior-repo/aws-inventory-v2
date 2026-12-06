@@ -1,16 +1,22 @@
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use aws_smithy_runtime_api::box_error::BoxError;
 use aws_smithy_runtime_api::client::{
+    endpoint::EndpointPrefix,
     interceptors::{
-        context::{AfterDeserializationInterceptorContextRef, FinalizerInterceptorContextRef},
         Intercept,
+        context::{
+            AfterDeserializationInterceptorContextRef, BeforeTransmitInterceptorContextMut,
+            FinalizerInterceptorContextRef,
+        },
     },
     runtime_components::RuntimeComponents,
 };
 use aws_smithy_types::config_bag::ConfigBag;
-use http::{HeaderMap, HeaderName, HeaderValue, Version};
+use aws_types::endpoint_config::EndpointUrl;
+use http::{HeaderMap, HeaderName, HeaderValue, Uri, Version};
 
 use inventory_core::record::Record;
 
@@ -113,9 +119,47 @@ pub fn response_capture() -> (ResponseCapture, ResponseCaptureInterceptor) {
         },
     )
 }
+fn loopback_https_override(endpoint: &str) -> bool {
+    let Ok(uri) = endpoint.parse::<Uri>() else {
+        return false;
+    };
+    uri.scheme_str() == Some("https")
+        && uri.authority().is_some_and(|authority| {
+            let host = authority.host();
+            let literal = host
+                .strip_prefix('[')
+                .and_then(|rest| rest.strip_suffix(']'))
+                .unwrap_or(host);
+            !authority.as_str().contains('@')
+                && (host.eq_ignore_ascii_case("localhost")
+                    || literal.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()))
+        })
+}
+
 impl Intercept for ResponseCaptureInterceptor {
     fn name(&self) -> &'static str {
         "inventory-response-metadata-capture"
+    }
+
+    fn modify_before_retry_loop(
+        &self,
+        _context: &mut BeforeTransmitInterceptorContextMut<'_>,
+        _runtime_components: &RuntimeComponents,
+        cfg: &mut ConfigBag,
+    ) -> Result<(), BoxError> {
+        // SiteWise Monitor has a fixed service prefix. It cannot be prepended
+        // to the emulator address; leave dynamic prefixes (for example,
+        // bucket routing) and real AWS endpoints unchanged.
+        if cfg
+            .load::<EndpointPrefix>()
+            .is_some_and(|prefix| prefix.as_str() == "monitor.")
+            && cfg
+                .load::<EndpointUrl>()
+                .is_some_and(|endpoint| loopback_https_override(&endpoint.0))
+        {
+            cfg.interceptor_state().unset::<EndpointPrefix>();
+        }
+        Ok(())
     }
 
     fn read_after_deserialization(
@@ -184,11 +228,11 @@ mod tests {
 
     use aws_smithy_runtime_api::client::{
         interceptors::{
+            Intercept,
             context::{
                 AfterDeserializationInterceptorContextRef, FinalizerInterceptorContextRef, Input,
                 InterceptorContext, Output,
             },
-            Intercept,
         },
         runtime_components::RuntimeComponentsBuilder,
     };
@@ -197,7 +241,7 @@ mod tests {
     use http::{HeaderMap, HeaderValue, Version};
     use inventory_core::record::{Record, Value};
 
-    use super::{response_capture, ResponseBodyEof, ResponseCapture, ResponseMetadata};
+    use super::{ResponseBodyEof, ResponseCapture, ResponseMetadata, response_capture};
     use crate::error::SdkServiceError;
     use std::fmt::Debug;
     use std::{
@@ -365,5 +409,34 @@ mod tests {
             "decode duration captured",
         )?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod loopback_endpoint_tests {
+    use super::loopback_https_override;
+
+    #[test]
+    fn only_explicit_https_loopback_endpoints_qualify() {
+        for endpoint in [
+            "https://127.0.0.1:8443",
+            "https://localhost:8443/path",
+            "https://[::1]:8443",
+            "https://LOCALHOST",
+        ] {
+            assert!(loopback_https_override(endpoint), "{endpoint}");
+        }
+        for endpoint in [
+            "https://monitor.iotsitewise.us-east-1.amazonaws.com",
+            "https://localhost.example",
+            "https://127.1.example",
+            "https://10.0.0.1",
+            "https://example.com@127.0.0.1",
+            "http://127.0.0.1",
+            "127.0.0.1",
+            "https://[::]",
+        ] {
+            assert!(!loopback_https_override(endpoint), "{endpoint}");
+        }
     }
 }
