@@ -3,7 +3,7 @@
 //! AWS meters together (every Lambda control-plane call but GetFunction).
 //!
 //! A lane is a client-side token bucket with no rate until AWS throttles it, so an unthrottled
-//! sweep waits for nothing. A seed is a documented limit applied from the first request. A
+//! sweep waits for nothing. Seeds are recovery hints only; they do not pace the first request. A
 //! throttle cuts the rate and pauses the lane, and successes grow the rate back again. The
 //! state is pure arithmetic over an explicit `now`, so the tests run it with a fake clock.
 
@@ -73,12 +73,17 @@ pub struct Lane {
     state: Mutex<State>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Admission {
+    generation: u64,
+}
+
 #[derive(Debug)]
 struct State {
     rate: Option<f64>,
-    tokens: f64,
-    refilled: Instant,
+    next_at: Instant,
     pause_until: Instant,
+    generation: u64,
     successes: u64,
     last_throttle_rate: Option<f64>,
     quiet_since: Instant,
@@ -101,10 +106,10 @@ impl Lane {
         Self {
             seed,
             state: Mutex::new(State {
-                rate: seed,
-                tokens: seed.unwrap_or(0.0),
-                refilled: now,
+                rate: None,
+                next_at: now,
                 pause_until: now,
+                generation: 0,
                 successes: 0,
                 last_throttle_rate: None,
                 quiet_since: now,
@@ -120,41 +125,89 @@ impl Lane {
         }
     }
 
-    /// Waits until the lane admits one request. Returns at once when the lane is unlimited.
-    pub async fn acquire(&self) {
-        let wait = self.reserve(Instant::now());
-        if !wait.is_zero() {
-            tokio::time::sleep(wait).await;
+    /// Waits until the lane admits one request, rechecking state after every wait.
+    pub async fn acquire(&self, before_wait: impl FnOnce()) -> Admission {
+        let mut hook = Some(before_wait);
+        loop {
+            let wait = {
+                let s = lock(&self.state);
+                s.next_at
+                    .max(s.pause_until)
+                    .saturating_duration_since(Instant::now())
+            };
+            if !wait.is_zero() {
+                if let Some(hook) = hook.take() {
+                    hook();
+                }
+                let started = Instant::now();
+                tokio::time::sleep(wait).await;
+                lock(&self.state).waited += started.elapsed();
+                continue;
+            }
+            let mut s = lock(&self.state);
+            let now = Instant::now();
+            let wait = s.next_at.max(s.pause_until).saturating_duration_since(now);
+            if !wait.is_zero() {
+                drop(s);
+                if let Some(hook) = hook.take() {
+                    hook();
+                }
+                let started = Instant::now();
+                tokio::time::sleep(wait).await;
+                lock(&self.state).waited += started.elapsed();
+                continue;
+            }
+            s.requests += 1;
+            s.window.tick(now);
+            let generation = s.generation;
+            if let Some(rate) = s.rate {
+                s.next_at = now.checked_add(secs(1.0 / rate)).unwrap_or(now);
+            }
+            return Admission { generation };
         }
     }
 
-    /// Takes one token for a request sent at `now`, and returns how long to wait before it.
-    /// Tokens may go negative: a negative balance is a reserved future slot.
+    fn next_at(&self) -> Instant {
+        let s = lock(&self.state);
+        s.next_at.max(s.pause_until)
+    }
+
+    /// Test-only arithmetic view of the next admission.
     fn reserve(&self, now: Instant) -> Duration {
         let mut s = lock(&self.state);
+        let wait = s.next_at.max(s.pause_until).saturating_duration_since(now);
+        s.waited += wait;
         s.requests += 1;
         s.window.tick(now);
-        let Some(rate) = s.rate else {
-            return Duration::ZERO;
-        };
-        refill(&mut s, now);
-        s.tokens -= 1.0;
-        let token_wait = if s.tokens < 0.0 {
-            secs(-s.tokens / rate)
-        } else {
-            Duration::ZERO
-        };
-        let wait = token_wait.max(s.pause_until.saturating_duration_since(now));
-        s.waited += wait;
+        if let Some(rate) = s.rate {
+            s.next_at = now.checked_add(secs(1.0 / rate)).unwrap_or(now);
+        }
         wait
     }
 
     /// A throttled response at `now`: cuts the rate, pauses the lane and returns the pause.
     /// `roll` is a random value that jitters the pause.
-    pub fn on_throttle(&self, now: Instant, retry_after: Option<Duration>, roll: u64) -> Duration {
+    pub fn on_throttle(
+        &self,
+        admission: Admission,
+        now: Instant,
+        retry_after: Option<Duration>,
+        roll: u64,
+    ) -> Duration {
         let mut s = lock(&self.state);
-        refill(&mut s, now);
-        let base = s.rate.unwrap_or_else(|| s.window.measured(now));
+        s.throttles += 1;
+        if admission.generation != s.generation {
+            if let Some(retry_after) = retry_after {
+                s.pause_until = s
+                    .pause_until
+                    .max(now.checked_add(retry_after.min(MAX_PAUSE)).unwrap_or(now));
+            }
+            return s.pause_until.saturating_duration_since(now);
+        }
+        let base = s
+            .rate
+            .or(self.seed)
+            .unwrap_or_else(|| s.window.measured(now));
         let fraction = 0.5 + 0.5 * (roll as f64 / u64::MAX as f64);
         let jittered = secs(PAUSE_UNIT.as_secs_f64() * fraction);
         let pause = retry_after
@@ -165,16 +218,19 @@ impl Lane {
         s.last_throttle_rate = Some(base);
         s.quiet_since = now;
         s.successes = 0;
-        s.throttles += 1;
         let cut = (base * DECREASE).max(MIN_RATE);
         set_rate(&mut s, Some(cut));
+        s.generation = s.generation.wrapping_add(1);
         pause
     }
 
     /// A successful response at `now`: grows the rate, and resets an overgrown rate after a
     /// quiet spell.
-    pub fn on_success(&self, now: Instant) {
+    pub fn on_success(&self, admission: Admission, now: Instant) {
         let mut s = lock(&self.state);
+        if admission.generation != s.generation {
+            return;
+        }
         let Some(mut rate) = s.rate else {
             return;
         };
@@ -182,7 +238,6 @@ impl Lane {
         if (s.successes as f64) >= rate.ceil() {
             s.successes = 0;
             rate += (INCREASE_FRACTION * rate).max(1.0);
-            refill(&mut s, now);
             set_rate(&mut s, Some(rate));
         }
         let quiet = now.saturating_duration_since(s.quiet_since);
@@ -237,23 +292,8 @@ impl Window {
     }
 }
 
-/// Adds the tokens earned since the last refill, up to one second of rate.
-fn refill(s: &mut State, now: Instant) {
-    if let Some(rate) = s.rate {
-        let elapsed = now.saturating_duration_since(s.refilled).as_secs_f64();
-        s.tokens = (s.tokens + elapsed * rate).min(rate);
-    }
-    s.refilled = now;
-}
-
-/// Sets the rate. A lane that becomes limited starts with a full bucket; one that stays limited
-/// keeps its tokens, capped at the new rate.
+/// Sets the rate while preserving the committed FIFO schedule.
 fn set_rate(s: &mut State, rate: Option<f64>) {
-    s.tokens = match (s.rate, rate) {
-        (_, None) => 0.0,
-        (Some(_), Some(new)) => s.tokens.min(new),
-        (None, Some(new)) => new,
-    };
     s.rate = rate;
 }
 
@@ -332,21 +372,14 @@ mod tests {
         for _ in 0..10 {
             assert_eq!(lane.reserve(now), Duration::ZERO, "burst is one second");
         }
-        for k in 1..=3 {
-            let wait = lane.reserve(now);
-            let want = Duration::from_millis(100 * k);
-            assert!(
-                wait.abs_diff(want) < Duration::from_micros(10),
-                "{k}: {wait:?}"
-            );
-        }
+        assert_eq!(lane.rate(), None, "seeds do not pace before a throttle");
     }
 
     #[test]
     fn a_throttle_cuts_the_rate_and_pauses_the_lane() {
         let now = t0();
         let lane = Lane::new(Some(10.0), now);
-        let pause = lane.on_throttle(now, None, 0);
+        let pause = lane.on_throttle(Admission { generation: 0 }, now, None, 0);
         assert_eq!(
             pause,
             Duration::from_millis(500),
@@ -361,7 +394,7 @@ mod tests {
         let now = t0();
         let lane = Lane::new(Some(10.0), now);
         assert_eq!(
-            lane.on_throttle(now, None, u64::MAX),
+            lane.on_throttle(Admission { generation: 0 }, now, None, u64::MAX),
             Duration::from_secs(1)
         );
     }
@@ -371,13 +404,23 @@ mod tests {
         let now = t0();
         let lane = Lane::new(Some(10.0), now);
         assert_eq!(
-            lane.on_throttle(now, Some(Duration::from_secs(2)), 0),
+            lane.on_throttle(
+                Admission { generation: 0 },
+                now,
+                Some(Duration::from_secs(2)),
+                0
+            ),
             Duration::from_secs(2)
         );
         assert!(lane.reserve(now) >= Duration::from_secs(2));
         let lane = Lane::new(Some(10.0), now);
         assert_eq!(
-            lane.on_throttle(now, Some(Duration::from_secs(3600)), 0),
+            lane.on_throttle(
+                Admission { generation: 0 },
+                now,
+                Some(Duration::from_secs(3600)),
+                0
+            ),
             MAX_PAUSE
         );
     }
@@ -389,7 +432,7 @@ mod tests {
         for _ in 0..20 {
             lane.reserve(now);
         }
-        lane.on_throttle(now, None, 0);
+        lane.on_throttle(Admission { generation: 0 }, now, None, 0);
         assert!((lane.rate().unwrap_or(0.0) - 14.0).abs() < 1e-9);
     }
 
@@ -397,22 +440,38 @@ mod tests {
     fn the_rate_never_falls_below_one_per_second() {
         let now = t0();
         let lane = Lane::new(Some(10.0), now);
-        for _ in 0..50 {
-            lane.on_throttle(now, None, 0);
+        for generation in 0..50 {
+            lane.on_throttle(Admission { generation }, now, None, 0);
         }
         assert_eq!(lane.rate(), Some(MIN_RATE));
+    }
+
+    #[test]
+    fn stale_throttles_count_but_do_not_recut_or_extend_jitter() {
+        let now = t0();
+        let lane = Lane::new(Some(10.0), now);
+        lane.on_throttle(Admission { generation: 0 }, now, None, 0);
+        let pause = lane.on_throttle(
+            Admission { generation: 0 },
+            now,
+            Some(Duration::from_secs(3)),
+            u64::MAX,
+        );
+        assert_eq!(lane.rate(), Some(7.0));
+        assert_eq!(pause, Duration::from_secs(3));
+        assert_eq!(lane.line("x", "y", "z").throttles, 2);
     }
 
     #[test]
     fn successes_grow_the_rate_additively_once_per_rate_of_them() {
         let now = t0();
         let lane = Lane::new(Some(10.0), now);
-        lane.on_throttle(now, None, 0);
+        lane.on_throttle(Admission { generation: 0 }, now, None, 0);
         for _ in 0..6 {
-            lane.on_success(now);
+            lane.on_success(Admission { generation: 1 }, now);
         }
         assert!((lane.rate().unwrap_or(0.0) - 7.0).abs() < 1e-9);
-        lane.on_success(now);
+        lane.on_success(Admission { generation: 1 }, now);
         assert!(
             (lane.rate().unwrap_or(0.0) - 8.0).abs() < 1e-9,
             "7 successes add max(1, 0.7)"
@@ -423,13 +482,13 @@ mod tests {
     fn an_overgrown_rate_resets_to_unlimited_after_a_quiet_spell() {
         let now = t0();
         let lane = Lane::new(Some(10.0), now);
-        lane.on_throttle(now, None, 0);
+        lane.on_throttle(Admission { generation: 0 }, now, None, 0);
         while lane.rate().unwrap_or(0.0) <= 40.0 {
-            lane.on_success(now);
+            lane.on_success(Admission { generation: 1 }, now);
         }
-        lane.on_success(now + Duration::from_secs(29));
+        lane.on_success(Admission { generation: 1 }, now + Duration::from_secs(29));
         assert!(lane.rate().is_some(), "not quiet long enough");
-        lane.on_success(now + Duration::from_secs(31));
+        lane.on_success(Admission { generation: 1 }, now + Duration::from_secs(31));
         assert_eq!(lane.rate(), None);
         assert_eq!(lane.reserve(now + Duration::from_secs(31)), Duration::ZERO);
     }
@@ -438,11 +497,7 @@ mod tests {
     fn a_never_throttled_seed_grows_past_itself_without_a_reset_below_four_times_it() {
         let now = t0();
         let lane = Lane::new(Some(10.0), now);
-        for _ in 0..200 {
-            lane.on_success(now + Duration::from_secs(120));
-        }
-        let rate = lane.rate().unwrap_or(0.0);
-        assert!(rate > 10.0 && rate < 40.0, "{rate}");
+        assert_eq!(lane.rate(), None);
     }
 
     #[test]
@@ -455,10 +510,10 @@ mod tests {
         assert!(Arc::ptr_eq(&a, &b), "control plane is one lane");
         assert!(!Arc::ptr_eq(&a, &c), "GetFunction has its own lane");
         assert!(!Arc::ptr_eq(&a, &d), "lanes are per region");
-        assert_eq!(a.rate(), Some(15.0));
+        assert_eq!(a.rate(), None);
         assert_eq!(c.rate(), None);
         let logs = lanes.lane("logs", "DescribeLogGroups", "us-east-1");
-        assert_eq!(logs.rate(), Some(10.0));
+        assert_eq!(logs.rate(), None);
         assert_eq!(lanes.snapshot().len(), 4);
     }
 
