@@ -396,14 +396,18 @@ pub(crate) fn plan_op(
                 .page_size
                 .filter(|(p, _)| *p == n.as_str())
                 .map(|(_, s)| s);
+            // An explicit size is the operation's documented maximum. It may sit below a range
+            // the model shares with other operations (KMS LimitType allows 1000, ListAliases
+            // allows 100), so it wins. Only a size above the model's maximum is clamped.
             let size = match (model_max, set) {
-                (Some(max), Some(s)) if max != s => {
+                (Some(max), Some(s)) if s > max => {
                     warnings.push(format!(
-                        "{n}: page size override {s} differs from the model maximum {max}; using {max}"
+                        "{n}: page size override {s} exceeds the model maximum {max}; using {max}"
                     ));
                     Some(max)
                 }
-                (max, set) => max.or(set),
+                (_, Some(s)) => Some(s),
+                (max, None) => max,
             };
             match size {
                 Some(size) if kind == InKind::Int => {
@@ -1007,6 +1011,34 @@ mod tests {
         assert!(plan.tree.entries.is_empty());
         assert_eq!(plan.item_target, "t#OpOut");
         assert_eq!(plan.max_page_size, None);
+    }
+
+    #[test]
+    fn explicit_page_size_below_the_model_range_wins() {
+        // ListAliases-like: the model allows up to 1000, the documented maximum is 100.
+        let root = model(&NESTED.replace("\"max\":100}", "\"max\":1000}"));
+        let m = Model::parse(&root).unwrap();
+        let spec = OpSpec {
+            page_size: Some(("MaxItems", 100)),
+            ..spec(None)
+        };
+        let plan = plan_op(&m, "t#Op", &spec, "svc").unwrap();
+        assert_eq!(plan.max_page_size, Some(100));
+        assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
+    }
+
+    #[test]
+    fn explicit_page_size_above_the_model_maximum_is_clamped_with_a_warning() {
+        let root = model(NESTED);
+        let m = Model::parse(&root).unwrap();
+        let spec = OpSpec {
+            page_size: Some(("MaxItems", 500)),
+            ..spec(None)
+        };
+        let plan = plan_op(&m, "t#Op", &spec, "svc").unwrap();
+        assert_eq!(plan.max_page_size, Some(100));
+        assert_eq!(plan.warnings.len(), 1, "{:?}", plan.warnings);
+        assert!(plan.warnings[0].contains("exceeds the model maximum 100"));
     }
 
     #[test]
