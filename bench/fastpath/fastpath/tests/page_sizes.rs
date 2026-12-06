@@ -57,16 +57,25 @@ fn kms_list_aliases_sends_limit_100_and_list_keys_1000() {
     assert_eq!(number_after(&keys, "\"Limit\":"), Some(1000), "{keys}");
 }
 
+/// Every whole number in `text`, so `100` is not found inside `1000`.
+fn numbers_in(text: &str) -> Vec<i64> {
+    text.split(|c: char| !c.is_ascii_digit())
+        .filter_map(|run| run.parse().ok())
+        .collect()
+}
+
 #[test]
 fn every_op_with_a_page_size_puts_that_size_in_its_first_request() {
     // Smoke check over the whole registry: the size is in the request, not only in META.
+    // The key differs by protocol and is pinned per operation by the tests above, so this
+    // checks the exact value as a whole number.
     for entry in ops::ALL {
         let Some(max) = entry.meta.max_page_size else {
             continue;
         };
         let text = first_page(entry);
         assert!(
-            text.contains(&max.to_string()),
+            numbers_in(&text).contains(&max),
             "{}: page size {max} missing from {text}",
             entry.meta.operation
         );
