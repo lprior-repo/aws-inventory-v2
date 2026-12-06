@@ -80,6 +80,8 @@ pub struct Override {
     index: usize,
 }
 
+const MAX_TOKEN_CAPACITY: f64 = 9_007_199_254_740_992.0; // 2^53
+
 /// Parses `svc[:op]=C/R`. Names match as `--deny` names do: case and `-`/`_` do not count.
 pub fn parse_override(text: &str, index: usize) -> Result<Override, String> {
     let bad = || format!("--throttle-bucket expects svc[:op]=C/R, got {text:?}");
@@ -87,9 +89,9 @@ pub fn parse_override(text: &str, index: usize) -> Result<Override, String> {
     let (capacity, rate) = rates.split_once('/').ok_or_else(bad)?;
     let capacity: f64 = capacity.trim().parse().map_err(|_| bad())?;
     let rate: f64 = rate.trim().parse().map_err(|_| bad())?;
-    if !(capacity >= 1.0 && capacity.is_finite()) || !(rate > 0.0 && rate.is_finite()) {
+    if !(1.0..=MAX_TOKEN_CAPACITY).contains(&capacity) || !(rate > 0.0 && rate.is_finite()) {
         return Err(format!(
-            "--throttle-bucket {text:?}: C must be at least 1 and R above 0"
+            "--throttle-bucket {text:?}: C must be finite and between 1 and {MAX_TOKEN_CAPACITY}, and R must be finite and above 0"
         ));
     }
     let (service, op) = match target.split_once(':') {
@@ -184,6 +186,9 @@ impl Throttles {
         body: &[u8],
         now: Duration,
     ) -> bool {
+        if !self.enabled() {
+            return false;
+        }
         let Some(class) = self.class_for(svc, op, body) else {
             return false;
         };
@@ -208,6 +213,9 @@ impl Throttles {
 
     /// `limited_at` at the mock's own clock.
     pub fn limited(&self, svc: &str, region: &str, op: &str, body: &[u8]) -> bool {
+        if !self.enabled() {
+            return false;
+        }
         self.limited_at(svc, region, op, body, self.origin.elapsed())
     }
 
@@ -353,11 +361,19 @@ fn filtered_table(op: &str) -> Option<Filtered> {
 /// values, and no wildcard in any value.
 fn id_filter_applies(pairs: &[(String, String)], names: &[&str]) -> bool {
     // The indexes N of the `Filter.N` entries that name an ID filter.
-    let numbers: Vec<&str> = pairs
-        .iter()
-        .filter(|(k, v)| names.contains(&v.as_str()) && is_filter_name_key(k))
-        .filter_map(|(k, _)| k.strip_prefix("Filter.")?.strip_suffix(".Name"))
-        .collect();
+    let mut numbers = Vec::new();
+    for (key, value) in pairs {
+        let Some(number) = key
+            .strip_prefix("Filter.")
+            .and_then(|rest| rest.strip_suffix(".Name"))
+        else {
+            continue;
+        };
+        if !names.contains(&value.as_str()) {
+            return false;
+        }
+        numbers.push(number);
+    }
     if numbers.is_empty() {
         return false;
     }
@@ -370,18 +386,22 @@ fn id_filter_applies(pairs: &[(String, String)], names: &[&str]) -> bool {
             continue;
         };
         if !numbers.contains(&n) {
-            continue;
+            return false;
         }
-        if v.contains('*') || v.contains('?') {
+        if v.is_empty() || v.contains('*') || v.contains('?') {
             return false;
         }
         values += 1;
     }
-    values <= 1000
-}
-
-fn is_filter_name_key(key: &str) -> bool {
-    key.starts_with("Filter.") && key.ends_with(".Name")
+    values > 0
+        && values <= 1000
+        && numbers.iter().all(|number| {
+            pairs.iter().any(|(key, value)| {
+                key.strip_prefix("Filter.")
+                    .and_then(|rest| rest.strip_prefix(number))
+                    .is_some_and(|rest| rest.starts_with(".Value.") && !value.is_empty())
+            })
+        })
 }
 
 /// Keys that start with `prefix` (all keys for `""`).
@@ -554,6 +574,16 @@ mod tests {
             "Action=DescribeInstances&Filter.1.Name=tag%3Aenv&Filter.1.Value.1=prod",
         );
         assert_eq!(tag.key, "ec2:DescribeInstances:standard");
+        let mixed = ec2(
+            "DescribeInstances",
+            "Action=DescribeInstances&Filter.1.Name=instance-id&Filter.1.Value.1=i-1&Filter.2.Name=tag%3Aenv&Filter.2.Value.1=prod",
+        );
+        assert_eq!(mixed.key, "ec2:DescribeInstances:standard");
+        let empty = ec2(
+            "DescribeInstances",
+            "Action=DescribeInstances&Filter.1.Name=instance-id&Filter.1.Value.1=",
+        );
+        assert_eq!(empty.key, "ec2:DescribeInstances:standard");
     }
 
     #[test]
@@ -597,11 +627,28 @@ mod tests {
     #[test]
     fn bad_overrides_are_refused() {
         for bad in [
-            "ec2", "ec2=5", "ec2=0/1", "ec2=5/0", "ec2:=5/1", ":Op=5/1", "ec2=x/1",
+            "ec2",
+            "ec2=5",
+            "ec2=0/1",
+            "ec2=5/0",
+            "ec2:=5/1",
+            ":Op=5/1",
+            "ec2=x/1",
+            "ec2=18446744073709551616/1",
+            "ec2=0.5/1",
+            "ec2=NaN/1",
+            "ec2=inf/1",
+            "ec2=1/inf",
         ] {
             assert!(parse_override(bad, 0).is_err(), "{bad} should be refused");
         }
         assert!(parse_override("ec2:DescribeInstances=50/10", 0).is_ok());
+        assert!(parse_override("ec2=9007199254740992/1", 0).is_ok());
+        assert!(parse_override("ec2=9007199254740994/1", 0).is_err());
+        let capacity_error = parse_override("ec2=9007199254740994/1", 0).unwrap_err();
+        assert!(capacity_error.contains("9007199254740992"));
+        let rate_error = parse_override("ec2=1/inf", 0).unwrap_err();
+        assert!(rate_error.contains("R must be finite"));
     }
 
     #[test]
@@ -628,6 +675,16 @@ mod tests {
             snap["buckets"]["ec2/us-east-1/ec2:DescribeVolumes:unfiltered"]["admitted"],
             50
         );
+    }
+
+    #[test]
+    fn connections_share_the_same_service_region_class_bucket() {
+        let t = Throttles::new(false, &["ec2:DescribeVolumes=2/1".into()]).unwrap();
+        let body = b"Action=DescribeVolumes";
+        assert!(!t.limited_at("ec2", "us-east-1", "DescribeVolumes", body, Duration::ZERO));
+        assert!(!t.limited_at("ec2", "us-east-1", "DescribeVolumes", body, Duration::ZERO));
+        assert!(t.limited_at("ec2", "us-east-1", "DescribeVolumes", body, Duration::ZERO));
+        assert!(!t.limited_at("ec2", "eu-west-1", "DescribeVolumes", body, Duration::ZERO));
     }
 
     #[test]
