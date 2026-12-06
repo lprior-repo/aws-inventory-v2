@@ -255,6 +255,7 @@ pub(crate) fn failed(target: &Target, error: RunFailure, started: Instant) -> Ac
         pages: 0,
         scopes_complete: 0,
         scopes_incomplete: 0,
+        incomplete_scopes: None,
         work_remaining: 0,
         api_attempts: 0,
         api_retries: 0,

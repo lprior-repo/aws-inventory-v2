@@ -14,6 +14,30 @@ pub enum Outcome {
     ContractMismatch,
 }
 
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IncompleteScopes {
+    pub partial: u64,
+    pub inaccessible: u64,
+    pub unsupported: u64,
+    pub failed: u64,
+    pub unobserved: u64,
+}
+
+impl IncompleteScopes {
+    fn count(self) -> Option<u64> {
+        [
+            self.partial,
+            self.inaccessible,
+            self.unsupported,
+            self.failed,
+            self.unobserved,
+        ]
+        .into_iter()
+        .try_fold(0, u64::checked_add)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AccountReport {
@@ -29,6 +53,8 @@ pub struct AccountReport {
     pub pages: u64,
     pub scopes_complete: u64,
     pub scopes_incomplete: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub incomplete_scopes: Option<IncompleteScopes>,
     pub work_remaining: u64,
     pub api_attempts: u64,
     pub api_retries: u64,
@@ -59,6 +85,12 @@ impl AccountOutcome {
             return Err(Error::Setting(
                 "complete account report contains unfinished work or an error",
             ));
+        }
+        if report
+            .incomplete_scopes
+            .is_some_and(|scopes| scopes.count() != Some(report.scopes_incomplete))
+        {
+            return Err(Error::Setting("incomplete scope totals disagree"));
         }
         if report
             .error_code

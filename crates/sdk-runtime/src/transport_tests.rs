@@ -512,6 +512,39 @@ fn loopback_metadata_connector(
 }
 
 #[tokio::test]
+async fn socket_budget_timeout_does_not_open_the_waiting_origins_circuit() -> TestResult {
+    use std::time::Duration;
+    use tokio::net::TcpListener;
+    use tower_service::Service;
+
+    let first = TcpListener::bind("127.0.0.1:0").await?;
+    let second = TcpListener::bind("127.0.0.1:0").await?;
+    let (mut connector, idle) = loopback_metadata_connector(Duration::from_secs(3))?;
+    let first_address = first.local_addr()?;
+    let second_address = second.local_addr()?;
+    let _first_request = idle.begin_request(format!("http://{first_address}").into());
+    let _second_request = idle.begin_request(format!("http://{second_address}").into());
+    let held = connector
+        .call(format!("http://{first_address}/").parse()?)
+        .await?;
+    let waiting: http::Uri = format!("http://{second_address}/").parse()?;
+    connector.connect_timeout = Duration::from_millis(10);
+    let blocked = connector
+        .call(waiting.clone())
+        .await
+        .err()
+        .ok_or("a second socket exceeded the connection budget")?;
+    ensure(
+        blocked.kind() == std::io::ErrorKind::TimedOut,
+        "connection budget wait should time out",
+    )?;
+    drop(held);
+    connector.connect_timeout = Duration::from_secs(3);
+    connector.call(waiting).await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn refused_origin_fails_fast_while_its_circuit_is_open() -> TestResult {
     use std::time::{Duration, Instant};
 

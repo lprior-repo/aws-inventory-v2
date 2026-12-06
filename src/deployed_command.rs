@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use inventory_core::{
     catalog::Catalog,
     record::{KeyRef, MapRef, ValueRef},
@@ -6,6 +6,7 @@ use inventory_core::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::{BTreeMap, HashMap},
     fs::File,
     io::{BufRead, BufReader, Read, Write},
     path::Path,
@@ -23,6 +24,7 @@ struct Header<'a> {
 
 #[derive(Deserialize)]
 struct Row<'a> {
+    account: &'a str,
     kind: &'a str,
     record_cbor_hex: &'a str,
 }
@@ -32,6 +34,7 @@ pub(super) struct Counts {
     deployed: u64,
     excluded: u64,
     unclassified: u64,
+    unclassified_kinds: BTreeMap<String, u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,33 +45,148 @@ enum Deployment {
 }
 
 #[derive(Clone, Copy)]
-enum Evidence {
-    NonDefault(&'static str),
-    TextIn(&'static [&'static str], &'static [&'static str]),
-    NotDefaultGroup,
-    CustomerRole,
+enum Test {
+    In(&'static [&'static str]),
+    Prefix(&'static [&'static str]),
+    Account,
+}
+
+impl Test {
+    fn matches(self, text: &str, account: &str) -> bool {
+        match self {
+            Self::In(values) => values.contains(&text),
+            Self::Prefix(prefixes) => prefixes.iter().any(|prefix| text.starts_with(prefix)),
+            Self::Account => text == account,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Rule {
+    Always(Deployment),
+    Flag {
+        field: &'static str,
+        when_true: Deployment,
+        when_false: Deployment,
+    },
+    Text {
+        path: &'static [&'static str],
+        test: Test,
+        matched: Deployment,
+        unmatched: Deployment,
+    },
+    InternetGateway,
+    RouteTable,
+    DhcpOptions,
+}
+
+type VpcDefaults = HashMap<String, bool>;
+
+const fn aws_default(path: &'static [&'static str], test: Test) -> Rule {
+    Rule::Text {
+        path,
+        test,
+        matched: Deployment::Excluded,
+        unmatched: Deployment::Deployed,
+    }
 }
 
 pub(super) fn run(input: &Path, catalog_path: &Path) -> Result<Counts> {
     let bytes = crate::catalog::read_catalog(catalog_path)?;
     let digest = base16ct::lower::encode_string(&Sha256::digest(&bytes));
     let catalog = Catalog::borrow(&bytes)?;
-    let input = File::open(input).with_context(|| format!("opening {}", input.display()))?;
+    let vpcs = scan_vpcs(open_export(input)?, catalog, &digest)?;
     let mut output = std::io::BufWriter::new(std::io::stdout().lock());
-    let counts = select(BufReader::new(input), &mut output, catalog, &digest)?;
+    let counts = select(open_export(input)?, &mut output, catalog, &vpcs, &digest)?;
     output.flush()?;
     Ok(counts)
 }
 
+fn open_export(input: &Path) -> Result<BufReader<File>> {
+    let file = File::open(input).with_context(|| format!("opening {}", input.display()))?;
+    Ok(BufReader::new(file))
+}
+
+fn scan_vpcs(input: impl BufRead, catalog: Catalog<'_>, digest: &str) -> Result<VpcDefaults> {
+    let mut vpcs = VpcDefaults::new();
+    for_each_row(input, digest, |row, _| {
+        if row.kind != "AWS::EC2::VPC" {
+            return Ok(());
+        }
+        let bytes = record_bytes(row.record_cbor_hex)?;
+        let root = MapRef::from_bytes(&bytes)?;
+        if let (Some(id), Some(default)) = (
+            text(root, &["VpcId"], catalog)?,
+            flag(root, "IsDefault", catalog)?,
+        ) {
+            vpcs.insert(id.to_owned(), default);
+        }
+        Ok(())
+    })?;
+    Ok(vpcs)
+}
+
 fn select(
-    mut input: impl BufRead,
+    input: impl BufRead,
     mut output: impl Write,
     catalog: Catalog<'_>,
+    vpcs: &VpcDefaults,
     digest: &str,
 ) -> Result<Counts> {
+    let mut counts = Counts::default();
+    for_each_row(input, digest, |row, line| {
+        let kind = row.kind;
+        let deployment = classify(row, catalog, vpcs)?;
+        if deployment == Deployment::Deployed {
+            output.write_all(line)?;
+        }
+        counts.record(kind, deployment)
+    })?;
+    Ok(counts)
+}
+
+impl Counts {
+    fn record(&mut self, kind: &str, deployment: Deployment) -> Result<()> {
+        let total = match deployment {
+            Deployment::Deployed => &mut self.deployed,
+            Deployment::Excluded => &mut self.excluded,
+            Deployment::Unclassified => {
+                if let Some(count) = self.unclassified_kinds.get_mut(kind) {
+                    bump(count)?;
+                } else {
+                    self.unclassified_kinds.insert(kind.to_owned(), 1);
+                }
+                &mut self.unclassified
+            }
+        };
+        bump(total)
+    }
+}
+
+fn bump(count: &mut u64) -> Result<()> {
+    *count = count
+        .checked_add(1)
+        .context("inventory row count overflow")?;
+    Ok(())
+}
+
+fn for_each_row(
+    mut input: impl BufRead,
+    digest: &str,
+    mut each: impl FnMut(Row<'_>, &[u8]) -> Result<()>,
+) -> Result<()> {
     let mut line = Vec::new();
     ensure!(read_line(&mut input, &mut line)?, "missing export header");
-    let header: Header<'_> = serde_json::from_slice(&line)?;
+    check_header(&line, digest)?;
+    while read_line(&mut input, &mut line)? {
+        let row: Row<'_> = serde_json::from_slice(&line)?;
+        each(row, &line)?;
+    }
+    Ok(())
+}
+
+fn check_header(line: &[u8], digest: &str) -> Result<()> {
+    let header: Header<'_> = serde_json::from_slice(line)?;
     ensure!(
         header.artifact == "aws-inventory.native-export"
             && header.version == 1
@@ -79,22 +197,7 @@ fn select(
         header.catalog_digest == digest,
         "export catalog does not match"
     );
-    let mut counts = Counts::default();
-    while read_line(&mut input, &mut line)? {
-        let row: Row<'_> = serde_json::from_slice(&line)?;
-        let count = match classify(row, catalog)? {
-            Deployment::Deployed => {
-                output.write_all(&line)?;
-                &mut counts.deployed
-            }
-            Deployment::Excluded => &mut counts.excluded,
-            Deployment::Unclassified => &mut counts.unclassified,
-        };
-        *count = count
-            .checked_add(1)
-            .context("inventory row count overflow")?;
-    }
-    Ok(counts)
+    Ok(())
 }
 
 fn read_line(input: &mut impl BufRead, line: &mut Vec<u8>) -> Result<bool> {
@@ -106,30 +209,194 @@ fn read_line(input: &mut impl BufRead, line: &mut Vec<u8>) -> Result<bool> {
     Ok(true)
 }
 
-fn classify(row: Row<'_>, catalog: Catalog<'_>) -> Result<Deployment> {
-    let evidence = match row.kind {
-        "AWS::EC2::Instance" => Evidence::TextIn(
-            &["State", "Name"],
-            &["pending", "running", "stopping", "stopped"],
+fn record_bytes(hex: &str) -> Result<Vec<u8>> {
+    base16ct::lower::decode_vec(hex).map_err(|_| anyhow!("invalid record CBOR hex"))
+}
+
+fn rule(kind: &str) -> Option<Rule> {
+    use Deployment::{Deployed, Excluded, Unclassified};
+    Some(match kind {
+        "AWS::EC2::Instance" => Rule::Text {
+            path: &["State", "Name"],
+            test: Test::In(&["pending", "running", "stopping", "stopped"]),
+            matched: Deployed,
+            unmatched: Excluded,
+        },
+        "AWS::EC2::VPC" | "AWS::EC2::NetworkAcl" => Rule::Flag {
+            field: "IsDefault",
+            when_true: Excluded,
+            when_false: Deployed,
+        },
+        "AWS::EC2::Subnet" => Rule::Flag {
+            field: "DefaultForAz",
+            when_true: Excluded,
+            when_false: Deployed,
+        },
+        "AWS::EC2::SecurityGroup" => aws_default(&["GroupName"], Test::In(&["default"])),
+        "AWS::EC2::InternetGateway" => Rule::InternetGateway,
+        "AWS::EC2::RouteTable" => Rule::RouteTable,
+        "AWS::EC2::DHCPOptions" => Rule::DhcpOptions,
+        "AWS::EC2::PrefixList" => Rule::Text {
+            path: &["OwnerId"],
+            test: Test::Account,
+            matched: Deployed,
+            unmatched: Excluded,
+        },
+        "AWS::ApiOnly::AccountAccountInformation"
+        | "AWS::ApiOnly::AccountRegion"
+        | "AWS::ApiOnly::BedrockGetProjectResponse"
+        | "AWS::ApiOnly::BedrockGetTrustedAccessProgramResponse"
+        | "AWS::ApiOnly::BedrockAgentCoreControlGetAgentInsightStoreResponse"
+        | "AWS::ApiOnly::Ec2AccountAttribute"
+        | "AWS::ApiOnly::Ec2ClassicLinkDnsSupport"
+        | "AWS::ApiOnly::Ec2IdFormat"
+        | "AWS::ApiOnly::Ec2IamInstanceProfileAssociation"
+        | "AWS::ApiOnly::Ec2InstanceStatus"
+        | "AWS::ApiOnly::Ec2PrincipalIdFormat"
+        | "AWS::ApiOnly::Ec2SecurityGroupForVpc"
+        | "AWS::ApiOnly::Ec2TagDescription"
+        | "AWS::ApiOnly::Ec2VolumeStatus"
+        | "AWS::ApiOnly::Ec2VpcClassicLink"
+        | "AWS::ApiOnly::Ec2VpcEncryptionNonCompliantResource"
+        | "AWS::ApiOnly::EcsAccountSetting"
+        | "AWS::ApiOnly::ElasticLoadBalancingV2AccountLimit"
+        | "AWS::ApiOnly::IAMPolicyVersion"
+        | "AWS::ApiOnly::KMSKeyPolicy"
+        | "AWS::ApiOnly::RdsAccountQuota"
+        | "AWS::ApiOnly::Route53FirewallConfig"
+        | "AWS::ApiOnly::Route53ResolverConfig"
+        | "AWS::ApiOnly::SSMAssociationVersion"
+        | "AWS::ApiOnly::SecurityHubAccountFreeTrialStatus"
+        | "AWS::ApiOnly::ServiceQuotaChangeRequest"
+        | "AWS::ApiGateway::Account"
+        | "AWS::EC2::VPCBlockPublicAccessOptions"
+        | "AWS::Logs::LogStream" => Rule::Always(Excluded),
+        "AWS::EC2::NetworkInterface" => Rule::Flag {
+            field: "RequesterManaged",
+            when_true: Unclassified,
+            when_false: Deployed,
+        },
+        "AWS::IAM::Role" => aws_default(
+            &["Path"],
+            Test::Prefix(&["/aws-service-role/", "/aws-reserved/"]),
         ),
-        "AWS::EC2::VPC" | "AWS::EC2::NetworkAcl" => Evidence::NonDefault("IsDefault"),
-        "AWS::EC2::Subnet" => Evidence::NonDefault("DefaultForAz"),
-        "AWS::EC2::SecurityGroup" => Evidence::NotDefaultGroup,
-        "AWS::IAM::Role" => Evidence::CustomerRole,
-        "AWS::KMS::Key" => Evidence::TextIn(&["KeyManager"], &["CUSTOMER"]),
-        "AWS::CloudFormation::Stack" => Evidence::TextIn(
-            &["StackStatus"],
-            &[
+        "AWS::IAM::ManagedPolicy" => aws_default(&["Arn"], Test::Prefix(&["arn:aws:iam::aws:"])),
+        "AWS::SSM::Document" => Rule::Text {
+            path: &["Owner"],
+            test: Test::Account,
+            matched: Deployed,
+            unmatched: Unclassified,
+        },
+        "AWS::KMS::Key" => Rule::Text {
+            path: &["KeyManager"],
+            test: Test::In(&["CUSTOMER"]),
+            matched: Deployed,
+            unmatched: Excluded,
+        },
+        "AWS::KMS::Alias" => aws_default(&["AliasName"], Test::Prefix(&["alias/aws/"])),
+        "AWS::CloudFormation::Stack" | "AWS::ApiOnly::CloudFormationStack" => Rule::Text {
+            path: &["StackStatus"],
+            test: Test::In(&[
                 "CREATE_COMPLETE",
                 "UPDATE_COMPLETE",
                 "UPDATE_ROLLBACK_COMPLETE",
                 "IMPORT_COMPLETE",
                 "IMPORT_ROLLBACK_COMPLETE",
-            ],
+            ]),
+            matched: Deployed,
+            unmatched: Excluded,
+        },
+        "AWS::ElastiCache::ParameterGroup" => {
+            aws_default(&["CacheParameterGroupName"], Test::Prefix(&["default."]))
+        }
+        "AWS::ElastiCache::User" => {
+            aws_default(&["UserName"], Test::In(&["default", "default.iam-user"]))
+        }
+        "AWS::ElastiCache::UserGroup" => {
+            aws_default(&["UserGroupId"], Test::In(&["default.iam-user-group"]))
+        }
+        "AWS::MemoryDB::ParameterGroup" => aws_default(&["Name"], Test::Prefix(&["default."])),
+        "AWS::MemoryDB::ACL" => aws_default(&["Name"], Test::In(&["open-access"])),
+        "AWS::MemoryDB::User" => aws_default(&["Name"], Test::In(&["default"])),
+        "AWS::DAX::ParameterGroup" => {
+            aws_default(&["ParameterGroupName"], Test::Prefix(&["default."]))
+        }
+        "AWS::CodeDeploy::DeploymentConfig" => aws_default(
+            &["deploymentConfigName"],
+            Test::Prefix(&["CodeDeployDefault."]),
+        ),
+        "AWS::AppConfig::DeploymentStrategy" => aws_default(&["Id"], Test::Prefix(&["AppConfig."])),
+        "AWS::MediaLive::CloudWatchAlarmTemplate" => {
+            aws_default(&["Name"], Test::Prefix(&["AWS-"]))
+        }
+        "AWS::MediaLive::CloudWatchAlarmTemplateGroup" => {
+            aws_default(&["Id"], Test::Prefix(&["aws-"]))
+        }
+        "AWS::MediaConvert::Queue" => aws_default(&["Type"], Test::In(&["SYSTEM"])),
+        "AWS::AppRunner::AutoScalingConfiguration" => aws_default(
+            &["AutoScalingConfigurationName"],
+            Test::In(&["DefaultConfiguration"]),
+        ),
+        "AWS::AppRunner::ObservabilityConfiguration" => aws_default(
+            &["ObservabilityConfigurationName"],
+            Test::In(&["DefaultConfiguration"]),
+        ),
+        "AWS::SMSVOICE::OptOutList" => aws_default(&["OptOutListName"], Test::In(&["Default"])),
+        "AWS::IoT::DomainConfiguration" => {
+            aws_default(&["domainConfigurationName"], Test::Prefix(&["iot:"]))
+        }
+        "AWS::Athena::DataCatalog" => aws_default(&["CatalogName"], Test::In(&["AwsDataCatalog"])),
+        "AWS::Athena::WorkGroup" => aws_default(&["Name"], Test::In(&["primary"])),
+        "AWS::Events::EventBus" | "AWS::ApiOnly::EventBridgeEventBus" => {
+            aws_default(&["Name"], Test::In(&["default"]))
+        }
+        "AWS::Scheduler::ScheduleGroup" => aws_default(&["Name"], Test::In(&["default"])),
+        "AWS::XRay::SamplingRule" => {
+            aws_default(&["SamplingRule", "RuleName"], Test::In(&["Default"]))
+        }
+        "AWS::CloudTrail::Channel" => {
+            aws_default(&["Name"], Test::Prefix(&["aws-service-channel/"]))
+        }
+        "AWS::Route53Resolver::ResolverRule" => {
+            aws_default(&["OwnerId"], Test::In(&["Route 53 Resolver"]))
+        }
+        "AWS::Route53Resolver::ResolverRuleAssociation" => {
+            aws_default(&["Name"], Test::In(&["System Rule Association"]))
+        }
+        "AWS::Cassandra::Keyspace" | "AWS::Cassandra::Table" => aws_default(
+            &["keyspaceName"],
+            Test::In(&[
+                "system",
+                "system_multiregion_info",
+                "system_schema",
+                "system_schema_mcs",
+            ]),
+        ),
+        "AWS::AppFlow::Connector" => Rule::Text {
+            path: &["connectorOwner"],
+            test: Test::In(&["AWS"]),
+            matched: Excluded,
+            unmatched: Unclassified,
+        },
+        "AWS::XRay::Group" => aws_default(&["GroupName"], Test::In(&["Default"])),
+        "AWS::ApiOnly::XRayIndexingRule" => aws_default(&["Name"], Test::In(&["Default"])),
+        "AWS::ApiOnly::BedrockProject" => aws_default(&["name"], Test::In(&["default"])),
+        "AWS::ApiOnly::BedrockAgentCoreControlAgentInsightStore" => Rule::Text {
+            path: &["enablementStatus"],
+            test: Test::In(&["ENABLED"]),
+            matched: Deployed,
+            unmatched: Excluded,
+        },
+        "AWS::ApiOnly::CloudWatchOmniView" => aws_default(&["type"], Test::In(&["MANAGED"])),
+        "AWS::ApiOnly::CloudWatchDataset" => aws_default(&["DatasetId"], Test::In(&["default"])),
+        "AWS::ApiOnly::SageMakerResourceCatalog" => aws_default(
+            &["ResourceCatalogName"],
+            Test::In(&["DefaultFeatureGroupCatalog"]),
         ),
         "AWS::ApiGatewayV2::Api"
         | "AWS::ApiGatewayV2::Route"
         | "AWS::Bedrock::ApplicationInferenceProfile"
+        | "AWS::Budgets::Budget"
         | "AWS::Bedrock::Guardrail"
         | "AWS::CertificateManager::Certificate"
         | "AWS::CloudFormation::StackSet"
@@ -149,38 +416,167 @@ fn classify(row: Row<'_>, catalog: Catalog<'_>) -> Result<Deployment> {
         | "AWS::IAM::OIDCProvider"
         | "AWS::IAM::SAMLProvider"
         | "AWS::IAM::User"
+        | "AWS::Logs::DeliverySource"
+        | "AWS::Logs::LogGroup"
         | "AWS::Lambda::Function"
         | "AWS::RDS::DBInstance"
         | "AWS::RDS::DBCluster"
         | "AWS::S3::Bucket"
         | "AWS::Scheduler::Schedule"
         | "AWS::SecretsManager::Secret"
+        | "AWS::SSM::Association"
+        | "AWS::SSM::Parameter"
         | "AWS::SNS::Topic"
         | "AWS::StepFunctions::StateMachine"
-        | "AWS::WAFv2::WebACL" => return Ok(Deployment::Deployed),
-        _ => return Ok(Deployment::Unclassified),
-    };
-    let bytes = base16ct::lower::decode_vec(row.record_cbor_hex)
-        .map_err(|_| anyhow::anyhow!("invalid record CBOR hex"))?;
-    decide(MapRef::from_bytes(&bytes)?, evidence, catalog)
+        | "AWS::WAFv2::WebACL" => Rule::Always(Deployed),
+        _ => return None,
+    })
 }
 
-fn decide(root: MapRef<'_>, evidence: Evidence, catalog: Catalog<'_>) -> Result<Deployment> {
-    let included = match evidence {
-        Evidence::NonDefault(name) => match field(root, name, catalog)? {
-            Some(ValueRef::Bool(value)) => Some(!value),
-            _ => None,
+fn classify(row: Row<'_>, catalog: Catalog<'_>, vpcs: &VpcDefaults) -> Result<Deployment> {
+    match rule(row.kind) {
+        None => Ok(Deployment::Unclassified),
+        Some(Rule::Always(Deployment::Excluded)) => Ok(Deployment::Excluded),
+        Some(rule) => {
+            let bytes = record_bytes(row.record_cbor_hex)?;
+            decide(
+                MapRef::from_bytes(&bytes)?,
+                rule,
+                catalog,
+                vpcs,
+                row.account,
+            )
+        }
+    }
+}
+
+fn decide(
+    root: MapRef<'_>,
+    rule: Rule,
+    catalog: Catalog<'_>,
+    vpcs: &VpcDefaults,
+    account: &str,
+) -> Result<Deployment> {
+    Ok(match rule {
+        Rule::Always(deployment) => deployment,
+        Rule::Flag {
+            field: name,
+            when_true,
+            when_false,
+        } => match flag(root, name, catalog)? {
+            Some(true) => when_true,
+            Some(false) => when_false,
+            None => Deployment::Unclassified,
         },
-        Evidence::TextIn(path, allowed) => text(root, path, catalog)?.map(|s| allowed.contains(&s)),
-        Evidence::NotDefaultGroup => text(root, &["GroupName"], catalog)?.map(|s| s != "default"),
-        Evidence::CustomerRole => text(root, &["Path"], catalog)?.map(|path| {
-            !path.starts_with("/aws-service-role/") && !path.starts_with("/aws-reserved/")
-        }),
+        Rule::Text {
+            path,
+            test,
+            matched,
+            unmatched,
+        } => match text(root, path, catalog)? {
+            Some(value) if test.matches(value, account) => matched,
+            Some(_) => unmatched,
+            None => Deployment::Unclassified,
+        },
+        Rule::InternetGateway => internet_gateway(root, catalog, vpcs)?,
+        Rule::RouteTable => route_table(root, catalog)?,
+        Rule::DhcpOptions => dhcp_options(root, catalog)?,
+    })
+}
+
+fn internet_gateway(
+    root: MapRef<'_>,
+    catalog: Catalog<'_>,
+    vpcs: &VpcDefaults,
+) -> Result<Deployment> {
+    let Some(ValueRef::List(attachments)) = field(root, "Attachments", catalog)? else {
+        return Ok(Deployment::Unclassified);
     };
-    Ok(match included {
-        Some(true) => Deployment::Deployed,
-        Some(false) => Deployment::Excluded,
-        None => Deployment::Unclassified,
+    if attachments.count()? == 0 {
+        return Ok(Deployment::Deployed);
+    }
+    for attachment in attachments.iter()? {
+        let ValueRef::Map(attachment) = attachment? else {
+            return Ok(Deployment::Unclassified);
+        };
+        let Some(vpc) = text(attachment, &["VpcId"], catalog)? else {
+            continue;
+        };
+        return Ok(match vpcs.get(vpc) {
+            Some(true) => Deployment::Unclassified,
+            Some(false) => Deployment::Deployed,
+            None => Deployment::Unclassified,
+        });
+    }
+    Ok(Deployment::Unclassified)
+}
+
+fn route_table(root: MapRef<'_>, catalog: Catalog<'_>) -> Result<Deployment> {
+    let Some(ValueRef::List(associations)) = field(root, "Associations", catalog)? else {
+        return Ok(Deployment::Unclassified);
+    };
+    for association in associations.iter()? {
+        let ValueRef::Map(association) = association? else {
+            return Ok(Deployment::Unclassified);
+        };
+        match flag(association, "Main", catalog)? {
+            Some(false) => {}
+            _ => return Ok(Deployment::Unclassified),
+        }
+    }
+    Ok(Deployment::Deployed)
+}
+
+fn dhcp_options(root: MapRef<'_>, catalog: Catalog<'_>) -> Result<Deployment> {
+    let Some(ValueRef::List(configurations)) = field(root, "DhcpConfigurations", catalog)? else {
+        return Ok(Deployment::Unclassified);
+    };
+    let mut domain_seen = false;
+    let mut default_domain = true;
+    let mut amazon_dns = false;
+    let mut other = false;
+    for configuration in configurations.iter()? {
+        let ValueRef::Map(configuration) = configuration? else {
+            return Ok(Deployment::Unclassified);
+        };
+        let Some(key) = text(configuration, &["Key"], catalog)? else {
+            return Ok(Deployment::Unclassified);
+        };
+        if key != "domain-name" && key != "domain-name-servers" {
+            other = true;
+        }
+        let Some(ValueRef::List(values)) = field(configuration, "Values", catalog)? else {
+            return Ok(Deployment::Unclassified);
+        };
+        for entry in values.iter()? {
+            let ValueRef::Map(entry) = entry? else {
+                return Ok(Deployment::Unclassified);
+            };
+            let Some(value) = text(entry, &["Value"], catalog)? else {
+                return Ok(Deployment::Unclassified);
+            };
+            match key {
+                "domain-name" => {
+                    domain_seen = true;
+                    default_domain &=
+                        value == "ec2.internal" || value.ends_with(".compute.internal");
+                }
+                "domain-name-servers" if value == "AmazonProvidedDNS" => amazon_dns = true,
+                _ => other = true,
+            }
+        }
+    }
+    Ok(if domain_seen && default_domain && amazon_dns && !other {
+        Deployment::Unclassified
+    } else {
+        Deployment::Deployed
+    })
+}
+
+fn flag(root: MapRef<'_>, name: &str, catalog: Catalog<'_>) -> Result<Option<bool>> {
+    Ok(match field(root, name, catalog)? {
+        Some(ValueRef::Bool(value)) => Some(value),
+        _ => None,
     })
 }
 
@@ -225,52 +621,236 @@ mod tests {
     use inventory_core::record::{Key, Record, Value};
     use serde_json::json;
 
-    #[test]
-    fn exports_only_identified_deployments_from_a_mixed_snapshot() -> Result<()> {
-        let catalog = Catalog::open(include_bytes!("../catalog/aws-api.catalog"))?;
+    fn map(entries: Vec<(&str, Value)>) -> Value {
+        Value::Map(
+            entries
+                .into_iter()
+                .map(|(name, value)| (Key::Name(name.to_owned()), value))
+                .collect(),
+        )
+    }
+
+    fn text_value(value: &str) -> Value {
+        Value::Text(value.to_owned())
+    }
+
+    fn export(rows: &[(&str, &str, Value)]) -> Result<Vec<u8>> {
         let header = json!({"artifact":"aws-inventory.native-export","version":1,
             "projection":"records","catalog_digest":"test"});
         let mut source = format!("{header}\n");
-        let rows = [
-            ("AWS::EC2::VPC", "vpc-default", Some(true)),
-            ("AWS::EC2::VPC", "vpc-created", Some(false)),
-            ("AWS::EC2::VPC", "vpc-unknown", None),
-            ("AWS::ApiOnly::Ec2AccountAttribute", "account-limit", None),
-            ("AWS::S3::Bucket", "bucket-created", None),
-        ];
-        for (kind, id, default) in rows {
-            let record = Record::encode(&Value::Map(
-                default
-                    .into_iter()
-                    .map(|value| (Key::Name("IsDefault".to_owned()), Value::Bool(value)))
-                    .collect(),
-            ))?;
-            let row = json!({"kind":kind,"id":id,"record_cbor_hex":base16ct::lower::encode_string(record.as_bytes())});
+        for (kind, id, value) in rows {
+            let record = Record::encode(value)?;
+            let row = json!({"account":"000000000000","kind":kind,"id":id,"record_cbor_hex":base16ct::lower::encode_string(record.as_bytes())});
             source.push_str(&row.to_string());
             source.push('\n');
         }
+        Ok(source.into_bytes())
+    }
+
+    fn run_export(source: &[u8]) -> Result<(Counts, Vec<serde_json::Value>)> {
+        let catalog = Catalog::open(include_bytes!("../catalog/aws-api.catalog"))?;
+        let vpcs = scan_vpcs(source, catalog, "test")?;
         let mut output = Vec::new();
-        let counts = select(source.as_bytes(), &mut output, catalog, "test")?;
-        assert_eq!(
-            counts,
-            Counts {
-                deployed: 2,
-                excluded: 1,
-                unclassified: 2
-            }
-        );
-        let ids: Vec<_> = output
+        let counts = select(source, &mut output, catalog, &vpcs, "test")?;
+        let rows = output
             .split(|b| *b == b'\n')
             .filter(|line| !line.is_empty())
             .map(serde_json::from_slice::<serde_json::Value>)
             .collect::<std::result::Result<_, _>>()?;
+        Ok((counts, rows))
+    }
+
+    fn ids(rows: &[serde_json::Value]) -> Vec<Option<&str>> {
+        rows.iter()
+            .map(|row| row.get("id").and_then(serde_json::Value::as_str))
+            .collect()
+    }
+
+    #[test]
+    fn exports_only_identified_deployments_from_a_mixed_snapshot() -> Result<()> {
+        let source = export(&[
+            (
+                "AWS::EC2::VPC",
+                "vpc-default",
+                map(vec![("IsDefault", Value::Bool(true))]),
+            ),
+            (
+                "AWS::EC2::VPC",
+                "vpc-created",
+                map(vec![("IsDefault", Value::Bool(false))]),
+            ),
+            ("AWS::EC2::VPC", "vpc-unknown", map(vec![])),
+            (
+                "AWS::ApiOnly::Ec2AccountAttribute",
+                "account-limit",
+                map(vec![]),
+            ),
+            ("AWS::S3::Bucket", "bucket-created", map(vec![])),
+        ])?;
+        let (counts, rows) = run_export(&source)?;
         assert_eq!(
-            ids.iter()
-                .map(|row| row.get("id").and_then(serde_json::Value::as_str))
-                .collect::<Vec<_>>(),
-            [Some("vpc-created"), Some("bucket-created")]
+            counts,
+            Counts {
+                deployed: 2,
+                excluded: 2,
+                unclassified: 1,
+                unclassified_kinds: BTreeMap::from([("AWS::EC2::VPC".to_owned(), 1)]),
+            }
         );
-        assert!(select(source.as_bytes(), &mut Vec::new(), catalog, "wrong-catalog").is_err());
+        assert_eq!(ids(&rows), [Some("vpc-created"), Some("bucket-created")]);
+        assert!(run_export_with_catalog_digest(&source, "wrong-catalog").is_err());
+        Ok(())
+    }
+
+    fn run_export_with_catalog_digest(source: &[u8], digest: &str) -> Result<Counts> {
+        let catalog = Catalog::open(include_bytes!("../catalog/aws-api.catalog"))?;
+        let vpcs = scan_vpcs(source, catalog, digest)?;
+        select(source, &mut Vec::new(), catalog, &vpcs, digest)
+    }
+
+    #[test]
+    fn network_and_service_defaults_follow_their_owning_evidence() -> Result<()> {
+        let source = export(&[
+            (
+                "AWS::EC2::VPC",
+                "vpc-default",
+                map(vec![
+                    ("VpcId", text_value("vpc-default")),
+                    ("IsDefault", Value::Bool(true)),
+                ]),
+            ),
+            (
+                "AWS::EC2::VPC",
+                "vpc-custom",
+                map(vec![
+                    ("VpcId", text_value("vpc-custom")),
+                    ("IsDefault", Value::Bool(false)),
+                ]),
+            ),
+            (
+                "AWS::EC2::InternetGateway",
+                "igw-default",
+                map(vec![(
+                    "Attachments",
+                    Value::List(vec![map(vec![("VpcId", text_value("vpc-default"))])]),
+                )]),
+            ),
+            (
+                "AWS::EC2::InternetGateway",
+                "igw-custom",
+                map(vec![(
+                    "Attachments",
+                    Value::List(vec![map(vec![("VpcId", text_value("vpc-custom"))])]),
+                )]),
+            ),
+            (
+                "AWS::EC2::InternetGateway",
+                "igw-detached",
+                map(vec![("Attachments", Value::List(vec![]))]),
+            ),
+            (
+                "AWS::EC2::RouteTable",
+                "rtb-main",
+                map(vec![(
+                    "Associations",
+                    Value::List(vec![map(vec![("Main", Value::Bool(true))])]),
+                )]),
+            ),
+            (
+                "AWS::EC2::RouteTable",
+                "rtb-custom",
+                map(vec![(
+                    "Associations",
+                    Value::List(vec![map(vec![("Main", Value::Bool(false))])]),
+                )]),
+            ),
+            (
+                "AWS::EC2::DHCPOptions",
+                "dopt-default",
+                map(vec![(
+                    "DhcpConfigurations",
+                    Value::List(vec![
+                        map(vec![
+                            ("Key", text_value("domain-name")),
+                            (
+                                "Values",
+                                Value::List(vec![map(vec![("Value", text_value("ec2.internal"))])]),
+                            ),
+                        ]),
+                        map(vec![
+                            ("Key", text_value("domain-name-servers")),
+                            (
+                                "Values",
+                                Value::List(vec![map(vec![(
+                                    "Value",
+                                    text_value("AmazonProvidedDNS"),
+                                )])]),
+                            ),
+                        ]),
+                    ]),
+                )]),
+            ),
+            (
+                "AWS::EC2::DHCPOptions",
+                "dopt-custom",
+                map(vec![(
+                    "DhcpConfigurations",
+                    Value::List(vec![map(vec![
+                        ("Key", text_value("domain-name")),
+                        (
+                            "Values",
+                            Value::List(vec![map(vec![("Value", text_value("corp.example.com"))])]),
+                        ),
+                    ])]),
+                )]),
+            ),
+            (
+                "AWS::Cassandra::Table",
+                "system-table",
+                map(vec![("keyspaceName", text_value("system_schema"))]),
+            ),
+            (
+                "AWS::Cassandra::Table",
+                "orders-table",
+                map(vec![("keyspaceName", text_value("orders"))]),
+            ),
+            (
+                "AWS::ApiOnly::ElasticsearchPackage",
+                "analysis-pkg",
+                map(vec![("PackageName", text_value("analysis-nori"))]),
+            ),
+            (
+                "AWS::ApiOnly::ElasticsearchPackage",
+                "custom-pkg",
+                map(vec![("PackageName", text_value("custom-dict"))]),
+            ),
+        ])?;
+        let (counts, rows) = run_export(&source)?;
+        assert_eq!(
+            counts,
+            Counts {
+                deployed: 6,
+                excluded: 2,
+                unclassified: 5,
+                unclassified_kinds: BTreeMap::from([
+                    ("AWS::ApiOnly::ElasticsearchPackage".to_owned(), 2),
+                    ("AWS::EC2::DHCPOptions".to_owned(), 1),
+                    ("AWS::EC2::InternetGateway".to_owned(), 1),
+                    ("AWS::EC2::RouteTable".to_owned(), 1),
+                ]),
+            }
+        );
+        assert_eq!(
+            ids(&rows),
+            [
+                Some("vpc-custom"),
+                Some("igw-custom"),
+                Some("igw-detached"),
+                Some("rtb-custom"),
+                Some("dopt-custom"),
+                Some("orders-table"),
+            ]
+        );
         Ok(())
     }
 }

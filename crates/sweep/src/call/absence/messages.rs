@@ -6,6 +6,10 @@ enum Rule {
     FirewallManager,
     SecurityHub,
     AccountMessage(&'static str),
+    ScopedAccount(&'static str, &'static str),
+    QuickSightDefaultNamespace,
+    DirectConnectPartner,
+    ReservedInstanceSeller,
     QuickSightSubscription,
     OperationNotSupported,
     Literal(&'static str),
@@ -51,6 +55,35 @@ impl Rule {
                 ) || equals(message, &["Account ", account, SECURITY_HUB_CSPM_DISABLED])
             }
             Self::AccountMessage(suffix) => equals(message, &["Account ", account, suffix]),
+            Self::ScopedAccount(prefix, suffix) => equals(message, &[prefix, account, suffix]),
+            Self::QuickSightDefaultNamespace => equals(
+                message,
+                &[
+                    "Namespace default not found in account ",
+                    account,
+                    ". AWS account ID: ",
+                    account,
+                    ", Namespace: default.",
+                ],
+            ),
+            Self::DirectConnectPartner => equals(
+                message,
+                &[
+                    "Account ",
+                    account,
+                    " is not an authorized Direct Connect partner in ",
+                    region,
+                    ".",
+                ],
+            ),
+            Self::ReservedInstanceSeller => equals(
+                message.trim_start(),
+                &[
+                    "AccountId '",
+                    account,
+                    "', You are not authorized to use the requested product. Please complete the seller registration null.",
+                ],
+            ),
             Self::QuickSightSubscription => equals(
                 message,
                 &[
@@ -156,7 +189,7 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
             "ConflictException",
         ) => Some((
             Absent,
-            Rule::Literal("Security Hub V2 is not enabled for the account"),
+            Rule::ScopedAccount("Security Hub V2 is not enabled for ", ""),
         )),
         ("securityhub", "ListFreeTrialStatusesV2", "ValidationException") => {
             Some((Absent, Rule::Literal("Organization not found")))
@@ -274,30 +307,36 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
             Some((Absent, Rule::Literal(VPCE_NOT_ALLOWLISTED)))
         }
         // Reserved Instances Listings not opted in
-        ("ec2", "DescribeReservedInstancesListings", "OptInRequired") => Some((
-            Absent,
-            Rule::Literal("You are not authorized to use the requested product"),
-        )),
+        ("ec2", "DescribeReservedInstancesListings", "OptInRequired") => {
+            Some((Absent, Rule::ReservedInstanceSeller))
+        }
         // Control Tower not set up
         ("controltower", "ListEnabledControls", "ResourceNotFoundException") => Some((
             Absent,
-            Rule::Literal("you must create a landing zone first"),
+            Rule::Literal(
+                "AWS Control Tower cannot complete the operation, because you must create a landing zone first. To continue, create your landing zone from the console, or call the CreateLandingZone API.",
+            ),
         )),
         ("controltower", "ListEnabledBaselines", "ValidationException") => Some((
             Absent,
             Rule::Literal("could not assume the 'AWSControlTowerAdmin' role"),
         )),
         // Direct Connect not authorized
-        ("direct-connect", "DescribeInterconnects", "DirectConnectClientException") => Some((
-            Absent,
-            Rule::Literal("is not an authorized Direct Connect partner"),
-        )),
+        ("direct-connect", "DescribeInterconnects", "DirectConnectClientException") => {
+            Some((Absent, Rule::DirectConnectPartner))
+        }
         // ObservabilityAdmin not enabled
         (
             "observabilityadmin",
             "ListTelemetryRules" | "ListTelemetryRulesForOrganization",
             "ValidationException",
-        ) => Some((Absent, Rule::Literal("Telemetry evaluation is not enabled"))),
+        ) => Some((
+            Absent,
+            Rule::Any(&[
+                "Telemetry evaluation is not enabled for the requester account",
+                "Telemetry evaluation is not enabled for the organization",
+            ]),
+        )),
         // License Manager Linux Subscriptions not onboarded
         (
             "license-manager-linux-subscriptions",
@@ -307,40 +346,50 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
             "ValidationException",
         ) => Some((
             Absent,
-            Rule::Literal("Account needs to be onboarded to Linux subscriptions"),
+            Rule::Literal(
+                "Account needs to be onboarded to Linux subscriptions. Either the onboarding has not been requested or Linux subscriptions discovery is disabled.",
+            ),
         )),
         // SSM Contacts not set up
-        ("ssm-contacts", "ListRotations", "ValidationException") => {
-            Some((Absent, Rule::Literal("Account not found for the request")))
-        }
-        // QuickSight not subscribed
-        ("quicksight", "ListOAuthClientApplications", "ResourceNotFoundException") => {
-            Some((Absent, Rule::Literal("is not subscribed to QuickSight")))
-        }
-        ("quicksight", "ListNamespaces" | "ListVPCConnections", "ResourceNotFoundException") => {
-            Some((Absent, Rule::Literal("Account information for account")))
-        }
-        ("quicksight", "ListCustomPermissions", "ResourceNotFoundException") => Some((
+        ("ssm-contacts", "ListRotations", "ValidationException") => Some((
             Absent,
-            Rule::Literal("Namespace default not found in account"),
+            Rule::Literal("Invalid value provided - Account not found for the request"),
         )),
-        // Redshift Serverless not set up
-        ("redshift-serverless", "ListTableRestoreStatus", "ResourceNotFoundException") => {
-            Some((Absent, Rule::Literal("Workgroup and namespace not found")))
+        // QuickSight not subscribed
+        ("quicksight", "ListOAuthClientApplications", "ResourceNotFoundException") => Some((
+            Absent,
+            Rule::AccountMessage(" is not subscribed to QuickSight"),
+        )),
+        ("quicksight", "ListNamespaces", "ResourceNotFoundException") => {
+            Some((Absent, Rule::Literal("Account settings not found")))
         }
+        ("quicksight", "ListVPCConnections", "ResourceNotFoundException") => Some((
+            Absent,
+            Rule::ScopedAccount("Account information for account ", " is not found."),
+        )),
+        ("quicksight", "ListCustomPermissions", "ResourceNotFoundException") => {
+            Some((Absent, Rule::QuickSightDefaultNamespace))
+        }
+        // Redshift Serverless not set up
+        ("redshift-serverless", "ListTableRestoreStatus", "ResourceNotFoundException") => Some((
+            Absent,
+            Rule::Literal(
+                "Workgroup and namespace not found. Set up resources with the create-namespace and create-workgroups operations.",
+            ),
+        )),
         // EFS no replications found
         ("efs", "DescribeReplicationConfigurations", "ReplicationNotFound") => {
-            Some((Absent, Rule::Literal("No replications found")))
+            Some((Absent, Rule::Literal("No replications found.")))
         }
         // SESv2 sandbox mode
         ("sesv2", "ListImportJobs", "BadRequestException") => Some((
             Absent,
-            Rule::Literal("Your account is still in the sandbox"),
+            Rule::Literal("Your account is still in the sandbox."),
         )),
         // Snowball ListClusters not available
         ("snowball", "ListClusters", "ValidationException") => Some((
             Unsupported,
-            Rule::Literal("The ListClusters operation is not available for this account"),
+            Rule::Literal("The ListClusters operation is not available for this account."),
         )),
         _ => None,
     }
