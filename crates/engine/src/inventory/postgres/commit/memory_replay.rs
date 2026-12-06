@@ -13,14 +13,18 @@ use tokio_util::sync::CancellationToken;
 const TRACE_ITEMS: usize = 100_000;
 const TRACE_BYTES: usize = 536_870_912;
 const SEED_CHUNK: usize = 512;
+// Keep each alternative independently indexable, including orphaned work.
 const FRESH: &str = "SELECT NOT (\
-    EXISTS(SELECT 1 FROM inventory.sweeps WHERE account=$1 OR sweep_id=$2) OR \
+    EXISTS(SELECT 1 FROM inventory.sweeps WHERE account=$1) OR \
+    EXISTS(SELECT 1 FROM inventory.sweeps WHERE sweep_id=$2) OR \
     EXISTS(SELECT 1 FROM inventory.fleet_accounts WHERE account=$1) OR \
     EXISTS(SELECT 1 FROM inventory.resources WHERE account=$1) OR \
     EXISTS(SELECT 1 FROM inventory.resource_scopes WHERE account=$1) OR \
     EXISTS(SELECT 1 FROM inventory.scope_members WHERE account=$1) OR \
-    EXISTS(SELECT 1 FROM inventory.work_queue WHERE sweep_id=$2 OR (scope_key>=$3 AND scope_key<$4)) OR \
-    EXISTS(SELECT 1 FROM inventory.scope_outcomes WHERE sweep_id=$2 OR (scope_key>=$3 AND scope_key<$4)))";
+    EXISTS(SELECT 1 FROM inventory.work_queue WHERE sweep_id=$2) OR \
+    EXISTS(SELECT 1 FROM inventory.work_queue WHERE scope_key>=$3 AND scope_key<$4) OR \
+    EXISTS(SELECT 1 FROM inventory.scope_outcomes WHERE sweep_id=$2) OR \
+    EXISTS(SELECT 1 FROM inventory.scope_outcomes WHERE scope_key>=$3 AND scope_key<$4))";
 const VERIFIED: &str = "SELECT \
     (SELECT completed FROM inventory.sweeps WHERE sweep_id=$1) AS published, \
     (SELECT count(*) FROM inventory.work_queue WHERE sweep_id=$1 AND state IN(0,1)) AS pending, \
