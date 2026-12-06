@@ -21,6 +21,11 @@ jobs:
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          lfs: true
       - run: git submodule update --init --depth 1 -- .local/aws-models
       - run: rustup toolchain install 1.100.0 --profile minimal
+      - name: Bootstrap real catalog
+        run: cargo +1.100.0 run --locked --release -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
+      - run: test -s catalog/cloudcontrol-universal.json
       - run: cargo +1.100.0 test --locked -p inventory-sweep --lib --features memory-shadow call::retry_tests -- --nocapture
