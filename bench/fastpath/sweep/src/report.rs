@@ -490,6 +490,7 @@ mod tests {
             rows,
             bytes: 1536,
             retries: 1,
+            throttles: 0,
             start: Duration::from_millis(10),
             end: Duration::from_millis(10 + ms),
             captured: Vec::new(),
