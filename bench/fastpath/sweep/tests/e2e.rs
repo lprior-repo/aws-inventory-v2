@@ -1234,7 +1234,14 @@ fn e2e_throttle_aws_bigaccount_completes_with_the_rows_of_an_unthrottled_sweep()
     let mut plain_flags = vec!["--seed", "33"];
     plain_flags.extend(hot);
     let mut throttled_flags = plain_flags.clone();
-    throttled_flags.extend(["--throttle-model", "aws"]);
+    throttled_flags.extend([
+        "--throttle-model",
+        "aws",
+        // One token and a finite refill make at least one real page request hit the modeled
+        // quota, while the refill is fast enough that the focused acceptance test stays short.
+        "--throttle-bucket",
+        "ec2:DescribeInstances=1/100",
+    ]);
 
     let (plain, exp_plain) = start_mock(&work, "plain", &plain_flags);
     let include = ["--include", "list_resources", "--adaptive-name-shards"];
@@ -1261,7 +1268,7 @@ fn e2e_throttle_aws_bigaccount_completes_with_the_rows_of_an_unthrottled_sweep()
     assert!(b.status.success(), "throttled sweep failed:\n{}", b.stderr);
     assert_eq!(b.report["status"], "complete", "{}", b.stderr);
     let throttled_stats = mock_stats(&throttled);
-    let throttled_scopes = throttled_stats["throttled_by_scope"]
+    let throttled_scopes = throttled_stats["throttle"]["throttled_by_scope"]
         .as_object()
         .expect("throttled_by_scope object");
     assert!(
