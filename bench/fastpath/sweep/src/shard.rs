@@ -649,6 +649,37 @@ mod tests {
     }
 
     #[test]
+    fn a_throttle_hold_keeps_a_scope_whole_until_it_runs_out() {
+        let names = log_names();
+        for hold in [3, 2, 1] {
+            let mut learned = Learned::default();
+            learned.insert("cloudwatch_logs", "DescribeLogGroups", "us-west-1", 25);
+            learned.insert_heads(
+                "cloudwatch_logs",
+                "DescribeLogGroups",
+                "us-west-1",
+                heads_of(&names),
+            );
+            learned.insert_throttle_hold("cloudwatch_logs", "DescribeLogGroups", "us-west-1", hold);
+            let plan = Plan::new_with_adaptive(4, 16, 256, 0, true, learned);
+            assert!(
+                slices_of(&plan, op("DescribeLogGroups"), "us-west-1").is_none(),
+                "hold {hold} plans whole"
+            );
+        }
+        let mut learned = Learned::default();
+        learned.insert("cloudwatch_logs", "DescribeLogGroups", "us-west-1", 25);
+        learned.insert_heads(
+            "cloudwatch_logs",
+            "DescribeLogGroups",
+            "us-west-1",
+            heads_of(&names),
+        );
+        let plan = Plan::new_with_adaptive(4, 16, 256, 0, true, learned);
+        assert!(slices_of(&plan, op("DescribeLogGroups"), "us-west-1").is_some());
+    }
+
+    #[test]
     fn a_reconcile_sweep_lists_name_scopes_whole_and_keeps_ec2_sharded() {
         let names = log_names();
         let mut learned = Learned::default();

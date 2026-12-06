@@ -7,7 +7,7 @@ use crate::Result;
 use rustls::ClientConfig;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use tokio_postgres::Config;
+use tokio_postgres::{Client, Config};
 
 /// An operation that splits by name: its table and the column that holds the name.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,6 +29,8 @@ pub struct Learned {
     heads: HashMap<(String, String, String), Vec<(String, u64)>>,
     /// Scopes whose latest successful sweep saw rate-limit responses.
     throttled: HashSet<(String, String, String)>,
+    /// Clean sweeps still to plan whole after a throttled one (`scope_state.throttle_hold`).
+    throttle_hold: HashMap<(String, String, String), u64>,
 }
 
 /// A sharded listing pays one successful response even when its slice is empty.  Remove
@@ -73,15 +75,8 @@ impl Learned {
     }
 
     #[cfg(test)]
-    pub fn insert_observations(
-        &mut self,
-        service: &str,
-        operation: &str,
-        region: &str,
-        count: u64,
-    ) {
-        self.observations
-            .insert(key(service, operation, region), count);
+    pub fn insert_observations(&mut self, service: &str, operation: &str, region: &str, count: u64) {
+        self.observations.insert(key(service, operation, region), count);
     }
 
     pub fn insert_heads(
@@ -99,10 +94,32 @@ impl Learned {
         self.throttled.insert(key(service, operation, region));
     }
 
-    /// Whether the scope's latest successful sweep was rate-limited. Such a scope is listed whole:
-    /// splitting a rate-limited scope adds requests to the limit it already hits.
+    #[cfg(test)]
+    pub fn insert_throttle_hold(
+        &mut self,
+        service: &str,
+        operation: &str,
+        region: &str,
+        hold: u64,
+    ) {
+        self.throttle_hold
+            .insert(key(service, operation, region), hold);
+    }
+
+    #[cfg(test)]
+    pub fn throttle_hold_of(&self, service: &str, operation: &str, region: &str) -> u64 {
+        self.throttle_hold
+            .get(&key(service, operation, region))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Whether the scope must be listed whole: its latest successful sweep was rate-limited, or
+    /// it is still inside the hold that follows a throttled sweep. Splitting a rate-limited scope
+    /// adds requests to the limit it already hits.
     pub fn throttled(&self, service: &str, operation: &str, region: &str) -> bool {
-        self.throttled.contains(&key(service, operation, region))
+        let k = key(service, operation, region);
+        self.throttled.contains(&k) || self.throttle_hold.get(&k).is_some_and(|hold| *hold > 0)
     }
 
     /// The name heads of the scope's previous rows. Empty when they are not known.
@@ -114,8 +131,31 @@ impl Learned {
     }
 }
 
+/// The table that holds the rows of `operation` of `service`, when the registry has it.
+fn table_of(service: &str, operation: &str) -> Option<&'static str> {
+    fastpath::ops::ALL
+        .iter()
+        .find(|e| e.meta.operation == operation && crate::schedule::module_of(e) == service)
+        .map(|e| e.meta.table)
+}
+
 fn key(service: &str, operation: &str, region: &str) -> (String, String, String) {
     (service.to_owned(), operation.to_owned(), region.to_owned())
+}
+
+/// Whether `fastsweep.<table>` has a live column `column`. A layout written before the column
+/// was added lacks it, and a load that runs beside the schema upgrade must not fail on that.
+async fn column_exists(client: &Client, table: &str, column: &str) -> Result<bool> {
+    let exists: bool = client
+        .query_one(
+            "SELECT EXISTS (SELECT 1 FROM pg_attribute a \
+             WHERE a.attrelid = to_regclass($1) AND a.attname = $2 AND NOT a.attisdropped)",
+            &[&format!("fastsweep.{table}"), &column],
+        )
+        .await
+        .map_err(db)?
+        .get(0);
+    Ok(exists)
 }
 
 /// Reads the pages of each scope in the latest complete or partial sweep of `account`,
@@ -169,31 +209,33 @@ pub async fn load(
     // sweep may omit operations from a service, so choosing one latest sweep globally would
     // erase their previous measurements.  Aggregate all shards of that selected sweep before
     // removing their mandatory (possibly empty) first responses.
-    let rows = client
-        .query(
-            "WITH successful AS ( \
-                 SELECT o.service, o.operation, o.region, o.sweep_id \
-                 FROM fastsweep.outcomes o \
-                 JOIN fastsweep.sweeps f ON f.id = o.sweep_id \
-                 WHERE f.account = $1 AND f.status IN ('complete', 'partial') \
-                 GROUP BY o.service, o.operation, o.region, o.sweep_id \
-                 HAVING bool_and(o.status = 'ok') \
-             ), latest AS ( \
-                 SELECT service, operation, region, max(sweep_id) AS sweep_id \
-                 FROM successful \
-                 GROUP BY service, operation, region \
-             ) \
-             SELECT o.service, o.operation, o.region, o.sweep_id, \
-                    sum(o.pages)::int8, count(*)::int8, \
-                    sum(coalesce(o.throttles, 0))::int8 \
+    // Layout 4 has no throttles column yet: its scopes load their pages with no throttles.
+    let throttles = if column_exists(&client, "outcomes", "throttles").await? {
+        "sum(coalesce(o.throttles, 0))::int8"
+    } else {
+        "0::int8"
+    };
+    let sql = format!(
+        "WITH successful AS ( \
+             SELECT o.service, o.operation, o.region, o.sweep_id \
              FROM fastsweep.outcomes o \
-             JOIN latest l ON l.service = o.service AND l.operation = o.operation \
-                          AND l.region = o.region AND l.sweep_id = o.sweep_id \
-             GROUP BY o.service, o.operation, o.region, o.sweep_id",
-            &[&account],
-        )
-        .await
-        .map_err(db)?;
+             JOIN fastsweep.sweeps f ON f.id = o.sweep_id \
+             WHERE f.account = $1 AND f.status IN ('complete', 'partial') \
+             GROUP BY o.service, o.operation, o.region, o.sweep_id \
+             HAVING bool_and(o.status = 'ok') \
+         ), latest AS ( \
+             SELECT service, operation, region, max(sweep_id) AS sweep_id \
+             FROM successful \
+             GROUP BY service, operation, region \
+         ) \
+         SELECT o.service, o.operation, o.region, o.sweep_id, \
+                sum(o.pages)::int8, count(*)::int8, {throttles} \
+         FROM fastsweep.outcomes o \
+         JOIN latest l ON l.service = o.service AND l.operation = o.operation \
+                      AND l.region = o.region AND l.sweep_id = o.sweep_id \
+         GROUP BY o.service, o.operation, o.region, o.sweep_id"
+    );
+    let rows = client.query(sql.as_str(), &[&account]).await.map_err(db)?;
     let mut learned = Learned::default();
     let sweeps: i64 = client
         .query_one(
@@ -210,34 +252,41 @@ pub async fn load(
         let service: String = row.get(0);
         let operation: String = row.get(1);
         let region: String = row.get(2);
-        if let Some(scope) = names
-            .iter()
-            .find(|n| n.service == service && n.operation == operation)
-        {
-            scope_tables.push(scope.table.clone());
+        if let Some(table) = table_of(&service, &operation) {
+            scope_tables.push(table.to_owned());
             scope_regions.push(region);
         }
     }
     let mut observations = HashMap::new();
+    let mut holds = HashMap::new();
     if !scope_tables.is_empty() {
+        // A layout without the hold counter has no hold: every scope reads 0.
+        let hold = if column_exists(&client, "scope_state", "throttle_hold").await? {
+            "s.throttle_hold"
+        } else {
+            "0::int8"
+        };
+        let sql = format!(
+            "SELECT s.table_name, s.region, s.reconcile_count, {hold} \
+             FROM fastsweep.scope_state s \
+             JOIN unnest($2::text[], $3::text[]) AS k(table_name, region) \
+             ON k.table_name = s.table_name AND k.region = s.region \
+             WHERE s.account = $1"
+        );
         let counter_rows = client
-            .query(
-                concat!(
-                    "SELECT s.table_name, s.region, s.reconcile_count ",
-                    "FROM fastsweep.scope_state s ",
-                    "JOIN unnest($2::text[], $3::text[]) AS k(table_name, region) ",
-                    "ON k.table_name = s.table_name AND k.region = s.region ",
-                    "WHERE s.account = $1"
-                ),
-                &[&account, &scope_tables, &scope_regions],
-            )
+            .query(sql.as_str(), &[&account, &scope_tables, &scope_regions])
             .await
             .map_err(db)?;
         for row in counter_rows {
             let table: String = row.get(0);
             let region: String = row.get(1);
             let count: i64 = row.get(2);
-            observations.insert((table, region), u64::try_from(count).unwrap_or(0));
+            let hold: i64 = row.get(3);
+            observations.insert(
+                (table.clone(), region.clone()),
+                u64::try_from(count).unwrap_or(0),
+            );
+            holds.insert((table, region), u64::try_from(hold).unwrap_or(0));
         }
     }
     for row in rows {
@@ -264,6 +313,17 @@ pub async fn load(
                     .copied()
                     .unwrap_or(0),
             );
+        }
+        if let Some(table) = table_of(&service, &operation) {
+            let hold = holds
+                .get(&(table.to_owned(), region.clone()))
+                .copied()
+                .unwrap_or(0);
+            if hold > 0 {
+                learned
+                    .throttle_hold
+                    .insert(key(&service, &operation, &region), hold);
+            }
         }
         if shard_pages == 0 || pages < shard_pages {
             continue;

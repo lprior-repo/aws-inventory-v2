@@ -49,7 +49,11 @@ const SCOPE_STATE_DDL: &str = "CREATE TABLE IF NOT EXISTS fastsweep.scope_state 
     account text NOT NULL, table_name text NOT NULL, region text NOT NULL, sweep_id int8 NOT NULL, \
     finished_at timestamptz NOT NULL, rows int8 NOT NULL, reconcile_count int8 NOT NULL DEFAULT 0, \
     CONSTRAINT scope_state_pkey PRIMARY KEY (account, table_name, region))";
-const SCOPE_STATE_COUNTER_DDL: &str = "ALTER TABLE fastsweep.scope_state ADD COLUMN IF NOT EXISTS reconcile_count int8 NOT NULL DEFAULT 0";
+const SCOPE_STATE_COUNTER_DDL: &str =
+    "ALTER TABLE fastsweep.scope_state ADD COLUMN IF NOT EXISTS reconcile_count int8 NOT NULL DEFAULT 0";
+/// Sweeps left in which a scope is still listed whole after a rate-limited sweep. A throttled
+/// sweep sets it, every clean sweep of the scope decrements it. Existing rows read as 0.
+const SCOPE_STATE_HOLD_DDL: &str = "ALTER TABLE fastsweep.scope_state ADD COLUMN IF NOT EXISTS throttle_hold int8 NOT NULL DEFAULT 0";
 
 /// Sweeps in which each scope finished OK. Retention keeps the newest `--keep` per scope.
 const SCOPE_HISTORY_DDL: &str = "CREATE TABLE IF NOT EXISTS fastsweep.scope_history (\
@@ -105,6 +109,7 @@ pub fn schema_marker(ops: &[&'static OpEntry]) -> String {
         OUTCOMES_THROTTLES_DDL,
         SCOPE_STATE_DDL,
         SCOPE_STATE_COUNTER_DDL,
+        SCOPE_STATE_HOLD_DDL,
         SCOPE_HISTORY_DDL,
         SWEEPS_PURGED_DDL,
         ACCOUNTS_DDL,
@@ -187,7 +192,7 @@ async fn stored_marker(control: &Client) -> Result<Option<String>> {
 async fn apply(control: &Client, ops: &[&'static OpEntry], marker: &str) -> Result<()> {
     control
         .batch_execute(&format!(
-            "{OUTCOMES_DDL}; {OUTCOMES_SHARD_DDL}; {OUTCOMES_SHARD_KIND_DDL}; {OUTCOMES_THROTTLES_DDL}; {SCOPE_STATE_DDL}; {SCOPE_STATE_COUNTER_DDL}; {SCOPE_HISTORY_DDL}; {SWEEPS_PURGED_DDL}; {ACCOUNTS_DDL}; {MARKER_DDL}"
+            "{OUTCOMES_DDL}; {OUTCOMES_SHARD_DDL}; {OUTCOMES_SHARD_KIND_DDL}; {OUTCOMES_THROTTLES_DDL}; {SCOPE_STATE_DDL}; {SCOPE_STATE_COUNTER_DDL}; {SCOPE_STATE_HOLD_DDL}; {SCOPE_HISTORY_DDL}; {SWEEPS_PURGED_DDL}; {ACCOUNTS_DDL}; {MARKER_DDL}"
         ))
         .await
         .map_err(db)?;

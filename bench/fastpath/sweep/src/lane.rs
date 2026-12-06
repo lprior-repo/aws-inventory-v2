@@ -219,7 +219,11 @@ impl Lane {
         };
         s.pause_until = s.pause_until.max(now.checked_add(pause).unwrap_or(now));
         s.last_throttle_rate = Some(base);
-        s.ceiling = Some(base);
+        // The ceiling is the rate before the first cut of this episode. A repeated throttle on a
+        // limited lane cuts again but must not lower the level that recovery aims for.
+        if !limited {
+            s.ceiling = Some(base);
+        }
         s.quiet_since = now;
         s.successes = 0;
         s.rate = Some(cut);
@@ -543,6 +547,23 @@ mod tests {
             0,
         );
         assert_eq!(hinted, Duration::from_secs(2), "Retry-After is not padded");
+    }
+
+    #[test]
+    fn repeated_throttles_keep_the_ceiling_at_the_rate_before_the_first_cut() {
+        let now = t0();
+        let lane = Lane::new(Some(10.0), now);
+        lane.on_throttle(Admission { generation: 0 }, now, None, 0);
+        lane.on_throttle(Admission { generation: 1 }, now, None, 0);
+        assert!((lane.rate().unwrap_or(0.0) - 5.95).abs() < 1e-9, "0.85 x 7");
+        assert_eq!(lock(&lane.state).ceiling, Some(10.0));
+        // Recovery aims at 0.9 x the first ceiling (9), not 0.9 x the second cut (5.355).
+        let mut successes = 0;
+        while lane.rate().unwrap_or(0.0) < 9.0 - 1e-9 && successes < 1_000 {
+            lane.on_success(Admission { generation: 2 }, now);
+            successes += 1;
+        }
+        assert!((lane.rate().unwrap_or(0.0) - 9.0).abs() < 1e-9);
     }
 
     #[test]

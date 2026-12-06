@@ -141,6 +141,17 @@ impl Target {
 
 /// One complete sweep for `account`: reserve, prepare, write, finalize, prune. Returns its id.
 async fn sweep_with(target: &Target, account: &str, keep: i64, plan: &[(&str, Status)]) -> i64 {
+    sweep_throttled(target, account, keep, plan, 0).await
+}
+
+/// [`sweep_with`] whose every chain was rate-limited `throttles` times.
+async fn sweep_throttled(
+    target: &Target,
+    account: &str,
+    keep: i64,
+    plan: &[(&str, Status)],
+    throttles: u32,
+) -> i64 {
     let control = target.control().await;
     let sweep_id = reserve(&control).await.expect("reserve");
     prepare(&control, fastpath::ops::ALL, sweep_id)
@@ -152,7 +163,7 @@ async fn sweep_with(target: &Target, account: &str, keep: i64, plan: &[(&str, St
         .map(|(r, _)| batch_for(sweep_id, r, ECR_PAGE))
         .collect();
     target.write(batches).await.expect("write");
-    finish(&control, sweep_id, account, keep, plan).await;
+    finish(&control, sweep_id, account, keep, plan, throttles).await;
     sweep_id
 }
 
@@ -162,13 +173,20 @@ async fn finish(
     account: &str,
     keep: i64,
     plan: &[(&str, Status)],
+    throttles: u32,
 ) {
     let regions: Vec<String> = plan
         .iter()
         .filter(|(_, st)| st.scope_complete())
         .map(|(r, _)| (*r).to_owned())
         .collect();
-    let outcomes: Vec<ChainResult> = plan.iter().map(|(r, st)| outcome(r, *st)).collect();
+    let outcomes: Vec<ChainResult> = plan
+        .iter()
+        .map(|(r, st)| ChainResult {
+            throttles,
+            ..outcome(r, *st)
+        })
+        .collect();
     let status = if plan.iter().all(|(_, st)| st.scope_complete()) {
         "complete"
     } else {
@@ -533,6 +551,7 @@ async fn readers_see_the_previous_sweep_until_the_commit() {
         ACCOUNT,
         2,
         &[("us-east-1", Status::Ok), ("eu-west-1", Status::Ok)],
+        0,
     )
     .await;
     assert_eq!(
@@ -1179,6 +1198,105 @@ async fn a_sweep_at_the_reconcile_interval_takes_the_unsharded_name_lane() {
     let specs = plan.specs(entry, route, true);
     assert_eq!(specs.len(), 1, "one unsharded chain");
     assert!(specs[0].reconcile && specs[0].shard.is_none());
+}
+
+const ECR_SCOPE: (&str, &str, &str) = ("ecr", "DescribeRepositories", "us-east-1");
+
+#[tokio::test]
+#[ignore = "needs FASTSWEEP_TEST_DATABASE_URL pointing at a scratch database"]
+async fn throttles_recorded_in_a_sweep_become_the_learned_throttled_set_of_the_next_load() {
+    let target = Target::new(&env_url()).await;
+    target.reset().await;
+    assert!(
+        !learned_of(&target)
+            .await
+            .throttled(ECR_SCOPE.0, ECR_SCOPE.1, ECR_SCOPE.2)
+    );
+    sweep_throttled(&target, ACCOUNT, 2, &[("us-east-1", Status::Ok)], 2).await;
+    let learned = learned_of(&target).await;
+    assert!(learned.throttled(ECR_SCOPE.0, ECR_SCOPE.1, ECR_SCOPE.2));
+    assert_eq!(
+        learned.throttle_hold_of(ECR_SCOPE.0, ECR_SCOPE.1, ECR_SCOPE.2),
+        3
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs FASTSWEEP_TEST_DATABASE_URL pointing at a scratch database"]
+async fn a_throttled_scope_stays_whole_for_three_clean_sweeps_and_a_new_throttle_restarts_the_hold()
+{
+    let target = Target::new(&env_url()).await;
+    target.reset().await;
+    let ok = [("us-east-1", Status::Ok)];
+    sweep_throttled(&target, ACCOUNT, 2, &ok, 1).await;
+    // Loads before the sweeps that follow: the hold is 3, then 2, then 1, and planning stays
+    // whole for each of them. At 0 the scope splits again.
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        let learned = learned_of(&target).await;
+        seen.push((
+            learned.throttled(ECR_SCOPE.0, ECR_SCOPE.1, ECR_SCOPE.2),
+            learned.throttle_hold_of(ECR_SCOPE.0, ECR_SCOPE.1, ECR_SCOPE.2),
+        ));
+        sweep_with(&target, ACCOUNT, 2, &ok).await;
+    }
+    assert_eq!(seen, vec![(true, 3), (true, 2), (true, 1)]);
+    let learned = learned_of(&target).await;
+    assert!(
+        !learned.throttled(ECR_SCOPE.0, ECR_SCOPE.1, ECR_SCOPE.2),
+        "hold ran out"
+    );
+    assert_eq!(
+        learned.throttle_hold_of(ECR_SCOPE.0, ECR_SCOPE.1, ECR_SCOPE.2),
+        0
+    );
+
+    // A throttle during the hold restarts it at 3.
+    sweep_throttled(&target, ACCOUNT, 2, &ok, 1).await;
+    sweep_with(&target, ACCOUNT, 2, &ok).await;
+    let learned = learned_of(&target).await;
+    assert_eq!(
+        learned.throttle_hold_of(ECR_SCOPE.0, ECR_SCOPE.1, ECR_SCOPE.2),
+        2
+    );
+    sweep_throttled(&target, ACCOUNT, 2, &ok, 1).await;
+    let learned = learned_of(&target).await;
+    assert_eq!(
+        learned.throttle_hold_of(ECR_SCOPE.0, ECR_SCOPE.1, ECR_SCOPE.2),
+        3
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs FASTSWEEP_TEST_DATABASE_URL pointing at a scratch database"]
+async fn a_layout_4_database_without_throttle_columns_loads_its_learned_plan() {
+    let target = Target::new(&env_url()).await;
+    target.reset().await;
+    sweep_with(&target, ACCOUNT, 2, &[("us-east-1", Status::Ok)]).await;
+    sweep_with(&target, ACCOUNT, 2, &[("us-east-1", Status::Ok)]).await;
+    // Layout 4 predates the throttles column and the hold counter.
+    target
+        .reader()
+        .await
+        .batch_execute(
+            "ALTER TABLE fastsweep.outcomes DROP COLUMN throttles; \
+             ALTER TABLE fastsweep.scope_state DROP COLUMN throttle_hold",
+        )
+        .await
+        .expect("drop layout 5 columns");
+    let learned = learned::load(
+        &target.config,
+        target.choice,
+        target.tls.clone(),
+        ACCOUNT,
+        1,
+        &[],
+    )
+    .await
+    .expect("a layout 4 database loads without error");
+    assert_eq!(learned.sweeps(), 2);
+    assert_eq!(learned.pages(ECR_SCOPE.0, ECR_SCOPE.1, ECR_SCOPE.2), 1);
+    assert!(!learned.throttled(ECR_SCOPE.0, ECR_SCOPE.1, ECR_SCOPE.2));
 }
 
 /// The learned state the next sweep of [`ACCOUNT`] would read.

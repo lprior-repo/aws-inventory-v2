@@ -157,6 +157,8 @@ struct Scope<'a> {
     whole: bool,
     /// Rows the chains flushed, summed over the shards.
     rows: u64,
+    /// Rate-limit responses the chains received, summed over the shards.
+    throttles: u64,
 }
 
 /// Groups recorded chains into scopes, in table and region order.
@@ -171,9 +173,11 @@ fn scopes_of<'a>(chains: &[&'a ChainResult]) -> Vec<Scope<'a>> {
                 region: chain.region.as_str(),
                 whole: true,
                 rows: 0,
+                throttles: 0,
             });
         scope.whole &= chain.status == Status::Ok;
         scope.rows += chain.rows;
+        scope.throttles += u64::from(chain.throttles);
     }
     by_key.into_values().collect()
 }
@@ -201,6 +205,10 @@ async fn delete_unfinished_rows(c: &Client, sweep_id: i64, scopes: &[Scope<'_>])
     Ok(())
 }
 
+/// Clean sweeps a scope stays listed whole after a sweep that saw rate limits. The planner
+/// reads the counter through `learned::Learned::throttled`.
+pub const THROTTLE_HOLD: i64 = 3;
+
 /// Makes this sweep current for each OK or unavailable scope of `account`, and records
 /// it in the scope history.
 async fn point_scopes(
@@ -222,6 +230,18 @@ async fn point_scopes(
          finished_at = EXCLUDED.finished_at, rows = EXCLUDED.rows, \
          reconcile_count = fastsweep.scope_state.reconcile_count + 1",
         &[&account, &sweep_id, &tables, &regions, &rows],
+    )
+    .await
+    .map_err(db)?;
+    // A throttled sweep restarts the hold. A clean one counts it down, so a scope is listed
+    // whole for THROTTLE_HOLD clean sweeps after its last throttle.
+    let throttled: Vec<bool> = scopes.iter().map(|s| s.throttles > 0).collect();
+    c.execute(
+        "UPDATE fastsweep.scope_state s \
+         SET throttle_hold = CASE WHEN d.th THEN $4::int8 ELSE greatest(s.throttle_hold - 1, 0) END \
+         FROM unnest($2::text[], $3::text[], $5::bool[]) AS d(t, r, th) \
+         WHERE s.account = $1 AND s.table_name = d.t AND s.region = d.r",
+        &[&account, &tables, &regions, &THROTTLE_HOLD, &throttled],
     )
     .await
     .map_err(db)?;
