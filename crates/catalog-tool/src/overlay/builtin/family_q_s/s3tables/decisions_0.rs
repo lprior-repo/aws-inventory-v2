@@ -9,7 +9,7 @@ pub(super) const DECISIONS: Decisions = Decisions {
         ),
         (
             "GetTableMigration",
-            "Requires one of migrationId or table ARN/bucket/name selector combinations, none modeled required. ListTableMigrations enumerates complete migration metadata.",
+            "Requires one of migrationId or table ARN/bucket/name selector combinations, none modeled required. ListTableMigrations is bound per table bucket from ListTableBuckets (tableBucketARN) so migrations into deleted tables are enumerated.",
         ),
         (
             "ListTagsForResource",

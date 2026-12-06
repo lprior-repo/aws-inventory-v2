@@ -1,15 +1,35 @@
 use super::policy;
-use crate::overlay::{Identity, IdentityField, MemberPath, NameError, ServiceOverlay};
+use crate::overlay::{
+    ContextSource, Identity, IdentityField, MemberPath, NameError, RowOperand, RowPredicate,
+    RowValueType, ServiceOverlay,
+};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
+    let mut keyspaces = policy::regional_query(
+        "ListKeyspaces",
+        "keyspaces",
+        policy::arn("resourceArn")?,
+        Some(("nextToken", "nextToken")),
+        &["resourceArn", "keyspaceName"],
+    )?;
+    keyspaces.1.row_policy.owned = Some(RowPredicate::StringNotIn {
+        operand: RowOperand {
+            source: ContextSource::SelectedItem,
+            path: MemberPath::selected("keyspaceName")?,
+            value_type: RowValueType::String,
+        },
+        values: [
+            "system",
+            "system_schema",
+            "system_schema_mcs",
+            "system_multiregion_info",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect(),
+    });
     let approved = vec![
-        policy::regional_query(
-            "ListKeyspaces",
-            "keyspaces",
-            policy::arn("resourceArn")?,
-            Some(("nextToken", "nextToken")),
-            &["resourceArn", "keyspaceName"],
-        )?,
+        keyspaces,
         (
             "ListTables",
             policy::query(
@@ -67,7 +87,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "keyspaces",
         approved,
         DEFERRED,
-        "Keyspace enumeration drives tables and keyspace-qualified scalar UDT names. Select permission on system metadata is not table-row collection. Type definition details and tags remain separately unapproved.",
+        "User keyspaces drive table and scalar UDT enumeration. Reserved system keyspaces expose service metadata, not user tables. Type definition details and tags remain separately unapproved.",
         &[(policy::DenyReason::Mutating, MUTATING)],
     )
 }

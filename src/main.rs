@@ -5,6 +5,7 @@ mod catalog;
 mod cli;
 mod command_output;
 use command_output::{CommandOutput, execute, output};
+mod deployed_command;
 mod fleet_command;
 mod graph_rebuild;
 mod postgres_store_config;
@@ -44,6 +45,11 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
         Command::Sweep(options) => native(sweep_command::run(options)),
         Command::Fleet { command } => native(fleet_command::run(command)),
         Command::Read { command } => native(read_command::run(command)),
+        Command::Deployed { input, catalog } => {
+            let counts = deployed_command::run(&input, &catalog)?;
+            eprintln!("{}", serde_json::to_string(&counts)?);
+            Ok(CommandOutput::Native(ExitCode::SUCCESS))
+        }
         Command::Serve(options) => native(serve_command::run(options)),
         Command::Catalog {
             tag_sources: true, ..

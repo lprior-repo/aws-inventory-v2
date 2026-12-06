@@ -28,7 +28,7 @@ pub(super) const CALLS: &[Inventory] = &[
         identity: ResourceIdentity::Key(&["migrationId"]),
         token: Some(("nextToken", "nextToken")),
         scope: Scope::Region,
-        input: &[],
+        input: &[Input::Parent("tableBucketARN", "ListTableBuckets", "arn")],
         tags: None,
         queryable: &[],
     },

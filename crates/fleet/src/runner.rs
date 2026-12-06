@@ -441,6 +441,13 @@ fn report(
         pages: summary.metrics.pages,
         scopes_complete: outcomes.complete,
         scopes_incomplete: incomplete,
+        incomplete_scopes: Some(inventory_fleet_core::IncompleteScopes {
+            partial: outcomes.partial,
+            inaccessible: outcomes.inaccessible,
+            unsupported: outcomes.unsupported,
+            failed: outcomes.failed,
+            unobserved: outcomes.unobserved,
+        }),
         work_remaining: summary.work_remaining,
         api_attempts: summary.metrics.api_attempts,
         api_retries: summary.metrics.api_retries,

@@ -15,6 +15,7 @@ fn report(account: &str) -> AccountReport {
         pages: 1,
         scopes_complete: 1,
         scopes_incomplete: 0,
+        incomplete_scopes: None,
         work_remaining: 0,
         api_attempts: 1,
         api_retries: 0,
@@ -119,6 +120,32 @@ fn unknown_counts_are_visible_and_cannot_claim_complete() -> Result<(), Box<dyn 
     totals.record(&AccountOutcome::new(&plan, id, row)?)?;
     assert_eq!(totals.accounts_counts_incomplete, 1);
     assert!(!totals.is_complete(1));
+    Ok(())
+}
+
+#[test]
+fn incomplete_scope_breakdown_cannot_mask_a_failure_or_wrap()
+-> Result<(), Box<dyn std::error::Error>> {
+    let plan = plan()?;
+    let target = plan.targets().first().ok_or("missing target")?;
+    let mut row = report(target.account());
+    row.outcome = Outcome::Partial;
+    row.scopes_incomplete = 1;
+    row.incomplete_scopes = Some(inventory_fleet_core::IncompleteScopes {
+        failed: 1,
+        ..Default::default()
+    });
+    let accepted = AccountOutcome::new(&plan, target.id(), row.clone())?;
+    let serialized = serde_json::to_value(accepted.report())?;
+    assert_eq!(serialized["incomplete_scopes"]["failed"], 1);
+    row.scopes_incomplete = 0;
+    assert!(AccountOutcome::new(&plan, target.id(), row.clone()).is_err());
+    row.incomplete_scopes = Some(inventory_fleet_core::IncompleteScopes {
+        failed: u64::MAX,
+        inaccessible: 1,
+        ..Default::default()
+    });
+    assert!(AccountOutcome::new(&plan, target.id(), row).is_err());
     Ok(())
 }
 

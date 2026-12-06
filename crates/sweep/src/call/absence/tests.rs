@@ -1,4 +1,5 @@
 mod iam;
+mod live_account;
 mod recorded;
 use super::*;
 use crate::consumer_fixture as fixture;

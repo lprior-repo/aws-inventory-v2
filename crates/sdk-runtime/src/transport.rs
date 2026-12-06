@@ -1183,7 +1183,6 @@ where
                     return Err(error);
                 }
                 Err(_) => {
-                    origins.record_failure(&origin, Instant::now());
                     return Err(io::Error::new(
                         io::ErrorKind::TimedOut,
                         "connection timed out",
