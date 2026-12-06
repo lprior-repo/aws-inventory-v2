@@ -26,7 +26,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: inventory-release-${{ github.ref }}
+  # Keep hourly checks from replacing a queued push on the same ref.
+  group: inventory-release-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -86,14 +87,19 @@ jobs:
 
       - name: Build the native release CLI
         run: |
+          if ($IsLinux -or $IsMacOS) { & df -Pk . }
+          if ($IsLinux) { Get-Content /proc/meminfo | Select-String "^Mem(Total|Available):" }
+          if ($IsMacOS) { & sysctl -n hw.memsize; & vm_stat }
           $timer = [Diagnostics.Stopwatch]::StartNew()
           if ('${{ matrix.platform }}' -eq 'linux-x64') {
-            cargo "+$env:RUST_TOOLCHAIN" rustc --locked --release --features fleet,memory-shadow --bin aws-inventory -- -C 'link-arg=-fuse-ld=lld' -C 'link-arg=-Wl,--threads=1'
+            cargo "+$env:RUST_TOOLCHAIN" rustc --locked --release --timings --features fleet,memory-shadow --bin aws-inventory -- -C 'link-arg=-fuse-ld=lld' -C 'link-arg=-Wl,--threads=1'
           } else {
-            cargo "+$env:RUST_TOOLCHAIN" build --locked --release --features fleet,memory-shadow --bin aws-inventory
+            cargo "+$env:RUST_TOOLCHAIN" build --locked --release --timings --features fleet,memory-shadow --bin aws-inventory
           }
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $buildExit = $LASTEXITCODE
           $timer.Stop()
+          if ($IsLinux -or $IsMacOS) { & df -Pk . }
+          if ($buildExit -ne 0) { exit $buildExit }
           "Release build: $($timer.Elapsed.TotalSeconds.ToString('F3')) seconds" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Verify executable and embedded catalog offline
@@ -126,9 +132,20 @@ jobs:
           } | Sort-Object)
           $exe = Get-Item $env:CLI_PATH
           $exeHash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash
-          $catalogHash = (Get-FileHash $catalog -Algorithm SHA256).Hash
+          $catalogHash = (Get-FileHash $catalog -Algorithm SHA256).Hash.ToLowerInvariant()
+          $receipt = [ordered]@{
+            platform = '${{ matrix.platform }}'
+            sha = $env:GITHUB_SHA
+            run_id = $env:GITHUB_RUN_ID
+            catalog_sha256 = $catalogHash
+            executable_sha256 = $exeHash.ToLowerInvariant()
+            executable_bytes = $exe.Length
+          }
+          $receipt | ConvertTo-Json -Compress |
+            Set-Content -Encoding utf8NoBOM -LiteralPath (Join-Path $env:RUNNER_TEMP 'release-${{ matrix.platform }}.json')
+          Write-Host "Catalog SHA-256: $catalogHash"
           "Executable: $($exe.Length) bytes; SHA-256: $exeHash" >> $env:GITHUB_STEP_SUMMARY
-          "Embedded catalog SHA-256: $catalogHash" >> $env:GITHUB_STEP_SUMMARY
+          "Generated catalog SHA-256: $catalogHash" >> $env:GITHUB_STEP_SUMMARY
           "Catalog command median (5 local runs): $($times[2].ToString('F3')) ms" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Archive the smoked executable
@@ -146,3 +163,36 @@ jobs:
           path: ${{ runner.temp }}/aws-inventory-${{ matrix.platform }}.tar
           if-no-files-found: error
           retention-days: 1
+
+      - name: Upload the native build receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: inventory-receipt-${{ matrix.platform }}-${{ github.sha }}
+          path: ${{ runner.temp }}/release-${{ matrix.platform }}.json
+          if-no-files-found: error
+          retention-days: 1
+
+  catalog-parity:
+    name: Verify native release receipts
+    needs: native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: inventory-receipt-*-${{ github.sha }}
+          path: receipts
+          merge-multiple: true
+      - name: Require all three receipts and the same catalog
+        run: |
+          jq -es --arg sha "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" '
+            length == 3
+            and (map(.platform) | sort) == ["linux-x64","macos-arm64","windows-x64"]
+            and all(.[]; .sha == $sha and .run_id == $run
+                and (.catalog_sha256 | test("^[a-f0-9]{64}$"))
+                and (.executable_sha256 | test("^[a-f0-9]{64}$"))
+                and (.executable_bytes | type == "number" and . > 0))
+            and (map(.catalog_sha256) | unique | length) == 1
+          ' receipts/release-*.json >/dev/null
+          digest=$(jq -r '.catalog_sha256' receipts/release-linux-x64.json)
+          printf 'All three native receipts match catalog SHA-256: %s\n' "$digest" | tee -a "$GITHUB_STEP_SUMMARY"
