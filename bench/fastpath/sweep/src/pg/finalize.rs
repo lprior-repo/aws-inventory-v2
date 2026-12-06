@@ -77,6 +77,7 @@ async fn finalize_in_txn(c: &Client, f: &Finish<'_>) -> Result<u64> {
     if !whole.is_empty() {
         point_scopes(c, f.account, f.sweep_id, &whole).await?;
     }
+    update_holds(c, f.account, &scopes).await?;
     insert_outcomes(c, f.sweep_id, &recorded).await?;
     c.execute(
         "UPDATE fastsweep.sweeps SET status = $2, finished_at = now(), account = $3, \
@@ -233,18 +234,6 @@ async fn point_scopes(
     )
     .await
     .map_err(db)?;
-    // A throttled sweep restarts the hold. A clean one counts it down, so a scope is listed
-    // whole for THROTTLE_HOLD clean sweeps after its last throttle.
-    let throttled: Vec<bool> = scopes.iter().map(|s| s.throttles > 0).collect();
-    c.execute(
-        "UPDATE fastsweep.scope_state s \
-         SET throttle_hold = CASE WHEN d.th THEN $4::int8 ELSE greatest(s.throttle_hold - 1, 0) END \
-         FROM unnest($2::text[], $3::text[], $5::bool[]) AS d(t, r, th) \
-         WHERE s.account = $1 AND s.table_name = d.t AND s.region = d.r",
-        &[&account, &tables, &regions, &THROTTLE_HOLD, &throttled],
-    )
-    .await
-    .map_err(db)?;
     c.execute(
         "INSERT INTO fastsweep.scope_history (account, table_name, region, sweep_id) \
          SELECT $1, d.t, d.r, $2 FROM unnest($3::text[], $4::text[]) AS d(t, r) \
@@ -252,6 +241,59 @@ async fn point_scopes(
         &[&account, &sweep_id, &tables, &regions],
     )
     .await
+    .map_err(db)?;
+    Ok(())
+}
+
+/// Arms and counts down the throttle hold of each scope of this sweep, whatever its result.
+/// A scope that saw a rate limit arms the hold even when it did not finish whole, because a
+/// Whole plan is always correct and the planner must keep it that way after the failure. Only
+/// a whole scope with no rate limit counts the hold down. A scope with no throttle and no
+/// whole result leaves its hold as it was. A scope without a `scope_state` row has no learned
+/// plan to hold, so the update finds nothing to change for it.
+async fn update_holds(c: &Client, account: &str, scopes: &[Scope<'_>]) -> Result<()> {
+    let armed: Vec<&Scope> = scopes.iter().filter(|s| s.throttles > 0).collect();
+    let clean: Vec<&Scope> = scopes
+        .iter()
+        .filter(|s| s.whole && s.throttles == 0)
+        .collect();
+    set_holds(c, account, &armed, Hold::Arm).await?;
+    set_holds(c, account, &clean, Hold::CountDown).await
+}
+
+/// What a hold update does to `throttle_hold`.
+#[derive(Clone, Copy)]
+enum Hold {
+    Arm,
+    CountDown,
+}
+
+/// Applies `hold` to each listed scope. The statement names only the parameters it uses.
+async fn set_holds(c: &Client, account: &str, scopes: &[&Scope<'_>], hold: Hold) -> Result<()> {
+    if scopes.is_empty() {
+        return Ok(());
+    }
+    let tables: Vec<String> = scopes.iter().map(|s| s.table.to_owned()).collect();
+    let regions: Vec<String> = scopes.iter().map(|s| s.region.to_owned()).collect();
+    let sql = "UPDATE fastsweep.scope_state s SET throttle_hold = ";
+    let join = "FROM unnest($2::text[], $3::text[]) AS d(t, r) \
+                WHERE s.account = $1 AND s.table_name = d.t AND s.region = d.r";
+    match hold {
+        Hold::Arm => {
+            c.execute(
+                &format!("{sql}$4::int8 {join}"),
+                &[&account, &tables, &regions, &THROTTLE_HOLD],
+            )
+            .await
+        }
+        Hold::CountDown => {
+            c.execute(
+                &format!("{sql}greatest(s.throttle_hold - 1, 0) {join}"),
+                &[&account, &tables, &regions],
+            )
+            .await
+        }
+    }
     .map_err(db)?;
     Ok(())
 }

@@ -207,10 +207,14 @@ impl Lane {
             .unwrap_or_else(|| s.window.measured(now));
         let cut = (base * if limited { CUT_LIMITED } else { DECREASE }).max(MIN_RATE);
         // An unlimited lane keeps the jittered floor. A limited one waits for Retry-After when the
-        // server sent it, else for one token interval at the rate it now admits.
+        // server sent it, else for one token interval at the rate it now admits, jittered over
+        // [1, 2) intervals so limited chains do not wake in lockstep.
         let pause = match (limited, retry_after) {
             (true, Some(hint)) => hint.min(MAX_PAUSE),
-            (true, None) => secs(1.0 / cut),
+            (true, None) => {
+                let fraction = 1.0 + roll as f64 / u64::MAX as f64;
+                secs(fraction / cut)
+            }
             (false, hint) => {
                 let fraction = 0.5 + 0.5 * (roll as f64 / u64::MAX as f64);
                 let jittered = secs(PAUSE_UNIT.as_secs_f64() * fraction);
@@ -219,11 +223,13 @@ impl Lane {
         };
         s.pause_until = s.pause_until.max(now.checked_add(pause).unwrap_or(now));
         s.last_throttle_rate = Some(base);
-        // The ceiling is the rate before the first cut of this episode. A repeated throttle on a
-        // limited lane cuts again but must not lower the level that recovery aims for.
-        if !limited {
-            s.ceiling = Some(base);
-        }
+        // The ceiling is the rate before the first cut of this episode. Additive growth can carry
+        // a limited lane past it, so a throttle above it raises it; a throttle below it never
+        // lowers it, so recovery keeps aiming at the level it reached.
+        s.ceiling = Some(match (limited, s.ceiling) {
+            (true, Some(ceiling)) => ceiling.max(base),
+            _ => base,
+        });
         s.quiet_since = now;
         s.successes = 0;
         s.rate = Some(cut);
@@ -277,6 +283,11 @@ impl Lane {
     #[cfg(test)]
     fn rate(&self) -> Option<f64> {
         lock(&self.state).rate
+    }
+
+    #[cfg(test)]
+    fn ceiling(&self) -> Option<f64> {
+        lock(&self.state).ceiling
     }
 }
 
@@ -755,5 +766,73 @@ mod tests {
             "5 sends in 2 s: {}",
             w.last_rate
         );
+    }
+
+    #[test]
+    fn a_limited_throttle_without_retry_after_pauses_one_to_two_intervals() {
+        let now = t0();
+        // Each roll gets a fresh lane: every throttle cuts again, so the interval is per cut.
+        let pause_at = |roll: u64| {
+            let lane = Lane::new(Some(10.0), now);
+            lane.on_throttle(Admission { generation: 0 }, now, None, 0);
+            let interval = 1.0 / 5.95;
+            (
+                lane.on_throttle(Admission { generation: 1 }, now, None, roll),
+                interval,
+            )
+        };
+        let (low, interval) = pause_at(0);
+        assert!((low.as_secs_f64() - interval).abs() < 1e-6, "{low:?}");
+        let (mid, interval) = pause_at(1 << 63);
+        assert!(
+            (mid.as_secs_f64() - 1.5 * interval).abs() < 1e-3,
+            "mid roll: {mid:?}"
+        );
+        let (high, interval) = pause_at(u64::MAX);
+        assert!(
+            (high.as_secs_f64() - 2.0 * interval).abs() < 1e-6,
+            "top roll: {high:?}"
+        );
+        assert!(high <= MAX_PAUSE);
+    }
+
+    #[test]
+    fn a_throttle_above_the_ceiling_raises_it_and_recovery_aims_at_the_new_level() {
+        let now = t0();
+        let lane = Lane::new(Some(10.0), now);
+        lane.on_throttle(Admission { generation: 0 }, now, None, 0);
+        assert_eq!(lane.ceiling(), Some(10.0));
+        // Additive growth carries the limited lane past its ceiling.
+        for _ in 0..10_000 {
+            if lane.rate().unwrap_or(0.0) > 10.0 {
+                break;
+            }
+            lane.on_success(Admission { generation: 1 }, now);
+        }
+        let pre_cut = lane.rate().unwrap_or(0.0);
+        assert!(pre_cut > 10.0, "grew past the ceiling: {pre_cut}");
+        lane.on_throttle(Admission { generation: 1 }, now, None, 0);
+        assert_eq!(lane.ceiling(), Some(pre_cut), "ceiling is the pre-cut rate");
+        assert!((lane.rate().unwrap_or(0.0) - 0.85 * pre_cut).abs() < 1e-9);
+        for _ in 0..10_000 {
+            if lane.rate().unwrap_or(0.0) >= 0.9 * pre_cut {
+                break;
+            }
+            lane.on_success(Admission { generation: 2 }, now);
+        }
+        assert!(
+            (lane.rate().unwrap_or(0.0) - 0.9 * pre_cut).abs() < 1e-9,
+            "recovery caps at 0.9 of the raised ceiling: {:?}",
+            lane.rate()
+        );
+    }
+
+    #[test]
+    fn a_throttle_below_the_ceiling_never_lowers_it() {
+        let now = t0();
+        let lane = Lane::new(Some(10.0), now);
+        lane.on_throttle(Admission { generation: 0 }, now, None, 0);
+        lane.on_throttle(Admission { generation: 1 }, now, None, 0);
+        assert_eq!(lane.ceiling(), Some(10.0));
     }
 }

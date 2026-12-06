@@ -152,6 +152,18 @@ async fn sweep_throttled(
     plan: &[(&str, Status)],
     throttles: u32,
 ) -> i64 {
+    let per_region = vec![throttles; plan.len()];
+    sweep_plan(target, account, keep, plan, &per_region).await
+}
+
+/// One complete sweep whose chain of `plan[i]` was rate-limited `throttles[i]` times.
+async fn sweep_plan(
+    target: &Target,
+    account: &str,
+    keep: i64,
+    plan: &[(&str, Status)],
+    throttles: &[u32],
+) -> i64 {
     let control = target.control().await;
     let sweep_id = reserve(&control).await.expect("reserve");
     prepare(&control, fastpath::ops::ALL, sweep_id)
@@ -173,7 +185,7 @@ async fn finish(
     account: &str,
     keep: i64,
     plan: &[(&str, Status)],
-    throttles: u32,
+    throttles: &[u32],
 ) {
     let regions: Vec<String> = plan
         .iter()
@@ -182,7 +194,8 @@ async fn finish(
         .collect();
     let outcomes: Vec<ChainResult> = plan
         .iter()
-        .map(|(r, st)| ChainResult {
+        .zip(throttles)
+        .map(|((r, st), &throttles)| ChainResult {
             throttles,
             ..outcome(r, *st)
         })
@@ -551,7 +564,7 @@ async fn readers_see_the_previous_sweep_until_the_commit() {
         ACCOUNT,
         2,
         &[("us-east-1", Status::Ok), ("eu-west-1", Status::Ok)],
-        0,
+        &[0, 0],
     )
     .await;
     assert_eq!(
@@ -1311,4 +1324,82 @@ async fn learned_of(target: &Target) -> learned::Learned {
     )
     .await
     .expect("learned")
+}
+
+#[tokio::test]
+#[ignore = "needs FASTSWEEP_TEST_DATABASE_URL pointing at a scratch database"]
+async fn a_scope_that_failed_while_throttled_arms_its_hold() {
+    let target = Target::new(&env_url()).await;
+    target.reset().await;
+    sweep_with(&target, ACCOUNT, 2, &[("us-east-1", Status::Ok)]).await;
+    // The scope now fails with a rate limit on its chain. It is not whole, so it is not current,
+    // but its hold must still be armed for the planner's next load.
+    sweep_throttled(&target, ACCOUNT, 2, &[("us-east-1", Status::Timeout)], 4).await;
+    let learned = learned_of(&target).await;
+    assert_eq!(
+        learned.throttle_hold_of(ECR_SCOPE.0, ECR_SCOPE.1, ECR_SCOPE.2),
+        3,
+        "a failed throttled scope arms the hold"
+    );
+    assert!(learned.throttled(ECR_SCOPE.0, ECR_SCOPE.1, ECR_SCOPE.2));
+}
+
+#[tokio::test]
+#[ignore = "needs FASTSWEEP_TEST_DATABASE_URL pointing at a scratch database"]
+async fn a_failed_or_unavailable_scope_without_throttles_leaves_its_hold_alone() {
+    let target = Target::new(&env_url()).await;
+    target.reset().await;
+    let ok = [("us-east-1", Status::Ok)];
+    sweep_throttled(&target, ACCOUNT, 2, &ok, 1).await;
+    assert_eq!(
+        learned_of(&target)
+            .await
+            .throttle_hold_of(ECR_SCOPE.0, ECR_SCOPE.1, ECR_SCOPE.2),
+        3
+    );
+    // Neither a failure nor an unavailable result is a clean whole sweep: no count-down.
+    sweep_with(&target, ACCOUNT, 2, &[("us-east-1", Status::Error)]).await;
+    assert_eq!(
+        learned_of(&target)
+            .await
+            .throttle_hold_of(ECR_SCOPE.0, ECR_SCOPE.1, ECR_SCOPE.2),
+        3,
+        "a failed scope does not count the hold down"
+    );
+    sweep_with(&target, ACCOUNT, 2, &[("us-east-1", Status::Unavailable)]).await;
+    assert_eq!(
+        learned_of(&target)
+            .await
+            .throttle_hold_of(ECR_SCOPE.0, ECR_SCOPE.1, ECR_SCOPE.2),
+        3,
+        "an unavailable scope does not count the hold down"
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs FASTSWEEP_TEST_DATABASE_URL pointing at a scratch database"]
+async fn throttles_on_one_scope_do_not_arm_the_hold_of_another() {
+    let target = Target::new(&env_url()).await;
+    target.reset().await;
+    let both = [("us-east-1", Status::Ok), ("eu-west-1", Status::Ok)];
+    sweep_with(&target, ACCOUNT, 2, &both).await;
+    sweep_plan(
+        &target,
+        ACCOUNT,
+        2,
+        &[("us-east-1", Status::Error), ("eu-west-1", Status::Ok)],
+        &[5, 0],
+    )
+    .await;
+    let learned = learned_of(&target).await;
+    assert_eq!(
+        learned.throttle_hold_of(ECR_SCOPE.0, ECR_SCOPE.1, "us-east-1"),
+        3
+    );
+    assert_eq!(
+        learned.throttle_hold_of(ECR_SCOPE.0, ECR_SCOPE.1, "eu-west-1"),
+        0,
+        "the unthrottled scope never armed a hold"
+    );
+    assert!(!learned.throttled(ECR_SCOPE.0, ECR_SCOPE.1, "eu-west-1"));
 }
