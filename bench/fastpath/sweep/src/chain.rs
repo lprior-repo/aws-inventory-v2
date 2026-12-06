@@ -4,6 +4,7 @@
 
 use crate::creds::now_unix;
 use crate::endpoints::{self, Override, Route};
+use crate::lane::{Admission, Lane, Lanes};
 use crate::pool::{Checkout, ConnPool, CreditedConn, HostKey};
 use crate::retry::{self, MAX_ATTEMPTS, Rng, Verdict};
 use crate::shard::{Narrow, Slice, apply_narrow};
@@ -322,6 +323,8 @@ pub struct Shared {
     pub conns: Arc<ConnPool>,
     pub dns: Arc<DnsCache>,
     pub verifier_budget: Option<Arc<VerifierBudget>>,
+    /// The rate-limit lanes of the sweep, see [`crate::lane`].
+    pub lanes: Arc<Lanes>,
 }
 
 pub struct ChainSpec {
@@ -481,6 +484,7 @@ pub async fn run(shared: Shared, spec: ChainSpec) -> ChainResult {
     };
     let started = Instant::now();
     let mut chain = Run::new(&shared, spec);
+    chain.chain_permit = Some(permit);
     let clock = chain.clock.clone();
     let outcome = tokio::select! {
         biased;
@@ -497,7 +501,6 @@ pub async fn run(shared: Shared, spec: ChainSpec) -> ChainResult {
         }
     }
     chain.close().await;
-    drop(permit);
     chain.finish(shared.t0, started, Instant::now())
 }
 
@@ -643,6 +646,14 @@ struct Run {
     skip_pool: bool,
     dns: Arc<DnsCache>,
     creds: Arc<dyn CredentialSource>,
+    /// The rate-limit lane every request of this chain waits in.
+    lane: Arc<Lane>,
+    /// Reservation for the current request. A throttle consumes it in the lane; other
+    /// failures simply drop it without changing the lane's success state.
+    admission: Option<Admission>,
+    /// The global chain slot. It is parked while this chain is delayed by the lane.
+    chain_permit: Option<OwnedSemaphorePermit>,
+    permits: Arc<Semaphore>,
     /// Generation of the credentials in `signer`, and when they expire.
     creds_gen: u64,
     creds_expires: Option<i64>,
@@ -720,7 +731,16 @@ impl Run {
         let record = spec.record;
         let kind = kind_of(&spec);
         let sink = if record { shared.sink.clone() } else { None };
+        let lane = shared.lanes.lane(
+            entry.meta.signing_name,
+            entry.meta.operation,
+            &spec.route.region,
+        );
         Self {
+            lane,
+            admission: None,
+            chain_permit: None,
+            permits: shared.permits.clone(),
             entry,
             region: spec.route.region.clone(),
             capture: spec.capture,
@@ -870,6 +890,25 @@ impl Run {
                 Err(Failure::Stale) => Failure::Transport,
                 Err(failure) => failure,
             };
+            // A rate limit cuts the lane's rate and pauses it. The same request then waits for
+            // the lane again. It does not count against the page's attempts or back off: only
+            // the chain budget ends it.
+            if let Failure::Http {
+                status,
+                code,
+                retry_after,
+            } = &failure
+                && retry::is_throttle(*status, code)
+            {
+                let admission = self
+                    .admission
+                    .take()
+                    .ok_or_else(|| Failure::Local("ThrottleAdmissionMissing".to_owned()))?;
+                self.lane
+                    .on_throttle(admission, Instant::now(), *retry_after, self.rng.next_u64());
+                self.retries += 1;
+                continue;
+            }
             // Expired credentials are refreshed once for this page, then the page is retried
             // with the new ones. The wait does not use the backoff schedule.
             if !creds_refreshed && self.credentials_expired(&failure) {
@@ -939,12 +978,25 @@ impl Run {
 
     /// One signed request and its response.
     async fn attempt(&mut self) -> Result<bool, Failure> {
-        self.sync_credentials();
+        let lane = self.lane.clone();
+        self.admission = Some(
+            lane.acquire(self, Self::park_lane_resources, async |run| {
+                run.resume_lane_resources().await
+            })
+            .await?,
+        );
         self.requests += 1;
         let (mut credited, reused) = match self.credited.take() {
             Some(credited) => (credited, true),
-            None => self.acquire().await?,
+            None => match self.acquire().await {
+                Ok(value) => value,
+                Err(failure) => {
+                    self.admission = None;
+                    return Err(failure);
+                }
+            },
         };
+        self.sync_credentials();
         let conn = &mut credited.conn;
         let amz = sigv4::amz_date(now_unix());
         fastpath::write_parts(
@@ -984,6 +1036,16 @@ impl Run {
             *code = retry::code_with_header(*status, std::mem::take(code), meta.error_type());
             *retry_after = meta.retry_after().map(Duration::from_secs);
         }
+        if outcome.is_ok() {
+            let admission = self
+                .admission
+                .take()
+                .ok_or_else(|| Failure::Local("SuccessAdmissionMissing".to_owned()))?;
+            self.lane.on_success(admission, Instant::now());
+        } else if !matches!(&outcome, Err(Failure::Http { status, code, .. }) if retry::is_throttle(*status, code))
+        {
+            self.admission = None;
+        }
         // Keep the connection only when the exchange left it in a known state.
         if matches!(outcome, Ok(_) | Err(Failure::Http { .. })) && conn.is_reusable() {
             self.credited = Some(credited);
@@ -991,6 +1053,27 @@ impl Run {
             drop(credited);
         }
         outcome
+    }
+
+    async fn resume_lane_resources(&mut self) -> Result<(), Failure> {
+        let permit = self
+            .permits
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| Failure::Local(STOPPED.to_owned()))?;
+        self.chain_permit = Some(permit);
+        Ok(())
+    }
+
+    /// Let healthy chains use the global slot and socket credit during a paced wait.
+    fn park_lane_resources(&mut self) {
+        if let Some(credited) = self.credited.take()
+            && let Some(host) = self.host.clone()
+        {
+            self.conns.put_credited(host, credited, Instant::now());
+        }
+        self.chain_permit.take();
     }
 
     fn handle(&mut self, status: u16, body: &[u8]) -> Result<bool, Failure> {
@@ -1477,6 +1560,7 @@ mod tests {
         sink: Option<async_channel::Sender<Batch>>,
     ) -> Shared {
         Shared {
+            lanes: Arc::new(Lanes::default()),
             sweep_id: 9,
             identity: Arc::new(std::sync::OnceLock::new()),
             creds: Arc::new(Fixed(Arc::new(Credentials {
@@ -2053,6 +2137,110 @@ mod tests {
             1,
             "a confirmed absence is answered from the cache"
         );
+    }
+
+    const RATE_LIMITED: &str = r#"{"__type":"ThrottlingException","message":"Rate exceeded"}"#;
+
+    /// Rate limits do not use the page's attempts: nine throttles in a row (more than
+    /// MAX_ATTEMPTS) still let the tenth request succeed, and the lane counts every throttle.
+    #[tokio::test]
+    async fn a_rate_limit_is_retried_by_the_lane_and_never_uses_the_page_attempts() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let mut script = vec![(400, RATE_LIMITED); 9];
+        script.push((200, PAGE_2));
+        let server = tokio::spawn(serve(listener, script));
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let sh = shared(addr, stop_rx, None);
+        let lanes = sh.lanes.clone();
+        let result = run(sh, spec(ecr_describe())).await;
+
+        assert_eq!(result.status, Status::Ok, "{:?}", result.error_code);
+        assert_eq!(result.requests, 10);
+        assert_eq!(result.retries, 9);
+        assert_eq!(server.await.expect("server").len(), 10);
+        let lane = lanes.snapshot();
+        assert_eq!(lane.len(), 1, "{lane:?}");
+        assert_eq!(lane[0].throttles, 9);
+        assert_eq!(lane[0].requests, 10);
+    }
+
+    /// A chain that is always throttled ends at its budget, as a timeout, like any silent chain.
+    #[tokio::test]
+    async fn a_rate_limit_that_never_clears_ends_the_chain_at_its_budget() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.expect("accept");
+            let mut buf = Vec::new();
+            loop {
+                let _ = read_request(&mut sock, &mut buf).await;
+                let head = format!(
+                    "HTTP/1.1 400 X\r\nContent-Type: application/x-amz-json-1.1\r\nContent-Length: {}\r\n\r\n",
+                    RATE_LIMITED.len()
+                );
+                if sock.write_all(head.as_bytes()).await.is_err()
+                    || sock.write_all(RATE_LIMITED.as_bytes()).await.is_err()
+                {
+                    return;
+                }
+            }
+        });
+        let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
+        let mut sh = shared(addr, stop_rx, None);
+        sh.chain_budget = Duration::from_millis(1500);
+        let result = run(sh, spec(ecr_describe())).await;
+
+        assert_eq!(result.status, Status::Timeout);
+        assert_eq!(result.error_code.as_deref(), Some(CHAIN_BUDGET));
+        assert_eq!(result.rows, 0);
+        assert!(result.retries >= 1, "the chain kept retrying");
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn a_throttled_lane_yields_the_only_chain_slot_to_another_region() {
+        let blocked = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let healthy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let blocked_addr = blocked.local_addr().unwrap();
+        let healthy_addr = healthy.local_addr().unwrap();
+        let (sent, received) = tokio::sync::oneshot::channel();
+        let blocked_peer = tokio::spawn(async move {
+            let (mut conn, _) = blocked.accept().await.unwrap();
+            read_request(&mut conn, &mut Vec::new()).await;
+            let headers = format!(
+                "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/x-amz-json-1.1\r\nRetry-After: 4\r\nContent-Length: {}\r\n\r\n",
+                RATE_LIMITED.len()
+            );
+            conn.write_all(headers.as_bytes()).await.unwrap();
+            conn.write_all(RATE_LIMITED.as_bytes()).await.unwrap();
+            sent.send(()).unwrap();
+            std::future::pending::<()>().await;
+        });
+        let healthy_peer = tokio::spawn(serve(healthy, vec![(200, PAGE_2)]));
+        let (stop, stop_rx) = watch::channel(Stop::Run);
+        let mut slow = shared(blocked_addr, stop_rx.clone(), None);
+        slow.permits = Arc::new(Semaphore::new(1));
+        let mut fast = shared(healthy_addr, stop_rx, None);
+        fast.permits = slow.permits.clone();
+        fast.lanes = slow.lanes.clone();
+        let permits = slow.permits.clone();
+        let slow = tokio::spawn(run(slow, spec(ecr_describe())));
+        tokio::time::timeout(Duration::from_secs(2), received)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut healthy_spec = spec(ecr_describe());
+        healthy_spec.route =
+            endpoints::routes(&healthy_spec.entry.meta, &["us-west-2".to_owned()]).remove(0);
+        let result = tokio::time::timeout(Duration::from_secs(2), run(fast, healthy_spec)).await;
+        stop.send(Stop::Aborted).unwrap();
+        assert_eq!(slow.await.unwrap().status, Status::Aborted);
+        blocked_peer.abort();
+        let healthy_result = result.expect("healthy region waited for the blocked lane");
+        assert_eq!(healthy_result.status, Status::Ok);
+        assert_eq!(healthy_peer.await.unwrap().len(), 1);
+        assert_eq!(permits.available_permits(), 1);
     }
 
     /// A page of `count` repositories, big enough that a few chains fill a small budget.

@@ -3,6 +3,7 @@
 //! `--json-report` and the `sweeps.report` column.
 
 use crate::chain::{ChainResult, Status};
+use crate::lane::LaneLine;
 use crate::schedule::module_of;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -92,6 +93,10 @@ pub struct Report {
     /// (user, system) CPU time of this process.
     pub cpu: Option<(Duration, Duration)>,
     pub error: Option<String>,
+    /// Throttled responses across all lanes.
+    pub throttles: u64,
+    /// Per-lane counters: requests, throttles, time waited, final rate.
+    pub lanes: Vec<LaneLine>,
 }
 
 /// Inputs that are not chain results.
@@ -104,6 +109,8 @@ pub struct Header {
     pub timeline: Timeline,
     pub cpu: Option<(Duration, Duration)>,
     pub error: Option<String>,
+    /// Counters of every rate-limit lane, see [`crate::lane`].
+    pub lanes: Vec<LaneLine>,
 }
 
 impl Report {
@@ -183,6 +190,7 @@ impl Report {
         let mut slowest = timed.clone();
         slowest.sort_by(|a, b| b.ms.cmp(&a.ms).then_with(|| a.operation.cmp(&b.operation)));
         slowest.truncate(SLOWEST);
+        let throttles = header.lanes.iter().map(|l| l.throttles).sum();
         let mut critical_path = timed;
         critical_path.sort_by(|a, b| {
             b.end_ms
@@ -213,6 +221,8 @@ impl Report {
             critical_path,
             cpu: header.cpu,
             error: header.error,
+            throttles,
+            lanes: header.lanes,
         }
     }
 
@@ -268,6 +278,27 @@ impl Report {
             self.failed,
             self.timed_out
         );
+        if self.throttles > 0 {
+            let _ = writeln!(
+                out,
+                "throttled {} times in rate-limit lanes:",
+                self.throttles
+            );
+            for l in self.lanes.iter().filter(|l| l.throttles > 0) {
+                let _ = writeln!(
+                    out,
+                    "  {} {} {}: {} throttles, {} requests, waited {} ms, rate {}",
+                    l.service,
+                    l.region,
+                    l.bucket,
+                    l.throttles,
+                    l.requests,
+                    l.waited_ms,
+                    l.rate
+                        .map_or("unlimited".to_owned(), |r| format!("{r:.1}/s"))
+                );
+            }
+        }
         match self.cpu {
             Some((user, system)) => {
                 let _ = writeln!(out, "cpu user {} ms, system {} ms", ms(user), ms(system));
@@ -359,7 +390,12 @@ impl Report {
                 "bytes": self.bytes, "rows": self.rows, "failed": self.failed, "timed_out": self.timed_out,
                 "unavailable": self.unavailable,
                 "stale_scopes": self.stale_scopes,
+                "throttles": self.throttles,
             },
+            "lanes": self.lanes.iter().map(|l| json!({
+                "service": l.service, "region": l.region, "bucket": l.bucket, "requests": l.requests,
+                "throttles": l.throttles, "waited_ms": l.waited_ms, "rate": l.rate,
+            })).collect::<Vec<_>>(),
             "unavailable_by_service": self.unavailable_by_service,
             "cpu_ms": self.cpu.map(|(u, s)| json!({ "user": ms(u), "system": ms(s) })),
             "operations": self.operations.iter().map(|op| json!({
@@ -462,6 +498,7 @@ mod tests {
 
     fn header() -> Header {
         Header {
+            lanes: Vec::new(),
             status: "complete",
             sweep_id: Some(7),
             account: Some("123456789012".into()),

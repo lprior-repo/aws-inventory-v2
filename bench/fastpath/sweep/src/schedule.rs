@@ -616,6 +616,7 @@ mod tests {
             let _ = stop_tx.send(Stop::Deadline);
         });
         let shared = Shared {
+            lanes: Arc::new(crate::lane::Lanes::default()),
             sweep_id: 1,
             identity: Arc::new(std::sync::OnceLock::new()),
             t0: std::time::Instant::now(),

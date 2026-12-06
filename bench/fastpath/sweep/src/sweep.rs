@@ -13,6 +13,7 @@
 use crate::chain::{Batch, BufferPool, CredentialSource, DnsCache, Live, Shared, Stop};
 use crate::config::Config;
 use crate::creds;
+use crate::lane::Lanes;
 use crate::pg::writer::{self, Queue, Setup};
 use crate::pg::{self, Finish, SslChoice, Writers};
 use crate::pool::ConnPool;
@@ -366,7 +367,9 @@ async fn sweep(
     }
     // Budget permits are KiB, so the budget bounds the memory of batches in flight.
     let budget_units = (cfg.max_buffer_bytes / 1024).max(1);
+    let lanes = Arc::new(Lanes::default());
     let shared = Shared {
+        lanes: lanes.clone(),
         sweep_id: slot.as_ref().map_or(0, |d| d.sweep_id),
         t0,
         creds: Arc::new(handle),
@@ -470,6 +473,7 @@ async fn sweep(
         },
         cpu: report::cpu_time(),
         error,
+        lanes: lanes.snapshot(),
     };
 
     let commit_started = Instant::now();

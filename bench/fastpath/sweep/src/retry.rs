@@ -19,20 +19,9 @@ const MAX_CODE: usize = 128;
 /// Longest error message searched for clock-skew wording.
 const MAX_MESSAGE: usize = 1024;
 
-/// Error codes that mean "try again" whatever the HTTP status.
+/// Transient errors that use the bounded retry policy.
 const RETRY_CODES: &[&str] = &[
-    "Throttling",
-    "ThrottlingException",
-    "ThrottledException",
-    "RequestThrottled",
-    "RequestThrottledException",
-    "RequestLimitExceeded",
-    "TooManyRequestsException",
-    "EC2ThrottledException",
-    "SlowDown",
     "PriorRequestNotComplete",
-    "ProvisionedThroughputExceededException",
-    "BandwidthLimitExceeded",
     "TransactionInProgressException",
     "RequestTimeout",
     "RequestTimeoutException",
@@ -41,7 +30,7 @@ const RETRY_CODES: &[&str] = &[
     "ServiceUnavailable",
     "ServiceUnavailableException",
 ];
-const RETRY_STATUS: &[u16] = &[429, 500, 502, 503, 504];
+const RETRY_STATUS: &[u16] = &[500, 502, 503, 504];
 
 /// Code recorded for a request that the clock or signature check rejected.
 /// Retrying with the same clock never helps, so it is never retried.
@@ -53,9 +42,30 @@ pub enum Verdict {
     Stop,
 }
 
+/// Codes of AWS's rate limits. They are paced by the lane of the request (see [`crate::lane`]),
+/// not by the page's backoff.
+const THROTTLE_CODES: &[&str] = &[
+    "Throttling",
+    "ThrottlingException",
+    "ThrottledException",
+    "RequestThrottled",
+    "RequestThrottledException",
+    "RequestLimitExceeded",
+    "TooManyRequestsException",
+    "EC2ThrottledException",
+    "SlowDown",
+    "ProvisionedThroughputExceededException",
+    "BandwidthLimitExceeded",
+];
+
+/// Whether a failure is a rate limit: HTTP 429, or one of [`THROTTLE_CODES`] whatever the status.
+pub fn is_throttle(status: u16, code: &str) -> bool {
+    status == 429 || THROTTLE_CODES.contains(&code)
+}
+
 /// Retry decision for an HTTP status and an error code.
 pub fn classify(status: u16, code: &str) -> Verdict {
-    if RETRY_STATUS.contains(&status) || RETRY_CODES.contains(&code) {
+    if is_throttle(status, code) || RETRY_STATUS.contains(&status) || RETRY_CODES.contains(&code) {
         Verdict::Retry
     } else {
         Verdict::Stop
@@ -296,6 +306,18 @@ mod tests {
         ] {
             assert_eq!(classify(400, code), Verdict::Retry, "{code}");
         }
+    }
+
+    #[test]
+    fn every_documented_throttle_code_enters_the_rate_limit_lane() {
+        for code in THROTTLE_CODES {
+            assert!(is_throttle(400, code), "{code}");
+        }
+        assert!(is_throttle(429, "UnknownServiceCode"));
+        assert!(!is_throttle(400, "PriorRequestNotComplete"));
+        assert!(!is_throttle(400, "TransactionInProgressException"));
+        assert!(!is_throttle(400, "InternalError"));
+        assert!(!is_throttle(400, "RequestTimeout"));
     }
 
     #[test]
