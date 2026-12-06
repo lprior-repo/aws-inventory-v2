@@ -81,6 +81,8 @@ fixture="$work/fixture.json"
 `plan`, `render`, and `status` are offline. `plan` creates a private
 `fixture.json.sqlite3` ledger beside the manifest. Use `status` for counts by
 service and state, or query the ledger's `resources` table for exact names.
+`apply` and `destroy` require this original seeded ledger; they never recreate
+it, and check for it before contacting AWS.
 Keep both files on a local filesystem. Review the account, Region and exact
 resource names before applying. Each service runs independently, with up to 128
 concurrent resource workflows per service by default (`--parallelism`).
@@ -141,10 +143,13 @@ are batched with WAL and full synchronization; network requests do not hold a
 database transaction. Keep the manifest and ledger after interruption and rerun
 `apply` or `destroy` with the same files. On recovery, the tool probes previously
 touched resources by exact name even if they are missing from the initial list.
-An unacknowledged create triggers a 60-second recovery pause to give in-flight
-AWS changes time to settle. If AWS has not converged, the command fails and the
-ledger remains available for another attempt.
-If a destroy was interrupted, finish it before running apply again.
+An unacknowledged create triggers a 60-second recovery pause. If its exact
+ownership probe still finds nothing, destroy verifies and records the other
+deletions and returns an incomplete result. The unknown create remains in
+the ledger for future probes. Investigate the original request before
+discarding the manifest and ledger. If deliberately recreating the approved
+fixture is acceptable, run apply with the same manifest, then destroy the
+verified resources. Finish any pending deletions before applying again.
 
 Do not modify fixture resources, reuse the namespace in another tool, or run
 from copies of the manifest. EventBridge `PutRule` is an upsert and AWS does not

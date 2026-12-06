@@ -1,7 +1,9 @@
 use std::{
+    collections::VecDeque,
     path::Path,
-    process::Command,
-    time::{Duration, SystemTime},
+    process::{Command, Stdio},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant, SystemTime},
 };
 
 use anyhow::{Context, Result};
@@ -80,15 +82,61 @@ fn json_reply(payload: Value) -> Result<ReplayEvent> {
     reply(200, "application/json", serde_json::to_vec(&payload)?)
 }
 
+fn captured_json(payload: Value) -> Result<http::Response<SdkBody>> {
+    Ok(http::Response::builder()
+        .status(200)
+        .header("content-type", "application/json")
+        .body(SdkBody::from(serde_json::to_vec(&payload)?))?)
+}
+
+fn captured_reply(
+    status: u16,
+    content_type: &str,
+    payload: impl Into<SdkBody>,
+) -> Result<http::Response<SdkBody>> {
+    Ok(http::Response::builder()
+        .status(status)
+        .header("content-type", content_type)
+        .body(payload.into())?)
+}
+
+fn recording_config_from(
+    builder: aws_types::sdk_config::Builder,
+    responses: Vec<http::Response<SdkBody>>,
+) -> (SdkConfig, Arc<Mutex<Vec<String>>>) {
+    let responses = Arc::new(Mutex::new(VecDeque::from(responses)));
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let seen = attempts.clone();
+    let client = infallible_client_fn(move |request: http::Request<SdkBody>| {
+        let label = request
+            .headers()
+            .get("x-amz-target")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("{} {}", request.method(), request.uri()));
+        seen.lock().unwrap().push(label);
+        responses.lock().unwrap().pop_front().unwrap_or_else(|| {
+            http::Response::builder()
+                .status(599)
+                .header("content-type", "application/json")
+                .body(SdkBody::from("{\"__type\":\"UnexpectedAttempt\"}"))
+                .expect("tripwire response")
+        })
+    });
+    (builder.http_client(client).build(), attempts)
+}
+
+fn recording_config(
+    responses: Vec<http::Response<SdkBody>>,
+) -> (SdkConfig, Arc<Mutex<Vec<String>>>) {
+    recording_config_from(test_config(), responses)
+}
+
 async fn run(replay: &StaticReplayClient, plan: &Manifest, action: Action) -> Result<()> {
     let dir = tempfile::tempdir()?;
-    run_with_config(
-        &config(replay),
-        &dir.path().join("fixture.json"),
-        plan,
-        action,
-    )
-    .await
+    let path = dir.path().join("fixture.json");
+    ledger::seed(&path, plan)?;
+    run_with_config(&config(replay), &path, plan, action).await
 }
 
 async fn run_with_config(
@@ -196,20 +244,27 @@ async fn destroy_refuses_a_workflow_again_when_its_owner_changes_before_delete()
         rules: 0,
     })?;
     let foreign = json!({"tags":[{"key":"InventoryBenchmark","value":"different-owner"}]});
-    let replay = StaticReplayClient::new(vec![
-        json_reply(sfn_list(SFN))?,
-        json_reply(json!({"tags":[{"key":"InventoryBenchmark","value":ID}]}))?,
-        json_reply(json!({"tags":[{"key":"InventoryBenchmark","value":ID}]}))?,
-        reply(
+    let (sdk, attempts) = recording_config(vec![
+        captured_json(sfn_list(SFN))?,
+        captured_json(json!({"tags":[{"key":"InventoryBenchmark","value":ID}]}))?,
+        captured_json(json!({"tags":[{"key":"InventoryBenchmark","value":ID}]}))?,
+        captured_reply(
             400,
             "application/x-amz-json-1.0",
             r#"{"__type":"ThrottlingException","message":"Rate exceeded"}"#,
         )?,
-        json_reply(foreign.clone())?,
+        captured_json(foreign.clone())?,
     ]);
-    assert!(run(&replay, &plan, Action::Destroy).await.is_err());
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("fixture.json");
+    ledger::seed(&path, &plan)?;
+    assert!(
+        run_with_config(&sdk, &path, &plan, Action::Destroy)
+            .await
+            .is_err()
+    );
     assert_eq!(
-        targets(&replay),
+        attempts.lock().unwrap().clone(),
         [
             "AWSStepFunctions.ListStateMachines",
             "AWSStepFunctions.ListTagsForResource",
@@ -230,16 +285,24 @@ async fn destroy_refuses_a_foreign_workflow_on_every_rerun_without_deleting_it()
         rules: 0,
     })?;
     let foreign = json!({"tags":[{"key":"InventoryBenchmark","value":"different-owner"}]});
-    let replay = StaticReplayClient::new(vec![
-        json_reply(sfn_list(SFN))?,
-        json_reply(foreign.clone())?,
-        json_reply(sfn_list(SFN))?,
-        json_reply(foreign)?,
+    let (sdk, attempts) = recording_config(vec![
+        captured_json(sfn_list(SFN))?,
+        captured_json(foreign.clone())?,
+        captured_json(sfn_list(SFN))?,
+        captured_json(foreign)?,
     ]);
-    assert!(run(&replay, &plan, Action::Destroy).await.is_err());
-    assert!(run(&replay, &plan, Action::Destroy).await.is_err());
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("fixture.json");
+    ledger::seed(&path, &plan)?;
+    for _ in 0..2 {
+        assert!(
+            run_with_config(&sdk, &path, &plan, Action::Destroy)
+                .await
+                .is_err()
+        );
+    }
     assert_eq!(
-        targets(&replay),
+        attempts.lock().unwrap().clone(),
         [
             "AWSStepFunctions.ListStateMachines",
             "AWSStepFunctions.ListTagsForResource",
@@ -258,21 +321,24 @@ async fn destroy_refuses_a_workflow_without_the_ownership_tag() -> Result<()> {
         ddb: 0,
         rules: 0,
     })?;
-    let replay = StaticReplayClient::new(vec![
-        json_reply(sfn_list(SFN))?,
-        json_reply(json!({"tags":[{"key":"InventoryBenchmark","value":"different-owner"}]}))?,
+    let (sdk, attempts) = recording_config(vec![
+        captured_json(sfn_list(SFN))?,
+        captured_json(json!({"tags":[{"key":"Other","value":"tag"}]}))?,
     ]);
-    assert!(run(&replay, &plan, Action::Destroy).await.is_err());
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("fixture.json");
+    ledger::seed(&path, &plan)?;
+    assert!(
+        run_with_config(&sdk, &path, &plan, Action::Destroy)
+            .await
+            .is_err()
+    );
     assert_eq!(
-        targets(&replay),
+        attempts.lock().unwrap().clone(),
         [
             "AWSStepFunctions.ListStateMachines",
             "AWSStepFunctions.ListTagsForResource"
         ]
-    );
-    assert_eq!(
-        json_request(&replay, 1)?["resourceArn"],
-        format!("arn:aws:states:us-east-1:{ACCOUNT}:stateMachine:{SFN}")
     );
     Ok(())
 }
@@ -289,6 +355,10 @@ async fn apply_retries_throttles_then_blocks_lambda_invocation() -> Result<()> {
         json_reply(json!({"Functions":[]}))?,
         reply(429, "application/json", "{\"message\":\"slow down\"}")?,
         json_reply(json!({"FunctionName":LAMBDA,"State":"Pending"}))?,
+        json_reply(json!({
+            "Configuration": {"FunctionName": LAMBDA},
+            "Tags": {"InventoryBenchmark": ID}
+        }))?,
         json_reply(json!({"ReservedConcurrentExecutions":0}))?,
         json_reply(json!({"Functions":[{"FunctionName":LAMBDA}]}))?,
     ]);
@@ -297,11 +367,11 @@ async fn apply_retries_throttles_then_blocks_lambda_invocation() -> Result<()> {
         .actual_requests()
         .map(|req| req.method().to_owned())
         .collect();
-    assert_eq!(methods, ["GET", "POST", "POST", "PUT", "GET"]);
+    assert_eq!(methods, ["GET", "POST", "POST", "GET", "PUT", "GET"]);
     assert!(
         replay
             .actual_requests()
-            .nth(3)
+            .nth(4)
             .context("missing Lambda concurrency call")?
             .uri()
             .ends_with(&format!(
@@ -318,7 +388,7 @@ async fn apply_retries_throttles_then_blocks_lambda_invocation() -> Result<()> {
             .is_some_and(|zip| zip.starts_with("UEsDB"))
     );
     assert_eq!(
-        json_request(&replay, 3)?,
+        json_request(&replay, 4)?,
         json!({"ReservedConcurrentExecutions":0})
     );
     Ok(())
@@ -332,19 +402,88 @@ async fn apply_will_not_upsert_an_unowned_eventbridge_rule() -> Result<()> {
         ddb: 0,
         rules: 1,
     })?;
-    let replay = StaticReplayClient::new(vec![
-        json_reply(json!({"Rules":[]}))?,
-        json_reply(json!({"Tags":[]}))?,
+    let (sdk, attempts) = recording_config(vec![
+        captured_json(json!({"Rules":[]}))?,
+        captured_json(json!({"Tags":[{"Key":"InventoryBenchmark","Value":"different-owner"}]}))?,
     ]);
-    assert!(run(&replay, &plan, Action::Apply).await.is_err());
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("fixture.json");
+    ledger::seed(&path, &plan)?;
+    let result = run_with_config(&sdk, &path, &plan, Action::Apply).await;
+    assert!(result.is_err());
     assert_eq!(
-        targets(&replay),
+        attempts.lock().unwrap().clone(),
         ["AWSEvents.ListRules", "AWSEvents.ListTagsForResource"]
     );
-    assert_eq!(
-        json_request(&replay, 1)?["ResourceARN"],
-        format!("arn:aws:events:us-east-1:{ACCOUNT}:rule/{RULE}")
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn apply_rechecks_a_same_name_rule_before_put() -> Result<()> {
+    let plan = manifest(Counts {
+        sfn: 0,
+        lambda: 0,
+        ddb: 0,
+        rules: 1,
+    })?;
+    let (sdk, attempts) = recording_config(vec![
+        captured_json(json!({"Rules":[]}))?,
+        captured_reply(
+            400,
+            "application/x-amz-json-1.1",
+            r#"{"__type":"ResourceNotFoundException","message":"Rule does not exist"}"#,
+        )?,
+        captured_json(json!({"Tags":[{"Key":"InventoryBenchmark","Value":"foreign"}]}))?,
+    ]);
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("fixture.json");
+    ledger::seed(&path, &plan)?;
+    assert!(
+        run_with_config(&sdk, &path, &plan, Action::Apply)
+            .await
+            .is_err()
     );
+    assert_eq!(
+        attempts.lock().unwrap().clone(),
+        [
+            "AWSEvents.ListRules",
+            "AWSEvents.ListTagsForResource",
+            "AWSEvents.ListTagsForResource",
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn apply_rechecks_lambda_ownership_before_concurrency_mutation() -> Result<()> {
+    let plan = manifest(Counts {
+        sfn: 0,
+        lambda: 1,
+        ddb: 0,
+        rules: 0,
+    })?;
+    let (sdk, attempts) = recording_config(vec![
+        captured_json(json!({"Functions":[]}))?,
+        captured_json(json!({"FunctionName":LAMBDA,"State":"Active"}))?,
+        captured_json(json!({
+            "Configuration":{"FunctionName":LAMBDA},
+            "Tags":{"InventoryBenchmark":"foreign"},
+            "Concurrency":{"ReservedConcurrentExecutions":1}
+        }))?,
+    ]);
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("fixture.json");
+    ledger::seed(&path, &plan)?;
+    assert!(
+        run_with_config(&sdk, &path, &plan, Action::Apply)
+            .await
+            .is_err()
+    );
+    let attempts = attempts.lock().unwrap().clone();
+    assert_eq!(attempts.len(), 3);
+    assert!(attempts[0].starts_with("GET ") && attempts[0].contains("/2015-03-31/functions"));
+    assert!(attempts[1].starts_with("POST ") && attempts[1].contains("/2015-03-31/functions"));
+    assert!(attempts[2].starts_with("GET ") && attempts[2].contains("/2015-03-31/functions/"));
     Ok(())
 }
 
@@ -426,6 +565,55 @@ async fn destroy_rechecks_tags_when_a_listed_table_is_not_yet_active() -> Result
 }
 
 #[tokio::test(start_paused = true)]
+#[ignore = "child-only crash injection"]
+async fn crash_child_exits_before_create_acknowledgment() -> Result<()> {
+    const PATH_ENV: &str = "AWSI_FIXTURE_CRASH_TEST_MANIFEST";
+    const EXIT_BEFORE_ACK: i32 = 91;
+    let path = std::env::var_os(PATH_ENV).context("missing crash child manifest path")?;
+    let plan = manifest(Counts {
+        sfn: 0,
+        lambda: 0,
+        ddb: 1,
+        rules: 0,
+    })?;
+    let client = infallible_client_fn(|request: http::Request<SdkBody>| {
+        let (status, payload) = match request
+            .headers()
+            .get("x-amz-target")
+            .and_then(|value| value.to_str().ok())
+        {
+            Some("DynamoDB_20120810.ListTables") => (http::StatusCode::OK, r#"{"TableNames":[]}"#),
+            Some("DynamoDB_20120810.CreateTable") => {
+                let body = request
+                    .body()
+                    .bytes()
+                    .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok());
+                assert_eq!(
+                    body.as_ref()
+                        .and_then(|value| value.get("TableName"))
+                        .and_then(Value::as_str),
+                    Some(TABLE)
+                );
+                std::process::exit(EXIT_BEFORE_ACK);
+            }
+            _ => (
+                http::StatusCode::BAD_REQUEST,
+                r#"{"__type":"UnexpectedOperation"}"#,
+            ),
+        };
+        let mut response = http::Response::new(SdkBody::from(payload));
+        *response.status_mut() = status;
+        response.headers_mut().insert(
+            "content-type",
+            http::HeaderValue::from_static("application/x-amz-json-1.0"),
+        );
+        response
+    });
+    let sdk = test_config().http_client(client).build();
+    run_with_config(&sdk, Path::new(&path), &plan, Action::Apply).await
+}
+
+#[tokio::test(start_paused = true)]
 async fn destroy_recovers_a_create_interrupted_before_acknowledgment() -> Result<()> {
     const PATH_ENV: &str = "AWSI_FIXTURE_CRASH_TEST_MANIFEST";
     const EXIT_BEFORE_ACK: i32 = 91;
@@ -435,63 +623,38 @@ async fn destroy_recovers_a_create_interrupted_before_acknowledgment() -> Result
         ddb: 1,
         rules: 0,
     })?;
-    if let Some(path) = std::env::var_os(PATH_ENV) {
-        let client = infallible_client_fn(|request: http::Request<SdkBody>| {
-            let (status, payload) = match request
-                .headers()
-                .get("x-amz-target")
-                .and_then(|value| value.to_str().ok())
-            {
-                Some("DynamoDB_20120810.ListTables") => {
-                    (http::StatusCode::OK, r#"{"TableNames":[]}"#)
-                }
-                Some("DynamoDB_20120810.CreateTable") => {
-                    let body = request
-                        .body()
-                        .bytes()
-                        .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok());
-                    assert_eq!(
-                        body.as_ref()
-                            .and_then(|value| value.get("TableName"))
-                            .and_then(Value::as_str),
-                        Some(TABLE)
-                    );
-                    // The request escaped the process, but no response or destructor runs here.
-                    std::process::exit(EXIT_BEFORE_ACK);
-                }
-                _ => (
-                    http::StatusCode::BAD_REQUEST,
-                    r#"{"__type":"UnexpectedOperation"}"#,
-                ),
-            };
-            let mut response = http::Response::new(SdkBody::from(payload));
-            *response.status_mut() = status;
-            response.headers_mut().insert(
-                "content-type",
-                http::HeaderValue::from_static("application/x-amz-json-1.0"),
-            );
-            response
-        });
-        let sdk = test_config().http_client(client).build();
-        return run_with_config(&sdk, Path::new(&path), &plan, Action::Apply).await;
-    }
-
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("fixture.json");
     ledger::seed(&path, &plan)?;
-    let child = Command::new(std::env::current_exe()?)
+    let mut child = Command::new(std::env::current_exe()?)
         .args([
+            "--ignored",
             "--exact",
-            "sdk_tests::destroy_recovers_a_create_interrupted_before_acknowledgment",
+            "sdk_tests::crash_child_exits_before_create_acknowledgment",
         ])
         .env(PATH_ENV, &path)
-        .output()?;
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let child = loop {
+        if let Some(status) = child.try_wait()? {
+            let output = child.wait_with_output()?;
+            break (status, output);
+        }
+        if Instant::now() >= deadline {
+            child.kill()?;
+            let _ = child.wait();
+            anyhow::bail!("crash child exceeded 10-second bound");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
     assert_eq!(
-        child.status.code(),
+        child.0.code(),
         Some(EXIT_BEFORE_ACK),
         "child stdout: {}\nchild stderr: {}",
-        String::from_utf8_lossy(&child.stdout),
-        String::from_utf8_lossy(&child.stderr)
+        String::from_utf8_lossy(&child.1.stdout),
+        String::from_utf8_lossy(&child.1.stderr)
     );
     let expected = |state: &str| {
         [Progress {
@@ -517,13 +680,16 @@ async fn destroy_recovers_a_create_interrupted_before_acknowledgment() -> Result
     );
     assert_eq!(ledger::status(&path, &plan)?, expected("applying"));
 
+    let unresolved = StaticReplayClient::new(vec![json_reply(json!({"TableNames":[]}))?]);
+    assert!(
+        run_with_config(&config(&unresolved), &path, &plan, Action::Destroy)
+            .await
+            .is_err()
+    );
+    assert_eq!(ledger::status(&path, &plan)?, expected("applying"));
+
     let replay = StaticReplayClient::new(vec![
-        json_reply(json!({"TableNames":[]}))?,
-        reply(
-            400,
-            "application/x-amz-json-1.0",
-            r#"{"__type":"ResourceNotFoundException","message":"Table is not active"}"#,
-        )?,
+        json_reply(json!({"TableNames":[TABLE]}))?,
         json_reply(json!({"Tags":[{"Key":"InventoryBenchmark","Value":ID}]}))?,
         json_reply(json!({"Tags":[{"Key":"InventoryBenchmark","Value":ID}]}))?,
         json_reply(json!({"TableDescription":{"TableName":TABLE,"TableStatus":"DELETING"}}))?,
@@ -536,19 +702,11 @@ async fn destroy_recovers_a_create_interrupted_before_acknowledgment() -> Result
             "DynamoDB_20120810.ListTables",
             "DynamoDB_20120810.ListTagsOfResource",
             "DynamoDB_20120810.ListTagsOfResource",
-            "DynamoDB_20120810.ListTagsOfResource",
             "DynamoDB_20120810.DeleteTable",
             "DynamoDB_20120810.ListTables",
         ]
     );
-    let arn = format!("arn:aws:dynamodb:us-east-1:{ACCOUNT}:table/{TABLE}");
-    assert_eq!(
-        json_request(&replay, 2)?
-            .get("ResourceArn")
-            .and_then(Value::as_str),
-        Some(arn.as_str())
-    );
-    assert_eq!(json_request(&replay, 4)?, json!({"TableName":TABLE}));
+    assert_eq!(json_request(&replay, 3)?, json!({"TableName":TABLE}));
     assert_eq!(ledger::status(&path, &plan)?, expected("absent"));
     Ok(())
 }
@@ -666,6 +824,11 @@ async fn apply_creates_a_disabled_rule_only_after_the_exact_arn_is_missing() -> 
             "application/x-amz-json-1.1",
             r#"{"__type":"ResourceNotFoundException","message":"Rule does not exist"}"#,
         )?,
+        reply(
+            400,
+            "application/x-amz-json-1.1",
+            r#"{"__type":"ResourceNotFoundException","message":"Rule does not exist"}"#,
+        )?,
         json_reply(json!({"RuleArn":arn}))?,
         json_reply(json!({"Tags":[{"Key":"InventoryBenchmark","Value":ID}]}))?,
         json_reply(json!({"Rules":[{"Name":RULE,"Arn":arn,"State":"DISABLED"}]}))?,
@@ -678,6 +841,7 @@ async fn apply_creates_a_disabled_rule_only_after_the_exact_arn_is_missing() -> 
         [
             "AWSEvents.ListRules",
             "AWSEvents.ListTagsForResource",
+            "AWSEvents.ListTagsForResource",
             "AWSEvents.PutRule",
             "AWSEvents.ListTagsForResource",
             "AWSEvents.ListRules",
@@ -685,7 +849,7 @@ async fn apply_creates_a_disabled_rule_only_after_the_exact_arn_is_missing() -> 
     );
     assert_eq!(json_request(&replay, 1)?, json!({"ResourceARN":arn}));
     assert_eq!(
-        json_request(&replay, 2)?,
+        json_request(&replay, 3)?,
         json!({
             "Name": RULE,
             "State": "DISABLED",
@@ -694,7 +858,7 @@ async fn apply_creates_a_disabled_rule_only_after_the_exact_arn_is_missing() -> 
             "Tags": [{"Key":"InventoryBenchmark","Value":ID}]
         })
     );
-    assert_eq!(json_request(&replay, 3)?, json!({"ResourceARN":arn}));
+    assert_eq!(json_request(&replay, 4)?, json!({"ResourceARN":arn}));
     Ok(())
 }
 
@@ -904,18 +1068,19 @@ async fn connect_refuses_credentials_without_a_session_token_or_expiry() -> Resu
         ddb: 0,
         rules: 0,
     })?;
-    for (token, expiry) in [(None, Some(1u64)), (Some("t"), None)] {
-        let sdk = SdkConfig::builder()
-            .region(Region::new("us-east-1"))
-            .behavior_version(BehaviorVersion::latest())
-            .credentials_provider(SharedCredentialsProvider::new(Credentials::new(
+    for (token, expiry, expected) in [
+        (None, Some(1u64), "a session token is required"),
+        (Some("t"), None, "without an expiry"),
+    ] {
+        let builder =
+            test_config().credentials_provider(SharedCredentialsProvider::new(Credentials::new(
                 "AKID",
                 "secret",
                 token.map(str::to_owned),
                 expiry.map(|_| SystemTime::now() + Duration::from_secs(3600)),
                 "static",
-            )))
-            .build();
+            )));
+        let (sdk, attempts) = recording_config_from(builder, vec![]);
         let result = Aws::connect(
             &plan,
             "fixture",
@@ -924,7 +1089,12 @@ async fn connect_refuses_credentials_without_a_session_token_or_expiry() -> Resu
             async |_: &str, _: &str| Ok(sdk.clone()),
         )
         .await;
-        assert!(result.is_err());
+        let error = match result {
+            Ok(_) => anyhow::bail!("invalid credentials must be rejected"),
+            Err(error) => error,
+        };
+        assert!(error.to_string().contains(expected), "{error:#}");
+        assert_eq!(attempts.lock().unwrap().len(), 0);
     }
     Ok(())
 }

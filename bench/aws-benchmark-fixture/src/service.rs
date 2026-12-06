@@ -34,7 +34,8 @@ pub(crate) struct Quotas {
 
 pub(crate) enum DeleteOutcome {
     Acknowledged,
-    NotFound,
+    InitialNotFound,
+    AlreadyAbsent,
 }
 
 pub(crate) struct Service<'a> {
@@ -123,7 +124,7 @@ impl<'a> Service<'a> {
         before_delete: impl AsyncFnOnce() -> Result<()>,
     ) -> Result<DeleteOutcome> {
         if self.existing(name, may_be_propagating).await?.is_none() {
-            return Ok(DeleteOutcome::NotFound);
+            return Ok(DeleteOutcome::InitialNotFound);
         }
         // Keep the create's checkpoint until ownership is confirmed and a delete can be sent.
         before_delete().await?;
@@ -190,7 +191,7 @@ impl<'a> Service<'a> {
         };
         match result {
             Ok(()) => Ok(DeleteOutcome::Acknowledged),
-            Err(error) if error.is_missing() => Ok(DeleteOutcome::NotFound),
+            Err(error) if error.is_missing() => Ok(DeleteOutcome::AlreadyAbsent),
             Err(error) => Err(error.into()),
         }
     }
@@ -212,6 +213,17 @@ impl<'a> Service<'a> {
     /// immediately before each send, so a retry never deletes on an older probe.
     async fn confirm_owned(&self, name: &str, may_be_propagating: bool) -> Result<(), CallError> {
         self.probe(name, may_be_propagating).await.map(|_| ())
+    }
+
+    async fn confirm_owned_with(
+        &self,
+        stop: &CancellationToken,
+        name: &str,
+        may_be_propagating: bool,
+    ) -> Result<(), CallError> {
+        self.probe_with(stop, name, may_be_propagating)
+            .await
+            .map(|_| ())
     }
 
     async fn create(&self, name: &str) -> Result<()> {
@@ -290,11 +302,12 @@ impl<'a> Service<'a> {
 
     async fn block_invocation(&self, name: &str, stop: &CancellationToken) -> Result<()> {
         let arn = self.arn(name);
-        let output = call(
+        let output = call_guarded(
             stop,
             self.write.as_ref(),
             "lambda:PutFunctionConcurrency",
             Retry::LambdaConcurrency,
+            || self.confirm_owned_with(stop, name, false),
             || {
                 self.aws
                     .lambda
@@ -350,11 +363,12 @@ impl<'a> Service<'a> {
         use aws_sdk_eventbridge::types::{RuleState, Tag};
         let tag = Tag::builder().key(OWNER).value(&self.plan.id).build()?;
         let pattern = format!(r#"{{"source":["{name}"]}}"#);
-        call(
+        call_guarded(
             self.stop,
             self.write.as_ref(),
             "events:PutRule",
             Retry::Write,
+            || self.confirm_absent(name),
             || {
                 self.aws
                     .rules

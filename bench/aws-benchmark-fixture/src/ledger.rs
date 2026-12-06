@@ -68,9 +68,10 @@ struct Pending {
     committed: oneshot::Sender<()>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RecoveryProbe {
     Untouched,
+    UnacknowledgedCreate,
     SettlingCreate,
     Touched,
 }
@@ -91,7 +92,7 @@ impl Ledger {
     pub(crate) async fn start(manifest: &Path, plan: &Manifest) -> Result<Self> {
         let (manifest, plan) = (manifest.to_path_buf(), plan.clone());
         let (connection, recovery) = task::spawn_blocking(move || {
-            let connection = open_or_seed(&manifest, &plan)?;
+            let connection = open_seeded(&manifest, &plan)?;
             let recovery = recovery(&connection)?;
             Ok::<_, anyhow::Error>((connection, recovery))
         })
@@ -178,14 +179,20 @@ fn commit_batch(connection: &mut Connection, batch: &[Pending]) -> Result<()> {
                     "UPDATE resources SET state = ?1, updated_at = unixepoch() WHERE name = ?2",
                 )?
                 .execute(params![stage.label(), name])?,
-            Mutation::Kind { kind, stage } => transaction
-                .prepare_cached(
-                    "UPDATE resources SET state = ?1, updated_at = unixepoch() WHERE kind = ?2",
-                )?
-                .execute(params![stage.label(), kind.label()])?,
+            Mutation::Kind { kind, stage } => {
+                let query = if matches!(stage, Stage::Absent) {
+                    "UPDATE resources SET state = ?1, updated_at = unixepoch() WHERE kind = ?2 AND state != 'applying'"
+                } else {
+                    "UPDATE resources SET state = ?1, updated_at = unixepoch() WHERE kind = ?2"
+                };
+                transaction
+                    .prepare_cached(query)?
+                    .execute(params![stage.label(), kind.label()])?
+            }
         };
         ensure!(
-            rows != 0,
+            rows != 0
+                || matches!(&event.mutation, Mutation::Kind { stage, .. } if matches!(*stage, Stage::Absent)),
             "checkpoint refers to a resource outside the SQLite ledger"
         );
     }
@@ -210,7 +217,9 @@ fn recovery(connection: &Connection) -> Result<Recovery> {
         let ambiguous = stage == Stage::Applying.label();
         state.ambiguous_create |= ambiguous;
         state.pending_delete |= matches!(stage.as_str(), "deleting" | "delete_acknowledged");
-        let probe = if ambiguous || stage == Stage::ApplyAcknowledged.label() {
+        let probe = if ambiguous {
+            RecoveryProbe::UnacknowledgedCreate
+        } else if stage == Stage::ApplyAcknowledged.label() {
             RecoveryProbe::SettlingCreate
         } else {
             RecoveryProbe::Touched
@@ -273,6 +282,26 @@ fn open_or_seed(manifest: &Path, plan: &Manifest) -> Result<Connection> {
             .sync_all()
             .context("syncing the new fixture ledger directory")?;
     }
+    Ok(connection)
+}
+
+fn open_seeded(manifest: &Path, plan: &Manifest) -> Result<Connection> {
+    let path = path_for(manifest);
+    let connection = connect(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    let version = schema_version(&connection)?;
+    ensure!(
+        version != 0,
+        "{} is not a seeded fixture ledger",
+        path.display()
+    );
+    check_identity(&connection, version, &serde_json::to_string(plan)?)?;
+    let mode =
+        connection.pragma_query_value(None, "journal_mode", |row| row.get::<_, String>(0))?;
+    ensure!(
+        mode.eq_ignore_ascii_case("wal"),
+        "fixture ledger is not in WAL mode"
+    );
+    connection.pragma_update(None, "synchronous", "FULL")?;
     Ok(connection)
 }
 
@@ -343,4 +372,170 @@ pub(crate) fn status(manifest: &Path, plan: &Manifest) -> Result<Vec<Progress>> 
         })
     })?;
     Ok(progress.collect::<rusqlite::Result<_>>()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        Kind, Ledger, Manifest, Mutation, Pending, RecoveryProbe, SCHEMA_SQL, Stage, commit_batch,
+        connect, open_seeded, path_for, recovery, seed,
+    };
+    use anyhow::Result;
+    use rusqlite::{Connection, OpenFlags, params};
+    use std::fs::File;
+    use tokio::sync::oneshot;
+
+    #[test]
+    fn recovery_distinguishes_unacknowledged_and_settling_creates() -> Result<()> {
+        let connection = Connection::open_in_memory()?;
+        connection.execute_batch(SCHEMA_SQL)?;
+        for (name, stage) in [
+            ("unacknowledged", Stage::Applying),
+            ("acknowledged", Stage::ApplyAcknowledged),
+        ] {
+            connection.execute(
+                "INSERT INTO resources (name, kind, state) VALUES (?1, 'ddb', ?2)",
+                params![name, stage.label()],
+            )?;
+        }
+        let state = recovery(&connection)?;
+        assert_eq!(
+            state.probe.get("unacknowledged"),
+            Some(&RecoveryProbe::UnacknowledgedCreate)
+        );
+        assert_eq!(
+            state.probe.get("acknowledged"),
+            Some(&RecoveryProbe::SettlingCreate)
+        );
+        assert!(state.ambiguous_create);
+        Ok(())
+    }
+
+    fn plan() -> Result<Manifest> {
+        Manifest::new(
+            "123456789012".to_owned(),
+            "us-east-1".to_owned(),
+            "fixture-operator".to_owned(),
+            crate::model::Counts {
+                sfn: 0,
+                lambda: 0,
+                ddb: 1,
+                rules: 0,
+            },
+            None,
+            None,
+        )
+    }
+
+    #[tokio::test]
+    async fn start_rejects_missing_and_empty_ledgers_without_creating_them() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let manifest = dir.path().join("fixture.json");
+        let sidecar = path_for(&manifest);
+        let plan = plan()?;
+
+        assert!(Ledger::start(&manifest, &plan).await.is_err());
+        assert!(!sidecar.exists(), "start must not create a missing ledger");
+
+        File::create(&sidecar)?;
+        assert!(Ledger::start(&manifest, &plan).await.is_err());
+        assert_eq!(std::fs::metadata(&sidecar)?.len(), 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn start_preserves_recovery_metadata_in_a_seeded_ledger() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let manifest = dir.path().join("fixture.json");
+        let plan = plan()?;
+        seed(&manifest, &plan)?;
+
+        let ledger = Ledger::start(&manifest, &plan).await?;
+        ledger
+            .record(&plan.resource_name(Kind::Ddb, 0), Stage::Deleting)
+            .await?;
+        ledger.close().await?;
+
+        let ledger = Ledger::start(&manifest, &plan).await?;
+        assert!(ledger.has_pending_delete());
+        assert_eq!(
+            ledger.recovery_probe(&plan.resource_name(Kind::Ddb, 0)),
+            RecoveryProbe::Touched
+        );
+        ledger.close().await?;
+        Ok(())
+    }
+
+    #[test]
+    fn absent_settle_preserves_applying_rows() -> Result<()> {
+        let mut connection = Connection::open_in_memory()?;
+        connection.execute_batch(SCHEMA_SQL)?;
+        connection.execute(
+            "INSERT INTO resources (name, kind, state) VALUES ('unack', 'ddb', 'applying'), ('deleted', 'ddb', 'delete_acknowledged')",
+            [],
+        )?;
+        let (committed, _receiver) = oneshot::channel();
+        commit_batch(
+            &mut connection,
+            &[Pending {
+                mutation: Mutation::Kind {
+                    kind: crate::model::Kind::Ddb,
+                    stage: Stage::Absent,
+                },
+                committed,
+            }],
+        )?;
+        let states: Vec<(String, String)> = connection
+            .prepare("SELECT name, state FROM resources ORDER BY name")?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        assert_eq!(
+            states,
+            vec![
+                ("deleted".into(), "absent".into()),
+                ("unack".into(), "applying".into())
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn reopening_a_seeded_ledger_uses_wal_and_full_synchronous() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let manifest = dir.path().join("fixture.json");
+        let plan = plan()?;
+        seed(&manifest, &plan)?;
+
+        let connection = open_seeded(&manifest, &plan)?;
+        let mode =
+            connection.pragma_query_value(None, "journal_mode", |row| row.get::<_, String>(0))?;
+        let synchronous =
+            connection.pragma_query_value(None, "synchronous", |row| row.get::<_, i64>(0))?;
+        assert_eq!(mode.to_ascii_lowercase(), "wal");
+        assert_eq!(synchronous, 2, "FULL synchronous mode");
+        Ok(())
+    }
+
+    #[test]
+    fn opening_a_non_wal_ledger_does_not_reconfigure_it() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let manifest = dir.path().join("fixture.json");
+        let plan = plan()?;
+        seed(&manifest, &plan)?;
+
+        let path = path_for(&manifest);
+        let connection = connect(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        let mode = connection.pragma_update_and_check(None, "journal_mode", "DELETE", |row| {
+            row.get::<_, String>(0)
+        })?;
+        assert_eq!(mode.to_ascii_lowercase(), "delete");
+        drop(connection);
+
+        assert!(open_seeded(&manifest, &plan).is_err());
+        let connection = connect(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        let mode =
+            connection.pragma_query_value(None, "journal_mode", |row| row.get::<_, String>(0))?;
+        assert_eq!(mode.to_ascii_lowercase(), "delete");
+        Ok(())
+    }
 }

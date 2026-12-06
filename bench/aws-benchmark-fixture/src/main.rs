@@ -250,20 +250,22 @@ async fn run_live(
         OperatorMode::AssumedRole
     };
     aws::check_operator_plan(plan, operator)?;
-    let aws = Aws::connect(plan, &args.profile, operator, stop, load_sdk)
-        .await
-        .context("pinning the fixture operator with STS")?;
     let ledger = ledger::Ledger::start(&args.manifest, plan).await?;
-    let result = lifecycle::run(
-        &aws,
-        plan,
-        stop,
-        action,
-        usize::from(args.parallelism),
-        &quotas,
-        &ledger,
-    )
-    .await;
+    let result = match Aws::connect(plan, &args.profile, operator, stop, load_sdk).await {
+        Ok(aws) => {
+            lifecycle::run(
+                &aws,
+                plan,
+                stop,
+                action,
+                usize::from(args.parallelism),
+                &quotas,
+                &ledger,
+            )
+            .await
+        }
+        Err(error) => Err(error).context("pinning the fixture operator with STS"),
+    };
     ledger.close().await?;
     result
 }
