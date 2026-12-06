@@ -62,11 +62,38 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           lfs: true
+          # LFS fetches during checkout; the separate public submodule fetch needs no token.
+          persist-credentials: false
 
-      - name: Restore pinned models and toolchain
+      - name: Restore and verify pinned public AWS models
+        shell: bash
+        timeout-minutes: 10
+        env:
+          GIT_TERMINAL_PROMPT: '0'
         run: |
-          git submodule update --init --depth 1 -- .local/aws-models
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          set -euo pipefail
+          models=.local/aws-models
+          entry=$(git ls-tree HEAD -- "$models")
+          read -r mode kind expected path <<< "$entry"
+          if [[ "$mode" != 160000 || "$kind" != commit || "$path" != "$models" ||
+                ! "$expected" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'Expected a pinned AWS models gitlink' >&2
+            exit 1
+          fi
+          if [[ "$(sed -n 's/^aws-models: //p' models.lock)" != "$expected" ]]; then
+            echo 'AWS models gitlink and models.lock disagree' >&2
+            exit 1
+          fi
+          git submodule update --init --depth 1 -- "$models"
+          actual=$(git -C "$models" rev-parse --verify HEAD)
+          if [[ "$actual" != "$expected" ]]; then
+            echo 'Restored AWS models commit does not match the gitlink' >&2
+            exit 1
+          fi
+          printf 'Verified AWS models commit %s\n' "$actual"
+
+      - name: Install pinned Rust toolchain
+        run: |
           rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $hostInfo = & rustc "+$env:RUST_TOOLCHAIN" -vV
