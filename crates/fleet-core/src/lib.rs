@@ -18,6 +18,6 @@ pub use host::{
     FALLBACK_PAGE_MEMORY, Host, HostMemory, MemoryReadings, MemorySource, Parallelism,
     machine_parallelism, resolve_account_workers,
 };
-pub use outcome::{AccountOutcome, AccountReport, FleetTotals, Outcome};
+pub use outcome::{AccountOutcome, AccountReport, FleetTotals, IncompleteScopes, Outcome};
 pub use plan::{FleetPlan, PlanSpec, Target, TargetId, TargetSpec};
 pub use shard::Shard;

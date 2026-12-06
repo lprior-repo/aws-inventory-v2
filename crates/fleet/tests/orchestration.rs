@@ -42,6 +42,7 @@ fn success(target: &Target) -> AccountReport {
         pages: 1,
         scopes_complete: 1,
         scopes_incomplete: 0,
+        incomplete_scopes: None,
         work_remaining: 0,
         api_attempts: 1,
         api_retries: 0,

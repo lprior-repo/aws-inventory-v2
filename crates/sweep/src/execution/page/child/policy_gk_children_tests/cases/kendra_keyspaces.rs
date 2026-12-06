@@ -160,3 +160,74 @@ async fn given_two_keyspaces_when_scalar_type_pages_resume_then_duplicate_names_
     )
     .await
 }
+
+#[test]
+fn given_reserved_and_user_keyspaces_when_discovered_then_only_user_tables_and_types_are_queued()
+-> TestResult {
+    let service = "keyspaces";
+    let operations = ["ListKeyspaces", "ListTables", "GetTable", "ListTypes"];
+    let compiled = compile(service, "2022-02-10", &operations)?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let root = catalog.lookup(service, "ListKeyspaces").ok_or("no root")?;
+    let account = AccountId::parse("123456789012")?;
+    let home = RegionId::parse("us-east-1")?;
+    let region = Region::Regional(home.clone());
+    let scope = ScopeKey::new(
+        account.clone(),
+        region.clone(),
+        ServiceId::parse(service)?,
+        OperationId::parse("ListKeyspaces")?,
+        None,
+    )?;
+    let sweep = SweepId::new("owned-keyspaces".into())?;
+    let consumers = ConsumerIndex::build(&catalog)?;
+    let context = Context::new(root, &sweep, &account, &home, &consumers);
+    let request = input::root_bindings(root, Some(&account), Some(&region))?;
+    let keyspaces = [
+        "system",
+        "system_schema",
+        "system_schema_mcs",
+        "system_multiregion_info",
+        "system_backup",
+    ]
+    .map(|name| {
+        json!({
+            "keyspaceName":name,
+            "resourceArn":format!("arn:aws:cassandra:us-east-1:123456789012:/keyspace/{name}/")
+        })
+    });
+    let response = crate::sdk_test_support::record_from_json(
+        &compiled.fields,
+        &json!({"keyspaces":keyspaces}),
+    )?;
+    let (observations, children) = project_children(
+        &catalog,
+        &context,
+        &scope,
+        &request,
+        &response,
+        &DiscoveryContext::decode(&[])?,
+    )?;
+    assert_eq!(observations.len(), 1);
+    assert_eq!(children.len(), 2);
+    let mut names = BTreeSet::new();
+    for child in children {
+        let operation = child.scope().operation().as_str();
+        names.insert(operation.to_owned());
+        let bindings = Record::from_bytes(child.bindings().to_vec())?;
+        let id = compiled
+            .fields
+            .id("keyspaceName")
+            .ok_or("no keyspace field")?;
+        let value = bindings
+            .root()
+            .get_field(id)?
+            .ok_or("no keyspace binding")?;
+        assert!(matches!(value, ValueRef::Text("system_backup")));
+    }
+    assert_eq!(
+        names,
+        BTreeSet::from(["ListTables".to_owned(), "ListTypes".to_owned()])
+    );
+    Ok(())
+}
