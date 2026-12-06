@@ -1231,16 +1231,16 @@ fn e2e_throttle_aws_bigaccount_completes_with_the_rows_of_an_unthrottled_sweep()
         "--hot-items",
         "DescribeInstances=400,DescribeLogGroups=600,DescribeParameters=400,ListFunctions=200",
     ];
-    let mut plain_flags = vec!["--seed", "33"];
+    let mut plain_flags = vec!["--seed", "33", "--page-cap", "20"];
     plain_flags.extend(hot);
     let mut throttled_flags = plain_flags.clone();
     throttled_flags.extend([
         "--throttle-model",
         "aws",
-        // One token and a finite refill make at least one real page request hit the modeled
-        // quota, while the refill is fast enough that the focused acceptance test stays short.
+        // One token and a finite refill make the 600-item hot Logs listing (at least 30 pages
+        // under the shared cap) hit the modeled quota, while the refill stays practical.
         "--throttle-bucket",
-        "ec2:DescribeInstances=1/100",
+        "logs:DescribeLogGroups=1/10",
     ]);
 
     let (plain, exp_plain) = start_mock(&work, "plain", &plain_flags);
