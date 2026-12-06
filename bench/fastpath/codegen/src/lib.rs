@@ -37,8 +37,8 @@ pub struct OpSpec {
     pub items: Option<&'static str>,
     pub fixed: &'static [(&'static str, FixedValue)],
     /// `(input member, size)`: the page-size member and its default when the model
-    /// gives it no `smithy.api#range` maximum. When the model has a maximum that differs,
-    /// the model's value wins and the build gets a warning.
+    /// gives it no `smithy.api#range` maximum. An explicit size may be lower than a shared
+    /// model maximum; values above the model maximum are clamped with a build warning.
     pub page_size: Option<(&'static str, i64)>,
     /// Top-level item members dropped from the generated row entirely: never decoded,
     /// never stored (for example secrets such as Lambda environment variables). The
