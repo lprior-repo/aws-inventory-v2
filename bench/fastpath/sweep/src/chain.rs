@@ -4,7 +4,7 @@
 
 use crate::creds::now_unix;
 use crate::endpoints::{self, Override, Route};
-use crate::lane::{Lane, Lanes};
+use crate::lane::{Admission, Lane, Lanes};
 use crate::pool::{Checkout, ConnPool, CreditedConn, HostKey};
 use crate::retry::{self, MAX_ATTEMPTS, Rng, Verdict};
 use crate::shard::{Narrow, Slice, apply_narrow};
@@ -648,6 +648,9 @@ struct Run {
     creds: Arc<dyn CredentialSource>,
     /// The rate-limit lane every request of this chain waits in.
     lane: Arc<Lane>,
+    /// Reservation for the current request. A throttle consumes it in the lane; other
+    /// failures simply drop it without changing the lane's success state.
+    admission: Option<Admission>,
     /// Generation of the credentials in `signer`, and when they expire.
     creds_gen: u64,
     creds_expires: Option<i64>,
@@ -732,6 +735,7 @@ impl Run {
         );
         Self {
             lane,
+            admission: None,
             entry,
             region: spec.route.region.clone(),
             capture: spec.capture,
@@ -891,8 +895,12 @@ impl Run {
             } = &failure
                 && retry::is_throttle(*status, code)
             {
+                let admission = self
+                    .admission
+                    .take()
+                    .ok_or_else(|| Failure::Local("ThrottleAdmissionMissing".to_owned()))?;
                 self.lane
-                    .on_throttle(Instant::now(), *retry_after, self.rng.next_u64());
+                    .on_throttle(admission, Instant::now(), *retry_after, self.rng.next_u64());
                 self.retries += 1;
                 continue;
             }
@@ -965,13 +973,20 @@ impl Run {
 
     /// One signed request and its response.
     async fn attempt(&mut self) -> Result<bool, Failure> {
-        self.sync_credentials();
-        self.lane.acquire().await;
+        let lane = self.lane.clone();
+        self.admission = Some(lane.acquire(|| self.release_credited()).await);
         self.requests += 1;
         let (mut credited, reused) = match self.credited.take() {
             Some(credited) => (credited, true),
-            None => self.acquire().await?,
+            None => match self.acquire().await {
+                Ok(value) => value,
+                Err(failure) => {
+                    drop(self.admission.take());
+                    return Err(failure);
+                }
+            },
         };
+        self.sync_credentials();
         let conn = &mut credited.conn;
         let amz = sigv4::amz_date(now_unix());
         fastpath::write_parts(
@@ -1012,7 +1027,14 @@ impl Run {
             *retry_after = meta.retry_after().map(Duration::from_secs);
         }
         if outcome.is_ok() {
-            self.lane.on_success(Instant::now());
+            let admission = self
+                .admission
+                .take()
+                .ok_or_else(|| Failure::Local("SuccessAdmissionMissing".to_owned()))?;
+            self.lane.on_success(admission, Instant::now());
+        } else if !matches!(&outcome, Err(Failure::Http { status, code, .. }) if retry::is_throttle(*status, code))
+        {
+            drop(self.admission.take());
         }
         // Keep the connection only when the exchange left it in a known state.
         if matches!(outcome, Ok(_) | Err(Failure::Http { .. })) && conn.is_reusable() {
@@ -1021,6 +1043,17 @@ impl Run {
             drop(credited);
         }
         outcome
+    }
+
+    /// Return an idle connection before a paced lane wait, so a delayed chain does not retain
+    /// global socket credit while another chain could make progress.
+    fn release_credited(&mut self) {
+        let Some(credited) = self.credited.take() else {
+            return;
+        };
+        if let Some(host) = self.host.clone() {
+            self.conns.put_credited(host, credited, Instant::now());
+        }
     }
 
     fn handle(&mut self, status: u16, body: &[u8]) -> Result<bool, Failure> {

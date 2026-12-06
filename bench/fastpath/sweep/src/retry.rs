@@ -58,9 +58,17 @@ pub enum Verdict {
 const THROTTLE_CODES: &[&str] = &[
     "Throttling",
     "ThrottlingException",
+    "ThrottledException",
+    "RequestThrottled",
+    "RequestThrottledException",
     "RequestLimitExceeded",
     "TooManyRequestsException",
+    "EC2ThrottledException",
     "SlowDown",
+    "PriorRequestNotComplete",
+    "ProvisionedThroughputExceededException",
+    "BandwidthLimitExceeded",
+    "TransactionInProgressException",
 ];
 
 /// Whether a failure is a rate limit: HTTP 429, or one of [`THROTTLE_CODES`] whatever the status.
@@ -311,6 +319,16 @@ mod tests {
         ] {
             assert_eq!(classify(400, code), Verdict::Retry, "{code}");
         }
+    }
+
+    #[test]
+    fn every_documented_throttle_code_enters_the_rate_limit_lane() {
+        for code in THROTTLE_CODES {
+            assert!(is_throttle(400, code), "{code}");
+        }
+        assert!(is_throttle(429, "UnknownServiceCode"));
+        assert!(!is_throttle(400, "InternalError"));
+        assert!(!is_throttle(400, "RequestTimeout"));
     }
 
     #[test]
