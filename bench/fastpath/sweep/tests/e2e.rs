@@ -314,6 +314,9 @@ impl From<&Value> for Expected {
     fn from(v: &Value) -> Self {
         let mut tables = BTreeMap::new();
         for (table, regions) in v.as_object().expect("tables object") {
+            if matches!(table.as_str(), "__page_cap" | "__pages") {
+                continue;
+            }
             let mut rows = BTreeMap::new();
             for (region, n) in regions.as_object().expect("regions object") {
                 rows.insert(region.clone(), n.as_i64().expect("row count"));
@@ -1273,8 +1276,10 @@ fn e2e_throttle_aws_bigaccount_completes_with_the_rows_of_an_unthrottled_sweep()
         .expect("throttled_by_scope object");
     assert!(
         throttled_scopes
-            .values()
-            .any(|n| n.as_i64().unwrap_or(0) > 0),
+            .get("logs/us-east-1")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            > 0,
         "modeled quota produced no observed throttles: {throttled_scopes:?}"
     );
     block_on(async {
