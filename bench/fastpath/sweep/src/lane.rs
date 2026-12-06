@@ -1,0 +1,494 @@
+//! Throttle-aware lanes. A lane is the set of requests that share one AWS rate limit: one
+//! (service, region, bucket) with the bucket of an operation, or the group of operations that
+//! AWS meters together (every Lambda control-plane call but GetFunction).
+//!
+//! A lane is a client-side token bucket with no rate until AWS throttles it, so an unthrottled
+//! sweep waits for nothing. A seed is a documented limit applied from the first request. A
+//! throttle cuts the rate and pauses the lane, and successes grow the rate back again. The
+//! state is pure arithmetic over an explicit `now`, so the tests run it with a fake clock.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+/// Bucket that every Lambda operation except GetFunction shares, per region.
+pub const CONTROL_PLANE: &str = "control-plane";
+/// Documented limits applied from the first request: (signing name, bucket, requests per second).
+const SEEDS: &[(&str, &str, f64)] = &[
+    ("logs", "DescribeLogGroups", 10.0),
+    ("ssm", "DescribeParameters", 10.0),
+    ("lambda", CONTROL_PLANE, 15.0),
+];
+/// Multiplicative decrease applied to the rate on each throttle.
+const DECREASE: f64 = 0.7;
+/// Slowest rate a throttle leaves behind, in requests per second.
+const MIN_RATE: f64 = 1.0;
+/// Additive increase: `max(MIN_RATE, INCREASE_FRACTION * rate)` after every `rate` successes.
+const INCREASE_FRACTION: f64 = 0.1;
+/// Pause after a throttle is `PAUSE_UNIT` times a jitter in `[0.5, 1.0]`, or Retry-After if longer.
+const PAUSE_UNIT: Duration = Duration::from_secs(1);
+/// Longest Retry-After honored, so a hostile header cannot park a lane.
+const MAX_PAUSE: Duration = Duration::from_secs(60);
+/// A lane with no throttle for this long, running above `RESET_FACTOR` times its last throttle
+/// rate, goes back to unlimited.
+const RESET_QUIET: Duration = Duration::from_secs(30);
+const RESET_FACTOR: f64 = 4.0;
+
+/// The bucket an operation is metered in.
+pub fn bucket_of<'a>(signing_name: &str, operation: &'a str) -> &'a str {
+    if signing_name == "lambda" && operation != "GetFunction" {
+        CONTROL_PLANE
+    } else {
+        operation
+    }
+}
+
+/// The documented limit of an operation's bucket, if one is seeded.
+pub fn seed_rate(signing_name: &str, operation: &str) -> Option<f64> {
+    let bucket = bucket_of(signing_name, operation);
+    SEEDS
+        .iter()
+        .find(|(s, b, _)| *s == signing_name && *b == bucket)
+        .map(|(_, _, rate)| *rate)
+}
+
+/// Counters of one lane, for the report.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LaneLine {
+    pub service: String,
+    pub region: String,
+    pub bucket: String,
+    /// Requests sent in this lane, retries included.
+    pub requests: u64,
+    pub throttles: u64,
+    /// Time requests spent waiting for the lane, in milliseconds.
+    pub waited_ms: u64,
+    /// The rate at the end of the sweep; `None` when unlimited.
+    pub rate: Option<f64>,
+}
+
+/// One lane: its rate state and counters, shared by the chains of the lane.
+pub struct Lane {
+    seed: Option<f64>,
+    state: Mutex<State>,
+}
+
+#[derive(Debug)]
+struct State {
+    rate: Option<f64>,
+    tokens: f64,
+    refilled: Instant,
+    pause_until: Instant,
+    successes: u64,
+    last_throttle_rate: Option<f64>,
+    quiet_since: Instant,
+    window: Window,
+    requests: u64,
+    throttles: u64,
+    waited: Duration,
+}
+
+/// Sends counted over the last whole second, for a lane that has no rate yet.
+#[derive(Debug)]
+struct Window {
+    start: Instant,
+    count: u64,
+    last_rate: f64,
+}
+
+impl Lane {
+    pub fn new(seed: Option<f64>, now: Instant) -> Self {
+        Self {
+            seed,
+            state: Mutex::new(State {
+                rate: seed,
+                tokens: seed.unwrap_or(0.0),
+                refilled: now,
+                pause_until: now,
+                successes: 0,
+                last_throttle_rate: None,
+                quiet_since: now,
+                window: Window {
+                    start: now,
+                    count: 0,
+                    last_rate: 0.0,
+                },
+                requests: 0,
+                throttles: 0,
+                waited: Duration::ZERO,
+            }),
+        }
+    }
+
+    /// Waits until the lane admits one request. Returns at once when the lane is unlimited.
+    pub async fn acquire(&self) {
+        let wait = self.reserve(Instant::now());
+        if !wait.is_zero() {
+            tokio::time::sleep(wait).await;
+        }
+    }
+
+    /// Takes one token for a request sent at `now`, and returns how long to wait before it.
+    /// Tokens may go negative: a negative balance is a reserved future slot.
+    fn reserve(&self, now: Instant) -> Duration {
+        let mut s = lock(&self.state);
+        s.requests += 1;
+        s.window.tick(now);
+        let Some(rate) = s.rate else {
+            return Duration::ZERO;
+        };
+        refill(&mut s, now);
+        s.tokens -= 1.0;
+        let token_wait = if s.tokens < 0.0 {
+            secs(-s.tokens / rate)
+        } else {
+            Duration::ZERO
+        };
+        let wait = token_wait.max(s.pause_until.saturating_duration_since(now));
+        s.waited += wait;
+        wait
+    }
+
+    /// A throttled response at `now`: cuts the rate, pauses the lane and returns the pause.
+    /// `roll` is a random value that jitters the pause.
+    pub fn on_throttle(&self, now: Instant, retry_after: Option<Duration>, roll: u64) -> Duration {
+        let mut s = lock(&self.state);
+        refill(&mut s, now);
+        let base = s.rate.unwrap_or_else(|| s.window.measured(now));
+        let fraction = 0.5 + 0.5 * (roll as f64 / u64::MAX as f64);
+        let jittered = secs(PAUSE_UNIT.as_secs_f64() * fraction);
+        let pause = retry_after
+            .unwrap_or(Duration::ZERO)
+            .min(MAX_PAUSE)
+            .max(jittered);
+        s.pause_until = s.pause_until.max(now.checked_add(pause).unwrap_or(now));
+        s.last_throttle_rate = Some(base);
+        s.quiet_since = now;
+        s.successes = 0;
+        s.throttles += 1;
+        let cut = (base * DECREASE).max(MIN_RATE);
+        set_rate(&mut s, Some(cut));
+        pause
+    }
+
+    /// A successful response at `now`: grows the rate, and resets an overgrown rate after a
+    /// quiet spell.
+    pub fn on_success(&self, now: Instant) {
+        let mut s = lock(&self.state);
+        let Some(mut rate) = s.rate else {
+            return;
+        };
+        s.successes += 1;
+        if (s.successes as f64) >= rate.ceil() {
+            s.successes = 0;
+            rate += (INCREASE_FRACTION * rate).max(1.0);
+            refill(&mut s, now);
+            set_rate(&mut s, Some(rate));
+        }
+        let quiet = now.saturating_duration_since(s.quiet_since);
+        let baseline = s.last_throttle_rate.or(self.seed);
+        if let Some(baseline) = baseline
+            && quiet >= RESET_QUIET
+            && rate > RESET_FACTOR * baseline
+        {
+            set_rate(&mut s, None);
+        }
+    }
+
+    pub fn line(&self, service: &str, region: &str, bucket: &str) -> LaneLine {
+        let s = lock(&self.state);
+        LaneLine {
+            service: service.to_owned(),
+            region: region.to_owned(),
+            bucket: bucket.to_owned(),
+            requests: s.requests,
+            throttles: s.throttles,
+            waited_ms: u64::try_from(s.waited.as_millis()).unwrap_or(u64::MAX),
+            rate: s.rate,
+        }
+    }
+
+    /// The current rate, for tests and the report.
+    #[cfg(test)]
+    fn rate(&self) -> Option<f64> {
+        lock(&self.state).rate
+    }
+}
+
+impl Window {
+    /// Counts one send at `now`, closing the window once a second has passed.
+    fn tick(&mut self, now: Instant) {
+        let elapsed = now.saturating_duration_since(self.start);
+        if elapsed >= Duration::from_secs(1) {
+            self.last_rate = self.count as f64 / elapsed.as_secs_f64();
+            self.start = now;
+            self.count = 0;
+        }
+        self.count += 1;
+    }
+
+    /// Sends per second over the last whole window, or over the open one so far.
+    fn measured(&self, now: Instant) -> f64 {
+        if self.last_rate > 0.0 {
+            return self.last_rate;
+        }
+        let elapsed = now.saturating_duration_since(self.start).as_secs_f64();
+        self.count as f64 / elapsed.max(1.0)
+    }
+}
+
+/// Adds the tokens earned since the last refill, up to one second of rate.
+fn refill(s: &mut State, now: Instant) {
+    if let Some(rate) = s.rate {
+        let elapsed = now.saturating_duration_since(s.refilled).as_secs_f64();
+        s.tokens = (s.tokens + elapsed * rate).min(rate);
+    }
+    s.refilled = now;
+}
+
+/// Sets the rate. A lane that becomes limited starts with a full bucket; one that stays limited
+/// keeps its tokens, capped at the new rate.
+fn set_rate(s: &mut State, rate: Option<f64>) {
+    s.tokens = match (s.rate, rate) {
+        (_, None) => 0.0,
+        (Some(_), Some(new)) => s.tokens.min(new),
+        (None, Some(new)) => new,
+    };
+    s.rate = rate;
+}
+
+/// A duration from seconds, clamped to [0, MAX_PAUSE]. Never panics.
+fn secs(value: f64) -> Duration {
+    let clamped = if value.is_finite() {
+        value.clamp(0.0, MAX_PAUSE.as_secs_f64())
+    } else {
+        0.0
+    };
+    Duration::try_from_secs_f64(clamped).unwrap_or(Duration::ZERO)
+}
+
+/// Every lane of one sweep, created by the first chain that needs it.
+#[derive(Default)]
+pub struct Lanes {
+    lanes: Mutex<BTreeMap<(String, String, String), Arc<Lane>>>,
+}
+
+impl Lanes {
+    /// The lane an operation in a region is metered in.
+    pub fn lane(&self, signing_name: &str, operation: &str, region: &str) -> Arc<Lane> {
+        let bucket = bucket_of(signing_name, operation);
+        let key = (
+            signing_name.to_owned(),
+            region.to_owned(),
+            bucket.to_owned(),
+        );
+        let mut lanes = lock(&self.lanes);
+        lanes
+            .entry(key)
+            .or_insert_with(|| {
+                Arc::new(Lane::new(
+                    seed_rate(signing_name, operation),
+                    Instant::now(),
+                ))
+            })
+            .clone()
+    }
+
+    /// Counters of every lane, in key order.
+    pub fn snapshot(&self) -> Vec<LaneLine> {
+        lock(&self.lanes)
+            .iter()
+            .map(|((service, region, bucket), lane)| lane.line(service, region, bucket))
+            .collect()
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn t0() -> Instant {
+        Instant::now()
+    }
+
+    #[test]
+    fn an_unlimited_lane_never_waits() {
+        let now = t0();
+        let lane = Lane::new(None, now);
+        for _ in 0..1000 {
+            assert_eq!(lane.reserve(now), Duration::ZERO);
+        }
+        assert_eq!(lane.rate(), None);
+    }
+
+    #[test]
+    fn a_seeded_lane_spaces_requests_after_its_burst() {
+        let now = t0();
+        let lane = Lane::new(Some(10.0), now);
+        for _ in 0..10 {
+            assert_eq!(lane.reserve(now), Duration::ZERO, "burst is one second");
+        }
+        for k in 1..=3 {
+            let wait = lane.reserve(now);
+            let want = Duration::from_millis(100 * k);
+            assert!(
+                wait.abs_diff(want) < Duration::from_micros(10),
+                "{k}: {wait:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_throttle_cuts_the_rate_and_pauses_the_lane() {
+        let now = t0();
+        let lane = Lane::new(Some(10.0), now);
+        let pause = lane.on_throttle(now, None, 0);
+        assert_eq!(
+            pause,
+            Duration::from_millis(500),
+            "jitter floor is half a second"
+        );
+        assert!((lane.rate().unwrap_or(0.0) - 7.0).abs() < 1e-9);
+        assert!(lane.reserve(now) >= Duration::from_millis(500));
+    }
+
+    #[test]
+    fn the_pause_jitter_reaches_a_full_second() {
+        let now = t0();
+        let lane = Lane::new(Some(10.0), now);
+        assert_eq!(
+            lane.on_throttle(now, None, u64::MAX),
+            Duration::from_secs(1)
+        );
+    }
+
+    #[test]
+    fn retry_after_is_respected_and_capped() {
+        let now = t0();
+        let lane = Lane::new(Some(10.0), now);
+        assert_eq!(
+            lane.on_throttle(now, Some(Duration::from_secs(2)), 0),
+            Duration::from_secs(2)
+        );
+        assert!(lane.reserve(now) >= Duration::from_secs(2));
+        let lane = Lane::new(Some(10.0), now);
+        assert_eq!(
+            lane.on_throttle(now, Some(Duration::from_secs(3600)), 0),
+            MAX_PAUSE
+        );
+    }
+
+    #[test]
+    fn an_unlimited_lane_adopts_its_measured_send_rate_when_throttled() {
+        let now = t0();
+        let lane = Lane::new(None, now);
+        for _ in 0..20 {
+            lane.reserve(now);
+        }
+        lane.on_throttle(now, None, 0);
+        assert!((lane.rate().unwrap_or(0.0) - 14.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_rate_never_falls_below_one_per_second() {
+        let now = t0();
+        let lane = Lane::new(Some(10.0), now);
+        for _ in 0..50 {
+            lane.on_throttle(now, None, 0);
+        }
+        assert_eq!(lane.rate(), Some(MIN_RATE));
+    }
+
+    #[test]
+    fn successes_grow_the_rate_additively_once_per_rate_of_them() {
+        let now = t0();
+        let lane = Lane::new(Some(10.0), now);
+        lane.on_throttle(now, None, 0);
+        for _ in 0..6 {
+            lane.on_success(now);
+        }
+        assert!((lane.rate().unwrap_or(0.0) - 7.0).abs() < 1e-9);
+        lane.on_success(now);
+        assert!(
+            (lane.rate().unwrap_or(0.0) - 8.0).abs() < 1e-9,
+            "7 successes add max(1, 0.7)"
+        );
+    }
+
+    #[test]
+    fn an_overgrown_rate_resets_to_unlimited_after_a_quiet_spell() {
+        let now = t0();
+        let lane = Lane::new(Some(10.0), now);
+        lane.on_throttle(now, None, 0);
+        while lane.rate().unwrap_or(0.0) <= 40.0 {
+            lane.on_success(now);
+        }
+        lane.on_success(now + Duration::from_secs(29));
+        assert!(lane.rate().is_some(), "not quiet long enough");
+        lane.on_success(now + Duration::from_secs(31));
+        assert_eq!(lane.rate(), None);
+        assert_eq!(lane.reserve(now + Duration::from_secs(31)), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_never_throttled_seed_grows_past_itself_without_a_reset_below_four_times_it() {
+        let now = t0();
+        let lane = Lane::new(Some(10.0), now);
+        for _ in 0..200 {
+            lane.on_success(now + Duration::from_secs(120));
+        }
+        let rate = lane.rate().unwrap_or(0.0);
+        assert!(rate > 10.0 && rate < 40.0, "{rate}");
+    }
+
+    #[test]
+    fn lanes_are_keyed_by_bucket_and_region() {
+        let lanes = Lanes::default();
+        let a = lanes.lane("lambda", "ListFunctions", "us-east-1");
+        let b = lanes.lane("lambda", "ListLayers", "us-east-1");
+        let c = lanes.lane("lambda", "GetFunction", "us-east-1");
+        let d = lanes.lane("lambda", "ListFunctions", "us-west-2");
+        assert!(Arc::ptr_eq(&a, &b), "control plane is one lane");
+        assert!(!Arc::ptr_eq(&a, &c), "GetFunction has its own lane");
+        assert!(!Arc::ptr_eq(&a, &d), "lanes are per region");
+        assert_eq!(a.rate(), Some(15.0));
+        assert_eq!(c.rate(), None);
+        let logs = lanes.lane("logs", "DescribeLogGroups", "us-east-1");
+        assert_eq!(logs.rate(), Some(10.0));
+        assert_eq!(lanes.snapshot().len(), 4);
+    }
+
+    #[test]
+    fn seeds_cover_only_the_documented_limits() {
+        assert_eq!(seed_rate("logs", "DescribeLogGroups"), Some(10.0));
+        assert_eq!(seed_rate("ssm", "DescribeParameters"), Some(10.0));
+        assert_eq!(seed_rate("lambda", "ListFunctions"), Some(15.0));
+        assert_eq!(seed_rate("ec2", "DescribeInstances"), None);
+        assert_eq!(secs(f64::NAN), Duration::ZERO);
+        assert_eq!(secs(1e300), MAX_PAUSE);
+    }
+
+    #[test]
+    fn the_window_counts_sends_and_closes_each_second() {
+        let now = t0();
+        let mut w = Window {
+            start: now,
+            count: 0,
+            last_rate: 0.0,
+        };
+        for _ in 0..5 {
+            w.tick(now);
+        }
+        assert!((w.measured(now) - 5.0).abs() < 1e-9);
+        w.tick(now + Duration::from_secs(2));
+        assert!(
+            (w.last_rate - 2.5).abs() < 1e-9,
+            "5 sends in 2 s: {}",
+            w.last_rate
+        );
+    }
+}
