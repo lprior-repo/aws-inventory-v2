@@ -1214,6 +1214,53 @@ fn e2e_name_shards_fail_an_unsorted_or_case_variant_listing_and_keep_their_rows(
     let _ = fs::remove_dir_all(&work);
 }
 
+/// Rate limits from the mock's AWS token buckets: the sweep still completes, and its rows are the
+/// rows of the same account swept without throttling.
+#[test]
+#[ignore = "needs FASTPATH_MODELS, PostgreSQL 16 and a build of the mock; run with --ignored"]
+fn e2e_throttle_aws_bigaccount_completes_with_the_rows_of_an_unthrottled_sweep() {
+    let work = work_dir("throttle");
+    let pg = Postgres::start();
+    let db_url = pg.url();
+    let hot = [
+        "--hot-region",
+        "0",
+        "--hot-items",
+        "DescribeInstances=400,DescribeLogGroups=600,DescribeParameters=400,ListFunctions=200",
+    ];
+    let mut plain_flags = vec!["--seed", "33"];
+    plain_flags.extend(hot);
+    let mut throttled_flags = plain_flags.clone();
+    throttled_flags.extend(["--throttle-model", "aws"]);
+
+    let (plain, exp) = start_mock(&work, "plain", &plain_flags);
+    let include = ["--include", "list_resources"];
+    let a = run_sweep(&work, "plain", &plain, &db_url, &include);
+    assert!(
+        a.status.success(),
+        "unthrottled sweep failed:\n{}",
+        a.stderr
+    );
+    assert_eq!(a.report["status"], "complete");
+
+    let (throttled, _) = start_mock(&work, "throttled", &throttled_flags);
+    let b = run_sweep(
+        &work,
+        "throttled",
+        &throttled,
+        &db_url,
+        &["--include", "list_resources", "--adaptive-name-shards"],
+    );
+    assert!(b.status.success(), "throttled sweep failed:\n{}", b.stderr);
+    assert_eq!(b.report["status"], "complete", "{}", b.stderr);
+    block_on(async {
+        let db = pg.client().await;
+        let id = latest_sweep_id(&db).await;
+        assert_eq!(sweep_status(&db, id).await, "complete");
+        assert_rows(&db, &exp, "throttled").await;
+    });
+}
+
 #[test]
 #[ignore = "needs FASTPATH_MODELS, PostgreSQL 16 and a build of the mock; run with --ignored"]
 fn e2e_reconcile_lists_name_scopes_whole_on_every_nth_sweep() {

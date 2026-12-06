@@ -53,6 +53,21 @@ pub enum Verdict {
     Stop,
 }
 
+/// Codes of AWS's rate limits. They are paced by the lane of the request (see [`crate::lane`]),
+/// not by the page's backoff.
+const THROTTLE_CODES: &[&str] = &[
+    "Throttling",
+    "ThrottlingException",
+    "RequestLimitExceeded",
+    "TooManyRequestsException",
+    "SlowDown",
+];
+
+/// Whether a failure is a rate limit: HTTP 429, or one of [`THROTTLE_CODES`] whatever the status.
+pub fn is_throttle(status: u16, code: &str) -> bool {
+    status == 429 || THROTTLE_CODES.contains(&code)
+}
+
 /// Retry decision for an HTTP status and an error code.
 pub fn classify(status: u16, code: &str) -> Verdict {
     if RETRY_STATUS.contains(&status) || RETRY_CODES.contains(&code) {
