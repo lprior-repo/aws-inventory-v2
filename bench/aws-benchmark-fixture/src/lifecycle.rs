@@ -61,7 +61,7 @@ pub(crate) async fn run(
     );
     if ledger.has_ambiguous_create() {
         // An interrupted request can still be settling on AWS after the process dies.
-        eprintln!("waiting 60 seconds before reconciling unacknowledged creates");
+        eprintln!("waiting 60 seconds before reconciling interrupted creates");
         let settle = started
             .checked_add(Duration::from_secs(60))
             .context("recovery deadline is out of range")?;
@@ -143,12 +143,14 @@ async fn run_kind(run: &Run<'_>, kind: Kind) -> Result<()> {
     .await;
     let unfinished = target_count
         .saturating_sub(summary.completed)
-        .saturating_sub(summary.failed);
+        .saturating_sub(summary.failed)
+        .saturating_sub(summary.unresolved);
     ensure!(
         summary.failed == 0 && unfinished == 0 && !run.stop.is_cancelled(),
-        "{} completed, {} failed, {unfinished} not completed",
+        "{} completed, {} failed, {} unresolved, {unfinished} not completed",
         summary.completed,
-        summary.failed
+        summary.failed,
+        summary.unresolved
     );
     let empty = HashSet::new();
     let target = match run.action {
@@ -162,13 +164,20 @@ async fn run_kind(run: &Run<'_>, kind: Kind) -> Result<()> {
         run.action == Action::Destroy && initial.is_empty() && target_count == 0,
     )
     .await?;
-    run.ledger.settle(kind, run.action.verified()).await
+    run.ledger.settle(kind, run.action.verified()).await?;
+    ensure!(
+        summary.unresolved == 0,
+        "{} resource(s) remain unresolved from an unacknowledged create; rerun destroy to probe again",
+        summary.unresolved
+    );
+    Ok(())
 }
 
 #[derive(Default)]
 struct Summary {
     completed: usize,
     failed: usize,
+    unresolved: usize,
 }
 
 async fn submit<'a>(
@@ -189,11 +198,15 @@ async fn submit<'a>(
             Summary::default(),
             |mut summary, (name, result)| async move {
                 match result {
-                    Ok(()) => {
+                    Ok(ReconcileOutcome::Completed) => {
                         summary.completed = summary.completed.saturating_add(1);
                         if summary.completed.is_multiple_of(250) {
                             eprintln!("{kind}: {} resources processed", summary.completed);
                         }
+                    }
+                    Ok(ReconcileOutcome::Unresolved) => {
+                        summary.unresolved = summary.unresolved.saturating_add(1);
+                        eprintln!("{name}: unacknowledged create remains unresolved");
                     }
                     Err(error)
                         if matches!(
@@ -216,10 +229,24 @@ async fn submit<'a>(
         .await
 }
 
-async fn reconcile(run: &Run<'_>, service: &Service<'_>, name: &str, listed: bool) -> Result<()> {
+enum ReconcileOutcome {
+    Completed,
+    Unresolved,
+}
+
+async fn reconcile(
+    run: &Run<'_>,
+    service: &Service<'_>,
+    name: &str,
+    listed: bool,
+) -> Result<ReconcileOutcome> {
     let action = run.action;
     let recovery = run.ledger.recovery_probe(name);
-    let may_be_propagating = listed || recovery == RecoveryProbe::SettlingCreate;
+    let may_be_propagating = listed
+        || matches!(
+            recovery,
+            RecoveryProbe::UnacknowledgedCreate | RecoveryProbe::SettlingCreate
+        );
     match action {
         Action::Apply => {
             run.ledger.record(name, Stage::Applying).await?;
@@ -237,12 +264,18 @@ async fn reconcile(run: &Run<'_>, service: &Service<'_>, name: &str, listed: boo
                     run.ledger.record(name, Stage::Deleting).await
                 })
                 .await?;
-            if matches!(outcome, DeleteOutcome::NotFound) {
-                return Ok(());
+            if matches!(outcome, DeleteOutcome::InitialNotFound) {
+                if recovery == RecoveryProbe::UnacknowledgedCreate {
+                    return Ok(ReconcileOutcome::Unresolved);
+                }
+                return Ok(ReconcileOutcome::Completed);
             }
         }
     }
-    run.ledger.record(name, action.acknowledged()).await
+    run.ledger
+        .record(name, action.acknowledged())
+        .await
+        .map(|()| ReconcileOutcome::Completed)
 }
 
 async fn verify(

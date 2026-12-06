@@ -37,8 +37,8 @@ pub struct OpSpec {
     pub items: Option<&'static str>,
     pub fixed: &'static [(&'static str, FixedValue)],
     /// `(input member, size)`: the page-size member and its default when the model
-    /// gives it no `smithy.api#range` maximum. When the model has a maximum that differs,
-    /// the model's value wins and the build gets a warning.
+    /// gives it no `smithy.api#range` maximum. An explicit size may be lower than a shared
+    /// model maximum; values above the model maximum are clamped with a build warning.
     pub page_size: Option<(&'static str, i64)>,
     /// Top-level item members dropped from the generated row entirely: never decoded,
     /// never stored (for example secrets such as Lambda environment variables). The
@@ -519,18 +519,28 @@ mod tests {
     }
 
     #[test]
-    fn a_model_maximum_wins_over_a_differing_override_with_a_warning() {
-        let (code, warnings) = generate_with_warnings(
+    fn a_documented_override_wins_below_the_model_range_and_is_clamped_above_it() {
+        // A size below the model's range is the operation's documented maximum: it is sent, silently.
+        let (code, below) = generate_with_warnings(
             &paged_model(Some(500)),
             "svc",
             &paged_op(Some(("MaxResults", 250)), &[]),
         )
         .unwrap();
+        assert!(code.contains("max_page_size: Some(250)"), "{code}");
+        assert!(below.is_empty(), "{below:?}");
+        // A size above the model's maximum is clamped to it, with a warning.
+        let (code, above) = generate_with_warnings(
+            &paged_model(Some(500)),
+            "svc",
+            &paged_op(Some(("MaxResults", 600)), &[]),
+        )
+        .unwrap();
         assert!(code.contains("max_page_size: Some(500)"), "{code}");
-        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert_eq!(above.len(), 1, "{above:?}");
         assert!(
-            warnings[0].contains("250") && warnings[0].contains("500"),
-            "{warnings:?}"
+            above[0].contains("600") && above[0].contains("500"),
+            "{above:?}"
         );
         let (_, same) = generate_with_warnings(
             &paged_model(Some(250)),

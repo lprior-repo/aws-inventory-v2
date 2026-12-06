@@ -116,18 +116,8 @@ async fn context_for(
 async fn list_delivery_streams(
     context: &Context,
     executor: &ApiExecutor,
+    input: inventory_core::record::Value,
 ) -> TestResult<Result<(), inventory_engine::limiter::ApiError>> {
-    let compiled = fixture::compile("firehose", "2015-08-04", &["ListDeliveryStreams"])?;
-    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
-    let plan = catalog
-        .lookup("firehose", "ListDeliveryStreams")
-        .ok_or("Firehose plan absent")?;
-    let account = AccountId::parse(ACCOUNT)?;
-    let region = inventory_core::inventory::Region::Regional(
-        inventory_core::inventory::RegionId::parse(REGION)?,
-    );
-    let input = crate::input::root_bindings(plan, Some(&account), Some(&region))?;
-    let input = value_from_record(&input)?;
     Ok(executor
         .execute("firehose", || {
             let input = input.clone();
@@ -139,6 +129,23 @@ async fn list_delivery_streams(
             }
         })
         .await)
+}
+
+/// Build the real catalog-derived input before timing the executor. This keeps fixture
+/// compilation from satisfying the Retry-After assertion while the invocation still crosses
+/// the production SDK signing boundary through `invoke`.
+fn firehose_input() -> TestResult<inventory_core::record::Value> {
+    let compiled = fixture::compile("firehose", "2015-08-04", &["ListDeliveryStreams"])?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup("firehose", "ListDeliveryStreams")
+        .ok_or("Firehose plan absent")?;
+    let account = AccountId::parse(ACCOUNT)?;
+    let region = inventory_core::inventory::Region::Regional(
+        inventory_core::inventory::RegionId::parse(REGION)?,
+    );
+    let input = crate::input::root_bindings(plan, Some(&account), Some(&region))?;
+    Ok(value_from_record(&input)?)
 }
 
 fn authorization(request: &CapturedRequest) -> TestResult<&str> {
@@ -162,10 +169,11 @@ async fn given_retry_after_directive_when_retried_then_second_attempt_waits_for_
     ));
     let context = context_for(&replay, credentials).await?;
     let executor = executor(2)?;
+    let input = firehose_input()?;
     let started = Instant::now();
     tokio::time::timeout(
         Duration::from_secs(10),
-        list_delivery_streams(&context, &executor),
+        list_delivery_streams(&context, &executor, input),
     )
     .await???;
     let elapsed = started.elapsed();
@@ -200,8 +208,9 @@ async fn given_retry_after_cooldown_when_cancelled_then_no_further_request_is_se
     ));
     let context = context_for(&replay, credentials).await?;
     let executor = executor(2)?;
+    let input = firehose_input()?;
     let (result, ()) = tokio::time::timeout(Duration::from_secs(10), async {
-        tokio::join!(list_delivery_streams(&context, &executor), async {
+        tokio::join!(list_delivery_streams(&context, &executor, input), async {
             while executor.stats().server_delays == 0 {
                 tokio::task::yield_now().await;
             }
@@ -255,15 +264,18 @@ async fn given_pre_cancelled_executor_when_executed_then_no_connection_is_opened
     )
     .await?;
     let executor = executor(2)?;
+    let input = firehose_input()?;
     executor.cancel();
     assert_eq!(
-        list_delivery_streams(&context, &executor).await?.err(),
+        list_delivery_streams(&context, &executor, input)
+            .await?
+            .err(),
         Some(inventory_engine::limiter::ApiError::Cancelled)
     );
     let accepted = tokio::time::timeout(Duration::from_millis(300), listener.accept()).await;
     if let Ok(Ok((mut socket, _))) = accepted {
         let mut byte = [0_u8; 1];
-        socket.read(&mut byte).await?;
+        tokio::time::timeout(Duration::from_millis(100), socket.read(&mut byte)).await??;
         return Err("connection opened after pre-cancelled execution".into());
     }
     let stats = executor.stats();
@@ -288,9 +300,10 @@ async fn given_503_then_success_when_credentials_rotate_then_each_attempt_is_sig
     });
     let context = context_for(&replay, credentials).await?;
     let executor = executor(2)?;
+    let input = firehose_input()?;
     tokio::time::timeout(
         Duration::from_secs(10),
-        list_delivery_streams(&context, &executor),
+        list_delivery_streams(&context, &executor, input),
     )
     .await???;
     let requests = replay.finish().await?;

@@ -135,6 +135,38 @@ fn destructive_commands_reject_locked_and_legacy_manifests_offline() -> Result<(
 }
 
 #[test]
+fn destroy_rejects_a_missing_seeded_ledger_before_loading_aws_profile() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("manifest.json");
+    let result = plan(&path, &["--rules", "1"])?;
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let ledger = dir.path().join("manifest.json.sqlite3");
+    fs::remove_file(&ledger)?;
+
+    let result = fixture()
+        .arg("destroy")
+        .arg(&path)
+        .args(["--profile", "missing-offline-profile"])
+        .output()?;
+    assert!(!result.status.success());
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains(&ledger.display().to_string()), "{stderr}");
+    assert!(
+        !stderr.contains("pinning the fixture operator with STS"),
+        "AWS setup ran before the local ledger check: {stderr}"
+    );
+    assert!(
+        !stderr.contains("missing-offline-profile"),
+        "the AWS profile was loaded before the local ledger check: {stderr}"
+    );
+    Ok(())
+}
+
+#[test]
 fn status_refuses_a_ledger_for_an_altered_manifest() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("manifest.json");
