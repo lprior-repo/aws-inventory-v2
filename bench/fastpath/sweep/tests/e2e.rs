@@ -307,7 +307,7 @@ fn retries_of(report: &Value, services: &[&str]) -> i64 {
 }
 
 /// Expected rows: table -> region -> rows.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 struct Expected(BTreeMap<String, BTreeMap<String, i64>>);
 
 impl From<&Value> for Expected {
@@ -1220,8 +1220,11 @@ fn e2e_name_shards_fail_an_unsorted_or_case_variant_listing_and_keep_their_rows(
 #[ignore = "needs FASTPATH_MODELS, PostgreSQL 16 and a build of the mock; run with --ignored"]
 fn e2e_throttle_aws_bigaccount_completes_with_the_rows_of_an_unthrottled_sweep() {
     let work = work_dir("throttle");
-    let pg = Postgres::start();
-    let db_url = pg.url();
+    // Keep the control and throttled runs in independent fresh databases.  Reusing one database
+    // would let the second run's current-view counts hide a missing/extra row, and would make the
+    // expected rows depend on sweep currency rather than on this run's seed.
+    let plain_pg = Postgres::start();
+    let adaptive_pg = Postgres::start();
     let hot = [
         "--hot-region",
         "0",
@@ -1233,9 +1236,9 @@ fn e2e_throttle_aws_bigaccount_completes_with_the_rows_of_an_unthrottled_sweep()
     let mut throttled_flags = plain_flags.clone();
     throttled_flags.extend(["--throttle-model", "aws"]);
 
-    let (plain, exp) = start_mock(&work, "plain", &plain_flags);
+    let (plain, exp_plain) = start_mock(&work, "plain", &plain_flags);
     let include = ["--include", "list_resources"];
-    let a = run_sweep(&work, "plain", &plain, &db_url, &include);
+    let a = run_sweep(&work, "plain", &plain, &plain_pg.url(), &include);
     assert!(
         a.status.success(),
         "unthrottled sweep failed:\n{}",
@@ -1243,22 +1246,65 @@ fn e2e_throttle_aws_bigaccount_completes_with_the_rows_of_an_unthrottled_sweep()
     );
     assert_eq!(a.report["status"], "complete");
 
-    let (throttled, _) = start_mock(&work, "throttled", &throttled_flags);
+    let (throttled, exp_adaptive) = start_mock(&work, "throttled", &throttled_flags);
+    assert_eq!(
+        exp_plain, exp_adaptive,
+        "same seed must produce the same oracle"
+    );
     let b = run_sweep(
         &work,
         "throttled",
         &throttled,
-        &db_url,
+        &adaptive_pg.url(),
         &["--include", "list_resources", "--adaptive-name-shards"],
     );
     assert!(b.status.success(), "throttled sweep failed:\n{}", b.stderr);
     assert_eq!(b.report["status"], "complete", "{}", b.stderr);
+    let throttled_scopes = mock_stats(&throttled)["throttled_by_scope"]
+        .as_object()
+        .expect("throttled_by_scope object");
+    assert!(
+        throttled_scopes
+            .values()
+            .any(|n| n.as_i64().unwrap_or(0) > 0),
+        "modeled quota produced no observed throttles: {throttled_scopes:?}"
+    );
     block_on(async {
-        let db = pg.client().await;
-        let id = latest_sweep_id(&db).await;
-        assert_eq!(sweep_status(&db, id).await, "complete");
-        assert_rows(&db, &exp, "throttled").await;
+        let plain_db = plain_pg.client().await;
+        let adaptive_db = adaptive_pg.client().await;
+        let plain_id = latest_sweep_id(&plain_db).await;
+        let adaptive_id = latest_sweep_id(&adaptive_db).await;
+        assert_eq!(sweep_status(&plain_db, plain_id).await, "complete");
+        assert_eq!(sweep_status(&adaptive_db, adaptive_id).await, "complete");
+        assert_rows(&plain_db, &exp_plain, "plain").await;
+        assert_rows(&adaptive_db, &exp_adaptive, "adaptive throttled").await;
+        let tables: Vec<&str> = exp_plain.0.keys().map(String::as_str).collect();
+        assert_eq!(
+            current_payloads(&plain_db, &tables).await,
+            current_payloads(&adaptive_db, &tables).await,
+            "throttling/adaptation changed durable row payloads"
+        );
+        let expected_outcomes = exp_plain.0.values().map(BTreeMap::len).sum::<usize>();
+        for (db, id, label) in [
+            (&plain_db, plain_id, "plain"),
+            (&adaptive_db, adaptive_id, "adaptive throttled"),
+        ] {
+            let outs = outcomes(db, id).await;
+            assert_eq!(outs.len(), expected_outcomes, "{label}: outcome count");
+            assert!(
+                outs.iter().all(|o| o.3 == "ok" && o.4.is_none()),
+                "{label}: outcomes: {outs:?}"
+            );
+            assert_eq!(
+                sweep_column(db, id, "resources").await,
+                exp_plain.total(),
+                "{label}: durable resource count"
+            );
+        }
     });
+    drop(plain);
+    drop(throttled);
+    let _ = fs::remove_dir_all(&work);
 }
 
 #[test]
