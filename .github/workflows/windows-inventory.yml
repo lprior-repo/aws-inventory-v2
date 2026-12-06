@@ -186,14 +186,39 @@ jobs:
           "Generated catalog SHA-256: $catalogHash" >> $env:GITHUB_STEP_SUMMARY
           "Catalog command median (5 local runs): $($times[2].ToString('F3')) ms" >> $env:GITHUB_STEP_SUMMARY
 
-      - name: Archive the smoked executable
+      - name: Package and verify the executable with its runtime catalog
         run: |
           $cli = (Resolve-Path $env:CLI_PATH).Path
           $archive = Join-Path $env:RUNNER_TEMP 'aws-inventory-${{ matrix.platform }}.tar'
           $directory = Split-Path $cli -Parent
           $name = Split-Path $cli -Leaf
-          tar -cf $archive -C $directory $name
+          tar -cf $archive -C $directory $name -C $env:GITHUB_WORKSPACE catalog/aws-api.catalog
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $extracted = Join-Path $env:RUNNER_TEMP ('inventory-package-' + [Guid]::NewGuid())
+          New-Item -ItemType Directory -Path $extracted | Out-Null
+          tar -xf $archive -C $extracted
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location $extracted
+          try {
+            $receipt = Get-Content -Raw (Join-Path $env:RUNNER_TEMP 'release-${{ matrix.platform }}.json') | ConvertFrom-Json
+            $packageCli = Join-Path $extracted $name
+            if ((Get-FileHash -LiteralPath $packageCli -Algorithm SHA256).Hash -ne $receipt.executable_sha256) {
+              throw 'Packaged binary does not match its receipt'
+            }
+            if ((Get-FileHash -LiteralPath 'catalog/aws-api.catalog' -Algorithm SHA256).Hash -ne $receipt.catalog_sha256) {
+              throw 'Packaged runtime catalog does not match its receipt'
+            }
+            '["000000000000"]' | Set-Content -Encoding utf8NoBOM -LiteralPath accounts.json
+            $plan = & $packageCli fleet plan --accounts accounts.json --home-region us-east-1 --region us-east-1 --service kms:ListKeys
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $plan | Set-Content -Encoding utf8NoBOM -LiteralPath plan.json
+            & $packageCli fleet validate --plan plan.json
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+            Remove-Item -LiteralPath $extracted -Recurse -Force
+          }
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
