@@ -1,4 +1,5 @@
 use anyhow::Result;
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     limits::{CallError, Retry, call},
@@ -8,11 +9,30 @@ use crate::{
 use super::{Existing, OWNER, Service};
 
 impl Service<'_> {
+    pub(super) async fn confirm_absent(&self, name: &str) -> Result<(), CallError> {
+        let arn = self.arn(name);
+        match self.probe(name, false).await {
+            Err(error) if error.is_missing() => Ok(()),
+            Ok(_) => Err(CallError::AlreadyPresent { arn }),
+            Err(error @ CallError::Foreign { .. }) => Err(error),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Proves the exact resource is present and tagged with this plan's owner.
     /// Absence is a missing-resource `CallError` (`is_missing`); a present
     /// resource owned by anything else is `CallError::Foreign`.
     pub(super) async fn probe(
         &self,
+        name: &str,
+        may_be_propagating: bool,
+    ) -> Result<Existing, CallError> {
+        self.probe_with(self.stop, name, may_be_propagating).await
+    }
+
+    pub(super) async fn probe_with(
+        &self,
+        stop: &CancellationToken,
         name: &str,
         may_be_propagating: bool,
     ) -> Result<Existing, CallError> {
@@ -40,11 +60,11 @@ impl Service<'_> {
                     &self.plan.id,
                 )
             })?,
-            Kind::Lambda => self.lambda_ownership(&arn).await?,
+            Kind::Lambda => self.lambda_ownership(stop, &arn).await?,
             Kind::Ddb => self.table_ownership(&arn, may_be_propagating).await?,
             Kind::Rules => call(
                 self.stop,
-                self.write.as_ref(),
+                Some(&self.tags),
                 "events:ListTagsForResource",
                 Retry::Read,
                 || {
@@ -80,11 +100,15 @@ impl Service<'_> {
         }
     }
 
-    async fn lambda_ownership(&self, arn: &str) -> Result<Option<Existing>, CallError> {
+    async fn lambda_ownership(
+        &self,
+        stop: &CancellationToken,
+        arn: &str,
+    ) -> Result<Option<Existing>, CallError> {
         // GetFunction has a dedicated 100 rps budget, unlike ListTags. It
         // returns a code URL, which we neither access nor log.
         let out = call(
-            self.stop,
+            stop,
             Some(&self.tags),
             "lambda:GetFunction",
             Retry::Read,

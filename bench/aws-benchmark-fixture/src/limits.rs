@@ -17,6 +17,8 @@ pub(crate) enum CallError {
     Deadline,
     #[error("refusing to touch {arn}: missing matching {owner} tag")]
     Foreign { arn: String, owner: &'static str },
+    #[error("{arn} is already present; rerun apply to reconcile")]
+    AlreadyPresent { arn: String },
     #[error("{operation}: {code}: {detail}")]
     Aws {
         operation: &'static str,
@@ -153,7 +155,8 @@ fn unguarded() -> std::future::Ready<Result<(), CallError>> {
 
 /// Runs `guard` before every attempt, after pacing and immediately before `send`,
 /// so a destructive request is never sent on an ownership read made before a
-/// retry wait. A guard error ends the call without sending and is not retried.
+/// retry wait. Cancellation is checked again after the guard completes. A guard
+/// error ends the call without sending and is not retried.
 pub(crate) async fn call_guarded<T, E, F, G>(
     stop: &CancellationToken,
     rate: Option<&Rate>,
@@ -176,6 +179,9 @@ where
             pause_until(stop, rate.reserve().await?).await?;
         }
         guard().await?;
+        if stop.is_cancelled() {
+            return Err(CallError::Stopped);
+        }
         match send().await {
             Ok(output) => return Ok(output),
             Err(error) => match delays.next().filter(|_| retry.permits(&error)) {
@@ -214,6 +220,24 @@ fn call_error<E: ProvideErrorMetadata + std::error::Error + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[derive(Debug)]
+    struct TestAwsError;
+
+    impl std::fmt::Display for TestAwsError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("test AWS error")
+        }
+    }
+
+    impl std::error::Error for TestAwsError {}
+
+    impl ProvideErrorMetadata for TestAwsError {
+        fn meta(&self) -> &aws_smithy_types::error::ErrorMetadata {
+            &aws_smithy_types::error::metadata::EMPTY_ERROR_METADATA
+        }
+    }
 
     #[tokio::test(start_paused = true)]
     async fn burst_rate_and_cancellation() -> anyhow::Result<()> {
@@ -242,5 +266,35 @@ mod tests {
         ));
         assert_eq!(Instant::now(), start);
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn cancellation_during_successful_guard_prevents_send() {
+        let stop = CancellationToken::new();
+        let guard_stop = stop.clone();
+        let sent = AtomicBool::new(false);
+
+        let result = call_guarded::<(), TestAwsError, _, _>(
+            &stop,
+            None,
+            "DeleteStateMachine",
+            Retry::Write,
+            move || {
+                let stop = guard_stop.clone();
+                async move {
+                    tokio::task::yield_now().await;
+                    stop.cancel();
+                    Ok(())
+                }
+            },
+            || {
+                sent.store(true, Ordering::SeqCst);
+                async { Ok(()) }
+            },
+        )
+        .await;
+
+        assert!(matches!(result, Err(CallError::Stopped)));
+        assert!(!sent.load(Ordering::SeqCst));
     }
 }
