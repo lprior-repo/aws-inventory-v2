@@ -484,6 +484,7 @@ pub async fn run(shared: Shared, spec: ChainSpec) -> ChainResult {
     };
     let started = Instant::now();
     let mut chain = Run::new(&shared, spec);
+    chain.chain_permit = Some(permit);
     let clock = chain.clock.clone();
     let outcome = tokio::select! {
         biased;
@@ -500,7 +501,6 @@ pub async fn run(shared: Shared, spec: ChainSpec) -> ChainResult {
         }
     }
     chain.close().await;
-    drop(permit);
     chain.finish(shared.t0, started, Instant::now())
 }
 
@@ -651,6 +651,9 @@ struct Run {
     /// Reservation for the current request. A throttle consumes it in the lane; other
     /// failures simply drop it without changing the lane's success state.
     admission: Option<Admission>,
+    /// The global chain slot. It is parked while this chain is delayed by the lane.
+    chain_permit: Option<OwnedSemaphorePermit>,
+    permits: Arc<Semaphore>,
     /// Generation of the credentials in `signer`, and when they expire.
     creds_gen: u64,
     creds_expires: Option<i64>,
@@ -736,6 +739,8 @@ impl Run {
         Self {
             lane,
             admission: None,
+            chain_permit: None,
+            permits: shared.permits.clone(),
             entry,
             region: spec.route.region.clone(),
             capture: spec.capture,
@@ -975,6 +980,19 @@ impl Run {
     async fn attempt(&mut self) -> Result<bool, Failure> {
         let lane = self.lane.clone();
         self.admission = Some(lane.acquire(|| self.release_credited()).await);
+        if self.chain_permit.is_none() {
+            let mut stop = self.stop.clone();
+            let permit = tokio::select! {
+                biased;
+                s = stopped(&mut stop) => {
+                    let _ = s;
+                    return Err(Failure::Local(STOPPED.to_owned()));
+                }
+                permit = self.permits.clone().acquire_owned() => permit
+                    .map_err(|_| Failure::Local(STOPPED.to_owned()))?,
+            };
+            self.chain_permit = Some(permit);
+        }
         self.requests += 1;
         let (mut credited, reused) = match self.credited.take() {
             Some(credited) => (credited, true),
@@ -1048,12 +1066,12 @@ impl Run {
     /// Return an idle connection before a paced lane wait, so a delayed chain does not retain
     /// global socket credit while another chain could make progress.
     fn release_credited(&mut self) {
-        let Some(credited) = self.credited.take() else {
-            return;
-        };
-        if let Some(host) = self.host.clone() {
+        if let Some(credited) = self.credited.take()
+            && let Some(host) = self.host.clone()
+        {
             self.conns.put_credited(host, credited, Instant::now());
         }
+        self.chain_permit.take();
     }
 
     fn handle(&mut self, status: u16, body: &[u8]) -> Result<bool, Failure> {
