@@ -86,6 +86,7 @@ jobs:
         run: cargo "+$env:RUST_TOOLCHAIN" run --locked --release -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
 
       - name: Build the native release CLI
+        id: native-build
         run: |
           if ($IsLinux -or $IsMacOS) { & df -Pk . }
           if ($IsLinux) { Get-Content /proc/meminfo | Select-String "^Mem(Total|Available):" }
@@ -101,6 +102,16 @@ jobs:
           if ($IsLinux -or $IsMacOS) { & df -Pk . }
           if ($buildExit -ne 0) { exit $buildExit }
           "Release build: $($timer.Elapsed.TotalSeconds.ToString('F3')) seconds" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Preserve Cargo build timings
+        if: ${{ !cancelled() && (steps.native-build.outcome == 'success' || steps.native-build.outcome == 'failure') }}
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cargo-timings-${{ matrix.platform }}-${{ github.sha }}
+          path: target/cargo-timings/*.html
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Verify executable and embedded catalog offline
         run: |
