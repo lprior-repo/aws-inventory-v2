@@ -89,11 +89,9 @@ pub fn parse_override(text: &str, index: usize) -> Result<Override, String> {
     let (capacity, rate) = rates.split_once('/').ok_or_else(bad)?;
     let capacity: f64 = capacity.trim().parse().map_err(|_| bad())?;
     let rate: f64 = rate.trim().parse().map_err(|_| bad())?;
-    if !(capacity >= 1.0 && capacity <= MAX_TOKEN_CAPACITY && capacity.is_finite())
-        || !(rate > 0.0 && rate.is_finite())
-    {
+    if !(1.0..=MAX_TOKEN_CAPACITY).contains(&capacity) || !(rate > 0.0 && rate.is_finite()) {
         return Err(format!(
-            "--throttle-bucket {text:?}: C must be at least 1 and R above 0"
+            "--throttle-bucket {text:?}: C must be finite and between 1 and {MAX_TOKEN_CAPACITY}, and R must be finite and above 0"
         ));
     }
     let (service, op) = match target.split_once(':') {
@@ -638,12 +636,19 @@ mod tests {
             "ec2=x/1",
             "ec2=18446744073709551616/1",
             "ec2=0.5/1",
+            "ec2=NaN/1",
+            "ec2=inf/1",
+            "ec2=1/inf",
         ] {
             assert!(parse_override(bad, 0).is_err(), "{bad} should be refused");
         }
         assert!(parse_override("ec2:DescribeInstances=50/10", 0).is_ok());
         assert!(parse_override("ec2=9007199254740992/1", 0).is_ok());
         assert!(parse_override("ec2=9007199254740994/1", 0).is_err());
+        let capacity_error = parse_override("ec2=9007199254740994/1", 0).unwrap_err();
+        assert!(capacity_error.contains("9007199254740992"));
+        let rate_error = parse_override("ec2=1/inf", 0).unwrap_err();
+        assert!(rate_error.contains("R must be finite"));
     }
 
     #[test]
