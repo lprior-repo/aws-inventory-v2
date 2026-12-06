@@ -33,6 +33,14 @@ pub enum Command {
         command: ReadCommand,
     },
 
+    #[command(about = "Export identified deployments from a native inventory records file")]
+    Deployed {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long, default_value = "catalog/aws-api.catalog")]
+        catalog: PathBuf,
+    },
+
     #[command(about = "Rebuild a FalkorDB graph from the stored inventory, with no AWS calls")]
     RebuildGraph {
         #[arg(long, help = "PostgreSQL inventory writer URL")]
