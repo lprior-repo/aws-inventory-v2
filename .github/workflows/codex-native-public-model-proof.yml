@@ -1,0 +1,90 @@
+name: Native public AWS model checkout proof
+
+on:
+  push:
+    branches: [codex/native-public-model-proof]
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Release CLI (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x64, runner: ubuntu-24.04, triple: x86_64-unknown-linux-gnu, binary: aws-inventory, jobs: 1 }
+          - { platform: macos-arm64, runner: macos-15, triple: aarch64-apple-darwin, binary: aws-inventory, jobs: 2 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 24
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      RUST_TOOLCHAIN: 1.100.0-${{ matrix.triple }}
+      CARGO_BUILD_JOBS: ${{ matrix.jobs }}
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+      AWS_EC2_METADATA_DISABLED: 'true'
+      CLI_PATH: ./target/release/${{ matrix.binary }}
+    steps:
+      - name: Preserve checkout bytes and allow long paths
+        run: |
+          git config --global core.autocrlf false
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git config --global core.longpaths true
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          lfs: true
+          # LFS fetches during checkout; the separate public submodule fetch needs no token.
+          persist-credentials: false
+
+      - name: Restore and verify pinned public AWS models
+        shell: bash
+        timeout-minutes: 10
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          models=.local/aws-models
+          entry=$(git ls-tree HEAD -- "$models")
+          read -r mode kind expected path <<< "$entry"
+          if [[ "$mode" != 160000 || "$kind" != commit || "$path" != "$models" ||
+                ! "$expected" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'Expected a pinned AWS models gitlink' >&2
+            exit 1
+          fi
+          if [[ "$(sed -n 's/^aws-models: //p' models.lock)" != "$expected" ]]; then
+            echo 'AWS models gitlink and models.lock disagree' >&2
+            exit 1
+          fi
+          git submodule update --init --depth 1 -- "$models"
+          actual=$(git -C "$models" rev-parse --verify HEAD)
+          if [[ "$actual" != "$expected" ]]; then
+            echo 'Restored AWS models commit does not match the gitlink' >&2
+            exit 1
+          fi
+          printf 'Verified AWS models commit %s\n' "$actual"
+
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hostInfo = & rustc "+$env:RUST_TOOLCHAIN" -vV
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($hostInfo -notcontains "host: ${{ matrix.triple }}") { throw 'Unexpected compiler host' }
+          $hostInfo
+
+      - name: Generate the embedded catalog
+        run: cargo "+$env:RUST_TOOLCHAIN" run --locked --release -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
+
+      - name: Compare generated catalog with verified release source
+        run: |
+          $actual = (Get-FileHash catalog/aws-api.catalog -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne '36db128af6bf10c6628d3f5dd88405c2490756a0e404008f22a790a3131c7cbe') {
+            throw "Unexpected generated catalog digest $actual"
+          }
+          "Verified generated catalog SHA-256 $actual" >> $env:GITHUB_STEP_SUMMARY
+          Write-Host "Verified generated catalog SHA-256 $actual"
