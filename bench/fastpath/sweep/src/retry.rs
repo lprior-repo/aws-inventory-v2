@@ -30,10 +30,8 @@ const RETRY_CODES: &[&str] = &[
     "TooManyRequestsException",
     "EC2ThrottledException",
     "SlowDown",
-    "PriorRequestNotComplete",
     "ProvisionedThroughputExceededException",
     "BandwidthLimitExceeded",
-    "TransactionInProgressException",
     "RequestTimeout",
     "RequestTimeoutException",
     "InternalFailure",
@@ -327,6 +325,8 @@ mod tests {
             assert!(is_throttle(400, code), "{code}");
         }
         assert!(is_throttle(429, "UnknownServiceCode"));
+        assert!(!is_throttle(400, "PriorRequestNotComplete"));
+        assert!(!is_throttle(400, "TransactionInProgressException"));
         assert!(!is_throttle(400, "InternalError"));
         assert!(!is_throttle(400, "RequestTimeout"));
     }
