@@ -14,7 +14,7 @@ use tokio_postgres::Client;
 use tokio_postgres::error::SqlState;
 
 /// Bumped when the bookkeeping layout changes by hand.
-const LAYOUT_VERSION: u32 = 4;
+const LAYOUT_VERSION: u32 = 5;
 /// Applied to DDL so a blocked catalog lock fails instead of hanging.
 const DDL_LOCK_TIMEOUT: &str = "5s";
 
@@ -34,6 +34,11 @@ const OUTCOMES_DDL: &str = "CREATE TABLE IF NOT EXISTS fastsweep.outcomes (\
 const OUTCOMES_SHARD_DDL: &str =
     "ALTER TABLE fastsweep.outcomes ADD COLUMN IF NOT EXISTS shard text";
 
+/// Rate-limit responses the chain received. NULL in outcomes written before lanes, which read as
+/// zero. A scope with throttles in its latest successful sweep is listed whole next time.
+const OUTCOMES_THROTTLES_DDL: &str =
+    "ALTER TABLE fastsweep.outcomes ADD COLUMN IF NOT EXISTS throttles int4";
+
 /// How the chain listed its scope: `filter`, `prefix`, `begins`, `exact` or `equals` for a
 /// shard, `reconcile` for an unsharded chain of a reconcile sweep, NULL for a whole scope.
 const OUTCOMES_SHARD_KIND_DDL: &str =
@@ -44,8 +49,7 @@ const SCOPE_STATE_DDL: &str = "CREATE TABLE IF NOT EXISTS fastsweep.scope_state 
     account text NOT NULL, table_name text NOT NULL, region text NOT NULL, sweep_id int8 NOT NULL, \
     finished_at timestamptz NOT NULL, rows int8 NOT NULL, reconcile_count int8 NOT NULL DEFAULT 0, \
     CONSTRAINT scope_state_pkey PRIMARY KEY (account, table_name, region))";
-const SCOPE_STATE_COUNTER_DDL: &str =
-    "ALTER TABLE fastsweep.scope_state ADD COLUMN IF NOT EXISTS reconcile_count int8 NOT NULL DEFAULT 0";
+const SCOPE_STATE_COUNTER_DDL: &str = "ALTER TABLE fastsweep.scope_state ADD COLUMN IF NOT EXISTS reconcile_count int8 NOT NULL DEFAULT 0";
 
 /// Sweeps in which each scope finished OK. Retention keeps the newest `--keep` per scope.
 const SCOPE_HISTORY_DDL: &str = "CREATE TABLE IF NOT EXISTS fastsweep.scope_history (\
@@ -182,7 +186,7 @@ async fn stored_marker(control: &Client) -> Result<Option<String>> {
 async fn apply(control: &Client, ops: &[&'static OpEntry], marker: &str) -> Result<()> {
     control
         .batch_execute(&format!(
-            "{OUTCOMES_DDL}; {OUTCOMES_SHARD_DDL}; {OUTCOMES_SHARD_KIND_DDL}; {SCOPE_STATE_DDL}; {SCOPE_STATE_COUNTER_DDL}; {SCOPE_HISTORY_DDL}; {SWEEPS_PURGED_DDL}; {ACCOUNTS_DDL}; {MARKER_DDL}"
+            "{OUTCOMES_DDL}; {OUTCOMES_SHARD_DDL}; {OUTCOMES_SHARD_KIND_DDL}; {OUTCOMES_THROTTLES_DDL}; {SCOPE_STATE_DDL}; {SCOPE_STATE_COUNTER_DDL}; {SCOPE_HISTORY_DDL}; {SWEEPS_PURGED_DDL}; {ACCOUNTS_DDL}; {MARKER_DDL}"
         ))
         .await
         .map_err(db)?;

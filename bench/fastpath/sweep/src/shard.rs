@@ -219,6 +219,14 @@ impl Plan {
             return Split::Whole;
         }
         let service = crate::schedule::module_of(entry);
+        // A scope the rate limit hit last time is listed whole: splits add requests to a limit
+        // the scope already exceeds.
+        if self
+            .learned
+            .throttled(&service, entry.meta.operation, region)
+        {
+            return Split::Whole;
+        }
         let pages = self.learned.pages(&service, entry.meta.operation, region);
         if pages < u64::from(self.shard_pages) {
             return Split::Whole;
@@ -612,6 +620,34 @@ mod tests {
     }
 
     #[test]
+    fn a_throttled_scope_plans_whole_whatever_its_pages() {
+        let names = log_names();
+        let mut learned = Learned::default();
+        learned.insert("cloudwatch_logs", "DescribeLogGroups", "us-west-1", 25);
+        learned.insert_heads(
+            "cloudwatch_logs",
+            "DescribeLogGroups",
+            "us-west-1",
+            heads_of(&names),
+        );
+        learned.insert_throttled("cloudwatch_logs", "DescribeLogGroups", "us-west-1");
+        let plan = Plan::new_with_adaptive(4, 16, 256, 0, true, learned);
+        assert!(slices_of(&plan, op("DescribeLogGroups"), "us-west-1").is_none());
+        // Another region of the same operation was not throttled, so it still splits.
+        let mut other = Learned::default();
+        other.insert("cloudwatch_logs", "DescribeLogGroups", "us-west-1", 25);
+        other.insert_heads(
+            "cloudwatch_logs",
+            "DescribeLogGroups",
+            "us-west-1",
+            heads_of(&names),
+        );
+        other.insert_throttled("cloudwatch_logs", "DescribeLogGroups", "eu-west-1");
+        let plan = Plan::new_with_adaptive(4, 16, 256, 0, true, other);
+        assert!(slices_of(&plan, op("DescribeLogGroups"), "us-west-1").is_some());
+    }
+
+    #[test]
     fn a_reconcile_sweep_lists_name_scopes_whole_and_keeps_ec2_sharded() {
         let names = log_names();
         let mut learned = Learned::default();
@@ -622,12 +658,7 @@ mod tests {
             "us-west-1",
             heads_of(&names),
         );
-        learned.insert_observations(
-            "cloudwatch_logs",
-            "DescribeLogGroups",
-            "us-west-1",
-            9,
-        );
+        learned.insert_observations("cloudwatch_logs", "DescribeLogGroups", "us-west-1", 9);
         learned.insert("ec2", "DescribeInstances", "us-west-1", 60);
         // The ninth sweep of the account is the tenth with this one, which reconciles.
         learned.set_sweeps(9);
@@ -826,12 +857,7 @@ mod tests {
             "us-west-1",
             heads_of(&names),
         );
-        learned.insert_observations(
-            "cloudwatch_logs",
-            "DescribeLogGroups",
-            "us-west-1",
-            9,
-        );
+        learned.insert_observations("cloudwatch_logs", "DescribeLogGroups", "us-west-1", 9);
         // Reconciling and having no heads both give one chain, but only the reconcile is marked.
         learned.set_sweeps(9);
         let plan = Plan::new_with_adaptive(4, 16, 256, 10, false, learned);
