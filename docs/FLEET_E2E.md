@@ -2,6 +2,9 @@
 
 For a release gate with a disposable account, use the
 [controlled live AWS check](DISPOSABLE_AWS_E2E.md).
+For a load test that needs thousands of real resources, see the separate
+[disposable benchmark fixture](../bench/aws-benchmark-fixture/README.md).
+It uses its own provisioning identity; the collector stays read-only.
 
 ## Run against a configured AWS account
 

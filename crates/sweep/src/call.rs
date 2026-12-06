@@ -12,6 +12,8 @@ use super::{
 };
 
 mod absence;
+#[cfg(test)]
+mod retry_tests;
 use absence::ValidatedResponse;
 
 pub(super) struct Call<'a, 'catalog> {
