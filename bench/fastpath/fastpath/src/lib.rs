@@ -68,7 +68,9 @@ pub struct OpMeta {
     pub target: Option<&'static str>,
     pub content_type: &'static str,
     pub paginated: bool,
-    /// Page size the request defaults to (the model's range maximum).
+    /// Documented maximum page size, which the request sends by default. A build.rs override
+    /// wins when it is below the model's range maximum; values above the model's range are
+    /// clamped to it.
     pub max_page_size: Option<i64>,
     /// Default table name, `<service>_<operation>` in snake case.
     pub table: &'static str,

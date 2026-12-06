@@ -39,7 +39,8 @@ const fn op_items(name: &'static str, items: &'static str) -> OpSpec {
     }
 }
 
-/// An operation whose page-size member gets `size` when the model gives it no maximum.
+/// An operation whose page-size member is sent as `size`, the operation's documented maximum.
+/// The model's range can be wider (a shape shared with other operations) and is then not used.
 const fn sized(name: &'static str, member: &'static str, size: i64) -> OpSpec {
     OpSpec {
         name,
@@ -180,7 +181,8 @@ const SERVICES: &[Service] = &[
     Service {
         dir: "sqs",
         module: "sqs",
-        ops: &[op("ListQueues")],
+        // Without MaxResults, SQS returns no NextToken and at most 1000 queues.
+        ops: &[sized("ListQueues", "MaxResults", 1000)],
     },
     Service {
         dir: "sns",
@@ -190,7 +192,12 @@ const SERVICES: &[Service] = &[
     Service {
         dir: "kms",
         module: "kms",
-        ops: &[op("ListKeys"), op("ListAliases")],
+        // KMS documents Limit as 1-1000 for ListKeys and 1-100 for ListAliases. The model's
+        // LimitType is 1-1000 for both, so ListAliases sets its own maximum.
+        ops: &[
+            sized("ListKeys", "Limit", 1000),
+            sized("ListAliases", "Limit", 100),
+        ],
     },
     Service {
         dir: "ecs",
@@ -314,7 +321,8 @@ const SERVICES: &[Service] = &[
     Service {
         dir: "api-gateway",
         module: "api_gateway",
-        ops: &[op("GetRestApis")],
+        // Documented: limit defaults to 25 and its maximum is 500.
+        ops: &[sized("GetRestApis", "limit", 500)],
     },
 ];
 
