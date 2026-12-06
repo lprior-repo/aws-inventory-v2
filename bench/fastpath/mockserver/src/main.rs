@@ -9,6 +9,7 @@ mod reply;
 mod request;
 mod shard;
 mod synth_mode;
+mod throttle;
 
 use std::collections::HashMap;
 use std::sync::Arc;

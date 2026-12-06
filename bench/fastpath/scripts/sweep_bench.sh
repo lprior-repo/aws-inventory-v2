@@ -28,6 +28,11 @@
 # BENCH_TMP (/tmp: where the database cluster lives), MOCK_PORT, PG_PORT, SWEEP_BIN (a
 # prebuilt fastsweep to measure instead of the one built here). MAX_CONNECTIONS is optional.
 # Set REUSE_CONNECTIONS=1 when measuring a binary that supports the opt-in pool.
+# THROTTLE_MODEL=aws turns on the mock's token buckets with the published AWS limits (the
+# mockserver's --throttle-model aws). THROTTLE_BUCKETS is a space-separated list of svc[:op]=C/R
+# overrides (--throttle-bucket). ADAPTIVE_NAME_SHARDS=1 passes --adaptive-name-shards to the sweep.
+# Each run's mock counters (/__stats, with throttled responses per service and region) are kept
+# as stats_<run>.json in OUT.
 # The mock is loopback and its latency is simulated: see bench/fastpath/README.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -95,6 +100,8 @@ DB="postgres://postgres@localhost/postgres?host=$SOCK&port=$PG_PORT&sslmode=disa
 MOCK_EXTRA=()
 if [ -n "$PAGE_CAP" ]; then MOCK_EXTRA=(--page-cap "$PAGE_CAP"); fi
 if [ -n "$HOT_ITEMS" ]; then MOCK_EXTRA+=(--hot-region 0 --hot-items "$HOT_ITEMS"); fi
+if [ -n "${THROTTLE_MODEL:-}" ]; then MOCK_EXTRA+=(--throttle-model "$THROTTLE_MODEL"); fi
+for b in ${THROTTLE_BUCKETS:-}; do MOCK_EXTRA+=(--throttle-bucket "$b"); done
 "${PIN[@]}" "$MOCK" synth --models "$FASTPATH_MODELS" --listen "127.0.0.1:$MOCK_PORT" \
   --cert-out "$WORK/ca.pem" --resources "$RESOURCES" --regions-count "$REGIONS" \
   --latency-ms "$LATENCY_MS" --jitter-ms "$JITTER_MS" --accept-delay-ms "$ACCEPT_DELAY_MS" \
@@ -136,11 +143,15 @@ SWEEP_ARGS=(--endpoint-override "https://127.0.0.1:$MOCK_PORT" --ca-file "$WORK/
 if [ -n "$SHARD_PAGES" ]; then SWEEP_ARGS+=(--shard-pages "$SHARD_PAGES"); fi
 if [ -n "${MAX_CONNECTIONS:-}" ]; then SWEEP_ARGS+=(--max-connections "$MAX_CONNECTIONS"); fi
 if [ "${REUSE_CONNECTIONS:-0}" = 1 ]; then SWEEP_ARGS+=(--reuse-connections); fi
+if [ "${ADAPTIVE_NAME_SHARDS:-0}" = 1 ]; then SWEEP_ARGS+=(--adaptive-name-shards); fi
 
 for i in $(seq "$RUNS"); do
   rc=0
   for _ in $(seq "$PRIME_SWEEPS"); do
-    FASTSWEEP_DATABASE_URL="$DB" "$SWEEP" "${SWEEP_ARGS[@]}" >"$OUT/prime$i.txt" 2>&1 \
+    prc=0
+    FASTSWEEP_DATABASE_URL="$DB" "$SWEEP" "${SWEEP_ARGS[@]}" >"$OUT/prime$i.txt" 2>&1 || prc=$?
+    # Exit 3 is a partial sweep (some scopes incomplete): a valid priming sweep under faults.
+    [ "$prc" = 0 ] || [ "$prc" = 3 ] \
       || { echo "priming sweep failed in run $i; see $OUT/prime$i.txt" >&2; exit 1; }
   done
   before=$(mock_ticks)
@@ -152,8 +163,10 @@ for i in $(seq "$RUNS"); do
   printf '%s\t%s\t%s\n' "run$i" "$before" "$after" >> "$MOCK_TICKS"
   printf '%s\t%s\t%s\n' "run$i" "$ov_before" "$(listen_overflows)" >> "$OVERFLOWS"
   printf '%s\t%s\t%s\n' "run$i" "$acc_before" "$(mock_accepts)" >> "$CONNS"
+  curl -s --cacert "$WORK/ca.pem" "https://127.0.0.1:$MOCK_PORT/__stats" > "$OUT/stats_run$i.json" || true
   echo "run $i: exit $rc" >&2
-  [ "$rc" = 0 ] || exit "$rc"
+  # Exit 3 is a partial sweep: measured, not a failure of the benchmark.
+  [ "$rc" = 0 ] || [ "$rc" = 3 ] || exit "$rc"
 done
 before=$(mock_ticks)
 ov_before=$(listen_overflows)

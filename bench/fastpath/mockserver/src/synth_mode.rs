@@ -4,7 +4,7 @@
 //! Usage: `mockserver synth --models DIR [--listen ADDR] [--cert-out PEM] [--no-tls]
 //! [--resources N] [--regions-count K] [--latency-ms B] [--jitter-ms J] [--throttle P]
 //! [--deny svc:Op]... [--disabled-region R]... [--seed S] [--threads T] [--stats]
-//! [--accept-delay-ms D]`.
+//! [--accept-delay-ms D] [--throttle-model aws] [--throttle-bucket svc[:op]=C/R]...`.
 //!
 //! The first stdout line is `listening ADDR`. `GET /__expected` returns the rows a sweep must
 //! load, `GET /__stats` the request counters. `--expected-out FILE` writes the same expectation
@@ -18,6 +18,7 @@ use crate::faults::{FaultConfig, Faults, Stats};
 use crate::reply::{Encoding, Reply, Wire, error, region_items, request_id};
 use crate::request::{self, Head, MAX_BODY, check_sigv4, parse_host};
 use crate::shard::{self, NameKind};
+use crate::throttle::Throttles;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -66,6 +67,10 @@ pub struct Config {
     /// Delay before each new connection is served: stands for the TLS handshake round trips
     /// (`--accept-delay-ms`). The kernel completes the TCP handshake, so this is the TLS part.
     pub accept_delay_ms: u64,
+    /// `--throttle-model aws`: token buckets with the published AWS limits.
+    pub throttle_aws: bool,
+    /// `--throttle-bucket svc[:op]=C/R` overrides, in the order given.
+    pub throttle_buckets: Vec<String>,
 }
 
 /// Largest page count a request may produce (the synthesizer's own cap).
@@ -96,6 +101,8 @@ pub fn parse_args(args: &[String]) -> Result<Config, String> {
         unsorted_log_groups: false,
         ci_prefix: false,
         accept_delay_ms: 0,
+        throttle_aws: false,
+        throttle_buckets: Vec::new(),
     };
     let mut have_models = false;
     let mut it = args.iter();
@@ -136,6 +143,13 @@ pub fn parse_args(args: &[String]) -> Result<Config, String> {
             "--accept-delay-ms" => {
                 cfg.accept_delay_ms = num(value("--accept-delay-ms")?, "--accept-delay-ms")?
             }
+            "--throttle-model" => {
+                cfg.throttle_aws = match value("--throttle-model")?.as_str() {
+                    "aws" => true,
+                    other => return Err(format!("--throttle-model must be aws, not {other}")),
+                }
+            }
+            "--throttle-bucket" => cfg.throttle_buckets.push(value("--throttle-bucket")?),
             "--expected-out" => cfg.expected_out = Some(value("--expected-out")?.into()),
             "--warm" => cfg.warm = true,
             "--chunked" => cfg.chunked = ChunkMode::parse(&value("--chunked")?)?,
@@ -235,6 +249,8 @@ struct State {
     /// Connections accepted so far.
     accepts: AtomicU64,
     accept_delay: Duration,
+    /// Token buckets that answer throttling errors (`--throttle-model`, `--throttle-bucket`).
+    throttle: Throttles,
 }
 
 /// Runs the synth-driven mock until SIGINT or SIGTERM.
@@ -278,6 +294,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         ci_prefix: cfg.ci_prefix,
         accepts: AtomicU64::new(0),
         accept_delay: Duration::from_millis(cfg.accept_delay_ms),
+        throttle: Throttles::new(cfg.throttle_aws, &cfg.throttle_buckets)?,
     });
     if cfg.warm {
         let (count, took) = warm(&state, cfg.threads)?;
@@ -645,22 +662,11 @@ fn route(st: &State, head: &Head, body: &[u8]) -> Routed {
         };
         return fail(403, code, "injected denial").into();
     }
-    if st.faults.throttled() {
+    let random = st.faults.throttled();
+    if random || st.throttle.limited(&ep.prefix, region_label, &op, body) {
         st.stats.throttled.fetch_add(1, Ordering::Relaxed);
-        return match proto {
-            Protocol::RestJson1 => {
-                let mut reply = fail(429, "TooManyRequestsException", "Rate exceeded");
-                reply.headers.push(("Retry-After".into(), "1".into()));
-                reply.into()
-            }
-            Protocol::Ec2Query => {
-                fail(503, "RequestLimitExceeded", "Request limit exceeded.").into()
-            }
-            Protocol::AwsQuery | Protocol::RestXml => {
-                fail(400, "Throttling", "Rate exceeded").into()
-            }
-            _ => fail(400, "ThrottlingException", "Rate exceeded").into(),
-        };
+        st.throttle.record_throttled(&ep.prefix, region_label);
+        return throttle_reply(proto, &fail).into();
     }
 
     if entry.shard.is_some() && matches!(scope, Scope::Region(_)) {
@@ -686,6 +692,21 @@ fn route(st: &State, head: &Head, body: &[u8]) -> Routed {
     {
         Ok(reply) => Routed::Cached(reply, key),
         Err(e) => Reply::plain(500, &e).into(),
+    }
+}
+
+/// The protocol's throttling error: 429 with Retry-After for restJson1, 503 for ec2Query, a
+/// 400 Throttling for the query and XML protocols, and a 400 ThrottlingException otherwise.
+fn throttle_reply(proto: Protocol, fail: &dyn Fn(u16, &str, &str) -> Reply) -> Reply {
+    match proto {
+        Protocol::RestJson1 => {
+            let mut reply = fail(429, "TooManyRequestsException", "Rate exceeded");
+            reply.headers.push(("Retry-After".into(), "1".into()));
+            reply
+        }
+        Protocol::Ec2Query => fail(503, "RequestLimitExceeded", "Request limit exceeded."),
+        Protocol::AwsQuery | Protocol::RestXml => fail(400, "Throttling", "Rate exceeded"),
+        _ => fail(400, "ThrottlingException", "Rate exceeded"),
     }
 }
 
@@ -968,6 +989,7 @@ fn stats_with_cache(st: &State) -> serde_json::Value {
         "body_bytes": st.encoded.bytes(|w| w.body.len() as u64),
     });
     value["connections"] = serde_json::json!(st.accepts.load(Ordering::Relaxed));
+    value["throttle"] = st.throttle.snapshot();
     value
 }
 
@@ -1226,6 +1248,7 @@ mod tests {
             ci_prefix: false,
             accepts: AtomicU64::new(0),
             accept_delay: Duration::ZERO,
+            throttle: Throttles::new(false, &[]).unwrap(),
         };
         let body = b"Action=ListRoles&Version=2010-05-08";
         let head = signed_form_head("iam.amazonaws.com", "us-east-1", "iam", body);
@@ -1317,6 +1340,7 @@ mod tests {
             ci_prefix: false,
             accepts: AtomicU64::new(0),
             accept_delay: Duration::ZERO,
+            throttle: Throttles::new(false, &[]).unwrap(),
         };
         let list = |body: &str| {
             let head = signed_form_head(
