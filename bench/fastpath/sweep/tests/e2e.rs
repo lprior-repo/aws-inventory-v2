@@ -307,7 +307,7 @@ fn retries_of(report: &Value, services: &[&str]) -> i64 {
 }
 
 /// Expected rows: table -> region -> rows.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Expected(BTreeMap<String, BTreeMap<String, i64>>);
 
 impl From<&Value> for Expected {
@@ -1237,7 +1237,7 @@ fn e2e_throttle_aws_bigaccount_completes_with_the_rows_of_an_unthrottled_sweep()
     throttled_flags.extend(["--throttle-model", "aws"]);
 
     let (plain, exp_plain) = start_mock(&work, "plain", &plain_flags);
-    let include = ["--include", "list_resources"];
+    let include = ["--include", "list_resources", "--adaptive-name-shards"];
     let a = run_sweep(&work, "plain", &plain, &plain_pg.url(), &include);
     assert!(
         a.status.success(),
@@ -1260,7 +1260,8 @@ fn e2e_throttle_aws_bigaccount_completes_with_the_rows_of_an_unthrottled_sweep()
     );
     assert!(b.status.success(), "throttled sweep failed:\n{}", b.stderr);
     assert_eq!(b.report["status"], "complete", "{}", b.stderr);
-    let throttled_scopes = mock_stats(&throttled)["throttled_by_scope"]
+    let throttled_stats = mock_stats(&throttled);
+    let throttled_scopes = throttled_stats["throttled_by_scope"]
         .as_object()
         .expect("throttled_by_scope object");
     assert!(
