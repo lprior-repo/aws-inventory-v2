@@ -59,6 +59,21 @@ impl SdkReplay {
     pub(crate) async fn new(
         responses: impl IntoIterator<Item = ReplayResponse>,
     ) -> io::Result<Self> {
+        Self::new_inner(responses, false).await
+    }
+
+    /// Loopback-only replay for tests whose client environment does not resolve
+    /// the hostname used by the broader host-prefix fixtures.
+    pub(crate) async fn new_loopback(
+        responses: impl IntoIterator<Item = ReplayResponse>,
+    ) -> io::Result<Self> {
+        Self::new_inner(responses, true).await
+    }
+
+    async fn new_inner(
+        responses: impl IntoIterator<Item = ReplayResponse>,
+        loopback: bool,
+    ) -> io::Result<Self> {
         let responses = responses.into_iter().collect::<Vec<_>>();
         let expected_requests = responses.len();
         let listener = TcpListener::bind(("::1", 0)).await?;
@@ -68,7 +83,11 @@ impl SdkReplay {
         let server_captured = Arc::clone(&captured);
         let server = tokio::spawn(serve(listener, acceptor, responses, server_captured));
         Ok(Self {
-            endpoint: format!("https://{REPLAY_HOST}:{}", address.port()),
+            endpoint: if loopback {
+                format!("https://[::1]:{}", address.port())
+            } else {
+                format!("https://{REPLAY_HOST}:{}", address.port())
+            },
             ca_pem,
             expected_requests,
             captured,
@@ -343,6 +362,7 @@ const REPLAY_HOST_PREFIXES: [&str; 37] = [
 fn tls_acceptor() -> io::Result<(TlsAcceptor, String)> {
     let names = [
         "127.0.0.1".to_owned(),
+        "::1".to_owned(),
         "localhost".to_owned(),
         REPLAY_HOST.to_owned(),
     ]

@@ -159,7 +159,7 @@ fn authorization(request: &CapturedRequest) -> TestResult<&str> {
 #[tokio::test]
 async fn given_retry_after_directive_when_retried_then_second_attempt_waits_for_server_delay()
 -> TestResult {
-    let mut replay = SdkReplay::new([throttle_with_retry_after("1"), page()]).await?;
+    let mut replay = SdkReplay::new_loopback([throttle_with_retry_after("1"), page()]).await?;
     let credentials = SharedCredentialsProvider::new(Credentials::new(
         "FIXTUREKEY",
         "fixture-secret",
@@ -198,7 +198,7 @@ async fn given_retry_after_directive_when_retried_then_second_attempt_waits_for_
 
 #[tokio::test]
 async fn given_retry_after_cooldown_when_cancelled_then_no_further_request_is_sent() -> TestResult {
-    let mut replay = SdkReplay::new([throttle_with_retry_after("60")]).await?;
+    let mut replay = SdkReplay::new_loopback([throttle_with_retry_after("60")]).await?;
     let credentials = SharedCredentialsProvider::new(Credentials::new(
         "FIXTUREKEY",
         "fixture-secret",
@@ -286,7 +286,7 @@ async fn given_pre_cancelled_executor_when_executed_then_no_connection_is_opened
 #[tokio::test]
 async fn given_503_then_success_when_credentials_rotate_then_each_attempt_is_signed_with_its_own_key()
 -> TestResult {
-    let mut replay = SdkReplay::new([
+    let mut replay = SdkReplay::new_loopback([
         ReplayResponse::new(
             http::StatusCode::SERVICE_UNAVAILABLE,
             json_headers(),
