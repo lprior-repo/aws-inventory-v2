@@ -979,20 +979,12 @@ impl Run {
     /// One signed request and its response.
     async fn attempt(&mut self) -> Result<bool, Failure> {
         let lane = self.lane.clone();
-        self.admission = Some(lane.acquire(|| self.release_credited()).await);
-        if self.chain_permit.is_none() {
-            let mut stop = self.stop.clone();
-            let permit = tokio::select! {
-                biased;
-                s = stopped(&mut stop) => {
-                    let _ = s;
-                    return Err(Failure::Local(STOPPED.to_owned()));
-                }
-                permit = self.permits.clone().acquire_owned() => permit
-                    .map_err(|_| Failure::Local(STOPPED.to_owned()))?,
-            };
-            self.chain_permit = Some(permit);
-        }
+        self.admission = Some(
+            lane.acquire(self, Self::park_lane_resources, async |run| {
+                run.resume_lane_resources().await
+            })
+            .await?,
+        );
         self.requests += 1;
         let (mut credited, reused) = match self.credited.take() {
             Some(credited) => (credited, true),
@@ -1063,9 +1055,19 @@ impl Run {
         outcome
     }
 
-    /// Return an idle connection before a paced lane wait, so a delayed chain does not retain
-    /// global socket credit while another chain could make progress.
-    fn release_credited(&mut self) {
+    async fn resume_lane_resources(&mut self) -> Result<(), Failure> {
+        let permit = self
+            .permits
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| Failure::Local(STOPPED.to_owned()))?;
+        self.chain_permit = Some(permit);
+        Ok(())
+    }
+
+    /// Let healthy chains use the global slot and socket credit during a paced wait.
+    fn park_lane_resources(&mut self) {
         if let Some(credited) = self.credited.take()
             && let Some(host) = self.host.clone()
         {
@@ -2137,7 +2139,6 @@ mod tests {
         );
     }
 
-    /// A page of `count` repositories, big enough that a few chains fill a small budget.
     const RATE_LIMITED: &str = r#"{"__type":"ThrottlingException","message":"Rate exceeded"}"#;
 
     /// Rate limits do not use the page's attempts: nine throttles in a row (more than
@@ -2197,6 +2198,52 @@ mod tests {
         server.abort();
     }
 
+    #[tokio::test]
+    async fn a_throttled_lane_yields_the_only_chain_slot_to_another_region() {
+        let blocked = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let healthy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let blocked_addr = blocked.local_addr().unwrap();
+        let healthy_addr = healthy.local_addr().unwrap();
+        let (sent, received) = tokio::sync::oneshot::channel();
+        let blocked_peer = tokio::spawn(async move {
+            let (mut conn, _) = blocked.accept().await.unwrap();
+            read_request(&mut conn, &mut Vec::new()).await;
+            let headers = format!(
+                "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/x-amz-json-1.1\r\nRetry-After: 4\r\nContent-Length: {}\r\n\r\n",
+                RATE_LIMITED.len()
+            );
+            conn.write_all(headers.as_bytes()).await.unwrap();
+            conn.write_all(RATE_LIMITED.as_bytes()).await.unwrap();
+            sent.send(()).unwrap();
+            std::future::pending::<()>().await;
+        });
+        let healthy_peer = tokio::spawn(serve(healthy, vec![(200, PAGE_2)]));
+        let (stop, stop_rx) = watch::channel(Stop::Run);
+        let mut slow = shared(blocked_addr, stop_rx.clone(), None);
+        slow.permits = Arc::new(Semaphore::new(1));
+        let mut fast = shared(healthy_addr, stop_rx, None);
+        fast.permits = slow.permits.clone();
+        fast.lanes = slow.lanes.clone();
+        let permits = slow.permits.clone();
+        let slow = tokio::spawn(run(slow, spec(ecr_describe())));
+        tokio::time::timeout(Duration::from_secs(2), received)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut healthy_spec = spec(ecr_describe());
+        healthy_spec.route =
+            endpoints::routes(&healthy_spec.entry.meta, &["us-west-2".to_owned()]).remove(0);
+        let result = tokio::time::timeout(Duration::from_secs(2), run(fast, healthy_spec)).await;
+        stop.send(Stop::Aborted).unwrap();
+        assert_eq!(slow.await.unwrap().status, Status::Aborted);
+        blocked_peer.abort();
+        let healthy_result = result.expect("healthy region waited for the blocked lane");
+        assert_eq!(healthy_result.status, Status::Ok);
+        assert_eq!(healthy_peer.await.unwrap().len(), 1);
+        assert_eq!(permits.available_permits(), 1);
+    }
+
+    /// A page of `count` repositories, big enough that a few chains fill a small budget.
     fn big_page(count: usize) -> String {
         let repos: Vec<String> = (0..count)
             .map(|i| {

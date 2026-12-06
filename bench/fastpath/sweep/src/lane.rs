@@ -58,10 +58,10 @@ pub struct LaneLine {
     pub service: String,
     pub region: String,
     pub bucket: String,
-    /// Requests sent in this lane, retries included.
+    /// Attempts admitted to transport, including retries.
     pub requests: u64,
     pub throttles: u64,
-    /// Time requests spent waiting for the lane, in milliseconds.
+    /// Total time spent waiting by attempts admitted to transport, in milliseconds.
     pub waited_ms: u64,
     /// The rate at the end of the sweep; `None` when unlimited.
     pub rate: Option<f64>,
@@ -71,6 +71,7 @@ pub struct LaneLine {
 pub struct Lane {
     seed: Option<f64>,
     state: Mutex<State>,
+    paced: tokio::sync::Mutex<()>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,6 +106,7 @@ impl Lane {
     pub fn new(seed: Option<f64>, now: Instant) -> Self {
         Self {
             seed,
+            paced: tokio::sync::Mutex::new(()),
             state: Mutex::new(State {
                 rate: None,
                 next_at: now,
@@ -125,64 +127,49 @@ impl Lane {
         }
     }
 
-    /// Waits until the lane admits one request, rechecking state after every wait.
-    pub async fn acquire(&self, before_wait: impl FnOnce()) -> Admission {
-        let mut hook = Some(before_wait);
-        loop {
-            let wait = {
-                let s = lock(&self.state);
-                s.next_at
-                    .max(s.pause_until)
-                    .saturating_duration_since(Instant::now())
-            };
-            if !wait.is_zero() {
-                if let Some(hook) = hook.take() {
-                    hook();
-                }
-                let started = Instant::now();
-                tokio::time::sleep(wait).await;
-                lock(&self.state).waited += started.elapsed();
-                continue;
-            }
-            let mut s = lock(&self.state);
+    /// Unthrottled requests pass immediately. Paced requests yield scarce transport
+    /// resources and take a FIFO turn, then confirm admission after reacquiring capacity.
+    pub(crate) async fn acquire<T, E>(
+        &self,
+        resources: &mut T,
+        mut park: impl FnMut(&mut T),
+        mut resume: impl AsyncFnMut(&mut T) -> Result<(), E>,
+    ) -> Result<Admission, E> {
+        {
+            let mut state = lock(&self.state);
             let now = Instant::now();
-            let wait = s.next_at.max(s.pause_until).saturating_duration_since(now);
+            if state.rate.is_none() && state.wait_time(now).is_zero() {
+                return Ok(state.admit(now));
+            }
+        }
+
+        let started = Instant::now();
+        park(resources);
+        let _turn = self.paced.lock().await;
+        loop {
+            let wait = self.wait_time();
             if !wait.is_zero() {
-                drop(s);
-                if let Some(hook) = hook.take() {
-                    hook();
-                }
-                let started = Instant::now();
                 tokio::time::sleep(wait).await;
-                lock(&self.state).waited += started.elapsed();
                 continue;
             }
-            s.requests += 1;
-            s.window.tick(now);
-            let generation = s.generation;
-            if let Some(rate) = s.rate {
-                s.next_at = now.checked_add(secs(1.0 / rate)).unwrap_or(now);
+            resume(resources).await?;
+            let admitted = {
+                let mut state = lock(&self.state);
+                let now = Instant::now();
+                state
+                    .try_admit(now)
+                    .inspect(|_| state.waited += now - started)
+            };
+            match admitted {
+                Ok(admission) => return Ok(admission),
+                Err(_) => park(resources),
             }
-            return Admission { generation };
         }
     }
 
-    fn next_at(&self) -> Instant {
-        let s = lock(&self.state);
-        s.next_at.max(s.pause_until)
-    }
-
-    /// Test-only arithmetic view of the next admission.
-    fn reserve(&self, now: Instant) -> Duration {
-        let mut s = lock(&self.state);
-        let wait = s.next_at.max(s.pause_until).saturating_duration_since(now);
-        s.waited += wait;
-        s.requests += 1;
-        s.window.tick(now);
-        if let Some(rate) = s.rate {
-            s.next_at = now.checked_add(secs(1.0 / rate)).unwrap_or(now);
-        }
-        wait
+    fn wait_time(&self) -> Duration {
+        let state = lock(&self.state);
+        state.wait_time(Instant::now())
     }
 
     /// A throttled response at `now`: cuts the rate, pauses the lane and returns the pause.
@@ -219,7 +206,8 @@ impl Lane {
         s.quiet_since = now;
         s.successes = 0;
         let cut = (base * DECREASE).max(MIN_RATE);
-        set_rate(&mut s, Some(cut));
+        s.rate = Some(cut);
+        s.next_at = s.next_at.max(now + secs(1.0 / cut));
         s.generation = s.generation.wrapping_add(1);
         pause
     }
@@ -238,7 +226,7 @@ impl Lane {
         if (s.successes as f64) >= rate.ceil() {
             s.successes = 0;
             rate += (INCREASE_FRACTION * rate).max(1.0);
-            set_rate(&mut s, Some(rate));
+            s.rate = Some(rate);
         }
         let quiet = now.saturating_duration_since(s.quiet_since);
         let baseline = s.last_throttle_rate.or(self.seed);
@@ -246,7 +234,8 @@ impl Lane {
             && quiet >= RESET_QUIET
             && rate > RESET_FACTOR * baseline
         {
-            set_rate(&mut s, None);
+            s.rate = None;
+            s.next_at = now;
         }
     }
 
@@ -292,9 +281,32 @@ impl Window {
     }
 }
 
-/// Sets the rate while preserving the committed FIFO schedule.
-fn set_rate(s: &mut State, rate: Option<f64>) {
-    s.rate = rate;
+impl State {
+    fn wait_time(&self, now: Instant) -> Duration {
+        self.next_at
+            .max(self.pause_until)
+            .saturating_duration_since(now)
+    }
+
+    fn try_admit(&mut self, now: Instant) -> Result<Admission, Duration> {
+        let wait = self.wait_time(now);
+        if wait.is_zero() {
+            Ok(self.admit(now))
+        } else {
+            Err(wait)
+        }
+    }
+
+    fn admit(&mut self, now: Instant) -> Admission {
+        self.requests += 1;
+        self.window.tick(now);
+        if let Some(rate) = self.rate {
+            self.next_at = now + secs(1.0 / rate);
+        }
+        Admission {
+            generation: self.generation,
+        }
+    }
 }
 
 /// A duration from seconds, clamped to [0, MAX_PAUSE]. Never panics.
@@ -355,22 +367,26 @@ mod tests {
         Instant::now()
     }
 
+    fn admit(lane: &Lane, now: Instant) -> Duration {
+        lock(&lane.state).try_admit(now).err().unwrap_or_default()
+    }
+
     #[test]
     fn an_unlimited_lane_never_waits() {
         let now = t0();
         let lane = Lane::new(None, now);
         for _ in 0..1000 {
-            assert_eq!(lane.reserve(now), Duration::ZERO);
+            assert_eq!(admit(&lane, now), Duration::ZERO);
         }
         assert_eq!(lane.rate(), None);
     }
 
     #[test]
-    fn a_seeded_lane_spaces_requests_after_its_burst() {
+    fn a_seeded_lane_does_not_wait_before_a_throttle() {
         let now = t0();
         let lane = Lane::new(Some(10.0), now);
         for _ in 0..10 {
-            assert_eq!(lane.reserve(now), Duration::ZERO, "burst is one second");
+            assert_eq!(admit(&lane, now), Duration::ZERO);
         }
         assert_eq!(lane.rate(), None, "seeds do not pace before a throttle");
     }
@@ -386,7 +402,7 @@ mod tests {
             "jitter floor is half a second"
         );
         assert!((lane.rate().unwrap_or(0.0) - 7.0).abs() < 1e-9);
-        assert!(lane.reserve(now) >= Duration::from_millis(500));
+        assert!(admit(&lane, now) >= Duration::from_millis(500));
     }
 
     #[test]
@@ -412,7 +428,7 @@ mod tests {
             ),
             Duration::from_secs(2)
         );
-        assert!(lane.reserve(now) >= Duration::from_secs(2));
+        assert!(admit(&lane, now) >= Duration::from_secs(2));
         let lane = Lane::new(Some(10.0), now);
         assert_eq!(
             lane.on_throttle(
@@ -430,7 +446,7 @@ mod tests {
         let now = t0();
         let lane = Lane::new(None, now);
         for _ in 0..20 {
-            lane.reserve(now);
+            admit(&lane, now);
         }
         lane.on_throttle(Admission { generation: 0 }, now, None, 0);
         assert!((lane.rate().unwrap_or(0.0) - 14.0).abs() < 1e-9);
@@ -490,14 +506,110 @@ mod tests {
         assert!(lane.rate().is_some(), "not quiet long enough");
         lane.on_success(Admission { generation: 1 }, now + Duration::from_secs(31));
         assert_eq!(lane.rate(), None);
-        assert_eq!(lane.reserve(now + Duration::from_secs(31)), Duration::ZERO);
+        assert_eq!(admit(&lane, now + Duration::from_secs(31)), Duration::ZERO);
     }
 
-    #[test]
-    fn a_never_throttled_seed_grows_past_itself_without_a_reset_below_four_times_it() {
-        let now = t0();
-        let lane = Lane::new(Some(10.0), now);
-        assert_eq!(lane.rate(), None);
+    #[tokio::test]
+    async fn parked_admissions_recheck_a_new_cooldown_and_preserve_fifo_spacing() {
+        let lane = Arc::new(Lane::new(Some(10.0), Instant::now()));
+        let initial = lane
+            .acquire(&mut (), |_| {}, async |_| Ok::<(), ()>(()))
+            .await
+            .unwrap();
+        lane.on_throttle(initial, Instant::now(), None, 0);
+        let (parked_tx, mut parked_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (resumed_tx, mut resumed_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (hold_tx, hold_rx) = tokio::sync::oneshot::channel();
+        let first = tokio::spawn({
+            let lane = lane.clone();
+            let parked_tx = parked_tx.clone();
+            let resumed_tx = resumed_tx.clone();
+            async move {
+                let mut hold = Some(hold_rx);
+                lane.acquire(
+                    &mut hold,
+                    |_| parked_tx.send(1).unwrap(),
+                    async |hold| {
+                        if let Some(release) = hold.take() {
+                            resumed_tx.send(()).unwrap();
+                            release.await.unwrap();
+                        }
+                        Ok::<(), ()>(())
+                    },
+                )
+                .await
+                .unwrap();
+                (1, Instant::now())
+            }
+        });
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(5), parked_rx.recv())
+                .await
+                .unwrap(),
+            Some(1)
+        );
+        let cancelled = tokio::spawn({
+            let lane = lane.clone();
+            let parked_tx = parked_tx.clone();
+            async move {
+                lane.acquire(
+                    &mut (),
+                    |_| parked_tx.send(2).unwrap(),
+                    async |_| Ok::<(), ()>(()),
+                )
+                .await
+                .unwrap();
+            }
+        });
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(5), parked_rx.recv())
+                .await
+                .unwrap(),
+            Some(2)
+        );
+        cancelled.abort();
+        assert!(cancelled.await.unwrap_err().is_cancelled());
+        let third = tokio::spawn({
+            let lane = lane.clone();
+            async move {
+                lane.acquire(
+                    &mut (),
+                    |_| parked_tx.send(3).unwrap(),
+                    async |_| Ok::<(), ()>(()),
+                )
+                .await
+                .unwrap();
+                (3, Instant::now())
+            }
+        });
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(5), parked_rx.recv())
+                .await
+                .unwrap(),
+            Some(3)
+        );
+        tokio::time::timeout(Duration::from_secs(5), resumed_rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let later = Instant::now();
+        lane.on_throttle(initial, later, Some(Duration::from_millis(250)), 0);
+        hold_tx.send(()).unwrap();
+        let (one, three) =
+            tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(first, third) })
+                .await
+                .unwrap();
+        let (_, first_at) = one.unwrap();
+        let (_, third_at) = three.unwrap();
+        assert!(first_at - later >= Duration::from_millis(250));
+        assert!(
+            third_at.saturating_duration_since(first_at)
+                >= secs(1.0 / 7.0) - Duration::from_millis(20)
+        );
+        assert_eq!(
+            lane.line("logs", "us-east-1", "DescribeLogGroups").requests,
+            3
+        );
     }
 
     #[test]
