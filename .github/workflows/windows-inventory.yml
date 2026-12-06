@@ -1,0 +1,148 @@
+name: Inventory release platforms
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-inventory.yml'
+      - '.gitattributes'
+      - '.gitmodules'
+      - 'rust-toolchain.toml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'build.rs'
+      - 'models.lock'
+      - 'MANIFEST.sha256'
+      - '.local/aws-models'
+      - 'catalog/**'
+      - 'crates/**'
+      - 'src/**'
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: inventory-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  native:
+    name: Release CLI (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: windows-x64, runner: windows-2025, triple: x86_64-pc-windows-msvc, binary: aws-inventory.exe, jobs: 2 }
+          - { platform: linux-x64, runner: ubuntu-24.04, triple: x86_64-unknown-linux-gnu, binary: aws-inventory, jobs: 1 }
+          - { platform: macos-arm64, runner: macos-15, triple: aarch64-apple-darwin, binary: aws-inventory, jobs: 2 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      RUST_TOOLCHAIN: 1.100.0-${{ matrix.triple }}
+      CARGO_BUILD_JOBS: ${{ matrix.jobs }}
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+      AWS_EC2_METADATA_DISABLED: 'true'
+      CLI_PATH: ./target/release/${{ matrix.binary }}
+    steps:
+      - name: Preserve checkout bytes and allow long paths
+        run: |
+          git config --global core.autocrlf false
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git config --global core.longpaths true
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          lfs: true
+
+      - name: Restore pinned models and toolchain
+        run: |
+          git submodule update --init --depth 1 -- .local/aws-models
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hostInfo = & rustc "+$env:RUST_TOOLCHAIN" -vV
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($hostInfo -notcontains "host: ${{ matrix.triple }}") { throw 'Unexpected compiler host' }
+          $hostInfo
+
+      - name: Install single-threaded Linux linker
+        if: matrix.platform == 'linux-x64'
+        run: |
+          sudo apt-get update
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          sudo apt-get install -y lld
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Generate the embedded catalog
+        run: cargo "+$env:RUST_TOOLCHAIN" run --locked --release -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
+
+      - name: Build the native release CLI
+        run: |
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          if ('${{ matrix.platform }}' -eq 'linux-x64') {
+            cargo "+$env:RUST_TOOLCHAIN" rustc --locked --release --features fleet,memory-shadow --bin aws-inventory -- -C 'link-arg=-fuse-ld=lld' -C 'link-arg=-Wl,--threads=1'
+          } else {
+            cargo "+$env:RUST_TOOLCHAIN" build --locked --release --features fleet,memory-shadow --bin aws-inventory
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $timer.Stop()
+          "Release build: $($timer.Elapsed.TotalSeconds.ToString('F3')) seconds" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Verify executable and embedded catalog offline
+        run: |
+          $cli = (Resolve-Path $env:CLI_PATH).Path
+          $catalog = Join-Path $env:GITHUB_WORKSPACE 'catalog/aws-api.catalog'
+          Push-Location $env:RUNNER_TEMP
+          try {
+            & $cli --version
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $cli sweep --help
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $cli fleet --help
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+          $times = @(1..5 | ForEach-Object {
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            Push-Location $env:RUNNER_TEMP
+            try {
+              $report = & $cli catalog --models
+            } finally {
+              Pop-Location
+            }
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $timer.Stop()
+            if (-not $report) { throw 'Embedded catalog returned no report' }
+            $timer.Elapsed.TotalMilliseconds
+          } | Sort-Object)
+          $exe = Get-Item $env:CLI_PATH
+          $exeHash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash
+          $catalogHash = (Get-FileHash $catalog -Algorithm SHA256).Hash
+          "Executable: $($exe.Length) bytes; SHA-256: $exeHash" >> $env:GITHUB_STEP_SUMMARY
+          "Embedded catalog SHA-256: $catalogHash" >> $env:GITHUB_STEP_SUMMARY
+          "Catalog command median (5 local runs): $($times[2].ToString('F3')) ms" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Archive the smoked executable
+        run: |
+          $cli = (Resolve-Path $env:CLI_PATH).Path
+          $archive = Join-Path $env:RUNNER_TEMP 'aws-inventory-${{ matrix.platform }}.tar'
+          $directory = Split-Path $cli -Parent
+          $name = Split-Path $cli -Leaf
+          tar -cf $archive -C $directory $name
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: aws-inventory-${{ matrix.platform }}-${{ github.sha }}
+          path: ${{ runner.temp }}/aws-inventory-${{ matrix.platform }}.tar
+          if-no-files-found: error
+          retention-days: 1
