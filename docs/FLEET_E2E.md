@@ -99,6 +99,18 @@ Fleet admission has no configured requests-per-second target, page-concurrency c
 
 Verify `full-001/checksums.sha256` and inspect `full-001/e2e.json` as in the smoke test. Retries use the same plan, database and catalog with a new output directory. The default `--resume if-present` resumes eligible work or starts the next sweep; `--resume fresh` requests a new sweep under the store's active-work rules.
 
+For each account with known counts, `fleet.json` breaks down incomplete scopes into partial, inaccessible, unsupported, failed, and unobserved. The sum is `scopes_incomplete`; a reason breakdown does not turn a failed scope into an empty one.
+
+To get deployed resources from a full-record export, use the same catalog that collected it:
+
+```sh
+umask 077
+aws-inventory deployed --input "$records_file" --catalog catalog/aws-api.catalog \
+  > deployed-resources.ndjson
+```
+
+The command preserves matching resource records and reports counts for deployed, excluded, and unclassified rows on stderr, with unclassified rows broken down by resource kind. It omits AWS defaults and account observations. When a gateway, main route table, or DHCP option set could be either an AWS default or a deployment, it stays unclassified. The collection report separately shows whether the source sweep was complete.
+
 Documented unavailable AWS service/Region pairs are recorded as unobserved and not called. These exclusions do not make an otherwise complete run partial. Unknown pairs remain eligible; network and authorization failures are not availability evidence.
 
 To browse the collected data, set `INVENTORY_DATABASE_URL` to the URL for a read-only role and run `cargo run --locked -p cmdb-ui -- --database-env INVENTORY_DATABASE_URL`. The viewer opens in **Fleet**. **Inventory** loads all matching pages automatically. Filters search the database, including rows beyond the first page. Use **Refresh** to retry a failed load.
