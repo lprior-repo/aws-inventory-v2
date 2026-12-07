@@ -221,17 +221,11 @@ fn rule(kind: &str) -> Option<Rule> {
             matched: Deployed,
             unmatched: Excluded,
         },
-        "AWS::EC2::VPC" | "AWS::EC2::NetworkAcl" => Rule::Flag {
-            field: "IsDefault",
-            when_true: Excluded,
-            when_false: Deployed,
-        },
-        "AWS::EC2::Subnet" => Rule::Flag {
-            field: "DefaultForAz",
-            when_true: Excluded,
-            when_false: Deployed,
-        },
-        "AWS::EC2::SecurityGroup" => aws_default(&["GroupName"], Test::In(&["default"])),
+        // Default VPC components are real, addressable resources regardless of who created them.
+        "AWS::EC2::VPC"
+        | "AWS::EC2::NetworkAcl"
+        | "AWS::EC2::Subnet"
+        | "AWS::EC2::SecurityGroup" => Rule::Always(Deployed),
         "AWS::EC2::InternetGateway" => Rule::InternetGateway,
         "AWS::EC2::RouteTable" => Rule::Always(Deployed),
         "AWS::EC2::DHCPOptions" => Rule::DhcpOptions,
@@ -679,13 +673,21 @@ mod tests {
         assert_eq!(
             counts,
             Counts {
-                deployed: 2,
-                excluded: 2,
-                unclassified: 1,
-                unclassified_kinds: BTreeMap::from([("AWS::EC2::VPC".to_owned(), 1)]),
+                deployed: 4,
+                excluded: 1,
+                unclassified: 0,
+                unclassified_kinds: BTreeMap::new(),
             }
         );
-        assert_eq!(ids(&rows), [Some("vpc-created"), Some("bucket-created")]);
+        assert_eq!(
+            ids(&rows),
+            [
+                Some("vpc-default"),
+                Some("vpc-created"),
+                Some("vpc-unknown"),
+                Some("bucket-created")
+            ]
+        );
         assert!(run_export_with_catalog_digest(&source, "wrong-catalog").is_err());
         Ok(())
     }
@@ -751,6 +753,55 @@ mod tests {
                 Some("app-listener"),
                 Some("app-targets"),
             ],
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn counts_default_named_network_resources_but_not_account_metadata() -> Result<()> {
+        let source = export(&[
+            (
+                "AWS::EC2::VPC",
+                "vpc-default",
+                map(vec![("IsDefault", Value::Bool(true))]),
+            ),
+            (
+                "AWS::EC2::Subnet",
+                "subnet-default",
+                map(vec![("DefaultForAz", Value::Bool(true))]),
+            ),
+            (
+                "AWS::EC2::SecurityGroup",
+                "sg-default",
+                map(vec![
+                    ("GroupName", text_value("default")),
+                    ("VpcId", text_value("vpc-custom")),
+                ]),
+            ),
+            (
+                "AWS::EC2::NetworkAcl",
+                "acl-default",
+                map(vec![("IsDefault", Value::Bool(true))]),
+            ),
+            (
+                "AWS::ApiOnly::Ec2AccountAttribute",
+                "max-instances",
+                map(vec![]),
+            ),
+        ])?;
+        let (counts, rows) = run_export(&source)?;
+        assert_eq!(
+            (counts.deployed, counts.excluded, counts.unclassified),
+            (4, 1, 0)
+        );
+        assert_eq!(
+            ids(&rows),
+            [
+                Some("vpc-default"),
+                Some("subnet-default"),
+                Some("sg-default"),
+                Some("acl-default")
+            ]
         );
         Ok(())
     }
@@ -882,8 +933,8 @@ mod tests {
         assert_eq!(
             counts,
             Counts {
-                deployed: 7,
-                excluded: 2,
+                deployed: 8,
+                excluded: 1,
                 unclassified: 4,
                 unclassified_kinds: BTreeMap::from([
                     ("AWS::ApiOnly::ElasticsearchPackage".to_owned(), 2),
@@ -895,6 +946,7 @@ mod tests {
         assert_eq!(
             ids(&rows),
             [
+                Some("vpc-default"),
                 Some("vpc-custom"),
                 Some("igw-custom"),
                 Some("igw-detached"),
