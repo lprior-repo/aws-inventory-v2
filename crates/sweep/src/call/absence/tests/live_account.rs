@@ -45,6 +45,52 @@ async fn given_real_macie_error_responses_when_classified_then_only_disabled_mac
     Ok(())
 }
 
+#[tokio::test]
+async fn given_retired_pinpoint_list_route_when_replayed_then_other_denials_are_not_retired()
+-> TestResult {
+    use crate::sdk_test_support::{ReplayResponse, SdkReplay};
+    use inventory_engine::limiter::ApiError;
+
+    let service = "pinpoint-email";
+    let operation = "ListConfigurationSets";
+    let catalog_bytes = fixture::compile(service, "2018-07-26", &[operation])?;
+    let catalog = RuntimeCatalog::from_bytes(&catalog_bytes.bytes)?;
+    let plan = catalog
+        .lookup(service, operation)
+        .ok_or("Pinpoint plan missing")?;
+    let retirement = "On October 30, 2026, AWS will end support for Amazon Pinpoint Email, for email sending please use the Amazon Simple Email v2 APIs: https://docs.aws.amazon.com/ses/latest/APIReference-V2";
+    for (provider_message, unsupported) in [(retirement, true), ("Access denied.", false)] {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-amzn-errortype",
+            http::HeaderValue::from_static("AccessDeniedException"),
+        );
+        let body = serde_json::to_vec(&serde_json::json!({"message": provider_message}))?;
+        let replay =
+            SdkReplay::new([ReplayResponse::new(StatusCode::FORBIDDEN, headers, body)]).await?;
+        let context = replay.context(REGION, service, operation).await?;
+        let error = crate::sdk_test_support::invoke(
+            &context,
+            service,
+            operation,
+            inventory_core::record::Value::Map(Default::default()),
+        )
+        .await
+        .err()
+        .ok_or("SDK accepted forbidden response")?;
+        match validate_status(plan, error) {
+            Err(ApiError::UnsupportedType(message)) if unsupported => {
+                assert!(message.ends_with(retirement))
+            }
+            Err(ApiError::Denied(message)) if !unsupported => {
+                assert!(message.ends_with(provider_message))
+            }
+            _ => return Err(format!("wrong scope outcome for {provider_message}").into()),
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn recorded_unconfigured_services_do_not_mask_other_errors() {
     for (service, operation, code, message, expected) in [
@@ -301,6 +347,97 @@ fn recorded_unconfigured_services_do_not_mask_other_errors() {
             Verdict::Prerequisite,
         ),
         (
+            "timestream-write",
+            "ListDatabases",
+            "AccessDeniedException",
+            "Only existing Timestream for LiveAnalytics customers can access the service. Reach out to AWS support, for more information.",
+            Verdict::Prerequisite,
+        ),
+        (
+            "quicksight",
+            "ListTopicsV2",
+            "AccessDeniedException",
+            "Could not find namespace for account",
+            Verdict::Prerequisite,
+        ),
+        (
+            "quicksight",
+            "ListAgents",
+            "AccessDeniedException",
+            "Service access is disabled for account 000000000000 based on feature flag agents_service_access",
+            Verdict::Prerequisite,
+        ),
+        (
+            "textract",
+            "ListProjects",
+            "AccessDeniedException",
+            "This account is not allow listed to call ListProjects",
+            Verdict::Prerequisite,
+        ),
+        (
+            "s3-control",
+            "ListStorageLensGroups",
+            "AccessDenied",
+            "This Region isn't a supported home Region for S3 Storage Lens groups.",
+            Verdict::Unsupported,
+        ),
+        (
+            "securityhub",
+            "ListConfigurationPolicies",
+            "AccessDeniedException",
+            "Must be a Security Hub delegated administrator with Central Configuration enabled",
+            Verdict::Prerequisite,
+        ),
+        (
+            "cloudsearch",
+            "DescribeDomains",
+            "NotAuthorized",
+            "New domain creation not supported on this account. Please reach out to AWS Support for assistance.",
+            Verdict::Prerequisite,
+        ),
+        (
+            "translate",
+            "ListParallelData",
+            "NotAuthorizedException",
+            "Your account has been block-listed for access to Amazon Translate. Please contact AWS Support: https://aws.amazon.com/contact-us/",
+            Verdict::Prerequisite,
+        ),
+        (
+            "quicksight",
+            "ListDlpSettings",
+            "AccessDeniedException",
+            "Operation not enabled for this account",
+            Verdict::Prerequisite,
+        ),
+        (
+            "chime-sdk-media-pipelines",
+            "ListMediaInsightsPipelineConfigurations",
+            "ForbiddenException",
+            "AWS account is not enabled",
+            Verdict::Prerequisite,
+        ),
+        (
+            "iot-managed-integrations",
+            "ListOtaTasks",
+            "AccessDeniedException",
+            "Please register the custom endpoint and onboard the managed thing",
+            Verdict::Prerequisite,
+        ),
+        (
+            "partnercentral-selling",
+            "ListSolutions",
+            "AccessDeniedException",
+            "This action requires an active AWS Partner benefit. Register as an AWS Partner if you haven't already, or contact AWS Partner Central Support.",
+            Verdict::Prerequisite,
+        ),
+        (
+            "migrationhuborchestrator",
+            "ListWorkflows",
+            "AccessDeniedException",
+            "AWS Migration Hub is no longer open to new customers starting November 7, 2025. For capabilities similar to AWS Migration Hub explore AWS Transform (https://aws.amazon.com/transform/).",
+            Verdict::Prerequisite,
+        ),
+        (
             "macie2",
             "ListClassificationScopes",
             "AccessDeniedException",
@@ -476,6 +613,12 @@ fn near_miss_provider_messages_do_not_match_new_outcome_rules() {
             "ListNamespaces",
             "ResourceNotFoundException",
             "Account settings not found in this region",
+        ),
+        (
+            "textract",
+            "ListProjects",
+            "AccessDeniedException",
+            "This account is not allow listed to call ListAdapters",
         ),
     ] {
         assert_eq!(

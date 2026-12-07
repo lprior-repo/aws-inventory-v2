@@ -6,7 +6,7 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
-pub(super) fn region_list(model: &Model<'_>, target: &ShapeRef<'_>) -> bool {
+pub(super) fn text_list(model: &Model<'_>, target: &ShapeRef<'_>) -> bool {
     shape_type(target.value) == Some("list")
         && target
             .value

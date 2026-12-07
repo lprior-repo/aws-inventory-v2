@@ -32,6 +32,7 @@ pub(super) fn graph(root: &Row) -> Graph {
             provenance: "collector".to_owned(),
         }],
         truncated: true,
+        postgres_fallback: false,
         tag_root: Some(root.key.clone()),
         tag_affiliations: vec![cmdb_view::TagAffiliation {
             tag: cmdb_view::ScopedTag {

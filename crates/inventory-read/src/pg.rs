@@ -1,3 +1,4 @@
+mod catalog;
 mod freshness;
 mod native;
 #[cfg(test)]

@@ -57,11 +57,14 @@ impl ViewTransform {
             .min(avail_h / f64::from(height))
             .clamp(f64::from(MIN_SCALE), f64::from(MAX_SCALE));
         let content = dvec2(f64::from(width) * scale, f64::from(height) * scale);
+        // A graph too big even at MIN_SCALE starts at its top-left corner,
+        // inset by the same margin a fitting graph gets.
+        let inset = f64::from(FIT_MARGIN);
         Self {
             scale: f32_of(scale),
             offset: dvec2(
-                ((rect.size.x - content.x) * 0.5).max(0.0),
-                ((rect.size.y - content.y) * 0.5).max(0.0),
+                ((rect.size.x - content.x) * 0.5).max(inset),
+                ((rect.size.y - content.y) * 0.5).max(inset),
             ),
         }
     }
@@ -110,6 +113,30 @@ impl ViewTransform {
         }
     }
 
+    /// Keep at least `keep` screen pixels of the laid-out graph (the world box
+    /// `width × height` at the origin) inside `rect` on each axis, so a drag
+    /// or fling can never strand the canvas empty.
+    pub fn kept_in_view(self, rect: Rect, width: f32, height: f32, keep: f64) -> Self {
+        let scale = f64::from(self.scale);
+        let content_x = f64::from(width) * scale;
+        let content_y = f64::from(height) * scale;
+        let keep_x = keep.min(content_x);
+        let keep_y = keep.min(content_y);
+        Self {
+            scale: self.scale,
+            offset: dvec2(
+                self.offset
+                    .x
+                    .max(keep_x - content_x)
+                    .min(rect.size.x - keep_x),
+                self.offset
+                    .y
+                    .max(keep_y - content_y)
+                    .min(rect.size.y - keep_y),
+            ),
+        }
+    }
+
     /// Resize the viewport while keeping the same world point under its centre.
     pub fn resized(self, old_rect: Rect, new_rect: Rect) -> Self {
         let old_centre = dvec2(
@@ -125,5 +152,44 @@ impl ViewTransform {
                 new_rect.size.y * 0.5 - f64::from(world_y) * scale,
             ),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ViewTransform;
+    use makepad_widgets::{Rect, dvec2};
+
+    const CANVAS: Rect = Rect {
+        pos: makepad_widgets::DVec2 { x: 200.0, y: 590.0 },
+        size: makepad_widgets::DVec2 { x: 960.0, y: 290.0 },
+    };
+
+    fn at(x: f64, y: f64) -> ViewTransform {
+        ViewTransform {
+            scale: 0.5,
+            offset: dvec2(x, y),
+        }
+    }
+
+    #[test]
+    fn pan_inside_the_canvas_is_untouched() {
+        let view = at(-100.0, 20.0);
+        assert_eq!(view.kept_in_view(CANVAS, 1000.0, 600.0, 48.0), view);
+    }
+
+    #[test]
+    fn graph_flung_off_any_edge_keeps_a_visible_strip() {
+        // 1000 × 600 world at 0.5 is 500 × 300 on screen.
+        let left_up = at(-5_000.0, -5_000.0).kept_in_view(CANVAS, 1000.0, 600.0, 48.0);
+        assert_eq!(left_up.offset, dvec2(48.0 - 500.0, 48.0 - 300.0));
+        let right_down = at(5_000.0, 5_000.0).kept_in_view(CANVAS, 1000.0, 600.0, 48.0);
+        assert_eq!(right_down.offset, dvec2(960.0 - 48.0, 290.0 - 48.0));
+    }
+
+    #[test]
+    fn graph_smaller_than_the_keep_strip_stays_wholly_visible() {
+        let kept = at(-5_000.0, 5_000.0).kept_in_view(CANVAS, 40.0, 20.0, 48.0);
+        assert_eq!(kept.offset, dvec2(0.0, 290.0 - 10.0));
     }
 }

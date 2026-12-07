@@ -1,3 +1,7 @@
+/// Kind namespace for records the collector reads from plain APIs rather than
+/// from a reviewed CloudFormation resource type.
+const API_ONLY_KIND_PREFIX: &str = "AWS::ApiOnly::";
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Row {
     pub account: String,
@@ -55,6 +59,8 @@ pub struct Counts {
 pub struct Data {
     rows: Vec<Row>,
     filter: Filter,
+    /// Search text of the last replaced page; a change means a new search.
+    page_query: String,
     selected: Option<Row>,
     graph: Graph,
     counts: Counts,
@@ -81,11 +87,37 @@ impl Data {
         self.total_matching = total_matching;
         self.has_more = has_more;
         self.more_pending = false;
-        self.selected = previous
-            .and_then(|key| self.rows.iter().find(|row| row.key == key).cloned())
-            .or_else(|| self.rows.first().cloned());
+        let query = self.filter.query.trim();
+        let new_search = query != self.page_query;
+        let exact = self.exact_match(query);
+        let kept = previous.and_then(|key| self.rows.iter().find(|row| row.key == key));
+        // A new search lands on its exact match; refreshing the same search
+        // keeps whatever the operator picked.
+        let selected = if new_search {
+            exact.or(kept)
+        } else {
+            kept.or(exact)
+        };
+        self.selected = selected.or_else(|| self.rows.first()).cloned();
+        query.clone_into(&mut self.page_query);
         self.graph = Graph::default();
         self.graph_error = None;
+    }
+
+    /// Exact ID or name match for a search. Rows arrive in keyset order, so an
+    /// `AWS::ApiOnly::` record sharing an ID with the real CloudFormation
+    /// resource (e.g. a VPC's ClassicLink DNS status) sorts first; the
+    /// deployed resource wins instead.
+    fn exact_match(&self, query: &str) -> Option<&Row> {
+        if query.is_empty() {
+            return None;
+        }
+        self.rows
+            .iter()
+            .filter(|row| {
+                row.id.eq_ignore_ascii_case(query) || row.name.eq_ignore_ascii_case(query)
+            })
+            .min_by_key(|row| row.kind.starts_with(API_ONLY_KIND_PREFIX))
     }
 
     /// True when the worker has a continuation cursor for the current filter.

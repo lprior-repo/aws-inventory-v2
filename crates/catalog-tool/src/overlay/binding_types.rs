@@ -51,6 +51,7 @@ pub enum Binding {
         transform: super::BindingTransform,
     },
     Account,
+    AccountList,
     Region,
     RegionList,
 }

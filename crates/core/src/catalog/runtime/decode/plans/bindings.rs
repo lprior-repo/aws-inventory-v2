@@ -28,6 +28,10 @@ pub(super) fn binding(value: ValueRef<'_>) -> Result<BindingPlan, RuntimeCatalog
         }
         12 => binding_alternatives::decode(fields)?,
         13 => context_from_branch(fields)?,
+        14 => {
+            metadata::only_fields(fields, &[1, 2])?;
+            BindingSource::AccountList
+        }
         _ => return Err(RuntimeCatalogError::Capability),
     };
     Ok(BindingPlan { path, source })

@@ -168,6 +168,100 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-east-2",
             "us-west-2",
         ],
+        // https://aws.amazon.com/about-aws/whats-new/2026/11/amazon-workspaces-agentic-preview/
+        // https://docs.aws.amazon.com/workspaces/latest/adminguide/agentic-models.html
+        (
+            "workspaces",
+            "ListAccountModels"
+            | "ListAgenticConnectors"
+            | "ListAgenticContexts"
+            | "ListAgenticPersonaConfigurations",
+        ) => &["us-east-2"],
+        // https://docs.aws.amazon.com/workspaces-thin-client/latest/ag/getting-started.html#regions
+        ("workspaces-thin-client", _) => &[
+            "ap-south-1",
+            "ca-central-1",
+            "eu-central-1",
+            "eu-west-1",
+            "eu-west-2",
+            "us-east-1",
+            "us-west-2",
+        ],
+        // https://docs.aws.amazon.com/bedrock/latest/userguide/bda-library.html#bda-library-regions
+        ("bedrock-data-automation", "ListDataAutomationLibraries") => &[
+            "ap-south-1",
+            "ap-southeast-2",
+            "eu-central-1",
+            "eu-west-1",
+            "eu-west-2",
+            "us-east-1",
+            "us-west-2",
+        ],
+        // Analytics is a separate endpoint; the Workflows endpoint has wider coverage.
+        // https://docs.aws.amazon.com/general/latest/gr/healthomics-quotas.html#endpoints
+        ("omics", "ListAnnotationStores" | "ListVariantStores") => &[
+            "ap-southeast-1",
+            "eu-central-1",
+            "eu-west-1",
+            "eu-west-2",
+            "il-central-1",
+            "us-east-1",
+            "us-west-2",
+        ],
+        // The code-vulnerability control plane has a narrower footprint than other previews.
+        // https://aws.amazon.com/blogs/aws/aws-continuum-for-code-vulnerabilities-is-now-generally-available/
+        ("continuum", "ListCollectors" | "ListEnvironments" | "ListIntegrations") => {
+            return matches!(region, "ap-northeast-1" | "ap-southeast-2" | "eu-west-2");
+        }
+        // https://docs.aws.amazon.com/general/latest/gr/signer.html#signer_lambda_region
+        ("lambda", "ListCodeSigningConfigs") => return region == "ap-northeast-3",
+        // https://docs.aws.amazon.com/bedrock/latest/userguide/model-customization-import-model.html
+        ("bedrock", "ListImportedModels" | "ListModelImportJobs" | "GetImportedModel") => {
+            &["eu-central-1", "us-east-1", "us-east-2", "us-west-2"]
+        }
+        // https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-automated-reasoning-checks.html#automated-reasoning-availability
+        ("bedrock", "ListAutomatedReasoningPolicies") => &[
+            "ap-southeast-2",
+            "eu-central-1",
+            "eu-west-1",
+            "eu-west-3",
+            "us-east-1",
+            "us-east-2",
+            "us-west-2",
+        ],
+        // https://docs.aws.amazon.com/bedrock/latest/userguide/advanced-prompt-optimization-quotas.html#advanced-prompt-optimization-quotas-regions
+        ("bedrock", "ListAdvancedPromptOptimizationJobs") => &[
+            "ap-northeast-1",
+            "ap-northeast-2",
+            "ap-south-1",
+            "ap-southeast-1",
+            "ap-southeast-2",
+            "ca-central-1",
+            "eu-central-1",
+            "eu-central-2",
+            "eu-west-1",
+            "eu-west-2",
+            "sa-east-1",
+            "us-east-1",
+            "us-east-2",
+            "us-west-2",
+        ],
+        // Call analytics has a smaller footprint than the general Media Pipelines and Voice APIs.
+        // https://docs.aws.amazon.com/chime-sdk/latest/dg/sdk-available-regions.html#call-analytics-regions
+        ("chime-sdk-media-pipelines", "ListMediaInsightsPipelineConfigurations") => {
+            &["eu-central-1", "us-east-1", "us-west-2"]
+        }
+        ("chime-sdk-voice", "ListVoiceProfileDomains") => &["us-east-1", "us-west-2"],
+        // Osaka is replica-only and has no published Connect control endpoint.
+        // https://docs.aws.amazon.com/general/latest/gr/connect_region.html#connect_region
+        // https://docs.aws.amazon.com/connect/latest/adminguide/get-started-connect-global-resiliency.html
+        ("connect", "ListTrafficDistributionGroups") => &[
+            "ap-northeast-1",
+            "eu-central-1",
+            "eu-west-2",
+            "us-east-1",
+            "us-west-2",
+        ],
         // https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-management-supported.html
         // https://docs.aws.amazon.com/bedrock/latest/userguide/flows-supported.html
         ("bedrock-agent", "ListFlows" | "ListPrompts") => &[
@@ -457,6 +551,54 @@ mod tests {
                 "us-west-1",
                 false,
             ),
+            ("workspaces", "ListAccountModels", "us-east-1", true),
+            ("workspaces", "ListAgenticConnectors", "us-east-2", false),
+            ("workspaces", "ListAgenticContexts", "us-west-2", true),
+            (
+                "workspaces",
+                "ListAgenticPersonaConfigurations",
+                "eu-west-1",
+                true,
+            ),
+            ("workspaces", "DescribeWorkspaces", "us-east-1", false),
+            (
+                "workspaces-thin-client",
+                "ListDevices",
+                "ap-northeast-1",
+                true,
+            ),
+            (
+                "workspaces-thin-client",
+                "ListEnvironments",
+                "eu-west-2",
+                false,
+            ),
+            (
+                "bedrock-data-automation",
+                "ListDataAutomationLibraries",
+                "ap-northeast-1",
+                true,
+            ),
+            (
+                "bedrock-data-automation",
+                "ListDataAutomationLibraries",
+                "ap-south-1",
+                false,
+            ),
+            (
+                "bedrock-data-automation",
+                "ListDataAutomationProjects",
+                "ap-northeast-1",
+                false,
+            ),
+            ("omics", "ListAnnotationStores", "ap-northeast-2", true),
+            ("omics", "ListVariantStores", "us-east-2", true),
+            ("omics", "ListVariantStores", "il-central-1", false),
+            ("omics", "ListWorkflows", "us-east-2", false),
+            ("continuum", "ListCollectors", "eu-west-2", true),
+            ("continuum", "ListIntegrations", "eu-west-1", false),
+            ("lambda", "ListCodeSigningConfigs", "ap-northeast-3", true),
+            ("lambda", "ListFunctions", "ap-northeast-3", false),
         ] {
             assert_eq!(
                 feature_unavailable(service, operation, region),
@@ -464,6 +606,120 @@ mod tests {
                 "{service}:{operation}:{region}"
             );
         }
+    }
+
+    #[test]
+    fn region_selection_keeps_supported_bedrock_chime_and_connect_work()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use inventory_core::inventory::{AccountId, OperationId, RegionId, ServiceId};
+        let account = AccountId::parse("123456789012")?;
+        for (service, operation, region, excluded) in [
+            ("bedrock", "ListImportedModels", "eu-west-1", true),
+            ("bedrock", "ListImportedModels", "us-east-2", false),
+            ("bedrock", "ListModelImportJobs", "ap-northeast-1", true),
+            ("bedrock", "ListModelImportJobs", "eu-central-1", false),
+            ("bedrock", "GetImportedModel", "eu-west-1", true),
+            (
+                "bedrock",
+                "ListAutomatedReasoningPolicies",
+                "eu-west-2",
+                true,
+            ),
+            (
+                "bedrock",
+                "ListAutomatedReasoningPolicies",
+                "eu-west-3",
+                false,
+            ),
+            (
+                "bedrock",
+                "ListAdvancedPromptOptimizationJobs",
+                "ap-northeast-3",
+                true,
+            ),
+            (
+                "bedrock",
+                "ListAdvancedPromptOptimizationJobs",
+                "eu-west-3",
+                true,
+            ),
+            (
+                "bedrock",
+                "ListAdvancedPromptOptimizationJobs",
+                "ap-northeast-1",
+                false,
+            ),
+            ("bedrock", "ListGuardrails", "eu-west-1", false),
+            (
+                "chime-sdk-media-pipelines",
+                "ListMediaInsightsPipelineConfigurations",
+                "ca-central-1",
+                true,
+            ),
+            (
+                "chime-sdk-media-pipelines",
+                "ListMediaInsightsPipelineConfigurations",
+                "eu-central-1",
+                false,
+            ),
+            (
+                "chime-sdk-media-pipelines",
+                "ListMediaCapturePipelines",
+                "ca-central-1",
+                false,
+            ),
+            (
+                "chime-sdk-voice",
+                "ListVoiceProfileDomains",
+                "eu-central-1",
+                true,
+            ),
+            (
+                "chime-sdk-voice",
+                "ListVoiceProfileDomains",
+                "us-west-2",
+                false,
+            ),
+            (
+                "chime-sdk-voice",
+                "ListVoiceConnectors",
+                "eu-central-1",
+                false,
+            ),
+            (
+                "connect",
+                "ListTrafficDistributionGroups",
+                "ap-southeast-2",
+                true,
+            ),
+            (
+                "connect",
+                "ListTrafficDistributionGroups",
+                "ap-northeast-3",
+                true,
+            ),
+            (
+                "connect",
+                "ListTrafficDistributionGroups",
+                "ap-northeast-1",
+                false,
+            ),
+            ("connect", "ListInstances", "ap-southeast-2", false),
+        ] {
+            let scope = ScopeKey::new(
+                account.clone(),
+                Region::Regional(RegionId::parse(region)?),
+                ServiceId::parse(service)?,
+                OperationId::parse(operation)?,
+                None,
+            )?;
+            assert_eq!(
+                unavailable_pair(&scope),
+                excluded,
+                "{service}:{operation}:{region}"
+            );
+        }
+        Ok(())
     }
 
     #[test]

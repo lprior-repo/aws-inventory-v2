@@ -35,7 +35,7 @@ pub(super) fn validate(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError>
             let target = tags::resolve(parts.service, parts.operation.input()?, &binding.path)?;
             match &binding.source {
                 BindingSource::Account | BindingSource::Region => text(parts.service, target),
-                BindingSource::RegionList => {
+                BindingSource::AccountList | BindingSource::RegionList => {
                     let list = tags::shape(parts.service, target)?;
                     if list.kind()? != "list" {
                         return Err(RuntimeCatalogError::Capability);

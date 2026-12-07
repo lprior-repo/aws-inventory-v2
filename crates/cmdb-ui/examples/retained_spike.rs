@@ -133,9 +133,9 @@ impl Spike {
             return;
         };
         self.items = [
-            cx.add_retained_instances(&self.draw.draw_vars, &blocks.main),
+            cx.add_retained_instances(&mut self.draw.draw_vars, &blocks.main),
             cx.add_retained_instances_count(
-                &self.draw.draw_vars,
+                &mut self.draw.draw_vars,
                 &blocks.lod,
                 usize::from(self.lod),
             ),

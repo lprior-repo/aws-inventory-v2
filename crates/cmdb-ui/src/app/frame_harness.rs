@@ -30,9 +30,7 @@ impl App {
             } else {
                 self.request_selection(cx, row)
             };
-            if accepted
-                && let Some(previous) = previous
-            {
+            if accepted && let Some(previous) = previous {
                 if self.map_history.len() == 32 {
                     self.map_history.pop_front();
                 }
