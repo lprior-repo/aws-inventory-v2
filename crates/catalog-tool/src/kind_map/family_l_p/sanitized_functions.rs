@@ -1,5 +1,7 @@
 use crate::kind_map::source::operation;
-use crate::kind_map::{CfnMapping, MappingSource, RelationMapping};
+use crate::kind_map::{
+    CfnMapping, MappingSource, RelationMapping, RelationPath, RelationSource, RelationTarget,
+};
 
 pub(super) const SOURCE: MappingSource<'static> = MappingSource {
     cfn: &[
@@ -27,6 +29,15 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
         ),
     ],
     relations: &[
+        RelationMapping {
+            source_kind: "AWS::Lambda::Function",
+            source: RelationSource::SelectedOutput(RelationPath::Fields("Role")),
+            target_kind: "AWS::IAM::Role",
+            target: RelationTarget::SelectedOutput(RelationPath::Fields("Arn")),
+            relation: "ASSUMES_ROLE",
+            scope: "account",
+            guard: None,
+        },
         RelationMapping::selected_account_region(
             "AWS::ApiOnly::LambdaFunctionEventInvokeConfig",
             "FunctionArn",
