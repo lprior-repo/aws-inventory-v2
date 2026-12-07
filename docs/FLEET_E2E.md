@@ -109,7 +109,7 @@ aws-inventory deployed --input "$records_file" --catalog catalog/aws-api.catalog
   > deployed-resources.ndjson
 ```
 
-The command preserves matching resource records and reports counts for deployed, excluded, and unclassified rows on stderr, with unclassified rows broken down by resource kind. It omits AWS defaults and account observations. When a gateway, main route table, or DHCP option set could be either an AWS default or a deployment, it stays unclassified. The collection report separately shows whether the source sweep was complete.
+The command preserves matching resource records and reports counts for deployed, excluded, and unclassified rows on stderr, with unclassified rows broken down by resource kind. It omits account observations and designated defaults. An observed VPC route table is still a resource, including a main route table; its associations do not determine whether it exists. When a gateway or DHCP option set could be either an AWS default or a deployment, it stays unclassified. The collection report separately shows whether the source sweep was complete.
 
 Documented unavailable AWS service/Region pairs are recorded as unobserved and not called. These exclusions do not make an otherwise complete run partial. Unknown pairs remain eligible; network and authorization failures are not availability evidence.
 
