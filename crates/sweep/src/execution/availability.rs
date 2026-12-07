@@ -168,6 +168,53 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-east-2",
             "us-west-2",
         ],
+        // https://aws.amazon.com/about-aws/whats-new/2026/11/amazon-workspaces-agentic-preview/
+        // https://docs.aws.amazon.com/workspaces/latest/adminguide/agentic-models.html
+        (
+            "workspaces",
+            "ListAccountModels"
+            | "ListAgenticConnectors"
+            | "ListAgenticContexts"
+            | "ListAgenticPersonaConfigurations",
+        ) => &["us-east-2"],
+        // https://docs.aws.amazon.com/workspaces-thin-client/latest/ag/getting-started.html#regions
+        ("workspaces-thin-client", _) => &[
+            "ap-south-1",
+            "ca-central-1",
+            "eu-central-1",
+            "eu-west-1",
+            "eu-west-2",
+            "us-east-1",
+            "us-west-2",
+        ],
+        // https://docs.aws.amazon.com/bedrock/latest/userguide/bda-library.html#bda-library-regions
+        ("bedrock-data-automation", "ListDataAutomationLibraries") => &[
+            "ap-south-1",
+            "ap-southeast-2",
+            "eu-central-1",
+            "eu-west-1",
+            "eu-west-2",
+            "us-east-1",
+            "us-west-2",
+        ],
+        // Analytics is a separate endpoint; the Workflows endpoint has wider coverage.
+        // https://docs.aws.amazon.com/general/latest/gr/healthomics-quotas.html#endpoints
+        ("omics", "ListAnnotationStores" | "ListVariantStores") => &[
+            "ap-southeast-1",
+            "eu-central-1",
+            "eu-west-1",
+            "eu-west-2",
+            "il-central-1",
+            "us-east-1",
+            "us-west-2",
+        ],
+        // The code-vulnerability control plane has a narrower footprint than other previews.
+        // https://aws.amazon.com/blogs/aws/aws-continuum-for-code-vulnerabilities-is-now-generally-available/
+        ("continuum", "ListCollectors" | "ListEnvironments" | "ListIntegrations") => {
+            return matches!(region, "ap-northeast-1" | "ap-southeast-2" | "eu-west-2");
+        }
+        // https://docs.aws.amazon.com/general/latest/gr/signer.html#signer_lambda_region
+        ("lambda", "ListCodeSigningConfigs") => return region == "ap-northeast-3",
         // https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-management-supported.html
         // https://docs.aws.amazon.com/bedrock/latest/userguide/flows-supported.html
         ("bedrock-agent", "ListFlows" | "ListPrompts") => &[
@@ -457,6 +504,54 @@ mod tests {
                 "us-west-1",
                 false,
             ),
+            ("workspaces", "ListAccountModels", "us-east-1", true),
+            ("workspaces", "ListAgenticConnectors", "us-east-2", false),
+            ("workspaces", "ListAgenticContexts", "us-west-2", true),
+            (
+                "workspaces",
+                "ListAgenticPersonaConfigurations",
+                "eu-west-1",
+                true,
+            ),
+            ("workspaces", "DescribeWorkspaces", "us-east-1", false),
+            (
+                "workspaces-thin-client",
+                "ListDevices",
+                "ap-northeast-1",
+                true,
+            ),
+            (
+                "workspaces-thin-client",
+                "ListEnvironments",
+                "eu-west-2",
+                false,
+            ),
+            (
+                "bedrock-data-automation",
+                "ListDataAutomationLibraries",
+                "ap-northeast-1",
+                true,
+            ),
+            (
+                "bedrock-data-automation",
+                "ListDataAutomationLibraries",
+                "ap-south-1",
+                false,
+            ),
+            (
+                "bedrock-data-automation",
+                "ListDataAutomationProjects",
+                "ap-northeast-1",
+                false,
+            ),
+            ("omics", "ListAnnotationStores", "ap-northeast-2", true),
+            ("omics", "ListVariantStores", "us-east-2", true),
+            ("omics", "ListVariantStores", "il-central-1", false),
+            ("omics", "ListWorkflows", "us-east-2", false),
+            ("continuum", "ListCollectors", "eu-west-2", true),
+            ("continuum", "ListIntegrations", "eu-west-1", false),
+            ("lambda", "ListCodeSigningConfigs", "ap-northeast-3", true),
+            ("lambda", "ListFunctions", "ap-northeast-3", false),
         ] {
             assert_eq!(
                 feature_unavailable(service, operation, region),

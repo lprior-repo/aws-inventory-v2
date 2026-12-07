@@ -12,6 +12,7 @@ enum Rule {
     ReservedInstanceSeller,
     QuickSightSubscription,
     OperationNotSupported,
+    OperationNotAllowlisted,
     Literal(&'static str),
     Prefix(&'static str),
     Any(&'static [&'static str]),
@@ -96,6 +97,10 @@ impl Rule {
             Self::OperationNotSupported => equals(
                 message,
                 &["The operation ", operation, " is not supported."],
+            ),
+            Self::OperationNotAllowlisted => equals(
+                message,
+                &["This account is not allow listed to call ", operation],
             ),
             Self::Literal(expected) => message == expected,
             Self::Prefix(expected) => message.starts_with(expected),
@@ -277,6 +282,90 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
             Prerequisite,
             Rule::Literal(
                 "Thank you for your interest in Amazon Machine Learning. AmazonML is no longer available to new customers.  Please consider using Amazon SageMaker.",
+            ),
+        )),
+        ("timestream-write", "ListBatchLoadTasks" | "ListDatabases", "AccessDeniedException")
+        | ("timestream-query", "ListScheduledQueries", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::Literal(
+                "Only existing Timestream for LiveAnalytics customers can access the service. Reach out to AWS support, for more information.",
+            ),
+        )),
+        ("quicksight", "ListTopics" | "ListTopicsV2", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::Literal("Could not find namespace for account"),
+        )),
+        ("quicksight", "ListAgents", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::ScopedAccount(
+                "Service access is disabled for account ",
+                " based on feature flag agents_service_access",
+            ),
+        )),
+        ("quicksight", "ListDlpSettings", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::Literal("Operation not enabled for this account"),
+        )),
+        ("cloudsearch", "DescribeDomains", "NotAuthorized") => Some((
+            Prerequisite,
+            Rule::Literal(
+                "New domain creation not supported on this account. Please reach out to AWS Support for assistance.",
+            ),
+        )),
+        (
+            "textract",
+            "ListAdapterVersions" | "ListAdapters" | "ListProjects",
+            "AccessDeniedException",
+        ) => Some((Prerequisite, Rule::OperationNotAllowlisted)),
+        ("translate", "ListParallelData", "NotAuthorizedException") => Some((
+            Prerequisite,
+            Rule::Literal(
+                "Your account has been block-listed for access to Amazon Translate. Please contact AWS Support: https://aws.amazon.com/contact-us/",
+            ),
+        )),
+        (
+            "chime-sdk-media-pipelines",
+            "ListMediaInsightsPipelineConfigurations",
+            "ForbiddenException",
+        ) => Some((Prerequisite, Rule::Literal("AWS account is not enabled"))),
+        ("iot-managed-integrations", "ListOtaTasks", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::Literal("Please register the custom endpoint and onboard the managed thing"),
+        )),
+        (
+            "partnercentral-selling",
+            "ListEngagements" | "ListSolutions",
+            "AccessDeniedException",
+        ) => Some((
+            Prerequisite,
+            Rule::Literal(
+                "This action requires an active AWS Partner benefit. Register as an AWS Partner if you haven't already, or contact AWS Partner Central Support.",
+            ),
+        )),
+        ("migrationhuborchestrator", "ListWorkflows", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::Literal(
+                "AWS Migration Hub is no longer open to new customers starting November 7, 2025. For capabilities similar to AWS Migration Hub explore AWS Transform (https://aws.amazon.com/transform/).",
+            ),
+        )),
+        ("securityhub", "ListConfigurationPolicies", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::Literal(
+                "Must be a Security Hub delegated administrator with Central Configuration enabled",
+            ),
+        )),
+        ("s3-control", "ListStorageLensGroups", "AccessDenied") => Some((
+            Unsupported,
+            Rule::Literal("This Region isn't a supported home Region for S3 Storage Lens groups."),
+        )),
+        (
+            "pinpoint-email",
+            "ListConfigurationSets" | "ListDedicatedIpPools" | "ListEmailIdentities",
+            "AccessDeniedException",
+        ) => Some((
+            Unsupported,
+            Rule::Literal(
+                "On October 30, 2026, AWS will end support for Amazon Pinpoint Email, for email sending please use the Amazon Simple Email v2 APIs: https://docs.aws.amazon.com/ses/latest/APIReference-V2",
             ),
         )),
         ("securitylake", "ListSubscribers", "ResourceNotFoundException") => {

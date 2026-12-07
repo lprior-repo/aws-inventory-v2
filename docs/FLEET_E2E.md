@@ -103,6 +103,8 @@ For each account with known counts, `fleet.json` breaks down incomplete scopes i
 
 An inaccessible scope can mean AWS rejected the caller's permissions or that the account does not meet a service prerequisite. A `setup:` detail identifies a known prerequisite such as a missing service role, a subscription, or eligibility for a feature open only to existing customers. Granting administrator permissions to the scanner does not satisfy these prerequisites, and the collector does not enable services. A `throttled:` or `transport:` detail on a failed scope retains the cause even after retries are exhausted.
 
+Unsupported scopes include operations AWS does not offer in a selected Region. A retirement response for a legacy API also leaves that scope incomplete; it does not establish that its replacement API returned the same records.
+
 To get deployed resources from a full-record export, use the same catalog that collected it:
 
 ```sh
