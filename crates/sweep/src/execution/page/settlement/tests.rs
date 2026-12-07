@@ -270,6 +270,54 @@ async fn given_an_invalid_sdk_success_response_when_settled_then_scope_failure_i
     Ok(database.finish().await?)
 }
 
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and pinned AWS models"]
+async fn given_audit_manager_setup_denial_when_replayed_then_durable_scope_stays_inaccessible()
+-> TestResult {
+    use crate::{
+        execution::test_transport::{Resources, lease},
+        sdk_test_support::{ReplayResponse, SdkReplay},
+    };
+    let service = "auditmanager";
+    let operation = "ListAssessments";
+    let message = "Please complete AWS Audit Manager setup from home page to enable this action in this account.";
+    let compiled = crate::consumer_fixture::compile(service, "2017-07-25", &[operation])?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup(service, operation)
+        .ok_or("audit plan absent")?;
+    let (database, store, lease) = lease(&catalog, plan, Region::parse("us-east-1")?).await?;
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        "x-amzn-errortype",
+        http::HeaderValue::from_static("AccessDeniedException"),
+    );
+    let replay = SdkReplay::new([ReplayResponse::new(
+        http::StatusCode::FORBIDDEN,
+        headers,
+        serde_json::to_vec(&serde_json::json!({"message": message}))?,
+    )])
+    .await?;
+    let resources =
+        Resources::with_endpoint("us-east-1", replay.endpoint(), replay.ca_pem()).await?;
+    let progress = crate::control::Progress::new(None);
+    let context = resources.runtime(&catalog, &store, &progress)?;
+    let prepared = preparation::prepare(&context, &lease, plan, &cursor::Cursor::default()).await?;
+    let Err(error) = prepared.send(&context, plan).await else {
+        return Err("setup denial unexpectedly succeeded".into());
+    };
+    let result = finish_error(&store, lease, error, None).await?;
+
+    assert_eq!(result.outcomes.inaccessible, 1);
+    assert_eq!(result.outcomes.complete, 0);
+    let reasons = stored_reasons(database.url()).await?;
+    assert!(
+        matches!(reasons.as_slice(), [Some(reason)] if reason.starts_with("setup: ") && reason.ends_with(message))
+    );
+    store.close().await;
+    Ok(database.finish().await?)
+}
+
 async fn stored_reasons(url: &str) -> TestResult<Vec<Option<String>>> {
     let mut connection = PgConnection::connect(url).await?;
     let reasons = sqlx::query_scalar("SELECT detail FROM inventory.scope_outcomes")

@@ -44,6 +44,7 @@ pub(super) fn classify(
         Some(Verdict::Absent) => Ok(ValidatedResponse::Absent(error.message)),
         Some(Verdict::Unsupported) => Err(ApiError::UnsupportedType(error.message)),
         Some(Verdict::Denied) => Err(ApiError::Denied(error.message)),
+        Some(Verdict::Prerequisite) => Err(ApiError::Prerequisite(error.message)),
         None => Err(error.into_api_error()),
     }
 }
@@ -53,6 +54,7 @@ enum Verdict {
     Absent,
     Unsupported,
     Denied,
+    Prerequisite,
 }
 
 fn verdict(

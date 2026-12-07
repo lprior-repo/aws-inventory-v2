@@ -59,6 +59,10 @@ pub enum ApiError {
     Cancelled,
     #[error("API execution budget exhausted: {0}")]
     Exhausted(String),
+    #[error("API execution budget exhausted: {message}")]
+    RetryExhausted { kind: RetryKind, message: String },
+    #[error("service prerequisite not met: {0}")]
+    Prerequisite(String),
     #[error("invalid executor configuration: {0}")]
     InvalidConfig(String),
     #[error("{kind}: {message} (server retry directive: {retry_after:?})")]

@@ -134,6 +134,40 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-west-1",
             "us-west-2",
         ],
+        // https://docs.aws.amazon.com/general/latest/gr/a2i.html
+        // https://docs.aws.amazon.com/sagemaker/latest/dg/a2i-api-references.html
+        ("sagemaker", "ListFlowDefinitions" | "ListHumanTaskUis") => &[
+            "ap-northeast-1",
+            "ap-northeast-2",
+            "ap-south-1",
+            "ap-southeast-1",
+            "ap-southeast-2",
+            "ca-central-1",
+            "eu-central-1",
+            "eu-west-1",
+            "eu-west-2",
+            "us-east-1",
+            "us-east-2",
+            "us-west-2",
+        ],
+        // https://docs.aws.amazon.com/resilience-hub/latest/userguide/next-gen-supported-regions.html
+        ("resiliencehubv2", _) => &[
+            "ap-northeast-1",
+            "ap-northeast-2",
+            "ap-south-1",
+            "ap-southeast-1",
+            "ap-southeast-2",
+            "ca-central-1",
+            "eu-central-1",
+            "eu-north-1",
+            "eu-west-1",
+            "eu-west-2",
+            "eu-west-3",
+            "sa-east-1",
+            "us-east-1",
+            "us-east-2",
+            "us-west-2",
+        ],
         // https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-management-supported.html
         // https://docs.aws.amazon.com/bedrock/latest/userguide/flows-supported.html
         ("bedrock-agent", "ListFlows" | "ListPrompts") => &[
@@ -322,6 +356,11 @@ mod tests {
             ("ap-northeast-3", "ListGlobalInferenceGateways", true),
             ("ca-central-1", "ListGlobalInferenceGateways", true),
             ("eu-west-3", "ListGlobalInferenceGateways", true),
+            ("eu-north-1", "ListFlowDefinitions", true),
+            ("eu-west-3", "ListHumanTaskUis", true),
+            ("sa-east-1", "ListFlowDefinitions", true),
+            ("us-west-2", "ListHumanTaskUis", false),
+            ("ap-northeast-2", "ListFlowDefinitions", false),
             ("us-west-1", "ListModels", false),
         ] {
             let scope = ScopeKey::new(
@@ -410,6 +449,14 @@ mod tests {
             ),
             ("appmonetization", "ListPlans", "us-east-2", false),
             ("appmonetization", "ListPlans", "us-west-2", true),
+            ("resiliencehubv2", "ListDependencies", "us-west-1", true),
+            ("resiliencehubv2", "ListPolicies", "us-west-2", false),
+            (
+                "resiliencehub",
+                "ListResiliencyPolicies",
+                "us-west-1",
+                false,
+            ),
         ] {
             assert_eq!(
                 feature_unavailable(service, operation, region),
