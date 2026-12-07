@@ -21,11 +21,11 @@ INSERT INTO inventory.resources(account,region,kind,id,name,content_hash,first_s
     ('111111111111','us-east-1','AWS::RDS::DBInstance','db-0dd004','checkout-primary-db',decode(repeat('ee',32),'hex'),1764700000000,1764709000000),
     ('111111111111','us-east-1','AWS::EC2::SecurityGroup','sg-0ee005','checkout-db-access',decode(repeat('ff',32),'hex'),1764700000000,1764709000000);
 
-INSERT INTO inventory.kind_1 SELECT account,region,id,decode('80','hex'),content_hash FROM inventory.resources WHERE kind='AWS::EC2::NetworkInterface';
-INSERT INTO inventory.kind_2 SELECT account,region,id,decode('80','hex'),content_hash FROM inventory.resources WHERE kind='AWS::EC2::Subnet';
-INSERT INTO inventory.kind_3 SELECT account,region,id,decode('80','hex'),content_hash FROM inventory.resources WHERE kind='AWS::EC2::VPC';
-INSERT INTO inventory.kind_4 SELECT account,region,id,decode('80','hex'),content_hash FROM inventory.resources WHERE kind='AWS::RDS::DBInstance';
-INSERT INTO inventory.kind_5 SELECT account,region,id,decode('80','hex'),content_hash FROM inventory.resources WHERE kind='AWS::EC2::SecurityGroup';
+INSERT INTO inventory.kind_1 SELECT account,region,id,decode('a1705265717565737465724d616e61676564f4','hex'),content_hash FROM inventory.resources WHERE kind='AWS::EC2::NetworkInterface';
+INSERT INTO inventory.kind_2 SELECT account,region,id,decode('a16c44656661756c74466f72417af4','hex'),content_hash FROM inventory.resources WHERE kind='AWS::EC2::Subnet';
+INSERT INTO inventory.kind_3 SELECT account,region,id,decode('a169497344656661756c74f4','hex'),content_hash FROM inventory.resources WHERE kind='AWS::EC2::VPC';
+INSERT INTO inventory.kind_4 SELECT account,region,id,decode('a0','hex'),content_hash FROM inventory.resources WHERE kind='AWS::RDS::DBInstance';
+INSERT INTO inventory.kind_5 SELECT account,region,id,decode('a16947726f75704e616d6572636865636b6f75742d64622d616363657373','hex'),content_hash FROM inventory.resources WHERE kind='AWS::EC2::SecurityGroup';
 
 INSERT INTO inventory.edges(from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation,source) VALUES
     ('222222222222','us-east-1','AWS::EC2::Instance','i-000001','111111111111','us-east-1','AWS::EC2::NetworkInterface','eni-0aa001','attached_to','aws-config'),

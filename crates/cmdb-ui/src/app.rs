@@ -20,6 +20,7 @@ enum ViewMode {
     #[default]
     Table,
     Graph,
+    Estate,
     Fleet,
     Investigation,
     Saved,
@@ -159,16 +160,7 @@ impl App {
     fn sync_view(&mut self, cx: &mut Cx) {
         self.sync_workspace(cx);
         let graph = self.view_mode == ViewMode::Graph;
-        self.ui.label(cx, ids!(inventory_workspace_title)).set_text(
-            cx,
-            if graph {
-                "Resource topology"
-            } else {
-                "Inventory"
-            },
-        );
-        self.ui.view(cx, ids!(table_pane)).set_visible(cx, !graph);
-        self.ui.view(cx, ids!(graph_pane)).set_visible(cx, graph);
+        self.sync_panes(cx);
         if graph {
             let source = match self.worker_config.as_ref() {
                 Some(config) if config.graph_url.is_some() && config.graph_name.is_some() => {
@@ -262,6 +254,14 @@ impl App {
                 resources,
                 edges,
             } => return self.apply_harness_graph(cx, graph, resources, edges),
+            WorkerEvent::Estate { estate, error } => {
+                if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+                    table.apply_estate(cx, estate, error);
+                }
+                self.sync_estate_map(cx);
+                crate::chrome::sync_chrome(&self.ui, cx, self.expanded_tags.as_deref());
+                return;
+            }
         }
         self.refresh(cx);
     }

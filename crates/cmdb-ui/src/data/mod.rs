@@ -38,6 +38,22 @@ pub struct Graph {
     pub tags_truncated: bool,
 }
 
+/// Every deployed resource and every recorded relationship between two
+/// deployed resources, loaded once per session for the estate map.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Estate {
+    /// Resources the shared deployment rule classifies as deployed.
+    pub nodes: Vec<Row>,
+    /// Edges whose both endpoints are in `nodes` (keys match `Row::key`).
+    pub edges: Vec<Edge>,
+    /// Stored records the rule excluded (AWS-managed, defaults, settings…).
+    pub excluded: u64,
+    /// Stored records whose kind has no deployment rule yet.
+    pub unclassified: u64,
+    /// True when the edge scan stopped at its budget before reading every edge.
+    pub edges_truncated: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Filter {
     pub account: Option<String>,
@@ -73,11 +89,33 @@ pub struct Data {
     accounts: Vec<String>,
     regions: Vec<String>,
     kinds: Vec<String>,
+    estate: Estate,
+    estate_error: Option<String>,
+    estate_loaded: bool,
 }
 
 impl Data {
     pub fn loaded_rows(&self) -> &[Row] {
         &self.rows
+    }
+
+    pub fn estate(&self) -> &Estate {
+        &self.estate
+    }
+
+    pub fn estate_error(&self) -> Option<&str> {
+        self.estate_error.as_deref()
+    }
+
+    /// True once the worker has classified the inventory (successfully or not).
+    pub fn estate_loaded(&self) -> bool {
+        self.estate_loaded
+    }
+
+    pub fn set_estate(&mut self, estate: Estate, error: Option<String>) {
+        self.estate = estate;
+        self.estate_error = error;
+        self.estate_loaded = true;
     }
 
     pub fn replace_page(&mut self, rows: Vec<Row>, total_matching: u64, has_more: bool) {
@@ -388,33 +426,61 @@ impl Data {
 
     pub fn summary(&self) -> String {
         format!(
-            "{} accounts · {} inventory records · {} Region/global scopes · {} kind families",
-            self.counts.accounts, self.counts.resources, self.counts.regions, self.counts.services
+            "{} · {} · {} · {}",
+            plural(self.counts.resources, "resource"),
+            plural(self.counts.accounts, "account"),
+            plural(self.counts.regions, "Region"),
+            plural(self.counts.services, "service"),
         )
     }
 
+    /// One quiet line under the table: what is listed, how much of it is
+    /// loaded, and how many stored records are not deployed resources.
     pub fn status_line(&self) -> String {
         if self.loading {
             return "Loading inventory…".to_owned();
         }
-        if self.more_pending {
-            return format!(
-                "{} matching · {} loaded · Loading more…",
+        if !self.more_pending {
+            if let Some(error) = &self.error {
+                return format!("Database error · {error}");
+            }
+            if let Some(error) = self
+                .estate_error
+                .as_ref()
+                .filter(|_| self.estate.nodes.is_empty())
+            {
+                return error.clone();
+            }
+        }
+        let unfiltered = self.filter == Filter::default();
+        let mut line = if unfiltered && self.total_matching == 0 {
+            "No deployed resources".to_owned()
+        } else if unfiltered {
+            plural(self.total_matching, "resource")
+        } else {
+            format!(
+                "{} of {}",
                 self.total_matching,
-                self.visible_len()
-            );
+                plural(self.counts.resources, "resource")
+            )
+        };
+        let shown = u64::try_from(self.rows.len()).unwrap_or(u64::MAX);
+        if shown < self.total_matching {
+            line.push_str(&format!(" · {shown} shown"));
         }
-        if let Some(error) = &self.error {
-            return format!("Database error · {error}");
+        if self.more_pending {
+            line.push_str(" · Loading more…");
+            return line;
         }
-        if self.total_len() == 0 {
-            return "Database opened · no resources yet".to_owned();
+        let hidden = self
+            .estate
+            .excluded
+            .saturating_add(self.estate.unclassified);
+        if unfiltered && hidden > 0 {
+            let records = if hidden == 1 { "record" } else { "records" };
+            line.push_str(&format!(" · {hidden} other {records} hidden"));
         }
-        format!(
-            "{} matching · {} loaded",
-            self.total_matching,
-            self.rows.len()
-        )
+        line
     }
 
     pub fn options(&self, facet: Facet) -> Vec<String> {
@@ -423,6 +489,15 @@ impl Data {
             Facet::Region => self.regions.clone(),
             Facet::Kind => self.kinds.clone(),
         }
+    }
+}
+
+/// `count` and `noun`, with an `s` unless there is exactly one.
+fn plural(count: u64, noun: &str) -> String {
+    if count == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{count} {noun}s")
     }
 }
 

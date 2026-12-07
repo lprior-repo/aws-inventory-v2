@@ -355,3 +355,57 @@ async fn postgres_filtered_keyset_hydrates_only_matching_rows_from_the_pinned_sn
     database.finish().await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_given_five_hundred_records_over_three_kinds_when_visiting_then_each_is_read_once_in_bounded_batches()
+-> TestResult {
+    let (database, record) = populated_database().await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    probes::reset_queries();
+    let mut seen = Vec::new();
+    let visited = snapshot
+        .visit_records(50, |stored| {
+            seen.push((
+                stored.kind.to_owned(),
+                stored.account.to_owned(),
+                stored.region.to_owned(),
+                stored.id.to_owned(),
+                stored.record == record.as_bytes(),
+            ));
+        })
+        .await?;
+    assert_eq!(visited, 500);
+    assert_eq!(seen.len(), 500);
+    assert!(seen.iter().all(|(.., same_body)| *same_body));
+    let mut expected = seen.clone();
+    expected.sort();
+    expected.dedup();
+    assert_eq!(seen, expected, "kind-then-key order with no repeats");
+    let per_kind = seen.iter().fold(BTreeMap::new(), |mut counts, (kind, ..)| {
+        *counts.entry(kind.as_str()).or_insert(0_usize) += 1;
+        counts
+    });
+    assert_eq!(
+        per_kind,
+        BTreeMap::from([
+            ("AWS::Example::Kind0", 167),
+            ("AWS::Example::Kind1", 167),
+            ("AWS::Example::Kind2", 166),
+        ])
+    );
+    assert_eq!(
+        probes::query_count(),
+        15,
+        "one table lookup plus four 50-row batches per kind"
+    );
+    assert!(matches!(
+        snapshot.visit_records(0, |_| {}).await,
+        Err(StoreError::PageLimit)
+    ));
+    snapshot.finish().await?;
+    reader.pool.close().await;
+    database.finish().await?;
+    Ok(())
+}

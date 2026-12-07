@@ -1,4 +1,5 @@
 pub(crate) mod catalog;
+mod estate;
 pub(crate) mod fixtures;
 mod tags;
 
@@ -8,6 +9,7 @@ use fixtures::{
     ACCOUNT, Fixture, KIND, NativeGraph, REGION, TestResult, assert_edges, digest, edge,
     falkor_available, graph, node, root, snapshot,
 };
+use inventory_read::model::{PageRequest, ResourceFilter};
 
 fn sort_rows(rows: &mut [Row]) {
     rows.sort_by_key(|row| {

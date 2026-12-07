@@ -3,7 +3,7 @@ wait_gpu
 click path=table_tab
 click path=search_input @ 12 12
 text "subnet-0bb002"
-expect_text path=table_status "1 matching · 1 loaded"
+expect_text path=table_status "1 of 1206 resources"
 expect_text path=detail_id "subnet-0bb002"
 click path=graph_tab
 click path=map_relation @ 12 12

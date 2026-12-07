@@ -21,7 +21,7 @@ text "East"
 query ui
 expect "East checkout"
 click path=apply_view
-expect_text path=table_status "400 matching · 400 loaded"
+expect_text path=table_status "400 of 1201 resources"
 key k ctrl
 sleep_frames 4
 click path=search_input @ 8 12

@@ -1,6 +1,6 @@
 use super::DagView;
 use super::paint_style::{ACCENT, edge_style, mix_rgb, rgb};
-use super::text_fit;
+use super::{segment, text_fit};
 use crate::dag::layout::LayoutRect;
 use crate::dag::motion::ease_out_cubic;
 use crate::dag::view::{LABEL_MIN_SCALE, f32_of};
@@ -210,84 +210,8 @@ impl DagView {
         self.draw_line.end_many_instances(cx);
     }
 
-    #[allow(clippy::arithmetic_side_effects)]
     fn append_line_quad(&mut self, cx: &mut Cx2d, a: DVec2, b: DVec2, width: f32, color: Vec4f) {
-        let Some((a, b)) = self.clip_line(a, b, f64::from(width) * 0.5) else {
-            return;
-        };
-        let dx = b.x - a.x;
-        let dy = b.y - a.y;
-        let length = dx.hypot(dy);
-        if length < 0.25 {
-            return;
-        }
-        let inverse = 1.0 / length;
-        let tangent_x = dx * inverse;
-        let tangent_y = dy * inverse;
-        let half_width = f64::from(width) * 0.5;
-        self.draw_line.set_affine(
-            [
-                tangent_x,
-                tangent_y,
-                -tangent_y,
-                tangent_x,
-                a.x + tangent_y * half_width,
-                a.y - tangent_x * half_width,
-            ],
-            dvec2(length, f64::from(width)),
-        );
-        self.draw_line.color = vec4(
-            color.x * color.w,
-            color.y * color.w,
-            color.z * color.w,
-            color.w,
-        );
-        self.draw_line.draw(cx);
-    }
-
-    /// Clip line centerlines to the map viewport before emitting affine quads;
-    /// unlike DrawQuad, DrawAffineQuad does not apply the standard draw clip.
-    #[allow(clippy::arithmetic_side_effects)]
-    fn clip_line(&self, a: DVec2, b: DVec2, inset: f64) -> Option<(DVec2, DVec2)> {
-        let left = self.rect.pos.x + inset;
-        let top = self.rect.pos.y + inset;
-        let right = self.rect.pos.x + self.rect.size.x - inset;
-        let bottom = self.rect.pos.y + self.rect.size.y - inset;
-        if right <= left || bottom <= top {
-            return None;
-        }
-        let delta = b - a;
-        let mut first = 0.0_f64;
-        let mut last = 1.0_f64;
-        for (denominator, numerator) in [
-            (-delta.x, a.x - left),
-            (delta.x, right - a.x),
-            (-delta.y, a.y - top),
-            (delta.y, bottom - a.y),
-        ] {
-            if denominator.abs() < f64::EPSILON {
-                if numerator < 0.0 {
-                    return None;
-                }
-                continue;
-            }
-            let ratio = numerator / denominator;
-            if denominator < 0.0 {
-                if ratio > last {
-                    return None;
-                }
-                first = first.max(ratio);
-            } else {
-                if ratio < first {
-                    return None;
-                }
-                last = last.min(ratio);
-            }
-        }
-        if first > last {
-            return None;
-        }
-        Some((a + delta * first, a + delta * last))
+        segment::draw_segment(&mut self.draw_line, cx, self.rect, (a, b), width, color);
     }
 
     fn paint_node_quads(&mut self, cx: &mut Cx2d, visible: LayoutRect) {

@@ -1,5 +1,6 @@
 use super::*;
 use crate::worker::tests::real::fixtures::await_event;
+use crate::worker::tests::real::fixtures::everything_deployed;
 
 struct EnrichmentFixture {
     postgres: pg::Fixture,
@@ -19,6 +20,7 @@ impl EnrichmentFixture {
                 graph_url: Some(native.endpoint.clone()),
                 graph_name: Some(native.name.clone()),
                 graph_limits: DEFAULT_GRAPH_LIMITS,
+                deployment: everything_deployed,
                 ..WorkerConfig::default()
             },
             SignalToUI::default(),

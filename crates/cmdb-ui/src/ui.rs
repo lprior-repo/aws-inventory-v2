@@ -57,13 +57,13 @@ script_mod! {
                                 fleet_tab := WorkspaceTab{text: "Fleet"}
                                 table_tab := WorkspaceTab{text: "Inventory"}
                                 graph_tab := WorkspaceTab{text: "Topology"}
+                                estate_tab := WorkspaceTab{text: "Estate"}
                                 map_focus := WorkspaceTab{visible: false text: "Map focus"}
                                 investigate_tab := WorkspaceTab{text: "Investigation"}
                                 saved_tab := WorkspaceTab{text: "Saved views"}
                             }
                             Filler{}
                             locate_resource := WorkspaceTab{text: "Find resource   Ctrl K"}
-                            read_only_chip := StatusChip{}
                             summary := Label{visible: false text: ""}
                         }
                     }
@@ -260,6 +260,17 @@ script_mod! {
                                     draw_text.color: theme.color_text_meta
                                     draw_text.text_style: theme.font_body_s
                                 }
+                                estate_status := Label{
+                                    width: Fill height: Fit
+                                    visible: false
+                                    max_lines: 1
+                                    text_overflow: Ellipsis
+                                    text: ""
+                                    draw_text.color: theme.color_text_meta
+                                    draw_text.text_style: theme.font_body_s
+                                }
+                                estate_open := mod.widgets.InspectorAction{visible: false text: "Open in Topology"}
+                                estate_fit := mod.widgets.InspectorAction{visible: false text: "Fit"}
                                 refresh_button := ViewTab{text: "Refresh"}
                                 search_input := mod.widgets.FilterInput{width: 180 height: 28 empty_text: "Filter id or name"}
                             }
@@ -396,6 +407,16 @@ script_mod! {
                                         width: Fill height: Fill new_batch: true
                                         dag := mod.widgets.DagView{width: Fill height: Fill}
                                     }
+                                }
+                            }
+
+                            estate_pane := View{
+                                width: Fill height: Fill
+                                visible: false
+                                padding: Inset{left: theme.space_6, right: theme.space_6, top: theme.space_1, bottom: theme.space_6}
+                                View{
+                                    width: Fill height: Fill new_batch: true
+                                    estate_canvas := mod.widgets.EstateMap{width: Fill height: Fill}
                                 }
                             }
                         }

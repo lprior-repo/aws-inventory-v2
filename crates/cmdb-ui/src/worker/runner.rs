@@ -94,17 +94,18 @@ impl WorkerContext {
         let _entered = runtime.enter();
         match command {
             Command::Refresh { revision, filter } => {
-                let page_filter = filter.clone();
-                let Some((event, next)) =
-                    runtime.block_on(self.cancellation.run(refresh_page(&state.database, filter)))
+                let Some((event, estate)) =
+                    runtime.block_on(self.cancellation.run(refresh_page(state, filter)))
                 else {
                     return false;
                 };
-                state.page = PageState::new(page_filter, next);
                 let output = Output {
                     revision: Some(revision),
                     event,
                 };
+                if !self.publish_estate(estate) {
+                    return false;
+                }
                 if !self.revisions.accepts(&output) {
                     return true;
                 }
@@ -126,14 +127,37 @@ impl WorkerContext {
             }
             Command::PageMore { revision, filter } => {
                 // Refresh and append share a page revision, independent of graph selection.
-                let Some(event) = runtime.block_on(self.cancellation.run(load_more(state, filter)))
-                else {
-                    return false;
-                };
+                let event = load_more(state, filter);
                 self.emit(revision, event)
             }
             Command::Stop => false,
         }
+    }
+
+    /// The estate map belongs to the session, not to one filter, so it is
+    /// never superseded by a later refresh revision.
+    fn publish_estate(&self, estate: Option<WorkerEvent>) -> bool {
+        estate.is_none_or(|event| {
+            self.publish(Output {
+                revision: None,
+                event,
+            })
+        })
+    }
+
+    /// The first table page (and estate map) for a database session.
+    fn initial_refresh(
+        &mut self,
+        runtime: &tokio::runtime::Runtime,
+        state: &mut WorkerState,
+    ) -> bool {
+        let Some((event, estate)) = runtime.block_on(
+            self.cancellation
+                .run(refresh_page(state, Filter::default())),
+        ) else {
+            return false;
+        };
+        self.emit(0, event) && self.publish_estate(estate)
     }
 }
 
@@ -148,8 +172,13 @@ pub(super) fn run_worker(config: WorkerConfig, mut context: WorkerContext) {
     let _entered = runtime.enter();
     let startup = runtime.block_on(context.cancellation.run(startup(config)));
     match startup {
-        Some(Ok((state, initial))) => {
-            if context.emit(0, state.graph.status()) && context.emit(0, initial) {
+        Some(Ok((mut state, initial))) => {
+            let started = context.emit(0, state.graph.status())
+                && match initial {
+                    Some(initial) => context.emit(0, initial),
+                    None => context.initial_refresh(&runtime, &mut state),
+                };
+            if started {
                 context.run_commands(&runtime, state);
             }
         }

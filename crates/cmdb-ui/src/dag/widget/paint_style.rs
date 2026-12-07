@@ -3,15 +3,15 @@ use crate::dag::layout::{LayoutEdge, LayoutRect};
 pub(super) const EDGE_COLOR: u32 = 0x6b768c;
 pub(super) const EDGE_BACK: u32 = 0xc25b5b;
 pub(super) const OVERLAY_COLOR: u32 = 0x5f9ea0;
-pub(super) const ACCENT: u32 = 0xf0b429;
+pub(crate) const ACCENT: u32 = 0xf0b429;
 
 /// Linear RGB channels of a `0xRRGGBB` colour, matching `set_color_hex`.
-pub(super) fn rgb(hex: u32) -> [f32; 3] {
+pub(crate) fn rgb(hex: u32) -> [f32; 3] {
     let channel = |shift: u32| u8::try_from((hex >> shift) & 0xff).map_or(0.0, f32::from) / 255.0;
     [channel(16), channel(8), channel(0)]
 }
 
-pub(super) fn mix_rgb(from: u32, to: u32, t: f32) -> [f32; 3] {
+pub(crate) fn mix_rgb(from: u32, to: u32, t: f32) -> [f32; 3] {
     let (a, b, t) = (rgb(from), rgb(to), t.clamp(0.0, 1.0));
     [
         a[0] + (b[0] - a[0]) * t,

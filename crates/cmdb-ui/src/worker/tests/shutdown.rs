@@ -2,6 +2,7 @@ use super::isolation::{supervised, supervised_async};
 use super::real::fixtures::{ACCOUNT, Fixture, REGION, TestResult, await_event, root, snapshot};
 use super::support::{BlockedGraph, close_worker, queued, receive_startup_graph};
 use super::*;
+use crate::worker::tests::real::fixtures::everything_deployed;
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use sqlx::{Connection, PgConnection};
 
@@ -82,6 +83,7 @@ fn given_real_runner_blocked_on_output_when_closed_then_join_and_no_retained_rea
             WorkerConfig {
                 database: Some(fixture.url().to_owned()),
                 graph_limits: DEFAULT_GRAPH_LIMITS,
+                deployment: everything_deployed,
                 ..WorkerConfig::default()
             },
             1,
@@ -145,6 +147,7 @@ fn given_missing_schema_when_real_worker_starts_then_database_diagnostic_survive
         let worker = DataWorker::start(
             WorkerConfig {
                 database: Some(database.url().to_owned()),
+                deployment: everything_deployed,
                 ..WorkerConfig::default()
             },
             SignalToUI::default(),

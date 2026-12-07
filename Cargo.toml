@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/engine", "crates/aws", "crates/sdk-codegen", "crates/sdk-runtime", "crates/harness", "crates/catalog-tool", "crates/cmdb-bench", "crates/cmdb-ui", "crates/cmdb-view", "crates/sweep", "crates/graph-store", "crates/fleet-core", "crates/fleet", "crates/inventory-read", "crates/control", "crates/inventory-writer"]
+members = ["crates/core", "crates/engine", "crates/aws", "crates/sdk-codegen", "crates/sdk-runtime", "crates/harness", "crates/catalog-tool", "crates/cmdb-bench", "crates/cmdb-ui", "crates/cmdb-view", "crates/sweep", "crates/graph-store", "crates/fleet-core", "crates/fleet", "crates/inventory-read", "crates/control", "crates/inventory-writer", "crates/deployment"]
 resolver = "3"
 
 [workspace.package]
@@ -15,6 +15,7 @@ inventory-graph = { path = "crates/graph-store" }
 inventory-fleet-core = { path = "crates/fleet-core" }
 inventory-control = { path = "crates/control" }
 inventory-read = { path = "crates/inventory-read" }
+inventory-deployment = { path = "crates/deployment" }
 inventory-writer = { path = "crates/inventory-writer" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
@@ -72,6 +73,7 @@ memory-shadow = ["sweep", "inventory-sweep/memory-shadow"]
 
 [dependencies]
 inventory-core.workspace = true
+inventory-deployment.workspace = true
 sqlx.workspace = true
 base16ct = { workspace = true, features = ["alloc"] }
 inventory-engine.workspace = true

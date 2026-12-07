@@ -1,7 +1,13 @@
-use super::projection::{apply_resource_row, row_from_row};
+use super::estate::{Deployed, DeploymentRule};
+use super::projection::apply_resource_row;
 use super::*;
-use cmdb_view::{DatabaseSnapshot, ViewError};
-use inventory_read::model::{PageCursor, ResourceRow, resource_key};
+use cmdb_view::DatabaseSnapshot;
+use inventory_read::model::resource_key;
+
+/// A refresh that reuses the last classification only re-reads row metadata.
+const REFRESH_TIMEOUT: Duration = Duration::from_secs(10);
+/// A refresh that classifies reads every stored record once.
+const CLASSIFY_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub(super) async fn enrich_graph(
     snapshot: &mut DatabaseSnapshot,
@@ -30,89 +36,108 @@ pub(super) async fn enrich_graph(
         })
 }
 
-fn resource_filter(filter: Filter) -> ResourceFilter {
-    ResourceFilter {
-        account: filter.account,
-        region: filter.region,
-        kind: filter.kind,
-        text: (!filter.query.is_empty()).then_some(filter.query),
-        tag: filter.tag,
-    }
-}
-
-/// Finishes the database transaction before publishing results to the UI.
-async fn read_snapshot<T>(
-    database: &Database,
-    query: impl AsyncFnOnce(&mut DatabaseSnapshot) -> Result<T, ViewError>,
-) -> Result<T, String> {
-    let mut snapshot = database
-        .snapshot()
-        .await
-        .map_err(|error| error.to_string())?;
-    let result = query(&mut snapshot).await;
-    let finished = snapshot.finish().await;
-    let page = result.map_err(|error| error.to_string())?;
-    finished.map_err(|error| error.to_string())?;
-    Ok(page)
-}
-
-fn project_rows(rows: &[ResourceRow]) -> Result<Vec<Row>, String> {
-    rows.iter().map(row_from_row).collect()
-}
-
+/// Reclassifies the inventory when its record count changed since the last
+/// pass, re-reads every deployed row and answers with the first page of those
+/// matching `filter`. The second event is the estate map, sent only when the
+/// deployed set was reclassified.
 pub(super) async fn refresh_page(
-    database: &Database,
+    state: &mut WorkerState,
     filter: Filter,
-) -> (WorkerEvent, Option<PageCursor>) {
-    let resource_filter = resource_filter(filter);
-    let result = tokio::time::timeout(Duration::from_secs(10), async {
-        let (page, counts) = read_snapshot(database, async |snapshot| {
-            let page = snapshot
-                .page_rows(
-                    &resource_filter,
-                    PageRequest {
-                        limit: PAGE_LIMIT,
-                        after: None,
-                    },
-                )
-                .await?;
-            Ok((page, snapshot.counts().await?))
-        })
-        .await?;
-        let rows = project_rows(&page.rows)?;
-        Ok((counts, rows, page.total_matching, page.next))
-    })
-    .await;
-    match result {
-        Ok(Ok((counts, rows, total, next))) => {
+) -> (WorkerEvent, Option<WorkerEvent>) {
+    let limit = if state.deployed.is_classified() {
+        REFRESH_TIMEOUT
+    } else {
+        CLASSIFY_TIMEOUT
+    };
+    let result = tokio::time::timeout(limit, refresh_deployed(state)).await;
+    let (event, estate, next) = match result {
+        Ok(Ok(estate)) => {
+            let (rows, total, next) = page_of(&state.deployed, &filter, 0);
             let event = WorkerEvent::Snapshot {
-                counts: Counts {
-                    accounts: counts.accounts,
-                    regions: counts.regions,
-                    services: counts.services,
-                    resources: counts.resources,
-                },
+                counts: state.deployed.counts(),
                 rows,
                 total,
                 has_more: next.is_some(),
                 error: None,
             };
-            (event, next)
+            (event, estate, next)
         }
-        Ok(Err(error)) => (database_error(error), None),
+        Ok(Err(error)) => (database_error(error), None, None),
         Err(_) => (
-            database_error("inventory query timed out after 10 seconds".to_owned()),
+            database_error(format!(
+                "inventory query timed out after {} seconds",
+                limit.as_secs()
+            )),
+            None,
             None,
         ),
-    }
+    };
+    state.page = PageState::new(filter, next);
+    (event, estate)
 }
 
-/// Loads the page after the cursor left by the last refresh for `filter`.
-/// Stale requests (other filter or exhausted cursor) are answered with an error
-/// and never advance the cursor.
-pub(super) async fn load_more(state: &mut WorkerState, filter: Filter) -> WorkerEvent {
-    let after = match (&state.page.next, state.page.filter == filter) {
-        (Some(after), true) => after.clone(),
+/// Runs one classification-and-reload pass in a single snapshot, finishing the
+/// database transaction before anything is published to the UI.
+async fn refresh_deployed(state: &mut WorkerState) -> Result<Option<WorkerEvent>, String> {
+    let mut snapshot = state
+        .database
+        .snapshot()
+        .await
+        .map_err(|error| error.to_string())?;
+    let result = reload(&mut snapshot, &mut state.deployed, state.deployment).await;
+    let finished = snapshot.finish().await;
+    let estate = result?;
+    finished.map_err(|error| error.to_string())?;
+    Ok(estate)
+}
+
+async fn reload(
+    snapshot: &mut DatabaseSnapshot,
+    deployed: &mut Deployed,
+    rule: DeploymentRule,
+) -> Result<Option<WorkerEvent>, String> {
+    let revision = snapshot
+        .revision()
+        .await
+        .map_err(|error| error.to_string())?;
+    let reclassify = deployed.is_stale(&revision);
+    if reclassify {
+        *deployed = Deployed::classify(snapshot, rule, revision).await?;
+    }
+    deployed.load_rows(snapshot).await?;
+    if !reclassify {
+        return Ok(None);
+    }
+    let (estate, error) = deployed.estate(snapshot).await;
+    Ok(Some(WorkerEvent::Estate { estate, error }))
+}
+
+/// Up to one page of deployed rows matching `filter`, starting at `offset`,
+/// with the number matching and the offset of the next page.
+pub(super) fn page_of(
+    deployed: &Deployed,
+    filter: &Filter,
+    offset: usize,
+) -> (Vec<Row>, u64, Option<usize>) {
+    let mut rows = Vec::new();
+    let mut matching = 0_usize;
+    for row in deployed.matching(filter) {
+        if matching >= offset && rows.len() < PAGE_LIMIT {
+            rows.push(row.clone());
+        }
+        matching = matching.saturating_add(1);
+    }
+    let end = offset.saturating_add(rows.len());
+    let total = u64::try_from(matching).unwrap_or(u64::MAX);
+    (rows, total, (end < matching).then_some(end))
+}
+
+/// Answers with the page after the one the last refresh or load-more sent for
+/// `filter`. Stale requests (other filter or exhausted pages) are answered with
+/// an error and never advance the page.
+pub(super) fn load_more(state: &mut WorkerState, filter: Filter) -> WorkerEvent {
+    let offset = match (state.page.next, state.page.filter == filter) {
+        (Some(offset), true) => offset,
         _ => {
             return WorkerEvent::PageMore {
                 filter,
@@ -122,50 +147,13 @@ pub(super) async fn load_more(state: &mut WorkerState, filter: Filter) -> Worker
             };
         }
     };
-    let resource_filter = resource_filter(filter.clone());
-    let result = tokio::time::timeout(Duration::from_secs(10), async {
-        let page = read_snapshot(&state.database, async |snapshot| {
-            snapshot
-                .page_row_slice(
-                    &resource_filter,
-                    PageRequest {
-                        limit: PAGE_LIMIT,
-                        after: Some(after),
-                    },
-                )
-                .await
-        })
-        .await?;
-        let rows = project_rows(&page.rows)?;
-        Ok((rows, page.next))
-    })
-    .await;
-    match result {
-        Ok(Ok((rows, next))) => {
-            state.page.next = next;
-            WorkerEvent::PageMore {
-                filter,
-                rows,
-                has_more: state.page.next.is_some(),
-                error: None,
-            }
-        }
-        Ok(Err(error)) => failed_page(filter, state.page.next.is_some(), error),
-        Err(_) => failed_page(
-            filter,
-            state.page.next.is_some(),
-            "inventory query timed out after 10 seconds".to_owned(),
-        ),
-    }
-}
-
-fn failed_page(filter: Filter, has_more: bool, error: String) -> WorkerEvent {
-    // The caller keeps its cursor after a failed read, allowing a retry.
+    let (rows, _, next) = page_of(&state.deployed, &filter, offset);
+    state.page.next = next;
     WorkerEvent::PageMore {
         filter,
-        rows: Vec::new(),
-        has_more,
-        error: Some(error),
+        rows,
+        has_more: next.is_some(),
+        error: None,
     }
 }
 

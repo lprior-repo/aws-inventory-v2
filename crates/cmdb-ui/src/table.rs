@@ -191,6 +191,28 @@ impl ResourceTable {
         self.data.status_line()
     }
 
+    pub fn estate(&self) -> &crate::data::Estate {
+        self.data.estate()
+    }
+
+    pub fn estate_error(&self) -> Option<&str> {
+        self.data.estate_error()
+    }
+
+    pub fn estate_loaded(&self) -> bool {
+        self.data.estate_loaded()
+    }
+
+    pub fn apply_estate(
+        &mut self,
+        cx: &mut Cx,
+        estate: crate::data::Estate,
+        error: Option<String>,
+    ) {
+        self.data.set_estate(estate, error);
+        self.view.redraw(cx);
+    }
+
     pub fn graph_status(&self) -> String {
         self.data.graph_status()
     }

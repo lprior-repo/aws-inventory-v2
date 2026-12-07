@@ -83,6 +83,13 @@ impl App {
             {
                 dag.set_reduced_motion(cx, reduced);
             }
+            if let Some(mut map) = self
+                .ui
+                .widget(cx, ids!(estate_canvas))
+                .borrow_mut::<crate::dag::estate::EstateMap>()
+            {
+                map.set_reduced_motion(cx, reduced);
+            }
         }
         if self
             .ui

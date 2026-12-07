@@ -1,6 +1,7 @@
 use super::*;
 use crate::worker::DEFAULT_GRAPH_LIMITS;
 use crate::worker::tests::isolation::supervised;
+use crate::worker::tests::real::fixtures::everything_deployed;
 use crate::worker::tests::real::fixtures::{
     self, ACCOUNT, Fixture, KIND, NativeGraph, REGION, TestResult, assert_edges, edge,
     falkor_available, root,
@@ -39,6 +40,7 @@ fn config(fixture: &Fixture, native: &NativeGraph) -> WorkerConfig {
         graph_url: Some(native.endpoint.clone()),
         graph_name: Some(native.name.clone()),
         graph_limits: DEFAULT_GRAPH_LIMITS,
+        deployment: everything_deployed,
         ..WorkerConfig::default()
     }
 }
@@ -309,6 +311,7 @@ fn given_full_queue_when_refresh_is_rejected_then_real_runner_commits_accepted_s
         let config = WorkerConfig {
             database: Some(fixture.url().to_owned()),
             graph_limits: DEFAULT_GRAPH_LIMITS,
+            deployment: everything_deployed,
             ..WorkerConfig::default()
         };
         let (mut state, _) = runtime.block_on(setup(fixture.url().to_owned(), config))?;

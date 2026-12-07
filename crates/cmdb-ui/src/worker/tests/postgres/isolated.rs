@@ -1,4 +1,5 @@
 use super::*;
+use crate::worker::tests::real::fixtures::everything_deployed;
 use crate::worker::tests::support::transport::read_command;
 use tokio::io::AsyncWriteExt;
 
@@ -77,6 +78,7 @@ fn isolated_worker(
             database: Some(fixture.url().to_owned()),
             graph_url: Some(format!("redis://{}", listener.local_addr()?)),
             graph_name: Some("isolated".into()),
+            deployment: everything_deployed,
             ..WorkerConfig::default()
         },
         SignalToUI::default(),

@@ -142,6 +142,37 @@ impl DatabaseSnapshot {
         Ok(self.inner.detail(node).await?)
     }
 
+    /// Reviewed catalog bytes verified against the stored digest; `None` when absent.
+    pub async fn reviewed_catalog(&mut self) -> Result<Option<Vec<u8>>, ViewError> {
+        Ok(self.inner.reviewed_catalog().await?)
+    }
+
+    /// Revision of the stored resources and reviewed catalog; it changes
+    /// whenever a resource is added, removed or rewritten or the catalog is replaced.
+    pub async fn revision(&mut self) -> Result<pg::Revision, ViewError> {
+        Ok(self.inner.revision().await?)
+    }
+
+    /// Visits every stored record kind by kind in key order, holding at most
+    /// `batch` record bodies at a time. Returns the number visited.
+    pub async fn visit_records(
+        &mut self,
+        batch: usize,
+        visit: impl FnMut(pg::RecordRef<'_>),
+    ) -> Result<u64, ViewError> {
+        Ok(self.inner.visit_records(batch, visit).await?)
+    }
+
+    /// Visits every distinct containment link between two different resources
+    /// in keyset batches of `batch`; `visit` returns `false` to stop.
+    pub async fn visit_parent_links(
+        &mut self,
+        batch: usize,
+        visit: impl FnMut(&pg::ParentLink) -> bool,
+    ) -> Result<(), ViewError> {
+        Ok(self.inner.visit_parent_links(batch, visit).await?)
+    }
+
     pub async fn outgoing_edges(
         &mut self,
         node: &GraphNode,

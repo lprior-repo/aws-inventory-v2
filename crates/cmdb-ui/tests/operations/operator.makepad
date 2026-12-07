@@ -10,7 +10,7 @@ click path=outcome_partial
 query ui
 expect "6 scopes · 1 shown"
 click path=open_scope
-expect_text path=table_status "400 matching · 400 loaded"
+expect_text path=table_status "400 of 1201 resources"
 expect_text path=detail_name "Checkout worker 2"
 snapshot scoped-inventory
 click path=inspect_configuration
@@ -36,7 +36,7 @@ expect_text path=bookmark_count "1"
 snapshot saved-investigations
 click path=table_tab
 click path=all_button
-expect_text path=table_status "1201 matching · 1201 loaded"
+expect_text path=table_status "1201 resources"
 key k ctrl
 sleep_frames 4
 click path=search_input @ 8 12
@@ -64,7 +64,7 @@ sleep_frames 4
 click path=search_input @ 8 12
 key a ctrl
 text "i-000001"
-expect_text path=table_status "1 matching · 1 loaded"
+expect_text path=table_status "1 of 1201 resources"
 expect_text path=detail_id "i-000001"
 click path=graph_tab
 click path=path_start
@@ -104,7 +104,7 @@ click path=path_run
 expect_text path=path_status "No directed path exists in the recorded relationships"
 key k ctrl
 sleep_frames 4
-expect_text path=table_status "1 matching · 1 loaded"
+expect_text path=table_status "1 of 1201 resources"
 click path=inspect_configuration
 expect_text path=record_title "Checkout worker 1"
 expect_text path=record_action_status "Metadata ready · value too large"

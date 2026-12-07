@@ -14,6 +14,10 @@ CREATE TABLE inventory.tags(account text NOT NULL,region text NOT NULL,kind text
 CREATE TABLE inventory.tag_observations(account text NOT NULL,region text NOT NULL,kind text NOT NULL,id text NOT NULL,coverage text NOT NULL CHECK(coverage IN('complete','partial','failed','unobserved')),observed_at bigint NOT NULL CHECK(observed_at>=0),last_complete_at bigint CHECK(last_complete_at>=0),dedicated_sweep text NOT NULL DEFAULT '',dedicated_coverage text NOT NULL DEFAULT '' CHECK(dedicated_coverage IN('','complete','partial','failed','unobserved')),PRIMARY KEY(account,region,kind,id),FOREIGN KEY(account,region,kind,id) REFERENCES inventory.resources(account,region,kind,id) ON DELETE CASCADE);
 CREATE TABLE inventory.edges(from_account text NOT NULL,from_region text NOT NULL,from_kind text NOT NULL,from_id text NOT NULL,to_account text NOT NULL,to_region text NOT NULL,to_kind text NOT NULL,to_id text NOT NULL,relation text NOT NULL,source text NOT NULL,PRIMARY KEY(from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation,source),FOREIGN KEY(from_account,from_region,from_kind,from_id) REFERENCES inventory.resources(account,region,kind,id) ON DELETE CASCADE,FOREIGN KEY(to_account,to_region,to_kind,to_id) REFERENCES inventory.resources(account,region,kind,id) ON DELETE CASCADE);
 INSERT INTO inventory.metadata VALUES ('schema_version', convert_to('14', 'UTF8'));
+-- A minimal reviewed catalog (format 4, no services, empty field registry):
+-- the deployment rule needs one to tell deployed resources from AWS records.
+INSERT INTO inventory.metadata VALUES ('reviewed_catalog', decode('a501040267666978747572650380184840184940','hex'));
+INSERT INTO inventory.metadata SELECT 'catalog_digest', sha256(value) FROM inventory.metadata WHERE key='reviewed_catalog';
 INSERT INTO inventory.kinds VALUES ('AWS::EC2::Instance','kind_0');
 CREATE TABLE inventory.kind_0(account text, region text, id text, record bytea, content_hash bytea, PRIMARY KEY(account,region,id));
 INSERT INTO inventory.resources
@@ -22,8 +26,8 @@ SELECT CASE WHEN i%2=0 THEN '111111111111' ELSE '222222222222' END,
        'AWS::EC2::Instance', 'i-' || lpad(i::text,6,'0'), 'Checkout worker ' || i,
        decode(repeat('aa',32),'hex'), 1764700000000, 1764709000000
 FROM generate_series(1, :items) AS i;
-INSERT INTO inventory.kind_0 SELECT account,region,id,decode('a0','hex'),content_hash FROM inventory.resources;
-UPDATE inventory.kind_0 SET record=decode('a161785a00a80000' || repeat('00',11010048),'hex') WHERE id='i-000001';
+INSERT INTO inventory.kind_0 SELECT account,region,id,decode('a1655374617465a1644e616d656772756e6e696e67','hex'),content_hash FROM inventory.resources;
+UPDATE inventory.kind_0 SET record=decode('a2655374617465a1644e616d656772756e6e696e6761785a00a80000' || repeat('00',11010048),'hex') WHERE id='i-000001';
 INSERT INTO inventory.tags SELECT account,region,kind,id,'Environment', CASE WHEN account='111111111111' THEN 'staging' ELSE 'production' END FROM inventory.resources;
 INSERT INTO inventory.tag_observations(account,region,kind,id,coverage,observed_at,last_complete_at)
 SELECT account,region,kind,id,'complete',1764709000000,1764709000000 FROM inventory.resources;
@@ -77,8 +81,8 @@ SELECT a.account,a.region,a.kind,a.id,b.account,b.region,b.kind,b.id,'connects_t
 FROM inventory.resources a CROSS JOIN inventory.resources b
 WHERE a.id BETWEEN 'i-000150' AND 'i-000214' AND b.id='i-000100';
 \endif
-UPDATE inventory.kind_0 SET record=decode('a36d636f6e66696775726174696f6ea369656e63727970746564f56c696e7374616e636554797065696d37672e6c61726765687265706c6963617303676e6574776f726ba2677375626e657473826b7375626e65742d626c75656c7375626e65742d677265656e637670636c7670632d636f6d6d65726365656f776e65726b506c6174666f726d20cea9','hex') WHERE id='i-000002';
-UPDATE inventory.kind_0 SET record=decode('a36d636f6e66696775726174696f6ea369656e63727970746564f56c696e7374616e636554797065696d37672e6c61726765687265706c6963617305676e6574776f726ba2677375626e657473826b7375626e65742d626c75656c7375626e65742d616d626572637670636c7670632d636f6d6d65726365656f776e6572f6','hex') WHERE id='i-000006';
+UPDATE inventory.kind_0 SET record=decode('a4655374617465a1644e616d656772756e6e696e676d636f6e66696775726174696f6ea369656e63727970746564f56c696e7374616e636554797065696d37672e6c61726765687265706c6963617303676e6574776f726ba2677375626e657473826b7375626e65742d626c75656c7375626e65742d677265656e637670636c7670632d636f6d6d65726365656f776e65726b506c6174666f726d20cea9','hex') WHERE id='i-000002';
+UPDATE inventory.kind_0 SET record=decode('a4655374617465a1644e616d656772756e6e696e676d636f6e66696775726174696f6ea369656e63727970746564f56c696e7374616e636554797065696d37672e6c61726765687265706c6963617305676e6574776f726ba2677375626e657473826b7375626e65742d626c75656c7375626e65742d616d626572637670636c7670632d636f6d6d65726365656f776e6572f6','hex') WHERE id='i-000006';
 UPDATE inventory.resources SET content_hash=decode(repeat('bb',32),'hex') WHERE id='i-000006';
 UPDATE inventory.kind_0 SET content_hash=decode(repeat('bb',32),'hex') WHERE id='i-000006';
 

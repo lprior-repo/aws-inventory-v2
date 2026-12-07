@@ -190,9 +190,86 @@ fn empty_database_status_is_distinct_from_loading_and_error() {
     assert_eq!(data.status_line(), "Loading inventory…");
     data.set_loading(false);
     data.set_counts(Counts::default());
-    assert_eq!(data.status_line(), "Database opened · no resources yet");
+    assert_eq!(data.status_line(), "No deployed resources");
     data.set_error(Some("schema version 13".to_owned()));
     assert!(data.status_line().contains("schema version 13"));
+}
+
+fn deployed_page(data: &mut Data, total: u64, loaded: usize) {
+    data.set_counts(Counts {
+        resources: 148,
+        ..Counts::default()
+    });
+    let rows = (0..loaded)
+        .map(|index| row("111111111111", "AWS::EC2::VPC", &format!("vpc-{index}")))
+        .collect();
+    data.replace_page(rows, total, false);
+}
+
+#[test]
+fn given_estate_when_unfiltered_then_status_counts_deployed_resources_and_quietly_notes_hidden_records()
+ {
+    let mut data = Data::default();
+    deployed_page(&mut data, 148, 148);
+    assert_eq!(data.status_line(), "148 resources");
+    data.set_estate(
+        Estate {
+            excluded: 12_000,
+            unclassified: 26,
+            ..Estate::default()
+        },
+        None,
+    );
+    assert_eq!(
+        data.status_line(),
+        "148 resources · 12026 other records hidden"
+    );
+    deployed_page(&mut data, 148, 100);
+    assert_eq!(
+        data.status_line(),
+        "148 resources · 100 shown · 12026 other records hidden"
+    );
+}
+
+#[test]
+fn given_filter_when_status_drawn_then_matches_are_out_of_all_deployed_resources_without_hidden_note()
+ {
+    let mut data = Data::default();
+    data.set_estate(
+        Estate {
+            excluded: 1,
+            ..Estate::default()
+        },
+        None,
+    );
+    data.set_filter(Filter {
+        query: "vpc".to_owned(),
+        ..Filter::default()
+    });
+    deployed_page(&mut data, 1, 1);
+    assert_eq!(data.status_line(), "1 of 148 resources");
+    deployed_page(&mut data, 0, 0);
+    assert_eq!(data.status_line(), "0 of 148 resources");
+}
+
+#[test]
+fn given_no_catalog_when_estate_fails_closed_then_status_explains_instead_of_claiming_an_empty_account()
+ {
+    let mut data = Data::default();
+    deployed_page(&mut data, 0, 0);
+    let reason =
+        "Can't tell which resources are deployed · This database has no AWS service catalog.";
+    data.set_estate(Estate::default(), Some(reason.to_owned()));
+    assert_eq!(data.status_line(), reason);
+    data.set_estate(
+        Estate {
+            nodes: vec![row("111111111111", "AWS::EC2::VPC", "vpc-1")],
+            ..Estate::default()
+        },
+        Some("Couldn't read connections · timeout".to_owned()),
+    );
+    deployed_page(&mut data, 1, 1);
+    assert_eq!(data.status_line(), "1 resource");
 }
 
 #[test]

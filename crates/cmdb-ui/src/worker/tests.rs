@@ -375,6 +375,7 @@ async fn given_unconfigured_graph_when_user_refreshes_then_database_counts_stay_
         WorkerEvent::Graph { graph, error } => pending_graph = Some((graph, error)),
         WorkerEvent::GraphStatus { error } => pending_graph = Some((Graph::default(), error)),
         WorkerEvent::HarnessGraph { .. } => harness_graphs = harness_graphs.saturating_add(1),
+        WorkerEvent::Estate { .. } => {}
         WorkerEvent::PageMore { .. } => {
             unreachable!("page-more is not part of the initial snapshot")
         }

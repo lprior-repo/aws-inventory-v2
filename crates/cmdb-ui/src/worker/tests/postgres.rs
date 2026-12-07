@@ -5,6 +5,7 @@ mod pg;
 
 use super::super::*;
 use super::real::fixtures::{NativeGraph, assert_edges, graph, snapshot};
+use crate::worker::tests::real::fixtures::everything_deployed;
 use pg::TestResult;
 
 #[tokio::test]
@@ -15,6 +16,7 @@ async fn postgres_given_swept_rows_when_worker_refreshes_then_table_counts_and_m
     let worker = DataWorker::start(
         WorkerConfig {
             database: Some(fixture.url().to_owned()),
+            deployment: everything_deployed,
             ..WorkerConfig::default()
         },
         SignalToUI::default(),
@@ -71,6 +73,7 @@ async fn postgres_given_no_falkordb_when_expanding_then_direct_inventory_edges_a
     let worker = DataWorker::start(
         WorkerConfig {
             database: Some(fixture.url().to_owned()),
+            deployment: everything_deployed,
             ..WorkerConfig::default()
         },
         SignalToUI::default(),
@@ -133,6 +136,7 @@ async fn verify_pages(fixture: &pg::Fixture) -> TestResult {
     let worker = DataWorker::start(
         WorkerConfig {
             database: Some(fixture.url().to_owned()),
+            deployment: everything_deployed,
             ..WorkerConfig::default()
         },
         SignalToUI::default(),
@@ -148,7 +152,18 @@ async fn verify_pages(fixture: &pg::Fixture) -> TestResult {
         .ok_or("worker output receiver missing")?;
     for expected in [PAGE_LIMIT, 1] {
         worker.load_more(Filter::default())?;
-        let output = receiver.recv_timeout(Duration::from_secs(3))?;
+        // The estate map is published once, after the first snapshot.
+        let output = std::iter::repeat_with(|| receiver.recv_timeout(Duration::from_secs(3)))
+            .find(|output| {
+                !matches!(
+                    output,
+                    Ok(Output {
+                        event: WorkerEvent::Estate { .. },
+                        ..
+                    })
+                )
+            })
+            .ok_or("worker output ended")??;
         let WorkerEvent::PageMore {
             rows,
             has_more,
@@ -211,6 +226,7 @@ async fn postgres_given_native_graph_when_worker_expands_then_details_come_from_
             database: Some(fixture.url().to_owned()),
             graph_url: Some(native.endpoint.clone()),
             graph_name: Some(native.name.clone()),
+            deployment: everything_deployed,
             ..WorkerConfig::default()
         },
         SignalToUI::default(),

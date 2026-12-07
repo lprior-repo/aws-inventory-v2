@@ -2,6 +2,7 @@ use super::super::*;
 use crate::data::{Graph, Row};
 use crate::worker::DEFAULT_GRAPH_LIMITS;
 use crate::worker::tests::isolation::supervised;
+use crate::worker::tests::real::fixtures::everything_deployed;
 use crate::worker::tests::real::fixtures::{
     self, ACCOUNT, Fixture, KIND, NativeGraph, REGION, TestResult, falkor_available,
 };
@@ -305,7 +306,7 @@ fn given_inventory_over_two_pages_when_viewer_opens_then_table_loads_all_rows_wi
         let (mut cx, mut app) = app()?;
         app.worker = Some(fixture.worker(None));
         wait_for(&mut app, &mut cx, |app, cx| {
-            app.ui.label(cx, ids!(table_status)).text() == "1001 matching · 1001 loaded"
+            app.ui.label(cx, ids!(table_status)).text() == "1001 resources"
         })?;
         assert!(matches!(app.view_mode, ViewMode::Table));
         assert_eq!(
@@ -351,7 +352,7 @@ fn given_row_deleted_between_pages_when_viewer_auto_pages_then_it_reaches_the_la
         app.worker = Some(worker);
         app.apply_worker_event(&mut cx, initial);
         wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "1001 matching · 1001 loaded"
+            status(app, cx) == "1001 resources"
         })?;
         let last = fixtures::digest(&fixtures::node(ACCOUNT, REGION, KIND, "item-1000"))?;
         assert_eq!(
@@ -395,7 +396,7 @@ fn given_tag_input_actions_when_real_app_filters_then_exact_empty_and_key_only_h
         let (mut cx, mut app) = app()?;
         app.worker = Some(fixture.worker(None));
         wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "3 matching · 3 loaded"
+            status(app, cx) == "3 resources"
         })?;
         text_action(&mut app, &mut cx, ids!(tag_key_input), "owner");
         assert_eq!(status(&app, &mut cx), "Loading inventory…");
@@ -407,12 +408,12 @@ fn given_tag_input_actions_when_real_app_filters_then_exact_empty_and_key_only_h
             })
         );
         wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "2 matching · 2 loaded"
+            status(app, cx) == "2 of 3 resources"
         })?;
         exact_action(&mut app, &mut cx, true);
         assert_eq!(status(&app, &mut cx), "Loading inventory…");
         wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "1 matching · 1 loaded"
+            status(app, cx) == "1 of 3 resources"
         })?;
         assert_eq!(
             app.filter(&mut cx).tag,
@@ -430,12 +431,12 @@ fn given_tag_input_actions_when_real_app_filters_then_exact_empty_and_key_only_h
         assert!(app.ui.check_box(&cx, ids!(tag_value_exact)).active(&cx));
         assert_eq!(
             app.ui.label(&cx, ids!(table_status)).text(),
-            "1 matching · 1 loaded"
+            "1 of 3 resources"
         );
         text_action(&mut app, &mut cx, ids!(tag_value_input), "team");
         wait_for(&mut app, &mut cx, |app, cx| {
             selected(app, cx).is_some_and(|row| row.id == "b")
-                && status(app, cx) == "1 matching · 1 loaded"
+                && status(app, cx) == "1 of 3 resources"
         })?;
         assert_eq!(
             selected(&app, &mut cx),
@@ -517,7 +518,7 @@ fn given_saturated_real_intake_when_app_rejects_actions_then_inputs_selection_an
         let (mut cx, mut app) = app()?;
         app.worker = Some(fixture.worker(None));
         wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "2 matching · 2 loaded"
+            status(app, cx) == "2 resources"
         })?;
         let previous = selected(&app, &mut cx).ok_or("initial selection missing")?;
         let previous_graph = graph(&app, &mut cx);
@@ -525,6 +526,7 @@ fn given_saturated_real_intake_when_app_rejects_actions_then_inputs_selection_an
             WorkerConfig {
                 database: Some(fixture.url().to_owned()),
                 graph_limits: DEFAULT_GRAPH_LIMITS,
+                deployment: everything_deployed,
                 ..WorkerConfig::default()
             },
             1,
@@ -555,7 +557,7 @@ fn given_saturated_real_intake_when_app_rejects_actions_then_inputs_selection_an
         assert_eq!(graph(&app, &mut cx), previous_graph);
         start.send(())?;
         wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "2 matching · 2 loaded"
+            status(app, cx) == "2 of 2 resources"
         })?;
         assert_eq!(app.filter(&mut cx), accepted);
         assert_eq!(
@@ -637,6 +639,7 @@ fn given_live_app_with_blocked_output_when_shutdown_event_arrives_then_timer_and
             WorkerConfig {
                 database: Some(fixture.url().to_owned()),
                 graph_limits: DEFAULT_GRAPH_LIMITS,
+                deployment: everything_deployed,
                 ..WorkerConfig::default()
             },
             1,

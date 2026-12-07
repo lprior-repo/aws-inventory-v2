@@ -10,6 +10,7 @@ description = "Makepad desktop viewer for AWS inventory and resource relationshi
 makepad-widgets = { git = "https://github.com/makepad/makepad", rev = "15cf31c3a0f67f762acf7c382b8322554b6415d3", default-features = false }
 cmdb-view = { path = "../cmdb-view" }
 inventory-read.workspace = true
+inventory-deployment.workspace = true
 inventory-core = { workspace = true, default-features = false }
 tokio.workspace = true
 tracing.workspace = true
