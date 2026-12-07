@@ -1,12 +1,13 @@
 use anyhow::{Context, Result, anyhow, ensure};
 use inventory_core::{
     catalog::Catalog,
+    inventory::AccountId,
     record::{KeyRef, MapRef, ValueRef},
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::BTreeMap,
     fs::File,
     io::{BufRead, BufReader, Read, Write},
     path::Path,
@@ -64,11 +65,7 @@ impl Test {
 #[derive(Clone, Copy)]
 enum Rule {
     Always(Deployment),
-    Flag {
-        field: &'static str,
-        when_true: Deployment,
-        when_false: Deployment,
-    },
+    NetworkInterface,
     Text {
         path: &'static [&'static str],
         test: Test,
@@ -80,11 +77,8 @@ enum Rule {
         present: &'static [&'static str],
         terminal: &'static [&'static str],
     },
-    InternetGateway,
     DhcpOptions,
 }
-
-type VpcDefaults = HashMap<String, bool>;
 
 const fn aws_default(path: &'static [&'static str], test: Test) -> Rule {
     Rule::Text {
@@ -99,9 +93,8 @@ pub(super) fn run(input: &Path, catalog_path: &Path) -> Result<Counts> {
     let bytes = crate::catalog::read_catalog(catalog_path)?;
     let digest = base16ct::lower::encode_string(&Sha256::digest(&bytes));
     let catalog = Catalog::borrow(&bytes)?;
-    let vpcs = scan_vpcs(open_export(input)?, catalog, &digest)?;
     let mut output = std::io::BufWriter::new(std::io::stdout().lock());
-    let counts = select(open_export(input)?, &mut output, catalog, &vpcs, &digest)?;
+    let counts = select(open_export(input)?, &mut output, catalog, &digest)?;
     output.flush()?;
     Ok(counts)
 }
@@ -111,36 +104,16 @@ fn open_export(input: &Path) -> Result<BufReader<File>> {
     Ok(BufReader::new(file))
 }
 
-fn scan_vpcs(input: impl BufRead, catalog: Catalog<'_>, digest: &str) -> Result<VpcDefaults> {
-    let mut vpcs = VpcDefaults::new();
-    for_each_row(input, digest, |row, _| {
-        if row.kind != "AWS::EC2::VPC" {
-            return Ok(());
-        }
-        let bytes = record_bytes(row.record_cbor_hex)?;
-        let root = MapRef::from_bytes(&bytes)?;
-        if let (Some(id), Some(default)) = (
-            text(root, &["VpcId"], catalog)?,
-            flag(root, "IsDefault", catalog)?,
-        ) {
-            vpcs.insert(id.to_owned(), default);
-        }
-        Ok(())
-    })?;
-    Ok(vpcs)
-}
-
 fn select(
     input: impl BufRead,
     mut output: impl Write,
     catalog: Catalog<'_>,
-    vpcs: &VpcDefaults,
     digest: &str,
 ) -> Result<Counts> {
     let mut counts = Counts::default();
     for_each_row(input, digest, |row, line| {
         let kind = row.kind;
-        let deployment = classify(row, catalog, vpcs)?;
+        let deployment = classify(row, catalog)?;
         if deployment == Deployment::Deployed {
             output.write_all(line)?;
         }
@@ -253,7 +226,7 @@ fn rule(kind: &str) -> Option<Rule> {
             ],
             terminal: &["deleted", "rejected", "failed", "expired"],
         },
-        "AWS::EC2::InternetGateway" => Rule::InternetGateway,
+        "AWS::EC2::InternetGateway" => Rule::Always(Deployed),
         "AWS::EC2::RouteTable" => Rule::Always(Deployed),
         "AWS::EC2::DHCPOptions" => Rule::DhcpOptions,
         "AWS::EC2::PrefixList" => Rule::Text {
@@ -294,11 +267,7 @@ fn rule(kind: &str) -> Option<Rule> {
         | "AWS::ApiOnly::ServiceQuotaChangeRequest"
         | "AWS::ApiGateway::Account"
         | "AWS::EC2::VPCBlockPublicAccessOptions" => Rule::Always(Excluded),
-        "AWS::EC2::NetworkInterface" => Rule::Flag {
-            field: "RequesterManaged",
-            when_true: Unclassified,
-            when_false: Deployed,
-        },
+        "AWS::EC2::NetworkInterface" => Rule::NetworkInterface,
         "AWS::IAM::Role" => aws_default(
             &["Path"],
             Test::Prefix(&["/aws-service-role/", "/aws-reserved/"]),
@@ -462,41 +431,21 @@ fn rule(kind: &str) -> Option<Rule> {
     })
 }
 
-fn classify(row: Row<'_>, catalog: Catalog<'_>, vpcs: &VpcDefaults) -> Result<Deployment> {
+fn classify(row: Row<'_>, catalog: Catalog<'_>) -> Result<Deployment> {
     match rule(row.kind) {
         None => Ok(Deployment::Unclassified),
         Some(Rule::Always(Deployment::Excluded)) => Ok(Deployment::Excluded),
         Some(rule) => {
             let bytes = record_bytes(row.record_cbor_hex)?;
-            decide(
-                MapRef::from_bytes(&bytes)?,
-                rule,
-                catalog,
-                vpcs,
-                row.account,
-            )
+            decide(MapRef::from_bytes(&bytes)?, rule, catalog, row.account)
         }
     }
 }
 
-fn decide(
-    root: MapRef<'_>,
-    rule: Rule,
-    catalog: Catalog<'_>,
-    vpcs: &VpcDefaults,
-    account: &str,
-) -> Result<Deployment> {
+fn decide(root: MapRef<'_>, rule: Rule, catalog: Catalog<'_>, account: &str) -> Result<Deployment> {
     Ok(match rule {
         Rule::Always(deployment) => deployment,
-        Rule::Flag {
-            field: name,
-            when_true,
-            when_false,
-        } => match flag(root, name, catalog)? {
-            Some(true) => when_true,
-            Some(false) => when_false,
-            None => Deployment::Unclassified,
-        },
+        Rule::NetworkInterface => network_interface(root, catalog, account)?,
         Rule::Text {
             path,
             test,
@@ -528,36 +477,23 @@ fn decide(
             }
             _ => Deployment::Unclassified,
         },
-        Rule::InternetGateway => internet_gateway(root, catalog, vpcs)?,
         Rule::DhcpOptions => dhcp_options(root, catalog)?,
     })
 }
 
-fn internet_gateway(
-    root: MapRef<'_>,
-    catalog: Catalog<'_>,
-    vpcs: &VpcDefaults,
-) -> Result<Deployment> {
-    let Some(ValueRef::List(attachments)) = field(root, "Attachments", catalog)? else {
-        return Ok(Deployment::Unclassified);
-    };
-    if attachments.count()? == 0 {
-        return Ok(Deployment::Deployed);
-    }
-    for attachment in attachments.iter()? {
-        let ValueRef::Map(attachment) = attachment? else {
-            return Ok(Deployment::Unclassified);
-        };
-        let Some(vpc) = text(attachment, &["VpcId"], catalog)? else {
-            continue;
-        };
-        return Ok(match vpcs.get(vpc) {
-            Some(true) => Deployment::Unclassified,
-            Some(false) => Deployment::Deployed,
-            None => Deployment::Unclassified,
-        });
-    }
-    Ok(Deployment::Unclassified)
+fn network_interface(root: MapRef<'_>, catalog: Catalog<'_>, account: &str) -> Result<Deployment> {
+    Ok(match flag(root, "RequesterManaged", catalog)? {
+        Some(false) => Deployment::Deployed,
+        // A requester-managed interface endpoint ENI is a real network resource in its owner account.
+        Some(true)
+            if text(root, &["InterfaceType"], catalog)? == Some("vpc_endpoint")
+                && AccountId::parse(account).is_ok()
+                && text(root, &["OwnerId"], catalog)? == Some(account) =>
+        {
+            Deployment::Deployed
+        }
+        _ => Deployment::Unclassified,
+    })
 }
 
 fn dhcp_options(root: MapRef<'_>, catalog: Catalog<'_>) -> Result<Deployment> {
@@ -682,9 +618,8 @@ mod tests {
 
     fn run_export(source: &[u8]) -> Result<(Counts, Vec<serde_json::Value>)> {
         let catalog = Catalog::open(include_bytes!("../catalog/aws-api.catalog"))?;
-        let vpcs = scan_vpcs(source, catalog, "test")?;
         let mut output = Vec::new();
-        let counts = select(source, &mut output, catalog, &vpcs, "test")?;
+        let counts = select(source, &mut output, catalog, "test")?;
         let rows = output
             .split(|b| *b == b'\n')
             .filter(|line| !line.is_empty())
@@ -697,6 +632,62 @@ mod tests {
         rows.iter()
             .map(|row| row.get("id").and_then(serde_json::Value::as_str))
             .collect()
+    }
+
+    #[test]
+    fn counts_requester_managed_endpoint_eni_only_in_its_proven_owner_account() -> Result<()> {
+        let kind = "AWS::EC2::NetworkInterface";
+        let managed = |interface_type, owner| {
+            let mut fields = vec![
+                ("RequesterManaged", Value::Bool(true)),
+                ("InterfaceType", text_value(interface_type)),
+            ];
+            if let Some(owner) = owner {
+                fields.push(("OwnerId", text_value(owner)));
+            }
+            map(fields)
+        };
+        let source = export(&[
+            (
+                kind,
+                "eni-ordinary",
+                map(vec![("RequesterManaged", Value::Bool(false))]),
+            ),
+            (
+                kind,
+                "eni-owned-endpoint",
+                managed("vpc_endpoint", Some("000000000000")),
+            ),
+            (
+                kind,
+                "eni-foreign-endpoint",
+                managed("vpc_endpoint", Some("111111111111")),
+            ),
+            (kind, "eni-owner-unknown", managed("vpc_endpoint", None)),
+            (
+                kind,
+                "eni-unsupported-type",
+                managed("nat_gateway", Some("000000000000")),
+            ),
+            (
+                kind,
+                "eni-management-unknown",
+                map(vec![
+                    ("InterfaceType", text_value("vpc_endpoint")),
+                    ("OwnerId", text_value("000000000000")),
+                ]),
+            ),
+        ])?;
+        let (counts, rows) = run_export(&source)?;
+        assert_eq!(counts.deployed, 2);
+        assert_eq!(counts.excluded, 0);
+        assert_eq!(counts.unclassified, 4);
+        assert_eq!(counts.unclassified_kinds.get(kind), Some(&4));
+        assert_eq!(
+            ids(&rows),
+            [Some("eni-ordinary"), Some("eni-owned-endpoint")]
+        );
+        Ok(())
     }
 
     #[test]
@@ -965,8 +956,7 @@ mod tests {
 
     fn run_export_with_catalog_digest(source: &[u8], digest: &str) -> Result<Counts> {
         let catalog = Catalog::open(include_bytes!("../catalog/aws-api.catalog"))?;
-        let vpcs = scan_vpcs(source, catalog, digest)?;
-        select(source, &mut Vec::new(), catalog, &vpcs, digest)
+        select(source, &mut Vec::new(), catalog, digest)
     }
 
     #[test]
@@ -1090,13 +1080,12 @@ mod tests {
         assert_eq!(
             counts,
             Counts {
-                deployed: 8,
+                deployed: 9,
                 excluded: 1,
-                unclassified: 4,
+                unclassified: 3,
                 unclassified_kinds: BTreeMap::from([
                     ("AWS::ApiOnly::ElasticsearchPackage".to_owned(), 2),
                     ("AWS::EC2::DHCPOptions".to_owned(), 1),
-                    ("AWS::EC2::InternetGateway".to_owned(), 1),
                 ]),
             }
         );
@@ -1105,6 +1094,7 @@ mod tests {
             [
                 Some("vpc-default"),
                 Some("vpc-custom"),
+                Some("igw-default"),
                 Some("igw-custom"),
                 Some("igw-detached"),
                 Some("rtb-main"),
