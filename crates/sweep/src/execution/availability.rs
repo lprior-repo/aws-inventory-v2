@@ -342,10 +342,10 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-east-1",
             "us-west-2",
         ],
-        // The code-vulnerability control plane has a narrower footprint than other previews.
+        // The code vulnerabilities API, not the Continuum web app preview.
         // https://aws.amazon.com/blogs/aws/aws-continuum-for-code-vulnerabilities-is-now-generally-available/
         ("continuum", "ListCollectors" | "ListEnvironments" | "ListIntegrations") => {
-            return matches!(region, "ap-northeast-1" | "ap-southeast-2" | "eu-west-2");
+            &["us-east-1", "us-west-2"]
         }
         // https://docs.aws.amazon.com/general/latest/gr/signer.html#signer_lambda_region
         ("lambda", "ListCodeSigningConfigs") => return region == "ap-northeast-3",
@@ -742,7 +742,15 @@ mod tests {
             ("omics", "ListVariantStores", "il-central-1", false),
             ("omics", "ListWorkflows", "us-east-2", false),
             ("continuum", "ListCollectors", "eu-west-2", true),
-            ("continuum", "ListIntegrations", "eu-west-1", false),
+            ("continuum", "ListCollectors", "eu-central-1", true),
+            ("continuum", "ListCollectors", "eu-west-1", true),
+            ("continuum", "ListCollectors", "us-east-1", false),
+            ("continuum", "ListEnvironments", "eu-central-1", true),
+            ("continuum", "ListEnvironments", "eu-west-1", true),
+            ("continuum", "ListEnvironments", "us-west-2", false),
+            ("continuum", "ListIntegrations", "eu-central-1", true),
+            ("continuum", "ListIntegrations", "eu-west-1", true),
+            ("continuum", "ListIntegrations", "us-east-1", false),
             ("lambda", "ListCodeSigningConfigs", "ap-northeast-3", true),
             ("lambda", "ListFunctions", "ap-northeast-3", false),
         ] {
