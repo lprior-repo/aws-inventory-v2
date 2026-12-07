@@ -76,9 +76,9 @@ enum Rule {
         path: &'static [&'static str],
         present: &'static [&'static str],
         terminal: &'static [&'static str],
+        owner_path: Option<&'static [&'static str]>,
     },
     DhcpOptions,
-    AccountOwned(&'static Rule),
 }
 
 const fn aws_default(path: &'static [&'static str], test: Test) -> Rule {
@@ -198,6 +198,7 @@ fn rule(kind: &str) -> Option<Rule> {
             path: &["State", "Name"],
             present: &["pending", "running", "stopping", "stopped", "shutting-down"],
             terminal: &["terminated"],
+            owner_path: None,
         },
         // Default VPC components are real, addressable resources regardless of who created them.
         "AWS::EC2::VPC"
@@ -220,6 +221,7 @@ fn rule(kind: &str) -> Option<Rule> {
                 "partial",
             ],
             terminal: &["deleted", "rejected", "failed", "expired"],
+            owner_path: None,
         },
         "AWS::EC2::VPCPeeringConnection" => Rule::Lifecycle {
             path: &["Status", "Code"],
@@ -231,18 +233,21 @@ fn rule(kind: &str) -> Option<Rule> {
                 "deleting",
             ],
             terminal: &["deleted", "rejected", "failed", "expired"],
+            owner_path: None,
         },
         "AWS::EC2::NatGateway" => Rule::Lifecycle {
             path: &["State"],
             present: &["pending", "available", "deleting"],
             terminal: &["failed", "deleted"],
+            owner_path: None,
         },
         // DescribeTransitGateways also returns gateways shared through AWS RAM.
-        "AWS::EC2::TransitGateway" => Rule::AccountOwned(&Rule::Lifecycle {
+        "AWS::EC2::TransitGateway" => Rule::Lifecycle {
             path: &["State"],
             present: &["pending", "available", "modifying", "deleting"],
             terminal: &["deleted"],
-        }),
+            owner_path: Some(&["OwnerId"]),
+        },
         "AWS::EC2::InternetGateway" => Rule::Always(Deployed),
         "AWS::EC2::RouteTable" => Rule::Always(Deployed),
         "AWS::EC2::DHCPOptions" => Rule::DhcpOptions,
@@ -480,34 +485,39 @@ fn decide(root: MapRef<'_>, rule: Rule, catalog: Catalog<'_>, account: &str) -> 
             path,
             present,
             terminal,
-        } => match text(root, path, catalog)? {
-            Some(value)
-                if present
-                    .iter()
-                    .any(|state| state.eq_ignore_ascii_case(value)) =>
-            {
-                Deployment::Deployed
-            }
-            Some(value)
-                if terminal
-                    .iter()
-                    .any(|state| state.eq_ignore_ascii_case(value)) =>
-            {
-                Deployment::Excluded
-            }
-            _ => Deployment::Unclassified,
-        },
-        Rule::DhcpOptions => dhcp_options(root, catalog)?,
-        Rule::AccountOwned(owned_rule) => match text(root, &["OwnerId"], catalog)? {
-            Some(owner) if AccountId::parse(owner).is_ok() && AccountId::parse(account).is_ok() => {
-                if owner == account {
-                    decide(root, *owned_rule, catalog, account)?
-                } else {
-                    Deployment::Excluded
+            owner_path,
+        } => {
+            if let Some(owner_path) = owner_path {
+                match text(root, owner_path, catalog)? {
+                    Some(owner)
+                        if AccountId::parse(owner).is_ok() && AccountId::parse(account).is_ok() =>
+                    {
+                        if owner != account {
+                            return Ok(Deployment::Excluded);
+                        }
+                    }
+                    _ => return Ok(Deployment::Unclassified),
                 }
             }
-            _ => Deployment::Unclassified,
-        },
+            match text(root, path, catalog)? {
+                Some(value)
+                    if present
+                        .iter()
+                        .any(|state| state.eq_ignore_ascii_case(value)) =>
+                {
+                    Deployment::Deployed
+                }
+                Some(value)
+                    if terminal
+                        .iter()
+                        .any(|state| state.eq_ignore_ascii_case(value)) =>
+                {
+                    Deployment::Excluded
+                }
+                _ => Deployment::Unclassified,
+            }
+        }
+        Rule::DhcpOptions => dhcp_options(root, catalog)?,
     })
 }
 
