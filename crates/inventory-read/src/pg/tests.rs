@@ -10,25 +10,78 @@ use inventory_harness::postgres::{TestDatabase, admin_url};
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 #[test]
-fn compact_row_budget_includes_name_and_tag_utf8_bytes() {
+fn compact_row_budget_includes_identity_name_and_tag_utf8_bytes() -> TestResult {
+    let key = resource_key(["111111111111", "us-east-1", "AWS::Example::Thing", "thing"])?;
     let tags = [ResourceTag {
         key: "é".into(),
         value: "雪".into(),
     }];
-    let record_bytes = ROW_PAGE_BYTES.saturating_sub(8);
+    let identity_bytes = 12 + 9 + "AWS::Example::Thing".len() + "thing".len();
+    let base = size_of::<ResourceRow>() + identity_bytes;
+    assert_eq!(row_payload_bytes(&key, None, &[]), base);
     assert_eq!(
-        row_payload_bytes(record_bytes, Some("雪"), &tags),
-        ROW_PAGE_BYTES
+        row_payload_bytes(&key, Some("雪"), &tags),
+        base + size_of::<ResourceTag>() + 8
     );
-    assert_eq!(
-        row_payload_bytes(record_bytes, Some("雪x"), &tags),
-        ROW_PAGE_BYTES.saturating_add(1)
-    );
-    assert_eq!(
-        row_payload_bytes(record_bytes, None, &tags),
-        ROW_PAGE_BYTES.saturating_sub(3)
-    );
-    assert_eq!(row_payload_bytes(usize::MAX, Some("雪"), &tags), usize::MAX);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_reports_omitted_scope_from_latest_sweep_with_original_observation_age()
+-> TestResult {
+    let database = database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    sqlx::query(
+        "INSERT INTO inventory.sweeps(sweep_id,account,started_at) VALUES
+        ('z-complete','111111111111',100),('m-failed','111111111111',200),
+        ('a-omitted','111111111111',300),('another','222222222222',400)",
+    )
+    .execute(&writer)
+    .await?;
+
+    fn key(account: &str) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for (length, name) in [
+            (12_u32, account),
+            (9, "us-east-1"),
+            (3, "ec2"),
+            (19, "DescribeRouteTables"),
+        ] {
+            bytes.extend(length.to_be_bytes());
+            bytes.extend(name.as_bytes());
+        }
+        bytes.push(0);
+        bytes
+    }
+
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES
+        ('z-complete',$1,'complete',110),('m-failed',$1,'failed',210),
+        ('a-omitted',$1,'unobserved',110),('another',$2,'complete',420)",
+    )
+    .bind(key("111111111111"))
+    .bind(key("222222222222"))
+    .execute(&writer)
+    .await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let report = snapshot.scope_freshness(500, 1).await?;
+    assert_eq!(report.total_scopes, 2);
+    assert_eq!(report.counts.complete, 1);
+    assert_eq!(report.counts.failed, 0);
+    assert_eq!(report.counts.unobserved, 1);
+    let scope = report.scopes.first().ok_or("missing omitted scope")?;
+    assert_eq!(scope.account, "111111111111");
+    assert_eq!(scope.sweep_id, "a-omitted");
+    assert_eq!(scope.observed_at_ms, 110);
+    assert_eq!(scope.last_complete_at_ms, Some(110));
+    assert_eq!(scope.age_ms, 390);
+    snapshot.finish().await?;
+    reader.pool.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
 }
 
 async fn database() -> TestResult<TestDatabase> {

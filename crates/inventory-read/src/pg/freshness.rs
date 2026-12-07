@@ -1,10 +1,14 @@
 use super::*;
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeOutcome, ServiceId};
 
+// An omitted root carries its last complete observation time, not the
+// time of the sweep which omitted it. Rank that outcome by the omission's
+// sweep start, but keep the carried timestamp for the displayed age.
 const FRESHNESS: &str = r#"WITH RECURSIVE latest AS MATERIALIZED (
-    SELECT DISTINCT ON(scope_key) scope_key,sweep_id,outcome,observed_at
-    FROM inventory.scope_outcomes
-    ORDER BY scope_key,observed_at DESC,sweep_id COLLATE "C" DESC
+    SELECT DISTINCT ON(o.scope_key) o.scope_key,o.sweep_id,o.outcome,o.observed_at
+    FROM inventory.scope_outcomes o
+    LEFT JOIN inventory.sweeps s ON o.outcome='unobserved' AND s.sweep_id=o.sweep_id
+    ORDER BY o.scope_key,greatest(o.observed_at,s.started_at) DESC,o.sweep_id COLLATE "C" DESC
 ), counts AS (
     SELECT count(*) AS total_scopes,
            count(*) FILTER (WHERE outcome='complete') AS complete,
