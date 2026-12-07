@@ -2,7 +2,9 @@ use super::*;
 
 type Query<'q> = sqlx::query::Query<'q, Postgres, sqlx::postgres::PgArguments>;
 
-const FILTER: &str = " AND ($2::text IS NULL OR r.region=$2) AND ($3::text IS NULL OR r.kind=$3) AND ($4::text IS NULL OR (coalesce(r.name,'') || ' ' || r.id || ' ' || r.kind) COLLATE \"C\" ILIKE $4 ESCAPE '!') AND ($5::text IS NULL OR EXISTS(SELECT 1 FROM inventory.tags t WHERE (t.account,t.region,t.kind,t.id)=(r.account,r.region,r.kind,r.id) AND t.tag_key=$5 AND ($6::text IS NULL OR t.tag_value=$6)))";
+const REGION_FILTER: &str = " AND ($2::text IS NULL OR r.region=$2)";
+const FILTER_KIND_OPTIONAL: &str = " AND ($3::text IS NULL OR r.kind=$3)";
+const TEXT_TAG_FILTER: &str = " AND ($4::text IS NULL OR (coalesce(r.name,'') || ' ' || r.id || ' ' || r.kind) COLLATE \"C\" ILIKE $4 ESCAPE '!') AND ($5::text IS NULL OR EXISTS(SELECT 1 FROM inventory.tags t WHERE (t.account,t.region,t.kind,t.id)=(r.account,r.region,r.kind,r.id) AND t.tag_key=$5 AND ($6::text IS NULL OR t.tag_value=$6)))";
 const METADATA_COLUMNS: &str = "SELECT r.account,r.region,r.kind,r.id,r.name,r.content_hash,r.first_seen,r.last_changed,tags.tag_pairs,o.coverage,o.observed_at,o.last_complete_at FROM ";
 const RESOURCE_SOURCE: &str = "inventory.resources r";
 const METADATA_JOINS: &str = " LEFT JOIN LATERAL (SELECT coalesce(array_agg((t.tag_key,t.tag_value) ORDER BY t.tag_key COLLATE \"C\"),ARRAY[]::record[]) AS tag_pairs FROM (SELECT tag_key,tag_value FROM inventory.tags t WHERE (t.account,t.region,t.kind,t.id)=(r.account,r.region,r.kind,r.id) ORDER BY tag_key COLLATE \"C\" LIMIT 1001) t) tags ON true LEFT JOIN inventory.tag_observations o USING(account,region,kind,id)";
@@ -65,7 +67,17 @@ pub(super) async fn count_filtered(
     let mut builder = sqlx::QueryBuilder::<Postgres>::new(
         "SELECT count(*) AS count FROM inventory.resources r WHERE ",
     );
-    builder.push(account_filter(filter, false)).push(FILTER);
+    // A bound equality lets generic plans use the existing kind index.
+    let kind = if filter.kind.is_some() {
+        " AND r.kind=$3"
+    } else {
+        FILTER_KIND_OPTIONAL
+    };
+    builder
+        .push(account_filter(filter, false))
+        .push(REGION_FILTER)
+        .push(kind)
+        .push(TEXT_TAG_FILTER);
     #[cfg(test)]
     probes::query();
     let row = bind_filter(builder.build(), filter)
@@ -87,7 +99,9 @@ pub(super) async fn fetch_page(
         .push(RESOURCE_SOURCE)
         .push(" WHERE ")
         .push(account_filter(filter, true))
-        .push(FILTER);
+        .push(REGION_FILTER)
+        .push(FILTER_KIND_OPTIONAL)
+        .push(TEXT_TAG_FILTER);
     // A distinct continuation statement lets even a generic plan seek on the tuple.
     if cursor.is_some() {
         builder.push(RESOURCE_CURSOR);
