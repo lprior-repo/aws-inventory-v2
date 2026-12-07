@@ -193,11 +193,10 @@ fn record_bytes(hex: &str) -> Result<Vec<u8>> {
 fn rule(kind: &str) -> Option<Rule> {
     use Deployment::{Deployed, Excluded, Unclassified};
     Some(match kind {
-        "AWS::EC2::Instance" => Rule::Text {
+        "AWS::EC2::Instance" => Rule::Lifecycle {
             path: &["State", "Name"],
-            test: Test::In(&["pending", "running", "stopping", "stopped"]),
-            matched: Deployed,
-            unmatched: Excluded,
+            present: &["pending", "running", "stopping", "stopped", "shutting-down"],
+            terminal: &["terminated"],
         },
         // Default VPC components are real, addressable resources regardless of who created them.
         "AWS::EC2::VPC"
@@ -242,6 +241,7 @@ fn rule(kind: &str) -> Option<Rule> {
         | "AWS::ApiOnly::BedrockAgentCoreControlGetAgentInsightStoreResponse"
         | "AWS::ApiOnly::DynamoDBGlobalTableSettings"
         | "AWS::ApiOnly::Ec2AccountAttribute"
+        | "AWS::ApiOnly::Ec2AddressAttribute"
         | "AWS::ApiOnly::Ec2ClassicLinkDnsSupport"
         | "AWS::ApiOnly::Ec2IdFormat"
         | "AWS::ApiOnly::Ec2IamInstanceProfileAssociation"
@@ -401,6 +401,7 @@ fn rule(kind: &str) -> Option<Rule> {
         | "AWS::Cognito::UserPoolClient"
         | "AWS::Cognito::UserPoolGroup"
         | "AWS::DynamoDB::Table"
+        | "AWS::EC2::EIP"
         | "AWS::EC2::Volume"
         | "AWS::ECS::Cluster"
         | "AWS::ECS::Service"
@@ -632,6 +633,76 @@ mod tests {
         rows.iter()
             .map(|row| row.get("id").and_then(serde_json::Value::as_str))
             .collect()
+    }
+
+    #[test]
+    fn instance_lifecycle_distinguishes_present_terminal_and_unknown() -> Result<()> {
+        let kind = "AWS::EC2::Instance";
+        let state = |value| map(vec![("State", map(vec![("Name", text_value(value))]))]);
+        let source = export(&[
+            (kind, "i-pending", state("pending")),
+            (kind, "i-running", state("running")),
+            (kind, "i-stopping", state("stopping")),
+            (kind, "i-stopped", state("stopped")),
+            (kind, "i-shutting-down", state("shutting-down")),
+            (kind, "i-terminated", state("terminated")),
+            (kind, "i-future", state("future-state")),
+            (kind, "i-missing", map(vec![])),
+        ])?;
+        let (counts, rows) = run_export(&source)?;
+        assert_eq!(
+            (counts.deployed, counts.excluded, counts.unclassified),
+            (5, 1, 2)
+        );
+        assert_eq!(counts.unclassified_kinds.get(kind), Some(&2));
+        assert_eq!(
+            ids(&rows),
+            [
+                Some("i-pending"),
+                Some("i-running"),
+                Some("i-stopping"),
+                Some("i-stopped"),
+                Some("i-shutting-down"),
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn counts_allocated_elastic_ips_once_regardless_of_association() -> Result<()> {
+        let source = export(&[
+            (
+                "AWS::EC2::EIP",
+                "192.0.2.1",
+                map(vec![
+                    ("PublicIp", text_value("192.0.2.1")),
+                    ("AllocationId", text_value("eipalloc-1")),
+                    ("AssociationId", text_value("eipassoc-1")),
+                ]),
+            ),
+            (
+                "AWS::EC2::EIP",
+                "192.0.2.2",
+                map(vec![
+                    ("PublicIp", text_value("192.0.2.2")),
+                    ("AllocationId", text_value("eipalloc-2")),
+                ]),
+            ),
+            (
+                "AWS::ApiOnly::Ec2AddressAttribute",
+                "eipalloc-1",
+                map(vec![
+                    ("AllocationId", text_value("eipalloc-1")),
+                    ("PtrRecord", text_value("fixture.example")),
+                ]),
+            ),
+        ])?;
+        let (counts, rows) = run_export(&source)?;
+        assert_eq!(counts.deployed, 2);
+        assert_eq!(counts.excluded, 1);
+        assert_eq!(counts.unclassified, 0);
+        assert_eq!(ids(&rows), [Some("192.0.2.1"), Some("192.0.2.2")]);
+        Ok(())
     }
 
     #[test]
