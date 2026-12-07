@@ -93,6 +93,10 @@ impl Permissions {
         }
         Ok(authority)
     }
+    pub(super) fn is_tag_endpoint(&self, lease: &super::WorkLease) -> bool {
+        matches!(self.checked_stage(lease), Ok((_, stages::Output::Tags)))
+    }
+
     pub(super) fn validate_completion(&self, lease: &super::WorkLease) -> Result<(), StoreError> {
         self.checked_stage(lease).map(|_| ())
     }

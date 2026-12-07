@@ -168,3 +168,109 @@ async fn given_invalid_tag_pairs_or_missing_completion_when_decoded_then_known_s
     database.finish().await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn failed_tag_refresh_preserves_last_complete_snapshot_until_recovery() -> TestResult {
+    use inventory_engine::inventory::WorkSpec;
+    use sqlx::{Connection, PgConnection};
+
+    let compiled = iam()?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup("iam", "ListRoleTags")
+        .ok_or("tag endpoint missing")?;
+    let (database, store, owner, sweep) = seeded(&compiled, "tag-refresh-failed").await?;
+    let lease = claim(&store, &sweep, 2).await?;
+    let recovery = SweepId::new("tag-refresh-recovery".to_owned())?;
+    let older = SweepId::new("tag-refresh-late-failure".to_owned())?;
+    let late_work = WorkSpec::new(
+        older.clone(),
+        lease.scope().clone(),
+        None,
+        lease.bindings().to_vec(),
+    )?;
+    let work = WorkSpec::new(
+        recovery.clone(),
+        lease.scope().clone(),
+        None,
+        lease.bindings().to_vec(),
+    )?;
+    store
+        .finish_scope(
+            lease,
+            ScopeOutcome::Inaccessible,
+            3,
+            Some("tag read denied"),
+        )
+        .await?;
+
+    let mut connection = PgConnection::connect(database.url()).await?;
+    let observation = "SELECT coverage,observed_at,last_complete_at FROM inventory.tag_observations WHERE (account,region,kind,id)=($1,$2,$3,$4)";
+    let read = || {
+        sqlx::query_as::<_, (String, i64, Option<i64>)>(observation)
+            .bind(owner.account.as_str())
+            .bind(owner.region.as_str())
+            .bind(owner.kind.as_str())
+            .bind(owner.id.as_str())
+    };
+    assert_eq!(
+        read().fetch_one(&mut connection).await?,
+        ("failed".to_owned(), 3, Some(1))
+    );
+    assert_eq!(
+        tags(&store, &owner).await?,
+        vec![("known".into(), "old".into())]
+    );
+
+    store.seed_works(&[work]).await?;
+    let lease = claim(&store, &recovery, 4).await?;
+    let response = xml(plan, Some(&[]), None).await?;
+    let parts = consume(&catalog, &lease, response, 10)?;
+    commit(&store, lease, parts, 5).await?;
+    assert_eq!(
+        read().fetch_one(&mut connection).await?,
+        ("complete".to_owned(), 5, Some(5))
+    );
+    assert!(tags(&store, &owner).await?.is_empty());
+
+    store.seed_works(&[late_work]).await?;
+    let late_lease = claim(&store, &older, 3).await?;
+    store
+        .finish_scope(late_lease, ScopeOutcome::Failed, 4, None)
+        .await?;
+    assert_eq!(
+        read().fetch_one(&mut connection).await?,
+        ("complete".to_owned(), 5, Some(5))
+    );
+    assert!(tags(&store, &owner).await?.is_empty());
+
+    let enumeration = SweepId::new("tag-refresh-unrelated-failure".to_owned())?;
+    let root = ScopeKey::new(
+        owner.account.clone(),
+        owner.region.clone(),
+        ServiceId::parse("iam")?,
+        OperationId::parse("ListRoles")?,
+        None,
+    )?;
+    store
+        .seed_works(&[WorkSpec::new(
+            enumeration.clone(),
+            root,
+            None,
+            empty()?.into_bytes(),
+        )?])
+        .await?;
+    let unrelated = claim(&store, &enumeration, 6).await?;
+    store
+        .finish_scope(unrelated, ScopeOutcome::Failed, 7, None)
+        .await?;
+    assert_eq!(
+        read().fetch_one(&mut connection).await?,
+        ("complete".to_owned(), 5, Some(5))
+    );
+    connection.close().await?;
+    store.close().await;
+    database.finish().await?;
+    Ok(())
+}
