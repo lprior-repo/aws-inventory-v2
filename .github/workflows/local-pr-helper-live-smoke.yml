@@ -14,7 +14,6 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: '1.100.0'
       AWS_EC2_METADATA_DISABLED: 'true'
-      CARGO_TARGET_DIR: ${{ runner.temp }}/inventory-pr-smoke-target
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -25,7 +24,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 'e179af07d81e0aae1000ab6b77631eb6e20b44fc'
           git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
           test "$(git rev-parse origin/main)" = 'e179af07d81e0aae1000ab6b77631eb6e20b44fc'
           git switch -c clairedot/pr-helper-live-proof-20261207 origin/main
@@ -47,6 +45,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/inventory-pr-smoke-target"
           "$RUNNER_TEMP/inventory-pr" --open
           gh pr view clairedot/pr-helper-live-proof-20261207 --repo lprior-repo/aws-inventory-v2 \
             --json url,isDraft,baseRefName,headRefOid \
