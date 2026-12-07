@@ -77,12 +77,18 @@ script_mod! {
         draw_text.text_style: theme.font_code
     }
 
+    // Detail values that act as filters. Their text starts on the same column as
+    // the FieldKey/FieldValue labels (Label padding is 3) and ellipsizes inside
+    // the inspector instead of running past its edge.
     mod.widgets.DetailLink = InventoryButton{
         width: Fill height: 22
+        margin: 0
         align: Align{x: 0.0 y: 0.5}
         label_align: Align{x: 0.0 y: 0.5}
-        padding: Inset{left: 0 right: 2 top: 0 bottom: 0}
+        padding: Inset{left: 3 right: 3 top: 0 bottom: 0}
         draw_text +: {
+            max_lines: 1
+            text_overflow: Ellipsis
             color: #55d9cb
             color_hover: theme.color_white
             color_down: theme.color_white
@@ -130,12 +136,17 @@ script_mod! {
         draw_bg.color: theme.color_focus
     }
 
+    // Rail facet chips fill their row exactly (no vertical margin, which used to
+    // push the bottom border out of the 26px row) and ellipsize long values.
     mod.widgets.FilterChip = InventoryButton{
         width: Fill height: 26
+        margin: 0
         align: Align{x: 0.0 y: 0.5}
         label_align: Align{x: 0.0 y: 0.5}
-        padding: Inset{left: 2 right: 4 top: 0 bottom: 0}
+        padding: Inset{left: 7 right: 6 top: 0 bottom: 0}
         draw_text +: {
+            max_lines: 1
+            text_overflow: Ellipsis
             color: theme.color_text
             color_hover: theme.color_white
             color_down: theme.color_white
@@ -152,6 +163,36 @@ script_mod! {
             border_color_focus: #55d9cb
             border_color_empty: #203d4c
             border_radius: theme.radius_s
+        }
+    }
+
+    // A checkbox whose mark box reads clearly on the dark rail in both states.
+    mod.widgets.RailCheck = CheckBoxFlat{
+        width: Fill height: 26
+        padding: Inset{left: 2 right: 2 top: 0 bottom: 0}
+        align: Align{x: 0.0 y: 0.5}
+        label_walk: Walk{width: Fit height: Fit margin: Inset{left: 23}}
+        draw_bg +: {
+            size: 15.0
+            border_size: 1.0
+            border_radius: 3.0
+            color: #0d2431
+            color_hover: #122e3d
+            color_down: #1a3e4b
+            color_active: #1a4a52
+            color_focus: #0d2431
+            border_color: #6f8f9c
+            border_color_hover: #9fc3cb
+            border_color_down: #55d9cb
+            border_color_active: #55d9cb
+            border_color_focus: #55d9cb
+            mark_color_active: #e8fffb
+            mark_color_active_hover: #ffffff
+            mark_color_focus: #e8fffb
+        }
+        draw_text +: {
+            color: theme.color_text
+            text_style +: {font_size: theme.font_size_p}
         }
     }
 

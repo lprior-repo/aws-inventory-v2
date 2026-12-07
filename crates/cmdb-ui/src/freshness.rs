@@ -24,6 +24,8 @@ pub struct FreshnessRow {
 pub struct FreshnessPanel {
     pub summary: String,
     pub total_scopes: u64,
+    /// Scopes matching the loaded query; `rows` lists at most the page limit.
+    pub matching_scopes: u64,
     pub counts: ScopeOutcomeCounts,
     pub rows: Vec<FreshnessRow>,
     pub truncated: bool,
@@ -87,9 +89,10 @@ impl FreshnessPanel {
                 counts.unobserved
             ),
             total_scopes: report.total_scopes,
+            matching_scopes: report.matching_scopes,
             counts,
             rows: report.scopes.iter().map(row).collect(),
-            truncated: report.total_scopes > listed,
+            truncated: report.matching_scopes > listed,
         }
     }
 
@@ -142,6 +145,7 @@ mod tests {
                 scope(ScopeOutcome::Failed, 1_000, None),
             ],
             total_scopes: 2,
+            matching_scopes: 2,
             counts: ScopeOutcomeCounts {
                 partial: 1,
                 failed: 1,
@@ -193,6 +197,7 @@ mod tests {
             now_ms: 0,
             scopes: vec![parented],
             total_scopes: 5,
+            matching_scopes: 5,
             counts: ScopeOutcomeCounts {
                 complete: 5,
                 ..ScopeOutcomeCounts::default()

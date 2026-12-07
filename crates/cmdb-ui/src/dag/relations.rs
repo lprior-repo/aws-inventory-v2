@@ -4,17 +4,36 @@ use std::collections::BTreeMap;
 
 use super::graph::DagGraph;
 
-/// What links one focused node pair, e.g. `in-vpc · aws`.
+/// Fewest edges sharing one end and one relation text that are named by a
+/// single bundled chip instead of one chip per edge.
+const BUNDLE_MIN: usize = 3;
+
+/// Where along its edge a label's chip belongs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LabelAnchor {
+    /// One edge: the chip sits on the curve's middle.
+    Middle,
+    /// Names every edge converging on `to`: the chip sits by the target.
+    Target,
+    /// Names every edge leaving `from`: the chip sits by the source.
+    Source,
+}
+
+/// What links one focused node pair, e.g. `in-vpc · aws`, or a bundle of
+/// same-named edges sharing one end, e.g. `in-vpc · aws ×18`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EdgeLabel {
     pub from: usize,
     pub to: usize,
     pub text: String,
+    pub anchor: LabelAnchor,
 }
 
 /// Labels every edge whose two ends are both `related`, so focus mode can say
 /// how resources relate, not only that they do. Parallel relations between
-/// one pair merge into a single label (`contains / in-vpc · aws`).
+/// one pair merge into a single label (`contains / in-vpc · aws`); a fan of
+/// `BUNDLE_MIN` or more same-named edges into (or out of) one node shares
+/// one counted label, so a VPC with 18 members shows one chip, not 18.
 pub fn relation_labels(graph: &DagGraph, related: &[bool]) -> Vec<EdgeLabel> {
     let marked = |index: usize| related.get(index).copied().unwrap_or(false);
     let mut pairs: BTreeMap<(usize, usize), Vec<String>> = BTreeMap::new();
@@ -32,14 +51,69 @@ pub fn relation_labels(graph: &DagGraph, related: &[bool]) -> Vec<EdgeLabel> {
             texts.push(text);
         }
     }
-    pairs
+    let labels: Vec<EdgeLabel> = pairs
         .into_iter()
         .map(|((from, to), texts)| EdgeLabel {
             from,
             to,
             text: texts.join(" / "),
+            anchor: LabelAnchor::Middle,
         })
-        .collect()
+        .collect();
+    bundled(labels)
+}
+
+/// Collapses each fan of at least `BUNDLE_MIN` same-text labels sharing a
+/// target (first) or, among the rest, a source into its first label, counted.
+fn bundled(labels: Vec<EdgeLabel>) -> Vec<EdgeLabel> {
+    // Per label: the fan it joined, as (anchor, first member, members).
+    let mut groups: Vec<Option<(LabelAnchor, usize, usize)>> = vec![None; labels.len()];
+    for anchor in [LabelAnchor::Target, LabelAnchor::Source] {
+        // (shared end, text) → (members, first member)
+        let mut fans: BTreeMap<(usize, &str), (usize, usize)> = BTreeMap::new();
+        for (index, label) in labels.iter().enumerate() {
+            if groups.get(index).is_some_and(Option::is_some) {
+                continue;
+            }
+            let fan = fans
+                .entry((shared_end(label, anchor), label.text.as_str()))
+                .or_insert((0, index));
+            fan.0 = fan.0.saturating_add(1);
+        }
+        for (index, label) in labels.iter().enumerate() {
+            let Some(&(members, first)) =
+                fans.get(&(shared_end(label, anchor), label.text.as_str()))
+            else {
+                continue;
+            };
+            if let Some(group) = groups.get_mut(index)
+                && group.is_none()
+                && members >= BUNDLE_MIN
+            {
+                *group = Some((anchor, first, members));
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(labels.len());
+    for (index, mut label) in labels.into_iter().enumerate() {
+        match groups.get(index).copied().flatten() {
+            None => out.push(label),
+            Some((anchor, first, members)) if first == index => {
+                label.text = format!("{} ×{members}", label.text);
+                label.anchor = anchor;
+                out.push(label);
+            }
+            Some(_) => {}
+        }
+    }
+    out
+}
+
+fn shared_end(label: &EdgeLabel, anchor: LabelAnchor) -> usize {
+    match anchor {
+        LabelAnchor::Source => label.from,
+        LabelAnchor::Target | LabelAnchor::Middle => label.to,
+    }
 }
 
 /// Marks every node on a directed path through `root`: its ancestors
@@ -180,6 +254,67 @@ mod tests {
                 expect("a", "vpc", "in-vpc · aws / routes-to"),
                 expect("a", "tag", "tagged · aws"),
             ]
+        );
+    }
+
+    fn label(from: usize, to: usize, text: &str) -> EdgeLabel {
+        EdgeLabel {
+            from,
+            to,
+            text: text.to_owned(),
+            anchor: LabelAnchor::Middle,
+        }
+    }
+
+    #[test]
+    fn fan_in_of_same_named_edges_shares_one_counted_label_by_the_target() {
+        // Members 1..=4 are IN_VPC of 0; 5 is something else; 6 → 7 is unrelated.
+        let mut labels: Vec<EdgeLabel> = (1..=4).map(|from| label(from, 0, "IN_VPC")).collect();
+        labels.push(label(5, 0, "ASSOCIATED_WITH"));
+        labels.push(label(6, 7, "IN_VPC"));
+        assert_eq!(
+            bundled(labels),
+            [
+                EdgeLabel {
+                    anchor: LabelAnchor::Target,
+                    ..label(1, 0, "IN_VPC ×4")
+                },
+                label(5, 0, "ASSOCIATED_WITH"),
+                label(6, 7, "IN_VPC"),
+            ]
+        );
+    }
+
+    #[test]
+    fn fan_out_bundles_only_edges_no_fan_in_claimed() {
+        // 0 → {1,2,3} "contains" fans out; 1 also receives two more
+        // "contains", so 0 → 1 joins 1's fan-in and the fan-out keeps two,
+        // below the bundle size: they stay single labels.
+        let labels = vec![
+            label(0, 1, "contains"),
+            label(0, 2, "contains"),
+            label(0, 3, "contains"),
+            label(8, 1, "contains"),
+            label(9, 1, "contains"),
+        ];
+        assert_eq!(
+            bundled(labels),
+            [
+                EdgeLabel {
+                    anchor: LabelAnchor::Target,
+                    ..label(0, 1, "contains ×3")
+                },
+                label(0, 2, "contains"),
+                label(0, 3, "contains"),
+            ]
+        );
+        let fan_out: Vec<EdgeLabel> = (1..=3).map(|to| label(0, to, "contains")).collect();
+        assert_eq!(
+            bundled(fan_out),
+            [EdgeLabel {
+                anchor: LabelAnchor::Source,
+                ..label(0, 1, "contains ×3")
+            }]
         );
     }
 }

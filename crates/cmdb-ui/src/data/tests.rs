@@ -49,6 +49,55 @@ fn page_replacement_selects_first_and_preserves_visible_selection() {
 }
 
 #[test]
+fn search_page_selects_the_deployed_resource_over_an_api_only_record_with_the_same_id() {
+    let mut data = Data::default();
+    data.set_filter(Filter {
+        query: " VPC-064 ".to_owned(),
+        ..Filter::default()
+    });
+    let page = || {
+        vec![
+            row(
+                "111111111111",
+                "AWS::ApiOnly::Ec2ClassicLinkDnsSupport",
+                "vpc-064",
+            ),
+            row(
+                "111111111111",
+                "AWS::ApiOnly::Ec2TagDescription",
+                "vpc-064-tags",
+            ),
+            row("111111111111", "AWS::EC2::VPC", "vpc-064"),
+        ]
+    };
+    data.replace_page(page(), 3, false);
+    assert_eq!(
+        data.selected_row().map(|value| value.kind.as_str()),
+        Some("AWS::EC2::VPC")
+    );
+
+    // An explicit choice survives a refresh of the same search.
+    assert!(data.select_visible(0));
+    data.replace_page(page(), 3, false);
+    assert_eq!(
+        data.selected_row().map(|value| value.kind.as_str()),
+        Some("AWS::ApiOnly::Ec2ClassicLinkDnsSupport")
+    );
+
+    // Without an exact match the first row in keyset order stays the default.
+    let mut partial = Data::default();
+    partial.set_filter(Filter {
+        query: "vpc-0".to_owned(),
+        ..Filter::default()
+    });
+    partial.replace_page(page(), 3, false);
+    assert_eq!(
+        partial.selected_row().map(|value| value.kind.as_str()),
+        Some("AWS::ApiOnly::Ec2ClassicLinkDnsSupport")
+    );
+}
+
+#[test]
 fn visual_node_count_includes_only_a_missing_selected_fallback() {
     let mut data = Data::default();
     assert_eq!(data.visual_node_count(), 0);

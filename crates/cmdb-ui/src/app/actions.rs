@@ -224,15 +224,13 @@ impl App {
 
     pub(super) fn handle_filters(&mut self, cx: &mut Cx, actions: &Actions) {
         for controls in &FACET_CONTROLS {
-            for (index, &(button, _, _)) in controls.chips.iter().enumerate() {
+            for &(button, _, _) in controls.chips {
                 if !self.ui.button(cx, button).clicked(actions) {
                     continue;
                 }
-                let value = self
-                    .table(cx)
-                    .borrow::<ResourceTable>()
-                    .and_then(|table| table.options(controls.facet).into_iter().nth(index));
-                if let Some(value) = value {
+                // The chip shows the value it filters by (see `chrome::displayed_options`).
+                let value = self.ui.widget(cx, button).text();
+                if !value.is_empty() {
                     let mut filter = self.filter(cx);
                     let slot = controls.value_mut(&mut filter);
                     *slot = (slot.as_ref() != Some(&value)).then_some(value);
@@ -329,6 +327,9 @@ impl AppMain for App {
             return;
         }
         self.prepare_event(cx, event);
+        if let Event::WindowGeomChange(change) = event {
+            self.fit_top_bar(cx, change.new_geom.inner_size.x);
+        }
         self.animate_scene(cx, event);
         self.handle_keyboard_navigation(cx, event);
         self.step_frame_harness(cx, event);
@@ -354,7 +355,9 @@ impl App {
             self.focus_resource_search(cx);
             return;
         }
-        if cx.key_focus_takes_text() {
+        // Alt+↑/↓ is the advertised way to step through results while typing a
+        // filter, so the resource search keeps it; other text inputs own their keys.
+        if cx.key_focus_takes_text() && !self.ui.widget(cx, ids!(search_input)).key_focus(cx) {
             return;
         }
         if !key.modifiers.alt || key.modifiers.control || key.modifiers.logo {

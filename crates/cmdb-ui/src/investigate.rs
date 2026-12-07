@@ -1,3 +1,4 @@
+mod fields;
 mod tree;
 mod worker;
 
@@ -8,31 +9,99 @@ pub use tree::InvestigationRecord;
 use tree::{DiffKind, FieldDiff, MAX_DETAIL_TEXT_BYTES, VisibleNode, compare_values};
 use worker::{InvestigationReader, ReaderEvent, RequestData};
 
+/// Horizontal step per tree level; matches the 18px column the connector shader draws.
+const TREE_INDENT_STEP: f64 = 18.0;
+const TREE_MAX_INDENT_LEVELS: usize = 12;
+/// Indent plus label width, so the type column lines up at every depth.
+const TREE_NAME_COLUMN: f64 = 242.0;
+const TREE_MIN_LABEL: f64 = 96.0;
+
 script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
     let InvestigationTreeRow = View{
         width: Fill height: 31
+        flow: Down
         row_head := RoundedView{
             width: Fill height: 30
             flow: Right spacing: 0
             align: Align{y: 0.5}
             padding: Inset{left: 0 right: 8 top: 0 bottom: 0}
             draw_bg.color: #00000000
+            // A View reports finger/hover actions only when it has a cursor;
+            // without one, row selection and hover never fired.
+            cursor: MouseCursor.Hand
+            // Connectors are shapes, not box-drawing glyphs: the bundled UI
+            // fonts lack them, so text connectors painted as tofu.
+            tree_indent := SolidView{
+                width: 0 height: Fill
+                draw_bg +: {
+                    // Bit `c` of `rails` keeps a guide in column `c`; `last` ends
+                    // the row's own connector at its branch.
+                    rails: instance(0.0)
+                    last: instance(1.0)
+                    // Hard-edged 1px lines: an antialiased 1px SDF rect painted
+                    // at a fraction of its colour and the guides vanished.
+                    pixel: fn() {
+                        let p = self.pos * self.rect_size
+                        let column = floor(p.x / 18.0)
+                        let own = floor(self.rect_size.x / 18.0 + 0.5) - 1.0
+                        let x = column * 18.0 + 8.0
+                        let mid = floor(self.rect_size.y * 0.5)
+                        let on_guide = p.x >= x && p.x < x + 1.0
+                        if column >= own {
+                            let stem_end = mix(self.rect_size.y, mid + 1.0, self.last)
+                            let on_stem = on_guide && p.y < stem_end
+                            let on_branch = p.x >= x && p.y >= mid && p.y < mid + 1.0
+                            if on_stem || on_branch {
+                                return #4b6f7d
+                            }
+                        } else {
+                            let bit = fract(floor(self.rails / pow(2.0, column)) * 0.5)
+                            if on_guide && bit > 0.25 {
+                                return #2b4653
+                            }
+                        }
+                        return vec4(0.0, 0.0, 0.0, 0.0)
+                    }
+                }
+            }
             expand := ButtonFlatter{
-                width: 27 height: 28
+                width: 18 height: 28
+                margin: 0
                 padding: 0
-                text: " "
-                draw_text +: {
-                    color: #829aa8
-                    color_hover: #eaf5f5
-                    color_down: #ffffff
-                    text_style: theme.font_code
+                text: ""
+                draw_bg +: {
+                    open: instance(0.0)
+                    leaf: instance(0.0)
+                    pixel: fn() {
+                        let sdf = Sdf2d.viewport(self.pos * self.rect_size)
+                        let cx = self.rect_size.x * 0.5
+                        let cy = self.rect_size.y * 0.5
+                        if self.leaf > 0.5 {
+                            sdf.circle(cx, cy, 1.75)
+                            sdf.fill(#56717d)
+                        } else {
+                            let s = 3.5
+                            if self.open > 0.5 {
+                                sdf.move_to(cx - s, cy - s * 0.5)
+                                sdf.line_to(cx, cy + s * 0.5)
+                                sdf.line_to(cx + s, cy - s * 0.5)
+                            } else {
+                                sdf.move_to(cx - s * 0.5, cy - s)
+                                sdf.line_to(cx + s * 0.5, cy)
+                                sdf.line_to(cx - s * 0.5, cy + s)
+                            }
+                            sdf.stroke(mix(#8fa9b5, #eaf5f5, self.hover), 1.5)
+                        }
+                        return sdf.result
+                    }
                 }
             }
             node_label := Label{
-                width: 220 height: Fit
+                width: 242 height: Fit
+                margin: Inset{left: 4}
                 max_lines: 1 text_overflow: Ellipsis
                 text: ""
                 draw_text.color: #d8e3e8
@@ -135,7 +204,7 @@ script_mod! {
             View{width: Fill height: Fit flow: Right spacing: 10 align: Align{y: 0.5}
                 pin_comparison := ButtonFlatter{width: Fit height: 27 text: "Pin current" padding: Inset{left: 10 right: 10 top: 0 bottom: 0} draw_text +: {color: #67d7c9 color_hover: #ffffff}}
                 clear_comparison := ButtonFlatter{width: Fit height: 27 text: "Clear pin" padding: Inset{left: 10 right: 10 top: 0 bottom: 0} draw_text +: {color: #8ba5af color_hover: #e9f3f4}}
-                trace_comparison := ButtonFlatter{width: Fit height: 27 text: "Find path A → B" padding: Inset{left: 9 right: 9 top: 0 bottom: 0} draw_text +: {color: #67d7c9 color_hover: #ffffff}}
+                trace_comparison := ButtonFlatter{width: Fit height: 27 text: "Find path A → B" enabled: false padding: Inset{left: 9 right: 9 top: 0 bottom: 0} draw_text +: {color: #67d7c9 color_hover: #ffffff}}
                 View{width: Fill height: 1}
                 diff_previous := ButtonFlatter{width: Fit height: 27 text: "‹" draw_text +: {color: #8ba5af color_hover: #ffffff}}
                 diff_next := ButtonFlatter{width: Fit height: 27 text: "›" draw_text +: {color: #8ba5af color_hover: #ffffff}}
@@ -381,15 +450,15 @@ impl InvestigationPanel {
                     } else {
                         self.state = PanelState::Oversized;
                     }
+                    let status = match (self.state, record.fields.unavailable_reason()) {
+                        (PanelState::Ready, None) => "Record ready",
+                        (PanelState::Ready, Some(_)) => "Record ready · field IDs only",
+                        _ => "Metadata ready · value too large",
+                    };
                     self.record = Some(record);
-                    self.view.label(cx, ids!(record_action_status)).set_text(
-                        cx,
-                        if self.state == PanelState::Ready {
-                            "Record ready"
-                        } else {
-                            "Metadata ready · value too large"
-                        },
-                    );
+                    self.view
+                        .label(cx, ids!(record_action_status))
+                        .set_text(cx, status);
                     self.refresh_comparison();
                     self.rebuild_rows();
                 }
@@ -585,10 +654,14 @@ impl InvestigationPanel {
                     "{} bytes  ·  BLAKE3 {}",
                     record.record_bytes, record.content_hash
                 );
-                if record.value.is_none() {
+                let facts = if record.value.is_none() {
                     format!("{facts}  ·  Value detail limited to 256 KiB")
                 } else {
                     facts
+                };
+                match record.fields.unavailable_reason() {
+                    Some(reason) => format!("{facts}  ·  Field names unavailable: {reason}"),
+                    None => facts,
                 }
             },
         );
@@ -677,9 +750,16 @@ impl InvestigationPanel {
                     DiffKind::Removed => "Removed",
                     DiffKind::Changed => "Changed",
                 };
+                let display = self
+                    .record
+                    .as_ref()
+                    .or(self.pinned_record.as_ref())
+                    .map_or_else(
+                        || diff.path.clone(),
+                        |record| record.display_path(&diff.path),
+                    );
                 format!(
-                    "{kind} · {} · {} / {}",
-                    diff.path,
+                    "{kind} · {display} · {} / {}",
                     self.difference_index.saturating_add(1),
                     self.differences.len()
                 )
@@ -701,15 +781,14 @@ impl InvestigationPanel {
         let selected = self.record.as_ref().and_then(|record| {
             record.value_at(&self.selected_path).map(|value| {
                 (
-                    value,
+                    record.display_path(&self.selected_path),
                     tree::describe_value(value),
                     record.pretty_value(&self.selected_path),
                 )
             })
         });
-        if let Some((_, (kind, _preview, _child_count), formatted)) = selected {
-            view.label(cx, ids!(selected_path))
-                .set_text(cx, &self.selected_path);
+        if let Some((display, (kind, _preview, _child_count), formatted)) = selected {
+            view.label(cx, ids!(selected_path)).set_text(cx, &display);
             view.label(cx, ids!(selected_type)).set_text(cx, kind);
             let mut text = formatted.unwrap_or_default();
             if text.len() > MAX_DETAIL_TEXT_BYTES {
@@ -812,7 +891,13 @@ impl InvestigationPanel {
     fn handle_tree_actions(&mut self, cx: &mut Cx, actions: &Actions) {
         let list = self.view.portal_list(cx, ids!(tree_list));
         let mut clicked = None;
+        let row_state = (self.hover, self.pressed);
         for (index, item) in list.items_with_actions(actions) {
+            // The chevron captures its own press, so it is read as a button click,
+            // while a press anywhere else on the row selects it.
+            if item.button(cx, ids!(expand)).clicked(actions) {
+                clicked = Some((index, true));
+            }
             let head = item.view(cx, ids!(row_head));
             if head.finger_hover_in(actions).is_some() && self.hover != Some(index) {
                 self.hover = Some(index);
@@ -827,13 +912,15 @@ impl InvestigationPanel {
             }
             if let Some(up) = head.finger_up(actions) {
                 if up.is_over && up.device.is_primary_hit() && self.pressed == Some(index) {
-                    let toggle = item.button(cx, ids!(expand)).clicked(actions);
-                    clicked = Some((index, toggle));
+                    clicked = Some((index, false));
                 }
                 self.pressed = None;
             }
         }
         let Some((index, toggle)) = clicked else {
+            if (self.hover, self.pressed) != row_state {
+                self.view.redraw(cx);
+            }
             return;
         };
         let Some(row) = self.rows.get(index) else {
@@ -854,7 +941,11 @@ impl InvestigationPanel {
     fn draw_rows(&self, cx: &mut Cx2d, list: &mut PortalList) {
         if self.rows.is_empty() {
             list.set_item_range(cx, 0, 1);
+            // PortalList keeps asking past the range until an item draws nothing.
             while let Some(item_id) = list.next_visible_item(cx) {
+                if item_id != 0 {
+                    continue;
+                }
                 let item = list.item(cx, item_id, id!(Empty));
                 let message = if self.state == PanelState::Ready && !self.search.is_empty() {
                     "No fields match this search."
@@ -872,21 +963,26 @@ impl InvestigationPanel {
                 continue;
             };
             let item = list.item(cx, index, id!(Row));
-            item.button(cx, ids!(expand)).set_text(
-                cx,
-                if row.expandable {
-                    if row.expanded { "⌄" } else { "›" }
-                } else {
-                    "·"
-                },
-            );
-            let prefix = if row.depth == 0 {
-                String::new()
-            } else {
-                format!("{}└ ", "  ".repeat(row.depth))
+            let (open, leaf) = match (row.expandable, row.expanded) {
+                (false, _) => (0.0, 1.0),
+                (true, expanded) => (if expanded { 1.0 } else { 0.0 }, 0.0),
             };
-            item.label(cx, ids!(node_label))
-                .set_text(cx, &format!("{prefix}{}", row.label));
+            let mut expand = item.button(cx, ids!(expand));
+            script_apply_eval!(cx, expand, { draw_bg +: { open: #(open) leaf: #(leaf) } });
+            // Deep paths keep a bounded indent so the label column stays readable.
+            let levels = u16::try_from(row.depth.min(TREE_MAX_INDENT_LEVELS)).unwrap_or(0);
+            let indent = f64::from(levels) * TREE_INDENT_STEP;
+            let mut tree_indent = item.view(cx, ids!(tree_indent));
+            let rails = f64::from(row.rails);
+            let last = if row.last_sibling { 1.0 } else { 0.0 };
+            script_apply_eval!(cx, tree_indent, {
+                width: #(indent)
+                draw_bg +: { rails: #(rails) last: #(last) }
+            });
+            let label_width = (TREE_NAME_COLUMN - indent).max(TREE_MIN_LABEL);
+            let mut label = item.label(cx, ids!(node_label));
+            script_apply_eval!(cx, label, { width: #(label_width) });
+            label.set_text(cx, &row.label);
             item.label(cx, ids!(node_kind)).set_text(cx, row.kind);
             item.label(cx, ids!(node_preview))
                 .set_text(cx, &row.preview);

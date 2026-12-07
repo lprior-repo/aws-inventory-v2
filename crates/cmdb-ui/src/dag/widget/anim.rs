@@ -37,7 +37,8 @@ impl DagView {
             .map_or(1.0 / 60.0, |last| (time - last).clamp(0.0, MAX_STEP));
         self.last_tick = Some(time);
         if self.camera.is_active() {
-            self.view = self.camera.step(self.view, self.rect, dt);
+            let stepped = self.camera.step(self.view, self.rect, dt);
+            self.view = self.bounded(stepped);
         }
         self.hover_fade.step(HOVER_RATE, dt);
         self.focus_fade.step(FOCUS_RATE, dt);

@@ -67,11 +67,12 @@ fn moved(view: &mut DagView, cx: &mut Cx, abs: DVec2, time: f64) {
         drag.last_time = time;
     }
     view.drag = Some(drag);
-    view.view = ViewTransform {
+    let panned = ViewTransform {
         scale: view.view.scale,
         offset: drag.start_offset,
     }
     .panned(delta);
+    view.view = view.bounded(panned);
     view.redraw(cx);
 }
 
@@ -177,7 +178,7 @@ fn zoom_at(view: &mut DagView, cx: &mut Cx, scroll: f64, anchor: DVec2) {
     let base = if scroll > 0.0 { 0.9_f64 } else { 1.0 / 0.9 };
     let factor = f32_of(base.powf(steps));
     if view.reduced_motion {
-        view.view = view.view.zoomed(factor, anchor, view.rect);
+        view.view = view.bounded(view.view.zoomed(factor, anchor, view.rect));
         view.redraw(cx);
     } else {
         view.camera.zoom_by(view.view, factor, anchor);

@@ -15,7 +15,7 @@ click path=map_focus
 expect_text path=map_focus "Exit map focus"
 sleep_frames 24
 snapshot connection-map-focus
-click 1072 584
+click 1072 546
 sleep_frames 20
 click path=map_focus
 expect_text path=detail_id "vpc-0cc003"

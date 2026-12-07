@@ -1,3 +1,7 @@
+/// Kind namespace for records the collector reads from plain APIs rather than
+/// from a reviewed CloudFormation resource type.
+const API_ONLY_KIND_PREFIX: &str = "AWS::ApiOnly::";
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Row {
     pub account: String,
@@ -83,9 +87,27 @@ impl Data {
         self.more_pending = false;
         self.selected = previous
             .and_then(|key| self.rows.iter().find(|row| row.key == key).cloned())
-            .or_else(|| self.rows.first().cloned());
+            .or_else(|| self.preferred_row().cloned());
         self.graph = Graph::default();
         self.graph_error = None;
+    }
+
+    /// Default selection for a fresh page. Rows arrive in keyset order, so an
+    /// `AWS::ApiOnly::` record sharing an ID with the real CloudFormation
+    /// resource (e.g. a VPC's ClassicLink DNS status) sorts first; a search for
+    /// that exact ID or name should land on the deployed resource instead.
+    fn preferred_row(&self) -> Option<&Row> {
+        let query = self.filter.query.trim();
+        if query.is_empty() {
+            return self.rows.first();
+        }
+        self.rows
+            .iter()
+            .filter(|row| {
+                row.id.eq_ignore_ascii_case(query) || row.name.eq_ignore_ascii_case(query)
+            })
+            .min_by_key(|row| row.kind.starts_with(API_ONLY_KIND_PREFIX))
+            .or_else(|| self.rows.first())
     }
 
     /// True when the worker has a continuation cursor for the current filter.

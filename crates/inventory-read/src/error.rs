@@ -26,6 +26,8 @@ pub enum StoreError {
     PageBudget,
     #[error("stored SQL table name is invalid")]
     SqlName,
+    #[error("stored reviewed catalog {0}")]
+    ReviewedCatalog(&'static str),
 }
 
 #[derive(Debug, thiserror::Error)]

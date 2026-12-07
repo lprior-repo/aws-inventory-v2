@@ -172,11 +172,32 @@ pub struct ScopeOutcomeCounts {
     pub unobserved: u64,
 }
 
+/// Which latest scope outcomes a freshness query lists.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ScopeOutcomeSelection {
+    #[default]
+    All,
+    /// Every outcome except `complete`.
+    Actionable,
+    Only(inventory_core::inventory::ScopeOutcome),
+}
+
+/// Filters applied to every stored scope before the freshness page is cut.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ScopeFreshnessQuery {
+    pub outcomes: ScopeOutcomeSelection,
+    /// Case-insensitive substring of `account/region service:operation sweep`;
+    /// blank matches every scope.
+    pub search: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct ScopeFreshnessReport {
     pub now_ms: i64,
     pub scopes: Vec<ScopeFreshness>,
     pub total_scopes: u64,
+    /// Scopes matching the query; `scopes` holds at most the page limit of them.
+    pub matching_scopes: u64,
     pub counts: ScopeOutcomeCounts,
 }
 

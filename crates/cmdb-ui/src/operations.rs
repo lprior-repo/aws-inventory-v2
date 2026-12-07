@@ -1,6 +1,8 @@
 use cmdb_ui::freshness::FreshnessPanel;
-use cmdb_view::Database;
-use inventory_read::model::{DatabaseCounts, LodSummary, ScopeOutcomeCounts};
+use cmdb_view::{Database, ScopeOutcome};
+use inventory_read::model::{
+    DatabaseCounts, LodSummary, ScopeFreshnessQuery, ScopeOutcomeCounts, ScopeOutcomeSelection,
+};
 use makepad_widgets::makepad_platform::thread::SignalToUI;
 use makepad_widgets::*;
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
@@ -10,51 +12,55 @@ use tokio::runtime::Builder;
 
 const SCOPE_LIMIT: usize = 250;
 const REPORT_TIMEOUT: Duration = Duration::from_secs(20);
-const OPERATIONS_ACTIONS: [(OutcomeFilter, &str, &[LiveId]); 6] = [
-    (OutcomeFilter::Complete, "COMPLETE", ids!(outcome_complete)),
-    (OutcomeFilter::Partial, "PARTIAL", ids!(outcome_partial)),
-    (
-        OutcomeFilter::Inaccessible,
-        "INACCESSIBLE",
-        ids!(outcome_inaccessible),
-    ),
-    (
-        OutcomeFilter::Unsupported,
-        "UNSUPPORTED",
-        ids!(outcome_unsupported),
-    ),
-    (OutcomeFilter::Failed, "FAILED", ids!(outcome_failed)),
-    (
-        OutcomeFilter::Unobserved,
-        "UNOBSERVED",
-        ids!(outcome_unobserved),
-    ),
+const OUTCOME_CARDS: [(OutcomeFilter, &[LiveId]); 6] = [
+    (OutcomeFilter::Complete, ids!(outcome_complete)),
+    (OutcomeFilter::Partial, ids!(outcome_partial)),
+    (OutcomeFilter::Inaccessible, ids!(outcome_inaccessible)),
+    (OutcomeFilter::Unsupported, ids!(outcome_unsupported)),
+    (OutcomeFilter::Failed, ids!(outcome_failed)),
+    (OutcomeFilter::Unobserved, ids!(outcome_unobserved)),
+];
+const QUEUE_TOGGLES: [(OutcomeFilter, &[LiveId]); 2] = [
+    (OutcomeFilter::All, ids!(ops_outcome_all)),
+    (OutcomeFilter::Actionable, ids!(ops_outcome_actionable)),
 ];
 
 script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
+    // Unselected face; `style_choice` swaps in the selected face. Focus keeps
+    // the resting face so a clicked card never falls back to the theme's grey
+    // focus fill.
     mod.widgets.OperationsMetric = ButtonFlatter{
         width: Fill height: 74
         align: Align{x: 0.0 y: 0.5}
-        padding: Inset{left: 13 right: 10 top: 0 bottom: 0}
+        padding: Inset{left: 12 right: 6 top: 0 bottom: 0}
         text: "0  COMPLETE"
         draw_bg +: {
             color: #102735
             color_hover: #153342
             color_down: #19404b
+            color_focus: #102735
             border_color: #25414d
             border_color_hover: #3e777b
             border_color_down: #55d9cb
+            border_color_focus: #25414d
             border_radius: theme.radius_s
         }
         draw_text +: {
-            color: #f1f7f7
+            color: #c9d8dc
             color_hover: #ffffff
             color_down: #ffffff
+            color_focus: #c9d8dc
             text_style: theme.font_bold{font_size: theme.type_label_s_size}
         }
+    }
+
+    mod.widgets.OperationsToggle = mod.widgets.OperationsMetric{
+        width: Fit height: 32
+        align: Align{x: 0.5 y: 0.5}
+        padding: Inset{left: 12 right: 12 top: 0 bottom: 0}
     }
 
     let OperationsScopeRow = View{
@@ -206,40 +212,24 @@ script_mod! {
                 draw_bg.border_radius: theme.radius_s
                 View{
                     width: Fill height: Fit
-                    flow: Right spacing: 12
-                    align: Align{y: 0.5}
-                    View{
+                    flow: Down spacing: 3
+                    Label{
                         width: Fill height: Fit
-                        flow: Down spacing: 3
-                        Label{
-                            width: Fill height: Fit
-                            text: "Actionable scope queue"
-                            draw_text.color: #e2eded
-                            draw_text.text_style: theme.font_title_s
-                        }
-                        ops_status := Label{
-                            width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
-                            text: "Needs attention selected · loading scope coverage…"
-                            draw_text.color: #849ca6
-                            draw_text.text_style: theme.font_body_s
-                        }
+                        text: "Scope queue"
+                        draw_text.color: #e2eded
+                        draw_text.text_style: theme.font_title_s
                     }
-                    ops_outcome_all := ButtonFlatter{
-                        width: 60 height: 28 text: "ALL"
-                        draw_text.color: #a9c0c6
-                        draw_text.color_hover: #ffffff
-                        draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
-                    }
-                    ops_outcome_actionable := ButtonFlatter{
-                        width: 112 height: 28 text: "NEEDS ATTENTION"
-                        draw_text.color: #f1c27b
-                        draw_text.color_hover: #ffffff
-                        draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
+                    ops_status := Label{
+                        width: Fill height: Fit
+                        text: "Loading NEEDS ATTENTION scopes…"
+                        draw_text.color: #849ca6
+                        draw_text.text_style: theme.font_body_s
                     }
                 }
                 View{
-                    width: Fill height: 36
+                    width: Fill height: Fit
                     flow: Right spacing: 8
+                    align: Align{y: 0.5}
                     ops_search := TextInput{
                         width: Fill height: 34
                         empty_text: "Search account, region, service, operation, or sweep"
@@ -261,6 +251,8 @@ script_mod! {
                             text_style: theme.font_body_s
                         }
                     }
+                    ops_outcome_all := mod.widgets.OperationsToggle{text: "ALL"}
+                    ops_outcome_actionable := mod.widgets.OperationsToggle{text: "NEEDS ATTENTION"}
                 }
                 View{
                     width: Fill height: 23
@@ -339,6 +331,14 @@ pub enum OutcomeFilter {
     Unobserved,
 }
 
+/// The queue the operator asked for: an outcome filter plus a search needle.
+/// Both run in PostgreSQL against every stored scope before the page is cut.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct QueueView {
+    pub filter: OutcomeFilter,
+    pub search: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OperationsAction {
     OpenScope {
@@ -354,6 +354,8 @@ pub struct OperationsReport {
     pub freshness: FreshnessPanel,
     pub counts: DatabaseCounts,
     pub lod: LodSummary,
+    /// The queue view these rows were loaded for.
+    pub view: QueueView,
 }
 
 #[derive(Default)]
@@ -366,7 +368,11 @@ enum OperationsState {
 }
 
 enum Command {
-    Refresh { target: String, request: u64 },
+    Refresh {
+        target: String,
+        request: u64,
+        view: QueueView,
+    },
     Stop,
 }
 
@@ -388,42 +394,30 @@ impl OperationsWorker {
         let thread = thread::spawn(move || {
             let runtime = Builder::new_current_thread().enable_all().build();
             while let Ok(command) = receiver.recv() {
-                match command {
-                    Command::Stop => break,
-                    Command::Refresh { target, request } => {
-                        let result = match &runtime {
-                            Ok(runtime) => runtime.block_on(async {
-                                tokio::time::timeout(REPORT_TIMEOUT, load_report(&target)).await
-                            }),
-                            Err(error) => {
-                                tracing::error!(error = %error, "operations worker runtime unavailable");
-                                if events
-                                    .send(ResultEvent {
-                                        request,
-                                        result: Err(
-                                            "Operations worker runtime unavailable".to_owned()
-                                        ),
-                                    })
-                                    .is_err()
-                                {
-                                    break;
-                                }
-                                signal.set();
-                                continue;
-                            }
-                        };
-                        let result = match result {
-                            Ok(result) => result,
-                            Err(_) => {
-                                Err("Operations report timed out after 20 seconds".to_owned())
-                            }
-                        };
-                        if events.send(ResultEvent { request, result }).is_err() {
-                            break;
-                        }
-                        signal.set();
+                let Command::Refresh {
+                    target,
+                    request,
+                    view,
+                } = command
+                else {
+                    break;
+                };
+                let result = match &runtime {
+                    Ok(runtime) => runtime
+                        .block_on(async {
+                            tokio::time::timeout(REPORT_TIMEOUT, load_report(&target, view)).await
+                        })
+                        .map_err(|_| "Operations report timed out after 20 seconds".to_owned())
+                        .and_then(|result| result),
+                    Err(error) => {
+                        tracing::error!(error = %error, "operations worker runtime unavailable");
+                        Err("Operations worker runtime unavailable".to_owned())
                     }
+                };
+                if events.send(ResultEvent { request, result }).is_err() {
+                    break;
                 }
+                signal.set();
             }
         });
         Self {
@@ -433,9 +427,13 @@ impl OperationsWorker {
         }
     }
 
-    fn refresh(&self, target: String, request: u64) -> Result<(), String> {
+    fn refresh(&self, target: String, request: u64, view: QueueView) -> Result<(), String> {
         self.commands
-            .try_send(Command::Refresh { target, request })
+            .try_send(Command::Refresh {
+                target,
+                request,
+                view,
+            })
             .map_err(|error| match error {
                 TrySendError::Full(_) => "An operations refresh is already queued".to_owned(),
                 TrySendError::Disconnected(_) => "Operations worker stopped".to_owned(),
@@ -492,11 +490,7 @@ pub struct OperationsPanel {
     #[rust]
     refresh_after_current: bool,
     #[rust]
-    search: String,
-    #[rust]
-    outcome_filter: OutcomeFilter,
-    #[rust]
-    visible_rows: Vec<usize>,
+    queue_view: QueueView,
 }
 
 impl OperationsPanel {
@@ -528,6 +522,9 @@ impl OperationsPanel {
         }
     }
 
+    /// Reload counts and the queue for the current view. While a load runs the
+    /// request is coalesced: the running result is discarded and one fresh load
+    /// starts when it lands, so a superseded view never paints over a newer one.
     pub fn refresh(&mut self, cx: &mut Cx) {
         let Some(target) = self.database_target.clone() else {
             self.state = OperationsState::Error("Database URL is not configured".to_owned());
@@ -538,6 +535,8 @@ impl OperationsPanel {
         };
         if self.loading {
             self.refresh_after_current = true;
+            self.state = OperationsState::Loading;
+            self.sync(cx);
             return;
         }
         let Some(request) = self.next_request.checked_add(1) else {
@@ -556,19 +555,18 @@ impl OperationsPanel {
         let worker = self
             .worker
             .get_or_insert_with(|| OperationsWorker::start(SignalToUI::default()));
-        match worker.refresh(target, request) {
+        match worker.refresh(target, request, self.queue_view.clone()) {
             Ok(()) => {
                 self.in_flight = Some(request);
                 self.loading = true;
                 self.state = OperationsState::Loading;
-                self.view.redraw(cx);
             }
             Err(error) => {
                 self.state = OperationsState::Error(error);
                 self.loaded = true;
-                self.view.redraw(cx);
             }
         }
+        self.sync(cx);
     }
 
     /// Drain a completed background report. Call from the app's timer poll as
@@ -582,161 +580,112 @@ impl OperationsPanel {
             self.refresh(cx);
         }
         if let Some(search) = self.view.text_input(cx, ids!(ops_search)).changed(actions) {
-            self.search = search.trim().to_owned();
-            self.rebuild_visible_rows();
-            self.sync(cx);
+            self.set_view(
+                cx,
+                QueueView {
+                    search: search.trim().to_owned(),
+                    ..self.queue_view.clone()
+                },
+            );
         }
-        if self.view.button(cx, ids!(ops_outcome_all)).clicked(actions) {
-            self.set_outcome_filter(cx, OutcomeFilter::All);
-        }
-        if self
-            .view
-            .button(cx, ids!(ops_outcome_actionable))
-            .clicked(actions)
-        {
-            self.set_outcome_filter(cx, OutcomeFilter::Actionable);
-        }
-        let selected_filter = OPERATIONS_ACTIONS
+        let selected = OUTCOME_CARDS
             .iter()
-            .find(|(_, _, id)| self.view.button(cx, id).clicked(actions))
-            .map(|(filter, _, _)| *filter);
-        if let Some(filter) = selected_filter {
-            self.set_outcome_filter(cx, filter);
+            .chain(QUEUE_TOGGLES.iter())
+            .find(|(_, id)| self.view.button(cx, id).clicked(actions))
+            .map(|(filter, _)| *filter);
+        if let Some(filter) = selected {
+            self.set_view(
+                cx,
+                QueueView {
+                    filter,
+                    ..self.queue_view.clone()
+                },
+            );
         }
         let queue = self.view.portal_list(cx, ids!(queue));
-        for (item_id, item) in queue.items_with_actions(actions) {
-            if !item.button(cx, ids!(open_scope)).clicked(actions) {
-                continue;
-            }
-            let index = self.visible_rows.get(item_id)?;
-            let row = self.report.as_ref()?.freshness.rows.get(*index)?;
-            return Some(OperationsAction::OpenScope {
-                account: row.account.clone(),
-                region: row.region.clone(),
-                service: row.service.clone(),
-                operation: row.operation.clone(),
-            });
-        }
-        None
+        let item_id = queue
+            .items_with_actions(actions)
+            .into_iter()
+            .find(|(_, item)| item.button(cx, ids!(open_scope)).clicked(actions))
+            .map(|(item_id, _)| item_id)?;
+        let row = self.report.as_ref()?.freshness.rows.get(item_id)?;
+        Some(OperationsAction::OpenScope {
+            account: row.account.clone(),
+            region: row.region.clone(),
+            service: row.service.clone(),
+            operation: row.operation.clone(),
+        })
     }
 
-    pub fn set_outcome_filter(&mut self, cx: &mut Cx, filter: OutcomeFilter) {
-        self.outcome_filter = filter;
-        self.rebuild_visible_rows();
-        self.sync(cx);
+    fn set_view(&mut self, cx: &mut Cx, view: QueueView) {
+        if self.queue_view == view {
+            return;
+        }
+        self.queue_view = view;
+        self.refresh(cx);
     }
 
     fn drain_worker(&mut self, cx: &mut Cx) {
-        let event = match self.worker.as_ref().map(OperationsWorker::try_result) {
-            Some(Ok(event)) => event,
-            Some(Err(())) => {
-                self.worker = None;
-                self.in_flight = None;
-                self.loading = false;
-                self.loaded = true;
-                self.state = OperationsState::Error("Operations worker stopped".to_owned());
-                self.sync(cx);
-                return;
-            }
-            None => None,
-        };
-        let Some(event) = event else {
-            return;
-        };
-        let was_current = self.in_flight == Some(event.request);
-        if was_current {
-            self.in_flight = None;
-            self.loading = false;
-            self.loaded = true;
-            match event.result {
-                Ok(report) => {
-                    self.report = Some(report);
-                    self.state = OperationsState::Ready;
-                    self.rebuild_visible_rows();
+        loop {
+            let event = match self.worker.as_ref().map(OperationsWorker::try_result) {
+                None | Some(Ok(None)) => return,
+                Some(Ok(Some(event))) => event,
+                Some(Err(())) => {
+                    self.worker = None;
+                    self.in_flight = None;
+                    self.loading = false;
+                    self.loaded = true;
+                    self.state = OperationsState::Error("Operations worker stopped".to_owned());
+                    self.sync(cx);
+                    return;
                 }
-                Err(error) => {
-                    self.state = OperationsState::Error(error);
-                }
-            }
+            };
+            self.apply_result(cx, event);
         }
-        if was_current && self.refresh_after_current {
+    }
+
+    fn apply_result(&mut self, cx: &mut Cx, event: ResultEvent) {
+        if self.in_flight != Some(event.request) {
+            return;
+        }
+        self.in_flight = None;
+        self.loading = false;
+        self.loaded = true;
+        if self.refresh_after_current {
             self.refresh_after_current = false;
-            self.loading = false;
             self.refresh(cx);
             return;
         }
+        match event.result {
+            Ok(report) => {
+                self.report = Some(report);
+                self.state = OperationsState::Ready;
+            }
+            Err(error) => self.state = OperationsState::Error(error),
+        }
         self.sync(cx);
-    }
-
-    fn rebuild_visible_rows(&mut self) {
-        self.visible_rows.clear();
-        let Some(report) = &self.report else {
-            return;
-        };
-        let search = self.search.to_lowercase();
-        report
-            .freshness
-            .rows
-            .iter()
-            .enumerate()
-            .filter(|(_, row)| self.outcome_filter.matches(row.outcome))
-            .filter(|(_, row)| {
-                search.is_empty()
-                    || row.scope.to_lowercase().contains(&search)
-                    || row.sweep_id.to_lowercase().contains(&search)
-            })
-            .map(|(index, _)| index)
-            .take(SCOPE_LIMIT)
-            .for_each(|index| self.visible_rows.push(index));
     }
 
     fn status_text(&self) -> String {
         match &self.state {
             OperationsState::Unconfigured => "Waiting for PostgreSQL coverage data".to_owned(),
-            OperationsState::Loading => "Refreshing bounded scope coverage…".to_owned(),
+            OperationsState::Loading => format!(
+                "Loading {} scopes{}…",
+                self.queue_view.filter.caption(),
+                search_suffix(&self.queue_view.search)
+            ),
             OperationsState::Error(error) => format!("Operations data unavailable · {error}"),
-            OperationsState::Ready => {
-                let Some(report) = &self.report else {
-                    return "No operations report available".to_owned();
-                };
-                if report.freshness.total_scopes == 0 {
-                    return "No sweep scopes found · run a sweep to populate coverage".to_owned();
-                }
-                if self.visible_rows.is_empty() {
-                    if report.freshness.truncated {
-                        return format!(
-                            "No matches among the first {} of {} scopes · refine filters or refresh",
-                            report.freshness.rows.len(),
-                            report.freshness.total_scopes
-                        );
-                    }
-                    return "No scopes match this search and outcome filter".to_owned();
-                }
-                if report.freshness.truncated {
-                    format!(
-                        "{} matching scopes in the first {} of {} scopes · result is capped at {SCOPE_LIMIT}",
-                        self.visible_rows.len(),
-                        report.freshness.rows.len(),
-                        report.freshness.total_scopes
-                    )
-                } else {
-                    let filter = match self.outcome_filter {
-                        OutcomeFilter::All => "ALL OUTCOMES",
-                        OutcomeFilter::Actionable => "NEEDS ATTENTION",
-                        selection => OPERATIONS_ACTIONS
-                            .iter()
-                            .find_map(|(outcome, caption, _)| {
-                                (*outcome == selection).then_some(*caption)
-                            })
-                            .unwrap_or_default(),
-                    };
-                    format!(
-                        "{} scopes · {} shown · {filter} · oldest observation first",
-                        report.freshness.total_scopes,
-                        self.visible_rows.len()
-                    )
-                }
-            }
+            OperationsState::Ready => self
+                .report
+                .as_ref()
+                .map_or_else(|| "No operations report available".to_owned(), queue_status),
+        }
+    }
+
+    fn empty_text(&self) -> String {
+        match (&self.state, &self.report) {
+            (OperationsState::Ready, Some(report)) => empty_queue(report),
+            _ => self.status_text(),
         }
     }
 
@@ -744,21 +693,24 @@ impl OperationsPanel {
         self.view
             .label(cx, ids!(ops_status))
             .set_text(cx, &self.status_text());
-        let Some(report) = &self.report else {
-            for (_, caption, id) in OPERATIONS_ACTIONS {
-                self.view
-                    .button(cx, id)
-                    .set_text(cx, &format!("0  {caption}"));
-            }
-            return;
-        };
-        let counts = report.freshness.counts;
-        for (filter, caption, id) in OPERATIONS_ACTIONS {
-            let count = outcome_count(counts, filter);
-            self.view
-                .button(cx, id)
-                .set_text(cx, &format!("{count}  {caption}"));
+        let selected = self.queue_view.filter;
+        let counts = self.report.as_ref().map(|report| report.freshness.counts);
+        for (filter, id) in OUTCOME_CARDS {
+            let count = counts.map_or(0, |counts| outcome_count(counts, filter));
+            let button = self.view.button(cx, id);
+            button.set_text(cx, &format!("{count}  {}", filter.caption()));
+            style_choice(cx, button, filter == selected);
         }
+        for (filter, id) in QUEUE_TOGGLES {
+            style_choice(cx, self.view.button(cx, id), filter == selected);
+        }
+        if let Some(report) = &self.report {
+            self.sync_footprint(cx, report);
+        }
+        self.view.redraw(cx);
+    }
+
+    fn sync_footprint(&self, cx: &mut Cx, report: &OperationsReport) {
         self.view
             .label(cx, ids!(ops_resources))
             .set_text(cx, &report.counts.resources.to_string());
@@ -777,8 +729,8 @@ impl OperationsPanel {
             .set_text(cx, &report.lod.isolated_resources.to_string());
         let footnote = if report.freshness.truncated {
             format!(
-                "{} scopes total · at most {SCOPE_LIMIT} are listed. Search and filters apply to this bounded queue.",
-                report.freshness.total_scopes
+                "Showing the {SCOPE_LIMIT} oldest of {} matching scopes; filters search all {} stored scopes.",
+                report.freshness.matching_scopes, report.freshness.total_scopes
             )
         } else {
             "Scope outcomes come from the latest stored sweep result; last-complete age is independent of the latest attempt.".to_owned()
@@ -786,29 +738,31 @@ impl OperationsPanel {
         self.view
             .label(cx, ids!(ops_footnote))
             .set_text(cx, &footnote);
-        self.view.redraw(cx);
     }
 
     fn draw_queue(&self, cx: &mut Cx2d, list: &mut PortalList) {
-        if self.visible_rows.is_empty() {
+        let rows = self
+            .report
+            .as_ref()
+            .map_or(&[][..], |report| report.freshness.rows.as_slice());
+        if rows.is_empty() {
             list.set_item_range(cx, 0, 1);
+            // The list keeps asking for items until its viewport is full; only
+            // item 0 carries the message, so it is drawn exactly once.
             while let Some(item_id) = list.next_visible_item(cx) {
+                if item_id != 0 {
+                    continue;
+                }
                 let item = list.item(cx, item_id, id!(Empty));
                 item.label(cx, ids!(empty_message))
-                    .set_text(cx, &self.status_text());
+                    .set_text(cx, &self.empty_text());
                 item.draw_all_unscoped(cx);
             }
             return;
         }
-        let Some(report) = &self.report else {
-            return;
-        };
-        list.set_item_range(cx, 0, self.visible_rows.len());
+        list.set_item_range(cx, 0, rows.len());
         while let Some(item_id) = list.next_visible_item(cx) {
-            let Some(row_index) = self.visible_rows.get(item_id) else {
-                continue;
-            };
-            let Some(row) = report.freshness.rows.get(*row_index) else {
+            let Some(row) = rows.get(item_id) else {
                 continue;
             };
             let item = list.item(cx, item_id, id!(ScopeRow));
@@ -848,17 +802,100 @@ impl Widget for OperationsPanel {
 }
 
 impl OutcomeFilter {
-    fn matches(self, outcome: &str) -> bool {
+    fn selection(self) -> ScopeOutcomeSelection {
         match self {
-            Self::All => true,
-            Self::Actionable => outcome != "complete",
-            Self::Complete => outcome == "complete",
-            Self::Partial => outcome == "partial",
-            Self::Inaccessible => outcome == "inaccessible",
-            Self::Unsupported => outcome == "unsupported",
-            Self::Failed => outcome == "failed",
-            Self::Unobserved => outcome == "unobserved",
+            Self::All => ScopeOutcomeSelection::All,
+            Self::Actionable => ScopeOutcomeSelection::Actionable,
+            Self::Complete => ScopeOutcomeSelection::Only(ScopeOutcome::Complete),
+            Self::Partial => ScopeOutcomeSelection::Only(ScopeOutcome::Partial),
+            Self::Inaccessible => ScopeOutcomeSelection::Only(ScopeOutcome::Inaccessible),
+            Self::Unsupported => ScopeOutcomeSelection::Only(ScopeOutcome::Unsupported),
+            Self::Failed => ScopeOutcomeSelection::Only(ScopeOutcome::Failed),
+            Self::Unobserved => ScopeOutcomeSelection::Only(ScopeOutcome::Unobserved),
         }
+    }
+
+    fn caption(self) -> &'static str {
+        match self {
+            Self::All => "ALL OUTCOMES",
+            Self::Actionable => "NEEDS ATTENTION",
+            Self::Complete => "COMPLETE",
+            Self::Partial => "PARTIAL",
+            Self::Inaccessible => "INACCESSIBLE",
+            Self::Unsupported => "UNSUPPORTED",
+            Self::Failed => "FAILED",
+            Self::Unobserved => "UNOBSERVED",
+        }
+    }
+}
+
+fn search_suffix(search: &str) -> String {
+    if search.is_empty() {
+        String::new()
+    } else {
+        format!(" matching “{search}”")
+    }
+}
+
+/// Header line for a loaded queue: how many scopes exist, how many match the
+/// loaded view, and how many of those the capped queue lists.
+fn queue_status(report: &OperationsReport) -> String {
+    let panel = &report.freshness;
+    if panel.total_scopes == 0 {
+        return "No sweep scopes found · run a sweep to populate coverage".to_owned();
+    }
+    let shown = panel.rows.len();
+    let view = format!(
+        "{}{}",
+        report.view.filter.caption(),
+        search_suffix(&report.view.search)
+    );
+    if panel.truncated {
+        format!(
+            "{} scopes · {shown} of {} shown · {view} · oldest observation first",
+            panel.total_scopes, panel.matching_scopes
+        )
+    } else {
+        format!(
+            "{} scopes · {shown} shown · {view} · oldest observation first",
+            panel.total_scopes
+        )
+    }
+}
+
+/// The single message drawn in place of rows when a loaded view is empty.
+fn empty_queue(report: &OperationsReport) -> String {
+    if report.freshness.total_scopes == 0 {
+        return queue_status(report);
+    }
+    let caption = report.view.filter.caption();
+    if report.view.search.is_empty() {
+        format!("No {caption} scopes in the latest sweep results")
+    } else {
+        format!(
+            "No {caption} scopes match “{}” · clear the search or pick another outcome",
+            report.view.search
+        )
+    }
+}
+
+fn style_choice(cx: &mut Cx, mut button: ButtonRef, selected: bool) {
+    if selected {
+        script_apply_eval!(cx, button, {
+            draw_bg +: {
+                color: #17485a, color_hover: #1c5568, color_focus: #17485a,
+                border_color: #55d9cb, border_color_hover: #7fe8dc, border_color_focus: #55d9cb
+            }
+            draw_text +: {color: #ffffff, color_focus: #ffffff}
+        });
+    } else {
+        script_apply_eval!(cx, button, {
+            draw_bg +: {
+                color: #102735, color_hover: #153342, color_focus: #102735,
+                border_color: #25414d, border_color_hover: #3e777b, border_color_focus: #25414d
+            }
+            draw_text +: {color: #c9d8dc, color_focus: #c9d8dc}
+        });
     }
 }
 
@@ -874,7 +911,7 @@ fn outcome_count(counts: ScopeOutcomeCounts, filter: OutcomeFilter) -> u64 {
     }
 }
 
-async fn load_report(target: &str) -> Result<OperationsReport, String> {
+async fn load_report(target: &str, view: QueueView) -> Result<OperationsReport, String> {
     let database = Database::open(target)
         .await
         .map_err(|error| format!("could not open PostgreSQL inventory · {error}"))?;
@@ -887,6 +924,10 @@ async fn load_report(target: &str) -> Result<OperationsReport, String> {
         .map_err(|_| "system clock is before the Unix epoch".to_owned())?
         .as_millis();
     let now_ms = i64::try_from(now_ms).map_err(|_| "system clock value is too large".to_owned())?;
+    let query = ScopeFreshnessQuery {
+        outcomes: view.filter.selection(),
+        search: view.search.clone(),
+    };
     let result = async {
         let counts = snapshot.counts().await.map_err(|error| error.to_string())?;
         let lod = snapshot
@@ -894,13 +935,14 @@ async fn load_report(target: &str) -> Result<OperationsReport, String> {
             .await
             .map_err(|error| error.to_string())?;
         let report = snapshot
-            .scope_freshness(now_ms, SCOPE_LIMIT)
+            .scope_freshness_matching(now_ms, SCOPE_LIMIT, &query)
             .await
             .map_err(|error| error.to_string())?;
         Ok::<_, String>(OperationsReport {
             freshness: FreshnessPanel::from_report(&report),
             counts,
             lod,
+            view,
         })
     }
     .await;
