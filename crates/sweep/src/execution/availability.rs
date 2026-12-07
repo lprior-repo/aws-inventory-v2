@@ -14,6 +14,9 @@ use inventory_core::{
 };
 use inventory_engine::inventory::WorkSpec;
 
+#[cfg(test)]
+mod feature_tests;
+
 static SERVICE_REGIONS: LazyLock<BTreeMap<&'static str, BTreeSet<&'static str>>> =
     LazyLock::new(|| {
         parse_report(include_str!(
@@ -102,6 +105,137 @@ pub(super) fn unavailable_pair(scope: &ScopeKey) -> bool {
             || feature_unavailable(service, scope.operation().as_str(), region)
     })
 }
+
+// https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-regions.html
+const AGENTCORE_INSTANCES: &[&str] = &[
+    "ap-northeast-1",
+    "ap-northeast-2",
+    "ap-south-1",
+    "ap-southeast-1",
+    "ap-southeast-2",
+    "ca-central-1",
+    "eu-central-1",
+    "eu-north-1",
+    "eu-west-1",
+    "eu-west-2",
+    "eu-west-3",
+    "us-east-1",
+    "us-east-2",
+    "us-gov-west-1",
+    "us-west-1",
+    "us-west-2",
+];
+
+// https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-regions.html
+const AGENTCORE_MEMORY: &[&str] = &[
+    "ap-northeast-1",
+    "ap-northeast-2",
+    "ap-south-1",
+    "ap-southeast-1",
+    "ap-southeast-2",
+    "ca-central-1",
+    "eu-central-1",
+    "eu-north-1",
+    "eu-west-1",
+    "eu-west-2",
+    "eu-west-3",
+    "sa-east-1",
+    "us-east-1",
+    "us-east-2",
+    "us-gov-west-1",
+    "us-west-2",
+];
+
+// https://aws.amazon.com/about-aws/whats-new/2026/11/elastic-load-balancing-for-envoy-generally-available/
+const ELB_ENVOY: &[&str] = &[
+    "ap-east-1",
+    "ap-northeast-1",
+    "ap-south-1",
+    "ap-southeast-1",
+    "ap-southeast-2",
+    "ap-southeast-5",
+    "ap-southeast-7",
+    "eu-central-1",
+    "eu-north-1",
+    "eu-south-2",
+    "eu-west-1",
+    "us-east-1",
+    "us-east-2",
+    "us-west-2",
+];
+
+// The Custom Event Bus column, not the Classic event bus column.
+// https://docs.aws.amazon.com/eventbridge/latest/userguide/feature-availability.html
+const EVENTBRIDGE_CUSTOM_BUS: &[&str] = &[
+    "ap-east-1",
+    "ap-northeast-1",
+    "ap-south-1",
+    "ap-southeast-1",
+    "ap-southeast-2",
+    "ap-southeast-5",
+    "ap-southeast-7",
+    "eu-central-1",
+    "eu-north-1",
+    "eu-south-2",
+    "eu-west-1",
+    "us-east-1",
+    "us-east-2",
+    "us-west-2",
+];
+
+// https://docs.aws.amazon.com/glue/latest/dg/zero-etl-supported-regions.html
+const GLUE_ZERO_ETL: &[&str] = &[
+    "ap-east-1",
+    "ap-northeast-1",
+    "ap-northeast-2",
+    "ap-south-1",
+    "ap-southeast-1",
+    "ap-southeast-2",
+    "ca-central-1",
+    "eu-central-1",
+    "eu-north-1",
+    "eu-west-1",
+    "eu-west-2",
+    "sa-east-1",
+    "us-east-1",
+    "us-east-2",
+    "us-gov-east-1",
+    "us-gov-west-1",
+    "us-west-2",
+];
+
+// https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/omni-supported-regions.html
+const CLOUDWATCH_OMNI: &[&str] = &[
+    "ap-northeast-1",
+    "ap-south-1",
+    "ap-southeast-1",
+    "ap-southeast-2",
+    "ca-central-1",
+    "eu-central-1",
+    "eu-west-1",
+    "eu-west-2",
+    "sa-east-1",
+    "us-east-1",
+    "us-east-2",
+    "us-west-2",
+];
+
+// Custom Labels, Custom Moderation project control plane, and Bulk Image Analysis.
+// https://docs.aws.amazon.com/general/latest/gr/rekognition.html#endpoints-custom-labels
+// https://aws.amazon.com/about-aws/whats-new/2023/10/accuracy-pre-trained-rekognition-moderation-model-custom-moderation/
+const REKOGNITION_PROJECTS_AND_BULK_ANALYSIS: &[&str] = &[
+    "ap-northeast-1",
+    "ap-northeast-2",
+    "ap-south-1",
+    "ap-southeast-1",
+    "ap-southeast-2",
+    "eu-central-1",
+    "eu-west-1",
+    "eu-west-2",
+    "us-east-1",
+    "us-east-2",
+    "us-west-2",
+];
 
 fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
     let supported: &[&str] = match (service, operation) {
@@ -379,6 +513,18 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-gov-west-1",
             "us-west-2",
         ],
+        ("bedrock-agentcore-control", "ListCapacityProviders") => AGENTCORE_INSTANCES,
+        ("bedrock-agentcore-control", "ListMemories") => AGENTCORE_MEMORY,
+        ("elb-proxy", "ListProxies") => ELB_ENVOY,
+        ("eventbridgev2", _) => EVENTBRIDGE_CUSTOM_BUS,
+        ("glue", "DescribeIntegrations") => GLUE_ZERO_ETL,
+        ("observabilityadmin", "ListDatasetIntegrations") => CLOUDWATCH_OMNI,
+        ("rekognition", "DescribeProjects" | "ListMediaAnalysisJobs") => {
+            REKOGNITION_PROJECTS_AND_BULK_ANALYSIS
+        }
+        // Canada Central supports image operations only, not the video control plane.
+        // https://docs.aws.amazon.com/general/latest/gr/rekognition.html#endpoints-ca-central-1
+        ("rekognition", "ListStreamProcessors") => return region == "ca-central-1",
         // Service-wide: https://docs.aws.amazon.com/appmonetization/latest/userguide/quotas-and-regions.html lists US East (Ohio) only.
         ("appmonetization", _) => &["us-east-2"],
         _ => return false,
