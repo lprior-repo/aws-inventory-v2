@@ -522,9 +522,15 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
         ("rekognition", "DescribeProjects" | "ListMediaAnalysisJobs") => {
             REKOGNITION_PROJECTS_AND_BULK_ANALYSIS
         }
-        // Canada Central supports image operations only, not the video control plane.
+        // Canada Central and Tel Aviv document image operations only.
         // https://docs.aws.amazon.com/general/latest/gr/rekognition.html#endpoints-ca-central-1
-        ("rekognition", "ListStreamProcessors") => return region == "ca-central-1",
+        // https://docs.aws.amazon.com/general/latest/gr/rekognition.html#endpoints-tlv
+        ("rekognition", "ListStreamProcessors") => {
+            return matches!(region, "ca-central-1" | "il-central-1");
+        }
+        // Osaka has S3 Control but rejects Storage Lens listing because it is not a home Region.
+        // https://docs.aws.amazon.com/AmazonS3/latest/userguide/storage_lens_basics_metrics_recommendations.html#storage_lens_basics_home_region
+        ("s3-control", "ListStorageLensConfigurations") => return region == "ap-northeast-3",
         // Service-wide: https://docs.aws.amazon.com/appmonetization/latest/userguide/quotas-and-regions.html lists US East (Ohio) only.
         ("appmonetization", _) => &["us-east-2"],
         _ => return false,

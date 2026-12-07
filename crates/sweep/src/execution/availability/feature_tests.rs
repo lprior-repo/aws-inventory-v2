@@ -85,10 +85,18 @@ const CASES: &[(&str, &str, &str, &[&str])] = &[
     (
         "rekognition",
         "ListStreamProcessors",
-        "sa-east-1",
-        &["ca-central-1"],
+        "us-west-2",
+        &["ca-central-1", "il-central-1"],
     ),
     ("rekognition", "ListCollections", "ca-central-1", &[]),
+    ("rekognition", "ListCollections", "il-central-1", &[]),
+    (
+        "s3-control",
+        "ListStorageLensConfigurations",
+        "ap-northeast-1",
+        &["ap-northeast-3"],
+    ),
+    ("s3-control", "ListAccessPoints", "ap-northeast-3", &[]),
 ];
 
 #[test]
