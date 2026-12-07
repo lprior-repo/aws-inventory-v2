@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs::File,
-    io::{BufRead, BufReader, Read, Write},
+    io::{self, BufRead, BufReader, BufWriter, Read, Seek, Write},
     path::Path,
 };
 
@@ -94,15 +94,33 @@ pub(super) fn run(input: &Path, catalog_path: &Path) -> Result<Counts> {
     let bytes = crate::catalog::read_catalog(catalog_path)?;
     let digest = base16ct::lower::encode_string(&Sha256::digest(&bytes));
     let catalog = Catalog::borrow(&bytes)?;
-    let mut output = std::io::BufWriter::new(std::io::stdout().lock());
-    let counts = select(open_export(input)?, &mut output, catalog, &digest)?;
-    output.flush()?;
-    Ok(counts)
+    write_verified_export(open_export(input)?, io::stdout().lock(), catalog, &digest)
 }
 
 fn open_export(input: &Path) -> Result<BufReader<File>> {
     let file = File::open(input).with_context(|| format!("opening {}", input.display()))?;
     Ok(BufReader::new(file))
+}
+
+// A fatal input or classification error must not leave a plausible prefix on
+// stdout. Stage only selected rows in a private, automatically removed file;
+// byte-for-byte publication can still fail partway if the output sink fails.
+// EOF at a record boundary does not attest input completeness.
+fn write_verified_export(
+    input: impl BufRead,
+    mut output: impl Write,
+    catalog: Catalog<'_>,
+    digest: &str,
+) -> Result<Counts> {
+    let mut spool = tempfile::tempfile().context("opening deployed export staging file")?;
+    let mut staged = BufWriter::new(&mut spool);
+    let counts = select(input, &mut staged, catalog, digest)?;
+    staged.flush()?;
+    drop(staged);
+    spool.rewind()?;
+    io::copy(&mut spool, &mut output)?;
+    output.flush()?;
+    Ok(counts)
 }
 
 fn select(
@@ -666,6 +684,50 @@ mod tests {
             .map(serde_json::from_slice::<serde_json::Value>)
             .collect::<std::result::Result<_, _>>()?;
         Ok((counts, rows))
+    }
+
+    #[test]
+    fn late_fatal_row_never_publishes_valid_prefix() -> Result<()> {
+        let catalog = Catalog::open(include_bytes!("../catalog/aws-api.catalog"))?;
+        let valid = export(&[("AWS::S3::Bucket", "early-bucket", map(vec![]))])?;
+        let rows = valid.split_inclusive(|byte| *byte == b'\n').skip(1);
+        let mut input = valid.clone();
+        for row in rows.cycle().take(2048) {
+            input.extend_from_slice(row);
+        }
+        assert!(input.len() > 64 * 1024);
+        input.extend_from_slice(b"{malformed}\n");
+        let mut output = Vec::new();
+        assert!(write_verified_export(input.as_slice(), &mut output, catalog, "test").is_err());
+        assert_eq!(output.len(), 0, "fatal export leaked selected bytes");
+        Ok(())
+    }
+
+    #[test]
+    fn valid_export_keeps_selected_bytes_in_input_order() -> Result<()> {
+        let catalog = Catalog::open(include_bytes!("../catalog/aws-api.catalog"))?;
+        let source = export(&[
+            ("AWS::S3::Bucket", "z-first", map(vec![])),
+            ("AWS::ApiOnly::IAMAccountAlias", "skip", map(vec![])),
+            ("AWS::S3::Bucket", "a-last", map(vec![])),
+        ])?;
+        let mut input = Vec::new();
+        let mut expected = Vec::new();
+        for (index, line) in source.split_inclusive(|byte| *byte == b'\n').enumerate() {
+            if index == 1 || index == 3 {
+                input.extend_from_slice(b"  ");
+                expected.extend_from_slice(b"  ");
+                expected.extend_from_slice(line);
+            }
+            input.extend_from_slice(line);
+        }
+        let mut output = Vec::new();
+        let counts = write_verified_export(input.as_slice(), &mut output, catalog, "test")?;
+        assert_eq!(output, expected);
+        assert_eq!(counts.deployed, 2);
+        assert_eq!(counts.excluded, 1);
+        assert_eq!(counts.unclassified, 0);
+        Ok(())
     }
 
     fn ids(rows: &[serde_json::Value]) -> Vec<Option<&str>> {
@@ -1356,6 +1418,33 @@ mod tests {
                 Some("orders-table"),
             ]
         );
+        Ok(())
+    }
+    #[test]
+    fn scratch_timing_diagnostic() -> Result<()> {
+        let catalog = Catalog::open(include_bytes!("../catalog/aws-api.catalog"))?;
+        let unit = export(&[("AWS::S3::Bucket", "repeat", map(vec![]))])?;
+        let header = unit.iter().position(|b| *b == b'\n').context("header")? + 1;
+        let rows = 65_536_usize;
+        let mut src = Vec::with_capacity(header + (unit.len() - header) * rows);
+        src.extend_from_slice(&unit[..header]);
+        for _ in 0..rows {
+            src.extend_from_slice(&unit[header..]);
+        }
+        println!("{} input bytes; {} selected bytes", src.len(), src.len() - header);
+        for rep in 0..8 {
+            for staged in if rep % 2 == 0 { [false, true] } else { [true, false] } {
+                let start = std::time::Instant::now();
+                let out = if staged {
+                    write_verified_export(src.as_slice(), io::sink(), catalog, "test")?
+                } else {
+                    select(src.as_slice(), BufWriter::new(io::sink()), catalog, "test")?
+                };
+                let ms = start.elapsed().as_secs_f64() * 1_000.0;
+                assert_eq!(out.deployed, rows as u64);
+                println!("{rep} {staged} {ms:.3}");
+            }
+        }
         Ok(())
     }
 }
