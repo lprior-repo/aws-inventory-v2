@@ -1,31 +1,31 @@
 mod services {
-pub(crate) mod pca_connector_ad;
-pub(crate) mod pca_connector_scep;
-pub(crate) mod pcs;
-pub(crate) mod personalize;
-pub(crate) mod pinpoint;
+pub(crate) mod pinpoint_email;
+pub(crate) mod pinpoint_sms_voice;
+pub(crate) mod pinpoint_sms_voice_v2;
+pub(crate) mod pipes;
+pub(crate) mod polly;
 }
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 use inventory_core::record::Value;
 
 pub fn supports(service: &str, operation: &str) -> bool {
     match service {
-"pca-connector-ad" => services::pca_connector_ad::supports(operation),
-"pca-connector-scep" => services::pca_connector_scep::supports(operation),
-"pcs" => services::pcs::supports(operation),
-"personalize" => services::personalize::supports(operation),
-"pinpoint" => services::pinpoint::supports(operation),
+"pinpoint-email" => services::pinpoint_email::supports(operation),
+"pinpoint-sms-voice" => services::pinpoint_sms_voice::supports(operation),
+"pinpoint-sms-voice-v2" => services::pinpoint_sms_voice_v2::supports(operation),
+"pipes" => services::pipes::supports(operation),
+"polly" => services::polly::supports(operation),
         _ => false,
     }
 }
 
 pub async fn invoke(context: &Context, service: &str, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match service {
-"pca-connector-ad" => services::pca_connector_ad::invoke(context, operation, input).await,
-"pca-connector-scep" => services::pca_connector_scep::invoke(context, operation, input).await,
-"pcs" => services::pcs::invoke(context, operation, input).await,
-"personalize" => services::personalize::invoke(context, operation, input).await,
-"pinpoint" => services::pinpoint::invoke(context, operation, input).await,
+"pinpoint-email" => services::pinpoint_email::invoke(context, operation, input).await,
+"pinpoint-sms-voice" => services::pinpoint_sms_voice::invoke(context, operation, input).await,
+"pinpoint-sms-voice-v2" => services::pinpoint_sms_voice_v2::invoke(context, operation, input).await,
+"pipes" => services::pipes::invoke(context, operation, input).await,
+"polly" => services::polly::invoke(context, operation, input).await,
         _ => Err(SdkServiceError::invalid_input(format!("unsupported AWS SDK service {service}"))),
     }
 }

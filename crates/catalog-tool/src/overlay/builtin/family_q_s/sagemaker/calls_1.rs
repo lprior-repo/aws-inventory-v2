@@ -53,16 +53,6 @@ pub(super) const CALLS: &[Inventory] = &[
         queryable: &[],
     },
     Inventory {
-        operation: "ListDeviceFleets",
-        items: "DeviceFleetSummaries",
-        identity: ResourceIdentity::Arn("DeviceFleetArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &["DeviceFleetName"],
-    },
-    Inventory {
         operation: "ListMlflowTrackingServers",
         items: "TrackingServerSummaries",
         identity: ResourceIdentity::Arn("TrackingServerArn"),

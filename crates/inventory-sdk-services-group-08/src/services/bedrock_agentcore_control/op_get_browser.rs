@@ -48,7 +48,7 @@ pub(super) fn convert_get_browser(output: &aws_sdk_bedrockagentcorecontrol::oper
     }
     let field_id = inventory_core::record::FieldId::new(37246).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = output.filesystem_configurations.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_003::convert_shape_0136(member, 0, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_003::convert_shape_0132(member, 0, exclusions, excluded_fields)?)));
     }
     let field_id = inventory_core::record::FieldId::new(39763).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {

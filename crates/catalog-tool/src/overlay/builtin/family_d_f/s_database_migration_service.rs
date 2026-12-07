@@ -139,24 +139,6 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 )?,
                 &["ResourceIdentifier"],
             )?,
-            queried(
-                key_paged(
-                    "DescribeFleetAdvisorCollectors",
-                    "Collectors",
-                    &["CollectorReferencedId"],
-                    "NextToken",
-                )?,
-                &["CollectorReferencedId", "CollectorName"],
-            )?,
-            queried(
-                key_paged(
-                    "DescribeFleetAdvisorDatabases",
-                    "Databases",
-                    &["DatabaseId"],
-                    "NextToken",
-                )?,
-                &["DatabaseId", "DatabaseName"],
-            )?,
         ],
         &[
             super::s_database_migration_service_decisions_0::ENTRIES,

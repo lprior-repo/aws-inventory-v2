@@ -77,7 +77,6 @@ inventory-sdk-services-group-65 = { path = "../inventory-sdk-services-group-65" 
 inventory-sdk-services-group-66 = { path = "../inventory-sdk-services-group-66" }
 inventory-sdk-services-group-67 = { path = "../inventory-sdk-services-group-67" }
 inventory-sdk-services-group-68 = { path = "../inventory-sdk-services-group-68" }
-inventory-sdk-services-group-69 = { path = "../inventory-sdk-services-group-69" }
 
 [lints]
 workspace = true

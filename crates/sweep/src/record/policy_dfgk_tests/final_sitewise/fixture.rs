@@ -149,6 +149,9 @@ impl<'a, 'c> Scenario<'a, 'c> {
                 .await?;
         } else {
             for branch in plan.branches() {
+                if input::requires_parent_branch(plan, Some(branch)) {
+                    continue;
+                }
                 let base = routing::branch_bindings(plan, branch, &self.account, &region)?;
                 self.store
                     .seed_works(&[WorkSpec::new(

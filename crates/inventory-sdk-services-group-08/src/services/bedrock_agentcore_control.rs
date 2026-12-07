@@ -29,7 +29,6 @@ mod op_list_payment_credential_providers;
 mod op_list_payment_managers;
 mod op_list_policy_engine_summaries;
 mod op_list_policy_summaries;
-mod op_list_registries;
 mod op_list_workload_identities;
 
 fn client(context: &Context) -> Result<aws_sdk_bedrockagentcorecontrol::Client, SdkServiceError> {
@@ -45,7 +44,7 @@ fn client(context: &Context) -> Result<aws_sdk_bedrockagentcorecontrol::Client, 
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    matches!(operation, "GetAgentInsightStore" | "get_agent_insight_store" | "GetBrowser" | "get_browser" | "GetCodeInterpreter" | "get_code_interpreter" | "ListAgentInsightStores" | "list_agent_insight_stores" | "ListAgentRuntimeEndpoints" | "list_agent_runtime_endpoints" | "ListAgentRuntimes" | "list_agent_runtimes" | "ListApiKeyCredentialProviders" | "list_api_key_credential_providers" | "ListBrowserProfiles" | "list_browser_profiles" | "ListBrowsers" | "list_browsers" | "ListCapacityProviders" | "list_capacity_providers" | "ListCodeInterpreters" | "list_code_interpreters" | "ListConfigurationBundles" | "list_configuration_bundles" | "ListConsentPortals" | "list_consent_portals" | "ListDatasets" | "list_datasets" | "ListGatewayRateLimits" | "list_gateway_rate_limits" | "ListGatewayTargets" | "list_gateway_targets" | "ListGateways" | "list_gateways" | "ListHarnessEndpoints" | "list_harness_endpoints" | "ListHarnesses" | "list_harnesses" | "ListMemories" | "list_memories" | "ListOauth2CredentialProviders" | "list_oauth2_credential_providers" | "ListOnlineEvaluationConfigs" | "list_online_evaluation_configs" | "ListPaymentConnectors" | "list_payment_connectors" | "ListPaymentCredentialProviders" | "list_payment_credential_providers" | "ListPaymentManagers" | "list_payment_managers" | "ListPolicyEngineSummaries" | "list_policy_engine_summaries" | "ListPolicySummaries" | "list_policy_summaries" | "ListRegistries" | "list_registries" | "ListWorkloadIdentities" | "list_workload_identities")
+    matches!(operation, "GetAgentInsightStore" | "get_agent_insight_store" | "GetBrowser" | "get_browser" | "GetCodeInterpreter" | "get_code_interpreter" | "ListAgentInsightStores" | "list_agent_insight_stores" | "ListAgentRuntimeEndpoints" | "list_agent_runtime_endpoints" | "ListAgentRuntimes" | "list_agent_runtimes" | "ListApiKeyCredentialProviders" | "list_api_key_credential_providers" | "ListBrowserProfiles" | "list_browser_profiles" | "ListBrowsers" | "list_browsers" | "ListCapacityProviders" | "list_capacity_providers" | "ListCodeInterpreters" | "list_code_interpreters" | "ListConfigurationBundles" | "list_configuration_bundles" | "ListConsentPortals" | "list_consent_portals" | "ListDatasets" | "list_datasets" | "ListGatewayRateLimits" | "list_gateway_rate_limits" | "ListGatewayTargets" | "list_gateway_targets" | "ListGateways" | "list_gateways" | "ListHarnessEndpoints" | "list_harness_endpoints" | "ListHarnesses" | "list_harnesses" | "ListMemories" | "list_memories" | "ListOauth2CredentialProviders" | "list_oauth2_credential_providers" | "ListOnlineEvaluationConfigs" | "list_online_evaluation_configs" | "ListPaymentConnectors" | "list_payment_connectors" | "ListPaymentCredentialProviders" | "list_payment_credential_providers" | "ListPaymentManagers" | "list_payment_managers" | "ListPolicyEngineSummaries" | "list_policy_engine_summaries" | "ListPolicySummaries" | "list_policy_summaries" | "ListWorkloadIdentities" | "list_workload_identities")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
@@ -77,7 +76,6 @@ pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> 
         "ListPaymentManagers" | "list_payment_managers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_payment_managers::invoke(context, input)); future.await }
         "ListPolicyEngineSummaries" | "list_policy_engine_summaries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_policy_engine_summaries::invoke(context, input)); future.await }
         "ListPolicySummaries" | "list_policy_summaries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_policy_summaries::invoke(context, input)); future.await }
-        "ListRegistries" | "list_registries" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_registries::invoke(context, input)); future.await }
         "ListWorkloadIdentities" | "list_workload_identities" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_list_workload_identities::invoke(context, input)); future.await }
         _ => Err(SdkServiceError::invalid_input(format!("unsupported operation {operation} for {}", "bedrock-agentcore-control"))),
     }

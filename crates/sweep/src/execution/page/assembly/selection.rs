@@ -1,4 +1,5 @@
 use super::*;
+use inventory_core::{catalog::runtime::IdentityPlan, record::ValueRef};
 
 pub(super) struct Chunk {
     pub(super) ordinals: [usize; ROWS_PER_CHECKPOINT],
@@ -39,6 +40,9 @@ pub(super) fn select(
             else {
                 return Ok::<_, SweepError>(());
             };
+            if provider_catalog_item(page, &row)? {
+                return Ok(());
+            }
             if record::nested_foreign_owned(&row, page.plan.items(), page.context.account)? {
                 return Ok(());
             }
@@ -62,6 +66,33 @@ pub(super) fn select(
             Ok(())
         })?;
     Ok(chunk)
+}
+
+fn provider_catalog_item(
+    page: &page::Page<'_, '_>,
+    row: &inventory_core::record::Record,
+) -> Result<bool, SweepError> {
+    let service = page.plan.service_name();
+    let operation = page.plan.operation_name();
+    if !matches!(
+        (service, operation),
+        ("sagemaker", "ListHubs")
+            | ("guardduty", "ListCustomDetectionRules")
+            | ("billingconductor", "ListPricingPlans")
+    ) {
+        return Ok(false);
+    }
+    let IdentityPlan::Arn(path) = page.plan.identity() else {
+        return Ok(false);
+    };
+    let Some(ValueRef::Text(arn)) = record::path_value(row.root(), path)? else {
+        return Ok(false);
+    };
+    let region = &page.request.region;
+    Ok(match service {
+        "sagemaker" => record::trusted_arn::is_sagemaker_public_hub(arn, region),
+        _ => record::trusted_arn::is_aws_catalog_arn(arn, service, region),
+    })
 }
 
 pub(super) fn add_ordinal(offset: usize, count: usize) -> Result<usize, SweepError> {

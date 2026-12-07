@@ -14,7 +14,7 @@ pub(super) fn convert_describe_event_subscriptions(output: &aws_sdk_databasemigr
     let mut fields = std::collections::BTreeMap::new();
     let field_id = inventory_core::record::FieldId::new(9644).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = output.event_subscriptions_list.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_001::convert_shape_0030(member, 0, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_000::convert_shape_0021(member, 0, exclusions, excluded_fields)?)));
     }
     let field_id = inventory_core::record::FieldId::new(15756).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = output.marker.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {

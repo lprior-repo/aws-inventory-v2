@@ -38,6 +38,7 @@ pub enum SdkErrorKind {
 pub struct SdkServiceError {
     pub status: Option<StatusCode>,
     pub service_code: Option<String>,
+    service_message: Option<Box<str>>,
     pub message: String,
     pub headers: Box<HeaderMap>,
     pub retry_after: Option<RetryAfter>,
@@ -62,12 +63,17 @@ impl SdkServiceError {
         Self {
             status,
             service_code,
+            service_message: None,
             message: message.into(),
             headers: Box::new(headers),
             retry_after,
             kind,
             decode_ns: None,
         }
+    }
+
+    pub fn service_message(&self) -> &str {
+        self.service_message.as_deref().unwrap_or(&self.message)
     }
 
     pub fn decode_ns(&self) -> Option<u64> {
@@ -115,6 +121,7 @@ impl SdkServiceError {
         Self {
             status: None,
             service_code: None,
+            service_message: None,
             message,
             headers: Box::new(HeaderMap::new()),
             retry_after,
@@ -171,24 +178,28 @@ pub fn map_sdk_error<E>(error: &SdkError<E, HttpResponse>) -> SdkServiceError
 where
     E: ProvideErrorMetadata + ProvideErrorKind + Display + Error + Send + Sync + 'static,
 {
-    let (service_code, service_message, raw) = service_metadata(error);
+    let (service_code, mut service_message, raw) = service_metadata(error);
     let (status, headers) = match error.raw_response() {
         Some(response) => response_metadata(response),
         None => (None, HeaderMap::new()),
     };
-    let message = match service_message.as_ref() {
-        Some(message) => message.clone(),
-        None => match sdk_error_detail(error) {
-            Some(detail) => detail,
-            None => fallback_status_message(status, error.to_string()),
-        },
+    let message = if service_code.is_some() {
+        String::new()
+    } else {
+        service_message
+            .take()
+            .or_else(|| sdk_error_detail(error))
+            .unwrap_or_else(|| fallback_status_message(status, error.to_string()))
     };
     let mut mapped = SdkServiceError::new(status, service_code, message, headers);
     apply_error_kind(error, &mut mapped);
     if let Some(code) = mapped.service_code.as_deref() {
         mapped.message = aws_service_error_message(mapped.kind, code, service_message.as_deref());
+        mapped.service_message = service_message.map(String::into_boxed_str);
     }
-    if let SdkError::ResponseError(_) = error {
+    if let SdkError::ResponseError(_) = error
+        && mapped.kind != SdkErrorKind::UnsupportedType
+    {
         mapped.message = response_error_message(status, raw.as_ref(), mapped.message);
     }
     mapped
@@ -206,20 +217,20 @@ fn service_metadata<E>(
 where
     E: ProvideErrorMetadata,
 {
-    let raw = raw_error_metadata(error);
+    let mut raw = raw_error_metadata(error);
     let code = match error
         .as_service_error()
         .and_then(ProvideErrorMetadata::code)
     {
         Some(code) => Some(code.to_owned()),
-        None => raw.as_ref().and_then(|metadata| metadata.code.clone()),
+        None => raw.as_mut().and_then(|metadata| metadata.code.take()),
     };
     let message = match error
         .as_service_error()
         .and_then(|service_error| service_error.message())
     {
         Some(message) => Some(message.to_owned()),
-        None => raw.as_ref().and_then(|metadata| metadata.message.clone()),
+        None => raw.as_mut().and_then(|metadata| metadata.message.take()),
     };
     (code, message, raw)
 }
@@ -227,22 +238,50 @@ where
 fn raw_error_metadata<E>(error: &SdkError<E, HttpResponse>) -> Option<RawErrorMetadata> {
     let response = error.raw_response()?;
     let body = response.body().bytes()?;
+    let status = response.status().as_u16();
     let parsed = serde_json::from_slice::<serde_json::Value>(body);
     let object = match parsed {
         Ok(serde_json::Value::Object(object)) => object,
         Ok(_) | Err(_) => {
+            let route_error = unmodeled_route_error(status, body.trim_ascii());
             return Some(RawErrorMetadata {
-                code: None,
-                message: None,
+                code: route_error.map(|(code, _)| code.to_owned()),
+                message: route_error.map(|(_, message)| message.to_owned()),
                 is_json_object: false,
             });
         }
     };
+    let message = json_error_field(&object, &["message", "Message"]);
+    let code = json_error_field(&object, &["__type", "code", "Code"]).or_else(|| {
+        // Some REST gateways return only a message, without a modeled error code.
+        // Require the exact envelope and signature so a resource 404 stays an error.
+        if object.len() != 1 {
+            return None;
+        }
+        let message = object.get("message")?.as_str()?;
+        unmodeled_route_error(status, message.as_bytes()).map(|(code, _)| code.to_owned())
+    });
     Some(RawErrorMetadata {
-        code: json_error_field(&object, &["__type", "code", "Code"]),
-        message: json_error_field(&object, &["message", "Message"]),
+        code,
+        message,
         is_json_object: true,
     })
+}
+
+fn unmodeled_route_error(status: u16, body: &[u8]) -> Option<(&'static str, &'static str)> {
+    // AWS sometimes answers JSON APIs with an XML marker or plain text when
+    // the operation has not been deployed to the endpoint. A bare 404 is not
+    // enough: it can also mean that a particular resource was not found.
+    match (status, body) {
+        (404, b"<UnknownOperationException/>") => {
+            Some(("UnknownOperationException", "Unknown Operation"))
+        }
+        (400 | 404, b"Unknown Operation") => Some(("UnknownOperation", "Unknown Operation")),
+        (404, b"No method found matching route.") => {
+            Some(("UnknownOperation", "No method found matching route."))
+        }
+        _ => None,
+    }
 }
 
 fn json_error_field(

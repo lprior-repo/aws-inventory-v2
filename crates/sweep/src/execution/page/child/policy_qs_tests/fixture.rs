@@ -73,13 +73,30 @@ const SERVICES: &[(&str, &str, &[&str])] = &[
     (
         "sagemaker",
         "2017-07-24",
-        &["ListImages", "ListImageVersions"],
+        &["ListImages", "ListImageVersions", "ListHubs"],
     ),
     (
         "sesv2",
         "2019-09-27",
-        &["ListEmailIdentities", "ListEmailIdentityCertificates"],
+        &[
+            "ListEmailIdentities",
+            "ListEmailIdentityCertificates",
+            "ListMultiRegionEndpoints",
+        ],
     ),
+    (
+        "notifications",
+        "2018-05-10",
+        &[
+            "ListNotificationConfigurations",
+            "ListManagedNotificationConfigurations",
+            "ListNotificationHubs",
+            "ListEventRules",
+            "ListManagedNotificationChannelAssociations",
+        ],
+    ),
+    ("guardduty", "2017-11-28", &["ListCustomDetectionRules"]),
+    ("billingconductor", "2021-07-30", &["ListPricingPlans"]),
     ("ram", "2018-01-04", &["ListPermissions"]),
     (
         "route53-recovery-control-config",

@@ -1,5 +1,7 @@
 use super::support::*;
 
+const CLOUDHSM_CLASSIC_RETIRED: &str = "AWS CloudHSM Classic reached end of support on April 1, 2020; use CloudHSM v2 for current inventory.";
+
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         reviewed_missing_binding(
@@ -37,40 +39,8 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             &["ClientArn"],
             "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
         ),
-        (
-            "DescribeHapg",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("HapgArn")?,
-                    Binding::From {
-                        operation: name("ListHapgs")?,
-                        path: path("$")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("HapgArn")?],
-                ..super::regional_arn("$", "HapgArn", None)?
-            },
-        ),
-        (
-            "DescribeHsm",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("HsmArn")?,
-                    Binding::From {
-                        operation: name("ListHsms")?,
-                        path: path("$")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("HsmArn")?],
-                ..super::regional_arn("$", "HsmArn", None)?
-            },
-        ),
+        ("DescribeHapg", deferred(CLOUDHSM_CLASSIC_RETIRED)),
+        ("DescribeHsm", deferred(CLOUDHSM_CLASSIC_RETIRED)),
         ("DescribeLunaClient", denied(DenyReason::Content)),
         reviewed_missing_binding(
             "GetConfig",
@@ -83,32 +53,14 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "No safe resource collection plan is approved for this modeled operation. Its output is AZList; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
             ),
         ),
-        (
-            "ListHapgs",
-            OperationOverlay {
-                queryable: vec![path("$")?],
-                ..super::regional_arn("HapgList", "$", Some(("NextToken", "NextToken")))?
-            },
-        ),
-        (
-            "ListHsms",
-            OperationOverlay {
-                queryable: vec![path("$")?],
-                ..super::regional_arn("HsmList", "$", Some(("NextToken", "NextToken")))?
-            },
-        ),
+        ("ListHapgs", deferred(CLOUDHSM_CLASSIC_RETIRED)),
+        ("ListHsms", deferred(CLOUDHSM_CLASSIC_RETIRED)),
     ])
 }
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "ListLunaClients",
-            OperationOverlay {
-                queryable: vec![path("$")?],
-                ..super::regional_arn("ClientList", "$", Some(("NextToken", "NextToken")))?
-            },
-        ),
+        ("ListLunaClients", deferred(CLOUDHSM_CLASSIC_RETIRED)),
         reviewed_missing_binding(
             "ListTagsForResource",
             &["ResourceArn"],

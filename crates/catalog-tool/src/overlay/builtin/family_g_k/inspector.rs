@@ -1,36 +1,22 @@
+use super::super::lowering::deferred;
 use super::policy;
 use crate::overlay::{NameError, ServiceOverlay};
 
+const INSPECTOR_CLASSIC_RETIRED: &str = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Amazon Inspector Classic reached full shutdown on May 20, 2026; assessment target and template listings are retired.";
+
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        (
-            "ListAssessmentTargets",
-            policy::query(
-                policy::enumerate(
-                    "assessmentTargetArns",
-                    policy::arn("$")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["$"],
-            )?,
-        ),
+        ("ListAssessmentTargets", deferred(INSPECTOR_CLASSIC_RETIRED)),
         (
             "ListAssessmentTemplates",
-            policy::query(
-                policy::enumerate(
-                    "assessmentTemplateArns",
-                    policy::arn("$")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
-                &["$"],
-            )?,
+            deferred(INSPECTOR_CLASSIC_RETIRED),
         ),
     ];
     policy::finish(
         "inspector",
         approved,
         DEFERRED,
-        "Assessment target/template ARN listings are metadata. Batch detail APIs report failedItems and need explicit completeness handling before approval; findings, exclusions and run traversal are not approved.",
+        "Amazon Inspector Classic reached full shutdown on May 20, 2026. Inventory for current Amazon Inspector is handled by Inspector2.",
         &[(policy::DenyReason::Mutating, MUTATING)],
     )
 }

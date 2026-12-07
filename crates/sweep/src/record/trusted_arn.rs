@@ -62,6 +62,47 @@ pub(crate) fn validate_arn(
     Ok(())
 }
 
+pub(crate) fn is_sagemaker_public_hub(value: &str, region: &RegionId) -> bool {
+    let Some((expected_partition, _, _)) = partition(region.as_str()) else {
+        return false;
+    };
+    let mut parts = value.splitn(6, ':');
+    parts.next() == Some("arn")
+        && parts.next() == Some(expected_partition)
+        && parts.next() == Some("sagemaker")
+        && parts.next() == Some(region.as_str())
+        && parts.next() == Some("aws")
+        && parts.next() == Some("hub/SageMakerPublicHub")
+}
+
+pub(crate) fn is_aws_catalog_arn(value: &str, service: &str, request_region: &RegionId) -> bool {
+    let Some((expected_partition, _, _)) = partition(request_region.as_str()) else {
+        return false;
+    };
+    let mut parts = value.splitn(6, ':');
+    if parts.next() != Some("arn")
+        || parts.next() != Some(expected_partition)
+        || parts.next() != Some(service)
+        || parts.next() != Some("")
+        || parts.next() != Some("aws")
+    {
+        return false;
+    }
+    let (Some(resource), Some(prefix)) = (
+        parts.next(),
+        match service {
+            "guardduty" => Some("detection-rule/custom/"),
+            "billingconductor" => Some("pricingplan/"),
+            _ => None,
+        },
+    ) else {
+        return false;
+    };
+    resource
+        .strip_prefix(prefix)
+        .is_some_and(|id| valid_name(id, 256))
+}
+
 pub(crate) fn validate_kind_arn(kind: &Kind, value: &str) -> Result<(), SweepError> {
     match kind.as_str() {
         "AWS::Wisdom::AIPrompt" => {

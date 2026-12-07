@@ -6,8 +6,6 @@ mod op_describe_connections;
 mod op_describe_data_migrations;
 mod op_describe_data_providers;
 mod op_describe_event_subscriptions;
-mod op_describe_fleet_advisor_collectors;
-mod op_describe_fleet_advisor_databases;
 mod op_describe_instance_profiles;
 mod op_describe_migration_projects;
 mod op_describe_pending_maintenance_actions;
@@ -29,7 +27,7 @@ fn client(context: &Context) -> Result<aws_sdk_databasemigration::Client, SdkSer
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    matches!(operation, "DescribeConnections" | "describe_connections" | "DescribeDataMigrations" | "describe_data_migrations" | "DescribeDataProviders" | "describe_data_providers" | "DescribeEventSubscriptions" | "describe_event_subscriptions" | "DescribeFleetAdvisorCollectors" | "describe_fleet_advisor_collectors" | "DescribeFleetAdvisorDatabases" | "describe_fleet_advisor_databases" | "DescribeInstanceProfiles" | "describe_instance_profiles" | "DescribeMigrationProjects" | "describe_migration_projects" | "DescribePendingMaintenanceActions" | "describe_pending_maintenance_actions" | "DescribeReplicationSubnetGroups" | "describe_replication_subnet_groups" | "DescribeReplicationTaskAssessmentRuns" | "describe_replication_task_assessment_runs" | "DescribeReplicationTaskIndividualAssessments" | "describe_replication_task_individual_assessments" | "DescribeReplications" | "describe_replications")
+    matches!(operation, "DescribeConnections" | "describe_connections" | "DescribeDataMigrations" | "describe_data_migrations" | "DescribeDataProviders" | "describe_data_providers" | "DescribeEventSubscriptions" | "describe_event_subscriptions" | "DescribeInstanceProfiles" | "describe_instance_profiles" | "DescribeMigrationProjects" | "describe_migration_projects" | "DescribePendingMaintenanceActions" | "describe_pending_maintenance_actions" | "DescribeReplicationSubnetGroups" | "describe_replication_subnet_groups" | "DescribeReplicationTaskAssessmentRuns" | "describe_replication_task_assessment_runs" | "DescribeReplicationTaskIndividualAssessments" | "describe_replication_task_individual_assessments" | "DescribeReplications" | "describe_replications")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
@@ -38,8 +36,6 @@ pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> 
         "DescribeDataMigrations" | "describe_data_migrations" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_data_migrations::invoke(context, input)); future.await }
         "DescribeDataProviders" | "describe_data_providers" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_data_providers::invoke(context, input)); future.await }
         "DescribeEventSubscriptions" | "describe_event_subscriptions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_event_subscriptions::invoke(context, input)); future.await }
-        "DescribeFleetAdvisorCollectors" | "describe_fleet_advisor_collectors" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_fleet_advisor_collectors::invoke(context, input)); future.await }
-        "DescribeFleetAdvisorDatabases" | "describe_fleet_advisor_databases" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_fleet_advisor_databases::invoke(context, input)); future.await }
         "DescribeInstanceProfiles" | "describe_instance_profiles" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_instance_profiles::invoke(context, input)); future.await }
         "DescribeMigrationProjects" | "describe_migration_projects" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_migration_projects::invoke(context, input)); future.await }
         "DescribePendingMaintenanceActions" | "describe_pending_maintenance_actions" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_describe_pending_maintenance_actions::invoke(context, input)); future.await }

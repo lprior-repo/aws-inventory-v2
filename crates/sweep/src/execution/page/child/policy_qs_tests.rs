@@ -4,7 +4,10 @@ mod fixture;
 mod multi_emission;
 mod quicksight;
 mod regional;
+mod request_correctness;
+mod sagemaker_hubs;
 mod scenario;
+mod service_catalog_page_size;
 mod typed;
 
 use super::super::{PageRequest, assembly, consumer_index::ConsumerIndex, cursor};

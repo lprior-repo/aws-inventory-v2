@@ -1,10 +1,19 @@
-relations live=565 pending=45 declared=122 reviewed=443
+relations live=556 pending=54 declared=122 reviewed=434
 declared thin=0
 AWS::ApiOnly::VoiceIDFraudster -> AWS::VoiceID::Domain (inactive source kind, parent)	source kind AWS::ApiOnly::VoiceIDFraudster is inactive
 AWS::ApiOnly::VoiceIDFraudsterRegistrationJob -> AWS::VoiceID::Domain (inactive source kind, parent)	source kind AWS::ApiOnly::VoiceIDFraudsterRegistrationJob is inactive
 AWS::ApiOnly::VoiceIDSpeaker -> AWS::VoiceID::Domain (inactive source kind, parent)	source kind AWS::ApiOnly::VoiceIDSpeaker is inactive
 AWS::ApiOnly::VoiceIDSpeakerEnrollmentJob -> AWS::VoiceID::Domain (inactive source kind, parent)	source kind AWS::ApiOnly::VoiceIDSpeakerEnrollmentJob is inactive
 AWS::ApiOnly::VoiceIDWatchlist -> AWS::VoiceID::Domain (inactive source kind, parent)	source kind AWS::ApiOnly::VoiceIDWatchlist is inactive
+AWS::Greengrass::ConnectorDefinitionVersion -> AWS::Greengrass::ConnectorDefinition (inactive source kind)	source kind AWS::Greengrass::ConnectorDefinitionVersion is inactive
+AWS::Greengrass::CoreDefinitionVersion -> AWS::Greengrass::CoreDefinition (inactive source kind)	source kind AWS::Greengrass::CoreDefinitionVersion is inactive
+AWS::Greengrass::DeviceDefinitionVersion -> AWS::Greengrass::DeviceDefinition (inactive source kind)	source kind AWS::Greengrass::DeviceDefinitionVersion is inactive
+AWS::Greengrass::FunctionDefinitionVersion -> AWS::Greengrass::FunctionDefinition (inactive source kind)	source kind AWS::Greengrass::FunctionDefinitionVersion is inactive
+AWS::Greengrass::GroupVersion -> AWS::Greengrass::Group (inactive source kind)	source kind AWS::Greengrass::GroupVersion is inactive
+AWS::Greengrass::LoggerDefinitionVersion -> AWS::Greengrass::LoggerDefinition (inactive source kind)	source kind AWS::Greengrass::LoggerDefinitionVersion is inactive
+AWS::Greengrass::ResourceDefinitionVersion -> AWS::Greengrass::ResourceDefinition (inactive source kind)	source kind AWS::Greengrass::ResourceDefinitionVersion is inactive
+AWS::Greengrass::SubscriptionDefinitionVersion -> AWS::Greengrass::SubscriptionDefinition (inactive source kind)	source kind AWS::Greengrass::SubscriptionDefinitionVersion is inactive
+AWS::SageMaker::Device -> AWS::SageMaker::DeviceFleet (inactive source kind)	source kind AWS::SageMaker::Device is inactive
 AWS::Wisdom::Content -> AWS::Wisdom::KnowledgeBase (inactive source kind, parent)	source kind AWS::Wisdom::Content is inactive
 AWS::Wisdom::QuickResponse -> AWS::Wisdom::KnowledgeBase (inactive source kind, parent)	source kind AWS::Wisdom::QuickResponse is inactive
 pending AWS::APS::AnomalyDetector arn AnomalyDetector - REFERENCES (target kind not callable)	target kind not callable

@@ -179,3 +179,18 @@ fn fixed_input(input: &Input) -> Result<Option<(&str, FixedValue)>, NameError> {
     };
     Ok(Some(value))
 }
+
+pub(super) fn page_size(
+    service: &mut ServiceOverlay,
+    operation: &str,
+    size: i64,
+) -> Result<(), NameError> {
+    let plan = service
+        .operations
+        .get_mut(&OperationName::new(operation)?)
+        .ok_or_else(|| NameError {
+            value: format!("{}/{operation}: operation absent", service.service),
+        })?;
+    plan.page_size = Some(size);
+    Ok(())
+}

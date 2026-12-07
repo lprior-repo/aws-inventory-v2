@@ -21,5 +21,8 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "ListDeliverabilityTestReports",
         &["DeliverabilityTestReports.FromEmailAddress"],
     )?;
+    // The service accepts PageSize <= 100 for this operation, not the
+    // model's shared PageSizeV2 maximum of 1,000.
+    construction::page_size(&mut service, "ListMultiRegionEndpoints", 100)?;
     Ok(service)
 }

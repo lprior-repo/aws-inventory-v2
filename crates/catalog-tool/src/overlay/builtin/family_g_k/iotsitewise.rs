@@ -125,7 +125,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "iotsitewise",
         approved,
         DEFERRED,
-        "Pinned complete summary shapes are metadata, including nested status/error/enrichment metadata and policy identity references, not definitions, samples or credentials. Monitor projects/dashboards retain their bound parent in identity; workspace pipeline/task definitions use their own ARN, never execution identity. Dataset branches cover both KENDRA and SITEWISE without optional narrowing filters. Access-policy PORTAL and PROJECT branches bind only their corresponding producer, retaining resource type and bound resource identity; native resource IDs must equal the bound request parent and the opposite resource variant must be absent. Remaining detail/content families remain unapproved.",
+        "Pinned complete summary shapes are metadata, including nested status/error/enrichment metadata and policy identity references, not definitions, samples or credentials. Monitor projects/dashboards retain their bound parent in identity; workspace pipeline/task definitions use their own ARN, never execution identity. Dataset KENDRA lists are unscoped, while SITEWISE datasets bind each workspace from ListWorkspaces. Access-policy PORTAL and PROJECT branches bind only their corresponding producer, retaining resource type and bound resource identity; native resource IDs must equal the bound request parent and the opposite resource variant must be absent. Remaining detail/content families remain unapproved.",
         &[
             (policy::DenyReason::Mutating, MUTATING),
             (policy::DenyReason::Content, CONTENT),
@@ -263,6 +263,7 @@ fn datasets() -> Result<OperationOverlay, NameError> {
         )?,
         &["arn", "id", "sourceType"],
     )?;
+    value.class = Some(OverlayClass::Expand);
     value.branches = ["KENDRA", "SITEWISE"]
         .into_iter()
         .map(|source| {
@@ -274,7 +275,19 @@ fn datasets() -> Result<OperationOverlay, NameError> {
                 )]
                 .into_iter()
                 .collect(),
-                bind: Default::default(),
+                bind: if source == "SITEWISE" {
+                    [(
+                        MemberPath::new("workspaceName")?,
+                        Binding::From {
+                            operation: OperationName::new("ListWorkspaces")?,
+                            path: MemberPath::new("name")?,
+                        },
+                    )]
+                    .into_iter()
+                    .collect()
+                } else {
+                    Default::default()
+                },
                 emission: None,
                 row_policy: None,
                 scope: Scope::Region,

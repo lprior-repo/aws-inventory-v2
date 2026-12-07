@@ -1,31 +1,31 @@
 mod services {
-pub(crate) mod compute_optimizer;
-pub(crate) mod compute_optimizer_automation;
 pub(crate) mod config_service;
 pub(crate) mod connect;
 pub(crate) mod connectcampaigns;
+pub(crate) mod connectcampaignsv2;
+pub(crate) mod connectcases;
 }
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 use inventory_core::record::Value;
 
 pub fn supports(service: &str, operation: &str) -> bool {
     match service {
-"compute-optimizer" => services::compute_optimizer::supports(operation),
-"compute-optimizer-automation" => services::compute_optimizer_automation::supports(operation),
 "config-service" => services::config_service::supports(operation),
 "connect" => services::connect::supports(operation),
 "connectcampaigns" => services::connectcampaigns::supports(operation),
+"connectcampaignsv2" => services::connectcampaignsv2::supports(operation),
+"connectcases" => services::connectcases::supports(operation),
         _ => false,
     }
 }
 
 pub async fn invoke(context: &Context, service: &str, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match service {
-"compute-optimizer" => services::compute_optimizer::invoke(context, operation, input).await,
-"compute-optimizer-automation" => services::compute_optimizer_automation::invoke(context, operation, input).await,
 "config-service" => services::config_service::invoke(context, operation, input).await,
 "connect" => services::connect::invoke(context, operation, input).await,
 "connectcampaigns" => services::connectcampaigns::invoke(context, operation, input).await,
+"connectcampaignsv2" => services::connectcampaignsv2::invoke(context, operation, input).await,
+"connectcases" => services::connectcases::invoke(context, operation, input).await,
         _ => Err(SdkServiceError::invalid_input(format!("unsupported AWS SDK service {service}"))),
     }
 }

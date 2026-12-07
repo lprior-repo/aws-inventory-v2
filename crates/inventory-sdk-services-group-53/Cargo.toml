@@ -10,11 +10,11 @@ inventory-core.workspace = true
 inventory-sdk-runtime = { path = "../sdk-runtime" }
 aws-smithy-types = "1"
 num-traits = "0.2"
-aws-sdk-ram = { version = "=1.126.0", default-features = false, features = ["rt-tokio"] }
-aws-sdk-rbin = { version = "=1.126.0", default-features = false, features = ["rt-tokio"] }
-aws-sdk-rds = { version = "=1.166.0", default-features = false, features = ["rt-tokio"] }
-aws-sdk-redshift = { version = "=1.133.0", default-features = false, features = ["rt-tokio"] }
-aws-sdk-redshiftserverless = { version = "=1.134.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-rekognition = { version = "=1.127.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-repostspace = { version = "=1.122.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-resiliencehub = { version = "=1.127.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-resiliencehubv2 = { version = "=1.28.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-resourceexplorer2 = { version = "=1.128.0", default-features = false, features = ["rt-tokio"] }
 
 [lints]
 workspace = true

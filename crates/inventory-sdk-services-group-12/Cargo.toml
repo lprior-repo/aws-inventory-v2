@@ -10,11 +10,11 @@ inventory-core.workspace = true
 inventory-sdk-runtime = { path = "../sdk-runtime" }
 aws-smithy-types = "1"
 num-traits = "0.2"
-aws-sdk-cloudfront = { version = "=1.148.0", default-features = false, features = ["rt-tokio"] }
-aws-sdk-cloudhsm = { version = "=1.124.0", default-features = false, features = ["rt-tokio"] }
 aws-sdk-cloudhsmv2 = { version = "=1.128.0", default-features = false, features = ["rt-tokio"] }
 aws-sdk-cloudsearch = { version = "=1.124.0", default-features = false, features = ["rt-tokio"] }
 aws-sdk-cloudtrail = { version = "=1.134.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-cloudwatch = { version = "=1.146.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-cloudwatchevents = { version = "=1.124.0", default-features = false, features = ["rt-tokio"] }
 
 [lints]
 workspace = true

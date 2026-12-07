@@ -11,7 +11,7 @@ pub(crate) fn convert_shape_0086(value: &aws_sdk_bedrockagentcorecontrol::types:
     let field_id = inventory_core::record::FieldId::new(34552).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
         let member = &value.created_at;
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_003::convert_shape_0134(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_003::convert_shape_0130(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(38128).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.id.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -28,7 +28,7 @@ pub(crate) fn convert_shape_0086(value: &aws_sdk_bedrockagentcorecontrol::types:
     let field_id = inventory_core::record::FieldId::new(48198).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
         let member = &value.updated_at;
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_003::convert_shape_0134(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_003::convert_shape_0130(member, next_depth)?)));
     }
     Ok(inventory_core::record::Value::Map(fields))
 }
@@ -67,7 +67,7 @@ pub(crate) fn convert_shape_0089(value: &aws_sdk_bedrockagentcorecontrol::types:
     let field_id = inventory_core::record::FieldId::new(34566).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
         let member = &value.created_time;
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_003::convert_shape_0134(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_003::convert_shape_0130(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(34600).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
@@ -82,7 +82,7 @@ pub(crate) fn convert_shape_0089(value: &aws_sdk_bedrockagentcorecontrol::types:
     let field_id = inventory_core::record::FieldId::new(39769).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
         let member = &value.last_updated_time;
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_003::convert_shape_0134(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_003::convert_shape_0130(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(41185).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
@@ -120,7 +120,7 @@ pub(crate) fn convert_shape_0092(value: &aws_sdk_bedrockagentcorecontrol::types:
     let field_id = inventory_core::record::FieldId::new(34552).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
         let member = &value.created_at;
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_003::convert_shape_0134(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_003::convert_shape_0130(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(35469).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.description.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -162,7 +162,7 @@ pub(crate) fn convert_shape_0092(value: &aws_sdk_bedrockagentcorecontrol::types:
     let field_id = inventory_core::record::FieldId::new(48198).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
         let member = &value.updated_at;
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_003::convert_shape_0134(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_003::convert_shape_0130(member, next_depth)?)));
     }
     Ok(inventory_core::record::Value::Map(fields))
 }
@@ -258,7 +258,7 @@ pub(crate) fn convert_shape_0100(value: &aws_sdk_bedrockagentcorecontrol::types:
     let field_id = inventory_core::record::FieldId::new(34566).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
         let member = &value.created_time;
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_003::convert_shape_0134(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_003::convert_shape_0130(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(34600).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
@@ -273,7 +273,7 @@ pub(crate) fn convert_shape_0100(value: &aws_sdk_bedrockagentcorecontrol::types:
     let field_id = inventory_core::record::FieldId::new(39769).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
         let member = &value.last_updated_time;
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_003::convert_shape_0134(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_003::convert_shape_0130(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(41185).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
@@ -545,85 +545,12 @@ pub(crate) fn convert_shape_0116(value: &aws_sdk_bedrockagentcorecontrol::types:
     }
     let field_id = inventory_core::record::FieldId::new(44844).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.s3_location.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0123(member, next_depth, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0119(member, next_depth, exclusions, excluded_fields)?)));
     }
     Ok(inventory_core::record::Value::Map(fields))
 }
 
-pub(crate) fn convert_shape_0117(value: &aws_sdk_bedrockagentcorecontrol::types::RegistryAuthorizerType, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
-    if depth > inventory_core::record::MAX_DEPTH {
-        return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
-    }
-    Ok(inventory_core::record::Value::Text(value.as_str().to_owned()))
-}
-
-pub(crate) fn convert_shape_0118(value: &aws_sdk_bedrockagentcorecontrol::types::RegistryStatus, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
-    if depth > inventory_core::record::MAX_DEPTH {
-        return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
-    }
-    Ok(inventory_core::record::Value::Text(value.as_str().to_owned()))
-}
-
-pub(crate) fn convert_shape_0119(value: &aws_sdk_bedrockagentcorecontrol::types::RegistrySummary, depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
-    if depth > inventory_core::record::MAX_DEPTH {
-        return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
-    }
-    let mut fields = std::collections::BTreeMap::new();
-    let next_depth = depth.checked_add(1).ok_or_else(|| inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting depth overflow"))?;
-    let field_id = inventory_core::record::FieldId::new(32307).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = value.authorizer_type.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0117(member, next_depth)?)));
-    }
-    let field_id = inventory_core::record::FieldId::new(34552).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
-        let member = &value.created_at;
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0056(member, next_depth)?)));
-    }
-    let field_id = inventory_core::record::FieldId::new(35469).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = value.description.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    let field_id = inventory_core::record::FieldId::new(41185).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
-        let member = &value.name;
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    let field_id = inventory_core::record::FieldId::new(43800).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
-        let member = &value.registry_arn;
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    let field_id = inventory_core::record::FieldId::new(43805).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
-        let member = &value.registry_id;
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    let field_id = inventory_core::record::FieldId::new(46358).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
-        let member = &value.status;
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0118(member, next_depth)?)));
-    }
-    let field_id = inventory_core::record::FieldId::new(46376).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = value.status_reason.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    let field_id = inventory_core::record::FieldId::new(48198).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value()) {
-        let member = &value.updated_at;
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0056(member, next_depth)?)));
-    }
-    Ok(inventory_core::record::Value::Map(fields))
-}
-
-pub(crate) fn convert_shape_0120(value: &[aws_sdk_bedrockagentcorecontrol::types::RegistrySummary], depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
-    if depth > inventory_core::record::MAX_DEPTH {
-        return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
-    }
-    let next_depth = depth.checked_add(1).ok_or_else(|| inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting depth overflow"))?;
-    Ok(inventory_core::record::Value::List(value.iter().map(|item| super::output_shapes_002::convert_shape_0119(item, next_depth, exclusions, excluded_fields)).collect::<Result<Vec<_>, _>>()?))
-}
-
-pub(crate) fn convert_shape_0121(value: &aws_sdk_bedrockagentcorecontrol::types::ResourceLocation, depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0117(value: &aws_sdk_bedrockagentcorecontrol::types::ResourceLocation, depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
@@ -634,14 +561,14 @@ pub(crate) fn convert_shape_0121(value: &aws_sdk_bedrockagentcorecontrol::types:
             if exclusions.contains(field_id) || excluded_fields.contains(&field_id.value()) {
                 Ok(inventory_core::record::Value::Map(std::collections::BTreeMap::new()))
             } else {
-                         Ok(inventory_core::record::Value::Map(std::collections::BTreeMap::from([(inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0123(member, next_depth, exclusions, excluded_fields)?)])))
+                         Ok(inventory_core::record::Value::Map(std::collections::BTreeMap::from([(inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0119(member, next_depth, exclusions, excluded_fields)?)])))
             }
         },
         _ => Err(inventory_sdk_runtime::SdkServiceError::invalid_input("unknown union variant in ResourceLocation")),
     }
 }
 
-pub(crate) fn convert_shape_0122(value: &aws_sdk_bedrockagentcorecontrol::types::S3FilesConfiguration, depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0118(value: &aws_sdk_bedrockagentcorecontrol::types::S3FilesConfiguration, depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
@@ -664,7 +591,7 @@ pub(crate) fn convert_shape_0122(value: &aws_sdk_bedrockagentcorecontrol::types:
     Ok(inventory_core::record::Value::Map(fields))
 }
 
-pub(crate) fn convert_shape_0123(value: &aws_sdk_bedrockagentcorecontrol::types::S3Location, depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0119(value: &aws_sdk_bedrockagentcorecontrol::types::S3Location, depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
@@ -686,7 +613,7 @@ pub(crate) fn convert_shape_0123(value: &aws_sdk_bedrockagentcorecontrol::types:
     Ok(inventory_core::record::Value::Map(fields))
 }
 
-pub(crate) fn convert_shape_0124(value: &aws_sdk_bedrockagentcorecontrol::types::SecretsManagerLocation, depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0120(value: &aws_sdk_bedrockagentcorecontrol::types::SecretsManagerLocation, depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
@@ -699,10 +626,55 @@ pub(crate) fn convert_shape_0124(value: &aws_sdk_bedrockagentcorecontrol::types:
     Ok(inventory_core::record::Value::Map(fields))
 }
 
-pub(crate) fn convert_shape_0125(value: &str, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+pub(crate) fn convert_shape_0121(value: &str, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
     if depth > inventory_core::record::MAX_DEPTH {
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
     Ok(inventory_core::record::Value::Text(value.to_owned()))
+}
+
+pub(crate) fn convert_shape_0122(value: &[String], depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+    if depth > inventory_core::record::MAX_DEPTH {
+        return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
+    }
+    let next_depth = depth.checked_add(1).ok_or_else(|| inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting depth overflow"))?;
+    Ok(inventory_core::record::Value::List(value.iter().map(|item| super::output_shapes_002::convert_shape_0121(item, next_depth)).collect::<Result<Vec<_>, _>>()?))
+}
+
+pub(crate) fn convert_shape_0123(value: &str, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+    if depth > inventory_core::record::MAX_DEPTH {
+        return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
+    }
+    Ok(inventory_core::record::Value::Text(value.to_owned()))
+}
+
+pub(crate) fn convert_shape_0124(value: &[String], depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+    if depth > inventory_core::record::MAX_DEPTH {
+        return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
+    }
+    let next_depth = depth.checked_add(1).ok_or_else(|| inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting depth overflow"))?;
+    Ok(inventory_core::record::Value::List(value.iter().map(|item| super::output_shapes_002::convert_shape_0123(item, next_depth)).collect::<Result<Vec<_>, _>>()?))
+}
+
+pub(crate) fn convert_shape_0125(value: &i32, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+    if depth > inventory_core::record::MAX_DEPTH {
+        return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
+    }
+    Ok(inventory_core::record::Value::Int(i64::from(*value)))
+}
+
+pub(crate) fn convert_shape_0126(value: &aws_sdk_bedrockagentcorecontrol::types::TargetStatus, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+    if depth > inventory_core::record::MAX_DEPTH {
+        return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
+    }
+    Ok(inventory_core::record::Value::Text(value.as_str().to_owned()))
+}
+
+pub(crate) fn convert_shape_0127(value: &[aws_sdk_bedrockagentcorecontrol::types::TargetSummary], depth: usize, exclusions: &inventory_core::record::MemberExclusions, excluded_fields: &[u32]) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
+    if depth > inventory_core::record::MAX_DEPTH {
+        return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
+    }
+    let next_depth = depth.checked_add(1).ok_or_else(|| inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting depth overflow"))?;
+    Ok(inventory_core::record::Value::List(value.iter().map(|item| super::output_shapes_003::convert_shape_0128(item, next_depth, exclusions, excluded_fields)).collect::<Result<Vec<_>, _>>()?))
 }
 

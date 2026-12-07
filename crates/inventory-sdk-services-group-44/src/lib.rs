@@ -1,31 +1,31 @@
 mod services {
-pub(crate) mod migrationhuborchestrator;
-pub(crate) mod migrationhubstrategy;
-pub(crate) mod mpa;
-pub(crate) mod mq;
-pub(crate) mod mwaa;
+pub(crate) mod mwaa_serverless;
+pub(crate) mod neptune;
+pub(crate) mod neptune_graph;
+pub(crate) mod network_firewall;
+pub(crate) mod network_security_manager;
 }
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 use inventory_core::record::Value;
 
 pub fn supports(service: &str, operation: &str) -> bool {
     match service {
-"migrationhuborchestrator" => services::migrationhuborchestrator::supports(operation),
-"migrationhubstrategy" => services::migrationhubstrategy::supports(operation),
-"mpa" => services::mpa::supports(operation),
-"mq" => services::mq::supports(operation),
-"mwaa" => services::mwaa::supports(operation),
+"mwaa-serverless" => services::mwaa_serverless::supports(operation),
+"neptune" => services::neptune::supports(operation),
+"neptune-graph" => services::neptune_graph::supports(operation),
+"network-firewall" => services::network_firewall::supports(operation),
+"network-security-manager" => services::network_security_manager::supports(operation),
         _ => false,
     }
 }
 
 pub async fn invoke(context: &Context, service: &str, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match service {
-"migrationhuborchestrator" => services::migrationhuborchestrator::invoke(context, operation, input).await,
-"migrationhubstrategy" => services::migrationhubstrategy::invoke(context, operation, input).await,
-"mpa" => services::mpa::invoke(context, operation, input).await,
-"mq" => services::mq::invoke(context, operation, input).await,
-"mwaa" => services::mwaa::invoke(context, operation, input).await,
+"mwaa-serverless" => services::mwaa_serverless::invoke(context, operation, input).await,
+"neptune" => services::neptune::invoke(context, operation, input).await,
+"neptune-graph" => services::neptune_graph::invoke(context, operation, input).await,
+"network-firewall" => services::network_firewall::invoke(context, operation, input).await,
+"network-security-manager" => services::network_security_manager::invoke(context, operation, input).await,
         _ => Err(SdkServiceError::invalid_input(format!("unsupported AWS SDK service {service}"))),
     }
 }

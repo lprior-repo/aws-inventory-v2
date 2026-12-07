@@ -1,5 +1,50 @@
 use super::*;
 
+#[tokio::test]
+async fn given_real_macie_error_responses_when_classified_then_only_disabled_macie_is_absent()
+-> TestResult {
+    use crate::sdk_test_support::{ReplayResponse, SdkReplay};
+    use inventory_engine::limiter::ApiError;
+
+    let operation = "ListCustomDataIdentifiers";
+    let compiled = fixture::compile("macie2", "2020-01-01", &[operation])?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup("macie2", operation)
+        .ok_or("Macie plan missing")?;
+    for (provider_message, absent) in [("Macie is not enabled.", true), ("Access denied.", false)] {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-amzn-errortype",
+            http::HeaderValue::from_static("AccessDeniedException"),
+        );
+        let body = serde_json::to_vec(&serde_json::json!({"message": provider_message}))?;
+        let replay =
+            SdkReplay::new([ReplayResponse::new(StatusCode::FORBIDDEN, headers, body)]).await?;
+        let context = replay.context(REGION, "macie2", operation).await?;
+        let error = crate::sdk_test_support::invoke(
+            &context,
+            "macie2",
+            operation,
+            inventory_core::record::Value::Map(Default::default()),
+        )
+        .await
+        .err()
+        .ok_or("SDK accepted forbidden response")?;
+        let reason = format!(
+            "AWS service failure: AccessDenied (AccessDeniedException): {provider_message}"
+        );
+        match validate_status(plan, error) {
+            Ok(response) if absent => assert!(
+                matches!(response.decode(), Err(SweepError::Absent(message)) if message == reason)
+            ),
+            Err(ApiError::Denied(message)) if !absent => assert_eq!(message, reason),
+            _ => return Err(format!("wrong scope outcome for {provider_message}").into()),
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn recorded_unconfigured_services_do_not_mask_other_errors() {
     for (service, operation, code, message, expected) in [
@@ -70,7 +115,7 @@ fn recorded_unconfigured_services_do_not_mask_other_errors() {
             "quicksight",
             "ListNamespaces",
             "ResourceNotFoundException",
-            "Account settings not found",
+            "Account settings not found ",
             Verdict::Absent,
         ),
         (
@@ -114,6 +159,104 @@ fn recorded_unconfigured_services_do_not_mask_other_errors() {
             "ValidationException",
             "The ListClusters operation is not available for this account.",
             Verdict::Unsupported,
+        ),
+        (
+            "iotsitewise",
+            "ListDatasets",
+            "InvalidRequestException",
+            "Feature not supported yet.",
+            Verdict::Unsupported,
+        ),
+        (
+            "guardduty",
+            "ListCustomDetectionRules",
+            "BadRequestException",
+            "The request is rejected because no detector was found for your account.",
+            Verdict::Absent,
+        ),
+        (
+            "guardduty",
+            "ListCustomDetectionRuleAssociations",
+            "BadRequestException",
+            "The request is rejected because no detector was found for your account.",
+            Verdict::Absent,
+        ),
+        (
+            "iot",
+            "DescribeDefaultAuthorizer",
+            "ResourceNotFoundException",
+            "Default authorizer not found",
+            Verdict::Absent,
+        ),
+        (
+            "route53resolver",
+            "ListTagsForResource",
+            "InvalidRequestException",
+            "[RSLVR-00903] Cannot tag Auto Defined Rule.",
+            Verdict::Unsupported,
+        ),
+        (
+            "ec2",
+            "DescribeTrunkInterfaceAssociations",
+            "OperationNotPermitted",
+            "User 000000000000 is not permitted to perform this operation",
+            Verdict::Denied,
+        ),
+        (
+            "transcribe",
+            "ListMedicalScribeJobs",
+            "BadRequestException",
+            "Your account isn't authorized to call this operation. Check your account permissions and try your request again.",
+            Verdict::Denied,
+        ),
+        (
+            "bedrock",
+            "ListPromptRouters",
+            "ValidationException",
+            "You don't have the permissions to perform the requested operation.",
+            Verdict::Denied,
+        ),
+        (
+            "bedrock",
+            "ListPromptRouters",
+            "ValidationException",
+            "The requested operation is not recognized by the service.",
+            Verdict::Unsupported,
+        ),
+        (
+            "controltower",
+            "ListEnabledBaselines",
+            "ValidationException",
+            "AWS Control Tower could not complete the operation because it could not assume the 'AWSControlTowerAdmin' role. Check the configuration for this role and try again.",
+            Verdict::Denied,
+        ),
+        (
+            "securityhub",
+            "ListFreeTrialStatusesV2",
+            "ValidationException",
+            "Organization not found: 'o-abcdefghij'.",
+            Verdict::Denied,
+        ),
+        (
+            "securityhub",
+            "ListMembers",
+            "BadRequestException",
+            "The request is rejected since no such resource found.",
+            Verdict::Denied,
+        ),
+        (
+            "securityhub",
+            "ListInvitations",
+            "BadRequestException",
+            "The request is rejected since no such resource found.",
+            Verdict::Denied,
+        ),
+        (
+            "account",
+            "GetGovCloudAccountInformation",
+            "GovCloudAccountDoesNotExist",
+            "GovCloud Account ID not found for Standard Account - 000000000000.",
+            Verdict::Absent,
         ),
     ] {
         assert_eq!(
@@ -159,4 +302,76 @@ fn missing_user_keyspaces_table_stays_a_failure() {
         ),
         None
     );
+}
+
+#[test]
+fn near_miss_provider_messages_do_not_match_new_outcome_rules() {
+    for (service, operation, code, message) in [
+        (
+            "ec2",
+            "DescribeTrunkInterfaceAssociations",
+            "OperationNotPermitted",
+            "User 111111111111 is not permitted to perform this operation",
+        ),
+        (
+            "ec2",
+            "DescribeTrunkInterfaceAssociations",
+            "OperationNotPermitted",
+            "User 000000000000 is not permitted to perform this operation.",
+        ),
+        (
+            "transcribe",
+            "ListMedicalScribeJobs",
+            "BadRequestException",
+            "Access denied.",
+        ),
+        (
+            "bedrock",
+            "ListPromptRouters",
+            "ValidationException",
+            "The requested operation is not recognized by the service",
+        ),
+        (
+            "controltower",
+            "ListEnabledBaselines",
+            "ValidationException",
+            "AWS Control Tower could not complete the operation because it could not assume the 'AWSControlTowerReadOnlyRole' role.",
+        ),
+        (
+            "securityhub",
+            "ListFreeTrialStatusesV2",
+            "ValidationException",
+            "Organization not found: 'o-'.",
+        ),
+        (
+            "securityhub",
+            "ListFreeTrialStatusesV2",
+            "ValidationException",
+            "Organization not found: 'O-ytp452cksy'.",
+        ),
+        (
+            "securityhub",
+            "ListFreeTrialStatusesV2",
+            "ValidationException",
+            "Organization not found: 'ytp452cksy'.",
+        ),
+        (
+            "account",
+            "GetGovCloudAccountInformation",
+            "GovCloudAccountDoesNotExist",
+            "GovCloud Account ID not found for Standard Account - 111111111111.",
+        ),
+        (
+            "quicksight",
+            "ListNamespaces",
+            "ResourceNotFoundException",
+            "Account settings not found in this region",
+        ),
+    ] {
+        assert_eq!(
+            messages::verdict(service, operation, code, message, ACCOUNT, REGION),
+            None,
+            "{service}:{operation} {message}"
+        );
+    }
 }

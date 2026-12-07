@@ -1,5 +1,7 @@
 use super::support::*;
 
+const CHIME_RETIRED: &str = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Amazon Chime reached full shutdown on February 20, 2026; ListAccounts is retired.";
+
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         reviewed_missing_binding(
@@ -44,18 +46,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             &["AccountId"],
             "Gets the retention settings for the specified Amazon Chime Enterprise account. For more information about retention settings, see Managing Chat Retention Policies in the Amazon Chime Administration Guide .",
         ),
-        (
-            "ListAccounts",
-            OperationOverlay {
-                queryable: vec![path("AccountId")?],
-                ..read(
-                    "Accounts",
-                    Identity::Key(vec![path("AccountId")?]),
-                    Scope::Account,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
+        ("ListAccounts", deferred(CHIME_RETIRED)),
         (
             "ListPhoneNumberOrders",
             deferred(

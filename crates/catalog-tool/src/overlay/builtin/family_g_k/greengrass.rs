@@ -1,183 +1,16 @@
 use super::policy;
-use crate::overlay::{
-    MemberPath, MissingSelected, NameError, RowPredicate, RowValueType, ServiceOverlay,
-};
+use crate::overlay::{NameError, ServiceOverlay};
+
+const GREENGRASS_V1_RETIRED: &str = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: AWS IoT Greengrass Version 1 reached full shutdown on October 7, 2026; definition, group, deployment and version listings are retired.";
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![
-        policy::regional_arn_query(
-            "ListGroups",
-            "Groups",
-            "Arn",
-            Some(("NextToken", "NextToken")),
-        )?,
-        (
-            "ListCoreDefinitions",
-            policy::query(
-                policy::tags(
-                    policy::enumerate(
-                        "Definitions",
-                        policy::arn("Arn")?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
-                    "Tags",
-                )?,
-                &["Arn"],
-            )?,
-        ),
-        (
-            "ListDeviceDefinitions",
-            policy::query(
-                policy::tags(
-                    policy::enumerate(
-                        "Definitions",
-                        policy::arn("Arn")?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
-                    "Tags",
-                )?,
-                &["Arn"],
-            )?,
-        ),
-        (
-            "ListFunctionDefinitions",
-            policy::query(
-                policy::tags(
-                    policy::enumerate(
-                        "Definitions",
-                        policy::arn("Arn")?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
-                    "Tags",
-                )?,
-                &["Arn"],
-            )?,
-        ),
-        (
-            "ListResourceDefinitions",
-            policy::query(
-                policy::tags(
-                    policy::enumerate(
-                        "Definitions",
-                        policy::arn("Arn")?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
-                    "Tags",
-                )?,
-                &["Arn"],
-            )?,
-        ),
-        (
-            "ListSubscriptionDefinitions",
-            policy::query(
-                policy::tags(
-                    policy::enumerate(
-                        "Definitions",
-                        policy::arn("Arn")?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
-                    "Tags",
-                )?,
-                &["Arn"],
-            )?,
-        ),
-        (
-            "ListLoggerDefinitions",
-            policy::query(
-                policy::tags(
-                    policy::enumerate(
-                        "Definitions",
-                        policy::arn("Arn")?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
-                    "Tags",
-                )?,
-                &["Arn"],
-            )?,
-        ),
-        (
-            "ListConnectorDefinitions",
-            policy::query(
-                policy::tags(
-                    policy::enumerate(
-                        "Definitions",
-                        policy::arn("Arn")?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
-                    "Tags",
-                )?,
-                &["Arn"],
-            )?,
-        ),
-        (
-            "ListConnectorDefinitionVersions",
-            versions("ConnectorDefinitionId", "ListConnectorDefinitions")?,
-        ),
-        (
-            "ListCoreDefinitionVersions",
-            versions("CoreDefinitionId", "ListCoreDefinitions")?,
-        ),
-        (
-            "ListDeviceDefinitionVersions",
-            versions("DeviceDefinitionId", "ListDeviceDefinitions")?,
-        ),
-        (
-            "ListFunctionDefinitionVersions",
-            versions("FunctionDefinitionId", "ListFunctionDefinitions")?,
-        ),
-        (
-            "ListLoggerDefinitionVersions",
-            versions("LoggerDefinitionId", "ListLoggerDefinitions")?,
-        ),
-        (
-            "ListResourceDefinitionVersions",
-            versions("ResourceDefinitionId", "ListResourceDefinitions")?,
-        ),
-        (
-            "ListSubscriptionDefinitionVersions",
-            versions("SubscriptionDefinitionId", "ListSubscriptionDefinitions")?,
-        ),
-        ("ListGroupVersions", versions("GroupId", "ListGroups")?),
-        policy::regional_arn_query(
-            "ListBulkDeployments",
-            "BulkDeployments",
-            "BulkDeploymentArn",
-            Some(("NextToken", "NextToken")),
-        )?,
-    ];
     policy::finish(
         "greengrass",
-        approved,
+        Vec::new(),
         DEFERRED,
-        "Definition containers, groups and immutable version summaries are ARN-addressed metadata. VersionInformation.Id is the parent ID, never the version identity. Explicit NextToken is modeled without a paginated trait; Get version bodies and component configurations remain unapproved.",
+        GREENGRASS_V1_RETIRED,
         &[(policy::DenyReason::Mutating, MUTATING)],
     )
-}
-
-fn versions(input: &str, parent: &str) -> Result<crate::overlay::OperationOverlay, NameError> {
-    let mut versions = policy::query(
-        policy::bind(
-            policy::enumerate(
-                "Versions",
-                policy::arn("Arn")?,
-                Some(("NextToken", "NextToken")),
-            )?,
-            input,
-            parent,
-            "Id",
-        )?,
-        &["Arn", "Id", "Version"],
-    )?;
-    versions
-        .row_policy
-        .assertions
-        .push(RowPredicate::SelectedRequestEquals {
-            selected: MemberPath::selected("Id")?,
-            request: MemberPath::selected(input)?,
-            value_type: RowValueType::String,
-            missing: MissingSelected::AllowAbsent,
-        });
-    Ok(versions)
 }
 
 const DEFERRED: &[&str] = &[
@@ -205,9 +38,26 @@ const DEFERRED: &[&str] = &[
     "GetSubscriptionDefinition",
     "GetSubscriptionDefinitionVersion",
     "GetThingRuntimeConfiguration",
+    "ListBulkDeployments",
     "ListBulkDeploymentDetailedReports",
+    "ListConnectorDefinitions",
+    "ListConnectorDefinitionVersions",
+    "ListCoreDefinitions",
+    "ListCoreDefinitionVersions",
+    "ListDeviceDefinitions",
+    "ListDeviceDefinitionVersions",
     "ListDeployments",
+    "ListFunctionDefinitions",
+    "ListFunctionDefinitionVersions",
     "ListGroupCertificateAuthorities",
+    "ListGroups",
+    "ListGroupVersions",
+    "ListLoggerDefinitions",
+    "ListLoggerDefinitionVersions",
+    "ListResourceDefinitions",
+    "ListResourceDefinitionVersions",
+    "ListSubscriptionDefinitions",
+    "ListSubscriptionDefinitionVersions",
     "ListTagsForResource",
 ];
 

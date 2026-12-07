@@ -1,5 +1,22 @@
 use super::*;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+#[test]
+fn aws_catalog_arn_requires_the_expected_partition_service_and_resource() -> TestResult {
+    let region = RegionId::parse("us-east-1")?;
+    for arn in [
+        "arn:aws-cn:guardduty::aws:detection-rule/custom/rule",
+        "arn:aws:guardduty:us-east-1:aws:detection-rule/custom/rule",
+        "arn:aws:guardduty::123456789012:detection-rule/custom/rule",
+        "arn:aws:guardduty::aws:detection-rule/custom/",
+        "arn:aws:guardduty::aws:detection-rule/unexpected/rule",
+        "arn:aws:billingconductor::aws:pricingplan/default",
+    ] {
+        assert!(!is_aws_catalog_arn(arn, "guardduty", &region), "{arn}");
+    }
+    Ok(())
+}
+
 #[test]
 fn official_queue_endpoint_families_retain_case_sensitive_names() -> TestResult {
     let account = AccountId::parse("123456789012")?;

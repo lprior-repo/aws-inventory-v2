@@ -1,9 +1,11 @@
 use super::super::service;
-use super::{defer, deny, extra_plans, voice_id_plans_1};
+use super::{defer, deny};
 use crate::{
     classes::DenyReason,
     overlay::{NameError, ServiceOverlay},
 };
+
+const VOICE_ID_RETIRED: &str = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Amazon Connect Voice ID reached full shutdown on May 20, 2026; ListDomains and DescribeDomain are retired.";
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     service(
@@ -16,7 +18,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             ("DeleteFraudster", deny(DenyReason::Mutating)),
             ("DeleteSpeaker", deny(DenyReason::Mutating)),
             ("DeleteWatchlist", deny(DenyReason::Mutating)),
-            ("DescribeDomain", extra_plans::describe_domain()?),
+            ("DescribeDomain", defer(VOICE_ID_RETIRED)),
             ("DescribeFraudster", deny(DenyReason::Content)),
             (
                 "DescribeFraudsterRegistrationJob",
@@ -27,7 +29,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             ("DescribeWatchlist", deny(DenyReason::Content)),
             ("DisassociateFraudster", deny(DenyReason::Mutating)),
             ("EvaluateSession", deny(DenyReason::Content)),
-            ("ListDomains", voice_id_plans_1::list_domains()?),
+            ("ListDomains", defer(VOICE_ID_RETIRED)),
             ("ListFraudsterRegistrationJobs", deny(DenyReason::Content)),
             ("ListFraudsters", deny(DenyReason::Content)),
             ("ListSpeakerEnrollmentJobs", deny(DenyReason::Content)),

@@ -1,31 +1,31 @@
 mod services {
-pub(crate) mod ssm_sap;
-pub(crate) mod sso_admin;
-pub(crate) mod storage_gateway;
-pub(crate) mod sts;
-pub(crate) mod supplychain;
+pub(crate) mod support_app;
+pub(crate) mod swf;
+pub(crate) mod synthetics;
+pub(crate) mod textract;
+pub(crate) mod timestream_influxdb;
 }
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 use inventory_core::record::Value;
 
 pub fn supports(service: &str, operation: &str) -> bool {
     match service {
-"ssm-sap" => services::ssm_sap::supports(operation),
-"sso-admin" => services::sso_admin::supports(operation),
-"storage-gateway" => services::storage_gateway::supports(operation),
-"sts" => services::sts::supports(operation),
-"supplychain" => services::supplychain::supports(operation),
+"support-app" => services::support_app::supports(operation),
+"swf" => services::swf::supports(operation),
+"synthetics" => services::synthetics::supports(operation),
+"textract" => services::textract::supports(operation),
+"timestream-influxdb" => services::timestream_influxdb::supports(operation),
         _ => false,
     }
 }
 
 pub async fn invoke(context: &Context, service: &str, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match service {
-"ssm-sap" => services::ssm_sap::invoke(context, operation, input).await,
-"sso-admin" => services::sso_admin::invoke(context, operation, input).await,
-"storage-gateway" => services::storage_gateway::invoke(context, operation, input).await,
-"sts" => services::sts::invoke(context, operation, input).await,
-"supplychain" => services::supplychain::invoke(context, operation, input).await,
+"support-app" => services::support_app::invoke(context, operation, input).await,
+"swf" => services::swf::invoke(context, operation, input).await,
+"synthetics" => services::synthetics::invoke(context, operation, input).await,
+"textract" => services::textract::invoke(context, operation, input).await,
+"timestream-influxdb" => services::timestream_influxdb::invoke(context, operation, input).await,
         _ => Err(SdkServiceError::invalid_input(format!("unsupported AWS SDK service {service}"))),
     }
 }

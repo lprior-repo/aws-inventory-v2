@@ -1,31 +1,31 @@
 mod services {
-pub(crate) mod marketplace_agreement;
-pub(crate) mod mediaconnect;
-pub(crate) mod mediaconvert;
-pub(crate) mod medialive;
-pub(crate) mod mediapackage;
+pub(crate) mod mediapackage_vod;
+pub(crate) mod mediapackagev2;
+pub(crate) mod mediastore;
+pub(crate) mod mediatailor;
+pub(crate) mod medical_imaging;
 }
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 use inventory_core::record::Value;
 
 pub fn supports(service: &str, operation: &str) -> bool {
     match service {
-"marketplace-agreement" => services::marketplace_agreement::supports(operation),
-"mediaconnect" => services::mediaconnect::supports(operation),
-"mediaconvert" => services::mediaconvert::supports(operation),
-"medialive" => services::medialive::supports(operation),
-"mediapackage" => services::mediapackage::supports(operation),
+"mediapackage-vod" => services::mediapackage_vod::supports(operation),
+"mediapackagev2" => services::mediapackagev2::supports(operation),
+"mediastore" => services::mediastore::supports(operation),
+"mediatailor" => services::mediatailor::supports(operation),
+"medical-imaging" => services::medical_imaging::supports(operation),
         _ => false,
     }
 }
 
 pub async fn invoke(context: &Context, service: &str, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match service {
-"marketplace-agreement" => services::marketplace_agreement::invoke(context, operation, input).await,
-"mediaconnect" => services::mediaconnect::invoke(context, operation, input).await,
-"mediaconvert" => services::mediaconvert::invoke(context, operation, input).await,
-"medialive" => services::medialive::invoke(context, operation, input).await,
-"mediapackage" => services::mediapackage::invoke(context, operation, input).await,
+"mediapackage-vod" => services::mediapackage_vod::invoke(context, operation, input).await,
+"mediapackagev2" => services::mediapackagev2::invoke(context, operation, input).await,
+"mediastore" => services::mediastore::invoke(context, operation, input).await,
+"mediatailor" => services::mediatailor::invoke(context, operation, input).await,
+"medical-imaging" => services::medical_imaging::invoke(context, operation, input).await,
         _ => Err(SdkServiceError::invalid_input(format!("unsupported AWS SDK service {service}"))),
     }
 }

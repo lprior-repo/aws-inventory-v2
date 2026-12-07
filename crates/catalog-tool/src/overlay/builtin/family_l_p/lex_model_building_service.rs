@@ -1,5 +1,4 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
+use super::policy::{Group, compile};
 use crate::{
     classes::DenyReason,
     overlay::{NameError, ServiceOverlay},
@@ -82,23 +81,15 @@ const GROUPS: &[Group] = &[
         "Expansion requires request context (migrationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
     ),
     Group::defer(
+        &["GetBots"],
+        "Amazon Lex V1 was retired on September 15, 2025; GetBots lists retired bots, so the operation remains noncallable.",
+    ),
+    Group::defer(
         &["ListTagsForResource"],
         "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
     ),
 ];
 
-const RESOURCES: &[Resource] = &[Resource {
-    operation: "GetBots",
-    items: "bots",
-    id: Id::Key(&["name"]),
-    scope: Scope::Region,
-    tokens: Some(("nextToken", "nextToken")),
-    query: &["name", "status"],
-    tags: None,
-    bindings: &[],
-    fixed: &[],
-}];
-
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("lex-model-building-service", GROUPS, RESOURCES)
+    compile("lex-model-building-service", GROUPS, &[])
 }

@@ -1,31 +1,31 @@
 mod services {
-pub(crate) mod route53_recovery_readiness;
-pub(crate) mod route53globalresolver;
-pub(crate) mod route53profiles;
-pub(crate) mod route53resolver;
-pub(crate) mod rtbfabric;
+pub(crate) mod rum;
+pub(crate) mod s3;
+pub(crate) mod s3_control;
+pub(crate) mod s3files;
+pub(crate) mod s3outposts;
 }
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 use inventory_core::record::Value;
 
 pub fn supports(service: &str, operation: &str) -> bool {
     match service {
-"route53-recovery-readiness" => services::route53_recovery_readiness::supports(operation),
-"route53globalresolver" => services::route53globalresolver::supports(operation),
-"route53profiles" => services::route53profiles::supports(operation),
-"route53resolver" => services::route53resolver::supports(operation),
-"rtbfabric" => services::rtbfabric::supports(operation),
+"rum" => services::rum::supports(operation),
+"s3" => services::s3::supports(operation),
+"s3-control" => services::s3_control::supports(operation),
+"s3files" => services::s3files::supports(operation),
+"s3outposts" => services::s3outposts::supports(operation),
         _ => false,
     }
 }
 
 pub async fn invoke(context: &Context, service: &str, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match service {
-"route53-recovery-readiness" => services::route53_recovery_readiness::invoke(context, operation, input).await,
-"route53globalresolver" => services::route53globalresolver::invoke(context, operation, input).await,
-"route53profiles" => services::route53profiles::invoke(context, operation, input).await,
-"route53resolver" => services::route53resolver::invoke(context, operation, input).await,
-"rtbfabric" => services::rtbfabric::invoke(context, operation, input).await,
+"rum" => services::rum::invoke(context, operation, input).await,
+"s3" => services::s3::invoke(context, operation, input).await,
+"s3-control" => services::s3_control::invoke(context, operation, input).await,
+"s3files" => services::s3files::invoke(context, operation, input).await,
+"s3outposts" => services::s3outposts::invoke(context, operation, input).await,
         _ => Err(SdkServiceError::invalid_input(format!("unsupported AWS SDK service {service}"))),
     }
 }

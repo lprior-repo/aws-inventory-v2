@@ -77,14 +77,6 @@ const TAGS: &[Tags] = &[
         parents: &[("ListPolicyStores", "arn")],
     },
     Tags {
-        service: "voice-id",
-        input: "ResourceArn",
-        output: "Tags",
-        fields: Some(("Key", "Value")),
-        token: None,
-        parents: &[("ListDomains", "Arn")],
-    },
-    Tags {
         service: "vpc-lattice",
         input: "resourceArn",
         output: "tags",

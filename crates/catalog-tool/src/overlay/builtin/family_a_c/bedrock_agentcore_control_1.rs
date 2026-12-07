@@ -242,7 +242,9 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListRegistries",
-            list_arn_items("registryArn", "registries")?,
+            deferred(
+                "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: the bedrock-agentcore namespace for AWS Agent Registry shut down on October 30, 2026; enumerate registries with agent-registry-control ListRegistries.",
+            ),
         ),
         reviewed_missing_binding(
             "ListRegistryRecords",

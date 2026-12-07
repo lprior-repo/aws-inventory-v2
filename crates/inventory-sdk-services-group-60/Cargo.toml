@@ -10,11 +10,11 @@ inventory-core.workspace = true
 inventory-sdk-runtime = { path = "../sdk-runtime" }
 aws-smithy-types = "1"
 num-traits = "0.2"
-aws-sdk-securityhub = { version = "=1.143.0", default-features = false, features = ["rt-tokio"] }
-aws-sdk-securitylake = { version = "=1.127.0", default-features = false, features = ["rt-tokio"] }
-aws-sdk-serverlessapplicationrepository = { version = "=1.123.0", default-features = false, features = ["rt-tokio"] }
-aws-sdk-servicecatalog = { version = "=1.126.0", default-features = false, features = ["rt-tokio"] }
-aws-sdk-servicecatalogappregistry = { version = "=1.123.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-servicediscovery = { version = "=1.125.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-servicequotas = { version = "=1.125.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-ses = { version = "=1.127.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-sesv2 = { version = "=1.150.0", default-features = false, features = ["rt-tokio"] }
+aws-sdk-sfn = { version = "=1.129.0", default-features = false, features = ["rt-tokio"] }
 
 [lints]
 workspace = true

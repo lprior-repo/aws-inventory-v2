@@ -1,24 +1,6 @@
 use super::{bind, inventory, paths, regional_arn};
 use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope};
 
-pub(super) fn describe_domain() -> Result<OperationOverlay, NameError> {
-    let mut operation = regional_arn("Domain", "Arn")?;
-    operation.queryable = paths(&[
-        "DomainId",
-        "Arn",
-        "Name",
-        "Description",
-        "DomainStatus",
-        "ServerSideEncryptionConfiguration.KmsKeyId",
-        "ServerSideEncryptionUpdateDetails.OldKmsKeyId",
-        "ServerSideEncryptionUpdateDetails.UpdateStatus",
-        "ServerSideEncryptionUpdateDetails.Message",
-        "WatchlistDetails.DefaultWatchlistId",
-    ])?;
-    bind(&mut operation, "DomainId", "ListDomains", "DomainId")?;
-    Ok(operation)
-}
-
 pub(super) fn get_account_link() -> Result<OperationOverlay, NameError> {
     let mut operation = inventory(
         "AccountLink",

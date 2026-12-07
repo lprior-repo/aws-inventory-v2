@@ -95,6 +95,11 @@ const ABSENT: &[(&str, &str, &str)] = &[
         "ListAccessGrantsLocations",
         "AccessGrantsInstanceNotExistsError",
     ),
+    (
+        "application-discovery-service",
+        "DescribeExportConfigurations",
+        "HomeRegionNotSetException",
+    ),
 ];
 const FAILURES: &[(&str, &str, &str)] = &[
     ("iam", "GetLoginProfile", "AccessDenied"),
@@ -138,6 +143,11 @@ const FAILURES: &[(&str, &str, &str)] = &[
         "controltower",
         "ListEnabledControls",
         "ResourceNotFoundException",
+    ),
+    (
+        "application-discovery-service",
+        "DescribeExportConfigurations",
+        "AccessDeniedException",
     ),
 ];
 

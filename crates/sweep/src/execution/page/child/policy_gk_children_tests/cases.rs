@@ -1,5 +1,3 @@
-mod arn_scope;
-mod greengrass;
 mod guard_identity;
 mod kafka;
 mod kendra_keyspaces;
@@ -38,9 +36,6 @@ fn item(case: &Case, parent: &Parent, local: &str) -> TestResult<Json> {
             json!({"IdentityStoreId":parent.binding,"GroupId":group_id(parent, local),
             "GroupArn":id,"Revision":"17","DisplayName":local,"Description":"engineering group", "CreatedBy":"system"})
         }
-        ("greengrass", _) => {
-            json!({"Arn":id,"Id":parent.binding,"Version":local,"CreationTimestamp":"1700000000000"})
-        }
         ("kafka", "ListTopics") => {
             json!({"TopicArn":id,"TopicName":local,"PartitionCount":4,"ReplicationFactor":3,"OutOfSyncReplicaCount":0})
         }
@@ -78,7 +73,6 @@ pub(super) fn expected_id(case: &Case, parent: &Parent, local: &str) -> String {
         ("identitystore", _) => {
             format!("arn:aws:identitystore:::group/{}", group_id(parent, local))
         }
-        ("greengrass", _) => format!("{}/versions/{local}", parent.id),
         ("kafka", "ListTopics") => format!("{}/{local}", parent.id.replace(":cluster/", ":topic/")),
         ("kafka", "ListChannels") => {
             format!("{}/{local}", parent.id.replace(":cluster/", ":channel/"))
@@ -152,18 +146,6 @@ pub(super) fn assert_metadata(
             assert_text(record, fields, "DisplayName", local)?;
             assert_text(record, fields, "Description", "engineering group")?;
             assert_text(record, fields, "Revision", "17")?;
-        }
-        ("greengrass", _) => {
-            assert_text(record, fields, "Arn", id)?;
-            assert_text(record, fields, "Version", local)?;
-            assert!(
-                stored(record, fields, "Id")?.is_some(),
-                "parent Id metadata was dropped"
-            );
-            assert!(
-                stored(record, fields, "Definition")?.is_none(),
-                "forbidden definition body was persisted"
-            );
         }
         ("kafka", "ListTopics") => {
             assert_text(record, fields, "TopicArn", id)?;

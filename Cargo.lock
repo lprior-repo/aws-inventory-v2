@@ -1573,31 +1573,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "aws-sdk-chime"
-version = "1.125.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f587720ffe4a9405e7237e6d7968e64e6f32f9d30e650e516d21fbb43f574d55"
-dependencies = [
- "arc-swap",
- "aws-credential-types",
- "aws-runtime",
- "aws-smithy-async",
- "aws-smithy-http",
- "aws-smithy-json",
- "aws-smithy-observability",
- "aws-smithy-runtime",
- "aws-smithy-runtime-api",
- "aws-smithy-schema",
- "aws-smithy-types",
- "aws-types",
- "bytes",
- "fastrand",
- "http",
- "regex-lite",
- "tracing",
-]
-
-[[package]]
 name = "aws-sdk-chimesdkmediapipelines"
 version = "1.125.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1860,29 +1835,6 @@ dependencies = [
  "aws-smithy-schema",
  "aws-smithy-types",
  "aws-smithy-xml",
- "aws-types",
- "fastrand",
- "regex-lite",
- "tracing",
-]
-
-[[package]]
-name = "aws-sdk-cloudhsm"
-version = "1.124.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab8d909f2236311584240a50fd4d030784282d5126e9a2a5340627406717566e"
-dependencies = [
- "arc-swap",
- "aws-credential-types",
- "aws-runtime",
- "aws-smithy-async",
- "aws-smithy-http",
- "aws-smithy-json",
- "aws-smithy-observability",
- "aws-smithy-runtime",
- "aws-smithy-runtime-api",
- "aws-smithy-schema",
- "aws-smithy-types",
  "aws-types",
  "fastrand",
  "regex-lite",
@@ -4246,29 +4198,6 @@ name = "aws-sdk-imagebuilder"
 version = "1.143.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "71ed2796c292d9658e89eeb4d6071dc242284baccf839e1b7762d503356e04a3"
-dependencies = [
- "arc-swap",
- "aws-credential-types",
- "aws-runtime",
- "aws-smithy-async",
- "aws-smithy-http",
- "aws-smithy-json",
- "aws-smithy-observability",
- "aws-smithy-runtime",
- "aws-smithy-runtime-api",
- "aws-smithy-schema",
- "aws-smithy-types",
- "aws-types",
- "fastrand",
- "regex-lite",
- "tracing",
-]
-
-[[package]]
-name = "aws-sdk-inspector"
-version = "1.124.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b2f27e10418af8b52543b74dee832ec57bf260fcf640da20a28a5dc864906ea0"
 dependencies = [
  "arc-swap",
  "aws-credential-types",
@@ -10937,7 +10866,6 @@ dependencies = [
  "inventory-sdk-services-group-66",
  "inventory-sdk-services-group-67",
  "inventory-sdk-services-group-68",
- "inventory-sdk-services-group-69",
 ]
 
 [[package]]
@@ -11095,10 +11023,10 @@ name = "inventory-sdk-services-group-10"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-chatbot",
- "aws-sdk-chime",
  "aws-sdk-chimesdkmediapipelines",
  "aws-sdk-chimesdkvoice",
  "aws-sdk-cleanrooms",
+ "aws-sdk-cleanroomsml",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11109,11 +11037,11 @@ dependencies = [
 name = "inventory-sdk-services-group-11"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-cleanroomsml",
  "aws-sdk-cloud9",
  "aws-sdk-clouddirectory",
  "aws-sdk-cloudextensions",
  "aws-sdk-cloudformation",
+ "aws-sdk-cloudfront",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11124,11 +11052,11 @@ dependencies = [
 name = "inventory-sdk-services-group-12"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-cloudfront",
- "aws-sdk-cloudhsm",
  "aws-sdk-cloudhsmv2",
  "aws-sdk-cloudsearch",
  "aws-sdk-cloudtrail",
+ "aws-sdk-cloudwatch",
+ "aws-sdk-cloudwatchevents",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11139,11 +11067,11 @@ dependencies = [
 name = "inventory-sdk-services-group-13"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-cloudwatch",
- "aws-sdk-cloudwatchevents",
  "aws-sdk-cloudwatchlogs",
  "aws-sdk-cloudwatchomni",
  "aws-sdk-codeartifact",
+ "aws-sdk-codebuild",
+ "aws-sdk-codecommit",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11154,11 +11082,11 @@ dependencies = [
 name = "inventory-sdk-services-group-14"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-codebuild",
- "aws-sdk-codecommit",
  "aws-sdk-codeconnections",
  "aws-sdk-codedeploy",
+ "aws-sdk-codeguruprofiler",
  "aws-sdk-codegurureviewer",
+ "aws-sdk-codegurusecurity",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11169,11 +11097,11 @@ dependencies = [
 name = "inventory-sdk-services-group-15"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-codeguruprofiler",
- "aws-sdk-codegurusecurity",
  "aws-sdk-codepipeline",
  "aws-sdk-codestarconnections",
  "aws-sdk-codestarnotifications",
+ "aws-sdk-cognitoidentity",
+ "aws-sdk-cognitoidentityprovider",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11184,11 +11112,11 @@ dependencies = [
 name = "inventory-sdk-services-group-16"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-cognitoidentity",
- "aws-sdk-cognitoidentityprovider",
  "aws-sdk-cognitosync",
  "aws-sdk-comprehend",
  "aws-sdk-comprehendmedical",
+ "aws-sdk-computeoptimizer",
+ "aws-sdk-computeoptimizerautomation",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11199,11 +11127,11 @@ dependencies = [
 name = "inventory-sdk-services-group-17"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-computeoptimizer",
- "aws-sdk-computeoptimizerautomation",
  "aws-sdk-config",
  "aws-sdk-connect",
  "aws-sdk-connectcampaigns",
+ "aws-sdk-connectcampaignsv2",
+ "aws-sdk-connectcases",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11214,11 +11142,11 @@ dependencies = [
 name = "inventory-sdk-services-group-18"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-connectcampaignsv2",
- "aws-sdk-connectcases",
  "aws-sdk-connecthealth",
  "aws-sdk-continuum",
  "aws-sdk-controltower",
+ "aws-sdk-costandusagereport",
+ "aws-sdk-credentialbrokercontrol",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11229,10 +11157,10 @@ dependencies = [
 name = "inventory-sdk-services-group-19"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-costandusagereport",
- "aws-sdk-credentialbrokercontrol",
  "aws-sdk-customerprofiles",
  "aws-sdk-databasemigration",
+ "aws-sdk-databrew",
+ "aws-sdk-dataexchange",
  "aws-sdk-datapipeline",
  "aws-smithy-types",
  "inventory-core",
@@ -11244,11 +11172,11 @@ dependencies = [
 name = "inventory-sdk-services-group-20"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-databrew",
- "aws-sdk-dataexchange",
  "aws-sdk-datasync",
  "aws-sdk-datazone",
  "aws-sdk-dax",
+ "aws-sdk-deadline",
+ "aws-sdk-detective",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11259,11 +11187,11 @@ dependencies = [
 name = "inventory-sdk-services-group-21"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-deadline",
- "aws-sdk-detective",
  "aws-sdk-devicefarm",
  "aws-sdk-devopsagent",
  "aws-sdk-devopsguru",
+ "aws-sdk-directconnect",
+ "aws-sdk-directory",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11274,11 +11202,11 @@ dependencies = [
 name = "inventory-sdk-services-group-22"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-directconnect",
- "aws-sdk-directory",
  "aws-sdk-dlm",
  "aws-sdk-docdb",
  "aws-sdk-docdbelastic",
+ "aws-sdk-drs",
+ "aws-sdk-dsql",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11289,11 +11217,11 @@ dependencies = [
 name = "inventory-sdk-services-group-23"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-drs",
- "aws-sdk-dsql",
  "aws-sdk-dynamodb",
  "aws-sdk-dynamodbstreams",
  "aws-sdk-ec2",
+ "aws-sdk-ecr",
+ "aws-sdk-ecrpublic",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11304,11 +11232,11 @@ dependencies = [
 name = "inventory-sdk-services-group-24"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-ecr",
- "aws-sdk-ecrpublic",
  "aws-sdk-ecs",
  "aws-sdk-efs",
  "aws-sdk-eks",
+ "aws-sdk-elasticbeanstalk",
+ "aws-sdk-elasticloadbalancing",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11320,10 +11248,10 @@ name = "inventory-sdk-services-group-25"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-elasticache",
- "aws-sdk-elasticbeanstalk",
- "aws-sdk-elasticloadbalancing",
  "aws-sdk-elasticloadbalancingv2",
  "aws-sdk-elasticsearch",
+ "aws-sdk-elbproxy",
+ "aws-sdk-elementalinference",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11334,11 +11262,11 @@ dependencies = [
 name = "inventory-sdk-services-group-26"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-elbproxy",
- "aws-sdk-elementalinference",
  "aws-sdk-emr",
  "aws-sdk-emrcontainers",
  "aws-sdk-emrserverless",
+ "aws-sdk-endusermessaging",
+ "aws-sdk-entityresolution",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11349,11 +11277,11 @@ dependencies = [
 name = "inventory-sdk-services-group-27"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-endusermessaging",
- "aws-sdk-entityresolution",
  "aws-sdk-eventbridge",
  "aws-sdk-eventbridgev2",
  "aws-sdk-evs",
+ "aws-sdk-firehose",
+ "aws-sdk-fis",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11364,11 +11292,11 @@ dependencies = [
 name = "inventory-sdk-services-group-28"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-firehose",
- "aws-sdk-fis",
  "aws-sdk-fms",
  "aws-sdk-forecast",
  "aws-sdk-frauddetector",
+ "aws-sdk-fsx",
+ "aws-sdk-gamelift",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11379,11 +11307,11 @@ dependencies = [
 name = "inventory-sdk-services-group-29"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-fsx",
- "aws-sdk-gamelift",
  "aws-sdk-gameliftstreams",
  "aws-sdk-glacier",
  "aws-sdk-globalaccelerator",
+ "aws-sdk-glue",
+ "aws-sdk-greengrassv2",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11394,11 +11322,11 @@ dependencies = [
 name = "inventory-sdk-services-group-30"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-glue",
- "aws-sdk-greengrass",
- "aws-sdk-greengrassv2",
  "aws-sdk-groundstation",
  "aws-sdk-guardduty",
+ "aws-sdk-healthlake",
+ "aws-sdk-iam",
+ "aws-sdk-identitystore",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11409,11 +11337,11 @@ dependencies = [
 name = "inventory-sdk-services-group-31"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-healthlake",
- "aws-sdk-iam",
- "aws-sdk-identitystore",
  "aws-sdk-imagebuilder",
- "aws-sdk-inspector",
+ "aws-sdk-inspector2",
+ "aws-sdk-interconnect",
+ "aws-sdk-internetmonitor",
+ "aws-sdk-invoicing",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11424,11 +11352,11 @@ dependencies = [
 name = "inventory-sdk-services-group-32"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-inspector2",
- "aws-sdk-interconnect",
- "aws-sdk-internetmonitor",
- "aws-sdk-invoicing",
  "aws-sdk-iot",
+ "aws-sdk-iotdeviceadvisor",
+ "aws-sdk-iotfleetwise",
+ "aws-sdk-iotmanagedintegrations",
+ "aws-sdk-iotwireless",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11439,11 +11367,11 @@ dependencies = [
 name = "inventory-sdk-services-group-33"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-iotdeviceadvisor",
- "aws-sdk-iotfleetwise",
- "aws-sdk-iotmanagedintegrations",
  "aws-sdk-iotsecuretunneling",
- "aws-sdk-iotwireless",
+ "aws-sdk-iotsitewise",
+ "aws-sdk-iotthingsgraph",
+ "aws-sdk-iottwinmaker",
+ "aws-sdk-ivs",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11454,11 +11382,11 @@ dependencies = [
 name = "inventory-sdk-services-group-34"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-iotsitewise",
- "aws-sdk-iotthingsgraph",
- "aws-sdk-iottwinmaker",
- "aws-sdk-ivs",
+ "aws-sdk-ivschat",
  "aws-sdk-ivsrealtime",
+ "aws-sdk-kafka",
+ "aws-sdk-kafkaconnect",
+ "aws-sdk-kendra",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11469,11 +11397,11 @@ dependencies = [
 name = "inventory-sdk-services-group-35"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-ivschat",
- "aws-sdk-kafka",
- "aws-sdk-kafkaconnect",
- "aws-sdk-kendra",
  "aws-sdk-kendraranking",
+ "aws-sdk-keyspaces",
+ "aws-sdk-keyspacesstreams",
+ "aws-sdk-kinesis",
+ "aws-sdk-kinesisanalyticsv2",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11484,11 +11412,11 @@ dependencies = [
 name = "inventory-sdk-services-group-36"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-keyspaces",
- "aws-sdk-keyspacesstreams",
- "aws-sdk-kinesis",
- "aws-sdk-kinesisanalyticsv2",
  "aws-sdk-kinesisvideo",
+ "aws-sdk-kms",
+ "aws-sdk-lakeformation",
+ "aws-sdk-lambda",
+ "aws-sdk-lambdacore",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11499,24 +11427,9 @@ dependencies = [
 name = "inventory-sdk-services-group-37"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-kms",
- "aws-sdk-lakeformation",
- "aws-sdk-lambda",
- "aws-sdk-lambdacore",
  "aws-sdk-lambdamicrovms",
- "aws-smithy-types",
- "inventory-core",
- "inventory-sdk-runtime",
- "num-traits",
-]
-
-[[package]]
-name = "inventory-sdk-services-group-38"
-version = "0.6.0"
-dependencies = [
  "aws-sdk-lambdaweb",
  "aws-sdk-launchwizard",
- "aws-sdk-lexmodelbuilding",
  "aws-sdk-lexmodelsv2",
  "aws-sdk-licensemanager",
  "aws-smithy-types",
@@ -11526,7 +11439,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-39"
+name = "inventory-sdk-services-group-38"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-licensemanagerlinuxsubscriptions",
@@ -11541,7 +11454,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-40"
+name = "inventory-sdk-services-group-39"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-m2",
@@ -11556,7 +11469,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-41"
+name = "inventory-sdk-services-group-40"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-marketplaceagreement",
@@ -11571,7 +11484,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-42"
+name = "inventory-sdk-services-group-41"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-mediapackagev2",
@@ -11586,7 +11499,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-43"
+name = "inventory-sdk-services-group-42"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-memorydb",
@@ -11601,7 +11514,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-44"
+name = "inventory-sdk-services-group-43"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-migrationhuborchestrator",
@@ -11616,7 +11529,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-45"
+name = "inventory-sdk-services-group-44"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-mwaaserverless",
@@ -11631,7 +11544,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-46"
+name = "inventory-sdk-services-group-45"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-networkflowmonitor",
@@ -11646,7 +11559,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-47"
+name = "inventory-sdk-services-group-46"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-novaact",
@@ -11661,7 +11574,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-48"
+name = "inventory-sdk-services-group-47"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-opensearch",
@@ -11676,7 +11589,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-49"
+name = "inventory-sdk-services-group-48"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-outposts",
@@ -11691,7 +11604,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-50"
+name = "inventory-sdk-services-group-49"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-pcaconnectorad",
@@ -11706,7 +11619,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-51"
+name = "inventory-sdk-services-group-50"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-pinpointemail",
@@ -11721,7 +11634,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-52"
+name = "inventory-sdk-services-group-51"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-pricingplanmanager",
@@ -11736,7 +11649,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-53"
+name = "inventory-sdk-services-group-52"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-ram",
@@ -11751,7 +11664,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-54"
+name = "inventory-sdk-services-group-53"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-rekognition",
@@ -11766,7 +11679,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-55"
+name = "inventory-sdk-services-group-54"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-resourcegroups",
@@ -11781,7 +11694,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-56"
+name = "inventory-sdk-services-group-55"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-route53globalresolver",
@@ -11796,7 +11709,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-57"
+name = "inventory-sdk-services-group-56"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-rum",
@@ -11811,7 +11724,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-58"
+name = "inventory-sdk-services-group-57"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-s3tables",
@@ -11826,7 +11739,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-59"
+name = "inventory-sdk-services-group-58"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-scheduler",
@@ -11841,7 +11754,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-60"
+name = "inventory-sdk-services-group-59"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-securityhub",
@@ -11856,7 +11769,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-61"
+name = "inventory-sdk-services-group-60"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-servicediscovery",
@@ -11871,7 +11784,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-62"
+name = "inventory-sdk-services-group-61"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-shield",
@@ -11886,7 +11799,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-63"
+name = "inventory-sdk-services-group-62"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-socialmessaging",
@@ -11901,7 +11814,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-64"
+name = "inventory-sdk-services-group-63"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-ssmsap",
@@ -11916,7 +11829,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-65"
+name = "inventory-sdk-services-group-64"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-supportapp",
@@ -11931,7 +11844,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-66"
+name = "inventory-sdk-services-group-65"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-timestreamquery",
@@ -11946,14 +11859,29 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory-sdk-services-group-67"
+name = "inventory-sdk-services-group-66"
 version = "0.6.0"
 dependencies = [
  "aws-sdk-verifiedpermissions",
- "aws-sdk-voiceid",
  "aws-sdk-vpclattice",
  "aws-sdk-waf",
  "aws-sdk-wafregional",
+ "aws-sdk-wafv2",
+ "aws-smithy-types",
+ "inventory-core",
+ "inventory-sdk-runtime",
+ "num-traits",
+]
+
+[[package]]
+name = "inventory-sdk-services-group-67"
+version = "0.6.0"
+dependencies = [
+ "aws-sdk-wellarchitected",
+ "aws-sdk-wickr",
+ "aws-sdk-wisdom",
+ "aws-sdk-workmail",
+ "aws-sdk-workspaces",
  "aws-smithy-types",
  "inventory-core",
  "inventory-sdk-runtime",
@@ -11964,22 +11892,6 @@ dependencies = [
 name = "inventory-sdk-services-group-68"
 version = "0.6.0"
 dependencies = [
- "aws-sdk-wafv2",
- "aws-sdk-wellarchitected",
- "aws-sdk-wickr",
- "aws-sdk-wisdom",
- "aws-sdk-workmail",
- "aws-smithy-types",
- "inventory-core",
- "inventory-sdk-runtime",
- "num-traits",
-]
-
-[[package]]
-name = "inventory-sdk-services-group-69"
-version = "0.6.0"
-dependencies = [
- "aws-sdk-workspaces",
  "aws-sdk-workspacesinstances",
  "aws-sdk-workspacesthinclient",
  "aws-sdk-workspacesweb",

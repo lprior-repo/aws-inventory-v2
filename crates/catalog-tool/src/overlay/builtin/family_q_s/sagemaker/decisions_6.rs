@@ -4,6 +4,22 @@ use crate::classes::DenyReason;
 pub(super) const DECISIONS: Decisions = Decisions {
     deferred: &[
         (
+            "ListDeviceFleets",
+            "Amazon SageMaker Edge Manager reached end of life on April 26, 2024; its device fleet listing is retired, so the operation remains noncallable.",
+        ),
+        (
+            "ListDevices",
+            "Amazon SageMaker Edge Manager reached end of life on April 26, 2024; its device listing is retired, so the operation remains noncallable.",
+        ),
+        (
+            "ListEdgeDeploymentPlans",
+            "Amazon SageMaker Edge Manager reached end of life on April 26, 2024; its deployment plan listing is retired, so the operation remains noncallable.",
+        ),
+        (
+            "ListEdgePackagingJobs",
+            "Amazon SageMaker Edge Manager reached end of life on April 26, 2024; its packaging job listing is retired, so the operation remains noncallable.",
+        ),
+        (
             "DescribeCapacityReservation",
             "Requires a capacity-reservation ARN not emitted by a reviewed SageMaker inventory enumeration.",
         ),

@@ -2,6 +2,8 @@ pub(super) const FLEET_ADVISOR_RETIRED: &str = "Not a reviewed resource-enumerat
 pub(super) const SCHEMA_EXPORT_URL_NOT_SECRET_FREE: &str = "Whole SchemaConversionRequest output includes ExportSqlDetails.ObjectURL for exported DDL archives; the model does not guarantee a secret-free URL. Selected-field projection cannot authorize the whole response.";
 
 pub(super) const ENTRIES: &[(&str, &str)] = &[
+    ("DescribeFleetAdvisorCollectors", FLEET_ADVISOR_RETIRED),
+    ("DescribeFleetAdvisorDatabases", FLEET_ADVISOR_RETIRED),
     (
         "DescribeEndpointTypes",
         "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns information about the type of endpoints available.",

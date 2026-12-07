@@ -15,6 +15,7 @@ enum Rule {
     Literal(&'static str),
     Prefix(&'static str),
     Any(&'static [&'static str]),
+    OrganizationNotFound,
 }
 
 impl Rule {
@@ -99,6 +100,15 @@ impl Rule {
             Self::Literal(expected) => message == expected,
             Self::Prefix(expected) => message.starts_with(expected),
             Self::Any(expected) => expected.contains(&message),
+            Self::OrganizationNotFound => message
+                .strip_prefix("Organization not found: 'o-")
+                .and_then(|rest| rest.strip_suffix("'."))
+                .is_some_and(|id| {
+                    !id.is_empty()
+                        && id
+                            .bytes()
+                            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+                }),
         }
     }
 }
@@ -111,6 +121,16 @@ pub(super) fn verdict(
     account: &str,
     region: &str,
 ) -> Option<Verdict> {
+    if (service, operation, code, message)
+        == (
+            "bedrock",
+            "ListPromptRouters",
+            "ValidationException",
+            BEDROCK_NOT_PERMITTED,
+        )
+    {
+        return Some(Verdict::Denied);
+    }
     let (verdict, rule) = rule(service, operation, code)?;
     rule.matches(operation, account, region, message)
         .then_some(verdict)
@@ -125,6 +145,11 @@ const TRANSCRIBE_NOT_AUTHORIZED: &str = "Your account isn't authorized to call t
 const BEDROCK_NOT_PERMITTED: &str =
     "You don't have the permissions to perform the requested operation.";
 const UNKNOWN_OPERATION: &[&str] = &["Unknown Operation", "Unknown operation"];
+const CONTROL_TOWER_ADMIN_ROLE_MISSING: &[&str] = &[
+    "AWS Control Tower could not complete the operation because it could not assume the 'AWSControlTowerAdmin' role.",
+    "AWS Control Tower could not complete the operation because it could not assume the 'AWSControlTowerAdmin' role. Check the configuration for this role and try again.",
+];
+const BEDROCK_NOT_RECOGNIZED: &str = "The requested operation is not recognized by the service.";
 const CODEGURU_SECURITY_RETIRED: &str = "Amazon CodeGuru Security is no longer supported.";
 const VPCE_NOT_ALLOWLISTED: &str = "Account not allowlisted for VPCE usage";
 const GLOBAL_TABLE_NOT_FOUND: &str = "Global table with name:";
@@ -137,6 +162,10 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
         ("account", "GetGovCloudAccountInformation", "ResourceNotFoundException") => {
             Some((Absent, Rule::GovCloud))
         }
+        ("account", "GetGovCloudAccountInformation", "GovCloudAccountDoesNotExist") => Some((
+            Absent,
+            Rule::ScopedAccount("GovCloud Account ID not found for Standard Account - ", "."),
+        )),
         (
             "billingconductor",
             "ListBillingGroups" | "ListCustomLineItems" | "ListPricingPlans" | "ListPricingRules",
@@ -171,6 +200,10 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
             | "ListMembers",
             "InvalidAccessException",
         ) => Some((Absent, Rule::SecurityHub)),
+        ("securityhub", "ListMembers" | "ListInvitations", "BadRequestException") => Some((
+            Denied,
+            Rule::Literal("The request is rejected since no such resource found."),
+        )),
         ("securityhub", "ListConnectors", "InvalidAccessException") => Some((
             Absent,
             Rule::AccountMessage(" is not subscribed to AWS Security Hub"),
@@ -192,7 +225,7 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
             Rule::ScopedAccount("Security Hub V2 is not enabled for ", ""),
         )),
         ("securityhub", "ListFreeTrialStatusesV2", "ValidationException") => {
-            Some((Absent, Rule::Literal("Organization not found")))
+            Some((Denied, Rule::OrganizationNotFound))
         }
         ("snow-device-management", "ListDevices", "AccessDeniedException") => {
             Some((Absent, Rule::Literal("No devices found in this region.")))
@@ -244,7 +277,24 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
             Unsupported,
             Rule::Literal("This feature is not supported yet"),
         )),
-        ("iotsitewise", "ListComputationModels", "InvalidRequestException") => {
+        (
+            "guardduty",
+            "ListCustomDetectionRules" | "ListCustomDetectionRuleAssociations",
+            "BadRequestException",
+        ) => Some((
+            Absent,
+            Rule::Literal(
+                "The request is rejected because no detector was found for your account.",
+            ),
+        )),
+        ("iot", "DescribeDefaultAuthorizer", "ResourceNotFoundException") => {
+            Some((Absent, Rule::Literal("Default authorizer not found")))
+        }
+        ("route53resolver", "ListTagsForResource", "InvalidRequestException") => Some((
+            Unsupported,
+            Rule::Literal("[RSLVR-00903] Cannot tag Auto Defined Rule."),
+        )),
+        ("iotsitewise", "ListDatasets" | "ListComputationModels", "InvalidRequestException") => {
             Some((Unsupported, Rule::Literal("Feature not supported yet.")))
         }
         ("chime-sdk-voice", "ListPhoneNumbers", "BadRequestException") => Some((
@@ -266,7 +316,7 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
             "ListCallAnalyticsJobs" | "ListCallAnalyticsCategories",
             "BadRequestException",
         ) => Some((Unsupported, Rule::Literal(CALL_ANALYTICS_UNSUPPORTED))),
-        ("transcribe", "ListLanguageModels", "BadRequestException") => {
+        ("transcribe", "ListLanguageModels" | "ListMedicalScribeJobs", "BadRequestException") => {
             Some((Denied, Rule::Literal(TRANSCRIBE_NOT_AUTHORIZED)))
         }
         ("memorydb", "DescribeMultiRegionClusters", "InvalidParameterValueException") => Some((
@@ -288,6 +338,13 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
         ("bedrock", "ListAdvancedPromptOptimizationJobs", "ValidationException") => {
             Some((Denied, Rule::Literal(BEDROCK_NOT_PERMITTED)))
         }
+        ("bedrock", "ListPromptRouters", "ValidationException") => {
+            Some((Unsupported, Rule::Literal(BEDROCK_NOT_RECOGNIZED)))
+        }
+        ("ec2", "DescribeTrunkInterfaceAssociations", "OperationNotPermitted") => Some((
+            Denied,
+            Rule::ScopedAccount("User ", " is not permitted to perform this operation"),
+        )),
         ("codebuild", "ListFleets", "InvalidInputException") => {
             Some((Unsupported, Rule::Literal("Unknown operation ListFleets")))
         }
@@ -317,10 +374,9 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
                 "AWS Control Tower cannot complete the operation, because you must create a landing zone first. To continue, create your landing zone from the console, or call the CreateLandingZone API.",
             ),
         )),
-        ("controltower", "ListEnabledBaselines", "ValidationException") => Some((
-            Absent,
-            Rule::Literal("could not assume the 'AWSControlTowerAdmin' role"),
-        )),
+        ("controltower", "ListEnabledBaselines", "ValidationException") => {
+            Some((Denied, Rule::Any(CONTROL_TOWER_ADMIN_ROLE_MISSING)))
+        }
         // Direct Connect not authorized
         ("direct-connect", "DescribeInterconnects", "DirectConnectClientException") => {
             Some((Absent, Rule::DirectConnectPartner))
@@ -360,9 +416,10 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
             Absent,
             Rule::AccountMessage(" is not subscribed to QuickSight"),
         )),
-        ("quicksight", "ListNamespaces", "ResourceNotFoundException") => {
-            Some((Absent, Rule::Literal("Account settings not found")))
-        }
+        ("quicksight", "ListNamespaces", "ResourceNotFoundException") => Some((
+            Absent,
+            Rule::Any(&["Account settings not found", "Account settings not found "]),
+        )),
         ("quicksight", "ListVPCConnections", "ResourceNotFoundException") => Some((
             Absent,
             Rule::ScopedAccount("Account information for account ", " is not found."),

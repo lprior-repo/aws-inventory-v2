@@ -72,7 +72,14 @@ fn verdict(
     if unsupported_code(service, operation, code) {
         return Some(Verdict::Unsupported);
     }
-    messages::verdict(service, operation, code, &error.message, account, region)
+    messages::verdict(
+        service,
+        operation,
+        code,
+        error.service_message(),
+        account,
+        region,
+    )
 }
 
 fn unsupported_code(service: &str, operation: &str, code: &str) -> bool {
@@ -101,6 +108,9 @@ fn known(service: &str, operation: &str, code: &str) -> bool {
                 && code == "InvalidSpotDatafeed.NotFound"
         }
         "resource-explorer-2" => operation == "GetIndex" && code == "ResourceNotFoundException",
+        "application-discovery-service" => {
+            operation == "DescribeExportConfigurations" && code == "HomeRegionNotSetException"
+        }
         "s3-control" => {
             matches!(
                 operation,

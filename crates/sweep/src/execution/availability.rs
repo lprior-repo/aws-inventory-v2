@@ -95,7 +95,167 @@ pub(super) fn excludes(plan: &CallablePlan<'_>, scope: &ScopeKey) -> bool {
 }
 
 pub(super) fn unavailable_pair(scope: &ScopeKey) -> bool {
-    matches!(scope.region(), Region::Regional(region) if unavailable(scope.service().as_str(), region.as_str()))
+    matches!(scope.region(), Region::Regional(region) if {
+        let service = scope.service().as_str();
+        let region = region.as_str();
+        unavailable(service, region)
+            || feature_unavailable(service, scope.operation().as_str(), region)
+    })
+}
+
+fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
+    let supported: &[&str] = match (service, operation) {
+        // https://docs.aws.amazon.com/sagemaker/latest/dg/generative-ai-inference-recommendations.html
+        (
+            "sagemaker",
+            "ListAIBenchmarkJobs" | "ListAIRecommendationJobs" | "ListAIWorkloadConfigs",
+        ) => &[
+            "ap-northeast-1",
+            "ap-southeast-1",
+            "eu-central-1",
+            "eu-west-1",
+            "us-east-1",
+            "us-east-2",
+            "us-west-2",
+        ],
+        // https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-hyperpod-model-deployment-global-inference-gateway.html
+        ("sagemaker", "ListGlobalInferenceGateways") => &[
+            "ap-northeast-1",
+            "ap-south-1",
+            "ap-southeast-1",
+            "ap-southeast-2",
+            "eu-central-1",
+            "eu-north-1",
+            "eu-west-1",
+            "eu-west-2",
+            "sa-east-1",
+            "us-east-1",
+            "us-east-2",
+            "us-west-1",
+            "us-west-2",
+        ],
+        // https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-management-supported.html
+        // https://docs.aws.amazon.com/bedrock/latest/userguide/flows-supported.html
+        ("bedrock-agent", "ListFlows" | "ListPrompts") => &[
+            "ap-northeast-1",
+            "ap-northeast-2",
+            "ap-northeast-3",
+            "ap-south-1",
+            "ap-south-2",
+            "ap-southeast-1",
+            "ap-southeast-2",
+            "ca-central-1",
+            "eu-central-1",
+            "eu-central-2",
+            "eu-north-1",
+            "eu-south-1",
+            "eu-south-2",
+            "eu-west-1",
+            "eu-west-2",
+            "eu-west-3",
+            "sa-east-1",
+            "us-east-1",
+            "us-east-2",
+            "us-gov-east-1",
+            "us-gov-west-1",
+            "us-west-2",
+        ],
+        // Retrieval instructions use the managed knowledge base Regions, minus GovCloud (US-West) where agentic retrieval is unavailable.
+        // https://docs.aws.amazon.com/bedrock/latest/userguide/kb-test-agentic-retrieve-instruction.html
+        // https://docs.aws.amazon.com/bedrock/latest/userguide/kb-managed-regions.html
+        ("bedrock-agent", "ListRetrievalInstructions") => &[
+            "ap-northeast-1",
+            "ap-south-1",
+            "ap-southeast-1",
+            "ap-southeast-2",
+            "eu-central-1",
+            "eu-west-1",
+            "eu-west-2",
+            "sa-east-1",
+            "us-east-1",
+            "us-west-2",
+        ],
+        // https://docs.aws.amazon.com/connect/latest/adminguide/regions.html
+        ("connectcampaignsv2", "ListCampaigns") => &[
+            "af-south-1",
+            "ap-northeast-1",
+            "ap-northeast-2",
+            "ap-southeast-1",
+            "ap-southeast-2",
+            "ca-central-1",
+            "eu-central-1",
+            "eu-west-2",
+            "us-east-1",
+            "us-gov-west-1",
+            "us-west-2",
+        ],
+        // https://docs.aws.amazon.com/transcribe/latest/dg/health-scribe.html
+        ("transcribe", "ListMedicalScribeJobs") => &["us-east-1"],
+        // https://docs.aws.amazon.com/inspector/latest/user/inspector_regions.html
+        ("inspector2", "ListCodeSecurityIntegrations" | "ListCodeSecurityScanConfigurations") => &[
+            "ap-northeast-1",
+            "ap-southeast-1",
+            "ap-southeast-2",
+            "eu-central-1",
+            "eu-north-1",
+            "eu-west-1",
+            "eu-west-2",
+            "us-east-1",
+            "us-east-2",
+            "us-west-2",
+        ],
+        ("macie2", "ListAllowLists" | "GetAllowList") => return region == "ap-northeast-3",
+        ("bedrock-agentcore-control", "ListHarnesses") => &[
+            "ap-northeast-1",
+            "ap-northeast-2",
+            "ap-south-1",
+            "ap-southeast-1",
+            "ap-southeast-2",
+            "ca-central-1",
+            "eu-central-1",
+            "eu-north-1",
+            "eu-west-1",
+            "eu-west-2",
+            "eu-west-3",
+            "sa-east-1",
+            "us-east-1",
+            "us-east-2",
+            "us-gov-west-1",
+            "us-west-2",
+        ],
+        // AgentCore payments row, https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-regions.html
+        ("bedrock-agentcore-control", "ListPaymentManagers") => &[
+            "eu-central-1",
+            "eu-north-1",
+            "eu-south-1",
+            "eu-south-2",
+            "eu-west-1",
+            "eu-west-2",
+            "eu-west-3",
+            "ap-southeast-1",
+            "ap-southeast-2",
+            "us-east-1",
+            "us-east-2",
+            "us-west-2",
+        ],
+        // AWS Agent Registry row, https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-regions.html
+        ("agent-registry-control", "ListRegistries") => &[
+            "ap-northeast-1",
+            "ap-southeast-2",
+            "ca-central-1",
+            "eu-central-1",
+            "eu-west-1",
+            "eu-west-2",
+            "us-east-1",
+            "us-east-2",
+            "us-gov-west-1",
+            "us-west-2",
+        ],
+        // Service-wide: https://docs.aws.amazon.com/appmonetization/latest/userguide/quotas-and-regions.html lists US East (Ohio) only.
+        ("appmonetization", _) => &["us-east-2"],
+        _ => return false,
+    };
+    !supported.contains(&region)
 }
 
 fn parse_report(report: &'static str) -> Option<BTreeMap<&'static str, BTreeSet<&'static str>>> {
@@ -143,6 +303,120 @@ mod tests {
         assert!(!unavailable("forecast", "eu-central-1"));
         assert!(unavailable("forecast", "eu-central-2"));
         assert!(!unavailable("unmapped-service", "us-east-1"));
+    }
+
+    #[test]
+    fn sagemaker_inference_features_have_distinct_region_coverage()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use inventory_core::inventory::{AccountId, OperationId, RegionId, ServiceId};
+        let account = AccountId::parse("123456789012")?;
+        let service = ServiceId::parse("sagemaker")?;
+        for (region, operation, excluded) in [
+            ("us-west-1", "ListAIBenchmarkJobs", true),
+            ("us-west-1", "ListAIRecommendationJobs", true),
+            ("us-west-1", "ListAIWorkloadConfigs", true),
+            ("us-west-2", "ListAIBenchmarkJobs", false),
+            ("eu-west-1", "ListAIRecommendationJobs", false),
+            ("us-west-1", "ListGlobalInferenceGateways", false),
+            ("ap-northeast-2", "ListGlobalInferenceGateways", true),
+            ("ap-northeast-3", "ListGlobalInferenceGateways", true),
+            ("ca-central-1", "ListGlobalInferenceGateways", true),
+            ("eu-west-3", "ListGlobalInferenceGateways", true),
+            ("us-west-1", "ListModels", false),
+        ] {
+            let scope = ScopeKey::new(
+                account.clone(),
+                Region::Regional(RegionId::parse(region)?),
+                service.clone(),
+                OperationId::parse(operation)?,
+                None,
+            )?;
+            assert_eq!(unavailable_pair(&scope), excluded, "{region}:{operation}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn documented_feature_regions_gate_only_listed_operations() {
+        for (service, operation, region, excluded) in [
+            ("bedrock-agent", "ListPrompts", "us-west-1", true),
+            ("bedrock-agent", "ListFlows", "us-west-2", false),
+            (
+                "bedrock-agent",
+                "ListRetrievalInstructions",
+                "us-gov-west-1",
+                true,
+            ),
+            (
+                "bedrock-agent",
+                "ListRetrievalInstructions",
+                "us-west-2",
+                false,
+            ),
+            ("connectcampaignsv2", "ListCampaigns", "ap-south-1", true),
+            ("connectcampaignsv2", "ListCampaigns", "af-south-1", false),
+            ("transcribe", "ListMedicalScribeJobs", "us-west-2", true),
+            ("transcribe", "ListMedicalScribeJobs", "us-east-1", false),
+            (
+                "inspector2",
+                "ListCodeSecurityIntegrations",
+                "us-west-1",
+                true,
+            ),
+            (
+                "inspector2",
+                "ListCodeSecurityScanConfigurations",
+                "eu-north-1",
+                false,
+            ),
+            (
+                "bedrock-agentcore-control",
+                "ListPaymentManagers",
+                "sa-east-1",
+                true,
+            ),
+            (
+                "bedrock-agentcore-control",
+                "ListPaymentManagers",
+                "eu-south-2",
+                false,
+            ),
+            (
+                "agent-registry-control",
+                "ListRegistries",
+                "ap-southeast-1",
+                true,
+            ),
+            (
+                "agent-registry-control",
+                "ListRegistries",
+                "us-gov-west-1",
+                false,
+            ),
+            ("macie2", "ListAllowLists", "ap-northeast-3", true),
+            ("macie2", "GetAllowList", "ap-northeast-3", true),
+            ("macie2", "ListFindings", "ap-northeast-3", false),
+            (
+                "bedrock-agentcore-control",
+                "ListHarnesses",
+                "us-west-1",
+                true,
+            ),
+            (
+                "bedrock-agentcore-control",
+                "ListHarnesses",
+                "ap-south-1",
+                false,
+            ),
+            ("appmonetization", "ListPlans", "us-east-2", false),
+            ("appmonetization", "ListPlans", "us-west-2", true),
+        ] {
+            assert_eq!(
+                feature_unavailable(service, operation, region),
+                excluded,
+                "{service}:{operation}:{region}"
+            );
+        }
     }
 
     #[test]

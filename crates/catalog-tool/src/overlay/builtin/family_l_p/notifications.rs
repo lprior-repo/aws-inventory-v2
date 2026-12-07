@@ -1,5 +1,5 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
+use crate::overlay::{RequestRouting, Scope};
 use crate::{
     classes::DenyReason,
     overlay::{NameError, OverlayClass, ServiceOverlay},
@@ -153,5 +153,18 @@ const RESOURCES: &[Resource] = &[
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("notifications", GROUPS, RESOURCES)
+    let mut service = compile("notifications", GROUPS, RESOURCES)?;
+    // AWS User Notifications configuration and hub APIs are account-wide and
+    // their control plane is only available in us-east-1.
+    service
+        .operations
+        .values_mut()
+        .filter(|operation| operation.scope.is_some())
+        .for_each(|operation| {
+            operation.scope = Some(Scope::Account);
+            operation.routing = RequestRouting::FixedRegion {
+                region: "us-east-1".to_owned(),
+            };
+        });
+    Ok(service)
 }

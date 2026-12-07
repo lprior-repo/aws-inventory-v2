@@ -68,6 +68,7 @@ fn raw_unmodeled_error_body_preserves_service_code_and_message()
         SdkError::<TestModeledError, HttpResponse>::service_error(TestModeledError, response);
     let mapped = map_sdk_error(&error);
     assert_eq!(mapped.service_code.as_deref(), Some("UnsupportedOperation"));
+    assert_eq!(mapped.service_message(), "not served");
     assert_eq!(
         mapped.message,
         "AWS service failure: NotSupported (UnsupportedOperation): not served"
@@ -99,6 +100,67 @@ fn malformed_forbidden_error_body_keeps_access_denied_classification()
             "HTTP 403 Forbidden: invalid response: service error JSON is not an object".to_owned()
         )
     );
+    Ok(())
+}
+
+#[test]
+fn unmodeled_aws_route_rejections_are_unsupported_but_generic_not_found_is_not()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (status, body, kind, code) in [
+        (
+            404,
+            "<UnknownOperationException/>\n",
+            SdkErrorKind::UnsupportedType,
+            Some("UnknownOperationException"),
+        ),
+        (
+            404,
+            "No method found matching route.",
+            SdkErrorKind::UnsupportedType,
+            Some("UnknownOperation"),
+        ),
+        (
+            400,
+            "Unknown Operation",
+            SdkErrorKind::UnsupportedType,
+            Some("UnknownOperation"),
+        ),
+        (
+            404,
+            r#"{"message":"Unknown Operation"}"#,
+            SdkErrorKind::UnsupportedType,
+            Some("UnknownOperation"),
+        ),
+        (
+            404,
+            r#"{"message":"No method found matching route."}"#,
+            SdkErrorKind::UnsupportedType,
+            Some("UnknownOperation"),
+        ),
+        (
+            404,
+            r#"{"code":"ResourceNotFoundException","message":"Unknown Operation"}"#,
+            SdkErrorKind::Permanent,
+            Some("ResourceNotFoundException"),
+        ),
+        (404, "Not Found", SdkErrorKind::Permanent, None),
+        (
+            403,
+            "<UnknownOperationException/>",
+            SdkErrorKind::Denied,
+            None,
+        ),
+        (503, "Unknown Operation", SdkErrorKind::Transient, None),
+    ] {
+        let response = HttpResponse::new(StatusCode::try_from(status)?, SdkBody::from(body));
+        let error = SdkError::<TestModeledError, HttpResponse>::response_error(
+            std::io::Error::other("decode failed"),
+            response,
+        );
+        let mapped = map_sdk_error(&error);
+        assert_eq!(mapped.kind, kind, "{status} {body}");
+        assert_eq!(mapped.service_code.as_deref(), code, "{status} {body}");
+    }
     Ok(())
 }
 

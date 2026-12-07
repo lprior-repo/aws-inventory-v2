@@ -28,7 +28,6 @@ mod uxc;
 mod verifiedpermissions;
 mod verifiedpermissions_plans_1;
 mod voice_id;
-mod voice_id_plans_1;
 mod vpc_lattice;
 mod vpc_lattice_plans_1;
 mod vpc_lattice_plans_2;

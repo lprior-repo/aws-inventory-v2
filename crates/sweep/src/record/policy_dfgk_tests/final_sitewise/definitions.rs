@@ -6,6 +6,7 @@ const IDS: [&str; 2] = [
     "66666666-6666-4666-8666-666666666666",
     "77777777-7777-4777-8777-777777777777",
 ];
+const DATASET_IDS: [&str; 3] = [IDS[0], IDS[1], "88888888-8888-4888-8888-888888888888"];
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
@@ -39,12 +40,15 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
                 .ok_or("dataset list branch absent")?
                 .to_owned();
             assert!(["KENDRA", "SITEWISE"].contains(&source.as_str()));
+            assert_eq!(lease.scope().parent().is_some(), source == "SITEWISE");
             assert_eq!(lease.scope().branch(), Some(source.as_str()));
             source
         } else {
             String::new()
         };
-        let workspace = if matches!(operation.as_str(), "ListPipelines" | "ListTasks") {
+        let workspace = if matches!(operation.as_str(), "ListPipelines" | "ListTasks")
+            || source == "SITEWISE"
+        {
             let parent = lease.scope().parent().ok_or("definition lost workspace")?;
             let name = parent
                 .id
@@ -79,9 +83,20 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
         }
         if operation == "ListDatasets" {
             assert_eq!(query(&wire, "sourceType")?, source);
-            assert!(wire.uri.query().is_none_or(
-                |query| !query.contains("workspaceName=") && !query.contains("datasetType=")
-            ));
+            assert!(
+                wire.uri
+                    .query()
+                    .is_none_or(|query| !query.contains("datasetType="))
+            );
+            if source == "SITEWISE" {
+                assert_eq!(query(&wire, "workspaceName")?, workspace);
+            } else {
+                assert!(
+                    wire.uri
+                        .query()
+                        .is_none_or(|query| !query.contains("workspaceName="))
+                );
+            }
         }
         if matches!(operation.as_str(), "ListPipelines" | "ListTasks") {
             assert_eq!(
@@ -117,7 +132,7 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
             );
         }
     }
-    assert_eq!(requests.len(), 18);
+    assert_eq!(requests.len(), 20);
     assert!(
         scenario
             .store
@@ -136,7 +151,7 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
         vec![
             ("AWS::ApiOnly::IoTSiteWiseTimeSeries".to_owned(), 2),
             ("AWS::IoTSiteWise::Application".to_owned(), 2),
-            ("AWS::IoTSiteWise::Dataset".to_owned(), 2),
+            ("AWS::IoTSiteWise::Dataset".to_owned(), 3),
             ("AWS::IoTSiteWise::Pipeline".to_owned(), 2),
             ("AWS::IoTSiteWise::Task".to_owned(), 2),
             ("AWS::IoTSiteWise::Workspace".to_owned(), 2)
@@ -149,7 +164,8 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
     .await?;
     assert_eq!(
         dataset_ids,
-        IDS.iter()
+        DATASET_IDS
+            .iter()
             .map(|id| arn("iotsitewise", &format!("dataset/{id}")))
             .collect::<Vec<_>>()
     );
@@ -168,7 +184,7 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
         assert!(edge.from.id.as_str().contains(workspace));
     }
     let nodes = crate::test_store::projection_resources(&scenario.store, None, 30).await?;
-    assert_eq!(nodes.len(), 12);
+    assert_eq!(nodes.len(), 13);
     reader.close().await;
     scenario.finish().await?;
     Ok(())
@@ -183,7 +199,12 @@ fn summaries(
         "ListWorkspaces" => ("workspaceSummaries", WORKSPACES.iter().map(|name| json!({"name":name,"arn":arn("iotsitewise", &format!("workspace/{name}")),"status":{"state":"ACTIVE"},"createdAt":1.0,"updatedAt":2.0})).collect()),
         "ListApplications" => ("applications", WORKSPACES.iter().zip(IDS).map(|(name, id)| json!({"id":id,"arn":arn("iotsitewise", &format!("application/app-{name}")),"name":format!("app-{name}"),"workspaceName":name,"status":"ACTIVE","createdAt":1.0})).collect()),
         "ListDatasets" => {
-            let id = match source { "KENDRA" => IDS.first(), "SITEWISE" => IDS.get(1), _ => None }.ok_or("unknown dataset source")?;
+            let id = match (source, workspace) {
+                ("KENDRA", "") => DATASET_IDS[0],
+                ("SITEWISE", "factory-a") => DATASET_IDS[1],
+                ("SITEWISE", "factory-b") => DATASET_IDS[2],
+                _ => return Err("unexpected source and workspace pair".into()),
+            };
             ("datasetSummaries", vec![json!({"id":id,"arn":arn("iotsitewise", &format!("dataset/{id}")),"name":source,"description":"metadata only","sourceType":source,"creationDate":1.0,"lastUpdateDate":2.0,"status":{"state":"ACTIVE"},"enrichmentStatus":{"video":{"status":"NOT_ENRICHED","lastEnrichedAt":2.0}}})])
         },
         "ListPipelines" => ("pipelineSummaries", vec![json!({"pipelineName":"shared","pipelineArn":arn("iotsitewise", &format!("workspace/{workspace}/pipeline/shared")),"version":"1","status":{"state":"ACTIVE"},"createdAt":1.0,"updatedAt":2.0})]),

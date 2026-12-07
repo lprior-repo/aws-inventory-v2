@@ -1,31 +1,31 @@
 mod services {
-pub(crate) mod scheduler;
-pub(crate) mod schemas;
-pub(crate) mod secrets_manager;
-pub(crate) mod security_ir;
-pub(crate) mod securityagent;
+pub(crate) mod securityhub;
+pub(crate) mod securitylake;
+pub(crate) mod serverlessapplicationrepository;
+pub(crate) mod service_catalog;
+pub(crate) mod service_catalog_appregistry;
 }
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 use inventory_core::record::Value;
 
 pub fn supports(service: &str, operation: &str) -> bool {
     match service {
-"scheduler" => services::scheduler::supports(operation),
-"schemas" => services::schemas::supports(operation),
-"secrets-manager" => services::secrets_manager::supports(operation),
-"security-ir" => services::security_ir::supports(operation),
-"securityagent" => services::securityagent::supports(operation),
+"securityhub" => services::securityhub::supports(operation),
+"securitylake" => services::securitylake::supports(operation),
+"serverlessapplicationrepository" => services::serverlessapplicationrepository::supports(operation),
+"service-catalog" => services::service_catalog::supports(operation),
+"service-catalog-appregistry" => services::service_catalog_appregistry::supports(operation),
         _ => false,
     }
 }
 
 pub async fn invoke(context: &Context, service: &str, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match service {
-"scheduler" => services::scheduler::invoke(context, operation, input).await,
-"schemas" => services::schemas::invoke(context, operation, input).await,
-"secrets-manager" => services::secrets_manager::invoke(context, operation, input).await,
-"security-ir" => services::security_ir::invoke(context, operation, input).await,
-"securityagent" => services::securityagent::invoke(context, operation, input).await,
+"securityhub" => services::securityhub::invoke(context, operation, input).await,
+"securitylake" => services::securitylake::invoke(context, operation, input).await,
+"serverlessapplicationrepository" => services::serverlessapplicationrepository::invoke(context, operation, input).await,
+"service-catalog" => services::service_catalog::invoke(context, operation, input).await,
+"service-catalog-appregistry" => services::service_catalog_appregistry::invoke(context, operation, input).await,
         _ => Err(SdkServiceError::invalid_input(format!("unsupported AWS SDK service {service}"))),
     }
 }

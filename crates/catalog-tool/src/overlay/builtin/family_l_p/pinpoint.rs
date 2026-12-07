@@ -5,6 +5,8 @@ use crate::{
     overlay::{NameError, ServiceOverlay},
 };
 
+const PINPOINT_RETIRED: &str = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Amazon Pinpoint reached full shutdown on October 30, 2026; recommender configuration listing and retrieval are retired.";
+
 const GROUPS: &[Group] = &[
     Group::deny(
         &[
@@ -193,6 +195,13 @@ const GROUPS: &[Group] = &[
         &["VerifyOTPMessage"],
         "Expansion requires request context (ApplicationId, VerifyOTPMessageRequestParameters); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
     ),
+    Group::defer(
+        &[
+            "GetRecommenderConfiguration",
+            "GetRecommenderConfigurations",
+        ],
+        PINPOINT_RETIRED,
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -204,20 +213,6 @@ const RESOURCES: &[Resource] = &[
         &["Arn", "Id", "Name"],
         Some("tags"),
     ),
-    Resource::regional_inventory(
-        "GetRecommenderConfigurations",
-        "ListRecommenderConfigurationsResponse.Item",
-        Id::Key(&["Id"]),
-        Some(("Token", "ListRecommenderConfigurationsResponse.NextToken")),
-        &[
-            "Id",
-            "Name",
-            "RecommendationProviderIdType",
-            "RecommendationProviderRoleArn",
-            "RecommendationsDisplayName",
-        ],
-        None,
-    ),
     Resource {
         operation: "GetApp",
         items: "ApplicationResponse",
@@ -227,23 +222,6 @@ const RESOURCES: &[Resource] = &[
         query: &["Arn", "Id", "Name"],
         tags: Some("tags"),
         bindings: &[("ApplicationId", "GetApps", "Id")],
-        fixed: &[],
-    },
-    Resource {
-        operation: "GetRecommenderConfiguration",
-        items: "RecommenderConfigurationResponse",
-        id: Id::Key(&["Id"]),
-        scope: Scope::Region,
-        tokens: None,
-        query: &[
-            "Id",
-            "Name",
-            "RecommendationProviderIdType",
-            "RecommendationProviderRoleArn",
-            "RecommendationsDisplayName",
-        ],
-        tags: None,
-        bindings: &[("RecommenderId", "GetRecommenderConfigurations", "Id")],
         fixed: &[],
     },
 ];
