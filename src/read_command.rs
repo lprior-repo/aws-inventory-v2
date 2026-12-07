@@ -51,12 +51,19 @@ async fn execute(
     cancel: &CancellationToken,
 ) -> Result<ExitCode> {
     match command {
-        ReadCommand::Freshness { limit, .. } => {
+        ReadCommand::Freshness {
+            limit,
+            include_pending,
+            ..
+        } => {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
-            let report = reader
-                .scope_freshness(i64::try_from(now.as_millis())?, usize::from(limit), cancel)
-                .await?;
-            write_json(&report)?;
+            let now_ms = i64::try_from(now.as_millis())?;
+            let limit = usize::from(limit);
+            if include_pending {
+                write_json(&reader.scope_coverage(now_ms, limit, cancel).await?)?;
+            } else {
+                write_json(&reader.scope_freshness(now_ms, limit, cancel).await?)?;
+            }
         }
         ReadCommand::Get(options) => {
             let query = reader.prepare(spec)?;

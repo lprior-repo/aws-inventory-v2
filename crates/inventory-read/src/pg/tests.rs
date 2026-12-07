@@ -84,6 +84,113 @@ async fn postgres_reports_omitted_scope_from_latest_sweep_with_original_observat
     Ok(())
 }
 
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_separates_unfinished_work_from_observed_history() -> TestResult {
+    let database = database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    let key = |account: &str, operation: &str| -> TestResult<Vec<u8>> {
+        let mut bytes = Vec::new();
+        for value in [account, "us-east-1", "ec2", operation] {
+            bytes.extend(u32::try_from(value.len())?.to_be_bytes());
+            bytes.extend(value.as_bytes());
+        }
+        bytes.push(0);
+        Ok(bytes)
+    };
+    let observed = key("111111111111", "DescribeVpcs")?;
+    let never_observed = key("111111111111", "DescribeSubnets")?;
+    let other_account = key("222222222222", "DescribeVpcs")?;
+    sqlx::query(
+        "INSERT INTO inventory.sweeps(sweep_id,account,started_at) VALUES
+        ('old','111111111111',100),('current','111111111111',200)",
+    )
+    .execute(&writer)
+    .await?;
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at)
+        VALUES ('old',$1,'complete',110),('old',$2,'complete',120)",
+    )
+    .bind(&observed)
+    .bind(key("111111111111", "DescribeRouteTables")?)
+    .execute(&writer)
+    .await?;
+    // Writer scope seeding can precede the manifest; no observations exist yet
+    // for that account. Neither the old history nor the settled row is pending.
+    sqlx::query(
+        "INSERT INTO inventory.work_queue(sweep_id,scope_key,bindings,state,generation,lease_until)
+        VALUES ('old',$1,''::bytea,2,0,0),('current',$1,''::bytea,0,0,0),
+        ('current',$2,''::bytea,1,1,400),('pre-manifest',$3,''::bytea,0,0,0)",
+    )
+    .bind(&observed)
+    .bind(&never_observed)
+    .bind(&other_account)
+    .execute(&writer)
+    .await?;
+    let reader = Database::open(database.url()).await?;
+    let mut before = reader.snapshot().await?;
+    let query = ScopeFreshnessQuery {
+        search: "describevpcs".to_owned(),
+        ..ScopeFreshnessQuery::default()
+    };
+    let initial = before.scope_coverage(500, 1, &query).await?;
+    assert_eq!(
+        initial.pending_work,
+        PendingScopeCounts {
+            queued: 2,
+            leased: 1
+        }
+    );
+    assert_eq!(initial.observation_history.total_scopes, 2);
+    assert_eq!(initial.observation_history.counts.complete, 2);
+    assert_eq!(initial.observation_history.matching_scopes, 1);
+    let row = initial
+        .observation_history
+        .scopes
+        .first()
+        .ok_or("missing history")?;
+    assert_eq!((row.sweep_id.as_str(), row.observed_at_ms), ("old", 110));
+    assert_eq!(row.age_ms, 390);
+
+    let mut settle = writer.begin().await?;
+    sqlx::query(
+        "UPDATE inventory.work_queue SET state=2 WHERE sweep_id='current' AND scope_key=$1",
+    )
+    .bind(&never_observed)
+    .execute(&mut *settle)
+    .await?;
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at)
+        VALUES ('current',$1,'inaccessible',220)",
+    )
+    .bind(&never_observed)
+    .execute(&mut *settle)
+    .await?;
+    settle.commit().await?;
+    assert_eq!(before.scope_coverage(500, 1, &query).await?, initial);
+    before.finish().await?;
+    let mut after = reader.snapshot().await?;
+    let fresh = after.scope_coverage(500, 1, &query).await?;
+    assert_eq!(
+        fresh.pending_work,
+        PendingScopeCounts {
+            queued: 2,
+            leased: 0
+        }
+    );
+    assert_eq!(fresh.observation_history.total_scopes, 3);
+    assert_eq!(fresh.observation_history.counts.inaccessible, 1);
+    assert_eq!(
+        fresh.observation_history.scopes,
+        initial.observation_history.scopes
+    );
+    after.finish().await?;
+    reader.pool.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
 async fn database() -> TestResult<TestDatabase> {
     let database = TestDatabase::create(&admin_url()?).await?;
     let (registry, _) = catalog::registry(1, None)?;

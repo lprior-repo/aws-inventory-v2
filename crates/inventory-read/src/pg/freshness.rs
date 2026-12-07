@@ -67,6 +67,11 @@ SELECT p.scope_key,p.sweep_id,p.outcome,p.observed_at,p.last_complete_at,
 FROM counts c CROSS JOIN matching m LEFT JOIN page p ON true
 ORDER BY p.observed_at,p.names COLLATE "C",p.scope_key"#;
 
+// A pending row is not an observation. In particular, its presence must not
+// overwrite the timestamp of a previous completed observation of that scope.
+const PENDING: &str = "SELECT count(*) FILTER (WHERE state=0) AS queued, \
+    count(*) FILTER (WHERE state=1) AS leased FROM inventory.work_queue WHERE state IN (0,1)";
+
 const ACTIONABLE: [ScopeOutcome; 5] = [
     ScopeOutcome::Partial,
     ScopeOutcome::Inaccessible,
@@ -76,7 +81,29 @@ const ACTIONABLE: [ScopeOutcome; 5] = [
 ];
 
 impl Snapshot {
-    /// Every scope, oldest observation first.
+    /// Global queued/leased work alongside matching observation history.
+    ///
+    /// The query filters only history, not the pending-work counts. This opt-in
+    /// report additionally requires read access to `inventory.work_queue.state`.
+    pub async fn scope_coverage(
+        &mut self,
+        now_ms: i64,
+        limit: usize,
+        query: &ScopeFreshnessQuery,
+    ) -> Result<ScopeCoverageReport, StoreError> {
+        let observation_history = self.scope_freshness_matching(now_ms, limit, query).await?;
+        let row = sqlx::query(PENDING).fetch_one(&mut *self.tx).await?;
+        let pending_work = PendingScopeCounts {
+            queued: queries::unsigned(&row, "queued")?,
+            leased: queries::unsigned(&row, "leased")?,
+        };
+        Ok(ScopeCoverageReport {
+            observation_history,
+            pending_work,
+        })
+    }
+
+    /// Every observed scope, oldest observation first.
     pub async fn scope_freshness(
         &mut self,
         now_ms: i64,
