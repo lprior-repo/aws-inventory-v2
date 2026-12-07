@@ -1,0 +1,57 @@
+name: Live local PR helper smoke
+on:
+  push:
+    branches: [clairedot/run-pr-helper-live-20261207]
+permissions: {}
+jobs:
+  smoke:
+    if: github.repository == 'lprior-repo/aws-inventory-v2' && github.ref == 'refs/heads/clairedot/run-pr-helper-live-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      RUSTUP_TOOLCHAIN: '1.100.0'
+      AWS_EC2_METADATA_DISABLED: 'true'
+      CARGO_TARGET_DIR: ${{ runner.temp }}/inventory-pr-smoke-target
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: true
+      - name: Prepare a docs-only feature branch from tested main
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 'e179af07d81e0aae1000ab6b77631eb6e20b44fc'
+          git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+          test "$(git rev-parse origin/main)" = 'e179af07d81e0aae1000ab6b77631eb6e20b44fc'
+          git switch -c clairedot/pr-helper-live-proof-20261207 origin/main
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          printf '%s\n' '# Live PR helper smoke test' '' 'Disposable docs-only test. Do not merge.' > docs/local-pr-helper-smoke-test.md
+          git add -- docs/local-pr-helper-smoke-test.md
+          git commit -m 'Smoke test: open a real draft with inventory-pr'
+          test -z "$(git status --porcelain)"
+      - name: Compile the shipped helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.0 --profile minimal
+          rustc --edition 2024 -D warnings scripts/inventory-pr.rs -o "$RUNNER_TEMP/inventory-pr"
+      - name: Run actual preflight, push and draft creation
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/inventory-pr" --open
+          gh pr view clairedot/pr-helper-live-proof-20261207 --repo lprior-repo/aws-inventory-v2 \
+            --json url,isDraft,baseRefName,headRefOid \
+            --jq 'select(.isDraft and .baseRefName == "main") | [.url,.headRefOid] | @tsv' > "$RUNNER_TEMP/live-pr.tsv"
+          test -s "$RUNNER_TEMP/live-pr.tsv"
+          IFS=$'\t' read -r url head < "$RUNNER_TEMP/live-pr.tsv"
+          test "$head" = "$(git rev-parse HEAD)"
+          printf 'Verified live draft: %s (head %s)\n' "$url" "$head" | tee -a "$GITHUB_STEP_SUMMARY"
