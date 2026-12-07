@@ -141,21 +141,25 @@ fn given_corrupted_alternative_fields_when_decoded_then_no_namespace_or_path_is_
 }
 
 #[test]
-fn given_region_list_when_decoded_then_only_its_typed_tag_and_destination_are_accepted()
+fn given_bootstrap_list_when_decoded_then_only_its_typed_tag_and_destination_are_accepted()
 -> TestResult {
-    let value = fields([(1, Value::List(vec![Value::Int(9)])), (2, Value::Int(11))])?;
-    let decoded = parse(&value)??;
-    assert!(matches!(decoded.source, BindingSource::RegionList));
-    let Value::Map(mut values) = value else {
-        return Err("binding not map".into());
-    };
-    values.insert(
-        Key::Field(FieldId::new(3)?),
-        Value::Text("us-east-1".into()),
-    );
-    assert!(matches!(
-        parse(&Value::Map(values))?,
-        Err(RuntimeCatalogError::Capability)
-    ));
+    for (tag, source) in [
+        (11, BindingSource::RegionList),
+        (14, BindingSource::AccountList),
+    ] {
+        let value = fields([(1, Value::List(vec![Value::Int(9)])), (2, Value::Int(tag))])?;
+        assert_eq!(parse(&value)??.source, source);
+        let Value::Map(mut values) = value else {
+            return Err("binding not map".into());
+        };
+        values.insert(
+            Key::Field(FieldId::new(3)?),
+            Value::Text("unexpected-scalar".into()),
+        );
+        assert!(matches!(
+            parse(&Value::Map(values))?,
+            Err(RuntimeCatalogError::Capability)
+        ));
+    }
     Ok(())
 }

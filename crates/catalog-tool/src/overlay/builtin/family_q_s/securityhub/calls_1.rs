@@ -1,4 +1,4 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::{Input, Inventory, ResourceIdentity};
 use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
@@ -48,7 +48,7 @@ pub(super) const CALLS: &[Inventory] = &[
         identity: ResourceIdentity::Key(&["AccountId"]),
         token: Some(("NextToken", "NextToken")),
         scope: Scope::Region,
-        input: &[],
+        input: &[Input::AccountList("AccountIds")],
         tags: None,
         queryable: &[],
     },

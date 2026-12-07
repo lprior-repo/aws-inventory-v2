@@ -197,6 +197,7 @@ pub enum TagPlan {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BindingSource {
     Account,
+    AccountList,
     Region,
     RegionList,
     Alternatives(Box<[BindingAlternativePlan]>),

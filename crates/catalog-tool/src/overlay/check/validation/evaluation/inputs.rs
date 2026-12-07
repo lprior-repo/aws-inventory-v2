@@ -189,7 +189,9 @@ fn binding_valid(
     };
     match binding {
         Binding::Account | Binding::Region => account_region_valid(target),
-        Binding::RegionList => binding_values::region_list(context.model, target),
+        Binding::AccountList | Binding::RegionList => {
+            binding_values::text_list(context.model, target)
+        }
         Binding::FromAny(alternatives) => {
             binding_values::alternatives(context, alternatives, target)
         }
