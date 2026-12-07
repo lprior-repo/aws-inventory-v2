@@ -28,6 +28,10 @@ script_mod! {
                     .mix(Pal.premul(self.border_color_disabled), self.disabled)
                 return fill * interior + border * (coverage - interior)
             }
+            border_color_focus: theme.color_focus
+        }
+        draw_text +: {
+            color_disabled: theme.color_text_meta
         }
     }
 
@@ -189,9 +193,12 @@ script_mod! {
             mark_color_active: #e8fffb
             mark_color_active_hover: #ffffff
             mark_color_focus: #e8fffb
+            mark_color_disabled: theme.color_text_meta
+            border_color_disabled: theme.color_u_3
         }
         draw_text +: {
             color: theme.color_text
+            color_disabled: theme.color_text_meta
             text_style +: {font_size: theme.font_size_p}
         }
     }

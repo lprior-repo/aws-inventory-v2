@@ -11,10 +11,11 @@ use worker::{InvestigationReader, ReaderEvent, RequestData};
 
 /// Horizontal step per tree level; matches the 18px column the connector shader draws.
 const TREE_INDENT_STEP: f64 = 18.0;
-const TREE_MAX_INDENT_LEVELS: usize = 12;
+/// Deepest indent in levels. Deeper rows would leave the label no room in the
+/// name column, so the indent stops here and the type column stays aligned.
+const TREE_MAX_INDENT_LEVELS: usize = 8;
 /// Indent plus label width, so the type column lines up at every depth.
 const TREE_NAME_COLUMN: f64 = 242.0;
-const TREE_MIN_LABEL: f64 = 96.0;
 
 script_mod! {
     use mod.prelude.widgets.*
@@ -204,7 +205,7 @@ script_mod! {
             View{width: Fill height: Fit flow: Right spacing: 10 align: Align{y: 0.5}
                 pin_comparison := ButtonFlatter{width: Fit height: 27 text: "Pin current" padding: Inset{left: 10 right: 10 top: 0 bottom: 0} draw_text +: {color: #67d7c9 color_hover: #ffffff}}
                 clear_comparison := ButtonFlatter{width: Fit height: 27 text: "Clear pin" padding: Inset{left: 10 right: 10 top: 0 bottom: 0} draw_text +: {color: #8ba5af color_hover: #e9f3f4}}
-                trace_comparison := ButtonFlatter{width: Fit height: 27 text: "Find path A → B" enabled: false padding: Inset{left: 9 right: 9 top: 0 bottom: 0} draw_text +: {color: #67d7c9 color_hover: #ffffff}}
+                trace_comparison := ButtonFlatter{width: Fit height: 27 text: "Find path A → B" enabled: false padding: Inset{left: 9 right: 9 top: 0 bottom: 0} draw_text +: {color: #67d7c9 color_hover: #ffffff color_disabled: theme.color_text_meta}}
                 View{width: Fill height: 1}
                 diff_previous := ButtonFlatter{width: Fit height: 27 text: "‹" draw_text +: {color: #8ba5af color_hover: #ffffff}}
                 diff_next := ButtonFlatter{width: Fit height: 27 text: "›" draw_text +: {color: #8ba5af color_hover: #ffffff}}
@@ -979,7 +980,7 @@ impl InvestigationPanel {
                 width: #(indent)
                 draw_bg +: { rails: #(rails) last: #(last) }
             });
-            let label_width = (TREE_NAME_COLUMN - indent).max(TREE_MIN_LABEL);
+            let label_width = TREE_NAME_COLUMN - indent;
             let mut label = item.label(cx, ids!(node_label));
             script_apply_eval!(cx, label, { width: #(label_width) });
             label.set_text(cx, &row.label);

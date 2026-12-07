@@ -66,6 +66,13 @@ impl DagView {
     }
 
     pub(super) fn hover_changed(&mut self, cx: &mut Cx) {
+        if self.hover.is_none() {
+            // Nothing is highlighted, so there is no fade to play: settle at
+            // rest instead of ticking invisible frames after the pointer leaves.
+            self.hover_fade = Fade::default();
+            self.redraw(cx);
+            return;
+        }
         self.hover_fade = Fade {
             value: if self.reduced_motion { 1.0 } else { 0.0 },
             target: 1.0,

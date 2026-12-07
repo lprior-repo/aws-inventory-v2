@@ -110,7 +110,7 @@ fn select_single_tap(view: &mut DagView, cx: &mut Cx, abs: DVec2) {
 
 fn leave(view: &mut DagView, cx: &mut Cx) {
     if view.hover.take().is_some() {
-        view.redraw(cx);
+        view.hover_changed(cx);
     }
 }
 

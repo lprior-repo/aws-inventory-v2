@@ -84,6 +84,27 @@ fn search_page_selects_the_deployed_resource_over_an_api_only_record_with_the_sa
         Some("AWS::ApiOnly::Ec2ClassicLinkDnsSupport")
     );
 
+    // A different search that still shows that row keeps it (no exact match)...
+    data.set_filter(Filter {
+        query: "vpc".to_owned(),
+        ..Filter::default()
+    });
+    data.replace_page(page(), 3, false);
+    assert_eq!(
+        data.selected_row().map(|value| value.kind.as_str()),
+        Some("AWS::ApiOnly::Ec2ClassicLinkDnsSupport")
+    );
+    // ...but a new exact-ID search moves off it to the deployed resource.
+    data.set_filter(Filter {
+        query: "vpc-064".to_owned(),
+        ..Filter::default()
+    });
+    data.replace_page(page(), 3, false);
+    assert_eq!(
+        data.selected_row().map(|value| value.kind.as_str()),
+        Some("AWS::EC2::VPC")
+    );
+
     // Without an exact match the first row in keyset order stays the default.
     let mut partial = Data::default();
     partial.set_filter(Filter {
