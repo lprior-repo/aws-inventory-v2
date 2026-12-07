@@ -101,6 +101,8 @@ Verify `full-001/checksums.sha256` and inspect `full-001/e2e.json` as in the smo
 
 For each account with known counts, `fleet.json` breaks down incomplete scopes into partial, inaccessible, unsupported, failed, and unobserved. The sum is `scopes_incomplete`; a reason breakdown does not turn a failed scope into an empty one.
 
+An inaccessible scope can mean AWS rejected the caller's permissions or that the account does not meet a service prerequisite. A `setup:` detail identifies a known prerequisite such as a missing service role, a subscription, or eligibility for a feature open only to existing customers. Granting administrator permissions to the scanner does not satisfy these prerequisites, and the collector does not enable services. A `throttled:` or `transport:` detail on a failed scope retains the cause even after retries are exhausted.
+
 To get deployed resources from a full-record export, use the same catalog that collected it:
 
 ```sh

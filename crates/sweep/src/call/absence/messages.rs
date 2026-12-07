@@ -157,7 +157,7 @@ const DOCDB_ENGINE_UNRECOGNIZED: &str = "Unrecognized engine name: docdb";
 const SECURITY_HUB_CSPM_DISABLED: &str = " is not subscribed to AWS Security Hub CSPM";
 
 fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
-    use Verdict::{Absent, Denied, Unsupported};
+    use Verdict::{Absent, Denied, Prerequisite, Unsupported};
     match (service, operation, code) {
         ("account", "GetGovCloudAccountInformation", "ResourceNotFoundException") => {
             Some((Absent, Rule::GovCloud))
@@ -180,11 +180,30 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
             | "ListResourceSets",
             "AccessDeniedException",
         ) => Some((Absent, Rule::FirewallManager)),
+        // Disabling Macie deletes its regional resources; suspension is distinct.
+        // https://docs.aws.amazon.com/macie/latest/user/disable-macie.html
         (
             "macie2",
-            "ListAllowLists" | "ListCustomDataIdentifiers" | "ListMembers" | "GetMacieSession",
+            "ListAllowLists"
+            | "ListClassificationJobs"
+            | "ListCustomDataIdentifiers"
+            | "ListFindingsFilters"
+            | "ListMembers"
+            | "ListSensitivityInspectionTemplates"
+            | "GetMacieSession",
             "AccessDeniedException",
-        ) => Some((Absent, Rule::Literal("Macie is not enabled."))),
+        ) => Some((
+            Absent,
+            Rule::Any(&[
+                "Macie is not enabled.",
+                "Macie is not enabled",
+                "The request failed because Macie isn’t enabled in the specified AWS Region.",
+            ]),
+        )),
+        ("macie2", "ListClassificationScopes", "AccessDeniedException") => Some((
+            Absent,
+            Rule::ScopedAccount("Account Id: [", "] has not been onboarded"),
+        )),
         ("macie2", "ListAllowLists", "ValidationException") => {
             Some((Absent, Rule::Literal("Macie is not enabled.")))
         }
@@ -230,6 +249,36 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
         ("snow-device-management", "ListDevices", "AccessDeniedException") => {
             Some((Absent, Rule::Literal("No devices found in this region.")))
         }
+        ("snow-device-management", "ListTasks", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::Literal("No devices found in this region."),
+        )),
+        (
+            "iot",
+            "ListCustomMetrics" | "ListDimensions" | "ListSecurityProfiles",
+            "UnauthorizedException",
+        ) => Some((
+            Prerequisite,
+            Rule::Literal(
+                "This feature is no longer available to new customers. For more information, see https://docs.aws.amazon.com/iot-device-defender/latest/devguide/dd-detect-availability-change.html",
+            ),
+        )),
+        ("workspaces", "DescribeWorkspacesPools", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::Literal(
+                "Amazon WorkSpaces Pools is no longer available to new customers as of 7/30/2026. Refer to https://docs.aws.amazon.com/workspaces/latest/adminguide/wsp-pools-end-of-support.html",
+            ),
+        )),
+        (
+            "machine-learning",
+            "DescribeBatchPredictions" | "DescribeEvaluations" | "DescribeMLModels",
+            "AccessDeniedException",
+        ) => Some((
+            Prerequisite,
+            Rule::Literal(
+                "Thank you for your interest in Amazon Machine Learning. AmazonML is no longer available to new customers.  Please consider using Amazon SageMaker.",
+            ),
+        )),
         ("securitylake", "ListSubscribers", "ResourceNotFoundException") => {
             Some((Absent, Rule::Literal(SECURITY_LAKE_DISABLED)))
         }
@@ -253,11 +302,64 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
         ("shield", "ListProtections" | "ListProtectionGroups", "ResourceNotFoundException") => {
             Some((Absent, Rule::Literal("The subscription does not exist.")))
         }
-        ("odb", "ListAutonomousDatabases", "AccessDeniedException") => Some((
-            Absent,
+        (
+            "odb",
+            "ListAutonomousDatabases"
+            | "ListCloudAutonomousVmClusters"
+            | "ListCloudExadataInfrastructures"
+            | "ListCloudVmClusters"
+            | "ListExadbVmClusters"
+            | "ListExascaleDbStorageVaults"
+            | "ListOdbNetworks"
+            | "ListOdbPeeringConnections",
+            "AccessDeniedException",
+        ) => Some((
+            Prerequisite,
             Rule::Prefix(
                 "Can't process the request because the account isn't onboarded to the service.",
             ),
+        )),
+        (
+            "auditmanager",
+            "ListAssessmentFrameworks"
+            | "ListAssessmentReports"
+            | "ListAssessments"
+            | "ListControls",
+            "AccessDeniedException",
+        ) => Some((
+            Prerequisite,
+            Rule::Literal(
+                "Please complete AWS Audit Manager setup from home page to enable this action in this account.",
+            ),
+        )),
+        (
+            "license-manager",
+            "ListLicenseAssetGroups"
+            | "ListLicenseConfigurations"
+            | "ListLicenseManagerReportGenerators"
+            | "ListLicenses",
+            "AccessDeniedException",
+        ) => Some((
+            Prerequisite,
+            Rule::Literal(
+                "Service role not found. Consult setup procedures in License Manager User Guide and create the required role for the service.",
+            ),
+        )),
+        (
+            "license-manager-user-subscriptions",
+            "ListIdentityProviders" | "ListInstances" | "ListLicenseServerEndpoints",
+            "AccessDeniedException",
+        ) => Some((
+            Prerequisite,
+            Rule::Literal("Service Linked role is not present"),
+        )),
+        ("inspector2", "ListCisScanConfigurations", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::Literal("Invoking account is not enabled."),
+        )),
+        ("securityhub", "ListExportJobsV2", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::ScopedAccount("Security Hub V2 is not enabled for ", ""),
         )),
         ("odb", "ListAutonomousDatabases", "ValidationException") => Some((
             Unsupported,
@@ -375,7 +477,7 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
             ),
         )),
         ("controltower", "ListEnabledBaselines", "ValidationException") => {
-            Some((Denied, Rule::Any(CONTROL_TOWER_ADMIN_ROLE_MISSING)))
+            Some((Prerequisite, Rule::Any(CONTROL_TOWER_ADMIN_ROLE_MISSING)))
         }
         // Direct Connect not authorized
         ("direct-connect", "DescribeInterconnects", "DirectConnectClientException") => {
