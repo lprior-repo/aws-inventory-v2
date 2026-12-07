@@ -29,10 +29,13 @@ fn class(error: &SweepError) -> &'static str {
         }
         SweepError::Api(ApiError::Timeout | ApiError::Transient(_)) => "transport",
         SweepError::Api(ApiError::Denied(_)) => "denied",
+        SweepError::Api(ApiError::Prerequisite(_)) => "setup",
         SweepError::Api(ApiError::UnsupportedType(_)) => "unsupported",
         SweepError::Api(ApiError::EndpointAbsent) => "unobserved",
         SweepError::Api(ApiError::Throttled(_)) => "throttled",
-        SweepError::Api(ApiError::RetryAfter { kind, .. }) => match kind {
+        SweepError::Api(
+            ApiError::RetryAfter { kind, .. } | ApiError::RetryExhausted { kind, .. },
+        ) => match kind {
             inventory_engine::limiter::RetryKind::Throttled => "throttled",
             _ => "transport",
         },
@@ -101,6 +104,35 @@ mod tests {
         });
         let detail = detail(&error, None);
         assert!(detail.starts_with("transport: "));
+    }
+
+    #[test]
+    fn given_exhausted_provider_retries_when_reported_then_the_last_cause_is_preserved() {
+        use inventory_engine::limiter::RetryKind;
+        for (kind, message, class) in [
+            (
+                RetryKind::Throttled,
+                "throttled: Rate exceeded",
+                "throttled",
+            ),
+            (
+                RetryKind::Transient,
+                "transient: InternalFailure",
+                "transport",
+            ),
+            (RetryKind::Timeout, "attempt timeout", "transport"),
+        ] {
+            let error = SweepError::Api(ApiError::RetryExhausted {
+                kind,
+                message: message.to_owned(),
+            });
+            let reported = detail(&error, None);
+            assert_eq!(
+                reported.split_once(": ").map(|(label, _)| label),
+                Some(class)
+            );
+            assert!(reported.ends_with(message), "{reported}");
+        }
     }
 
     #[test]

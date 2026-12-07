@@ -94,21 +94,30 @@ pub(super) fn retry_kind(error: &ApiError) -> Option<RetryKind> {
 }
 
 pub(super) fn exhausted(error: ApiError) -> ApiError {
-    let detail = match error {
-        ApiError::Throttled(message) => format!("throttled: {}", bounded_message(&message)),
-        ApiError::Transient(message) => format!("transient: {}", bounded_message(&message)),
-        ApiError::Timeout => "attempt timeout".to_owned(),
+    let (kind, message) = match error {
+        ApiError::Throttled(message) => (
+            RetryKind::Throttled,
+            format!("throttled: {}", bounded_message(&message)),
+        ),
+        ApiError::Transient(message) => (
+            RetryKind::Transient,
+            format!("transient: {}", bounded_message(&message)),
+        ),
+        ApiError::Timeout => (RetryKind::Timeout, "attempt timeout".to_owned()),
         ApiError::RetryAfter {
             kind,
             message,
             retry_after,
-        } => format!(
-            "{kind}: {}; server retry directive: {retry_after:?}",
-            bounded_message(&message)
+        } => (
+            kind,
+            format!(
+                "{kind}: {}; server retry directive: {retry_after:?}",
+                bounded_message(&message)
+            ),
         ),
-        other => other.to_string(),
+        other => return other,
     };
-    ApiError::Exhausted(detail)
+    ApiError::RetryExhausted { kind, message }
 }
 
 pub(super) fn bounded_message(message: &str) -> String {

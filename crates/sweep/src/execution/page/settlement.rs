@@ -24,9 +24,10 @@ pub(super) async fn finish_error(
         SweepError::Api(inventory_engine::limiter::ApiError::EndpointAbsent) => {
             StoredOutcome::Unobserved
         }
-        SweepError::Api(inventory_engine::limiter::ApiError::Denied(_)) => {
-            StoredOutcome::Inaccessible
-        }
+        SweepError::Api(
+            inventory_engine::limiter::ApiError::Denied(_)
+            | inventory_engine::limiter::ApiError::Prerequisite(_),
+        ) => StoredOutcome::Inaccessible,
         SweepError::Api(inventory_engine::limiter::ApiError::UnsupportedType(_)) => {
             StoredOutcome::Unsupported
         }
