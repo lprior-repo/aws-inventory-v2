@@ -74,6 +74,28 @@ cat "$work/smoke-001/e2e.json"
   --account "$TARGET_ACCOUNT_ID" --region "$AWS_INVENTORY_HOME_REGION" --page-rows 10
 ```
 
+### Find stored resources with SQL
+
+Set `INVENTORY_READER_DATABASE_URL` to a PostgreSQL 18+ login with `USAGE` on
+schema `inventory` and `SELECT` on the tables you want to query. The SQL
+command rejects database owners and roles with write or administrative
+privileges. If you use a differently named variable, pass `--database-env NAME`.
+
+```sh
+# Browse stored resource identities; no SQL required.
+aws-inventory sql
+
+# Find resources by part of their name or ID.
+aws-inventory sql 'SELECT name, kind, account, region, id
+ FROM inventory.resources
+ WHERE name ILIKE $$%checkout%$$ OR id ILIKE $$%checkout%$$
+ ORDER BY account, region, kind, id LIMIT 25'
+```
+
+This queries saved PostgreSQL records, not live AWS. The desktop’s
+deployed-only classification is separate; SQL reads the stored inventory
+directly. Add `kind`, `region`, or `account` predicates to narrow a search.
+
 ### Broad single-account test
 
 Expand only after the smoke test succeeds and the expected records are present. Point `INVENTORY_DATABASE_URL` at a **different empty database** so smoke data and resume state stay out of the broad run. If using the local server:

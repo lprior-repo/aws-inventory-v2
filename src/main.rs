@@ -37,11 +37,9 @@ fn main() -> ExitCode {
 
 fn dispatch(command: Command) -> Result<CommandOutput> {
     match command {
-        Command::Sql(options) => execute(async move {
-            sql_command::execute(options.database, options.sql, options.limit)
-                .await
-                .map(CommandOutput::Text)
-        }),
+        Command::Sql(options) => {
+            execute(async move { sql_command::execute(options).await.map(CommandOutput::Text) })
+        }
         Command::Sweep(options) => native(sweep_command::run(options)),
         Command::Fleet { command } => native(fleet_command::run(command)),
         Command::Read { command } => native(read_command::run(command)),
