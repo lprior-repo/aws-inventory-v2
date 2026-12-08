@@ -66,6 +66,13 @@ pub(super) const ENTRIES: &[RelationMapping<'static>] = &[
         "ENCRYPTED_BY",
     ),
     RelationMapping::selected_account_region(
+        "AWS::EC2::EIP",
+        "NetworkInterfaceId",
+        "AWS::EC2::NetworkInterface",
+        "NetworkInterfaceId",
+        "USES_NETWORK_INTERFACE",
+    ),
+    RelationMapping::selected_account_region(
         "AWS::ECR::PullThroughCacheRule",
         "credentialArn",
         "AWS::SecretsManager::Secret",
