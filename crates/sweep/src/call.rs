@@ -28,7 +28,6 @@ pub(super) struct Call<'a, 'catalog> {
     pub metrics: &'a crate::metrics::Accumulators,
     pub account: &'a str,
     pub scope: &'a inventory_core::inventory::Region,
-    pub child_target: bool,
 }
 
 pub(super) struct DecodedResponse {
@@ -162,13 +161,7 @@ impl Call<'_, '_> {
                 Ok(ValidatedResponse::Page(page))
             }
             Err(error) => {
-                match absence::classify(
-                    self.plan,
-                    error,
-                    self.account,
-                    self.scope.as_str(),
-                    self.child_target,
-                ) {
+                match absence::classify(self.plan, error, self.account, self.scope.as_str()) {
                     Ok(absent) => {
                         context.record_successful_api_latency(
                             self.plan.service_name(),

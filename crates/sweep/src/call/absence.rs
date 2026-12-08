@@ -28,7 +28,6 @@ pub(super) fn classify(
     error: SdkServiceError,
     account: &str,
     region: &str,
-    child_target: bool,
 ) -> Result<ValidatedResponse, ApiError> {
     let service = plan.service_name();
     let operation = plan.operation_name();
@@ -40,8 +39,7 @@ pub(super) fn classify(
                 status.is_client_error() && status != StatusCode::TOO_MANY_REQUESTS
             })
         })
-        .and_then(|code| verdict(service, operation, code, &error, account, region))
-        .or_else(|| child_target_missing(child_target, &error).then_some(Verdict::Absent));
+        .and_then(|code| verdict(service, operation, code, &error, account, region));
     match outcome {
         Some(Verdict::Absent) => Ok(ValidatedResponse::Absent(error.message)),
         Some(Verdict::Unsupported) => Err(ApiError::UnsupportedType(error.message)),
@@ -99,33 +97,6 @@ fn unsupported_code(service: &str, operation: &str, code: &str) -> bool {
         }
         _ => false,
     }
-}
-
-fn child_target_missing(child_target: bool, error: &SdkServiceError) -> bool {
-    if !child_target || header_body_codes_disagree(error) {
-        return false;
-    }
-    let Some(status) = error.status else {
-        return false;
-    };
-    if status != StatusCode::NOT_FOUND && status != StatusCode::BAD_REQUEST {
-        return false;
-    }
-    error.service_code.as_deref().is_some_and(target_missing)
-}
-
-fn target_missing(code: &str) -> bool {
-    let code = short_code(code);
-    code == "NoSuchEntity"
-        || code == "NoSuchEntityException"
-        || code.ends_with("NotFound")
-        || code.ends_with("NotFoundException")
-        || code.ends_with("NotFoundFault")
-}
-
-fn short_code(code: &str) -> &str {
-    let name = code.rsplit('#').next().unwrap_or(code);
-    name.split([':', ',', ';']).next().unwrap_or(name).trim()
 }
 
 fn known(service: &str, operation: &str, code: &str) -> bool {
