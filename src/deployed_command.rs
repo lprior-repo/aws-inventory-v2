@@ -464,6 +464,7 @@ fn rule(kind: &str) -> Option<Rule> {
         | "AWS::DynamoDB::Table"
         | "AWS::EC2::EIP"
         | "AWS::EC2::Volume"
+        | "AWS::ECR::Repository"
         | "AWS::ECS::Cluster"
         | "AWS::ECS::Service"
         | "AWS::ElasticLoadBalancingV2::Listener"
@@ -754,6 +755,37 @@ mod tests {
         rows.iter()
             .map(|row| row.get("id").and_then(serde_json::Value::as_str))
             .collect()
+    }
+
+    #[test]
+    fn counts_ecr_repositories_without_inferring_creation_templates() -> Result<()> {
+        let first = "arn:aws:ecr:us-east-1:000000000000:repository/inventory-one";
+        let second = "arn:aws:ecr:us-east-1:000000000000:repository/inventory-two";
+        let kind = "AWS::ECR::Repository";
+        let row = |id: &str| map(vec![("RepositoryArn", text_value(id))]);
+        let template = (
+            "AWS::ECR::RepositoryCreationTemplate",
+            "example",
+            map(vec![]),
+        );
+        let source = export(&[
+            (kind, first, row(first)),
+            (kind, second, row(second)),
+            template,
+        ])?;
+        let (counts, rows) = run_export(&source)?;
+        assert_eq!(ids(&rows), vec![Some(first), Some(second)]);
+        assert_eq!(
+            counts
+                .unclassified_kinds
+                .get("AWS::ECR::RepositoryCreationTemplate"),
+            Some(&1)
+        );
+
+        let (counts, rows) = run_export(&export(&[(kind, second, row(second))])?)?;
+        assert_eq!(ids(&rows), vec![Some(second)]);
+        assert!(counts.unclassified_kinds.is_empty());
+        Ok(())
     }
 
     #[test]
