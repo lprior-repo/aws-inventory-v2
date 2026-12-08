@@ -169,6 +169,12 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             terminal: &["deleted"],
             owner_path: Some(&["OwnerId"]),
         },
+        "AWS::EFS::FileSystem" => Rule::Lifecycle {
+            path: &["LifeCycleState"],
+            present: &["creating", "available", "updating", "deleting"],
+            terminal: &["deleted"],
+            owner_path: Some(&["OwnerId"]),
+        },
         "AWS::EC2::InternetGateway" => Rule::InternetGateway,
         "AWS::EC2::RouteTable" => Rule::RouteTable,
         "AWS::EC2::DHCPOptions" => Rule::DhcpOptions,
