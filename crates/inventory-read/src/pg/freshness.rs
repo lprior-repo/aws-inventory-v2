@@ -6,10 +6,13 @@ use inventory_core::inventory::{AccountId, OperationId, Region, ScopeOutcome, Se
 /// search needle (`NULL` matches all). Counts always cover every scope; the
 /// outcome and search filters run before the page is cut, so a narrow filter
 /// lists matches from the whole store rather than from the oldest page.
+/// An omitted root ranks by the omitting sweep start but retains its last
+/// complete observation timestamp for displayed age.
 const FRESHNESS: &str = r#"WITH RECURSIVE latest AS MATERIALIZED (
-    SELECT DISTINCT ON(scope_key) scope_key,sweep_id,outcome,observed_at
-    FROM inventory.scope_outcomes
-    ORDER BY scope_key,observed_at DESC,sweep_id COLLATE "C" DESC
+    SELECT DISTINCT ON(o.scope_key) o.scope_key,o.sweep_id,o.outcome,o.observed_at
+    FROM inventory.scope_outcomes o
+    LEFT JOIN inventory.sweeps s ON o.outcome='unobserved' AND s.sweep_id=o.sweep_id
+    ORDER BY o.scope_key,greatest(o.observed_at,s.started_at) DESC,o.sweep_id COLLATE "C" DESC
 ), counts AS (
     SELECT count(*) AS total_scopes,
            count(*) FILTER (WHERE outcome='complete') AS complete,
