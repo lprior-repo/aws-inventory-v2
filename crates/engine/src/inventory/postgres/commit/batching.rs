@@ -8,7 +8,7 @@ use crate::inventory::{
     BatchCommit, ChangeStats, CommitResult, PageCommit, SchemaRegistry, StoreError, WorkCommit,
     WorkCommitResult, WorkLease,
 };
-use inventory_core::inventory::{ResourceId, UnresolvedReference};
+use inventory_core::inventory::{ResourceId, ResourceKey, TagCoverage, UnresolvedReference};
 use sqlx::{Postgres, Transaction};
 use std::collections::BTreeMap;
 
@@ -16,6 +16,7 @@ pub(super) struct Input<'a> {
     pub item: Item<'a>,
     pub scope: Vec<u8>,
     pub direct: Vec<(UnresolvedReference, ResourceId)>,
+    pub tag_finish: Option<(&'a ResourceKey, TagCoverage)>,
 }
 
 pub(super) struct Prepared<'a> {

@@ -1,7 +1,7 @@
 mod storage;
 
 use super::keys::Keys;
-use crate::inventory::{PageCommit, StoreError, TagCoverage, TagObservation};
+use crate::inventory::{PageCommit, ScopeFinish, StoreError, TagCoverage, TagObservation};
 use futures_util::TryStreamExt;
 use inventory_core::inventory::ResourceKey;
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
@@ -57,6 +57,37 @@ pub(super) async fn persist<'a>(
     let selected = selected(&page.tags, &compared);
     storage::replace(tx, &selected).await?;
     Ok(selected.into_iter().map(TagObservation::resource).collect())
+}
+
+// Terminal work can settle after a newer tag read. Retain that newer observation,
+// and leave last_complete_at and tag rows untouched on every non-complete finish.
+const FINISH: &str = "
+INSERT INTO tag_observations AS old
+    (account,region,kind,id,coverage,observed_at,dedicated_sweep,dedicated_coverage)
+SELECT account,region,kind,id,$5,$6,$7,$5 FROM resources
+WHERE (account,region,kind,id)=($1,$2,$3,$4)
+ON CONFLICT(account,region,kind,id) DO UPDATE SET
+    coverage=EXCLUDED.coverage,observed_at=EXCLUDED.observed_at,
+    dedicated_sweep=EXCLUDED.dedicated_sweep,dedicated_coverage=EXCLUDED.dedicated_coverage
+WHERE old.observed_at<EXCLUDED.observed_at";
+
+pub(super) async fn finish(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: &ResourceKey,
+    coverage: TagCoverage,
+    item: &ScopeFinish,
+) -> Result<(), StoreError> {
+    sqlx::query(FINISH)
+        .bind(owner.account.as_str())
+        .bind(owner.region.as_str())
+        .bind(owner.kind.as_str())
+        .bind(owner.id.as_str())
+        .bind(coverage.as_str())
+        .bind(item.observed_at_ms)
+        .bind(item.lease.sweep().as_str())
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }
 
 async fn load(
