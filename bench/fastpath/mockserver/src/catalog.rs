@@ -116,7 +116,7 @@ pub struct Op {
     pub table: &'static str,
     pub global: bool,
     pub paginated: bool,
-    /// Largest page the model allows (`pageSize` range maximum), if any.
+    /// Largest page the service serves, derived from the model or a documented service cap.
     pub max_page: Option<usize>,
     /// Page size when the request names none.
     pub default_page: usize,
@@ -150,7 +150,7 @@ pub struct Page {
 }
 
 /// Items per page for an operation whose request asks for `requested` items (`None`: it names
-/// none). Clamped to the model's maximum and to the mock's `--page-cap`.
+/// none). Clamped to the service maximum and to the mock's `--page-cap`.
 pub fn page_size(op: &Op, requested: Option<u64>, cap: Option<u64>) -> u64 {
     let mut size = requested.unwrap_or(op.default_page as u64);
     if let Some(max) = op.max_page {
@@ -434,6 +434,14 @@ pub fn is_global(prefix: &str, op: &str) -> bool {
     matches!(prefix, "iam" | "route53" | "cloudfront") || (prefix == "s3" && op == "ListBuckets")
 }
 
+/// Lambda accepts `MaxItems` up to 10,000, but returns at most 50 functions per response.
+fn largest_page(prefix: &str, op: &str, registry_max: Option<i64>) -> Option<usize> {
+    if (prefix, op) == ("lambda", "ListFunctions") {
+        return Some(50);
+    }
+    registry_max.and_then(|max| usize::try_from(max).ok())
+}
+
 fn make_op(
     service: usize,
     model: &Model,
@@ -479,7 +487,7 @@ fn make_op(
         table: meta.table,
         global: is_global(prefix, name),
         paginated: paginated.is_some(),
-        max_page: meta.max_page_size.and_then(|m| usize::try_from(m).ok()),
+        max_page: largest_page(prefix, name, meta.max_page_size),
         default_page: if prefix == "ec2" { 1000 } else { 100 },
         items_path: ITEMS_PATHS
             .iter()

@@ -255,6 +255,8 @@ fn lock(m: &Mutex<State>) -> MutexGuard<'_, State> {
 }
 
 /// The published default class of a request to `svc` (normalised) for `op`.
+/// Systems Manager lists `DescribeParameters` at 10 TPS by default, or 100 TPS when higher
+/// throughput is enabled. Model the latter with `--throttle-bucket ssm:DescribeParameters=100/100`.
 fn aws_class(svc: &str, op: &str, body: &[u8]) -> Class {
     match (svc, op) {
         ("ec2", _) => ec2_class(op, body),
@@ -600,6 +602,9 @@ mod tests {
         assert_eq!((logs.capacity, logs.rate), (10.0, 10.0));
         let ssm = aws_class("ssm", "DescribeParameters", b"");
         assert_eq!((ssm.capacity, ssm.rate), (10.0, 10.0));
+        let raised = Throttles::new(true, &["ssm:DescribeParameters=100/100".into()]).unwrap();
+        let ssm = raised.class_for("ssm", "DescribeParameters", b"").unwrap();
+        assert_eq!((ssm.capacity, ssm.rate), (100.0, 100.0));
         let lambda = aws_class("lambda", "ListFunctions", b"");
         assert_eq!((lambda.capacity, lambda.rate), (15.0, 15.0));
         assert_eq!(lambda.key, aws_class("lambda", "GetFunction", b"").key);

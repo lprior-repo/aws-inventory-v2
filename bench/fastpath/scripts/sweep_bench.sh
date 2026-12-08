@@ -30,7 +30,9 @@
 # Set REUSE_CONNECTIONS=1 when measuring a binary that supports the opt-in pool.
 # THROTTLE_MODEL=aws turns on the mock's token buckets with the published AWS limits (the
 # mockserver's --throttle-model aws). THROTTLE_BUCKETS is a space-separated list of svc[:op]=C/R
-# overrides (--throttle-bucket). ADAPTIVE_NAME_SHARDS=1 passes --adaptive-name-shards to the sweep.
+# overrides (--throttle-bucket). To model an SSM high-throughput account on the mock side, use
+# THROTTLE_BUCKETS="ssm:DescribeParameters=100/100". The sweep still starts its SSM lane at 10 TPS.
+# ADAPTIVE_NAME_SHARDS=1 passes --adaptive-name-shards to the sweep.
 # PARTIAL_POLICY=fail (default) rejects partial sweeps; set =allow explicitly to measure them.
 # Each run's mock counters (/__stats, with throttled responses per service and region) are kept
 # as stats_<run>.json in OUT.

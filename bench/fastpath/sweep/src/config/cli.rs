@@ -96,13 +96,13 @@ pub struct Cli {
     #[arg(long, value_name = "K", default_value_t = crate::shard::DEFAULT_SHARDS)]
     pub shards: usize,
 
-    /// Experimental maximum root lanes per name-split scope (CloudWatch Logs, SSM), from 2 to
-    /// 1024. The safe default keeps one root lane; explicitly set this to enable adaptive fan-out.
+    /// Maximum requests per name-split scope (CloudWatch Logs, SSM), from 2 to 1024. Name scopes
+    /// run whole unless `--adaptive-name-shards` is given.
     #[arg(long, value_name = "N", default_value_t = crate::shard::DEFAULT_NAME_SHARDS)]
     pub name_shards: usize,
 
-    /// Enable experimental adaptive expansion of heavy name prefixes. Without this flag,
-    /// Logs and SSM use only their complete modeled root lanes.
+    /// Split CloudWatch Logs and SSM scopes by name, and expand their heavy name prefixes.
+    /// Without this flag, name scopes run whole.
     #[arg(long)]
     pub adaptive_name_shards: bool,
 

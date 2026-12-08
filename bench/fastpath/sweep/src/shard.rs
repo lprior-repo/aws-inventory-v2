@@ -7,11 +7,11 @@
 //!   resource is the row: for DescribeInstances that is the reservation, which holds its
 //!   instances, so the filter is on `reservation-id`. Filtering on instance IDs would return part
 //!   of a reservation in each shard it spans.
-//! - CloudWatch Logs and SSM split by name from their modeled alphabets
-//!   (`fastpath::shard::name_leaves`). A prefix whose previous rows were heavy is expanded one
-//!   character further. Each expanded prefix also gets an exact-name shard, so a name equal to it
-//!   is still listed. Logs takes one prefix per request. SSM takes up to fifty `BeginsWith`
-//!   values per request, so its leaves are packed into shards.
+//! - CloudWatch Logs and SSM run whole unless `--adaptive-name-shards` is set. With it they
+//!   start from their modeled root lanes (`fastpath::shard::name_leaves`) and expand heavy
+//!   prefixes. Each expanded prefix gets an exact-name shard so a name equal to that prefix
+//!   is still listed. Logs takes one prefix per request; SSM packs up to fifty `BeginsWith`
+//!   values into a request.
 //! - Every name shard checks its rows by bytes, and the scope checks for duplicates (see
 //!   [`crate::verify`]). A violated assumption fails the shard, so the scope keeps its rows.
 //!
@@ -36,8 +36,7 @@ pub const DEFAULT_SHARD_PAGES: u32 = 4;
 /// Chains per EC2 scope, by default.
 pub const DEFAULT_SHARDS: usize = 16;
 /// Requests per name-split scope, by default: its leaves plus its exact-name shards. A name scope
-/// falls back to one unsharded request if its modeled alphabet does not fit in this budget.
-/// Heavy prefixes are expanded only with `--adaptive-name-shards`, while the budget allows.
+/// runs whole without `--adaptive-name-shards` or if its modeled alphabet exceeds this budget.
 pub const DEFAULT_NAME_SHARDS: usize = 1024;
 /// Every this many sweeps of an account, its name-split scopes run unsharded, by default.
 pub const DEFAULT_RECONCILE_EVERY: u32 = 10;
@@ -165,7 +164,7 @@ pub struct Plan {
     name_shards: usize,
     /// Every this many sweeps of the account reconciles. Zero never does.
     reconcile_every: u32,
-    /// Whether heavy name prefixes are expanded (`--adaptive-name-shards`, default off).
+    /// Whether name scopes split and expand heavy prefixes (`--adaptive-name-shards`, default off).
     adaptive_name_shards: bool,
     /// Pages and name heads of each scope in the previous sweep, and the account's sweep count.
     learned: Learned,
@@ -216,6 +215,13 @@ impl Plan {
             return Split::Whole;
         };
         if self.shard_pages == 0 || self.shards == 0 {
+            return Split::Whole;
+        }
+        // Root lanes add requests against the quota, and filtered SSM listings still scan all
+        // names before filtering. Leave both name listings whole by default.
+        if !self.adaptive_name_shards
+            && matches!(shard, Shard::Prefix { .. } | Shard::BeginsWith { .. })
+        {
             return Split::Whole;
         }
         let service = crate::schedule::module_of(entry);
@@ -310,12 +316,7 @@ impl Plan {
         }
         // A prefix holding more than two pages of names is split further.
         let page = entry.meta.max_page_size.unwrap_or(100).max(1) as u64;
-        let heavy = if self.adaptive_name_shards {
-            page.saturating_mul(2)
-        } else {
-            u64::MAX
-        };
-        name_leaves(chars, heads, self.name_shards, heavy)
+        name_leaves(chars, heads, self.name_shards, page.saturating_mul(2))
     }
 
     /// Chain specs for one route: one per slice when sliced, otherwise one.
@@ -528,6 +529,25 @@ mod tests {
     }
 
     #[test]
+    fn route_tables_split_by_route_table_id_at_the_threshold() {
+        let mut learned = Learned::default();
+        learned.insert("ec2", "DescribeRouteTables", "eu-west-1", 4);
+        learned.insert("ec2", "DescribeRouteTables", "us-east-1", 3);
+        let plan = Plan::new_with_adaptive(4, 16, DEFAULT_NAME_SHARDS, 0, false, learned);
+        let entry = op("DescribeRouteTables");
+        let slices = slices_of(&plan, entry, "eu-west-1").expect("sharded at threshold");
+        assert_eq!(slices.len(), 16);
+        assert!(slices.iter().all(|s| matches!(
+            s.narrow,
+            Narrow::Filter {
+                name: "route-table-id",
+                ..
+            }
+        )));
+        assert_eq!(plan.split(entry, "us-east-1"), Split::Whole);
+    }
+
+    #[test]
     fn operations_without_a_shard_spec_are_never_split() {
         let mut learned = Learned::default();
         learned.insert("ec2", "DescribeRegions", "us-east-1", 99);
@@ -694,7 +714,7 @@ mod tests {
         learned.insert("ec2", "DescribeInstances", "us-west-1", 60);
         // The ninth sweep of the account is the tenth with this one, which reconciles.
         learned.set_sweeps(9);
-        let plan = Plan::new_with_adaptive(4, 16, 256, 10, false, learned);
+        let plan = Plan::new_with_adaptive(4, 16, 256, 10, true, learned);
         assert!(plan.reconciles());
         assert_eq!(
             plan.split(op("DescribeLogGroups"), "us-west-1"),
@@ -892,9 +912,9 @@ mod tests {
         learned.insert_observations("cloudwatch_logs", "DescribeLogGroups", "us-west-1", 9);
         // Reconciling and having no heads both give one chain, but only the reconcile is marked.
         learned.set_sweeps(9);
-        let plan = Plan::new_with_adaptive(4, 16, 256, 10, false, learned);
+        let plan = Plan::new_with_adaptive(4, 16, 256, 10, true, learned);
         assert!(plan.reconciles());
-        let headless = Plan::new_with_adaptive(4, 16, 256, 10, false, Learned::default());
+        let headless = Plan::new_with_adaptive(4, 16, 256, 10, true, Learned::default());
         assert_eq!(
             headless.split(op("DescribeLogGroups"), "us-west-1"),
             Split::Whole
@@ -902,24 +922,24 @@ mod tests {
     }
 
     #[test]
-    fn name_scopes_use_root_lanes_without_adaptive_opt_in() {
-        let names = log_names();
+    fn name_scopes_run_whole_without_the_adaptive_opt_in() {
         let mut learned = Learned::default();
-        learned.insert("cloudwatch_logs", "DescribeLogGroups", "us-west-1", 25);
-        learned.insert_heads(
-            "cloudwatch_logs",
-            "DescribeLogGroups",
-            "us-west-1",
-            heads_of(&names),
-        );
-        let plan = Plan::new_with_adaptive(4, 16, 256, 0, false, learned);
-        let slices = slices_of(&plan, op("DescribeLogGroups"), "us-west-1").expect("root lanes");
-        assert!(
-            slices
-                .iter()
-                .all(|s| matches!(&s.narrow, Narrow::Prefix { .. }))
-        );
-        assert_eq!(slices.len(), fastpath::shard::LOG_NAME_CHARS.len());
+        for (service, operation) in [
+            ("cloudwatch_logs", "DescribeLogGroups"),
+            ("ssm", "DescribeParameters"),
+        ] {
+            learned.insert(service, operation, "us-west-1", 25);
+            learned.insert_heads(service, operation, "us-west-1", heads_of(&log_names()));
+            learned.insert_observations(service, operation, "us-west-1", 9);
+        }
+        let plan = Plan::new_with_adaptive(4, 16, 256, 10, false, learned);
+        for operation in ["DescribeLogGroups", "DescribeParameters"] {
+            let entry = op(operation);
+            assert_eq!(plan.split(entry, "us-west-1"), Split::Whole);
+            let specs = plan.specs(entry, route("us-west-1"), true);
+            assert_eq!(specs.len(), 1);
+            assert!(!specs[0].reconcile && specs[0].shard.is_none());
+        }
     }
 
     #[test]

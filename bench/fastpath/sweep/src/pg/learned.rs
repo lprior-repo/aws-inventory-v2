@@ -43,6 +43,25 @@ fn unsharded_pages(sum: i64, responses: i64) -> u64 {
     u64::try_from(sum.saturating_sub(responses).saturating_add(1)).unwrap_or(0)
 }
 
+/// Estimate how many pages a scope would need as one chain. When every shard fits in one
+/// page, the response count alone suggests one page even if the scope's rows need more.
+fn learned_pages(sum: i64, chains: i64, rows: i64, page_size: Option<i64>) -> u64 {
+    let estimate = unsharded_pages(sum, chains);
+    let Some(size) = page_size
+        .and_then(|size| u64::try_from(size).ok())
+        .filter(|size| *size > 0)
+    else {
+        return estimate;
+    };
+    if chains <= 1 || rows <= 0 {
+        return estimate;
+    }
+    match u64::try_from(rows) {
+        Ok(rows) => estimate.max(rows.div_ceil(size)),
+        Err(_) => estimate,
+    }
+}
+
 impl Learned {
     /// How many sweeps the account had before this one. Every Nth sweep reconciles.
     pub fn sweeps(&self) -> u64 {
@@ -75,8 +94,15 @@ impl Learned {
     }
 
     #[cfg(test)]
-    pub fn insert_observations(&mut self, service: &str, operation: &str, region: &str, count: u64) {
-        self.observations.insert(key(service, operation, region), count);
+    pub fn insert_observations(
+        &mut self,
+        service: &str,
+        operation: &str,
+        region: &str,
+        count: u64,
+    ) {
+        self.observations
+            .insert(key(service, operation, region), count);
     }
 
     pub fn insert_heads(
@@ -131,12 +157,12 @@ impl Learned {
     }
 }
 
-/// The table that holds the rows of `operation` of `service`, when the registry has it.
-fn table_of(service: &str, operation: &str) -> Option<&'static str> {
+/// The registry entry of `operation` of `service`, when the registry has it.
+fn entry_of(service: &str, operation: &str) -> Option<&'static fastpath::OpEntry> {
     fastpath::ops::ALL
         .iter()
+        .copied()
         .find(|e| e.meta.operation == operation && crate::schedule::module_of(e) == service)
-        .map(|e| e.meta.table)
 }
 
 fn key(service: &str, operation: &str, region: &str) -> (String, String, String) {
@@ -229,7 +255,7 @@ pub async fn load(
              GROUP BY service, operation, region \
          ) \
          SELECT o.service, o.operation, o.region, o.sweep_id, \
-                sum(o.pages)::int8, count(*)::int8, {throttles} \
+                sum(o.pages)::int8, count(*)::int8, {throttles}, sum(o.rows)::int8 \
          FROM fastsweep.outcomes o \
          JOIN latest l ON l.service = o.service AND l.operation = o.operation \
                       AND l.region = o.region AND l.sweep_id = o.sweep_id \
@@ -252,8 +278,8 @@ pub async fn load(
         let service: String = row.get(0);
         let operation: String = row.get(1);
         let region: String = row.get(2);
-        if let Some(table) = table_of(&service, &operation) {
-            scope_tables.push(table.to_owned());
+        if let Some(entry) = entry_of(&service, &operation) {
+            scope_tables.push(entry.meta.table.to_owned());
             scope_regions.push(region);
         }
     }
@@ -297,7 +323,10 @@ pub async fn load(
         let sum: i64 = row.get(4);
         let responses: i64 = row.get(5);
         let throttles: i64 = row.get(6);
-        let pages = unsharded_pages(sum, responses);
+        let scope_rows: i64 = row.get(7);
+        let entry = entry_of(&service, &operation);
+        let page_size = entry.and_then(|e| e.meta.max_page_size);
+        let pages = learned_pages(sum, responses, scope_rows, page_size);
         learned.insert(&service, &operation, &region, pages);
         if throttles > 0 {
             learned.throttled.insert(key(&service, &operation, &region));
@@ -314,9 +343,9 @@ pub async fn load(
                     .unwrap_or(0),
             );
         }
-        if let Some(table) = table_of(&service, &operation) {
+        if let Some(entry) = entry {
             let hold = holds
-                .get(&(table.to_owned(), region.clone()))
+                .get(&(entry.meta.table.to_owned(), region.clone()))
                 .copied()
                 .unwrap_or(0);
             if hold > 0 {
@@ -393,5 +422,20 @@ mod tests {
         assert_eq!(unsharded_pages(16, 16), 1);
         assert_eq!(unsharded_pages(32, 16), 17);
         assert_eq!(unsharded_pages(0, 16), 0);
+    }
+
+    #[test]
+    fn one_page_shards_can_still_need_several_pages_whole() {
+        assert_eq!(learned_pages(16, 16, 5_001, Some(1_000)), 6);
+        assert_eq!(learned_pages(64, 16, 6_000, Some(100)), 60);
+        assert_eq!(learned_pages(64, 16, 600, Some(100)), 49);
+    }
+
+    #[test]
+    fn absent_size_or_rows_and_single_chains_keep_the_page_estimate() {
+        assert_eq!(learned_pages(64, 16, 6_000, None), 49);
+        assert_eq!(learned_pages(16, 16, 6_000, Some(0)), 1);
+        assert_eq!(learned_pages(16, 16, 0, Some(1_000)), 1);
+        assert_eq!(learned_pages(6, 1, 7_000, Some(1_000)), 6);
     }
 }

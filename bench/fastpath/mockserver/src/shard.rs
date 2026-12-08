@@ -14,6 +14,7 @@ pub fn id_member(filter: &str) -> Option<&'static str> {
         "network-interface-id" => "NetworkInterfaceId",
         "group-id" => "GroupId",
         "subnet-id" => "SubnetId",
+        "route-table-id" => "RouteTableId",
         "image-id" => "ImageId",
         _ => return None,
     })

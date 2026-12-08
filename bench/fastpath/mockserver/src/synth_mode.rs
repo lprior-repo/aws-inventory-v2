@@ -1403,6 +1403,155 @@ mod tests {
             .collect()
     }
 
+    /// Test one Region without fault injection or real transport.
+    fn audit_state(models: &Path, resources: u64) -> State {
+        State {
+            catalog: Catalog::load(models, 1, resources, None, None).expect("catalog"),
+            faults: Faults::new(&FaultConfig::default(), 1).expect("faults"),
+            stats: Stats::default(),
+            seed: 3,
+            requests: AtomicU64::new(0),
+            cache: Cache::new(),
+            encoded: Cache::new(),
+            chunked: ChunkMode::None,
+            gzip: false,
+            framed_chunked: AtomicU64::new(0),
+            framed_gzip: AtomicU64::new(0),
+            shards: 16,
+            deny_shards: Vec::new(),
+            exact_names: false,
+            unsorted_log_groups: false,
+            ci_prefix: false,
+            accepts: AtomicU64::new(0),
+            accept_delay: Duration::ZERO,
+            throttle: Throttles::new(false, &[]).expect("throttles"),
+        }
+    }
+
+    fn xml_values<'a>(xml: &'a str, open: &str, close: &str) -> impl Iterator<Item = &'a str> {
+        xml.split(open)
+            .skip(1)
+            .filter_map(move |tail| tail.split_once(close).map(|(value, _)| value))
+    }
+
+    fn route_table_ids(st: &State, request: &str) -> Vec<String> {
+        let mut ids = Vec::new();
+        let mut form = request.to_owned();
+        // The fixture fits comfortably within this many pages even without a filter.
+        for _ in 0..16 {
+            let head = signed_form_head(
+                "ec2.us-east-1.amazonaws.com",
+                "us-east-1",
+                "ec2",
+                form.as_bytes(),
+            );
+            let answer = handle(st, &head, form.as_bytes());
+            let text = std::str::from_utf8(&answer.body).expect("XML body");
+            assert_eq!(answer.status, 200, "{text}");
+            // Associations also carry a routeTableId but are not themselves listed rows.
+            let rows = text
+                .split("<associationSet>")
+                .enumerate()
+                .filter_map(|(i, part)| {
+                    if i == 0 {
+                        Some(part)
+                    } else {
+                        part.split_once("</associationSet>").map(|(_, after)| after)
+                    }
+                });
+            ids.extend(
+                rows.flat_map(|row| xml_values(row, "<routeTableId>", "</routeTableId>"))
+                    .map(str::to_owned),
+            );
+            let Some(token) = xml_values(text, "<nextToken>", "</nextToken>").next() else {
+                return ids;
+            };
+            let mut decoded = Vec::new();
+            fastpath::xml::unescape_into(token.as_bytes(), &mut decoded).expect("XML token");
+            let token = std::str::from_utf8(&decoded).expect("UTF-8 token");
+            form = format!("{request}&NextToken={}", percent(token));
+        }
+        panic!("route-table listing did not terminate");
+    }
+
+    #[test]
+    fn filtered_route_table_listings_partition_the_unfiltered_one() {
+        use std::fmt::Write as _;
+
+        let Some(models) = std::env::var_os("FASTPATH_MODELS") else {
+            eprintln!("skipped: FASTPATH_MODELS is not set");
+            return;
+        };
+        let st = audit_state(Path::new(&models), 15_000);
+        let base = "Action=DescribeRouteTables&Version=2016-11-15&MaxResults=100";
+        let mut all = route_table_ids(&st, base);
+        assert!(all.len() > 100, "the whole listing needs multiple pages");
+        all.sort_unstable();
+        assert!(all.windows(2).all(|pair| pair[0] != pair[1]));
+        let mut union = Vec::new();
+        for part in fastpath::shard::partition("rtb", 16).expect("partition") {
+            let mut form = format!("{base}&Filter.1.Name=route-table-id");
+            for (i, value) in part.iter().enumerate() {
+                write!(form, "&Filter.1.Value.{}={}", i + 1, percent(value)).expect("form");
+            }
+            let ids = route_table_ids(&st, &form);
+            assert!(ids.iter().all(|id| part.iter().any(|p| shard::glob(p, id))));
+            union.extend(ids);
+        }
+        union.sort_unstable();
+        assert_eq!(union, all, "shards must list each route table exactly once");
+    }
+
+    fn lambda_list_head(query: &str) -> Head {
+        Head {
+            method: "GET".into(),
+            target: format!("/2015-03-31/functions?{query}"),
+            ..signed_form_head("lambda.us-east-1.amazonaws.com", "us-east-1", "lambda", b"")
+        }
+    }
+
+    #[test]
+    fn lambda_functions_are_served_at_most_fifty_per_page() {
+        let Some(models) = std::env::var_os("FASTPATH_MODELS") else {
+            eprintln!("skipped: FASTPATH_MODELS is not set");
+            return;
+        };
+        let st = audit_state(Path::new(&models), 3_000);
+        let total = st.catalog.expected()["lambda_list_functions"]["us-east-1"]
+            .as_u64()
+            .expect("expected Lambda rows");
+        assert!(total > 100, "the fixture needs more than two Lambda pages");
+        let pages = total.div_ceil(50);
+        let mut listed = 0;
+        let mut query = "MaxItems=10000".to_owned();
+        for i in 0..pages {
+            let answer = handle(&st, &lambda_list_head(&query), b"");
+            assert_eq!(
+                answer.status,
+                200,
+                "{}",
+                String::from_utf8_lossy(&answer.body)
+            );
+            let value: serde_json::Value = serde_json::from_slice(&answer.body).expect("JSON");
+            let functions = value["Functions"].as_array().expect("Functions list");
+            assert_eq!(functions.len() as u64, (total - listed).min(50));
+            listed += functions.len() as u64;
+            let marker = value["NextMarker"].as_str();
+            if i + 1 < pages {
+                query = format!(
+                    "MaxItems=10000&Marker={}",
+                    percent(marker.expect("next page"))
+                );
+            } else {
+                assert_eq!(marker, None, "last page has no continuation");
+            }
+        }
+        assert_eq!(
+            listed, total,
+            "pagination preserves the advertised row count"
+        );
+    }
+
     #[test]
     fn identity_and_region_bodies_are_whole() {
         let identity = String::from_utf8(caller_identity_body()).unwrap();

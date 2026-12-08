@@ -120,7 +120,13 @@ const SERVICES: &[Service] = &[
                 "MaxResults",
                 1000,
             ),
-            sized("DescribeRouteTables", "MaxResults", 100),
+            sharded(
+                "DescribeRouteTables",
+                "route-table-id",
+                "rtb",
+                "MaxResults",
+                100,
+            ),
             sized("DescribeInternetGateways", "MaxResults", 1000),
             sized("DescribeNatGateways", "MaxResults", 1000),
             OpSpec {

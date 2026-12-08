@@ -437,11 +437,12 @@ modules, and `--include list_resources` adds the opt-in operation.
 
 **Sharding.** With a database, scopes that met `--shard-pages` in their latest successful
 history can be split across chains. `--shard-pages 0` disables sharding. EC2 splits by
-resource-ID ranges. CloudWatch Logs and SSM split by name. Their leaves are name prefixes that
-cover every name over the service's modeled alphabet, and a heavy prefix is replaced by one
-child per character while the `--name-shards` budget allows. Each expanded prefix also gets an
-exact-name shard. Logs lists one prefix per request, and SSM packs up to 50 prefixes per
-request. If the full alphabet does not fit the budget, the scope uses one unsharded chain.
+resource-ID ranges, including `DescribeRouteTables` by `route-table-id`. CloudWatch Logs and
+SSM run whole unless `--adaptive-name-shards` is given. With it, the name prefixes cover the
+service's modeled alphabet. Heavy prefixes expand one character at a time within the
+`--name-shards` budget. Each expanded prefix also gets an exact-name shard. Logs sends one
+prefix per request; SSM packs up to 50. If the alphabet does not fit the budget, the scope runs
+whole. See the [operation audit](docs/operation-audit.md) for page sizes and quotas.
 
 Each name shard checks its rows by bytes. A Logs shard's names must ascend, and every row
 must match the prefix or value that listed it. A detected duplicate name fails its shard
@@ -476,9 +477,8 @@ The outcome `shard_kind` records
   budget across the sweep, charging 256 bytes per kept name for collection and table capacity.
 - `--name-shards` (default 1024) caps the requests of each name-split scope: its leaves plus
   its exact-name shards. SSM's `Equals` and packed `BeginsWith` requests never add more than
-  that. Scopes whose alphabet exceeds the cap fall back to one chain. By default Logs and SSM
-  use only their complete root lanes; `--adaptive-name-shards` explicitly opts into recursive
-  expansion of heavy prefixes, with exact-name probes.
+  that. Scopes whose alphabet exceeds the cap run whole. Without `--adaptive-name-shards`,
+  Logs and SSM always run whole.
 - `--shard-reconcile-every N` (default 10, 0 is off) runs each selected name-split scope
   unsharded on every Nth successful observation of that scope.
 - `--writers N` (default 4, 1 to 64) sets the connections that load batches into PostgreSQL.

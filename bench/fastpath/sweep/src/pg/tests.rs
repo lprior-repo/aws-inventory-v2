@@ -1197,7 +1197,7 @@ async fn a_sweep_at_the_reconcile_interval_takes_the_unsharded_name_lane() {
         "us-west-1",
         heads.into_iter().collect(),
     );
-    let plan = crate::shard::Plan::new_with_adaptive(4, 16, 256, 10, false, learned);
+    let plan = crate::shard::Plan::new_with_adaptive(4, 16, 256, 10, true, learned);
     let entry = fastpath::ops::ALL
         .iter()
         .copied()

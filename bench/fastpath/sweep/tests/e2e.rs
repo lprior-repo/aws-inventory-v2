@@ -117,7 +117,7 @@ impl Postgres {
 
     fn url(&self) -> String {
         format!(
-            "postgres://postgres@localhost/postgres?host={}&port={PG_PORT}&sslmode=disable",
+            "postgres:///postgres?user=postgres&host={}&port={PG_PORT}&sslmode=disable",
             self.sock.display()
         )
     }
@@ -799,6 +799,7 @@ const SHARDED_TABLES: &[&str] = &[
     "ec2_describe_network_interfaces",
     "ec2_describe_security_groups",
     "ec2_describe_subnets",
+    "ec2_describe_route_tables",
     "ec2_describe_images",
 ];
 
@@ -872,12 +873,8 @@ fn e2e_second_sweep_shards_the_learned_listings() {
             exp_b.total(),
             "resources, sharded"
         );
-        // The EC2 scopes only: log groups and parameters split by name, into their own shards.
-        let shards: Vec<_> = shard_outcomes(&db, id)
-            .await
-            .into_iter()
-            .filter(|s| SHARDED_TABLES.contains(&s.0.as_str()))
-            .collect();
+        // No name shards without --adaptive-name-shards, even at a one-page threshold.
+        let shards = shard_outcomes(&db, id).await;
         let want: Vec<String> = (0..16).map(|i| i.to_string()).collect();
         for (table, region) in &scopes {
             let mut got: Vec<String> = shards
@@ -1165,7 +1162,13 @@ fn e2e_name_shards_fail_an_unsorted_or_case_variant_listing_and_keep_their_rows(
             &format!("bad-{label}"),
             &mock_b,
             &db_url,
-            &["--shard-pages", "1", "--services", services],
+            &[
+                "--shard-pages",
+                "1",
+                "--adaptive-name-shards",
+                "--services",
+                services,
+            ],
         );
         assert_eq!(
             b.status.code(),
@@ -1361,6 +1364,7 @@ fn e2e_reconcile_lists_name_scopes_whole_on_every_nth_sweep() {
             "1",
             "--shard-reconcile-every",
             "2",
+            "--adaptive-name-shards",
             "--services",
             services,
         ],
@@ -1411,6 +1415,65 @@ fn e2e_reconcile_lists_name_scopes_whole_on_every_nth_sweep() {
             "name scopes are sharded again: {kinds:?}"
         );
     });
+    drop(mock);
+    let _ = fs::remove_dir_all(&work);
+}
+
+#[test]
+#[ignore = "needs FASTPATH_MODELS, PostgreSQL and a build of the mock; run with --ignored"]
+fn e2e_single_page_route_table_shards_stay_sharded() {
+    let work = work_dir("route-tables");
+    let pg = Postgres::start();
+    let db_url = pg.url();
+    let (mock, expected) = start_mock(
+        &work,
+        "route-tables",
+        &[
+            "--regions-count",
+            "1",
+            "--hot-region",
+            "0",
+            "--hot-items",
+            "DescribeRouteTables=301",
+        ],
+    );
+    let table = "ec2_describe_route_tables";
+    let mut baseline = None;
+    for (name, chains, pages_per_chain) in
+        [("whole", 1, 4), ("split", 16, 1), ("still-split", 16, 1)]
+    {
+        let sweep = run_sweep(
+            &work,
+            name,
+            &mock,
+            &db_url,
+            &["--services", "ec2", "--shard-pages", "4"],
+        );
+        assert!(sweep.status.success(), "{name}: {}", sweep.stderr);
+        block_on(async {
+            let db = pg.client().await;
+            let id = latest_sweep_id(&db).await;
+            let outcomes = db
+                .query(
+                    "SELECT pages, shard IS NOT NULL FROM fastsweep.outcomes \
+                 WHERE sweep_id = $1 AND service = 'ec2' AND operation = 'DescribeRouteTables'",
+                    &[&id],
+                )
+                .await
+                .expect("route table outcomes");
+            let seen: Vec<_> = outcomes
+                .iter()
+                .map(|row| (row.get::<_, i32>(0), row.get::<_, bool>(1)))
+                .collect();
+            assert_eq!(seen, vec![(pages_per_chain, chains > 1); chains], "{name}");
+            assert_rows(&db, &only_tables(&expected, &[table]), name).await;
+            let rows = current_payloads(&db, &[table]).await;
+            match &baseline {
+                Some(unsharded) => assert_eq!(&rows, unsharded, "{name}: route table payloads"),
+                None => baseline = Some(rows),
+            }
+        });
+    }
     drop(mock);
     let _ = fs::remove_dir_all(&work);
 }

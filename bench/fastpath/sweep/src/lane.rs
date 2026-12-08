@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 /// Bucket that every Lambda operation except GetFunction shares, per region.
 pub const CONTROL_PLANE: &str = "control-plane";
 /// Documented limits applied from the first request: (signing name, bucket, requests per second).
+/// SSM uses the default quota for `DescribeParameters`, not the optional higher-throughput quota.
 const SEEDS: &[(&str, &str, f64)] = &[
     ("logs", "DescribeLogGroups", 10.0),
     ("ssm", "DescribeParameters", 10.0),
