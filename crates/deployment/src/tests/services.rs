@@ -14,6 +14,40 @@ fn decide(kind: &str, value: &Value) -> Result<Deployment> {
     Ok(classify(row, catalog, &evidence)?)
 }
 
+#[test]
+fn efs_file_system_counts_only_known_live_caller_owned_resources() -> Result<()> {
+    let kind = "AWS::EFS::FileSystem";
+    for state in ["creating", "available", "updating", "deleting"] {
+        let owner = map(vec![
+            ("LifeCycleState", text_value(state)),
+            ("OwnerId", text_value(ACCOUNT)),
+        ]);
+        assert_eq!(decide(kind, &owner)?, Deployment::Deployed, "{state}");
+    }
+    let other = map(vec![
+        ("LifeCycleState", text_value("available")),
+        ("OwnerId", text_value("123456789012")),
+    ]);
+    assert_eq!(decide(kind, &other)?, Deployment::Excluded);
+    let deleted = map(vec![
+        ("LifeCycleState", text_value("deleted")),
+        ("OwnerId", text_value(ACCOUNT)),
+    ]);
+    assert_eq!(decide(kind, &deleted)?, Deployment::Excluded);
+    for state in ["error", "future-state"] {
+        let ambiguous = map(vec![
+            ("LifeCycleState", text_value(state)),
+            ("OwnerId", text_value(ACCOUNT)),
+        ]);
+        assert_eq!(decide(kind, &ambiguous)?, Deployment::Unclassified);
+    }
+    let missing_state = map(vec![("OwnerId", text_value(ACCOUNT))]);
+    let missing_owner = map(vec![("LifeCycleState", text_value("available"))]);
+    assert_eq!(decide(kind, &missing_state)?, Deployment::Unclassified);
+    assert_eq!(decide(kind, &missing_owner)?, Deployment::Unclassified);
+    Ok(())
+}
+
 fn dhcp(configurations: &[(&str, &[&str])]) -> Value {
     let configurations = configurations
         .iter()
