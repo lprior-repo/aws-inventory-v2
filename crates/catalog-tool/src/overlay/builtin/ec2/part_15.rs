@@ -1,7 +1,7 @@
 use super::super::{empty, name, path};
 use crate::overlay::{
     Binding, Identity, IdentityBranch, IdentityChoice, IdentityLeaf, IdentityPredicate,
-    ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator, Scope, TokenPair,
+    ItemSelector, NameError, OperationOverlay, OverlayClass, Scope,
 };
 
 type Entry = (&'static str, OperationOverlay);
@@ -32,7 +32,7 @@ fn secondary_network_acl_associations() -> Result<Entry, NameError> {
             items: Some(ItemSelector::parse("SecondaryNetworkAclAssociations")?),
             tags: Some(path("Tags")?),
             identity: Some(Identity::Arn(path("SecondaryNetworkAclAssociationArn")?)),
-            paginator: Some(token_paginator()?),
+            paginator: Some(super::required_next_token()?),
             ..empty()
         },
     ))
@@ -50,7 +50,7 @@ fn secondary_network_acl_entries() -> Result<Entry, NameError> {
                 path("RuleNumber")?,
                 path("Direction")?,
             ])),
-            paginator: Some(token_paginator()?),
+            paginator: Some(super::required_next_token()?),
             ..empty()
         },
     ))
@@ -65,7 +65,7 @@ fn secondary_network_acls() -> Result<Entry, NameError> {
             items: Some(ItemSelector::parse("SecondaryNetworkAcls")?),
             tags: Some(path("Tags")?),
             identity: Some(Identity::Arn(path("SecondaryNetworkAclArn")?)),
-            paginator: Some(token_paginator()?),
+            paginator: Some(super::required_next_token()?),
             ..empty()
         },
     ))
@@ -82,7 +82,7 @@ fn transit_gateway_network_function_attachments() -> Result<Entry, NameError> {
             )?),
             tags: Some(path("Tags")?),
             identity: Some(Identity::Key(vec![path("TransitGatewayAttachmentId")?])),
-            paginator: Some(token_paginator()?),
+            paginator: Some(super::required_next_token()?),
             ..empty()
         },
     ))
@@ -98,7 +98,7 @@ fn virtual_edge_network_gateway_allowed_advertisements() -> Result<Entry, NameEr
                 "VirtualEdgeNetworkGatewayAllowedAdvertisements",
             )?),
             identity: Some(allowed_advertisement_identity()?),
-            paginator: Some(token_paginator()?),
+            paginator: Some(super::required_next_token()?),
             ..empty()
         },
     ))
@@ -117,7 +117,7 @@ fn virtual_edge_network_gateway_route_table_associations() -> Result<Entry, Name
             identity: Some(Identity::Arn(path(
                 "VirtualEdgeNetworkGatewayRouteTableAssociationArn",
             )?)),
-            paginator: Some(token_paginator()?),
+            paginator: Some(super::required_next_token()?),
             ..empty()
         },
     ))
@@ -131,7 +131,7 @@ fn virtual_edge_network_gateway_route_table_fib() -> Result<Entry, NameError> {
             scope: Some(Scope::Region),
             items: Some(ItemSelector::parse("VirtualEdgeNetworkGatewayRoutes")?),
             identity: Some(destination_identity()?),
-            paginator: Some(token_paginator()?),
+            paginator: Some(super::required_next_token()?),
             bind: [(
                 path("VirtualEdgeNetworkGatewayRouteTableId")?,
                 Binding::From {
@@ -154,7 +154,7 @@ fn virtual_edge_network_gateway_route_table_rib() -> Result<Entry, NameError> {
             scope: Some(Scope::Region),
             items: Some(ItemSelector::parse("VirtualEdgeNetworkGatewayRoutes")?),
             identity: Some(destination_identity()?),
-            paginator: Some(token_paginator()?),
+            paginator: Some(super::required_next_token()?),
             bind: [(
                 path("VirtualEdgeNetworkGatewayRouteTableId")?,
                 Binding::From {
@@ -180,7 +180,7 @@ fn virtual_edge_network_gateway_route_tables() -> Result<Entry, NameError> {
             identity: Some(Identity::Arn(path(
                 "VirtualEdgeNetworkGatewayRouteTableArn",
             )?)),
-            paginator: Some(token_paginator()?),
+            paginator: Some(super::required_next_token()?),
             ..empty()
         },
     ))
@@ -194,7 +194,7 @@ fn virtual_edge_network_gateway_routes() -> Result<Entry, NameError> {
             scope: Some(Scope::Region),
             items: Some(ItemSelector::parse("VirtualEdgeNetworkGatewayRoutes")?),
             identity: Some(static_route_identity()?),
-            paginator: Some(token_paginator()?),
+            paginator: Some(super::required_next_token()?),
             ..empty()
         },
     ))
@@ -209,7 +209,7 @@ fn virtual_edge_network_gateways() -> Result<Entry, NameError> {
             items: Some(ItemSelector::parse("VirtualEdgeNetworkGateways")?),
             tags: Some(path("Tags")?),
             identity: Some(Identity::Arn(path("VirtualEdgeNetworkGatewayArn")?)),
-            paginator: Some(token_paginator()?),
+            paginator: Some(super::required_next_token()?),
             ..empty()
         },
     ))
@@ -224,18 +224,10 @@ fn virtual_edge_network_route_server_peers() -> Result<Entry, NameError> {
             items: Some(ItemSelector::parse("VirtualEdgeNetworkRouteServerPeers")?),
             tags: Some(path("Tags")?),
             identity: Some(Identity::Arn(path("VirtualEdgeNetworkRouteServerPeerArn")?)),
-            paginator: Some(token_paginator()?),
+            paginator: Some(super::required_next_token()?),
             ..empty()
         },
     ))
-}
-
-fn token_paginator() -> Result<Paginator, NameError> {
-    Ok(Paginator::Token(TokenPair {
-        input: path("NextToken")?,
-        output: path("NextToken")?,
-        optional: false,
-    }))
 }
 
 fn allowed_advertisement_identity() -> Result<Identity, NameError> {

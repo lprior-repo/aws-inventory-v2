@@ -2,7 +2,7 @@ use super::super::{empty, lowering::denied, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, Identity, IdentityField, ItemSelector, NameError, OperationOverlay, OverlayClass,
-    Paginator, Scope, TokenPair,
+    Paginator, Scope,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -28,7 +28,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("Vpcs")?),
         identity: Some(Identity::Key(vec![path("VpcId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeVpcEncryptionControls", OperationOverlay {
@@ -37,7 +37,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("VpcEncryptionControls")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("VpcEncryptionControlId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeVpcEndpointAssociations", OperationOverlay {
@@ -46,7 +46,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("VpcEndpointAssociations")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("Id")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeVpcEndpointConnectionNotifications", OperationOverlay {
@@ -54,7 +54,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("ConnectionNotificationSet")?),
         identity: Some(Identity::Key(vec![path("ConnectionNotificationId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeVpcEndpointConnections", OperationOverlay {
@@ -63,7 +63,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("VpcEndpointConnections")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("VpcEndpointConnectionId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeVpcEndpointServiceConfigurations", OperationOverlay {
@@ -72,7 +72,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("ServiceConfigurations")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("ServiceId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeVpcEndpointServicePermissions", OperationOverlay {
@@ -81,7 +81,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("AllowedPrincipals")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("ServiceId")?, path("ServicePermissionId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         bind: [(path("ServiceId")?, Binding::From { operation: name("DescribeVpcEndpointServiceConfigurations")?, path: path("ServiceId")? })].into_iter().collect(),
         ..empty()
     }),
@@ -92,7 +92,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("VpnConcentrators")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("VpnConcentratorId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeVpnConnections", OperationOverlay {
@@ -137,7 +137,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("Ipv6CidrAssociations")?),
         identity: Some(Identity::CorrelatedKey(vec![IdentityField::Request(path("PoolId")?), IdentityField::Selected(path("Ipv6Cidr")?)])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         bind: [(path("PoolId")?, Binding::From { operation: name("DescribeIpv6Pools")?, path: path("PoolId")? })].into_iter().collect(),
         ..empty()
     }),

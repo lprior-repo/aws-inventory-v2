@@ -2,7 +2,7 @@ use super::super::{empty, lowering::denied, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, Identity, IdentityField, ItemSelector, NameError, OperationOverlay, OverlayClass,
-    Paginator, Scope, TokenPair,
+    Paginator, Scope,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -38,7 +38,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("AnalysisFindings")?),
         identity: Some(Identity::Key(vec![path("NetworkInsightsAccessScopeAnalysisId")?, path("FindingId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         bind: [(path("NetworkInsightsAccessScopeAnalysisId")?, Binding::From { operation: name("DescribeNetworkInsightsAccessScopeAnalyses")?, path: path("NetworkInsightsAccessScopeAnalysisId")? })].into_iter().collect(),
         ..empty()
     }),
@@ -90,7 +90,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("SecurityGroupForVpcs")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("GroupId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         bind: [(path("VpcId")?, Binding::From { operation: name("DescribeVpcs")?, path: path("VpcId")? })].into_iter().collect(),
         ..empty()
     }),
@@ -124,7 +124,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("TransitGatewayAttachmentPropagations")?),
         identity: Some(Identity::CorrelatedKey(vec![IdentityField::Request(path("TransitGatewayAttachmentId")?), IdentityField::Selected(path("TransitGatewayRouteTableId")?)])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         bind: [(path("TransitGatewayAttachmentId")?, Binding::From { operation: name("DescribeTransitGatewayAttachments")?, path: path("TransitGatewayAttachmentId")? })].into_iter().collect(),
         ..empty()
     })

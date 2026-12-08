@@ -1,7 +1,7 @@
 use super::super::{empty, path};
 use crate::overlay::{
     FixedValue, Identity, ItemSelector, NameError, NestedItems, OperationOverlay, OverlayClass,
-    Paginator, Scope, TokenPair,
+    Paginator, Scope,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -12,7 +12,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("Vpcs")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("VpcId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeSubnets", OperationOverlay {
@@ -21,7 +21,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("Subnets")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("SubnetId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeRegions", OperationOverlay {
@@ -44,7 +44,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         page_size: Some(1000),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("InstanceId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeInternetGateways", OperationOverlay {
@@ -53,7 +53,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("InternetGateways")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("InternetGatewayId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeNatGateways", OperationOverlay {
@@ -62,7 +62,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("NatGateways")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("NatGatewayId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeNetworkAcls", OperationOverlay {
@@ -71,7 +71,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("NetworkAcls")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("NetworkAclId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeNetworkInterfaces", OperationOverlay {
@@ -81,7 +81,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         tags: Some(path("TagSet")?),
         fixed: [(path("IncludeManagedResources")?, FixedValue::Boolean(true))].into_iter().collect(),
         identity: Some(Identity::Key(vec![path("NetworkInterfaceId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeRouteTables", OperationOverlay {
@@ -90,7 +90,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("RouteTables")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("RouteTableId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeSecurityGroups", OperationOverlay {
@@ -99,7 +99,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("SecurityGroups")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("GroupId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeVolumes", OperationOverlay {
@@ -109,7 +109,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         tags: Some(path("Tags")?),
         fixed: [(path("IncludeManagedResources")?, FixedValue::Boolean(true))].into_iter().collect(),
         identity: Some(Identity::Key(vec![path("VolumeId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeVpcEndpoints", OperationOverlay {
@@ -118,7 +118,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("VpcEndpoints")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("VpcEndpointId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeVpcPeeringConnections", OperationOverlay {
@@ -127,7 +127,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("VpcPeeringConnections")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("VpcPeeringConnectionId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeAccountAttributes", OperationOverlay {
@@ -149,7 +149,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("AddressTransfers")?),
         page_size: Some(10),
         identity: Some(Identity::Key(vec![path("AllocationId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeAddresses", OperationOverlay {
@@ -166,7 +166,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("Addresses")?),
         identity: Some(Identity::Key(vec![path("AllocationId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeAggregateIdFormat", OperationOverlay {
