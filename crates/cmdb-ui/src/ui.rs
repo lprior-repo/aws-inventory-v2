@@ -204,14 +204,7 @@ script_mod! {
                                     draw_text.color: theme.color_text
                                     draw_text.text_style: theme.font_body_s
                                 }
-                                table_note := Label{
-                                    width: Fill height: Fit
-                                    max_lines: 1
-                                    text_overflow: Ellipsis
-                                    text: ""
-                                    draw_text.color: theme.color_text_placeholder
-                                    draw_text.text_style: theme.font_body_s
-                                }
+                                inventory_header_spacer := View{width: Fill height: 1}
                                 estate_status := Label{
                                     width: Fill height: Fit
                                     visible: false

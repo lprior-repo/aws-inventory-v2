@@ -207,68 +207,32 @@ fn deployed_page(data: &mut Data, total: u64, loaded: usize) {
 }
 
 #[test]
-fn given_estate_when_unfiltered_then_status_counts_deployed_resources_and_quietly_notes_hidden_records()
- {
+fn given_excluded_records_when_inventory_opens_then_status_counts_only_deployed_resources() {
     let mut data = Data::default();
     deployed_page(&mut data, 148, 148);
-    assert_eq!(data.status_line(), "148 deployed");
-    assert_eq!(data.hidden_note(), "");
     data.set_estate(
         Estate {
-            excluded: 12_000,
-            unclassified: 26,
-            ..Estate::default()
-        },
-        None,
-    );
-    assert_eq!(data.status_line(), "148 deployed");
-    assert_eq!(
-        data.hidden_note(),
-        "12,000 not shown · 26 couldn't be classified"
-    );
-    deployed_page(&mut data, 148, 100);
-    assert_eq!(data.status_line(), "148 deployed · 100 shown");
-    data.set_estate(
-        Estate {
-            excluded: 11_910,
-            ..Estate::default()
-        },
-        None,
-    );
-    assert_eq!(data.hidden_note(), "11,910 not shown");
-    data.set_estate(
-        Estate {
-            excluded: 11_910,
+            excluded: 11_916,
             unclassified: 6,
             unreadable: 3,
             ..Estate::default()
         },
         None,
     );
-    assert_eq!(
-        data.hidden_note(),
-        "11,910 not shown · 6 couldn't be classified · 3 couldn't be read"
-    );
+    assert_eq!(data.status_line(), "148 deployed");
+    deployed_page(&mut data, 148, 100);
+    assert_eq!(data.status_line(), "148 deployed · 100 shown");
 }
 
 #[test]
-fn given_filter_when_status_drawn_then_matches_are_out_of_all_deployed_resources_without_hidden_note()
- {
+fn given_filter_when_status_drawn_then_matches_are_out_of_all_deployed_resources() {
     let mut data = Data::default();
-    data.set_estate(
-        Estate {
-            excluded: 1,
-            ..Estate::default()
-        },
-        None,
-    );
     data.set_filter(Filter {
         query: "vpc".to_owned(),
         ..Filter::default()
     });
     deployed_page(&mut data, 1, 1);
     assert_eq!(data.status_line(), "1 of 148 deployed");
-    assert_eq!(data.hidden_note(), "");
     deployed_page(&mut data, 0, 0);
     assert_eq!(data.status_line(), "0 of 148 deployed");
 }

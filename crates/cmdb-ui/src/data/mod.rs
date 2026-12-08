@@ -487,32 +487,6 @@ impl Data {
         line
     }
 
-    /// The quiet note beside an unfiltered status: stored records that are
-    /// not listed (`11,910 not shown · 6 couldn't be classified`). Empty
-    /// when filtered, loading or failed.
-    pub fn hidden_note(&self) -> String {
-        let quiet = self.loading || self.more_pending || self.error.is_some();
-        if quiet || self.filter != Filter::default() {
-            return String::new();
-        }
-        let Estate {
-            excluded,
-            unclassified,
-            unreadable,
-            ..
-        } = self.estate;
-        [
-            (excluded, "not shown"),
-            (unclassified, "couldn't be classified"),
-            (unreadable, "couldn't be read"),
-        ]
-        .into_iter()
-        .filter(|&(count, _)| count > 0)
-        .map(|(count, what)| format!("{} {what}", grouped(count)))
-        .collect::<Vec<_>>()
-        .join(" · ")
-    }
-
     pub fn options(&self, facet: Facet) -> Vec<String> {
         match facet {
             Facet::Account => self.accounts.clone(),

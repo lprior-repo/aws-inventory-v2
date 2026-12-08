@@ -192,10 +192,6 @@ impl ResourceTable {
         self.data.status_line()
     }
 
-    pub fn hidden_note(&self) -> String {
-        self.data.hidden_note()
-    }
-
     pub fn estate(&self) -> &crate::data::Estate {
         self.data.estate()
     }

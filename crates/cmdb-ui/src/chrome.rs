@@ -91,7 +91,6 @@ struct ChromeState {
     counts: Counts,
     summary: String,
     status: String,
-    note: String,
     visible_len: usize,
     filter: Filter,
     selected: Option<Row>,
@@ -105,7 +104,6 @@ fn read_state(ui: &WidgetRef, cx: &mut Cx) -> Option<ChromeState> {
         counts: table.counts(),
         summary: table.summary(),
         status: table.status_line(),
-        note: table.hidden_note(),
         visible_len: table.visible_len(),
         filter: table.filter(),
         selected: table.selected_row(),
@@ -169,7 +167,6 @@ fn displayed_options(mut options: Vec<String>, slots: usize, active: Option<&str
 fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
     ui.label(cx, ids!(summary)).set_text(cx, &state.summary);
     ui.label(cx, ids!(table_status)).set_text(cx, &state.status);
-    ui.label(cx, ids!(table_note)).set_text(cx, &state.note);
     ui.view(cx, ids!(account_head))
         .set_visible(cx, state.counts.accounts > 1);
     ui.label(cx, ids!(all_mark))

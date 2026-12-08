@@ -318,7 +318,7 @@ impl App {
         self.ui.view(cx, ids!(estate_pane)).set_visible(cx, estate);
         for (id, visible) in [
             (ids!(table_status), !estate),
-            (ids!(table_note), !estate),
+            (ids!(inventory_header_spacer), !estate),
             (ids!(search_input), !estate),
             (ids!(estate_status), estate),
             (ids!(estate_open), estate),
