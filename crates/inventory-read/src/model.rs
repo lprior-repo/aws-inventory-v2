@@ -201,6 +201,22 @@ pub struct ScopeFreshnessReport {
     pub counts: ScopeOutcomeCounts,
 }
 
+/// Persisted work that still needs to settle, including work seeded before a
+/// sweep manifest exists. A leased scope can still need to be reclaimed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct PendingScopeCounts {
+    pub queued: u64,
+    pub leased: u64,
+}
+
+/// Active work and stored observations from the same database snapshot.
+/// A scope can appear in both sections; these counts are not additive.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct ScopeCoverageReport {
+    pub observation_history: ScopeFreshnessReport,
+    pub pending_work: PendingScopeCounts,
+}
+
 pub fn stored_hash(expected: &[u8]) -> Result<[u8; 32], StoreError> {
     expected.try_into().map_err(|_| StoreError::StoredRow)
 }
