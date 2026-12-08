@@ -461,8 +461,8 @@ async fn postgres_given_relationships_and_links_when_visiting_then_each_edge_arr
     assert_eq!(seen, expected, "key order with no repeats");
     assert_eq!(
         probes::query_count(),
-        5,
-        "four full batches and a short one"
+        6,
+        "one collation check, four full batches and a short one"
     );
     assert!(matches!(
         snapshot.visit_edges(0, |_| true).await,

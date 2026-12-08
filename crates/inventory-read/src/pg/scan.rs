@@ -1,5 +1,37 @@
 use super::*;
 
+// Use the existing primary key only if default comparisons are bytewise on
+// every edge key column. An ICU database can also report datcollate = 'C'.
+// The zero-row reference retains the usual relation lock through the snapshot.
+const EDGE_COLUMNS_ARE_BYTEWISE: &str = r#"
+SELECT coalesce((SELECT d.datlocprovider='c' AND d.datcollate='C'
+    AND (SELECT count(*)=0 FROM (SELECT 1 FROM inventory.edges LIMIT 0) AS lock_target)
+    AND (SELECT count(*)=10 AND bool_and(a.attcollation='pg_catalog."default"'::regcollation)
+         FROM pg_catalog.pg_attribute a
+         WHERE a.attrelid='inventory.edges'::regclass AND NOT a.attisdropped
+           AND a.attname IN ('from_account','from_region','from_kind','from_id',
+                              'to_account','to_region','to_kind','to_id','relation','source'))
+    FROM pg_catalog.pg_database d WHERE d.datname=current_database()),false)"#;
+
+macro_rules! bytewise_edge_query {
+    ($cursor:literal, $limit:literal) => {
+        concat!(
+            "SELECT from_account,from_region,from_kind,from_id,",
+            "to_account,to_region,to_kind,to_id,relation,source FROM inventory.edges ",
+            "WHERE (from_account,from_region,from_kind,from_id) ",
+            "IS DISTINCT FROM (to_account,to_region,to_kind,to_id) ",
+            $cursor,
+            " ORDER BY 1,2,3,4,5,6,7,8,9,10 LIMIT ",
+            $limit
+        )
+    };
+}
+const BYTEWISE_EDGE_HEAD: &str = bytewise_edge_query!("", "$1");
+const BYTEWISE_EDGE_NEXT: &str = bytewise_edge_query!(
+    "AND (from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation,source)>($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+    "$11"
+);
+
 /// One stored resource record, borrowed from the batch that read it.
 #[derive(Clone, Copy, Debug)]
 pub struct RecordRef<'a> {
@@ -164,29 +196,41 @@ impl Snapshot {
         if limit == 0 {
             return Err(StoreError::PageLimit);
         }
+        #[cfg(test)]
+        probes::query();
+        let bytewise: bool = sqlx::query_scalar(EDGE_COLUMNS_ARE_BYTEWISE)
+            .fetch_one(&mut *self.tx)
+            .await?;
         let mut after: Option<GraphEdge> = None;
         // Each batch strictly advances the keyset cursor, so the scan ends after
         // at most edges/batch + 1 queries.
         loop {
             #[cfg(test)]
             probes::query();
-            let mut query = sqlx::query(EDGES);
-            for node in [
-                after.as_ref().map(|edge| &edge.from),
-                after.as_ref().map(|edge| &edge.to),
-            ] {
-                query = query
-                    .bind(node.map(|node| node.account.as_str()))
-                    .bind(node.map(|node| node.region.as_str()))
-                    .bind(node.map(|node| node.kind.as_str()))
-                    .bind(node.map(|node| node.id.as_str()));
-            }
-            let rows = query
-                .bind(after.as_ref().map(|edge| edge.relation.as_str()))
-                .bind(after.as_ref().map(|edge| edge.provenance.as_str()))
-                .bind(limit)
-                .fetch_all(&mut *self.tx)
-                .await?;
+            let rows = if bytewise && after.is_none() {
+                sqlx::query(BYTEWISE_EDGE_HEAD)
+                    .bind(limit)
+                    .fetch_all(&mut *self.tx)
+                    .await?
+            } else {
+                let mut query = sqlx::query(if bytewise { BYTEWISE_EDGE_NEXT } else { EDGES });
+                for node in [
+                    after.as_ref().map(|edge| &edge.from),
+                    after.as_ref().map(|edge| &edge.to),
+                ] {
+                    query = query
+                        .bind(node.map(|node| node.account.as_str()))
+                        .bind(node.map(|node| node.region.as_str()))
+                        .bind(node.map(|node| node.kind.as_str()))
+                        .bind(node.map(|node| node.id.as_str()));
+                }
+                query
+                    .bind(after.as_ref().map(|edge| edge.relation.as_str()))
+                    .bind(after.as_ref().map(|edge| edge.provenance.as_str()))
+                    .bind(limit)
+                    .fetch_all(&mut *self.tx)
+                    .await?
+            };
             let mut last = None;
             for row in &rows {
                 let edge = GraphEdge {
