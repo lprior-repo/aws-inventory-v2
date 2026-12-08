@@ -1,8 +1,7 @@
 use super::super::{empty, lowering::denied, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
-    FixedValue, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator,
-    Scope, TokenPair,
+    FixedValue, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator, Scope,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -17,7 +16,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("Instances")?),
         identity: Some(Identity::Key(vec![path("InstanceId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeInstanceStatus", OperationOverlay {
@@ -26,7 +25,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("InstanceStatuses")?),
         fixed: [(path("IncludeManagedResources")?, FixedValue::Boolean(true)), (path("IncludeAllInstances")?, FixedValue::Boolean(true))].into_iter().collect(),
         identity: Some(Identity::Key(vec![path("InstanceId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeInstanceTopology", OperationOverlay {
@@ -34,7 +33,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("Instances")?),
         identity: Some(Identity::Key(vec![path("InstanceId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeInstanceTypeOfferings", denied(DenyReason::ReferenceData)),
@@ -43,7 +42,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("Byoasns")?),
         identity: Some(Identity::Key(vec![path("IpamId")?, path("Asn")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeIpamExternalResourceVerificationTokens", denied(DenyReason::Secret)),
@@ -53,7 +52,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("IpamInternetRegistryAssociations")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("IpamInternetRegistryAssociationId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeIpamPolicies", OperationOverlay {
@@ -62,7 +61,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("IpamPolicies")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("IpamPolicyId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeIpamPoolAllocations", OperationOverlay {
@@ -71,7 +70,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("IpamPoolAllocations")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("IpamPoolAllocationId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeIpamPools", OperationOverlay {
@@ -81,7 +80,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("IpamPoolId")?])),
         page_size: Some(100),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeIpamPrefixListResolverTargets", OperationOverlay {
@@ -91,7 +90,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("IpamPrefixListResolverTargetId")?])),
         page_size: Some(100),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeIpamPrefixListResolvers", OperationOverlay {
@@ -101,7 +100,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("IpamPrefixListResolverId")?])),
         page_size: Some(100),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeIpamResourceDiscoveries", OperationOverlay {
@@ -111,7 +110,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("IpamResourceDiscoveryId")?])),
         page_size: Some(100),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeIpamResourceDiscoveryAssociations", OperationOverlay {
@@ -121,7 +120,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("IpamResourceDiscoveryAssociationId")?])),
         page_size: Some(100),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeIpamScopes", OperationOverlay {
@@ -131,7 +130,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("IpamScopeId")?])),
         page_size: Some(100),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeIpams", OperationOverlay {
@@ -141,7 +140,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("IpamId")?])),
         page_size: Some(100),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeIpv6Pools", OperationOverlay {
@@ -151,7 +150,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("PoolId")?])),
         page_size: Some(10),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeKeyPairs", OperationOverlay {

@@ -1,7 +1,6 @@
 use super::super::{empty, path};
 use crate::overlay::{
-    FixedValue, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator,
-    Scope, TokenPair,
+    FixedValue, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Scope,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -12,7 +11,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("TransitGatewayConnectPeers")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("TransitGatewayConnectPeerId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeTransitGatewayConnects", OperationOverlay {
@@ -21,7 +20,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("TransitGatewayConnects")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("TransitGatewayAttachmentId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeTransitGatewayMeteringPolicies", OperationOverlay {
@@ -30,7 +29,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("TransitGatewayMeteringPolicies")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("TransitGatewayMeteringPolicyId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeTransitGatewayMulticastDomains", OperationOverlay {
@@ -39,7 +38,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("TransitGatewayMulticastDomains")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("TransitGatewayMulticastDomainId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeTransitGatewayPeeringAttachments", OperationOverlay {
@@ -48,7 +47,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("TransitGatewayPeeringAttachments")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("TransitGatewayAttachmentId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeTransitGatewayPolicyTables", OperationOverlay {
@@ -57,7 +56,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("TransitGatewayPolicyTables")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("TransitGatewayPolicyTableId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeTransitGatewayRouteTableAnnouncements", OperationOverlay {
@@ -66,7 +65,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("TransitGatewayRouteTableAnnouncements")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("TransitGatewayRouteTableAnnouncementId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeTransitGatewayRouteTables", OperationOverlay {
@@ -75,7 +74,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("TransitGatewayRouteTables")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("TransitGatewayRouteTableId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeTransitGatewayVpcAttachments", OperationOverlay {
@@ -84,7 +83,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("TransitGatewayVpcAttachments")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("TransitGatewayAttachmentId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeTransitGateways", OperationOverlay {
@@ -93,7 +92,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("TransitGateways")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("TransitGatewayId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeTrunkInterfaceAssociations", OperationOverlay {
@@ -102,7 +101,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("InterfaceAssociations")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("AssociationId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeVerifiedAccessEndpoints", OperationOverlay {
@@ -112,7 +111,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         tags: Some(path("Tags")?),
         page_size: Some(200),
         identity: Some(Identity::Key(vec![path("VerifiedAccessEndpointId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeVerifiedAccessGroups", OperationOverlay {
@@ -122,7 +121,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         tags: Some(path("Tags")?),
         page_size: Some(200),
         identity: Some(Identity::Key(vec![path("VerifiedAccessGroupId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeVerifiedAccessInstanceLoggingConfigurations", OperationOverlay {
@@ -130,7 +129,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("LoggingConfigurations")?),
         identity: Some(Identity::Key(vec![path("VerifiedAccessInstanceId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeVerifiedAccessInstances", OperationOverlay {
@@ -139,7 +138,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("VerifiedAccessInstances")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("VerifiedAccessInstanceId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeVolumeAttribute", OperationOverlay {
@@ -153,7 +152,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("VolumeStatuses")?),
         fixed: [(path("IncludeManagedResources")?, FixedValue::Boolean(true))].into_iter().collect(),
         identity: Some(Identity::Key(vec![path("VolumeId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeVolumesModifications", OperationOverlay {
@@ -162,7 +161,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("VolumesModifications")?),
         fixed: [(path("IncludeManagedResources")?, FixedValue::Boolean(true))].into_iter().collect(),
         identity: Some(Identity::Key(vec![path("VolumeId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeVpcAttribute", OperationOverlay {
@@ -177,7 +176,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("ExclusionId")?])),
         fixed: [(path("MaxResults")?, FixedValue::Integer(100))].into_iter().collect(),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     })
     ])

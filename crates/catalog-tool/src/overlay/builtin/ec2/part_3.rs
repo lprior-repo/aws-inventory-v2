@@ -1,8 +1,7 @@
 use super::super::{empty, lowering::denied, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
-    FixedValue, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator,
-    Scope, TokenPair,
+    FixedValue, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator, Scope,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -14,7 +13,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         tags: Some(path("Tags")?),
         fixed: [(path("Owners")?, FixedValue::Strings(vec!["self".to_owned()]))].into_iter().collect(),
         identity: Some(Identity::Key(vec![path("FpgaImageId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeHostReservationOfferings", denied(DenyReason::ReferenceData)),
@@ -24,7 +23,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("HostReservationSet")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("HostReservationId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeHosts", OperationOverlay {
@@ -33,7 +32,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("Hosts")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("HostId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeIamInstanceProfileAssociations", OperationOverlay {
@@ -41,7 +40,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("IamInstanceProfileAssociations")?),
         identity: Some(Identity::Key(vec![path("AssociationId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeIdFormat", OperationOverlay {
@@ -72,7 +71,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("ImageUsageReportEntries")?),
         identity: Some(Identity::Key(vec![path("ReportId")?, path("AccountId")?, path("ImageId")?, path("ResourceType")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeImageUsageReports", OperationOverlay {
@@ -81,7 +80,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("ImageUsageReports")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("ReportId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeImages", OperationOverlay {
@@ -91,7 +90,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         tags: Some(path("Tags")?),
         fixed: [(path("Owners")?, FixedValue::Strings(vec!["self".to_owned()])), (path("IncludeDeprecated")?, FixedValue::Boolean(true)), (path("IncludeDisabled")?, FixedValue::Boolean(true))].into_iter().collect(),
         identity: Some(Identity::Key(vec![path("ImageId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeImportImageTasks", denied(DenyReason::Content)),
@@ -107,7 +106,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("InstanceConnectEndpoints")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("InstanceConnectEndpointId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeInstanceCreditSpecifications", OperationOverlay {
@@ -115,7 +114,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("InstanceCreditSpecifications")?),
         identity: Some(Identity::Key(vec![path("InstanceId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeInstanceEventNotificationAttributes", OperationOverlay {
@@ -128,7 +127,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("InstanceEventWindows")?),
         identity: Some(Identity::Key(vec![path("InstanceEventWindowId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         tags: Some(path("Tags")?),
         ..empty()
     }),
@@ -138,7 +137,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("InstanceImageMetadata")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("InstanceId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     })
     ])

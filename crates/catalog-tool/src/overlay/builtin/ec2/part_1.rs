@@ -1,7 +1,7 @@
 use super::super::{empty, lowering::denied, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
-    Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator, Scope, TokenPair,
+    Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator, Scope,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -17,7 +17,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("ApplicationStatusChecks")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("ApplicationStatusCheckId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeAvailabilityZones", denied(DenyReason::ReferenceData)),
@@ -44,7 +44,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("ByoipCidrs")?),
         page_size: Some(100),
         identity: Some(Identity::Key(vec![path("Cidr")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeCapacityBlockExtensionHistory", OperationOverlay {
@@ -59,7 +59,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("CapacityBlockStatuses")?),
         identity: Some(Identity::Key(vec![path("CapacityBlockId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeCapacityBlocks", OperationOverlay {
@@ -68,7 +68,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("CapacityBlocks")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("CapacityBlockId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeCapacityManagerDataExports", OperationOverlay {
@@ -77,7 +77,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("CapacityManagerDataExports")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("CapacityManagerDataExportId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeCapacityReservationBillingRequests", OperationOverlay {
@@ -91,7 +91,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("CapacityReservationCancellationQuotes")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("CapacityReservationCancellationQuoteId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeCapacityReservationDateChangeQuotes", OperationOverlay {
@@ -100,7 +100,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("CapacityReservationModificationQuotes")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("CapacityReservationModificationQuoteId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeCapacityReservationFleets", OperationOverlay {
@@ -109,7 +109,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("CapacityReservationFleets")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("CapacityReservationFleetId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeCapacityReservationTopology", OperationOverlay {
@@ -117,7 +117,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("CapacityReservations")?),
         identity: Some(Identity::Key(vec![path("CapacityReservationId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeCapacityReservations", OperationOverlay {
@@ -126,7 +126,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("CapacityReservations")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("CapacityReservationId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeCarrierGateways", OperationOverlay {
@@ -135,7 +135,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("CarrierGateways")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("CarrierGatewayId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeClassicLinkInstances", OperationOverlay {
@@ -143,7 +143,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("Instances")?),
         identity: Some(Identity::Key(vec![path("InstanceId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     })
     ])

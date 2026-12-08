@@ -1,8 +1,7 @@
 use super::super::{empty, lowering::denied, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
-    Binding, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator, Scope,
-    TokenPair,
+    Binding, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Scope,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -65,7 +64,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("IpamPoolAllocations")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("IpamPoolAllocationId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         bind: [(path("IpamPoolId")?, Binding::From { operation: name("DescribeIpamPools")?, path: path("IpamPoolId")? })].into_iter().collect(),
         ..empty()
     }),
@@ -74,7 +73,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("IpamPoolCidrs")?),
         identity: Some(Identity::Key(vec![path("IpamPoolCidrId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         bind: [(path("IpamPoolId")?, Binding::From { operation: name("DescribeIpamPools")?, path: path("IpamPoolId")? })].into_iter().collect(),
         ..empty()
     }),
@@ -98,7 +97,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("IpamResourceCidrs")?),
         identity: Some(Identity::Key(vec![path("IpamScopeId")?, path("ResourceRegion")?, path("ResourceOwnerId")?, path("ResourceId")?, path("ResourceCidr")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         bind: [(path("IpamScopeId")?, Binding::From { operation: name("DescribeIpamScopes")?, path: path("IpamScopeId")? })].into_iter().collect(),
         ..empty()
     }),

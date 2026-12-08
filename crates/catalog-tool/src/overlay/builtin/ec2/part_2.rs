@@ -1,7 +1,6 @@
 use super::super::{empty, name, path};
 use crate::overlay::{
     Binding, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator, Scope,
-    TokenPair,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -16,7 +15,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("Connections")?),
         identity: Some(Identity::Key(vec![path("ClientVpnEndpointId")?, path("ConnectionId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         bind: [(path("ClientVpnEndpointId")?, Binding::From { operation: name("DescribeClientVpnEndpoints")?, path: path("ClientVpnEndpointId")? })].into_iter().collect(),
         ..empty()
     }),
@@ -26,7 +25,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("ClientVpnEndpoints")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("ClientVpnEndpointId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeClientVpnRoutes", OperationOverlay {
@@ -39,7 +38,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("ClientVpnTargetNetworks")?),
         identity: Some(Identity::Key(vec![path("AssociationId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         bind: [(path("ClientVpnEndpointId")?, Binding::From { operation: name("DescribeClientVpnEndpoints")?, path: path("ClientVpnEndpointId")? })].into_iter().collect(),
         ..empty()
     }),
@@ -50,7 +49,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         tags: Some(path("Tags")?),
         page_size: Some(255),
         identity: Some(Identity::Key(vec![path("PoolId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeCustomerGateways", OperationOverlay {
@@ -68,7 +67,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("Reports")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("ReportId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeDhcpOptions", OperationOverlay {
@@ -77,7 +76,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("DhcpOptions")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("DhcpOptionsId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeEgressOnlyInternetGateways", OperationOverlay {
@@ -86,7 +85,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("EgressOnlyInternetGateways")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("EgressOnlyInternetGatewayId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeElasticGpus", OperationOverlay {
@@ -95,7 +94,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("ElasticGpuSet")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("ElasticGpuId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeExportImageTasks", OperationOverlay {
@@ -104,7 +103,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("ExportImageTasks")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("ExportImageTaskId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeExportTasks", OperationOverlay {
@@ -121,7 +120,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("FastLaunchImages")?),
         identity: Some(Identity::Key(vec![path("ImageId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeFastSnapshotRestores", OperationOverlay {
@@ -129,7 +128,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("FastSnapshotRestores")?),
         identity: Some(Identity::Key(vec![path("SnapshotId")?, path("AvailabilityZone")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeFleetHistory", OperationOverlay {
@@ -153,7 +152,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("FlowLogs")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("FlowLogId")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         ..empty()
     }),
 ("DescribeFpgaImageAttribute", OperationOverlay {

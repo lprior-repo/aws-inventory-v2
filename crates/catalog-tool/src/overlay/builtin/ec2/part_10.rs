@@ -2,7 +2,7 @@ use super::super::{empty, lowering::denied, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, Identity, IdentityField, ItemSelector, NameError, OperationOverlay, OverlayClass,
-    Paginator, Scope, TokenPair,
+    Paginator, Scope,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -74,7 +74,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("CapacityReservationGroups")?),
         identity: Some(Identity::CorrelatedKey(vec![IdentityField::Request(path("CapacityReservationId")?), IdentityField::Selected(path("GroupArn")?)])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
+        paginator: Some(super::required_next_token()?),
         bind: [(path("CapacityReservationId")?, Binding::From { operation: name("DescribeCapacityReservations")?, path: path("CapacityReservationId")? })].into_iter().collect(),
         ..empty()
     }),

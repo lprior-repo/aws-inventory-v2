@@ -14,8 +14,8 @@ mod part_6;
 mod part_7;
 mod part_8;
 mod part_9;
-use super::service;
-use crate::overlay::{NameError, ServiceOverlay};
+use super::{lowering, path, service};
+use crate::overlay::{NameError, Paginator, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let operations = [
@@ -43,4 +43,8 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     overlay.reviewed = "2026-11-15".to_owned();
     overlay.reviewer = "Automated Sol (openai-codex/gpt-6.1-sol) model review; no human approval; not protocol/emulator verified".to_owned();
     Ok(overlay)
+}
+
+fn required_next_token() -> Result<Paginator, NameError> {
+    lowering::token(path, "NextToken", "NextToken")
 }
