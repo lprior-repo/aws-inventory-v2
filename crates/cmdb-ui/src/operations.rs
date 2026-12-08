@@ -185,15 +185,15 @@ script_mod! {
             View{
                 width: Fill height: Fit
                 flow: Down spacing: 4
-                Label{
+                collection_title := Label{
                     width: Fill height: Fit
-                    text: "Fleet Operations"
+                    text: "Collection status"
                     draw_text.color: #edf6f5
                     draw_text.text_style: theme.font_title_m
                 }
                 Label{
                     width: Fill height: Fit
-                    text: "Coverage, collection health, and the next scopes to investigate"
+                    text: "See what was collected and which account or region needs attention"
                     draw_text.color: #8da5af
                     draw_text.text_style: theme.font_body_s
                 }

@@ -226,6 +226,8 @@ fn write_chip(
 }
 
 fn write_details(ui: &WidgetRef, cx: &mut Cx, selected: Option<Row>, expanded_tags: Option<&str>) {
+    ui.widget(cx, ids!(inspect_configuration))
+        .set_visible(cx, selected.is_some());
     match selected {
         Some(row) => {
             let expanded = expanded_tags == Some(row.key.as_str());

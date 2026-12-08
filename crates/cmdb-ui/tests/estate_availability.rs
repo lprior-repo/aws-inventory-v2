@@ -14,7 +14,6 @@ use tokio::{
 
 const NO_CATALOG: &str = r#"
 wait_frame
-click path=table_tab
 expect_text path=table_status "Can't tell which resources are deployed · This database has no AWS service catalog."
 click path=estate_tab
 expect_text path=estate_status "Deployment unavailable"
@@ -31,6 +30,10 @@ click path=refresh_button
 expect_text path=estate_status "1 resource · 0 connections · 0 groups"
 click path=table_tab
 expect_text path=table_status "1 deployed"
+expect_text path=detail_id "checkout-fixture"
+click path=estate_tab
+click path=estate_open
+expect_text path=inventory_workspace_title "Relationships"
 expect_text path=detail_id "checkout-fixture"
 "#;
 

@@ -45,24 +45,20 @@ script_mod! {
                                 draw_bg.border_radius: 9
                                 Label{text: "I" draw_text.color: #e2efff draw_text.text_style: theme.font_bold}
                             }
-                            brand_title := Label{
+                            Label{
                                 width: Fit height: Fit
-                                text: "Inventory Operations"
+                                text: "AWS Inventory"
                                 draw_text.color: #eef5ff
                                 draw_text.text_style: theme.font_bold{font_size: 13}
                             }
                             View{width: 1 height: 22 show_bg: true draw_bg.color: #2b3a52}
                             View{
                                 width: Fit height: Fit flow: Right spacing: 4
-                                fleet_tab := WorkspaceTab{text: "Fleet"}
                                 table_tab := WorkspaceTab{text: "Inventory"}
-                                graph_tab := WorkspaceTab{text: "Topology"}
                                 estate_tab := WorkspaceTab{text: "Estate"}
-                                investigate_tab := WorkspaceTab{text: "Investigation"}
-                                saved_tab := WorkspaceTab{text: "Saved views"}
                             }
                             Filler{}
-                            locate_resource := WorkspaceTab{text: "Find resource   Ctrl K"}
+                            collection_status := ViewTab{text: "Collection status"}
                             summary := Label{visible: false text: ""}
                         }
                     }
@@ -171,6 +167,7 @@ script_mod! {
                             tag_value_input := mod.widgets.FilterInput{empty_text: "Tag value · blank ok"}
                             tag_value_exact := mod.widgets.RailCheck{text: "Match value"}
                             }
+                            saved_views := mod.widgets.InspectorAction{text: "Saved views"}
                             motion_toggle := mod.widgets.RailCheck{text: "Reduce motion"}
                             Label{
                                 width: Fill height: Fit
@@ -214,10 +211,10 @@ script_mod! {
                                     draw_text.color: theme.color_text_meta
                                     draw_text.text_style: theme.font_body_s
                                 }
-                                estate_open := mod.widgets.InspectorAction{visible: false text: "Open in Topology"}
+                                estate_open := mod.widgets.InspectorAction{visible: false text: "View relationships"}
                                 estate_fit := mod.widgets.InspectorAction{visible: false text: "Fit"}
                                 refresh_button := ViewTab{text: "Refresh"}
-                                search_input := mod.widgets.FilterInput{width: 180 height: 28 empty_text: "Filter id or name"}
+                                search_input := mod.widgets.FilterInput{width: 180 height: 28 empty_text: "Find name or ID · Ctrl K"}
                             }
 
                             table_pane := View{
@@ -378,7 +375,7 @@ script_mod! {
                                 width: Fill height: Fit flow: Right spacing: 4 align: Align{y: 0.5}
                                 SectionLabel{text: "RESOURCE"}
                                 Filler{}
-                                inspect_configuration := mod.widgets.InspectorAction{text: "Investigate"}
+                                inspect_configuration := mod.widgets.InspectorAction{text: "Configuration"}
                             }
                             SolidView{width: Fill height: 1 draw_bg.color: theme.color_u_1}
                             ScrollYView{

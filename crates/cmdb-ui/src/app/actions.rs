@@ -220,7 +220,7 @@ impl App {
     }
 
     pub(super) fn handle_tabs(&mut self, cx: &mut Cx, actions: &Actions) {
-        self.handle_workspace_tabs(cx, actions);
+        self.handle_workspace_navigation(cx, actions);
         if self.ui.button(cx, ids!(all_button)).clicked(actions) {
             self.reset_filters(cx);
         }
@@ -336,9 +336,6 @@ impl AppMain for App {
             return;
         }
         self.prepare_event(cx, event);
-        if let Event::WindowGeomChange(change) = event {
-            self.fit_top_bar(cx, change.new_geom.inner_size.x);
-        }
         self.animate_scene(cx, event);
         self.handle_keyboard_navigation(cx, event);
         self.step_frame_harness(cx, event);
@@ -398,14 +395,6 @@ impl App {
             self.start_frame_recorder();
             self.start_frame_harness(cx);
             self.start_worker(cx);
-            if self.frame_harness.is_none()
-                && self
-                    .worker_config
-                    .as_ref()
-                    .is_some_and(|config| config.database.is_some())
-            {
-                self.set_view_mode(cx, ViewMode::Fleet);
-            }
         }
         if matches!(event, Event::Signal) {
             self.drain_worker(cx);

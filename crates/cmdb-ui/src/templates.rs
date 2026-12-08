@@ -221,7 +221,7 @@ script_mod! {
         View{
             width: Fill height: Fit flow: Right spacing: 8
             copy_resource_id := mod.widgets.InspectorAction{text: "Copy ID"}
-            open_resource_graph := mod.widgets.InspectorAction{text: "Explore graph"}
+            open_resource_graph := mod.widgets.InspectorAction{text: "Relationships"}
         }
         View{
             width: Fill height: Fit flow: Down spacing: 1

@@ -5,7 +5,8 @@ click path=search_input @ 12 12
 text "subnet-0bb002"
 expect_text path=table_status "1 of 1,206 deployed"
 expect_text path=detail_id "subnet-0bb002"
-click path=graph_tab
+click path=open_resource_graph
+expect_text path=inventory_workspace_title "Relationships"
 click path=map_relation @ 12 12
 text "in_"
 sleep_frames 8
