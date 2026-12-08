@@ -15,6 +15,42 @@ fn decide(kind: &str, value: &Value) -> Result<Deployment> {
 }
 
 #[test]
+fn ebs_snapshots_distinguish_owned_live_shared_recycled_and_unknown() -> Result<()> {
+    let kind = "AWS::EC2::Snapshot";
+    let snapshot = |owner: &str, state: &str| {
+        map(vec![
+            ("OwnerId", text_value(owner)),
+            ("State", text_value(state)),
+        ])
+    };
+    for state in ["pending", "completed", "recovering"] {
+        assert_eq!(
+            decide(kind, &snapshot(ACCOUNT, state))?,
+            Deployment::Deployed
+        );
+    }
+    for state in ["error", "recoverable"] {
+        assert_eq!(
+            decide(kind, &snapshot(ACCOUNT, state))?,
+            Deployment::Excluded
+        );
+    }
+    assert_eq!(
+        decide(kind, &snapshot("123456789012", "completed"))?,
+        Deployment::Excluded
+    );
+    for uncertain in [
+        snapshot(ACCOUNT, "future-state"),
+        snapshot("unknown-owner", "completed"),
+        map(vec![("State", text_value("completed"))]),
+        map(vec![("OwnerId", text_value(ACCOUNT))]),
+    ] {
+        assert_eq!(decide(kind, &uncertain)?, Deployment::Unclassified);
+    }
+    Ok(())
+}
+
+#[test]
 fn efs_file_system_counts_only_known_live_caller_owned_resources() -> Result<()> {
     let kind = "AWS::EFS::FileSystem";
     for state in ["creating", "available", "updating", "deleting"] {

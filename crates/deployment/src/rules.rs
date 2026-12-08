@@ -175,6 +175,13 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             terminal: &["deleted"],
             owner_path: Some(&["OwnerId"]),
         },
+        // Recycle Bin entries have already been deleted.
+        "AWS::EC2::Snapshot" => Rule::Lifecycle {
+            path: &["State"],
+            present: &["pending", "completed", "recovering"],
+            terminal: &["error", "recoverable"],
+            owner_path: Some(&["OwnerId"]),
+        },
         "AWS::EC2::InternetGateway" => Rule::InternetGateway,
         "AWS::EC2::RouteTable" => Rule::RouteTable,
         "AWS::EC2::DHCPOptions" => Rule::DhcpOptions,
