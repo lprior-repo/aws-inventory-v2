@@ -51,15 +51,13 @@ pub(crate) fn read<'a>(
     provenance::validate_models(bytes, catalog, &provenance)?;
     metadata::only_fields(extension, &[1, 2, 3, 4, 5, 6, 7])?;
     let schemas = schema_data.schemas;
-    if plans.iter().any(|plan| {
-        !schemas.iter().any(|schema| schema.kind() == plan.kind())
-            || !coverage
-                .iter()
-                .any(|entry| entry.mapped && entry.kind.as_ref() == Some(plan.kind()))
-    }) {
-        return Err(RuntimeCatalogError::Capability);
-    }
-    validate_links(&schemas, &schema_data.name_paths, &relations, &coverage)?;
+    validate_links(
+        &plans,
+        &schemas,
+        &schema_data.name_paths,
+        &relations,
+        &coverage,
+    )?;
     plans::validate_model_links(
         &plans,
         &schemas,
@@ -79,6 +77,7 @@ pub(crate) fn read<'a>(
 }
 
 fn validate_links(
+    plans: &[CallablePlan<'_>],
     schemas: &[Arc<KindSchema>],
     names: &[super::KindNamePath],
     relations: &[super::RelationshipPlan],
@@ -93,12 +92,15 @@ fn validate_links(
         .filter(|entry| entry.mapped)
         .filter_map(|entry| entry.kind.as_ref().map(crate::inventory::Kind::as_str))
         .collect::<std::collections::BTreeSet<_>>();
-    if !schema_kinds.is_subset(&mapped_kinds) || !mapped_kinds.is_subset(&schema_kinds) {
+    if schema_kinds != mapped_kinds {
         return Err(RuntimeCatalogError::Capability);
     }
-    if names
+    if plans
         .iter()
-        .any(|entry| !schema_kinds.contains(entry.kind.as_str()))
+        .any(|plan| !schema_kinds.contains(plan.kind().as_str()))
+        || names
+            .iter()
+            .any(|entry| !schema_kinds.contains(entry.kind.as_str()))
         || relations.iter().any(|entry| {
             !schema_kinds.contains(entry.source_kind.as_str())
                 || entry
