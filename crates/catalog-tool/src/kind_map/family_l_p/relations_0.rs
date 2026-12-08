@@ -53,6 +53,13 @@ pub(super) const ENTRIES: &[RelationMapping<'static>] = &[
         "IN_CLUSTER",
     ),
     RelationMapping::selected_account_region(
+        "AWS::RDS::DBInstance",
+        "DBClusterIdentifier",
+        "AWS::RDS::DBCluster",
+        "DBClusterIdentifier",
+        "IN_CLUSTER",
+    ),
+    RelationMapping::selected_account_region(
         "AWS::NetworkManager::Device",
         "SiteId",
         "AWS::NetworkManager::Site",
