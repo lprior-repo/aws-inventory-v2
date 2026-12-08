@@ -59,7 +59,6 @@ impl App {
                 dim_tab(cx, tab);
             }
         }
-        self.ui.button(cx, ids!(map_focus)).set_visible(cx, graph);
         self.ui.button(cx, ids!(map_focus)).set_text(
             cx,
             if focused {
@@ -68,17 +67,9 @@ impl App {
                 "Map focus"
             },
         );
-        if focused {
-            highlight_tab(cx, self.ui.button(cx, ids!(map_focus)));
-        } else {
-            dim_tab(cx, self.ui.button(cx, ids!(map_focus)));
-        }
         self.ui
             .widget(cx, ids!(facet_rail))
             .set_visible(cx, !focused && self.view_mode != ViewMode::Estate);
-        self.ui
-            .widget(cx, ids!(explorer_header))
-            .set_visible(cx, !focused);
         self.ui
             .widget(cx, ids!(inspector_rail))
             .set_visible(cx, !focused);
@@ -327,6 +318,7 @@ impl App {
         self.ui.view(cx, ids!(estate_pane)).set_visible(cx, estate);
         for (id, visible) in [
             (ids!(table_status), !estate),
+            (ids!(table_note), !estate),
             (ids!(refresh_button), !estate),
             (ids!(search_input), !estate),
             (ids!(estate_status), estate),
@@ -351,8 +343,12 @@ impl App {
         ) else {
             return;
         };
-        let state = match table.estate_error() {
-            Some(error) => EstateState::Failed(error),
+        // A failed connection read still leaves the resources worth drawing;
+        // only a load that produced none at all is a failure to show.
+        let error = table.estate_error();
+        let state = match error {
+            Some(error) if table.estate().nodes.is_empty() => EstateState::Failed(error),
+            Some(_) => EstateState::Ready,
             None if table.estate_loaded() => EstateState::Ready,
             None => EstateState::Loading,
         };
@@ -361,7 +357,10 @@ impl App {
         let selected = table.selected_row().map(|row| row.key);
         map.select_key(cx, selected.as_deref());
         let status = if ready {
-            estate_status(map.model(), table.estate().edges_truncated)
+            estate_status(
+                map.model(),
+                table.estate().edges_truncated || error.is_some(),
+            )
         } else {
             String::new()
         };
@@ -397,6 +396,26 @@ impl App {
             None => return,
         };
         let Some(key) = key else {
+            // Esc or a click on empty map: drop the table selection too, so
+            // the ring and Open in Topology follow.
+            let changed = !open
+                && self
+                    .table(cx)
+                    .borrow_mut::<ResourceTable>()
+                    .is_some_and(|mut table| table.clear_selection(cx));
+            if changed {
+                let result = self
+                    .worker
+                    .as_ref()
+                    .map_or(Ok(()), crate::worker::DataWorker::invalidate_graph);
+                if let Err(error) = result {
+                    self.apply_graph_event(cx, crate::data::Graph::default(), Some(error));
+                }
+                self.refresh(cx);
+            }
+            if !open {
+                self.sync_estate_map(cx);
+            }
             return;
         };
         let row = self.table(cx).borrow::<ResourceTable>().and_then(|table| {

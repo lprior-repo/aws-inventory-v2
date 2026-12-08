@@ -109,7 +109,7 @@ fn given_failed_resource_query_when_filter_removes_selection_then_new_empty_page
             "not-present-in-inventory",
         );
         wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "0 of 2 resources"
+            status(app, cx) == "0 of 2 deployed"
         })?;
         assert_eq!(selected(&app, &mut cx), None);
         assert_eq!(

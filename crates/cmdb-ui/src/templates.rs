@@ -101,19 +101,6 @@ script_mod! {
         }
     }
 
-    mod.widgets.MetricValue = Label{
-        height: Fit
-        text: "—"
-        draw_text.color: #f0f7f7
-        draw_text.text_style: theme.font_title_s
-    }
-
-    mod.widgets.MetricCaption = Label{
-        height: Fit
-        draw_text.color: #8fa6b0
-        draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
-    }
-
     mod.widgets.RailMark = SolidView{
         width: 2 height: 18
         visible: false

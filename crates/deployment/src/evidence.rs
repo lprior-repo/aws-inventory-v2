@@ -15,7 +15,20 @@ const ALIAS: &str = "AWS::KMS::Alias";
 
 /// Role paths IAM reserves for roles AWS creates: service-linked roles and
 /// the roles IAM Identity Center provisions for permission sets.
-pub(crate) const AWS_ROLE_PATHS: &[&str] = &["/aws-service-role/", "/aws-reserved/"];
+const AWS_ROLE_PATHS: &[&str] = &["/aws-service-role/", "/aws-reserved/"];
+
+/// Roles (and same-named instance profiles) Systems Manager Quick Setup
+/// creates on the owner's behalf.
+pub(crate) const QUICK_SETUP_ROLES: &[&str] = &[
+    "AmazonSSMRoleForInstancesQuickSetup",
+    "AmazonSSMRoleForAutomationAssumeQuickSetup",
+];
+
+/// Whether AWS created the role named `name` at `path`.
+pub(crate) fn aws_role(name: &str, path: &str) -> bool {
+    AWS_ROLE_PATHS.iter().any(|prefix| path.starts_with(prefix))
+        || QUICK_SETUP_ROLES.contains(&name)
+}
 /// Alias prefix KMS reserves for the keys AWS services create on first use.
 pub(crate) const AWS_ALIAS_PREFIX: &str = "alias/aws/";
 
@@ -87,7 +100,7 @@ impl Evidence {
                     text(root, &["RoleName"], catalog)?,
                     text(root, &["Path"], catalog)?,
                 ) {
-                    let aws = AWS_ROLE_PATHS.iter().any(|prefix| path.starts_with(prefix));
+                    let aws = aws_role(name, path);
                     self.scope_mut(stored).roles.insert(name.to_owned(), aws);
                 }
             }

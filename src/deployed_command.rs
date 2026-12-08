@@ -1,10 +1,18 @@
+//! `aws-inventory deployed`: copies the export rows the shared deployment rule
+//! calls deployed resources and reports how every other row was counted.
+//!
+//! A row whose record body cannot be decoded, or that the evidence pass or
+//! the rule cannot read, is counted `unreadable` and never exported, exactly
+//! as the desktop estate counts it; only a damaged export file (header, line
+//! framing or row JSON) aborts the run.
+
 use anyhow::{Context, Result, anyhow, ensure};
 use inventory_core::catalog::Catalog;
 use inventory_deployment::{Deployment, Evidence, Stored};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     fs::File,
     io::{self, BufRead, BufReader, BufWriter, Read, Seek, Write},
     path::Path,
@@ -37,6 +45,19 @@ pub(super) struct Counts {
     excluded: u64,
     unclassified: u64,
     unclassified_kinds: BTreeMap<String, u64>,
+    unreadable: u64,
+    unreadable_kinds: BTreeMap<String, u64>,
+}
+
+/// Account, Region, kind and id of one export row.
+type RowId = [String; 4];
+
+/// The evidence the classification pass reads, and the rows whose evidence
+/// could not be read.
+#[derive(Default)]
+struct Observed {
+    evidence: Evidence,
+    unreadable: HashSet<RowId>,
 }
 
 pub(super) fn run(input: &Path, catalog_path: &Path) -> Result<Counts> {
@@ -44,9 +65,9 @@ pub(super) fn run(input: &Path, catalog_path: &Path) -> Result<Counts> {
     let digest = base16ct::lower::encode_string(&Sha256::digest(&bytes));
     let catalog = Catalog::borrow(&bytes)?;
     let mut input = open_export(input)?;
-    let evidence = snapshot_evidence(&mut input, catalog, &digest)?;
+    let observed = snapshot_evidence(&mut input, catalog, &digest)?;
     input.rewind()?;
-    write_verified_export(input, io::stdout().lock(), catalog, &evidence, &digest)
+    write_verified_export(input, io::stdout().lock(), catalog, &observed, &digest)
 }
 
 fn open_export(input: &Path) -> Result<BufReader<File>> {
@@ -54,18 +75,25 @@ fn open_export(input: &Path) -> Result<BufReader<File>> {
     Ok(BufReader::new(file))
 }
 
-/// First pass: the VPCs, default security groups, roles and key aliases the
+/// First pass: the VPCs, security groups, roles and key aliases the
 /// second pass needs to tell AWS-created resources from the owner's.
-fn snapshot_evidence(input: impl BufRead, catalog: Catalog<'_>, digest: &str) -> Result<Evidence> {
-    let mut evidence = Evidence::default();
+fn snapshot_evidence(input: impl BufRead, catalog: Catalog<'_>, digest: &str) -> Result<Observed> {
+    let mut observed = Observed::default();
     for_each_row(input, digest, |row, _| {
         if Evidence::observes(row.kind) {
-            let bytes = record_bytes(row.record_cbor_hex)?;
-            evidence.observe(row.stored(&bytes), catalog)?;
+            let read = record_bytes(row.record_cbor_hex).ok().is_some_and(|bytes| {
+                observed
+                    .evidence
+                    .observe(row.stored(&bytes), catalog)
+                    .is_ok()
+            });
+            if !read {
+                observed.unreadable.insert(row.id());
+            }
         }
         Ok(())
     })?;
-    Ok(evidence)
+    Ok(observed)
 }
 
 // Stage only selected rows. A fatal read must not publish a valid-looking
@@ -74,12 +102,12 @@ fn write_verified_export(
     input: impl BufRead,
     mut output: impl Write,
     catalog: Catalog<'_>,
-    evidence: &Evidence,
+    observed: &Observed,
     digest: &str,
 ) -> Result<Counts> {
     let mut spool = tempfile::tempfile().context("opening deployed export staging file")?;
     let mut staged = BufWriter::new(&mut spool);
-    let counts = select(input, &mut staged, catalog, evidence, digest)?;
+    let counts = select(input, &mut staged, catalog, observed, digest)?;
     staged.flush()?;
     drop(staged);
     spool.rewind()?;
@@ -92,14 +120,19 @@ fn select(
     input: impl BufRead,
     mut output: impl Write,
     catalog: Catalog<'_>,
-    evidence: &Evidence,
+    observed: &Observed,
     digest: &str,
 ) -> Result<Counts> {
     let mut counts = Counts::default();
     for_each_row(input, digest, |row, line| {
         let kind = row.kind;
-        let deployment = classify(row, catalog, evidence)?;
-        if deployment == Deployment::Deployed {
+        let deployment =
+            if !observed.unreadable.is_empty() && observed.unreadable.contains(&row.id()) {
+                None
+            } else {
+                classify(row, catalog, &observed.evidence)
+            };
+        if deployment == Some(Deployment::Deployed) {
             output.write_all(line)?;
         }
         counts.record(kind, deployment)
@@ -108,19 +141,21 @@ fn select(
 }
 
 impl Counts {
-    fn record(&mut self, kind: &str, deployment: Deployment) -> Result<()> {
-        let total = match deployment {
-            Deployment::Deployed => &mut self.deployed,
-            Deployment::Excluded => &mut self.excluded,
-            Deployment::Unclassified => {
-                if let Some(count) = self.unclassified_kinds.get_mut(kind) {
-                    bump(count)?;
-                } else {
-                    self.unclassified_kinds.insert(kind.to_owned(), 1);
-                }
-                &mut self.unclassified
+    /// Counts one row; `None` means it could not be read.
+    fn record(&mut self, kind: &str, deployment: Option<Deployment>) -> Result<()> {
+        let (total, kinds) = match deployment {
+            Some(Deployment::Deployed) => return bump(&mut self.deployed),
+            Some(Deployment::Excluded) => return bump(&mut self.excluded),
+            Some(Deployment::Unclassified) => {
+                (&mut self.unclassified, &mut self.unclassified_kinds)
             }
+            None => (&mut self.unreadable, &mut self.unreadable_kinds),
         };
+        if let Some(count) = kinds.get_mut(kind) {
+            bump(count)?;
+        } else {
+            kinds.insert(kind.to_owned(), 1);
+        }
         bump(total)
     }
 }
@@ -185,19 +220,20 @@ impl Row<'_> {
             record,
         }
     }
+
+    fn id(&self) -> RowId {
+        [self.account, self.region, self.kind, &self.id].map(str::to_owned)
+    }
 }
 
-/// Decodes the record only when the shared rule needs its fields.
-fn classify(row: Row<'_>, catalog: Catalog<'_>, evidence: &Evidence) -> Result<Deployment> {
+/// Decodes the record only when the shared rule needs its fields; `None`
+/// when the record cannot be read.
+fn classify(row: Row<'_>, catalog: Catalog<'_>, evidence: &Evidence) -> Option<Deployment> {
     if let Some(deployment) = inventory_deployment::classify_kind(row.kind) {
-        return Ok(deployment);
+        return Some(deployment);
     }
-    let bytes = record_bytes(row.record_cbor_hex)?;
-    Ok(inventory_deployment::classify(
-        row.stored(&bytes),
-        catalog,
-        evidence,
-    )?)
+    let bytes = record_bytes(row.record_cbor_hex).ok()?;
+    inventory_deployment::classify(row.stored(&bytes), catalog, evidence).ok()
 }
 
 #[cfg(test)]
@@ -230,9 +266,9 @@ mod tests {
 
     fn run_export(source: &[u8], digest: &str) -> Result<(Counts, Vec<u8>)> {
         let catalog = Catalog::open(include_bytes!("../catalog/aws-api.catalog"))?;
-        let evidence = snapshot_evidence(source, catalog, digest)?;
+        let observed = snapshot_evidence(source, catalog, digest)?;
         let mut output = Vec::new();
-        let counts = write_verified_export(source, &mut output, catalog, &evidence, digest)?;
+        let counts = write_verified_export(source, &mut output, catalog, &observed, digest)?;
         Ok((counts, output))
     }
 
@@ -354,6 +390,7 @@ mod tests {
                 excluded: 1,
                 unclassified: 1,
                 unclassified_kinds: BTreeMap::from([("AWS::Fictional::Resource".to_owned(), 1)]),
+                ..Counts::default()
             }
         );
         let lines: Vec<&[u8]> = source.split_inclusive(|byte| *byte == b'\n').collect();
@@ -374,14 +411,31 @@ mod tests {
     }
 
     #[test]
-    fn invalid_record_hex_fails_only_for_record_decided_kinds() -> Result<()> {
+    fn unreadable_records_are_counted_and_never_exported() -> Result<()> {
         let header = json!({"artifact":"aws-inventory.native-export","version":1,
             "projection":"records","catalog_digest":"test"});
-        let unknown = json!({"account":"000000000000","region":"us-east-1","kind":"AWS::Fictional::Resource","id":"x","record_cbor_hex":"zz"});
-        let bucket = json!({"account":"000000000000","region":"us-east-1","kind":"AWS::S3::Bucket","id":"y","record_cbor_hex":"zz"});
-        let (counts, output) = run_export(format!("{header}\n{unknown}\n").as_bytes(), "test")?;
-        assert_eq!((counts.unclassified, output.len()), (1, 0));
-        assert!(run_export(format!("{header}\n{bucket}\n").as_bytes(), "test").is_err());
+        let row = |kind: &str, id: &str| json!({"account":"000000000000","region":"us-east-1","kind":kind,"id":id,"record_cbor_hex":"zz"});
+        let unknown = row("AWS::Fictional::Resource", "x");
+        let bucket = row("AWS::S3::Bucket", "y");
+        let vpc = row("AWS::EC2::VPC", "vpc-broken");
+        let (counts, output) = run_export(
+            format!("{header}\n{unknown}\n{bucket}\n{vpc}\n").as_bytes(),
+            "test",
+        )?;
+        assert_eq!(
+            counts,
+            Counts {
+                unclassified: 1,
+                unclassified_kinds: BTreeMap::from([("AWS::Fictional::Resource".to_owned(), 1)]),
+                unreadable: 2,
+                unreadable_kinds: BTreeMap::from([
+                    ("AWS::EC2::VPC".to_owned(), 1),
+                    ("AWS::S3::Bucket".to_owned(), 1),
+                ]),
+                ..Counts::default()
+            }
+        );
+        assert!(output.is_empty());
         Ok(())
     }
 }

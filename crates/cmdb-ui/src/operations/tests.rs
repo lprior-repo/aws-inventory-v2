@@ -55,7 +55,7 @@ fn every_filter_maps_to_the_stored_outcome_it_names() {
         (OutcomeFilter::Unobserved, ScopeOutcome::Unobserved),
     ] {
         assert_eq!(filter.selection(), ScopeOutcomeSelection::Only(outcome));
-        assert_eq!(filter.caption(), outcome.as_str().to_uppercase());
+        assert_eq!(filter.qualifier(), outcome.as_str());
     }
 }
 
@@ -80,15 +80,20 @@ fn outcome_breakdown_covers_each_stored_outcome() {
 
 #[test]
 fn capped_queue_reports_shown_of_matching_for_the_loaded_outcome() {
-    let capped = report(view(OutcomeFilter::Inaccessible, ""), 250, 1172, 26902);
+    let capped = report(view(OutcomeFilter::Actionable, ""), 250, 4989, 26902);
     assert_eq!(
         queue_status(&capped),
-        "26902 scopes · 250 of 1172 shown · INACCESSIBLE · oldest observation first"
+        "26,902 scopes · showing the oldest 250 of 4,989 needing attention"
+    );
+    let everything = report(view(OutcomeFilter::All, ""), 250, 26902, 26902);
+    assert_eq!(
+        queue_status(&everything),
+        "26,902 scopes · showing the oldest 250"
     );
     let complete = report(view(OutcomeFilter::Failed, ""), 32, 32, 26902);
     assert_eq!(
         queue_status(&complete),
-        "26902 scopes · 32 shown · FAILED · oldest observation first"
+        "26,902 scopes · 32 failed, oldest first"
     );
 }
 
@@ -97,16 +102,16 @@ fn empty_search_names_the_loaded_outcome_and_needle() {
     let empty = report(view(OutcomeFilter::Failed, "zzz"), 0, 0, 26902);
     assert_eq!(
         empty_queue(&empty),
-        "No FAILED scopes match “zzz” · clear the search or pick another outcome"
+        "Nothing failed matching “zzz” · clear the search or pick another outcome"
     );
     assert_eq!(
         queue_status(&empty),
-        "26902 scopes · 0 shown · FAILED matching “zzz” · oldest observation first"
+        "26,902 scopes · 0 failed matching “zzz”, oldest first"
     );
     let none = report(view(OutcomeFilter::Actionable, ""), 0, 0, 3);
     assert_eq!(
         empty_queue(&none),
-        "No NEEDS ATTENTION scopes in the latest sweep results"
+        "Nothing needing attention in the latest sweep"
     );
     let unswept = report(view(OutcomeFilter::All, ""), 0, 0, 0);
     assert_eq!(

@@ -1,16 +1,16 @@
 wait_frame
 wait_gpu
-expect_text path=ops_resources "1201"
+expect_text path=ops_resources "1,201"
 expect_text path=ops_edges "69"
-expect_text path=outcome_partial "1  PARTIAL"
+expect_text path=outcome_partial_count "1"
 query ui
 expect "6 scopes"
 snapshot fleet-operations
 click path=outcome_partial
 query ui
-expect "6 scopes · 1 shown"
+expect "6 scopes · 1 partial, oldest first"
 click path=open_scope
-expect_text path=table_status "400 of 1201 resources"
+expect_text path=table_status "400 of 1,201 deployed"
 expect_text path=detail_name "Checkout worker 2"
 snapshot scoped-inventory
 click path=inspect_configuration
@@ -36,7 +36,7 @@ expect_text path=bookmark_count "1"
 snapshot saved-investigations
 click path=table_tab
 click path=all_button
-expect_text path=table_status "1201 resources"
+expect_text path=table_status "1,201 deployed"
 key k ctrl
 sleep_frames 4
 click path=search_input @ 8 12
@@ -64,7 +64,7 @@ sleep_frames 4
 click path=search_input @ 8 12
 key a ctrl
 text "i-000001"
-expect_text path=table_status "1 of 1201 resources"
+expect_text path=table_status "1 of 1,201 deployed"
 expect_text path=detail_id "i-000001"
 click path=graph_tab
 click path=path_start
@@ -104,7 +104,7 @@ click path=path_run
 expect_text path=path_status "No directed path exists in the recorded relationships"
 key k ctrl
 sleep_frames 4
-expect_text path=table_status "1 of 1201 resources"
+expect_text path=table_status "1 of 1,201 deployed"
 click path=inspect_configuration
 expect_text path=record_title "Checkout worker 1"
 expect_text path=record_action_status "Metadata ready · value too large"
@@ -120,7 +120,7 @@ click path=impact_run
 expect_text path=impact_status "i-000100 · at least 64 reachable within 3 hops · observed H1 64 / H2 0 / H3 0 · scan limited"
 resize 1100 760
 click path=fleet_tab
-expect_text path=ops_resources "1201"
+expect_text path=ops_resources "1,201"
 snapshot fleet-compact
 click path=saved_tab
 expect_text path=view_count "1"

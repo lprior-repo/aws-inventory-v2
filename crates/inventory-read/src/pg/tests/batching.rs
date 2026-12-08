@@ -409,3 +409,118 @@ async fn postgres_given_five_hundred_records_over_three_kinds_when_visiting_then
     database.finish().await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_given_relationships_and_links_when_visiting_then_each_edge_arrives_once_and_the_revision_tracks_them()
+-> TestResult {
+    let (database, _) = populated_database().await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let empty = snapshot.revision().await?;
+    snapshot.finish().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    // Two relations per pair, so batches split pairs that share endpoints, and
+    // three relationships from a resource to itself, which are never visited.
+    sqlx::query(
+        "INSERT INTO inventory.edges SELECT '111111111111','us-east-1','AWS::Example::Kind0','id-'||g::text,\
+                '111111111111','us-east-1',to_kind,'id-'||g::text,relation,'model' \
+         FROM generate_series(1,120) g, (VALUES ('a'),('b')) r(relation), \
+              (VALUES ('AWS::Example::Kind1')) k(to_kind) \
+         UNION ALL SELECT '111111111111','us-east-1','AWS::Example::Kind0','id-'||g::text,\
+                '111111111111','us-east-1','AWS::Example::Kind0','id-'||g::text,'self','model' \
+         FROM generate_series(1,3) g",
+    )
+    .execute(&writer)
+    .await?;
+    let mut snapshot = reader.snapshot().await?;
+    let with_edges = snapshot.revision().await?;
+    assert_ne!(empty, with_edges, "a new relationship changes the revision");
+    probes::reset_queries();
+    let mut seen = Vec::new();
+    snapshot
+        .visit_edges(50, |edge| {
+            seen.push((
+                edge.from.kind.clone(),
+                edge.from.id.clone(),
+                edge.to.kind.clone(),
+                edge.to.id.clone(),
+                edge.relation.clone(),
+            ));
+            true
+        })
+        .await?;
+    assert_eq!(seen.len(), 240);
+    assert!(
+        seen.iter()
+            .all(|(_, from, _, to, relation)| from == to && relation != "self")
+    );
+    let mut expected = seen.clone();
+    expected.sort();
+    expected.dedup();
+    assert_eq!(seen, expected, "key order with no repeats");
+    assert_eq!(
+        probes::query_count(),
+        5,
+        "four full batches and a short one"
+    );
+    assert!(matches!(
+        snapshot.visit_edges(0, |_| true).await,
+        Err(StoreError::PageLimit)
+    ));
+    let mut stopped = 0;
+    snapshot
+        .visit_edges(50, |_| {
+            stopped += 1;
+            stopped < 3
+        })
+        .await?;
+    assert_eq!(stopped, 3);
+    snapshot.finish().await?;
+    sqlx::query(
+        "INSERT INTO inventory.resource_parents VALUES \
+         ('111111111111','us-east-1','AWS::Example::Kind1','id-1',\
+          '111111111111','us-east-1','AWS::Example::Kind2','id-1','\\x01'::bytea)",
+    )
+    .execute(&writer)
+    .await?;
+    let mut snapshot = reader.snapshot().await?;
+    assert_ne!(
+        with_edges,
+        snapshot.revision().await?,
+        "a new containment link changes the revision"
+    );
+    snapshot.finish().await?;
+    writer.close().await;
+    reader.pool.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_given_a_kind_filter_when_visiting_records_then_only_accepted_kinds_are_read()
+-> TestResult {
+    let (database, _) = populated_database().await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let mut kinds = std::collections::BTreeSet::new();
+    let visited = snapshot
+        .visit_records_where(
+            50,
+            |kind| kind == "AWS::Example::Kind1",
+            |stored| {
+                kinds.insert(stored.kind.to_owned());
+            },
+        )
+        .await?;
+    assert_eq!(visited, 167);
+    assert_eq!(
+        kinds,
+        std::collections::BTreeSet::from(["AWS::Example::Kind1".to_owned()])
+    );
+    snapshot.finish().await?;
+    reader.pool.close().await;
+    database.finish().await?;
+    Ok(())
+}

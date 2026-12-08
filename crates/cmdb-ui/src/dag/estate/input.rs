@@ -3,6 +3,7 @@
 
 use makepad_widgets::*;
 
+use super::layout::EstateLayout;
 use super::{Drag, EstateMap, EstateMapAction};
 use crate::dag::view::{ViewTransform, f32_of};
 
@@ -19,6 +20,11 @@ pub(super) fn handle_event(map: &mut EstateMap, cx: &mut Cx, event: &Event) {
     match event.hits_with_capture_overload(cx, area, true) {
         Hit::FingerDown(fe) if fe.is_primary_hit() => {
             map.camera.stop();
+            // A new press starts a new click; only its own first tap may be
+            // opened by a double-click.
+            if fe.tap_count <= 1 {
+                map.tap_key = None;
+            }
             map.drag = Some(Drag {
                 start_abs: fe.abs,
                 start_offset: map.view.offset,
@@ -33,11 +39,15 @@ pub(super) fn handle_event(map: &mut EstateMap, cx: &mut Cx, event: &Event) {
         }
         Hit::FingerMove(fe) => moved(map, cx, fe.abs, fe.time),
         Hit::FingerHoverIn(fe) | Hit::FingerHoverOver(fe) => {
+            map.pointer = Some(fe.abs);
             let node = hit(map, fe.abs);
             map.set_hover(cx, node);
         }
         Hit::FingerUp(fe) => release(map, cx, &fe),
-        Hit::FingerHoverOut(_) => map.set_hover(cx, None),
+        Hit::FingerHoverOut(_) => {
+            map.pointer = None;
+            map.set_hover(cx, None);
+        }
         Hit::FingerScroll(fs) => scroll(map, cx, event, fs.scroll, fs.abs, area),
         Hit::KeyDown(ke) if ke.key_code == KeyCode::Escape => select(map, cx, None),
         _ => {}
@@ -46,6 +56,7 @@ pub(super) fn handle_event(map: &mut EstateMap, cx: &mut Cx, event: &Event) {
 
 #[allow(clippy::arithmetic_side_effects)]
 fn moved(map: &mut EstateMap, cx: &mut Cx, abs: DVec2, time: f64) {
+    map.pointer = Some(abs);
     let Some(mut drag) = map.drag else {
         let node = hit(map, abs);
         map.set_hover(cx, node);
@@ -144,21 +155,43 @@ fn scroll(map: &mut EstateMap, cx: &mut Cx, event: &Event, scroll: DVec2, abs: D
     let base = if delta > 0.0 { 0.9_f64 } else { 1.0 / 0.9 };
     let factor = f32_of(base.powf(steps));
     map.at_home = false;
+    let floor = map.min_scale();
     if map.reduced_motion {
-        map.view = map.bounded(map.view.zoomed(factor, abs, map.map_rect));
+        map.view = map.bounded(map.view.zoomed_within(factor, abs, map.map_rect, floor));
+        map.hover_at_pointer();
         map.redraw(cx);
     } else {
-        map.camera.zoom_by(map.view, factor, abs);
+        map.camera.zoom_within(map.view, factor, abs, floor);
         map.kick(cx);
     }
 }
 
-/// The dot under `abs`, if any.
+/// The dot under `abs`, if any; the floating legend swallows the pointer.
 pub(super) fn hit(map: &EstateMap, abs: DVec2) -> Option<usize> {
-    if !map.map_rect.contains(abs) {
+    hit_at(
+        map.model.layout(),
+        map.view,
+        map.map_rect,
+        map.legend_rect,
+        abs,
+    )
+}
+
+/// The dot under screen point `abs` in a map drawn with `view` relative to
+/// `map_rect`; nothing under `blocked` (an overlay such as the legend).
+/// Pointer events only arrive inside the widget, so `abs` is not bounded
+/// here: dots panned anywhere on the canvas stay clickable.
+pub(super) fn hit_at(
+    layout: &EstateLayout,
+    view: ViewTransform,
+    map_rect: Rect,
+    blocked: Rect,
+    abs: DVec2,
+) -> Option<usize> {
+    if blocked.size.x > 0.0 && blocked.contains(abs) {
         return None;
     }
-    let (x, y) = map.view.to_world(map.map_rect, abs);
-    let slop = f32_of(HIT_SLOP / f64::from(map.view.scale.max(0.01)));
-    map.model.layout().hit_test(x, y, slop)
+    let (x, y) = view.to_world(map_rect, abs);
+    let slop = f32_of(HIT_SLOP / f64::from(view.scale.max(0.01)));
+    layout.hit_test(x, y, slop)
 }

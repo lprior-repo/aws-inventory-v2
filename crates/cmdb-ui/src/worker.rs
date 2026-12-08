@@ -70,6 +70,26 @@ pub struct WorkerConfig {
     pub frame_harness: Option<crate::frame_harness::FrameConfig>,
     /// Decides which stored records are deployed resources; only those are shown.
     pub deployment: DeploymentRule,
+    pub timeouts: RefreshTimeouts,
+}
+
+/// How long one table refresh may run before it is abandoned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RefreshTimeouts {
+    /// Opening the snapshot and reading its revision, and a refresh that
+    /// reuses the last classification and only re-reads row metadata.
+    pub refresh: Duration,
+    /// A refresh whose stored content changed, which reads every record.
+    pub classify: Duration,
+}
+
+impl Default for RefreshTimeouts {
+    fn default() -> Self {
+        Self {
+            refresh: Duration::from_secs(10),
+            classify: Duration::from_secs(60),
+        }
+    }
 }
 
 impl std::fmt::Debug for WorkerConfig {
@@ -89,6 +109,7 @@ impl std::fmt::Debug for WorkerConfig {
             .field("graph_name", &self.graph_name)
             .field("graph_limits", &self.graph_limits)
             .field("frame_harness", &self.frame_harness)
+            .field("timeouts", &self.timeouts)
             .finish()
     }
 }
@@ -101,6 +122,7 @@ impl PartialEq for WorkerConfig {
             && self.graph_limits == other.graph_limits
             && self.frame_harness == other.frame_harness
             && std::ptr::fn_addr_eq(self.deployment, other.deployment)
+            && self.timeouts == other.timeouts
     }
 }
 
@@ -113,6 +135,7 @@ impl Default for WorkerConfig {
             graph_limits: DEFAULT_GRAPH_LIMITS,
             frame_harness: None,
             deployment: inventory_deployment::classify,
+            timeouts: RefreshTimeouts::default(),
         }
     }
 }
@@ -278,6 +301,7 @@ struct WorkerState {
     database: Database,
     page: PageState,
     deployment: DeploymentRule,
+    timeouts: RefreshTimeouts,
     deployed: Deployed,
 }
 
@@ -330,6 +354,7 @@ async fn setup(
         database,
         page: PageState::new(Filter::default(), None),
         deployment: config.deployment,
+        timeouts: config.timeouts,
         deployed: Deployed::default(),
     };
     Ok((state, initial))

@@ -179,6 +179,17 @@ fn decide(
         },
         Rule::OrganizationAccount => organization_account(root, catalog, account)?,
         Rule::EngineGroup { engine, name } => engine_group(root, catalog, engine, name)?,
+        Rule::Role => match text(root, &["Path"], catalog)? {
+            Some(path) => {
+                let name = text(root, &["RoleName"], catalog)?.unwrap_or_default();
+                if evidence::aws_role(name, path) {
+                    Deployment::Excluded
+                } else {
+                    Deployment::Deployed
+                }
+            }
+            None => Deployment::Unclassified,
+        },
         Rule::RolePolicy => evidence::role_policy(stored.id, scope),
         Rule::KmsKey => evidence::kms_key(root, catalog, scope)?,
     })

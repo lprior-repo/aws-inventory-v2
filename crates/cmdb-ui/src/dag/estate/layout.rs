@@ -28,6 +28,10 @@ const PAIR_BUDGET: usize = 6_000_000;
 const MIN_ITERATIONS: usize = 24;
 const MAX_ITERATIONS: usize = 240;
 const SEPARATION_PASSES: usize = 48;
+/// Repulsion ignores dots further apart than this (world units).
+const REPEL_REACH: f64 = LINK * 2.0;
+/// Upper bound on spatial-grid cells per dot.
+const GRID_CELLS_PER_POINT: usize = 4;
 const MAX_RINGS: u32 = 20_000;
 const MAX_SAMPLES: u32 = 4_096;
 /// Packing spirals are this much wider than tall, matching a landscape canvas.
@@ -64,6 +68,7 @@ pub struct EstateLayout {
     standalone: usize,
     dropped_nodes: usize,
     dropped_edges: usize,
+    pair_checks: usize,
     width: f32,
     height: f32,
 }
@@ -75,6 +80,8 @@ struct Item {
     local: Vec<[f64; 2]>,
     radius: f64,
     service: Option<usize>,
+    /// Dot-pair distances evaluated while laying the group out.
+    checks: usize,
 }
 
 pub(super) fn count_f64(value: usize) -> f64 {
@@ -102,11 +109,11 @@ impl EstateLayout {
     /// resources; `edges` are directed `(from, to)` index pairs.
     pub fn compute(keys: &[&str], service_of: &[usize], edges: &[(usize, usize)]) -> Self {
         let count = keys.len().min(MAX_ESTATE_NODES);
-        let keys = keys.get(..count).unwrap_or_default();
         let mut layout = Self {
             dropped_nodes: keys.len().saturating_sub(count),
             ..Self::default()
         };
+        let keys = keys.get(..count).unwrap_or_default();
         layout.edges = directed_edges(edges, count);
         layout.dropped_edges = edges.len().saturating_sub(layout.edges.len());
         (layout.offsets, layout.neighbours) = adjacency(&layout.edges, count);
@@ -223,14 +230,15 @@ impl EstateLayout {
         links.sort_unstable();
         let radii: Vec<f64> = members.iter().map(|&node| self.radius64(node)).collect();
         let mut local = seed(&members, &depth, keys);
-        force_directed(&mut local, &links);
-        separate(&mut local, &radii);
+        let relaxed = force_directed(&mut local, &links);
+        let separated = separate(&mut local, &radii);
         let radius = recentre(&mut local, &radii);
         Item {
             members,
             local,
             radius,
             service: None,
+            checks: relaxed.saturating_add(separated),
         }
     }
 
@@ -245,17 +253,21 @@ impl EstateLayout {
             })
             .collect();
         let radii: Vec<f64> = members.iter().map(|&node| self.radius64(node)).collect();
-        separate(&mut local, &radii);
+        let checks = separate(&mut local, &radii);
         let radius = recentre(&mut local, &radii);
         Item {
             members,
             local,
             radius,
             service: Some(service),
+            checks,
         }
     }
 
     fn place(&mut self, items: &[Item]) {
+        self.pair_checks = items
+            .iter()
+            .fold(0_usize, |sum, item| sum.saturating_add(item.checks));
         let centres = pack(items.iter().map(|item| item.radius));
         let count = self.radii.len();
         let mut points = vec![[0.0_f64; 2]; count];
@@ -359,6 +371,12 @@ impl EstateLayout {
         self.dropped_edges
     }
 
+    /// Dot-pair distances the layout evaluated: a cost measure that grows
+    /// with crowding, not with the square of the estate.
+    pub fn pair_checks(&self) -> usize {
+        self.pair_checks
+    }
+
     pub fn width(&self) -> f32 {
         self.width
     }
@@ -451,7 +469,10 @@ fn seed(members: &[usize], depth: &[usize], keys: &[&str]) -> Vec<[f64; 2]> {
 }
 
 /// Fruchterman-Reingold with linear cooling and a weak pull to the centre.
-fn force_directed(points: &mut [[f64; 2]], links: &[(usize, usize)]) {
+/// Repulsion is cut off at `REPEL_REACH`, so a pass costs about the number of
+/// dots times their local crowd instead of every pair. Returns the pair
+/// distances evaluated.
+fn force_directed(points: &mut [[f64; 2]], links: &[(usize, usize)]) -> usize {
     let count = points.len();
     let pairs = count.saturating_mul(count).max(1);
     let iterations = PAIR_BUDGET
@@ -460,10 +481,13 @@ fn force_directed(points: &mut [[f64; 2]], links: &[(usize, usize)]) {
         .clamp(MIN_ITERATIONS, MAX_ITERATIONS);
     let start = LINK * count_f64(count).sqrt().max(2.0) * 0.6;
     let mut displacement = vec![[0.0_f64; 2]; count];
+    let mut grid = Grid::default();
+    let mut checks = 0_usize;
     for iteration in 0..iterations {
         let progress = count_f64(iteration) / count_f64(iterations);
         let temperature = start * (1.0 - progress) + LINK * 0.02;
-        repel(points, &mut displacement);
+        grid.rebuild(points, REPEL_REACH);
+        checks = checks.saturating_add(repel(points, &mut displacement, &grid));
         attract(points, &mut displacement, links);
         for (point, push) in points.iter_mut().zip(&displacement) {
             let push = [push[0] - point[0] * GRAVITY, push[1] - point[1] * GRAVITY];
@@ -475,28 +499,39 @@ fn force_directed(points: &mut [[f64; 2]], links: &[(usize, usize)]) {
             }
         }
     }
+    checks
 }
 
-fn repel(points: &[[f64; 2]], displacement: &mut [[f64; 2]]) {
+fn repel(points: &[[f64; 2]], displacement: &mut [[f64; 2]], grid: &Grid) -> usize {
     let k2 = LINK * LINK;
+    let reach2 = REPEL_REACH * REPEL_REACH;
+    let mut checks = 0_usize;
     for (index, (point, push)) in points.iter().zip(displacement.iter_mut()).enumerate() {
         let mut total = [0.0_f64, 0.0];
-        for (other_index, other) in points.iter().enumerate() {
+        grid.near(*point, |other_index| {
             if other_index == index {
-                continue;
+                return;
             }
+            let Some(other) = points.get(other_index) else {
+                return;
+            };
+            checks = checks.saturating_add(1);
             let (dx, dy) = (point[0] - other[0], point[1] - other[1]);
             let distance2 = dx * dx + dy * dy;
+            if distance2 >= reach2 {
+                return;
+            }
             if distance2 < 1e-6 {
                 // Coincident dots split along a stable axis.
                 total[0] += if index < other_index { -LINK } else { LINK };
-                continue;
+                return;
             }
             total[0] += dx * k2 / distance2;
             total[1] += dy * k2 / distance2;
-        }
+        });
         *push = total;
     }
+    checks
 }
 
 fn attract(points: &[[f64; 2]], displacement: &mut [[f64; 2]], links: &[(usize, usize)]) {
@@ -518,22 +553,38 @@ fn attract(points: &[[f64; 2]], displacement: &mut [[f64; 2]], links: &[(usize, 
 }
 
 /// Push overlapping dots apart until every pair keeps `DOT_GAP` (bounded).
-fn separate(points: &mut [[f64; 2]], radii: &[f64]) {
+/// Only dots in neighbouring grid cells can overlap, so each pass checks
+/// each dot's few neighbours. Returns the pair distances evaluated.
+fn separate(points: &mut [[f64; 2]], radii: &[f64]) -> usize {
     let gap = f64::from(DOT_GAP);
+    let widest = radii.iter().copied().fold(0.0_f64, f64::max);
+    let reach = widest * 2.0 + gap;
     let mut displacement = vec![[0.0_f64; 2]; points.len()];
+    let mut grid = Grid::default();
+    let mut checks = 0_usize;
     for _ in 0..SEPARATION_PASSES {
         let mut overlapping = false;
+        grid.rebuild(points, reach);
         for (index, push) in displacement.iter_mut().enumerate() {
             let (Some(point), Some(radius)) = (points.get(index), radii.get(index)) else {
                 continue;
             };
             let mut total = [0.0_f64, 0.0];
-            for (other_index, (other, other_radius)) in points.iter().zip(radii).enumerate() {
+            grid.near(*point, |other_index| {
+                let (Some(other), Some(other_radius)) =
+                    (points.get(other_index), radii.get(other_index))
+                else {
+                    return;
+                };
+                if other_index == index {
+                    return;
+                }
+                checks = checks.saturating_add(1);
                 let need = radius + other_radius + gap;
                 let (dx, dy) = (point[0] - other[0], point[1] - other[1]);
                 let distance = dx.hypot(dy);
-                if other_index == index || distance >= need {
-                    continue;
+                if distance >= need {
+                    return;
                 }
                 overlapping = true;
                 let (ux, uy) = if distance > 1e-9 {
@@ -547,17 +598,140 @@ fn separate(points: &mut [[f64; 2]], radii: &[f64]) {
                 let amount = (need - distance) * 0.52;
                 total[0] += ux * amount;
                 total[1] += uy * amount;
-            }
+            });
             *push = total;
         }
         if !overlapping {
-            return;
+            break;
         }
         for (point, push) in points.iter_mut().zip(&displacement) {
             point[0] += push[0];
             point[1] += push[1];
         }
     }
+    checks
+}
+
+/// Uniform buckets over a point set. Every point sits in one square cell at
+/// least `reach` wide, so all points within `reach` of a point lie in the
+/// 3 × 3 block of cells around it. Buffers are reused across rebuilds.
+#[derive(Default)]
+struct Grid {
+    cell: f64,
+    origin: [f64; 2],
+    columns: usize,
+    rows: usize,
+    /// `members[starts[c]..starts[c + 1]]` are the points in cell `c`.
+    starts: Vec<usize>,
+    members: Vec<usize>,
+    cells: Vec<usize>,
+}
+
+impl Grid {
+    fn rebuild(&mut self, points: &[[f64; 2]], reach: f64) {
+        let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for point in points {
+            min_x = min_x.min(point[0]);
+            min_y = min_y.min(point[1]);
+            max_x = max_x.max(point[0]);
+            max_y = max_y.max(point[1]);
+        }
+        if points.is_empty() {
+            (min_x, min_y, max_x, max_y) = (0.0, 0.0, 0.0, 0.0);
+        }
+        let (span_x, span_y) = ((max_x - min_x).max(0.0), (max_y - min_y).max(0.0));
+        // Wider cells when the points are sparse, so the cell count stays
+        // within a few per point however far the group spreads.
+        let budget = count_f64(points.len().saturating_mul(GRID_CELLS_PER_POINT).max(1));
+        let sparse = ((span_x + reach) * (span_y + reach) / budget).sqrt();
+        self.cell = reach.max(sparse).max(1e-6);
+        self.origin = [min_x, min_y];
+        self.columns = whole(span_x / self.cell).saturating_add(1);
+        self.rows = whole(span_y / self.cell).saturating_add(1);
+        let total = self.columns.saturating_mul(self.rows);
+        let mut cells = std::mem::take(&mut self.cells);
+        cells.clear();
+        cells.extend(points.iter().map(|point| self.cell_index(*point)));
+        self.cells = cells;
+        self.starts.clear();
+        self.starts.resize(total.saturating_add(1), 0);
+        for &cell in &self.cells {
+            if let Some(start) = self.starts.get_mut(cell.saturating_add(1)) {
+                *start = start.saturating_add(1);
+            }
+        }
+        let mut running = 0_usize;
+        for start in &mut self.starts {
+            running = running.saturating_add(*start);
+            *start = running;
+        }
+        // Counting sort: `fill[c]` is the next free slot of cell `c`.
+        self.members.clear();
+        self.members.resize(points.len(), 0);
+        let mut fill = self.starts.clone();
+        for (point, &cell) in self.cells.iter().enumerate() {
+            if let Some(next) = fill.get_mut(cell)
+                && let Some(slot) = self.members.get_mut(*next)
+            {
+                *slot = point;
+                *next = next.saturating_add(1);
+            }
+        }
+    }
+
+    fn column_row(&self, point: [f64; 2]) -> (usize, usize) {
+        let column = whole((point[0] - self.origin[0]) / self.cell);
+        let row = whole((point[1] - self.origin[1]) / self.cell);
+        (
+            column.min(self.columns.saturating_sub(1)),
+            row.min(self.rows.saturating_sub(1)),
+        )
+    }
+
+    fn cell_index(&self, point: [f64; 2]) -> usize {
+        let (column, row) = self.column_row(point);
+        row.saturating_mul(self.columns).saturating_add(column)
+    }
+
+    /// Call `visit` with every point in the 3 × 3 cells around `point`.
+    fn near(&self, point: [f64; 2], mut visit: impl FnMut(usize)) {
+        let (column, row) = self.column_row(point);
+        let columns =
+            column.saturating_sub(1)..=column.saturating_add(1).min(self.columns.saturating_sub(1));
+        for y in row.saturating_sub(1)..=row.saturating_add(1).min(self.rows.saturating_sub(1)) {
+            let base = y.saturating_mul(self.columns);
+            let first = base.saturating_add(*columns.start());
+            let last = base.saturating_add(*columns.end()).saturating_add(1);
+            let (Some(&from), Some(&to)) = (self.starts.get(first), self.starts.get(last)) else {
+                continue;
+            };
+            for &other in self.members.get(from..to).unwrap_or_default() {
+                visit(other);
+            }
+        }
+    }
+}
+
+/// The whole part of a non-negative value, saturating; NaN and negatives
+/// give 0. Decoded from the IEEE-754 bits, so no lossy cast is involved.
+fn whole(value: f64) -> usize {
+    if value.is_nan() || value < 1.0 {
+        return 0;
+    }
+    if value >= 4_294_967_296.0 {
+        return usize::try_from(u32::MAX).unwrap_or(usize::MAX);
+    }
+    let bits = value.to_bits();
+    let exponent = (bits >> 52) & 0x7ff;
+    let mantissa = (bits & 0x000f_ffff_ffff_ffff) | 0x0010_0000_0000_0000;
+    // 1 <= value < 2^32, so 1023 <= exponent < 1055 and the shift is < 52.
+    let shift = 1075_u64.saturating_sub(exponent);
+    usize::try_from(
+        mantissa
+            .checked_shr(u32::try_from(shift).unwrap_or(63))
+            .unwrap_or(0),
+    )
+    .unwrap_or(usize::MAX)
 }
 
 /// Centre the group on its bounding-box middle; return its enclosing radius.

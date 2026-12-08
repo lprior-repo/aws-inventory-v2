@@ -306,7 +306,7 @@ fn given_inventory_over_two_pages_when_viewer_opens_then_table_loads_all_rows_wi
         let (mut cx, mut app) = app()?;
         app.worker = Some(fixture.worker(None));
         wait_for(&mut app, &mut cx, |app, cx| {
-            app.ui.label(cx, ids!(table_status)).text() == "1001 resources"
+            app.ui.label(cx, ids!(table_status)).text() == "1,001 deployed"
         })?;
         assert!(matches!(app.view_mode, ViewMode::Table));
         assert_eq!(
@@ -352,7 +352,7 @@ fn given_row_deleted_between_pages_when_viewer_auto_pages_then_it_reaches_the_la
         app.worker = Some(worker);
         app.apply_worker_event(&mut cx, initial);
         wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "1001 resources"
+            status(app, cx) == "1,001 deployed"
         })?;
         let last = fixtures::digest(&fixtures::node(ACCOUNT, REGION, KIND, "item-1000"))?;
         assert_eq!(
@@ -395,9 +395,7 @@ fn given_tag_input_actions_when_real_app_filters_then_exact_empty_and_key_only_h
         ))?;
         let (mut cx, mut app) = app()?;
         app.worker = Some(fixture.worker(None));
-        wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "3 resources"
-        })?;
+        wait_for(&mut app, &mut cx, |app, cx| status(app, cx) == "3 deployed")?;
         text_action(&mut app, &mut cx, ids!(tag_key_input), "owner");
         assert_eq!(status(&app, &mut cx), "Loading inventory…");
         assert_eq!(
@@ -408,12 +406,12 @@ fn given_tag_input_actions_when_real_app_filters_then_exact_empty_and_key_only_h
             })
         );
         wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "2 of 3 resources"
+            status(app, cx) == "2 of 3 deployed"
         })?;
         exact_action(&mut app, &mut cx, true);
         assert_eq!(status(&app, &mut cx), "Loading inventory…");
         wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "1 of 3 resources"
+            status(app, cx) == "1 of 3 deployed"
         })?;
         assert_eq!(
             app.filter(&mut cx).tag,
@@ -431,12 +429,12 @@ fn given_tag_input_actions_when_real_app_filters_then_exact_empty_and_key_only_h
         assert!(app.ui.check_box(&cx, ids!(tag_value_exact)).active(&cx));
         assert_eq!(
             app.ui.label(&cx, ids!(table_status)).text(),
-            "1 of 3 resources"
+            "1 of 3 deployed"
         );
         text_action(&mut app, &mut cx, ids!(tag_value_input), "team");
         wait_for(&mut app, &mut cx, |app, cx| {
             selected(app, cx).is_some_and(|row| row.id == "b")
-                && status(app, cx) == "1 of 3 resources"
+                && status(app, cx) == "1 of 3 deployed"
         })?;
         assert_eq!(
             selected(&app, &mut cx),
@@ -517,9 +515,7 @@ fn given_saturated_real_intake_when_app_rejects_actions_then_inputs_selection_an
         ))?;
         let (mut cx, mut app) = app()?;
         app.worker = Some(fixture.worker(None));
-        wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "2 resources"
-        })?;
+        wait_for(&mut app, &mut cx, |app, cx| status(app, cx) == "2 deployed")?;
         let previous = selected(&app, &mut cx).ok_or("initial selection missing")?;
         let previous_graph = graph(&app, &mut cx);
         let QueuedWorker { worker, start } = support::queued(
@@ -557,7 +553,7 @@ fn given_saturated_real_intake_when_app_rejects_actions_then_inputs_selection_an
         assert_eq!(graph(&app, &mut cx), previous_graph);
         start.send(())?;
         wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "2 of 2 resources"
+            status(app, cx) == "2 of 2 deployed"
         })?;
         assert_eq!(app.filter(&mut cx), accepted);
         assert_eq!(

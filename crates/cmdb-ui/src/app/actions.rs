@@ -231,13 +231,15 @@ impl App {
 
     pub(super) fn handle_filters(&mut self, cx: &mut Cx, actions: &Actions) {
         for controls in &FACET_CONTROLS {
-            for &(button, _, _) in controls.chips {
+            for (index, &(button, _, _)) in controls.chips.iter().enumerate() {
                 if !self.ui.button(cx, button).clicked(actions) {
                     continue;
                 }
-                // The chip shows the value it filters by (see `chrome::displayed_options`).
-                let value = self.ui.widget(cx, button).text();
-                if !value.is_empty() {
+                let value = self
+                    .table(cx)
+                    .borrow::<ResourceTable>()
+                    .and_then(|table| crate::chrome::chip_value(&table, controls, index));
+                if let Some(value) = value {
                     let mut filter = self.filter(cx);
                     let slot = controls.value_mut(&mut filter);
                     *slot = (slot.as_ref() != Some(&value)).then_some(value);

@@ -5,7 +5,7 @@ expect "East checkout"
 expect_text path=view_count "1"
 expect_text path=bookmark_count "1"
 click path=apply_view
-expect_text path=table_status "400 of 1201 resources"
+expect_text path=table_status "400 of 1,201 deployed"
 click path=saved_tab
 click path=compare_bookmark
 expect_text path=record_title "Checkout worker 2"

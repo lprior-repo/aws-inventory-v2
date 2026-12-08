@@ -163,6 +163,19 @@ impl DatabaseSnapshot {
         Ok(self.inner.visit_records(batch, visit).await?)
     }
 
+    /// [`Self::visit_records`] over only the kinds `include` accepts.
+    pub async fn visit_records_where(
+        &mut self,
+        batch: usize,
+        include: impl Fn(&str) -> bool,
+        visit: impl FnMut(pg::RecordRef<'_>),
+    ) -> Result<u64, ViewError> {
+        Ok(self
+            .inner
+            .visit_records_where(batch, include, visit)
+            .await?)
+    }
+
     /// Visits every distinct containment link between two different resources
     /// in keyset batches of `batch`; `visit` returns `false` to stop.
     pub async fn visit_parent_links(
@@ -171,6 +184,16 @@ impl DatabaseSnapshot {
         visit: impl FnMut(&pg::ParentLink) -> bool,
     ) -> Result<(), ViewError> {
         Ok(self.inner.visit_parent_links(batch, visit).await?)
+    }
+
+    /// Visits every stored relationship between two different resources in
+    /// keyset batches of `batch`; `visit` returns `false` to stop.
+    pub async fn visit_edges(
+        &mut self,
+        batch: usize,
+        visit: impl FnMut(&GraphEdge) -> bool,
+    ) -> Result<(), ViewError> {
+        Ok(self.inner.visit_edges(batch, visit).await?)
     }
 
     pub async fn outgoing_edges(

@@ -1,3 +1,8 @@
+#![allow(
+    clippy::panic_in_result_fn,
+    reason = "tests assert, then propagate decode errors with `?`"
+)]
+
 use super::*;
 use inventory_core::record::{Key, Record, Value};
 use std::collections::BTreeMap;
@@ -69,16 +74,17 @@ fn run_in<'a>(
     for (row, (_, _, kind, id, _)) in stored.iter().zip(rows) {
         match classify(*row, catalog, &evidence)? {
             Deployment::Deployed => {
-                counts.deployed += 1;
+                counts.deployed = counts.deployed.saturating_add(1);
                 deployed.push(Some(*id));
             }
-            Deployment::Excluded => counts.excluded += 1,
+            Deployment::Excluded => counts.excluded = counts.excluded.saturating_add(1),
             Deployment::Unclassified => {
-                counts.unclassified += 1;
-                *counts
+                counts.unclassified = counts.unclassified.saturating_add(1);
+                let tally = counts
                     .unclassified_kinds
                     .entry((*kind).to_owned())
-                    .or_default() += 1;
+                    .or_default();
+                *tally = tally.saturating_add(1);
             }
         }
     }
@@ -442,7 +448,11 @@ fn deploys_only_identified_resources_from_a_mixed_snapshot() -> Result<()> {
 fn counts_real_child_resources_but_not_settings_quotas_or_log_streams() -> Result<()> {
     let (counts, rows) = run(&[
         ("AWS::SQS::Queue", "orders.fifo", map(vec![])),
-        ("AWS::Logs::LogGroup", "/aws/lambda/orders", map(vec![])),
+        (
+            "AWS::Logs::LogGroup",
+            "/aws/lambda/orders",
+            map(vec![("logGroupName", text_value("/aws/lambda/orders"))]),
+        ),
         (
             "AWS::Logs::LogStream",
             "/aws/lambda/orders:2026/12/07/[$LATEST]9f1c",
@@ -995,3 +1005,4 @@ fn defaults_of_one_account_and_region_never_decide_records_elsewhere() -> Result
 }
 
 mod owned;
+mod services;

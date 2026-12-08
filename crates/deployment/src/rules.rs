@@ -2,12 +2,17 @@
 //! excluded outright, or decided from fields of their stored record.
 
 use crate::Deployment;
-use crate::evidence::{AWS_ALIAS_PREFIX, AWS_ROLE_PATHS};
+use crate::evidence::{AWS_ALIAS_PREFIX, QUICK_SETUP_ROLES};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Test {
     In(&'static [&'static str]),
     Prefix(&'static [&'static str]),
+    /// The last `/`-separated segment starts with `prefix` and ends with `suffix`.
+    Segment {
+        prefix: &'static str,
+        suffix: &'static str,
+    },
     Account,
 }
 
@@ -16,6 +21,10 @@ impl Test {
         match self {
             Self::In(values) => values.contains(&text),
             Self::Prefix(prefixes) => prefixes.iter().any(|prefix| text.starts_with(prefix)),
+            Self::Segment { prefix, suffix } => {
+                let segment = text.rsplit('/').next().unwrap_or(text);
+                segment.starts_with(prefix) && segment.ends_with(suffix)
+            }
             Self::Account => text == account,
         }
     }
@@ -85,6 +94,8 @@ pub(crate) enum Rule {
         engine: Engine,
         name: &'static str,
     },
+    /// An IAM role: excluded when AWS created it (reserved paths, Quick Setup).
+    Role,
     RolePolicy,
     KmsKey,
 }
@@ -224,7 +235,6 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
         | "AWS::ApiOnly::OrganizationsRoot"
         | "AWS::ApiOnly::PaymentsPaymentInstrument"
         | "AWS::ApiOnly::SecurityHubOrganizationAdministrator"
-        | "AWS::ApiOnly::SSOAccountAssignment"
         | "AWS::ApiOnly::SSOProvisionedAccount"
         | "AWS::CloudWatch::OTelEnrichment"
         | "AWS::Organizations::Organization"
@@ -242,7 +252,26 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
         | "AWS::DocDB::DBSubnetGroup"
         | "AWS::Neptune::DBSubnetGroup" => Rule::Always(Excluded),
         "AWS::EC2::NetworkInterface" => Rule::NetworkInterface,
-        "AWS::IAM::Role" => aws_default(&["Path"], Test::Prefix(AWS_ROLE_PATHS)),
+        "AWS::IAM::Role" => Rule::Role,
+        // Systems Manager Quick Setup provisions these on the owner's behalf.
+        "AWS::IAM::InstanceProfile" => {
+            aws_default(&["InstanceProfileName"], Test::In(QUICK_SETUP_ROLES))
+        }
+        "AWS::SSM::Association" => {
+            aws_default(&["AssociationName"], Test::Prefix(&["SystemAssociationFor"]))
+        }
+        // IAM Identity Center creates its SAML provider in every member account.
+        "AWS::IAM::SAMLProvider" => aws_default(
+            &["Arn"],
+            Test::Segment {
+                prefix: "AWSSSO_",
+                suffix: "_DO_NOT_DELETE",
+            },
+        ),
+        // API Gateway's console creates this group on first use.
+        "AWS::Logs::LogGroup" => {
+            aws_default(&["logGroupName"], Test::In(&["/aws/apigateway/welcome"]))
+        }
         "AWS::IAM::RolePolicy" => Rule::RolePolicy,
         "AWS::IAM::ManagedPolicy" => aws_default(&["Arn"], Test::Prefix(&["arn:aws:iam::aws:"])),
         "AWS::SSM::Document" => Rule::Text {
@@ -324,17 +353,35 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             terminal: &["DELETING", "DELETED", "FAILED"],
             owner_path: None,
         },
-        "AWS::CloudFormation::Stack" | "AWS::ApiOnly::CloudFormationStack" => Rule::Text {
+        // The stack object exists while its child resources change; listing
+        // APIs also return deleted stacks and unexecuted change sets.
+        "AWS::CloudFormation::Stack" | "AWS::ApiOnly::CloudFormationStack" => Rule::Lifecycle {
             path: &["StackStatus"],
-            test: Test::In(&[
+            present: &[
+                "CREATE_IN_PROGRESS",
+                "CREATE_FAILED",
                 "CREATE_COMPLETE",
+                "ROLLBACK_IN_PROGRESS",
+                "ROLLBACK_FAILED",
+                "ROLLBACK_COMPLETE",
+                "DELETE_IN_PROGRESS",
+                "DELETE_FAILED",
+                "UPDATE_IN_PROGRESS",
+                "UPDATE_COMPLETE_CLEANUP_IN_PROGRESS",
                 "UPDATE_COMPLETE",
+                "UPDATE_FAILED",
+                "UPDATE_ROLLBACK_IN_PROGRESS",
+                "UPDATE_ROLLBACK_FAILED",
+                "UPDATE_ROLLBACK_COMPLETE_CLEANUP_IN_PROGRESS",
                 "UPDATE_ROLLBACK_COMPLETE",
+                "IMPORT_IN_PROGRESS",
                 "IMPORT_COMPLETE",
+                "IMPORT_ROLLBACK_IN_PROGRESS",
+                "IMPORT_ROLLBACK_FAILED",
                 "IMPORT_ROLLBACK_COMPLETE",
-            ]),
-            matched: Deployed,
-            unmatched: Excluded,
+            ],
+            terminal: &["DELETE_COMPLETE", "REVIEW_IN_PROGRESS"],
+            owner_path: None,
         },
         "AWS::ElastiCache::ParameterGroup" => {
             aws_default(&["CacheParameterGroupName"], Test::Prefix(&["default."]))
@@ -437,6 +484,8 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
         | "AWS::CloudFront::Function"
         | "AWS::CloudFront::OriginAccessControl"
         | "AWS::CloudWatch::Alarm"
+        | "AWS::CloudWatch::CompositeAlarm"
+        | "AWS::CloudWatch::LogAlarm"
         | "AWS::Cognito::UserPool"
         | "AWS::Cognito::UserPoolClient"
         | "AWS::Cognito::UserPoolGroup"
@@ -455,12 +504,9 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
         | "AWS::GuardDuty::Detector"
         | "AWS::IAM::AccessKey"
         | "AWS::IAM::VirtualMFADevice"
-        | "AWS::IAM::InstanceProfile"
         | "AWS::IAM::OIDCProvider"
-        | "AWS::IAM::SAMLProvider"
         | "AWS::IAM::User"
         | "AWS::Logs::DeliverySource"
-        | "AWS::Logs::LogGroup"
         | "AWS::Lambda::Function"
         | "AWS::RDS::DBInstance"
         | "AWS::RDS::DBCluster"
@@ -470,9 +516,9 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
         | "AWS::Scheduler::Schedule"
         | "AWS::SecretsManager::Secret"
         | "AWS::SecurityHub::Hub"
-        | "AWS::SSM::Association"
         | "AWS::SSO::Instance"
         | "AWS::SSO::PermissionSet"
+        | "AWS::ApiOnly::SSOAccountAssignment"
         | "AWS::SSM::Parameter"
         | "AWS::SNS::Topic"
         | "AWS::SNS::Subscription"

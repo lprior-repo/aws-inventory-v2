@@ -1,3 +1,5 @@
+use crate::naming::grouped;
+
 /// Kind namespace for records the collector reads from plain APIs rather than
 /// from a reviewed CloudFormation resource type.
 const API_ONLY_KIND_PREFIX: &str = "AWS::ApiOnly::";
@@ -50,6 +52,9 @@ pub struct Estate {
     pub excluded: u64,
     /// Stored records whose kind has no deployment rule yet.
     pub unclassified: u64,
+    /// Stored records whose body or evidence could not be read, so the rule
+    /// could not decide; never shown as deployed.
+    pub unreadable: u64,
     /// True when the edge scan stopped at its budget before reading every edge.
     pub edges_truncated: bool,
 }
@@ -434,8 +439,8 @@ impl Data {
         )
     }
 
-    /// One quiet line under the table: what is listed, how much of it is
-    /// loaded, and how many stored records are not deployed resources.
+    /// The table's status: what is listed and how much of it is loaded
+    /// (`258 deployed`, `400 of 1,201 deployed · 100 shown`).
     pub fn status_line(&self) -> String {
         if self.loading {
             return "Loading inventory…".to_owned();
@@ -456,31 +461,48 @@ impl Data {
         let mut line = if unfiltered && self.total_matching == 0 {
             "No deployed resources".to_owned()
         } else if unfiltered {
-            plural(self.total_matching, "resource")
+            format!("{} deployed", grouped(self.total_matching))
         } else {
             format!(
-                "{} of {}",
-                self.total_matching,
-                plural(self.counts.resources, "resource")
+                "{} of {} deployed",
+                grouped(self.total_matching),
+                grouped(self.counts.resources)
             )
         };
         let shown = u64::try_from(self.rows.len()).unwrap_or(u64::MAX);
         if shown < self.total_matching {
-            line.push_str(&format!(" · {shown} shown"));
+            line.push_str(&format!(" · {} shown", grouped(shown)));
         }
         if self.more_pending {
             line.push_str(" · Loading more…");
-            return line;
-        }
-        let hidden = self
-            .estate
-            .excluded
-            .saturating_add(self.estate.unclassified);
-        if unfiltered && hidden > 0 {
-            let records = if hidden == 1 { "record" } else { "records" };
-            line.push_str(&format!(" · {hidden} other {records} hidden"));
         }
         line
+    }
+
+    /// The quiet note beside an unfiltered status: stored records that are
+    /// not listed (`11,910 not shown · 6 couldn't be classified`). Empty
+    /// when filtered, loading or failed.
+    pub fn hidden_note(&self) -> String {
+        let quiet = self.loading || self.more_pending || self.error.is_some();
+        if quiet || self.filter != Filter::default() {
+            return String::new();
+        }
+        let Estate {
+            excluded,
+            unclassified,
+            unreadable,
+            ..
+        } = self.estate;
+        [
+            (excluded, "not shown"),
+            (unclassified, "couldn't be classified"),
+            (unreadable, "couldn't be read"),
+        ]
+        .into_iter()
+        .filter(|&(count, _)| count > 0)
+        .map(|(count, what)| format!("{} {what}", grouped(count)))
+        .collect::<Vec<_>>()
+        .join(" · ")
     }
 
     pub fn options(&self, facet: Facet) -> Vec<String> {
@@ -494,11 +516,8 @@ impl Data {
 
 /// `count` and `noun`, with an `s` unless there is exactly one.
 fn plural(count: u64, noun: &str) -> String {
-    if count == 1 {
-        format!("1 {noun}")
-    } else {
-        format!("{count} {noun}s")
-    }
+    let many = format!("{noun}s");
+    crate::naming::counted(count, noun, &many)
 }
 
 fn add_option(values: &mut Vec<String>, value: &str) {

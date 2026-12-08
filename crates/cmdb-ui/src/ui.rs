@@ -58,7 +58,6 @@ script_mod! {
                                 table_tab := WorkspaceTab{text: "Inventory"}
                                 graph_tab := WorkspaceTab{text: "Topology"}
                                 estate_tab := WorkspaceTab{text: "Estate"}
-                                map_focus := WorkspaceTab{visible: false text: "Map focus"}
                                 investigate_tab := WorkspaceTab{text: "Investigation"}
                                 saved_tab := WorkspaceTab{text: "Saved views"}
                             }
@@ -87,60 +86,6 @@ script_mod! {
                     inventory_workspace := View{
                         width: Fill height: Fill
                         flow: Down spacing: 0
-                        explorer_header := SolidView{
-                            width: Fill height: Fit
-                            flow: Right spacing: 16 align: Align{y: 0.5}
-                            padding: Inset{left: 24 right: 24 top: 8 bottom: 8}
-                            draw_bg.color: #0b1c29
-                            Label{
-                                text: "Resource explorer"
-                                draw_text.color: #e8f2ff
-                                draw_text.text_style: theme.font_title_s
-                            }
-                            Filler{}
-                        fleet_metrics := View{
-                            width: Fit height: Fit
-                            flow: Right spacing: 8
-                            RoundedView{
-                                width: 88 height: Fit flow: Down spacing: 2
-                                padding: Inset{left: 11 right: 8 top: 8 bottom: 6}
-                                draw_bg.color: #122a39
-                                draw_bg.border_color: #203d4c
-                                draw_bg.border_radius: theme.radius_s
-                                metric_accounts := mod.widgets.MetricValue{}
-                                mod.widgets.MetricCaption{text: "ACCOUNTS"}
-                            }
-                            RoundedView{
-                                width: 88 height: Fit flow: Down spacing: 2
-                                padding: Inset{left: 11 right: 8 top: 8 bottom: 6}
-                                draw_bg.color: #122a39
-                                draw_bg.border_color: #203d4c
-                                draw_bg.border_radius: theme.radius_s
-                                metric_regions := mod.widgets.MetricValue{}
-                                mod.widgets.MetricCaption{text: "REGIONS"}
-                            }
-                            RoundedView{
-                                width: 88 height: Fit flow: Down spacing: 2
-                                padding: Inset{left: 11 right: 8 top: 8 bottom: 6}
-                                draw_bg.color: #122a39
-                                draw_bg.border_color: #203d4c
-                                draw_bg.border_radius: theme.radius_s
-                                metric_services := mod.widgets.MetricValue{}
-                                mod.widgets.MetricCaption{text: "SERVICES"}
-                            }
-                            RoundedView{
-                                width: 88 height: Fit flow: Down spacing: 2
-                                padding: Inset{left: 11 right: 8 top: 8 bottom: 6}
-                                draw_bg.color: #122a39
-                                draw_bg.border_color: #203d4c
-                                draw_bg.border_radius: theme.radius_s
-                                metric_resources := mod.widgets.MetricValue{}
-                                mod.widgets.MetricCaption{text: "RESOURCES"}
-                            }
-                        }
-                        }
-                    SolidView{width: Fill height: 1 draw_bg.color: #214454}
-
 
                     View{
                         width: Fill height: Fill
@@ -253,11 +198,18 @@ script_mod! {
                                     draw_text.text_style: theme.font_title_s
                                 }
                                 table_status := Label{
+                                    width: Fit height: Fit
+                                    max_lines: 1
+                                    text: ""
+                                    draw_text.color: theme.color_text
+                                    draw_text.text_style: theme.font_body_s
+                                }
+                                table_note := Label{
                                     width: Fill height: Fit
                                     max_lines: 1
                                     text_overflow: Ellipsis
                                     text: ""
-                                    draw_text.color: theme.color_text_meta
+                                    draw_text.color: theme.color_text_placeholder
                                     draw_text.text_style: theme.font_body_s
                                 }
                                 estate_status := Label{
@@ -287,21 +239,21 @@ script_mod! {
                                 draw_bg.color: #0e2332
                                 // Same cell structure as the table rows (sized View around a
                                 // Fill-width label) so header text and row text share columns.
-                                View{width: mod.widgets.cmdb_col_account height: Fit
-                                    ColumnHead{width: Fill text: "ACCOUNT"}
+                                View{width: Fill height: Fit padding: Inset{right: 16}
+                                    ColumnHead{width: Fill text: "NAME"}
+                                }
+                                View{width: Fill height: Fit padding: Inset{right: 16}
+                                    ColumnHead{width: Fill text: "ID"}
+                                }
+                                View{width: mod.widgets.cmdb_col_kind height: Fit padding: Inset{right: 16}
+                                    ColumnHead{width: Fill text: "KIND"}
                                 }
                                 View{width: mod.widgets.cmdb_col_region height: Fit
                                     ColumnHead{width: Fill text: "REGION"}
                                 }
-                                View{width: mod.widgets.cmdb_col_kind height: Fit
-                                    ColumnHead{width: Fill text: "KIND"}
+                                account_head := View{width: mod.widgets.cmdb_col_account height: Fit
+                                    ColumnHead{width: Fill text: "ACCOUNT"}
                                 }
-                                View{
-                                    width: Fill height: Fit
-                                    padding: Inset{right: 12}
-                                    ColumnHead{width: Fill text: "ID"}
-                                }
-                                ColumnHead{width: Fill text: "NAME"}
                             }
                             SolidView{width: Fill height: 1 draw_bg.color: #214454}
 
@@ -340,10 +292,11 @@ script_mod! {
                                             }
                                             fit_graph := mod.widgets.InspectorAction{text: "Fit"}
                                             trace_graph := mod.widgets.InspectorAction{text: "Trace"}
+                                            map_focus := mod.widgets.InspectorAction{text: "Map focus"}
                                             Label{
                                                 width: Fit height: Fit
                                                 text: "Drag to pan · Scroll to zoom · Double-click to trace"
-                                                draw_text.color: theme.color_text_meta
+                                                draw_text.color: theme.color_text_placeholder
                                                 draw_text.text_style: theme.font_body_s
                                             }
                                         }

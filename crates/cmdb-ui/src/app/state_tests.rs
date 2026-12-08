@@ -76,7 +76,7 @@ fn given_failed_truncated_graph_when_inventory_recovers_then_details_and_graph_s
 
     assert_eq!(data.visible_len(), 1);
     assert_eq!(data.selected_row().map(|row| row.id.as_str()), Some("new"));
-    assert_eq!(data.status_line(), "3 of 9 resources · 1 shown");
+    assert_eq!(data.status_line(), "3 of 9 deployed · 1 shown");
     assert_eq!(data.total_len(), 9);
     assert!(!data.graph_status().contains("offline"));
     assert!(!data.graph_status().contains("truncated"));
@@ -135,7 +135,7 @@ fn given_visible_inventory_when_database_fails_then_old_rows_are_not_presented_a
         false,
         None,
     );
-    assert_eq!(data.status_line(), "1 of 1 resource");
+    assert_eq!(data.status_line(), "1 deployed");
     assert_eq!(
         data.selected_row().map(|row| row.id.as_str()),
         Some("recovered")

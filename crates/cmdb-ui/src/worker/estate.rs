@@ -8,10 +8,13 @@ use crate::data::{Counts, Edge, Estate, Filter, Row};
 use cmdb_view::DatabaseSnapshot;
 use inventory_core::catalog::Catalog;
 use inventory_core::inventory::ResourceKey;
-use inventory_deployment::{ClassifyError, Deployment, Evidence, Stored, needs_evidence};
-use inventory_read::model::{GraphNode, MAX_PAGE_LIMIT, resource_key};
-use inventory_read::pg::Revision;
+use inventory_deployment::{ClassifyError, Deployment, Evidence, Stored};
+use inventory_read::model::{MAX_PAGE_LIMIT, resource_key};
+use inventory_read::pg::{RecordRef, Revision};
 use std::collections::{BTreeSet, HashSet};
+
+/// Account, Region, kind and id of one stored record.
+type RecordId = [String; 4];
 
 /// Decides whether one stored record is deployed, given the evidence other
 /// records of the whole snapshot hold.
@@ -29,7 +32,7 @@ const CONTAINMENT_PROVENANCE: &str = "listed-within";
 
 pub(super) const NO_CATALOG: &str =
     "Can't tell which resources are deployed · This database has no AWS service catalog.";
-const UNREADABLE_CATALOG: &str =
+pub(super) const UNREADABLE_CATALOG: &str =
     "Can't tell which resources are deployed · This database's AWS service catalog can't be read.";
 
 /// The result of the last classification pass.
@@ -40,6 +43,8 @@ pub(super) struct Deployed {
     keys: Vec<ResourceKey>,
     excluded: u64,
     unclassified: u64,
+    /// Records whose body or evidence the rule could not read; never deployed.
+    unreadable: u64,
     /// Set when the rule cannot run at all, so nothing is shown (fail closed).
     unavailable: Option<&'static str>,
     /// Deployed rows as of the last refresh, in table order.
@@ -47,11 +52,6 @@ pub(super) struct Deployed {
 }
 
 impl Deployed {
-    /// Whether a classification pass has completed.
-    pub(super) fn is_classified(&self) -> bool {
-        self.revision.is_some()
-    }
-
     /// Whether the stored content at `revision` needs a new pass before listing rows.
     pub(super) fn is_stale(&self, revision: &Revision) -> bool {
         self.revision.as_ref() != Some(revision)
@@ -76,9 +76,11 @@ impl Deployed {
 
     /// Classifies every stored record of the snapshot with `rule`.
     ///
-    /// One pass reads every record; records whose rule needs the snapshot's
-    /// VPCs, default security groups, roles or key aliases are kept aside and
-    /// classified once the pass has observed all of them.
+    /// A first pass reads only the VPCs, security groups, roles and key aliases
+    /// the rule's evidence needs; a second pass classifies every record. Each
+    /// pass holds at most one batch of record bodies. A record whose body the
+    /// evidence pass or the rule cannot read is counted unreadable, never
+    /// deployed.
     pub(super) async fn classify(
         snapshot: &mut DatabaseSnapshot,
         rule: DeploymentRule,
@@ -97,67 +99,61 @@ impl Deployed {
         let Ok(catalog) = Catalog::borrow(&bytes) else {
             return Ok(unavailable(UNREADABLE_CATALOG));
         };
+        let mut evidence = Evidence::default();
+        // Records the evidence pass could not read; rare, so held by id.
+        let mut unobserved: HashSet<RecordId> = HashSet::new();
+        snapshot
+            .visit_records_where(RECORD_BATCH, Evidence::observes, |record| {
+                let stored = stored(&record);
+                if evidence.observe(stored, catalog).is_err() {
+                    unobserved.insert(
+                        [record.account, record.region, record.kind, record.id].map(str::to_owned),
+                    );
+                }
+            })
+            .await
+            .map_err(|error| error.to_string())?;
         let mut pass = Self {
             revision: Some(revision),
             ..Self::default()
         };
         let mut invalid = None;
-        let mut evidence = Evidence::default();
-        let mut deferred = Vec::new();
         snapshot
             .visit_records(RECORD_BATCH, |record| {
-                let stored = Stored {
-                    account: record.account,
-                    region: record.region,
-                    kind: record.kind,
-                    id: record.id,
-                    record: record.record,
-                };
-                // A record observe cannot read fails the rule below too, so it is counted unclassified.
-                let _unreadable = evidence.observe(stored, catalog).is_err();
                 let parts = [record.account, record.region, record.kind, record.id];
-                if needs_evidence(record.kind) {
-                    deferred.push((parts.map(str::to_owned), record.record.to_vec()));
-                } else {
-                    pass.tally(rule(stored, catalog, &evidence), parts, &mut invalid);
-                }
+                let result =
+                    if !unobserved.is_empty() && unobserved.contains(&parts.map(str::to_owned)) {
+                        None
+                    } else {
+                        rule(stored(&record), catalog, &evidence).ok()
+                    };
+                pass.tally(result, parts, &mut invalid);
             })
             .await
             .map_err(|error| error.to_string())?;
-        for (parts, record) in &deferred {
-            let [account, region, kind, id] = parts;
-            let stored = Stored {
-                account,
-                region,
-                kind,
-                id,
-                record,
-            };
-            let result = rule(stored, catalog, &evidence);
-            pass.tally(result, parts.each_ref().map(String::as_str), &mut invalid);
-        }
         invalid.map_or(Ok(pass), Err)
     }
 
-    /// Counts one classified record; `parts` is its account, Region, kind and id.
+    /// Counts one classified record; `parts` is its account, Region, kind and
+    /// id, and `None` means the record could not be read.
     fn tally(
         &mut self,
-        result: Result<Deployment, ClassifyError>,
+        result: Option<Deployment>,
         parts: [&str; 4],
         invalid: &mut Option<String>,
     ) {
         match result {
-            Ok(Deployment::Deployed) => match resource_key(parts) {
+            Some(Deployment::Deployed) => match resource_key(parts) {
                 Ok(key) => self.keys.push(key),
                 Err(error) => {
                     invalid.get_or_insert_with(|| error.to_string());
                 }
             },
-            Ok(Deployment::Excluded) => self.excluded = self.excluded.saturating_add(1),
-            // A record the rule cannot read is never shown as deployed.
-            Ok(Deployment::Unclassified) | Err(_) => {
+            Some(Deployment::Excluded) => self.excluded = self.excluded.saturating_add(1),
+            Some(Deployment::Unclassified) => {
                 self.unclassified = self.unclassified.saturating_add(1);
             }
+            None => self.unreadable = self.unreadable.saturating_add(1),
         }
     }
 
@@ -199,6 +195,7 @@ impl Deployed {
             edges: Vec::new(),
             excluded: self.excluded,
             unclassified: self.unclassified,
+            unreadable: self.unreadable,
             edges_truncated: false,
         };
         let error = self.collect_edges(snapshot, &mut estate).await.err();
@@ -215,38 +212,43 @@ impl Deployed {
         let mut seen = HashSet::new();
         // Resources a recorded relationship already connects, in either direction.
         let mut connected = HashSet::new();
-        for row in &self.rows {
-            let budget = MAX_ESTATE_EDGES.saturating_sub(estate.edges.len());
-            if budget == 0 {
-                estate.edges_truncated = true;
-                break;
-            }
-            let node = GraphNode {
-                account: row.account.clone(),
-                region: row.region.clone(),
-                kind: row.kind.clone(),
-                id: row.id.clone(),
-            };
-            let (edges, more) = snapshot
-                .outgoing_edges(&node, budget.min(MAX_PAGE_LIMIT))
-                .await
-                .map_err(|error| format!("Couldn't read connections · {error}"))?;
-            estate.edges_truncated |= more;
-            for edge in edges {
-                let to = graph_node_key(&edge.to)?;
-                if deployed.contains(to.as_str())
-                    && seen.insert((row.key.clone(), to.clone(), edge.relation.clone()))
+        let mut invalid = None;
+        snapshot
+            .visit_edges(MAX_PAGE_LIMIT, |edge| {
+                let (from, to) = match (graph_node_key(&edge.from), graph_node_key(&edge.to)) {
+                    (Ok(from), Ok(to)) => (from, to),
+                    (Err(error), _) | (_, Err(error)) => {
+                        invalid = Some(error);
+                        return false;
+                    }
+                };
+                if !deployed.contains(from.as_str())
+                    || !deployed.contains(to.as_str())
+                    || !seen.insert((from.clone(), to.clone(), edge.relation.clone()))
                 {
-                    connected.insert((row.key.clone(), to.clone()));
-                    connected.insert((to.clone(), row.key.clone()));
-                    estate.edges.push(Edge {
-                        from: row.key.clone(),
-                        to,
-                        label: edge.relation,
-                        provenance: edge.provenance,
-                    });
+                    return true;
                 }
-            }
+                if estate.edges.len() >= MAX_ESTATE_EDGES {
+                    estate.edges_truncated = true;
+                    return false;
+                }
+                connected.insert((from.clone(), to.clone()));
+                connected.insert((to.clone(), from.clone()));
+                estate.edges.push(Edge {
+                    from,
+                    to,
+                    label: edge.relation.clone(),
+                    provenance: edge.provenance.clone(),
+                });
+                true
+            })
+            .await
+            .map_err(|error| format!("Couldn't read connections · {error}"))?;
+        if let Some(error) = invalid {
+            return Err(error);
+        }
+        if estate.edges_truncated {
+            return Ok(());
         }
         // A containment link adds a connection only between deployed resources
         // no recorded relationship already joins.
@@ -286,7 +288,21 @@ impl Deployed {
 
     /// Deployed rows matching `filter`, in table order.
     pub(super) fn matching<'a>(&'a self, filter: &'a Filter) -> impl Iterator<Item = &'a Row> {
-        self.rows.iter().filter(move |row| matches(row, filter))
+        // One buffer holds each row's searchable text in turn.
+        let mut text = String::new();
+        self.rows
+            .iter()
+            .filter(move |row| matches(row, filter, &mut text))
+    }
+}
+
+fn stored<'a>(record: &RecordRef<'a>) -> Stored<'a> {
+    Stored {
+        account: record.account,
+        region: record.region,
+        kind: record.kind,
+        id: record.id,
+        record: record.record,
     }
 }
 
@@ -295,8 +311,9 @@ fn count(len: usize) -> u64 {
 }
 
 /// The table filter: exact account, Region and kind; ASCII case-insensitive
-/// text over name, id and kind; exact tag key with an optional exact value.
-fn matches(row: &Row, filter: &Filter) -> bool {
+/// text anywhere in `name id kind`, as the stored-row search matched; exact
+/// tag key with an optional exact value. `text` is scratch space.
+fn matches(row: &Row, filter: &Filter, text: &mut String) -> bool {
     filter
         .account
         .as_ref()
@@ -306,10 +323,16 @@ fn matches(row: &Row, filter: &Filter) -> bool {
             .as_ref()
             .is_none_or(|region| *region == row.region)
         && filter.kind.as_ref().is_none_or(|kind| *kind == row.kind)
-        && (filter.query.is_empty()
-            || [&row.name, &row.id, &row.kind]
-                .iter()
-                .any(|field| contains_ignore_ascii_case(field, &filter.query)))
+        && (filter.query.is_empty() || {
+            text.clear();
+            for (index, field) in [&row.name, &row.id, &row.kind].into_iter().enumerate() {
+                if index > 0 {
+                    text.push(' ');
+                }
+                text.push_str(field);
+            }
+            contains_ignore_ascii_case(text, &filter.query)
+        })
         && filter.tag.as_ref().is_none_or(|tag| {
             row.tags.iter().any(|stored| {
                 stored.key == tag.key

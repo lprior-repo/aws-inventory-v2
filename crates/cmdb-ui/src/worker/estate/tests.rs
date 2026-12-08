@@ -82,6 +82,9 @@ fn given_mixed_case_query_when_filtering_then_name_id_and_kind_match_ascii_case_
     assert_eq!(ids(&estate, &query("SUBNET-9")), ["subnet-9"]);
     assert_eq!(ids(&estate, &query("ec2::")), ["vpc-1", "subnet-9"]);
     assert!(ids(&estate, &query("rds")).is_empty());
+    // The text spans fields as `name id kind`, like the stored-row search.
+    assert_eq!(ids(&estate, &query("vpc vpc-1 aws::ec2")), ["vpc-1"]);
+    assert_eq!(ids(&estate, &query("logs AWS::S3")), ["logs"]);
 }
 
 #[test]

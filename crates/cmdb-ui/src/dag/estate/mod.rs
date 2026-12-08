@@ -13,7 +13,7 @@ use makepad_widgets::*;
 
 use self::model::EstateModel;
 use crate::dag::motion::{Camera, MAX_STEP};
-use crate::dag::view::ViewTransform;
+use crate::dag::view::{MIN_SCALE, ViewTransform};
 use crate::dag::widget::{DrawDagLine, DrawDagNode};
 use crate::data::Estate;
 
@@ -122,6 +122,17 @@ pub struct EstateMap {
     /// overlap one are skipped. Reused across frames.
     #[rust]
     placed: Vec<Rect>,
+    /// Last pointer position over the map, for re-hitting after the view
+    /// moves under a still pointer.
+    #[rust]
+    pointer: Option<DVec2>,
+    /// Every dot in label order with where its name went this frame.
+    #[rust]
+    labels: Vec<paint::LabelSlot>,
+    /// The legend plate over the canvas; empty when there is no legend.
+    /// Dots under it are neither labelled nor hit.
+    #[rust]
+    legend_rect: Rect,
 }
 
 impl EstateMap {
@@ -136,10 +147,9 @@ impl EstateMap {
             }
             EstateState::Ready => String::new(),
         };
-        let fingerprint = model::fingerprint(estate);
-        let unchanged = fingerprint == self.model.fingerprint()
-            && self.model.layout().node_count() == estate.nodes.len();
-        if unchanged {
+        // The fingerprint covers every row (drawn or not), so an unchanged
+        // estate never relays out, refits or drops the hover.
+        if model::fingerprint(estate) == self.model.fingerprint() {
             self.redraw(cx);
             return false;
         }
@@ -182,6 +192,7 @@ impl EstateMap {
         if self.reduced_motion || self.map_rect.size.x < 1.0 {
             self.camera.stop();
             self.view = home;
+            self.hover_at_pointer();
             self.redraw(cx);
         } else {
             self.camera.glide_to(self.view, home);
@@ -201,7 +212,20 @@ impl EstateMap {
 
     fn home_view(&self) -> ViewTransform {
         let layout = self.model.layout();
-        ViewTransform::fit(self.map_rect, layout.width(), layout.height())
+        ViewTransform::fit_within(
+            self.map_rect,
+            layout.width(),
+            layout.height(),
+            self.min_scale(),
+        )
+    }
+
+    /// How far out the map may zoom: the shared floor, or lower when that is
+    /// what framing the whole estate takes.
+    fn min_scale(&self) -> f32 {
+        let layout = self.model.layout();
+        ViewTransform::fit_scale(self.map_rect, layout.width(), layout.height())
+            .map_or(MIN_SCALE, |fit| fit.min(MIN_SCALE))
     }
 
     fn bounded(&self, view: ViewTransform) -> ViewTransform {
@@ -221,6 +245,7 @@ impl EstateMap {
         if self.camera.is_active() {
             let stepped = self.camera.step(self.view, self.map_rect, dt);
             self.view = self.bounded(stepped);
+            self.hover_at_pointer();
             self.redraw(cx);
         }
         if self.camera.is_active() {
@@ -231,15 +256,8 @@ impl EstateMap {
     }
 
     fn set_hover(&mut self, cx: &mut Cx, node: Option<usize>) {
-        if node == self.hover {
+        if !self.apply_hover(node) {
             return;
-        }
-        if let Some(old) = self.hover {
-            self.light(old, false);
-        }
-        self.hover = node;
-        if let Some(new) = node {
-            self.light(new, true);
         }
         cx.set_cursor(if node.is_some() {
             MouseCursor::Hand
@@ -249,34 +267,74 @@ impl EstateMap {
         self.redraw(cx);
     }
 
-    fn light(&mut self, node: usize, on: bool) {
-        let Self { model, lit, .. } = self;
-        if let Some(flag) = lit.get_mut(node) {
-            *flag = on;
+    /// Hover `node` and light its neighbourhood; returns whether it changed.
+    fn apply_hover(&mut self, node: Option<usize>) -> bool {
+        if node == self.hover {
+            return false;
         }
-        for &next in model.layout().neighbours_of(node) {
-            if let Some(flag) = lit.get_mut(next) {
-                *flag = on;
-            }
-        }
+        relight(&mut self.lit, self.model.layout(), self.hover, node);
+        self.hover = node;
+        true
+    }
+
+    /// Re-hit the dot under the still pointer after the view moved beneath
+    /// it (glide, fling, zoom, fit, resize); returns whether hover changed.
+    fn hover_at_pointer(&mut self) -> bool {
+        let node = match (self.pointer, self.drag) {
+            (Some(abs), None) => input::hit(self, abs),
+            _ => None,
+        };
+        self.apply_hover(node)
     }
 
     fn is_lit(&self, node: usize) -> bool {
         self.lit.get(node).copied().unwrap_or(false)
     }
 
-    /// Split the canvas into the legend column and the map viewport.
+    /// Split the canvas: on a wide canvas the map frames itself right of the
+    /// legend column, though it still draws and pans across the whole
+    /// canvas under the compact legend plate. A narrower canvas gives the map
+    /// its full width and floats the legend over it; the narrowest drops it.
     fn split(&mut self, rect: Rect) {
         let legend = model::legend_width(&self.model);
-        let legend = if rect.size.x >= legend * 3.0 {
+        let column = if rect.size.x >= legend * 4.5 {
+            legend
+        } else {
+            0.0
+        };
+        let plate = if rect.size.x >= legend * 2.5 {
             legend
         } else {
             0.0
         };
         self.map_rect = Rect {
-            pos: dvec2(rect.pos.x + legend, rect.pos.y),
-            size: dvec2((rect.size.x - legend).max(0.0), rect.size.y),
+            pos: dvec2(rect.pos.x + column, rect.pos.y),
+            size: dvec2((rect.size.x - column).max(0.0), rect.size.y),
         };
+        self.legend_rect = paint::legend_rect(rect, plate, self.model.legend().len());
+    }
+}
+
+/// Move the lit neighbourhood from the `old` hovered dot to the `new` one:
+/// afterwards exactly `new` and its neighbours are lit.
+pub(super) fn relight(
+    lit: &mut [bool],
+    layout: &layout::EstateLayout,
+    old: Option<usize>,
+    new: Option<usize>,
+) {
+    for (node, on) in [(old, false), (new, true)] {
+        let Some(node) = node else {
+            continue;
+        };
+        if let Some(flag) = lit.get_mut(node) {
+            *flag = on;
+        }
+        for &next in layout.neighbours_of(node) {
+            if let Some(flag) = lit.get_mut(next) {
+                *flag = on;
+            }
+        }
     }
 }
 
@@ -289,7 +347,8 @@ impl Widget for EstateMap {
         let previous = self.map_rect;
         self.split(self.rect);
         let resized = previous.size != self.map_rect.size && previous.size.x > 1.0;
-        if self.needs_fit || (resized && self.at_home) {
+        let refit = self.needs_fit || (resized && self.at_home);
+        if refit {
             self.camera.stop();
             self.view = self.home_view();
             self.needs_fit = false;
@@ -297,6 +356,10 @@ impl Widget for EstateMap {
         } else if resized {
             self.camera.stop();
             self.view = self.bounded(self.view.resized(previous, self.map_rect));
+        }
+        if refit || resized {
+            // Painting follows, so no extra redraw is needed.
+            self.hover_at_pointer();
         }
         self.paint(cx);
         DrawStep::done()

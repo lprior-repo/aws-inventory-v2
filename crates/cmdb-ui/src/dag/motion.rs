@@ -36,6 +36,7 @@ pub fn ease_out_cubic(t: f64) -> f64 {
 struct Zoom {
     target: f32,
     anchor: DVec2,
+    floor: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,12 +83,20 @@ impl Camera {
     /// Queue a zoom by `factor` around `anchor`; repeated wheel ticks compound
     /// on the pending target so fast scrolling stays proportional.
     pub fn zoom_by(&mut self, current: ViewTransform, factor: f32, anchor: DVec2) {
+        self.zoom_within(current, factor, anchor, MIN_SCALE);
+    }
+
+    /// [`Self::zoom_by`] that may zoom out to `floor` instead of
+    /// [`MIN_SCALE`] (a canvas whose fit is smaller than the shared floor).
+    pub fn zoom_within(&mut self, current: ViewTransform, factor: f32, anchor: DVec2, floor: f32) {
         self.glide = None;
         self.inertia = DVec2::default();
+        let floor = floor.min(MAX_SCALE);
         let base = self.zoom.map_or(current.scale, |zoom| zoom.target);
         self.zoom = Some(Zoom {
-            target: (base * factor).clamp(MIN_SCALE, MAX_SCALE),
+            target: (base * factor).clamp(floor, MAX_SCALE),
             anchor,
+            floor,
         });
     }
 
@@ -123,7 +132,7 @@ impl Camera {
                 scale = target;
                 self.zoom = None;
             }
-            view = view.zoomed(f32_of(scale / current), zoom.anchor, rect);
+            view = view.zoomed_within(f32_of(scale / current), zoom.anchor, rect, zoom.floor);
         }
         if self.inertia != DVec2::default() {
             // Exact travel under exponential decay over `dt`, so coasting

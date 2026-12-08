@@ -11,16 +11,18 @@ pub struct RecordRef<'a> {
     pub record: &'a [u8],
 }
 
-/// Identifies the stored content a classification pass read.
+/// Identifies the stored content a classification pass and its estate map read.
 ///
-/// Two revisions differ when a resource was added or removed, when a stored
-/// record was rewritten (every rewrite advances that resource's
-/// `last_changed`), or when the reviewed catalog was replaced.
+/// Two revisions differ when a resource, relationship, containment link or tag
+/// was added, removed or rewritten, or when the reviewed catalog was replaced:
+/// each table contributes its row count and an order-independent sum of a
+/// 60-bit MD5 prefix of every whole row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Revision {
-    resources: i64,
-    /// Sum of every resource's `last_changed`, as PostgreSQL `numeric` text.
-    changed: String,
+    /// Row counts of resources, edges, containment links and tags.
+    counts: [i64; 4],
+    /// Row hash sums of the same tables, as PostgreSQL `numeric` text.
+    hashes: [String; 4],
     catalog_digest: Option<Vec<u8>>,
 }
 
@@ -32,23 +34,36 @@ pub struct ParentLink {
 }
 
 impl Snapshot {
-    /// The revision of the stored resources and reviewed catalog, read with
-    /// one aggregate over `inventory.resources`.
+    /// The revision of the stored resources, relationships, containment
+    /// links, tags and reviewed catalog, read with one aggregate per table.
     ///
     /// # Errors
     /// Returns an error when the query fails.
     pub async fn revision(&mut self) -> Result<Revision, StoreError> {
         let row = sqlx::query(
-            "SELECT count(*) AS resources,\
-                    COALESCE(sum(last_changed),0)::text AS changed,\
+            "WITH r AS (SELECT count(*) n,COALESCE(sum(('x'||left(md5(x::text),15))::bit(60)::bigint),0)::text h FROM inventory.resources x),\
+                  e AS (SELECT count(*) n,COALESCE(sum(('x'||left(md5(x::text),15))::bit(60)::bigint),0)::text h FROM inventory.edges x),\
+                  p AS (SELECT count(*) n,COALESCE(sum(('x'||left(md5(x::text),15))::bit(60)::bigint),0)::text h FROM inventory.resource_parents x),\
+                  t AS (SELECT count(*) n,COALESCE(sum(('x'||left(md5(x::text),15))::bit(60)::bigint),0)::text h FROM inventory.tags x) \
+             SELECT r.n,r.h,e.n,e.h,p.n,p.h,t.n,t.h,\
                     (SELECT value FROM inventory.metadata WHERE key='catalog_digest') AS catalog_digest \
-             FROM inventory.resources",
+             FROM r,e,p,t",
         )
         .fetch_one(&mut *self.tx)
         .await?;
         Ok(Revision {
-            resources: row.try_get("resources")?,
-            changed: row.try_get("changed")?,
+            counts: [
+                row.try_get(0)?,
+                row.try_get(2)?,
+                row.try_get(4)?,
+                row.try_get(6)?,
+            ],
+            hashes: [
+                row.try_get(1)?,
+                row.try_get(3)?,
+                row.try_get(5)?,
+                row.try_get(7)?,
+            ],
             catalog_digest: row.try_get("catalog_digest")?,
         })
     }
@@ -117,6 +132,81 @@ impl Snapshot {
         }
     }
 
+    /// Visits every stored relationship between two different resources in
+    /// key order, reading keyset batches of `batch` edges; a relationship from
+    /// a resource to itself is skipped. `visit` returns `false` to stop.
+    ///
+    /// # Errors
+    /// Returns an error for an out-of-range batch size or a failed query.
+    pub async fn visit_edges(
+        &mut self,
+        batch: usize,
+        mut visit: impl FnMut(&GraphEdge) -> bool,
+    ) -> Result<(), StoreError> {
+        const EDGES: &str = "SELECT \
+                from_account COLLATE \"C\",from_region COLLATE \"C\",\
+                from_kind COLLATE \"C\",from_id COLLATE \"C\",\
+                to_account COLLATE \"C\",to_region COLLATE \"C\",\
+                to_kind COLLATE \"C\",to_id COLLATE \"C\",\
+                relation COLLATE \"C\",source COLLATE \"C\" \
+             FROM inventory.edges \
+             WHERE (from_account,from_region,from_kind,from_id) \
+                   IS DISTINCT FROM (to_account,to_region,to_kind,to_id) \
+               AND ($1::text IS NULL OR \
+                    (from_account COLLATE \"C\",from_region COLLATE \"C\",\
+                     from_kind COLLATE \"C\",from_id COLLATE \"C\",\
+                     to_account COLLATE \"C\",to_region COLLATE \"C\",\
+                     to_kind COLLATE \"C\",to_id COLLATE \"C\",\
+                     relation COLLATE \"C\",source COLLATE \"C\") \
+                    > ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)) \
+             ORDER BY 1,2,3,4,5,6,7,8,9,10 LIMIT $11";
+        let limit = i64::try_from(batch).map_err(|_| StoreError::PageLimit)?;
+        if limit == 0 {
+            return Err(StoreError::PageLimit);
+        }
+        let mut after: Option<GraphEdge> = None;
+        // Each batch strictly advances the keyset cursor, so the scan ends after
+        // at most edges/batch + 1 queries.
+        loop {
+            #[cfg(test)]
+            probes::query();
+            let mut query = sqlx::query(EDGES);
+            for node in [
+                after.as_ref().map(|edge| &edge.from),
+                after.as_ref().map(|edge| &edge.to),
+            ] {
+                query = query
+                    .bind(node.map(|node| node.account.as_str()))
+                    .bind(node.map(|node| node.region.as_str()))
+                    .bind(node.map(|node| node.kind.as_str()))
+                    .bind(node.map(|node| node.id.as_str()));
+            }
+            let rows = query
+                .bind(after.as_ref().map(|edge| edge.relation.as_str()))
+                .bind(after.as_ref().map(|edge| edge.provenance.as_str()))
+                .bind(limit)
+                .fetch_all(&mut *self.tx)
+                .await?;
+            let mut last = None;
+            for row in &rows {
+                let edge = GraphEdge {
+                    from: link_node(row, [0, 1, 2, 3])?,
+                    to: link_node(row, [4, 5, 6, 7])?,
+                    relation: row.try_get(8)?,
+                    provenance: row.try_get(9)?,
+                };
+                if !visit(&edge) {
+                    return Ok(());
+                }
+                last = Some(edge);
+            }
+            if rows.len() < batch {
+                return Ok(());
+            }
+            after = last;
+        }
+    }
+
     /// Visits every stored resource record, kind by kind, in key order.
     ///
     /// Records are read from each kind's record table in keyset batches of
@@ -129,6 +219,20 @@ impl Snapshot {
     pub async fn visit_records(
         &mut self,
         batch: usize,
+        visit: impl FnMut(RecordRef<'_>),
+    ) -> Result<u64, StoreError> {
+        self.visit_records_where(batch, |_| true, visit).await
+    }
+
+    /// [`Self::visit_records`] over only the kinds `include` accepts; other
+    /// kinds' record tables are never read.
+    ///
+    /// # Errors
+    /// As [`Self::visit_records`].
+    pub async fn visit_records_where(
+        &mut self,
+        batch: usize,
+        include: impl Fn(&str) -> bool,
         mut visit: impl FnMut(RecordRef<'_>),
     ) -> Result<u64, StoreError> {
         validate_page_limit(batch)?;
@@ -138,7 +242,7 @@ impl Snapshot {
         .fetch_all(&mut *self.tx)
         .await?;
         let mut visited = 0_u64;
-        for kind in &kinds {
+        for kind in kinds.iter().filter(|kind| include(kind)) {
             visited = visited
                 .checked_add(self.visit_kind(kind, batch, &mut visit).await?)
                 .ok_or(StoreError::StoredRow)?;

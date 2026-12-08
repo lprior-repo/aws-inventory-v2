@@ -18,11 +18,12 @@ script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
-    // Sized for a 12-digit account id and "ap-northeast-1" at font_body_s plus a
-    // visible gutter; 88/96 let the account id run straight into the region.
-    mod.widgets.cmdb_col_account = 100
-    mod.widgets.cmdb_col_region = 106
-    mod.widgets.cmdb_col_kind = 140
+    // Name first, then the id only where it says something the name does
+    // not, the readable kind, and the scope. The account column sits last and
+    // hides while the inventory spans a single account.
+    mod.widgets.cmdb_col_kind = 184
+    mod.widgets.cmdb_col_region = 104
+    mod.widgets.cmdb_col_account = 104
 
     let TableRow = View{
         width: Fill height: 37
@@ -46,21 +47,21 @@ script_mod! {
                 // Every cell is a Fill-width label inside a sized View: Makepad lays
                 // out Fill-width and fixed-width labels with different line boxes, so
                 // mixing them put the ID/NAME text 2px above ACCOUNT/REGION/KIND.
-                View{width: mod.widgets.cmdb_col_account height: Fit
-                    account := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text_meta draw_text.text_style: theme.font_body_s}
+                View{width: Fill height: Fit padding: Inset{right: 16}
+                    name := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text_hl draw_text.text_style: theme.font_body_s}
+                }
+                View{width: Fill height: Fit padding: Inset{right: 16}
+                    res_id := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text_meta draw_text.text_style: theme.font_code}
+                }
+                View{width: mod.widgets.cmdb_col_kind height: Fit padding: Inset{right: 16}
+                    kind := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text draw_text.text_style: theme.font_body_s}
                 }
                 View{width: mod.widgets.cmdb_col_region height: Fit
                     region := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text_meta draw_text.text_style: theme.font_body_s}
                 }
-                View{width: mod.widgets.cmdb_col_kind height: Fit
-                    kind := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #55d9cb draw_text.text_style: theme.font_body_s}
+                account_cell := View{width: mod.widgets.cmdb_col_account height: Fit
+                    account := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text_meta draw_text.text_style: theme.font_body_s}
                 }
-                View{
-                    width: Fill height: Fit
-                    padding: Inset{right: 12}
-                    res_id := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text draw_text.text_style: theme.font_code}
-                }
-                name := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text_hl draw_text.text_style: theme.font_body_s}
             }
         }
         SolidView{width: Fill height: 1 draw_bg.color: theme.color_u_1}
@@ -189,6 +190,10 @@ impl ResourceTable {
 
     pub fn status_line(&self) -> String {
         self.data.status_line()
+    }
+
+    pub fn hidden_note(&self) -> String {
+        self.data.hidden_note()
     }
 
     pub fn estate(&self) -> &crate::data::Estate {
@@ -418,22 +423,36 @@ impl ResourceTable {
 
     fn draw_rows(&self, cx: &mut Cx2d, list: &mut PortalList) {
         list.set_item_range(cx, 0, self.data.visible_len());
+        let accounts = self.data.counts().accounts > 1;
+        let mut kind = String::new();
         while let Some(item_id) = list.next_visible_item(cx) {
             let Some(row) = self.data.visible_row(item_id) else {
                 continue;
             };
             let item = list.item(cx, item_id, id!(Row));
-            self.fill_row(cx, &item, item_id, row);
+            cmdb_ui::naming::write_friendly_kind(&row.kind, &mut kind);
+            self.fill_row(cx, &item, item_id, row, &kind, accounts);
             item.draw_all_unscoped(cx);
         }
     }
 
-    fn fill_row(&self, cx: &mut Cx2d, item: &WidgetRef, index: usize, row: &Row) {
-        item.label(cx, ids!(account)).set_text(cx, &row.account);
+    fn fill_row(
+        &self,
+        cx: &mut Cx2d,
+        item: &WidgetRef,
+        index: usize,
+        row: &Row,
+        kind: &str,
+        accounts: bool,
+    ) {
+        let name = cmdb_ui::naming::short_name(&row.name, &row.id);
+        item.label(cx, ids!(name)).set_text(cx, name);
+        item.label(cx, ids!(res_id))
+            .set_text(cx, if name == row.id { "" } else { &row.id });
+        item.label(cx, ids!(kind)).set_text(cx, kind);
         item.label(cx, ids!(region)).set_text(cx, &row.region);
-        item.label(cx, ids!(kind)).set_text(cx, &row.kind);
-        item.label(cx, ids!(res_id)).set_text(cx, &row.id);
-        item.label(cx, ids!(name)).set_text(cx, &row.name);
+        item.view(cx, ids!(account_cell)).set_visible(cx, accounts);
+        item.label(cx, ids!(account)).set_text(cx, &row.account);
 
         let selected = self.data.selected_row().is_some_and(|it| it.key == row.key);
         let hovered = self.hover == Some(index) && !selected;
