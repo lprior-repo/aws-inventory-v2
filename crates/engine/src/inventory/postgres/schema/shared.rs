@@ -1,8 +1,11 @@
+#[cfg(test)]
 use crate::inventory::StoreError;
+#[cfg(test)]
 use futures_util::{TryStreamExt, stream};
+#[cfg(test)]
 use sqlx::{Postgres, Transaction};
 
-const TABLES: &[&str] = &[
+pub(super) const TABLES: &[&str] = &[
     "CREATE SEQUENCE inventory.projection_revision_seq AS bigint MINVALUE 1 NO CYCLE",
     "CREATE SEQUENCE inventory.projection_delivery_generation_seq AS bigint MINVALUE 1 NO CYCLE",
     "CREATE TABLE inventory.metadata(key text PRIMARY KEY,value bytea NOT NULL)",
@@ -42,6 +45,7 @@ const TABLES: &[&str] = &[
     super::extensions::RESOURCE_CURSOR_INDEX,
 ];
 
+#[cfg(test)]
 pub(super) async fn create(tx: &mut Transaction<'_, Postgres>) -> Result<(), StoreError> {
     stream::iter(TABLES.iter().copied().map(Ok))
         .try_fold(tx, |tx, statement| async move {

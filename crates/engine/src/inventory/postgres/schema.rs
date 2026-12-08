@@ -127,9 +127,18 @@ async fn initialize_shared(pool: &PgPool, registry: &SchemaRegistry) -> Result<(
     sqlx::query("CREATE SCHEMA inventory")
         .execute(&mut *tx)
         .await?;
-    shared::create(&mut tx).await?;
-    provenance::create(&mut tx).await?;
-    candidates::create(&mut tx).await?;
+    // One simple-protocol batch replaces a prepare and execute cycle for
+    // every static statement. The surrounding transaction still publishes
+    // the shared schema and its catalog identity atomically.
+    let mut ddl = sqlx::QueryBuilder::<Postgres>::new("");
+    for statement in shared::TABLES
+        .iter()
+        .chain(provenance::STATEMENTS)
+        .chain(candidates::STATEMENTS)
+    {
+        ddl.push(*statement).push(";\n");
+    }
+    sqlx::raw_sql(ddl.into_sql()).execute(&mut *tx).await?;
     persist_registry(&mut tx, registry).await?;
     tx.commit().await?;
     Ok(())
