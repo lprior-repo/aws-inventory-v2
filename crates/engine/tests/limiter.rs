@@ -149,7 +149,13 @@ async fn always_throttled_call_exhausts_after_max_throttle_retries() -> TestResu
     )
     .await
     .map_err(|_| "always-throttled loop did not complete")?;
-    assert!(matches!(result, Err(ApiError::Exhausted(_))));
+    assert_eq!(
+        result,
+        Err(ApiError::RetryExhausted {
+            kind: RetryKind::Throttled,
+            message: "throttled: always".to_owned(),
+        })
+    );
     assert_eq!(
         calls.load(Ordering::Relaxed),
         1 + usize::try_from(MAX_THROTTLE_RETRIES)?
@@ -221,7 +227,13 @@ async fn two_timeouts_exhaust_before_max_attempts() -> TestResult {
             }
         })
         .await;
-    assert!(matches!(result, Err(ApiError::Exhausted(_))));
+    assert_eq!(
+        result,
+        Err(ApiError::RetryExhausted {
+            kind: RetryKind::Timeout,
+            message: "attempt timeout".to_owned(),
+        })
+    );
     assert_eq!(calls.load(Ordering::Relaxed), 2);
     assert_eq!(executor.stats().timeouts, 2);
     Ok(())
@@ -236,7 +248,13 @@ async fn transient_errors_exhaust_at_max_attempts() -> TestResult {
             async { Err::<(), _>(ApiError::Transient("temporary".into())) }
         })
         .await;
-    assert!(matches!(result, Err(ApiError::Exhausted(_))));
+    assert_eq!(
+        result,
+        Err(ApiError::RetryExhausted {
+            kind: RetryKind::Transient,
+            message: "transient: temporary".to_owned(),
+        })
+    );
     assert_eq!(calls.load(Ordering::Relaxed), 3);
     Ok(())
 }
@@ -282,7 +300,13 @@ async fn retry_after_cooldown_and_rejected_hint_path_are_preserved() -> TestResu
             })
         })
         .await;
-    assert!(matches!(result, Err(ApiError::Exhausted(_))));
+    assert!(matches!(
+        result,
+        Err(ApiError::RetryExhausted {
+            kind: RetryKind::Transient,
+            ..
+        })
+    ));
     executor.execute("cooldown", || async { Ok(()) }).await?;
     assert!(Instant::now().duration_since(start) >= Duration::from_millis(20));
     let rejected = executor
@@ -315,7 +339,13 @@ async fn retry_after_cooldown_admits_exactly_at_deadline() -> TestResult {
             })
         })
         .await;
-    assert!(matches!(throttled, Err(ApiError::Exhausted(_))));
+    assert!(matches!(
+        throttled,
+        Err(ApiError::RetryExhausted {
+            kind: RetryKind::Transient,
+            ..
+        })
+    ));
     let cooldown_end = Instant::now() + Duration::from_millis(20);
     let admitted_at = Cell::new(None);
     let fresh = executor.execute("cooldown", || async {

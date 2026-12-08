@@ -33,33 +33,6 @@ pub(super) fn edge_box(a: LayoutRect, b: LayoutRect) -> LayoutRect {
     }
 }
 
-pub(super) fn clamp_chars(text: &str, max_chars: usize) -> &str {
-    if max_chars == 0 {
-        return "";
-    }
-    match text.char_indices().nth(max_chars) {
-        Some((index, _)) => text.get(..index).unwrap_or(text),
-        None => text,
-    }
-}
-
-pub(super) fn max_chars(width: f64, font: f32) -> usize {
-    let capacity = width / (f64::from(font) * 0.62);
-    if capacity >= 48.0 {
-        48
-    } else if capacity >= 36.0 {
-        36
-    } else if capacity >= 22.0 {
-        22
-    } else if capacity >= 16.0 {
-        16
-    } else if capacity >= 12.0 {
-        12
-    } else {
-        8
-    }
-}
-
 pub(super) fn edge_style(edge: LayoutEdge, selection: Option<usize>) -> (u32, f32) {
     let selected = selection.is_some_and(|s| s == edge.from || s == edge.to);
     if edge.back {

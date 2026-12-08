@@ -29,6 +29,8 @@ pub enum SdkErrorKind {
     Timeout,
     Cancelled,
     Exhausted,
+    RetryExhausted(RetryKind),
+    Prerequisite,
     InvalidConfig,
     RetryAfterRejected,
 }
@@ -108,6 +110,10 @@ impl SdkServiceError {
                 None,
             ),
             ApiError::Exhausted(message) => (SdkErrorKind::Exhausted, message, None),
+            ApiError::RetryExhausted { kind, message } => {
+                (SdkErrorKind::RetryExhausted(kind), message, None)
+            }
+            ApiError::Prerequisite(message) => (SdkErrorKind::Prerequisite, message, None),
             ApiError::InvalidConfig(message) => (SdkErrorKind::InvalidConfig, message, None),
             ApiError::RetryAfterRejected(message) => {
                 (SdkErrorKind::RetryAfterRejected, message, None)
@@ -146,6 +152,11 @@ impl SdkServiceError {
                 SdkErrorKind::Cancelled => ApiError::Cancelled,
                 SdkErrorKind::Permanent => ApiError::Permanent(self.message),
                 SdkErrorKind::Exhausted => ApiError::Exhausted(self.message),
+                SdkErrorKind::RetryExhausted(kind) => ApiError::RetryExhausted {
+                    kind,
+                    message: self.message,
+                },
+                SdkErrorKind::Prerequisite => ApiError::Prerequisite(self.message),
                 SdkErrorKind::InvalidConfig => ApiError::InvalidConfig(self.message),
                 SdkErrorKind::RetryAfterRejected => ApiError::RetryAfterRejected(self.message),
             };

@@ -78,10 +78,7 @@ impl App {
             .widget(cx, ids!(inspector_rail))
             .set_visible(cx, !focused);
         self.ui
-            .widget(cx, ids!(path_controls))
-            .set_visible(cx, !focused);
-        self.ui
-            .widget(cx, ids!(impact_controls))
+            .widget(cx, ids!(analysis_strip))
             .set_visible(cx, !focused);
     }
 
@@ -133,6 +130,26 @@ impl App {
             input.take_key_focus(cx);
             input.select_all(cx);
         }
+    }
+
+    /// The top bar is a single non-wrapping row; below these widths its
+    /// trailing "Find resource" and read-only chip were pushed off-screen
+    /// (a half-width 1920 tile is 956pt). Drop the wordmark first, then
+    /// shorten the finder label, so every control stays reachable.
+    pub(super) fn fit_top_bar(&self, cx: &mut Cx, width: f64) {
+        const FULL_WIDTH: f64 = 1240.0;
+        const COMPACT_WIDTH: f64 = 1040.0;
+        self.ui
+            .widget(cx, ids!(brand_title))
+            .set_visible(cx, width >= FULL_WIDTH);
+        self.ui.button(cx, ids!(locate_resource)).set_text(
+            cx,
+            if width >= COMPACT_WIDTH {
+                "Find resource   Ctrl K"
+            } else {
+                "Find  Ctrl K"
+            },
+        );
     }
 
     fn selected_row(&self, cx: &mut Cx) -> Option<Row> {
@@ -499,6 +516,10 @@ impl App {
         self.ui
             .button(cx, ids!(impact_clear))
             .set_enabled(cx, self.topology_impact.active());
+        // The status row only takes canvas height once an impact root is set.
+        self.ui
+            .widget(cx, ids!(impact_controls))
+            .set_visible(cx, self.topology_impact.active());
         self.ui
             .label(cx, ids!(impact_status))
             .set_text(cx, &self.topology_impact.status());
@@ -537,6 +558,11 @@ impl App {
             );
             self.ui.label(cx, widget).set_text(cx, &value);
         }
+        let path = &self.topology_path;
+        self.ui.widget(cx, ids!(path_controls)).set_visible(
+            cx,
+            path.start.is_some() || path.target.is_some() || !path.evidence().is_empty(),
+        );
         self.ui
             .label(cx, ids!(path_status))
             .set_text(cx, self.topology_path.status());

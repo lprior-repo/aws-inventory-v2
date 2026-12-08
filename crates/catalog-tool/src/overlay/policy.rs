@@ -320,9 +320,11 @@ fn binding_parents(binding: &Binding) -> Result<impl Iterator<Item = Stage<'_>>,
         Binding::FromService { service, .. } if service.is_empty() || service.len() > 64 => {
             return Err(invalid("bind.service", service));
         }
-        Binding::FromService { .. } | Binding::Account | Binding::Region | Binding::RegionList => {
-            (None, None)
-        }
+        Binding::FromService { .. }
+        | Binding::Account
+        | Binding::AccountList
+        | Binding::Region
+        | Binding::RegionList => (None, None),
         Binding::Transformed { .. } => return Err(invalid("bind.transform", "nested transform")),
     };
     Ok(parent.into_iter().chain(

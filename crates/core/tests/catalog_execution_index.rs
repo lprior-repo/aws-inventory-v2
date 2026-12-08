@@ -125,6 +125,7 @@ fn dependent(source: &BindingSource) -> bool {
     !matches!(
         source,
         BindingSource::Account
+            | BindingSource::AccountList
             | BindingSource::Region
             | BindingSource::RegionList
             | BindingSource::Fixed(_)

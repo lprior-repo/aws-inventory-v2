@@ -16,6 +16,7 @@ pub(super) enum ResourceIdentity {
 
 pub(super) enum Input {
     Account(&'static str),
+    AccountList(&'static str),
     Parent(&'static str, &'static str, &'static str),
     Context(&'static str, &'static str, &'static str),
     String(&'static str, &'static str),
@@ -130,6 +131,9 @@ fn bind_input(mut overlay: OperationOverlay, input: &Input) -> Result<OperationO
         Input::Account(member) => {
             overlay.bind.insert(path(member)?, Binding::Account);
         }
+        Input::AccountList(member) => {
+            overlay.bind.insert(path(member)?, Binding::AccountList);
+        }
         Input::Parent(member, operation, source) => {
             let (member, binding) = lowering::from_entry(path, path, member, operation, source)?;
             overlay.bind.insert(member, binding);
@@ -175,7 +179,9 @@ fn fixed_input(input: &Input) -> Result<Option<(&str, FixedValue)>, NameError> {
         Input::Filter(member, key, value, values) => {
             (*member, lowering::filter(key, value, values)?)
         }
-        Input::Account(_) | Input::Parent(..) | Input::Context(..) => return Ok(None),
+        Input::Account(_) | Input::AccountList(_) | Input::Parent(..) | Input::Context(..) => {
+            return Ok(None);
+        }
     };
     Ok(Some(value))
 }

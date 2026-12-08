@@ -19,8 +19,8 @@ click path=record_search @ 12 12
 text "subnet-green"
 query ui
 expect "4 visible entries"
-expect "└ subnets"
-expect "└ [1]"
+expect "static_text \"subnets\""
+expect "static_text \"[1]\""
 snapshot resource-investigation
 click path=pin_comparison
 expect_text path=comparison_summary "Same resource selected · choose another in Inventory"
@@ -45,14 +45,14 @@ expect_text path=detail_id "i-000006"
 click path=inspect_configuration
 expect_text path=record_title "Checkout worker 6"
 expect_text path=comparison_summary "Field differences · 0 added · 0 removed · 3 changed"
-expect_text path=diff_position "Changed · $/n:configuration/n:replicas · 1 / 3"
+expect_text path=diff_position "Changed · $.configuration.replicas · 1 / 3"
 expect_text path=comparison_before "A · Pinned value: 3"
 expect_text path=comparison_after "B · Current value: 5"
 snapshot configuration-comparison
 click path=diff_next
-expect_text path=diff_position "Changed · $/n:network/n:subnets/i:1 · 2 / 3"
+expect_text path=diff_position "Changed · $.network.subnets[1] · 2 / 3"
 click path=diff_next
-expect_text path=diff_position "Changed · $/n:owner · 3 / 3"
+expect_text path=diff_position "Changed · $.owner · 3 / 3"
 expect_text path=comparison_before "A · Pinned value: \"Platform Ω\""
 expect_text path=comparison_after "B · Current value: null"
 click path=trace_comparison

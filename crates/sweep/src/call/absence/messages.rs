@@ -12,6 +12,7 @@ enum Rule {
     ReservedInstanceSeller,
     QuickSightSubscription,
     OperationNotSupported,
+    OperationNotAllowlisted,
     Literal(&'static str),
     Prefix(&'static str),
     Any(&'static [&'static str]),
@@ -97,6 +98,10 @@ impl Rule {
                 message,
                 &["The operation ", operation, " is not supported."],
             ),
+            Self::OperationNotAllowlisted => equals(
+                message,
+                &["This account is not allow listed to call ", operation],
+            ),
             Self::Literal(expected) => message == expected,
             Self::Prefix(expected) => message.starts_with(expected),
             Self::Any(expected) => expected.contains(&message),
@@ -157,7 +162,7 @@ const DOCDB_ENGINE_UNRECOGNIZED: &str = "Unrecognized engine name: docdb";
 const SECURITY_HUB_CSPM_DISABLED: &str = " is not subscribed to AWS Security Hub CSPM";
 
 fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
-    use Verdict::{Absent, Denied, Unsupported};
+    use Verdict::{Absent, Denied, Prerequisite, Unsupported};
     match (service, operation, code) {
         ("account", "GetGovCloudAccountInformation", "ResourceNotFoundException") => {
             Some((Absent, Rule::GovCloud))
@@ -180,11 +185,30 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
             | "ListResourceSets",
             "AccessDeniedException",
         ) => Some((Absent, Rule::FirewallManager)),
+        // Disabling Macie deletes its regional resources; suspension is distinct.
+        // https://docs.aws.amazon.com/macie/latest/user/disable-macie.html
         (
             "macie2",
-            "ListAllowLists" | "ListCustomDataIdentifiers" | "ListMembers" | "GetMacieSession",
+            "ListAllowLists"
+            | "ListClassificationJobs"
+            | "ListCustomDataIdentifiers"
+            | "ListFindingsFilters"
+            | "ListMembers"
+            | "ListSensitivityInspectionTemplates"
+            | "GetMacieSession",
             "AccessDeniedException",
-        ) => Some((Absent, Rule::Literal("Macie is not enabled."))),
+        ) => Some((
+            Absent,
+            Rule::Any(&[
+                "Macie is not enabled.",
+                "Macie is not enabled",
+                "The request failed because Macie isn’t enabled in the specified AWS Region.",
+            ]),
+        )),
+        ("macie2", "ListClassificationScopes", "AccessDeniedException") => Some((
+            Absent,
+            Rule::ScopedAccount("Account Id: [", "] has not been onboarded"),
+        )),
         ("macie2", "ListAllowLists", "ValidationException") => {
             Some((Absent, Rule::Literal("Macie is not enabled.")))
         }
@@ -230,6 +254,120 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
         ("snow-device-management", "ListDevices", "AccessDeniedException") => {
             Some((Absent, Rule::Literal("No devices found in this region.")))
         }
+        ("snow-device-management", "ListTasks", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::Literal("No devices found in this region."),
+        )),
+        (
+            "iot",
+            "ListCustomMetrics" | "ListDimensions" | "ListSecurityProfiles",
+            "UnauthorizedException",
+        ) => Some((
+            Prerequisite,
+            Rule::Literal(
+                "This feature is no longer available to new customers. For more information, see https://docs.aws.amazon.com/iot-device-defender/latest/devguide/dd-detect-availability-change.html",
+            ),
+        )),
+        ("workspaces", "DescribeWorkspacesPools", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::Literal(
+                "Amazon WorkSpaces Pools is no longer available to new customers as of 7/30/2026. Refer to https://docs.aws.amazon.com/workspaces/latest/adminguide/wsp-pools-end-of-support.html",
+            ),
+        )),
+        (
+            "machine-learning",
+            "DescribeBatchPredictions" | "DescribeEvaluations" | "DescribeMLModels",
+            "AccessDeniedException",
+        ) => Some((
+            Prerequisite,
+            Rule::Literal(
+                "Thank you for your interest in Amazon Machine Learning. AmazonML is no longer available to new customers.  Please consider using Amazon SageMaker.",
+            ),
+        )),
+        ("timestream-write", "ListBatchLoadTasks" | "ListDatabases", "AccessDeniedException")
+        | ("timestream-query", "ListScheduledQueries", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::Literal(
+                "Only existing Timestream for LiveAnalytics customers can access the service. Reach out to AWS support, for more information.",
+            ),
+        )),
+        ("quicksight", "ListTopics" | "ListTopicsV2", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::Literal("Could not find namespace for account"),
+        )),
+        ("quicksight", "ListAgents", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::ScopedAccount(
+                "Service access is disabled for account ",
+                " based on feature flag agents_service_access",
+            ),
+        )),
+        ("quicksight", "ListDlpSettings", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::Literal("Operation not enabled for this account"),
+        )),
+        ("cloudsearch", "DescribeDomains", "NotAuthorized") => Some((
+            Prerequisite,
+            Rule::Literal(
+                "New domain creation not supported on this account. Please reach out to AWS Support for assistance.",
+            ),
+        )),
+        (
+            "textract",
+            "ListAdapterVersions" | "ListAdapters" | "ListProjects",
+            "AccessDeniedException",
+        ) => Some((Prerequisite, Rule::OperationNotAllowlisted)),
+        ("translate", "ListParallelData", "NotAuthorizedException") => Some((
+            Prerequisite,
+            Rule::Literal(
+                "Your account has been block-listed for access to Amazon Translate. Please contact AWS Support: https://aws.amazon.com/contact-us/",
+            ),
+        )),
+        (
+            "chime-sdk-media-pipelines",
+            "ListMediaInsightsPipelineConfigurations",
+            "ForbiddenException",
+        ) => Some((Prerequisite, Rule::Literal("AWS account is not enabled"))),
+        ("iot-managed-integrations", "ListOtaTasks", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::Literal("Please register the custom endpoint and onboard the managed thing"),
+        )),
+        (
+            "partnercentral-selling",
+            "ListEngagements" | "ListSolutions",
+            "AccessDeniedException",
+        ) => Some((
+            Prerequisite,
+            Rule::Literal(
+                "This action requires an active AWS Partner benefit. Register as an AWS Partner if you haven't already, or contact AWS Partner Central Support.",
+            ),
+        )),
+        ("migrationhuborchestrator", "ListWorkflows", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::Literal(
+                "AWS Migration Hub is no longer open to new customers starting November 7, 2025. For capabilities similar to AWS Migration Hub explore AWS Transform (https://aws.amazon.com/transform/).",
+            ),
+        )),
+        ("securityhub", "ListConfigurationPolicies", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::Literal(
+                "Must be a Security Hub delegated administrator with Central Configuration enabled",
+            ),
+        )),
+        ("s3-control", "ListStorageLensGroups", "AccessDenied") => Some((
+            Unsupported,
+            Rule::Literal("This Region isn't a supported home Region for S3 Storage Lens groups."),
+        )),
+        (
+            "pinpoint-email",
+            "ListConfigurationSets" | "ListDedicatedIpPools" | "ListEmailIdentities",
+            "AccessDeniedException",
+        ) => Some((
+            Unsupported,
+            Rule::Literal(
+                "On October 30, 2026, AWS will end support for Amazon Pinpoint Email, for email sending please use the Amazon Simple Email v2 APIs: https://docs.aws.amazon.com/ses/latest/APIReference-V2",
+            ),
+        )),
         ("securitylake", "ListSubscribers", "ResourceNotFoundException") => {
             Some((Absent, Rule::Literal(SECURITY_LAKE_DISABLED)))
         }
@@ -253,11 +391,64 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
         ("shield", "ListProtections" | "ListProtectionGroups", "ResourceNotFoundException") => {
             Some((Absent, Rule::Literal("The subscription does not exist.")))
         }
-        ("odb", "ListAutonomousDatabases", "AccessDeniedException") => Some((
-            Absent,
+        (
+            "odb",
+            "ListAutonomousDatabases"
+            | "ListCloudAutonomousVmClusters"
+            | "ListCloudExadataInfrastructures"
+            | "ListCloudVmClusters"
+            | "ListExadbVmClusters"
+            | "ListExascaleDbStorageVaults"
+            | "ListOdbNetworks"
+            | "ListOdbPeeringConnections",
+            "AccessDeniedException",
+        ) => Some((
+            Prerequisite,
             Rule::Prefix(
                 "Can't process the request because the account isn't onboarded to the service.",
             ),
+        )),
+        (
+            "auditmanager",
+            "ListAssessmentFrameworks"
+            | "ListAssessmentReports"
+            | "ListAssessments"
+            | "ListControls",
+            "AccessDeniedException",
+        ) => Some((
+            Prerequisite,
+            Rule::Literal(
+                "Please complete AWS Audit Manager setup from home page to enable this action in this account.",
+            ),
+        )),
+        (
+            "license-manager",
+            "ListLicenseAssetGroups"
+            | "ListLicenseConfigurations"
+            | "ListLicenseManagerReportGenerators"
+            | "ListLicenses",
+            "AccessDeniedException",
+        ) => Some((
+            Prerequisite,
+            Rule::Literal(
+                "Service role not found. Consult setup procedures in License Manager User Guide and create the required role for the service.",
+            ),
+        )),
+        (
+            "license-manager-user-subscriptions",
+            "ListIdentityProviders" | "ListInstances" | "ListLicenseServerEndpoints",
+            "AccessDeniedException",
+        ) => Some((
+            Prerequisite,
+            Rule::Literal("Service Linked role is not present"),
+        )),
+        ("inspector2", "ListCisScanConfigurations", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::Literal("Invoking account is not enabled."),
+        )),
+        ("securityhub", "ListExportJobsV2", "AccessDeniedException") => Some((
+            Prerequisite,
+            Rule::ScopedAccount("Security Hub V2 is not enabled for ", ""),
         )),
         ("odb", "ListAutonomousDatabases", "ValidationException") => Some((
             Unsupported,
@@ -375,7 +566,7 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
             ),
         )),
         ("controltower", "ListEnabledBaselines", "ValidationException") => {
-            Some((Denied, Rule::Any(CONTROL_TOWER_ADMIN_ROLE_MISSING)))
+            Some((Prerequisite, Rule::Any(CONTROL_TOWER_ADMIN_ROLE_MISSING)))
         }
         // Direct Connect not authorized
         ("direct-connect", "DescribeInterconnects", "DirectConnectClientException") => {

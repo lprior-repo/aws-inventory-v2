@@ -112,11 +112,7 @@ impl App {
     /// Normal selection deliberately does not enqueue while a graph is shown,
     /// so tab resumes and ordinary row restoration do not unexpectedly replace
     /// the graph. A graph click/back action is an explicit explore instead.
-    pub(super) fn request_graph_selection(
-        &mut self,
-        cx: &mut Cx,
-        row: crate::data::Row,
-    ) -> bool {
+    pub(super) fn request_graph_selection(&mut self, cx: &mut Cx, row: crate::data::Row) -> bool {
         if self.shutting_down {
             return false;
         }

@@ -1,12 +1,13 @@
 //! Local investigation state for saved inventory views and resource bookmarks.
 //!
-//! This file deliberately stores only filters and resource identities/metadata. It
-//! never stores connection strings, credentials, or database contents.
+//! The storage model never stores connection strings, credentials, or database
+//! contents; the panel that edits it lives in `panel`.
 // Fixed TSV offsets are guarded by record lengths; size/index arithmetic is bounded.
 #![allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
+mod panel;
+
 use crate::data::{Filter, Row};
 use inventory_read::model::TagFilter;
-use makepad_widgets::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{
@@ -14,6 +15,12 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
 };
+
+pub use panel::{WorkflowAction, WorkflowPanel};
+
+pub fn script_mod(vm: &mut makepad_widgets::ScriptVm) {
+    panel::script_mod(vm);
+}
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +70,10 @@ impl From<&Row> for Bookmark {
 impl Bookmark {
     pub fn identity(&self) -> (&str, &str, &str, &str) {
         (&self.account, &self.region, &self.kind, &self.id)
+    }
+    /// Whether `row` is a current observation of this bookmarked resource.
+    pub fn is_observation_of(&self, row: &Row) -> bool {
+        self.identity() == (&row.account, &row.region, &row.kind, &row.id)
     }
 }
 
@@ -521,597 +532,6 @@ pub fn compare(bookmark: &Bookmark, current: &Row) -> ResourceComparison {
         properties,
     }
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum WorkflowAction {
-    ApplyFilter(Filter),
-    ExportLoadedRows,
-    OpenResource(Bookmark),
-}
-
-script_mod! {
-    use mod.prelude.widgets.*
-    use mod.widgets.*
-    let SavedInvestigationRow = View{
-        width: Fill height: 60 flow: Down spacing: 0
-        row_head := RoundedView{width: Fill height: 59 flow: Right spacing: 9 padding: Inset{left: 9 right: 8 top: 7 bottom: 6} align: Align{y: 0.5}
-            draw_bg.color: #102534 draw_bg.border_color: #203b49 draw_bg.border_radius: theme.radius_s
-            selected_mark := SolidView{width: 3 height: 42 draw_bg.color: #55d9cb visible: false}
-            View{width: Fill height: Fit flow: Down spacing: 3
-                row_name := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #ecf7f6 draw_text.text_style: theme.font_body_m}
-                row_filter := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #9db3c1 draw_text.text_style: theme.font_body_s}
-            }
-            select_row := Button{text: "Select"}
-        }
-        SolidView{width: Fill height: 1 draw_bg.color: #203746}
-    }
-    let BookmarkInvestigationRow = View{
-        width: Fill height: 60 flow: Down spacing: 0
-        row_head := RoundedView{width: Fill height: 59 flow: Right spacing: 9 padding: Inset{left: 9 right: 8 top: 7 bottom: 6} align: Align{y: 0.5}
-            draw_bg.color: #102534 draw_bg.border_color: #203b49 draw_bg.border_radius: theme.radius_s
-            selected_mark := SolidView{width: 3 height: 42 draw_bg.color: #55d9cb visible: false}
-            View{width: Fill height: Fit flow: Down spacing: 3
-                row_resource := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #ecf7f6 draw_text.text_style: theme.font_body_m}
-                row_scope := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #9db3c1 draw_text.text_style: theme.font_body_s}
-            }
-            select_row := Button{text: "Select"}
-        }
-        SolidView{width: Fill height: 1 draw_bg.color: #203746}
-    }
-    let InvestigationListEmpty = View{width: Fill height: 58 align: Align{x: 0.5 y: 0.5} empty_label := Label{text: "No matching entries" draw_text.color: #9db3c1 draw_text.text_style: theme.font_body_s}}
-    mod.widgets.WorkflowPanelBase = #(WorkflowPanel::register_widget(vm))
-    mod.widgets.WorkflowPanel = set_type_default() do mod.widgets.WorkflowPanelBase{
-        width: Fill height: Fill flow: Down spacing: 12
-        padding: Inset{left: 28 right: 28 top: 20 bottom: 18}
-        draw_bg +: {color: #071522}
-        View{width: Fill height: Fit flow: Down spacing: 4
-            View{width: Fill height: Fit flow: Right spacing: 14 align: Align{y: 0.5}
-                Label{text: "Saved investigations" draw_text.color: #ecf7f6 draw_text.text_style: theme.font_title_m}
-                status := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "Saved on this device only." draw_text.color: #9db3c1 draw_text.text_style: theme.font_body_s}
-            }
-            Label{text: "Keep useful filters and compare bookmarked resource observations on this device." draw_text.color: #9db3c1 draw_text.text_style: theme.font_body_m}
-        }
-        RoundedView{width: Fill height: Fit flow: Down spacing: 10 padding: Inset{left: 16 right: 16 top: 14 bottom: 14}
-            draw_bg.color: #102534 draw_bg.border_color: #234252 draw_bg.border_radius: theme.radius_s
-            Label{text: "CURRENT INVENTORY" draw_text.color: #55d9cb draw_text.text_style: theme.font_body_s}
-            View{width: Fill height: Fit flow: Right spacing: 10 align: Align{y: 0.5}
-                save_name := TextInput{width: Fill height: 38 empty_text: "Name this filter"}
-                save_view := Button{text: "Save current filter"}
-                bookmark_current := Button{text: "Bookmark selected resource"}
-                export_loaded := Button{text: "Export loaded rows"}
-            }
-        }
-        View{width: Fill height: Fit flow: Right spacing: 16
-            RoundedView{width: Fill height: Fit flow: Down spacing: 10 padding: Inset{left: 16 right: 16 top: 14 bottom: 14}
-                draw_bg.color: #0d202e draw_bg.border_color: #234252 draw_bg.border_radius: theme.radius_s
-                View{width: Fill height: Fit flow: Right spacing: 8 align: Align{y: 0.5}
-                    Label{text: "SAVED FILTERS" draw_text.color: #55d9cb draw_text.text_style: theme.font_body_m}
-                    view_count := Label{text: "0" draw_text.color: #9db3c1 draw_text.text_style: theme.font_body_s}
-                }
-                saved_search := TextInput{width: Fill height: 38 empty_text: "Search saved filters"}
-                saved_rows := PortalList{width: Fill height: 174 spacing: 2 scroll_bar: ScrollBar{} Row := CachedView{SavedInvestigationRow{}} Empty := CachedView{InvestigationListEmpty{}}}
-                selected_view := Label{width: Fill height: Fit text: "No saved filters" draw_text.color: #ecf7f6 draw_text.text_style: theme.font_body_m}
-                View{width: Fill height: Fit flow: Right spacing: 8
-                    previous_view := Button{text: "‹ Previous"}
-                    next_view := Button{text: "Next ›"}
-                    apply_view := Button{text: "Apply filter"}
-                }
-                View{width: Fill height: Fit flow: Right spacing: 8
-                    rename_name := TextInput{width: Fill height: 38 empty_text: "Rename selected filter"}
-                    rename_view := Button{text: "Rename"}
-                    delete_view := Button{text: "Delete"}
-                }
-            }
-            RoundedView{width: Fill height: Fit flow: Down spacing: 10 padding: Inset{left: 16 right: 16 top: 14 bottom: 14}
-                draw_bg.color: #0d202e draw_bg.border_color: #234252 draw_bg.border_radius: theme.radius_s
-                View{width: Fill height: Fit flow: Right spacing: 8 align: Align{y: 0.5}
-                    Label{text: "BOOKMARKED RESOURCES" draw_text.color: #55d9cb draw_text.text_style: theme.font_body_m}
-                    bookmark_count := Label{text: "0" draw_text.color: #9db3c1 draw_text.text_style: theme.font_body_s}
-                }
-                bookmark_search := TextInput{width: Fill height: 38 empty_text: "Search by ID, name, account, region, or kind"}
-                bookmark_rows := PortalList{width: Fill height: 174 spacing: 2 scroll_bar: ScrollBar{} Row := CachedView{BookmarkInvestigationRow{}} Empty := CachedView{InvestigationListEmpty{}}}
-                selected_bookmark := Label{width: Fill height: Fit text: "No bookmarks" draw_text.color: #ecf7f6 draw_text.text_style: theme.font_body_m}
-                View{width: Fill height: Fit flow: Right spacing: 8
-                    previous_bookmark := Button{text: "‹ Previous"}
-                    next_bookmark := Button{text: "Next ›"}
-                    compare_bookmark := Button{text: "Investigate bookmark"}
-                    delete_bookmark := Button{text: "Remove"}
-                }
-                comparison := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "Select a bookmarked identity and the same current resource to compare lifecycle and tag evidence." draw_text.color: #c1d1dc draw_text.text_style: theme.font_body_s}
-            }
-        }
-    }
-}
-
-#[derive(Script, ScriptHook, Widget)]
-pub struct WorkflowPanel {
-    #[deref]
-    view: View,
-    #[rust]
-    workspace: Workspace,
-    #[rust]
-    current: Option<Row>,
-    #[rust]
-    current_filter: Filter,
-    #[rust]
-    view_index: usize,
-    #[rust]
-    bookmark_index: usize,
-    #[rust]
-    status_text: String,
-    #[rust]
-    initialized: bool,
-    #[rust]
-    view_matches: Vec<usize>,
-    #[rust]
-    bookmark_matches: Vec<usize>,
-    #[rust]
-    view_pressed: Option<usize>,
-    #[rust]
-    bookmark_pressed: Option<usize>,
-    #[rust]
-    last_view_query: String,
-    #[rust]
-    last_bookmark_query: String,
-    #[rust]
-    matches_generation: Option<u64>,
-}
-impl Widget for WorkflowPanel {
-    fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, walk: Walk) -> DrawStep {
-        let mut list_index = 0;
-        while let Some(step) = self.view.draw_walk(cx, scope, walk).step() {
-            if let Some(mut list) = step.as_portal_list().borrow_mut() {
-                match list_index {
-                    0 => self.draw_views(cx, &mut list),
-                    1 => self.draw_bookmarks(cx, &mut list),
-                    _ => {}
-                }
-                list_index += 1;
-            }
-        }
-        DrawStep::done()
-    }
-    fn handle_event(&mut self, cx: &mut Cx, event: &Event, scope: &mut Scope) {
-        self.view.handle_event(cx, event, scope);
-    }
-}
-fn draw_list_empty(cx: &mut Cx2d, list: &mut PortalList) {
-    list.set_item_range(cx, 0, 1);
-    while let Some(item_id) = list.next_visible_item(cx) {
-        let item = list.item(cx, item_id, id!(Empty));
-        item.draw_all_unscoped(cx);
-    }
-}
-
-impl WorkflowPanel {
-    pub fn sync(&mut self, cx: &mut Cx, filter: &Filter, current: Option<&Row>) {
-        if !self.initialized {
-            self.workspace = Workspace::load();
-            self.initialized = true;
-        }
-        self.current_filter = filter.clone();
-        self.current = current.cloned();
-        let view_query = self
-            .view
-            .text_input(cx, ids!(saved_search))
-            .text()
-            .trim()
-            .to_lowercase();
-        let generation_changed = self.matches_generation != Some(self.workspace.generation);
-        let view_query_changed = view_query != self.last_view_query;
-        if view_query_changed {
-            self.view_pressed = None;
-            self.last_view_query = view_query.clone();
-        }
-        if view_query_changed || generation_changed {
-            self.view_matches = self
-                .workspace
-                .views
-                .iter()
-                .enumerate()
-                .filter_map(|(i, v)| {
-                    let haystack =
-                        format!("{} {}", v.name, filter_summary(&v.filter)).to_lowercase();
-                    haystack.contains(&view_query).then_some(i)
-                })
-                .collect();
-        }
-        let bookmark_query = self
-            .view
-            .text_input(cx, ids!(bookmark_search))
-            .text()
-            .trim()
-            .to_lowercase();
-        let bookmark_query_changed = bookmark_query != self.last_bookmark_query;
-        if bookmark_query_changed {
-            self.bookmark_pressed = None;
-            self.last_bookmark_query = bookmark_query.clone();
-        }
-        if bookmark_query_changed || generation_changed {
-            self.bookmark_matches = self
-                .workspace
-                .bookmarks
-                .iter()
-                .enumerate()
-                .filter_map(|(i, b)| {
-                    let haystack =
-                        format!("{} {} {} {} {}", b.account, b.region, b.kind, b.id, b.name)
-                            .to_lowercase();
-                    haystack.contains(&bookmark_query).then_some(i)
-                })
-                .collect();
-        }
-        self.matches_generation = Some(self.workspace.generation);
-        if self.view_matches.is_empty() {
-            self.view_index = usize::MAX;
-        } else if self.view_matches.binary_search(&self.view_index).is_err() {
-            self.view_index = self.view_matches.first().copied().unwrap_or(0);
-        }
-        if self.bookmark_matches.is_empty() {
-            self.bookmark_index = usize::MAX;
-        } else if self
-            .bookmark_matches
-            .binary_search(&self.bookmark_index)
-            .is_err()
-        {
-            self.bookmark_index = self.bookmark_matches.first().copied().unwrap_or(0);
-        }
-        self.view
-            .label(cx, ids!(view_count))
-            .set_text(cx, &self.workspace.views.len().to_string());
-        self.view
-            .label(cx, ids!(bookmark_count))
-            .set_text(cx, &self.workspace.bookmarks.len().to_string());
-        let view_caption = self
-            .workspace
-            .views
-            .get(self.view_index)
-            .map(|x| {
-                format!(
-                    "{} · {} of {}\n{}",
-                    x.name,
-                    self.view_index.saturating_add(1),
-                    self.workspace.views.len(),
-                    filter_summary(&x.filter)
-                )
-            })
-            .unwrap_or_else(|| "No saved filters".into());
-        self.view
-            .label(cx, ids!(selected_view))
-            .set_text(cx, &view_caption);
-        let book_caption = self
-            .workspace
-            .bookmarks
-            .get(self.bookmark_index)
-            .map(|x| {
-                format!(
-                    "{} ({}) · {} of {}\n{} · {} · {}",
-                    x.name,
-                    x.id,
-                    self.bookmark_index.saturating_add(1),
-                    self.workspace.bookmarks.len(),
-                    x.account,
-                    x.region,
-                    x.kind
-                )
-            })
-            .unwrap_or_else(|| "No bookmarks".into());
-        self.view
-            .label(cx, ids!(selected_bookmark))
-            .set_text(cx, &book_caption);
-        let cmp = self
-            .workspace
-            .bookmarks
-            .get(self.bookmark_index)
-            .zip(current);
-        if let Some((b, r)) = cmp.filter(|(b, r)| {
-            b.account == r.account && b.region == r.region && b.kind == r.kind && b.id == r.id
-        }) {
-            let c = compare(b, r);
-            let text = if c.lifecycle.is_empty() && c.properties.is_empty() {
-                "No observed differences".into()
-            } else {
-                c.lifecycle
-                    .into_iter()
-                    .chain(c.properties)
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            };
-            self.view.label(cx, ids!(comparison)).set_text(cx, &text);
-        } else if self.workspace.bookmarks.get(self.bookmark_index).is_some() && current.is_some() {
-            self.view.label(cx,ids!(comparison)).set_text(cx,"Select the same bookmarked resource identity to compare lifecycle and tag evidence.");
-        } else {
-            self.view.label(cx,ids!(comparison)).set_text(cx,"Select a bookmarked identity and a current row to compare lifecycle and tag changes.");
-        }
-        let status = if let Some(error) = &self.workspace.storage_error {
-            format!("Could not save local workspace: {error}")
-        } else if self.status_text.is_empty() {
-            "Saved on this device only.".to_owned()
-        } else {
-            self.status_text.clone()
-        };
-        self.view.label(cx, ids!(status)).set_text(cx, &status);
-        let _ = filter;
-    }
-    fn draw_views(&mut self, cx: &mut Cx2d, list: &mut PortalList) {
-        if self.view_matches.is_empty() {
-            draw_list_empty(cx, list);
-            return;
-        }
-        list.set_item_range(cx, 0, self.view_matches.len());
-        while let Some(position) = list.next_visible_item(cx) {
-            let Some(&index) = self.view_matches.get(position) else {
-                continue;
-            };
-            let Some(entry) = self.workspace.views.get(index) else {
-                continue;
-            };
-            let item = list.item(cx, position, id!(Row));
-            item.label(cx, ids!(row_name)).set_text(cx, &entry.name);
-            item.label(cx, ids!(row_filter))
-                .set_text(cx, &filter_summary(&entry.filter));
-            item.view(cx, ids!(selected_mark))
-                .set_visible(cx, index == self.view_index);
-            item.draw_all_unscoped(cx);
-        }
-    }
-    fn draw_bookmarks(&mut self, cx: &mut Cx2d, list: &mut PortalList) {
-        if self.bookmark_matches.is_empty() {
-            draw_list_empty(cx, list);
-            return;
-        }
-        list.set_item_range(cx, 0, self.bookmark_matches.len());
-        while let Some(position) = list.next_visible_item(cx) {
-            let Some(&index) = self.bookmark_matches.get(position) else {
-                continue;
-            };
-            let Some(entry) = self.workspace.bookmarks.get(index) else {
-                continue;
-            };
-            let item = list.item(cx, position, id!(Row));
-            item.label(cx, ids!(row_resource))
-                .set_text(cx, &format!("{} · {}", entry.name, entry.id));
-            item.label(cx, ids!(row_scope)).set_text(
-                cx,
-                &format!("{} · {} · {}", entry.account, entry.region, entry.kind),
-            );
-            item.view(cx, ids!(selected_mark))
-                .set_visible(cx, index == self.bookmark_index);
-            item.draw_all_unscoped(cx);
-        }
-    }
-    fn select_clicked_rows(&mut self, cx: &mut Cx, actions: &Actions) {
-        let mut view_click = None;
-        let list = self.view.portal_list(cx, ids!(saved_rows));
-        for (position, item) in list.items_with_actions(actions) {
-            let head = item.view(cx, ids!(row_head));
-            if item.button(cx, ids!(select_row)).clicked(actions) {
-                view_click = Some(position);
-            }
-            if let Some(down) = head.finger_down(actions)
-                && down.device.is_primary_hit()
-            {
-                self.view_pressed = Some(position);
-            }
-            if let Some(up) = head.finger_up(actions) {
-                let pressed = self.view_pressed.take();
-                if up.is_over && up.device.is_primary_hit() && pressed == Some(position) {
-                    view_click = Some(position);
-                }
-            }
-        }
-        if let Some(position) = view_click
-            && let Some(index) = self.view_matches.get(position)
-        {
-            self.view_index = *index;
-        }
-        let mut bookmark_click = None;
-        let list = self.view.portal_list(cx, ids!(bookmark_rows));
-        for (position, item) in list.items_with_actions(actions) {
-            let head = item.view(cx, ids!(row_head));
-            if item.button(cx, ids!(select_row)).clicked(actions) {
-                bookmark_click = Some(position);
-            }
-            if let Some(down) = head.finger_down(actions)
-                && down.device.is_primary_hit()
-            {
-                self.bookmark_pressed = Some(position);
-            }
-            if let Some(up) = head.finger_up(actions) {
-                let pressed = self.bookmark_pressed.take();
-                if up.is_over && up.device.is_primary_hit() && pressed == Some(position) {
-                    bookmark_click = Some(position);
-                }
-            }
-        }
-        if let Some(position) = bookmark_click
-            && let Some(index) = self.bookmark_matches.get(position)
-        {
-            self.bookmark_index = *index;
-        }
-    }
-    pub fn take_action(&mut self, cx: &mut Cx, actions: &Actions) -> Option<WorkflowAction> {
-        let result = self.take_action_inner(cx, actions);
-        let filter = self.current_filter.clone();
-        let current = self.current.clone();
-        self.sync(cx, &filter, current.as_ref());
-        result
-    }
-    fn take_action_inner(&mut self, cx: &mut Cx, actions: &Actions) -> Option<WorkflowAction> {
-        self.select_clicked_rows(cx, actions);
-        if self.view.button(cx, ids!(save_view)).clicked(actions) {
-            let name = self.view.text_input(cx, ids!(save_name)).text();
-            if !name.trim().is_empty() {
-                self.workspace.save_view(name, self.current_filter.clone());
-            }
-            return None;
-        }
-        if self
-            .view
-            .button(cx, ids!(bookmark_current))
-            .clicked(actions)
-        {
-            if let Some(r) = self.current.clone() {
-                self.workspace.bookmark(&r);
-            }
-            return None;
-        }
-        if self.view.button(cx, ids!(export_loaded)).clicked(actions) {
-            return Some(WorkflowAction::ExportLoadedRows);
-        }
-        if self.view.button(cx, ids!(previous_view)).clicked(actions) {
-            if let Some(pos) = self.view_matches.iter().position(|i| *i == self.view_index) {
-                self.view_index = self
-                    .view_matches
-                    .get(pos.saturating_sub(1))
-                    .copied()
-                    .unwrap_or(self.view_index);
-            }
-            return None;
-        }
-        if self.view.button(cx, ids!(next_view)).clicked(actions) {
-            if let Some(pos) = self.view_matches.iter().position(|i| *i == self.view_index)
-                && let Some(next) = self.view_matches.get(pos.saturating_add(1))
-            {
-                self.view_index = *next;
-            }
-            return None;
-        }
-        if self.view.button(cx, ids!(apply_view)).clicked(actions) {
-            return self.apply_saved_view(self.view_index);
-        }
-        if self.view.button(cx, ids!(delete_view)).clicked(actions) {
-            if self.view_matches.binary_search(&self.view_index).is_ok()
-                && let Some(name) = self
-                    .workspace
-                    .views
-                    .get(self.view_index)
-                    .map(|v| v.name.clone())
-            {
-                self.workspace.delete_view(&name);
-            }
-            self.view_index = self
-                .view_index
-                .min(self.workspace.views.len().saturating_sub(1));
-            return None;
-        }
-        if self.view.button(cx, ids!(rename_view)).clicked(actions) {
-            let name = self.view.text_input(cx, ids!(rename_name)).text();
-            if self.view_matches.binary_search(&self.view_index).is_ok()
-                && let Some(old) = self
-                    .workspace
-                    .views
-                    .get(self.view_index)
-                    .map(|v| v.name.clone())
-            {
-                self.workspace.rename_view(&old, name);
-            }
-            return None;
-        }
-        if self
-            .view
-            .button(cx, ids!(previous_bookmark))
-            .clicked(actions)
-        {
-            if let Some(pos) = self
-                .bookmark_matches
-                .iter()
-                .position(|i| *i == self.bookmark_index)
-            {
-                self.bookmark_index = self
-                    .bookmark_matches
-                    .get(pos.saturating_sub(1))
-                    .copied()
-                    .unwrap_or(self.bookmark_index);
-            }
-            return None;
-        }
-        if self.view.button(cx, ids!(next_bookmark)).clicked(actions) {
-            if let Some(pos) = self
-                .bookmark_matches
-                .iter()
-                .position(|i| *i == self.bookmark_index)
-                && let Some(next) = self.bookmark_matches.get(pos.saturating_add(1))
-            {
-                self.bookmark_index = *next;
-            }
-            return None;
-        }
-        if self
-            .view
-            .button(cx, ids!(compare_bookmark))
-            .clicked(actions)
-        {
-            if self
-                .bookmark_matches
-                .binary_search(&self.bookmark_index)
-                .is_err()
-            {
-                return None;
-            }
-            return self
-                .workspace
-                .bookmarks
-                .get(self.bookmark_index)
-                .cloned()
-                .map(WorkflowAction::OpenResource);
-        }
-        if self.view.button(cx, ids!(delete_bookmark)).clicked(actions) {
-            if self
-                .bookmark_matches
-                .binary_search(&self.bookmark_index)
-                .is_ok()
-                && let Some(b) = self.workspace.bookmarks.get(self.bookmark_index).cloned()
-            {
-                self.workspace.unbookmark(&b);
-            }
-            self.bookmark_index = self
-                .bookmark_index
-                .min(self.workspace.bookmarks.len().saturating_sub(1));
-            return None;
-        }
-        None
-    }
-    pub fn apply_saved_view(&self, index: usize) -> Option<WorkflowAction> {
-        if self.view_matches.binary_search(&index).is_err() {
-            return None;
-        }
-        self.workspace
-            .views
-            .get(index)
-            .map(|v| WorkflowAction::ApplyFilter(v.filter.clone()))
-    }
-    pub fn set_status(&mut self, cx: &mut Cx, message: &str) {
-        self.status_text = message.to_owned();
-        self.view.label(cx, ids!(status)).set_text(cx, message);
-    }
-}
-fn filter_summary(f: &Filter) -> String {
-    let mut p = Vec::new();
-    if let Some(x) = &f.account {
-        p.push(format!("account {x}"));
-    }
-    if let Some(x) = &f.region {
-        p.push(format!("region {x}"));
-    }
-    if let Some(x) = &f.kind {
-        p.push(x.clone());
-    }
-    if !f.query.is_empty() {
-        p.push(format!("query ‘{}’", f.query));
-    }
-    if let Some(t) = &f.tag {
-        p.push(format!(
-            "tag {}={}",
-            t.key,
-            t.value.as_deref().unwrap_or("<present>")
-        ));
-    }
-    if p.is_empty() {
-        "All resources".into()
-    } else {
-        p.join(" · ")
-    }
-}
 fn state_path() -> PathBuf {
     let root = std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
@@ -1216,27 +636,29 @@ pub fn export_loaded_tsv_bounded(rows: &[Row], max_bytes: usize) -> (String, usi
 mod tests {
     use super::*;
     #[test]
-    fn workspace_round_trip_keeps_tag_modes_and_bookmark_evidence() {
-        let dir = tempfile::tempdir().unwrap();
+    fn workspace_round_trip_keeps_tag_modes_and_bookmark_evidence() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("local/workspace.tsv");
         let mut workspace = Workspace::default();
-        let mut filter = Filter::default();
-        filter.tag = Some(TagFilter {
-            key: "owner".into(),
-            value: None,
-        });
         workspace.views.push(SavedView {
             name: "tag present".into(),
-            filter,
-        });
-        let mut empty = Filter::default();
-        empty.tag = Some(TagFilter {
-            key: "owner".into(),
-            value: Some(String::new()),
+            filter: Filter {
+                tag: Some(TagFilter {
+                    key: "owner".into(),
+                    value: None,
+                }),
+                ..Filter::default()
+            },
         });
         workspace.views.push(SavedView {
             name: "empty tag".into(),
-            filter: empty,
+            filter: Filter {
+                tag: Some(TagFilter {
+                    key: "owner".into(),
+                    value: Some(String::new()),
+                }),
+                ..Filter::default()
+            },
         });
         let row = Row {
             account: "123".into(),
@@ -1260,8 +682,14 @@ mod tests {
         bookmark.tags_complete = true;
         workspace.bookmarks.push(bookmark);
         workspace.generation = 3;
-        workspace.persist_to(&path).unwrap();
+        workspace.persist_to(&path)?;
         let loaded = Workspace::load_from(&path);
-        assert_eq!(loaded, workspace);
+        if loaded == workspace {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!(
+                "round trip changed the workspace: {loaded:?} != {workspace:?}"
+            )))
+        }
     }
 }

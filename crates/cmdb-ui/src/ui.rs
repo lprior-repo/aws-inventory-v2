@@ -45,7 +45,7 @@ script_mod! {
                                 draw_bg.border_radius: 9
                                 Label{text: "I" draw_text.color: #e2efff draw_text.text_style: theme.font_bold}
                             }
-                            Label{
+                            brand_title := Label{
                                 width: Fit height: Fit
                                 text: "Inventory Operations"
                                 draw_text.color: #eef5ff
@@ -63,7 +63,7 @@ script_mod! {
                             }
                             Filler{}
                             locate_resource := WorkspaceTab{text: "Find resource   Ctrl K"}
-                            StatusChip{}
+                            read_only_chip := StatusChip{}
                             summary := Label{visible: false text: ""}
                         }
                     }
@@ -155,7 +155,7 @@ script_mod! {
                             ScrollYView{
                             width: Fill height: Fill
                             flow: Down spacing: theme.space_1
-                            SectionLabel{text: "ACCOUNTS"}
+                            account_heading := SectionLabel{text: "ACCOUNTS"}
                             View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
                                 all_mark := RailMark{}
@@ -178,7 +178,7 @@ script_mod! {
                             }
 
                             View{width: Fill height: theme.space_3}
-                            SectionLabel{text: "REGIONS"}
+                            region_heading := SectionLabel{text: "REGIONS"}
                             region_option_0_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
                                 useast_mark := RailMark{}
@@ -191,7 +191,7 @@ script_mod! {
                             }
 
                             View{width: Fill height: theme.space_3}
-                            SectionLabel{text: "KINDS"}
+                            kind_heading := SectionLabel{text: "KINDS"}
                             kind_option_0_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
                                 ec2_mark := RailMark{}
@@ -223,10 +223,10 @@ script_mod! {
                             kind_filter_input := mod.widgets.FilterInput{empty_text: "Resource kind"}
                             SectionLabel{text: "EXACT TAG FILTER"}
                             tag_key_input := mod.widgets.FilterInput{empty_text: "Tag key"}
-                            tag_value_input := mod.widgets.FilterInput{empty_text: "Tag value (can be empty)"}
-                            tag_value_exact := CheckBox{width: Fill height: 26 text: "Match value"}
+                            tag_value_input := mod.widgets.FilterInput{empty_text: "Tag value · blank ok"}
+                            tag_value_exact := mod.widgets.RailCheck{text: "Match value"}
                             }
-                            motion_toggle := CheckBox{width: Fill height: 24 text: "Reduce motion"}
+                            motion_toggle := mod.widgets.RailCheck{text: "Reduce motion"}
                             Label{
                                 width: Fill height: Fit
                                 text: "Alt ↑ / ↓ · Select resource"
@@ -254,7 +254,7 @@ script_mod! {
                                 }
                                 table_status := Label{
                                     width: Fill height: Fit
-                                    max_lines: 2
+                                    max_lines: 1
                                     text_overflow: Ellipsis
                                     text: ""
                                     draw_text.color: theme.color_text_meta
@@ -274,9 +274,17 @@ script_mod! {
                                 padding: Inset{left: theme.space_6, right: theme.space_6, top: 0 bottom: 0}
                                 align: Align{y: 0.5}
                                 draw_bg.color: #0e2332
-                                ColumnHead{width: mod.widgets.cmdb_col_account text: "ACCOUNT"}
-                                ColumnHead{width: mod.widgets.cmdb_col_region text: "REGION"}
-                                ColumnHead{width: mod.widgets.cmdb_col_kind text: "KIND"}
+                                // Same cell structure as the table rows (sized View around a
+                                // Fill-width label) so header text and row text share columns.
+                                View{width: mod.widgets.cmdb_col_account height: Fit
+                                    ColumnHead{width: Fill text: "ACCOUNT"}
+                                }
+                                View{width: mod.widgets.cmdb_col_region height: Fit
+                                    ColumnHead{width: Fill text: "REGION"}
+                                }
+                                View{width: mod.widgets.cmdb_col_kind height: Fit
+                                    ColumnHead{width: Fill text: "KIND"}
+                                }
                                 View{
                                     width: Fill height: Fit
                                     padding: Inset{right: 12}
@@ -300,79 +308,87 @@ script_mod! {
                             graph_host := View{
                                     width: Fill height: Fill
                                     flow: Down spacing: theme.space_2
+                                    // Controls stay compact so the relationship canvas keeps
+                                    // most of the pane; path/impact detail rows appear only
+                                    // while a path endpoint or impact root is set.
                                     CachedView{
-                                        width: Fill height: Fit flow: Down spacing: theme.space_2
-                                        map_filters := View{width: Fill height: Fit flow: Right spacing: 8
-                                            map_back := mod.widgets.InspectorAction{text: "Back"}
-                                            map_direction := mod.widgets.InspectorAction{text: "All directions"}
-                                            map_relation := mod.widgets.FilterInput{width: 220 height: 30 empty_text: "Filter relationship"}
+                                        width: Fill height: Fit flow: Down spacing: theme.space_1
+                                        View{
+                                            width: Fill height: Fit
+                                            flow: Flow.Right{wrap: true} spacing: 8
+                                            align: Align{y: 0.5}
+                                            // Path/impact overlays hide only the neighborhood
+                                            // filters; Fit and Trace stay usable on any graph.
+                                            map_filters := View{
+                                                width: Fit height: Fit
+                                                flow: Right spacing: 8
+                                                align: Align{y: 0.5}
+                                                map_back := mod.widgets.InspectorAction{text: "Back"}
+                                                map_direction := mod.widgets.InspectorAction{text: "All directions"}
+                                                map_relation := mod.widgets.FilterInput{width: 220 height: 30 empty_text: "Filter relationship"}
+                                            }
+                                            fit_graph := mod.widgets.InspectorAction{text: "Fit"}
+                                            trace_graph := mod.widgets.InspectorAction{text: "Trace"}
+                                            Label{
+                                                width: Fit height: Fit
+                                                text: "Drag to pan · Scroll to zoom · Double-click to trace"
+                                                draw_text.color: theme.color_text_meta
+                                                draw_text.text_style: theme.font_body_s
+                                            }
                                         }
                                         graph_counts := Label{
                                             width: Fill height: Fit
-                                            max_lines: 3
+                                            max_lines: 2
+                                            text_overflow: Ellipsis
                                             text: ""
                                             draw_text.color: theme.color_text_meta
                                             draw_text.text_style: theme.font_body_s
                                         }
-                                        View{
-                                            width: Fill height: Fit flow: Right spacing: 8
-                                            fit_graph := mod.widgets.InspectorAction{text: "Fit"}
-                                            trace_graph := mod.widgets.InspectorAction{text: "Trace"}
-                                        }
-                                        Label{
+                                        analysis_strip := RoundedView{
                                             width: Fill height: Fit
-                                            max_lines: 2
-                                            text: "Drag to pan · Scroll to zoom · Double-click to trace a node"
-                                            draw_text.color: theme.color_text_meta
-                                            draw_text.text_style: theme.font_body_s
-                                        }
-                                        path_controls := RoundedView{
-                                            width: Fill height: Fit
-                                            flow: Down spacing: 7
-                                            padding: Inset{left: 13 right: 13 top: 10 bottom: 10}
-                                            draw_bg.color: #152538
+                                            flow: Down spacing: 6
+                                            padding: Inset{left: 10 right: 10 top: 6 bottom: 6}
+                                            draw_bg.color: #12263a
                                             draw_bg.border_radius: 9
                                             View{
-                                                width: Fill height: Fit flow: Right spacing: 7 align: Align{y: 0.5}
-                                                Label{text: "Dependency path" draw_text.color: #eef4ff draw_text.text_style: theme.font_bold}
-                                                Filler{}
+                                                width: Fill height: Fit
+                                                flow: Flow.Right{wrap: true} spacing: 6
+                                                align: Align{y: 0.5}
+                                                Label{text: "Path" draw_text.color: #eef4ff draw_text.text_style: theme.font_bold}
                                                 path_start := mod.widgets.InspectorAction{text: "Set start"}
                                                 path_target := mod.widgets.InspectorAction{text: "Set target"}
                                                 path_run := mod.widgets.InspectorAction{text: "Find path"}
                                                 path_clear := mod.widgets.InspectorAction{text: "Clear"}
-                                            }
-                                            View{width: Fill height: Fit flow: Right spacing: 10
-                                                path_from_label := Label{width: Fill height: Fit text: "Start · not set" text_overflow: Ellipsis draw_text.color: #9acaff}
-                                                path_to_label := Label{width: Fill height: Fit text: "Target · not set" text_overflow: Ellipsis draw_text.color: #9acaff}
-                                            }
-                                            View{width: Fill height: Fit flow: Right spacing: 8
-                                                path_status := Label{width: Fill height: Fit text: "" draw_text.color: #a4b7cc}
                                                 path_copy := mod.widgets.InspectorAction{text: "Copy path"}
-                                            }
-                                            path_chain := Label{
-                                                width: Fill height: Fit visible: false
-                                                text_overflow: Ellipsis text: ""
-                                                draw_text.color: #a4e3dc
-                                                draw_text.text_style: theme.font_code
-                                            }
-                                        }
-                                        impact_controls := RoundedView{
-                                            width: Fill height: Fit flow: Down spacing: 4
-                                            padding: Inset{left: 13 right: 13 top: 7 bottom: 8}
-                                            draw_bg.color: #102934
-                                            draw_bg.border_radius: 9
-                                            View{
-                                                width: Fill height: Fit flow: Right spacing: 7 align: Align{y: 0.5}
+                                                View{width: 12 height: 1}
                                                 Label{text: "Impact" draw_text.color: #e1f6f2 draw_text.text_style: theme.font_bold}
-                                                Filler{}
                                                 impact_run := mod.widgets.InspectorAction{text: "Trace incoming"}
                                                 impact_copy := mod.widgets.InspectorAction{text: "Copy evidence"}
                                                 impact_clear := mod.widgets.InspectorAction{text: "Clear"}
                                             }
-                                            impact_status := Label{
-                                                width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis
-                                                text: "" draw_text.color: #a4e3dc
-                                                draw_text.text_style: theme.font_body_s
+                                            path_controls := View{
+                                                width: Fill height: Fit visible: false
+                                                flow: Down spacing: 4
+                                                View{width: Fill height: Fit flow: Right spacing: 10
+                                                    path_from_label := Label{width: Fill height: Fit max_lines: 1 text: "Start · not set" text_overflow: Ellipsis draw_text.color: #9acaff}
+                                                    path_to_label := Label{width: Fill height: Fit max_lines: 1 text: "Target · not set" text_overflow: Ellipsis draw_text.color: #9acaff}
+                                                }
+                                                path_status := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: #a4b7cc}
+                                                path_chain := Label{
+                                                    width: Fill height: Fit visible: false
+                                                    max_lines: 2
+                                                    text_overflow: Ellipsis text: ""
+                                                    draw_text.color: #a4e3dc
+                                                    draw_text.text_style: theme.font_code
+                                                }
+                                            }
+                                            impact_controls := View{
+                                                width: Fill height: Fit visible: false
+                                                impact_status := Label{
+                                                    width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis
+                                                    text: "" draw_text.color: #a4e3dc
+                                                    draw_text.text_style: theme.font_body_s
+                                                }
                                             }
                                         }
                                     }

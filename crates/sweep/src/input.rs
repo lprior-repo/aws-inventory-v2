@@ -40,6 +40,7 @@ fn dependent(source: &inventory_core::catalog::runtime::BindingSource) -> bool {
         | BindingSource::ContextFromBranch { .. } => true,
         BindingSource::Transformed { source, .. } => dependent(source),
         BindingSource::Account
+        | BindingSource::AccountList
         | BindingSource::Region
         | BindingSource::RegionList
         | BindingSource::Fixed(_) => false,
@@ -90,6 +91,9 @@ fn binding_value(
     use inventory_core::catalog::runtime::BindingSource;
     match source {
         BindingSource::Account => account_value(account),
+        BindingSource::AccountList => {
+            account_value(account).map(|value| value.map(|value| Value::List(vec![value])))
+        }
         BindingSource::Region => region_value(region),
         BindingSource::RegionList => region_list(region),
         BindingSource::Fixed(value) => fixed_input::value(value).map(Some),

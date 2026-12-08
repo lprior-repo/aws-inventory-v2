@@ -18,15 +18,13 @@ on:
       - 'src/**'
   push:
     branches: [main]
-  schedule:
-    - cron: '23 * * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  # Keep hourly checks from replacing a queued push on the same ref.
+  # Keep manual runs from replacing a queued push on the same ref.
   group: inventory-release-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 

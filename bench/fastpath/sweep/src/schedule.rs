@@ -332,6 +332,7 @@ fn unknown_regions(
             rows: 0,
             bytes: 0,
             retries: 0,
+            throttles: 0,
             start: at,
             end: at,
             captured: Vec::new(),

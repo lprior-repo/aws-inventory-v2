@@ -327,17 +327,35 @@ fn rule(kind: &str) -> Option<Rule> {
             unmatched: Excluded,
         },
         "AWS::KMS::Alias" => aws_default(&["AliasName"], Test::Prefix(&["alias/aws/"])),
-        "AWS::CloudFormation::Stack" | "AWS::ApiOnly::CloudFormationStack" => Rule::Text {
+        // The stack object can exist while its child resources are changing.
+        // Listing APIs also return deleted stacks and unexecuted change sets.
+        "AWS::CloudFormation::Stack" | "AWS::ApiOnly::CloudFormationStack" => Rule::Lifecycle {
             path: &["StackStatus"],
-            test: Test::In(&[
+            present: &[
+                "CREATE_IN_PROGRESS",
+                "CREATE_FAILED",
                 "CREATE_COMPLETE",
+                "ROLLBACK_IN_PROGRESS",
+                "ROLLBACK_FAILED",
+                "ROLLBACK_COMPLETE",
+                "DELETE_IN_PROGRESS",
+                "DELETE_FAILED",
+                "UPDATE_IN_PROGRESS",
+                "UPDATE_COMPLETE_CLEANUP_IN_PROGRESS",
                 "UPDATE_COMPLETE",
+                "UPDATE_FAILED",
+                "UPDATE_ROLLBACK_IN_PROGRESS",
+                "UPDATE_ROLLBACK_FAILED",
+                "UPDATE_ROLLBACK_COMPLETE_CLEANUP_IN_PROGRESS",
                 "UPDATE_ROLLBACK_COMPLETE",
+                "IMPORT_IN_PROGRESS",
                 "IMPORT_COMPLETE",
+                "IMPORT_ROLLBACK_IN_PROGRESS",
+                "IMPORT_ROLLBACK_FAILED",
                 "IMPORT_ROLLBACK_COMPLETE",
-            ]),
-            matched: Deployed,
-            unmatched: Excluded,
+            ],
+            terminal: &["DELETE_COMPLETE", "REVIEW_IN_PROGRESS"],
+            owner_path: None,
         },
         "AWS::ElastiCache::ParameterGroup" => {
             aws_default(&["CacheParameterGroupName"], Test::Prefix(&["default."]))
@@ -438,6 +456,8 @@ fn rule(kind: &str) -> Option<Rule> {
         | "AWS::CloudFront::Function"
         | "AWS::CloudFront::OriginAccessControl"
         | "AWS::CloudWatch::Alarm"
+        | "AWS::CloudWatch::CompositeAlarm"
+        | "AWS::CloudWatch::LogAlarm"
         | "AWS::Cognito::UserPool"
         | "AWS::Cognito::UserPoolClient"
         | "AWS::Cognito::UserPoolGroup"
@@ -737,6 +757,41 @@ mod tests {
     }
 
     #[test]
+    fn counts_metric_composite_and_log_alarms_in_native_export() -> Result<()> {
+        let metric = "arn:aws:cloudwatch:us-east-1:000000000000:alarm:inventory-metric";
+        let composite = "arn:aws:cloudwatch:us-east-1:000000000000:alarm:inventory-composite";
+        let log = "arn:aws:cloudwatch:us-east-1:000000000000:alarm:inventory-log";
+        let unknown = "AWS::CloudWatch::FutureAlarm";
+        let source = export(&[
+            (
+                "AWS::CloudWatch::Alarm",
+                metric,
+                map(vec![("AlarmArn", text_value(metric))]),
+            ),
+            (
+                "AWS::CloudWatch::CompositeAlarm",
+                composite,
+                map(vec![("AlarmArn", text_value(composite))]),
+            ),
+            (
+                "AWS::CloudWatch::LogAlarm",
+                log,
+                map(vec![("AlarmArn", text_value(log))]),
+            ),
+            (unknown, "not-a-known-alarm-kind", map(vec![])),
+        ])?;
+        let (counts, rows) = run_export(&source)?;
+        assert_eq!(ids(&rows), [Some(metric), Some(composite), Some(log)]);
+        assert_eq!(counts.deployed, 3);
+        assert_eq!(counts.excluded, 0);
+        assert_eq!(
+            counts.unclassified_kinds,
+            BTreeMap::from([(unknown.to_owned(), 1)])
+        );
+        Ok(())
+    }
+
+    #[test]
     fn counts_caller_owned_regional_s3_directory_buckets() -> Result<()> {
         let kind = "AWS::S3Express::DirectoryBucket";
         let name = "inventory-storage-one--use1-az1--x-s3";
@@ -763,6 +818,41 @@ mod tests {
             }
         );
         assert_eq!(ids(&rows), [Some(arn), Some(name_only)]);
+        Ok(())
+    }
+
+    #[test]
+    fn cloudformation_counts_existing_stacks_through_lifecycle_changes() -> Result<()> {
+        let kind = "AWS::CloudFormation::Stack";
+        let alias = "AWS::ApiOnly::CloudFormationStack";
+        let state = |value| map(vec![("StackStatus", text_value(value))]);
+        let source = export(&[
+            (kind, "creating", state("CREATE_IN_PROGRESS")),
+            (kind, "complete", state("CREATE_COMPLETE")),
+            (kind, "updating", state("UPDATE_IN_PROGRESS")),
+            (kind, "deleting", state("DELETE_IN_PROGRESS")),
+            (kind, "delete-failed", state("DELETE_FAILED")),
+            (alias, "rolling-back", state("UPDATE_ROLLBACK_IN_PROGRESS")),
+            (kind, "deleted", state("DELETE_COMPLETE")),
+            (kind, "placeholder", state("REVIEW_IN_PROGRESS")),
+            (kind, "future", state("FUTURE_STATE")),
+            (kind, "not-reported", map(vec![])),
+        ])?;
+        let (counts, rows) = run_export(&source)?;
+        assert_eq!(
+            ids(&rows),
+            [
+                Some("creating"),
+                Some("complete"),
+                Some("updating"),
+                Some("deleting"),
+                Some("delete-failed"),
+                Some("rolling-back"),
+            ]
+        );
+        assert_eq!(counts.deployed, 6);
+        assert_eq!(counts.excluded, 2);
+        assert_eq!(counts.unclassified, 2);
         Ok(())
     }
 

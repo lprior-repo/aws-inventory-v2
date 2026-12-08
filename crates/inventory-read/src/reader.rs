@@ -104,6 +104,16 @@ impl Reader {
         cancel_read(cancel, self.native.scope_freshness(now_ms, limit)).await
     }
 
+    /// Report observed history and pending work separately on one snapshot.
+    pub async fn scope_coverage(
+        &self,
+        now_ms: i64,
+        limit: usize,
+        cancel: &CancellationToken,
+    ) -> Result<crate::model::ScopeCoverageReport, ReadError> {
+        cancel_read(cancel, self.native.scope_coverage(now_ms, limit)).await
+    }
+
     pub async fn live_page(
         &self,
         query: &Query,

@@ -35,6 +35,11 @@ SELECT r.account,r.region,r.kind,r.id,'label-' || lpad(i::text,2,'0'),
        CASE i WHEN 12 THEN '製品 · Göteborg' ELSE 'fixture-' || i END
 FROM inventory.resources r CROSS JOIN generate_series(1,12) AS i
 WHERE r.id='i-000006';
+CREATE TABLE inventory.sweeps(
+    sweep_id text PRIMARY KEY, account text NOT NULL, partition text NOT NULL DEFAULT 'aws',
+    started_at bigint NOT NULL, ended_at bigint NOT NULL DEFAULT 0,
+    completed bigint NOT NULL DEFAULT 0
+);
 CREATE TABLE inventory.scope_outcomes(
     sweep_id text NOT NULL, scope_key bytea NOT NULL, outcome text NOT NULL,
     observed_at bigint NOT NULL, detail text, PRIMARY KEY(sweep_id,scope_key)

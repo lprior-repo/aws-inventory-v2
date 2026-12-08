@@ -10,25 +10,185 @@ use inventory_harness::postgres::{TestDatabase, admin_url};
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 #[test]
-fn compact_row_budget_includes_name_and_tag_utf8_bytes() {
+fn compact_row_budget_includes_identity_name_and_tag_utf8_bytes() -> TestResult {
+    let key = resource_key(["111111111111", "us-east-1", "AWS::Example::Thing", "thing"])?;
     let tags = [ResourceTag {
         key: "é".into(),
         value: "雪".into(),
     }];
-    let record_bytes = ROW_PAGE_BYTES.saturating_sub(8);
+    let identity_bytes = 12 + 9 + "AWS::Example::Thing".len() + "thing".len();
+    let base = size_of::<ResourceRow>() + identity_bytes;
+    assert_eq!(row_payload_bytes(&key, None, &[]), base);
     assert_eq!(
-        row_payload_bytes(record_bytes, Some("雪"), &tags),
-        ROW_PAGE_BYTES
+        row_payload_bytes(&key, Some("雪"), &tags),
+        base + size_of::<ResourceTag>() + 8
     );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_reports_omitted_scope_from_latest_sweep_with_original_observation_age()
+-> TestResult {
+    let database = database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    sqlx::query(
+        "INSERT INTO inventory.sweeps(sweep_id,account,started_at) VALUES
+        ('z-complete','111111111111',100),('m-failed','111111111111',200),
+        ('a-omitted','111111111111',300),('another','222222222222',400)",
+    )
+    .execute(&writer)
+    .await?;
+
+    fn key(account: &str) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for (length, name) in [
+            (12_u32, account),
+            (9, "us-east-1"),
+            (3, "ec2"),
+            (19, "DescribeRouteTables"),
+        ] {
+            bytes.extend(length.to_be_bytes());
+            bytes.extend(name.as_bytes());
+        }
+        bytes.push(0);
+        bytes
+    }
+
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES
+        ('z-complete',$1,'complete',110),('m-failed',$1,'failed',210),
+        ('a-omitted',$1,'unobserved',110),('another',$2,'complete',420)",
+    )
+    .bind(key("111111111111"))
+    .bind(key("222222222222"))
+    .execute(&writer)
+    .await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let report = snapshot.scope_freshness(500, 1).await?;
+    assert_eq!(report.total_scopes, 2);
+    assert_eq!(report.counts.complete, 1);
+    assert_eq!(report.counts.failed, 0);
+    assert_eq!(report.counts.unobserved, 1);
+    let scope = report.scopes.first().ok_or("missing omitted scope")?;
+    assert_eq!(scope.account, "111111111111");
+    assert_eq!(scope.sweep_id, "a-omitted");
+    assert_eq!(scope.observed_at_ms, 110);
+    assert_eq!(scope.last_complete_at_ms, Some(110));
+    assert_eq!(scope.age_ms, 390);
+    snapshot.finish().await?;
+    reader.pool.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_separates_unfinished_work_from_observed_history() -> TestResult {
+    let database = database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    let key = |account: &str, operation: &str| -> TestResult<Vec<u8>> {
+        let mut bytes = Vec::new();
+        for value in [account, "us-east-1", "ec2", operation] {
+            bytes.extend(u32::try_from(value.len())?.to_be_bytes());
+            bytes.extend(value.as_bytes());
+        }
+        bytes.push(0);
+        Ok(bytes)
+    };
+    let observed = key("111111111111", "DescribeVpcs")?;
+    let never_observed = key("111111111111", "DescribeSubnets")?;
+    let other_account = key("222222222222", "DescribeVpcs")?;
+    sqlx::query(
+        "INSERT INTO inventory.sweeps(sweep_id,account,started_at) VALUES
+        ('old','111111111111',100),('current','111111111111',200)",
+    )
+    .execute(&writer)
+    .await?;
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at)
+        VALUES ('old',$1,'complete',110),('old',$2,'complete',120)",
+    )
+    .bind(&observed)
+    .bind(key("111111111111", "DescribeRouteTables")?)
+    .execute(&writer)
+    .await?;
+    // Writer scope seeding can precede the manifest; no observations exist yet
+    // for that account. Neither the old history nor the settled row is pending.
+    sqlx::query(
+        "INSERT INTO inventory.work_queue(sweep_id,scope_key,bindings,state,generation,lease_until)
+        VALUES ('old',$1,''::bytea,2,0,0),('current',$1,''::bytea,0,0,0),
+        ('current',$2,''::bytea,1,1,400),('pre-manifest',$3,''::bytea,0,0,0)",
+    )
+    .bind(&observed)
+    .bind(&never_observed)
+    .bind(&other_account)
+    .execute(&writer)
+    .await?;
+    let reader = Database::open(database.url()).await?;
+    let mut before = reader.snapshot().await?;
+    let query = ScopeFreshnessQuery {
+        search: "describevpcs".to_owned(),
+        ..ScopeFreshnessQuery::default()
+    };
+    let initial = before.scope_coverage(500, 1, &query).await?;
     assert_eq!(
-        row_payload_bytes(record_bytes, Some("雪x"), &tags),
-        ROW_PAGE_BYTES.saturating_add(1)
+        initial.pending_work,
+        PendingScopeCounts {
+            queued: 2,
+            leased: 1
+        }
     );
+    assert_eq!(initial.observation_history.total_scopes, 2);
+    assert_eq!(initial.observation_history.counts.complete, 2);
+    assert_eq!(initial.observation_history.matching_scopes, 1);
+    let row = initial
+        .observation_history
+        .scopes
+        .first()
+        .ok_or("missing history")?;
+    assert_eq!((row.sweep_id.as_str(), row.observed_at_ms), ("old", 110));
+    assert_eq!(row.age_ms, 390);
+
+    let mut settle = writer.begin().await?;
+    sqlx::query(
+        "UPDATE inventory.work_queue SET state=2 WHERE sweep_id='current' AND scope_key=$1",
+    )
+    .bind(&never_observed)
+    .execute(&mut *settle)
+    .await?;
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at)
+        VALUES ('current',$1,'inaccessible',220)",
+    )
+    .bind(&never_observed)
+    .execute(&mut *settle)
+    .await?;
+    settle.commit().await?;
+    assert_eq!(before.scope_coverage(500, 1, &query).await?, initial);
+    before.finish().await?;
+    let mut after = reader.snapshot().await?;
+    let fresh = after.scope_coverage(500, 1, &query).await?;
     assert_eq!(
-        row_payload_bytes(record_bytes, None, &tags),
-        ROW_PAGE_BYTES.saturating_sub(3)
+        fresh.pending_work,
+        PendingScopeCounts {
+            queued: 2,
+            leased: 0
+        }
     );
-    assert_eq!(row_payload_bytes(usize::MAX, Some("雪"), &tags), usize::MAX);
+    assert_eq!(fresh.observation_history.total_scopes, 3);
+    assert_eq!(fresh.observation_history.counts.inaccessible, 1);
+    assert_eq!(
+        fresh.observation_history.scopes,
+        initial.observation_history.scopes
+    );
+    after.finish().await?;
+    reader.pool.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
 }
 
 async fn database() -> TestResult<TestDatabase> {

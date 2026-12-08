@@ -1,10 +1,18 @@
 use super::*;
+use crate::model::{ScopeFreshnessQuery, ScopeOutcomeSelection};
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeOutcome, ServiceId};
 
+/// `$1` page limit, `$2` listed outcomes (`NULL` lists all), `$3` lowercase
+/// search needle (`NULL` matches all). Counts always cover every scope; the
+/// outcome and search filters run before the page is cut, so a narrow filter
+/// lists matches from the whole store rather than from the oldest page.
+/// An omitted root ranks by the omitting sweep start but retains its last
+/// complete observation timestamp for displayed age.
 const FRESHNESS: &str = r#"WITH RECURSIVE latest AS MATERIALIZED (
-    SELECT DISTINCT ON(scope_key) scope_key,sweep_id,outcome,observed_at
-    FROM inventory.scope_outcomes
-    ORDER BY scope_key,observed_at DESC,sweep_id COLLATE "C" DESC
+    SELECT DISTINCT ON(o.scope_key) o.scope_key,o.sweep_id,o.outcome,o.observed_at
+    FROM inventory.scope_outcomes o
+    LEFT JOIN inventory.sweeps s ON o.outcome='unobserved' AND s.sweep_id=o.sweep_id
+    ORDER BY o.scope_key,greatest(o.observed_at,s.started_at) DESC,o.sweep_id COLLATE "C" DESC
 ), counts AS (
     SELECT count(*) AS total_scopes,
            count(*) FILTER (WHERE outcome='complete') AS complete,
@@ -14,9 +22,12 @@ const FRESHNESS: &str = r#"WITH RECURSIVE latest AS MATERIALIZED (
            count(*) FILTER (WHERE outcome='failed') AS failed,
            count(*) FILTER (WHERE outcome='unobserved') AS unobserved
     FROM latest
+), selected AS MATERIALIZED (
+    SELECT * FROM latest WHERE $2::text[] IS NULL OR outcome=ANY($2::text[])
 ), candidates AS (
-    SELECT * FROM latest ORDER BY observed_at
-    FETCH FIRST $1 ROWS WITH TIES
+    (SELECT * FROM selected WHERE $3::text IS NULL ORDER BY observed_at FETCH FIRST $1 ROWS WITH TIES)
+    UNION ALL
+    SELECT * FROM selected WHERE $3::text IS NOT NULL
 ), decoded AS (
     SELECT l.*,0 AS field,1 AS position,ARRAY[]::text[] COLLATE "C" AS names FROM candidates l
     UNION ALL
@@ -33,36 +44,109 @@ const FRESHNESS: &str = r#"WITH RECURSIVE latest AS MATERIALIZED (
                        + get_byte(d.scope_key,d.position+1)::bigint*256
                        + get_byte(d.scope_key,d.position+2)::bigint END AS size
     ) n WHERE d.field<4
+), matched AS (
+    SELECT d.scope_key,d.sweep_id,d.outcome,d.observed_at,d.names
+    FROM decoded d
+    WHERE d.field=4 AND ($3::text IS NULL OR strpos(lower(
+        encode(decode(d.names[1],'hex'),'escape')||'/'||encode(decode(d.names[2],'hex'),'escape')||' '||
+        encode(decode(d.names[3],'hex'),'escape')||':'||encode(decode(d.names[4],'hex'),'escape')||' '||
+        d.sweep_id),$3::text)>0)
+), matching AS (
+    SELECT CASE WHEN $3::text IS NULL THEN (SELECT count(*) FROM selected)
+                ELSE (SELECT count(*) FROM matched) END AS matching_scopes
 ), page AS (
-    SELECT d.scope_key,d.sweep_id,d.outcome,d.observed_at,d.names,
-           (SELECT max(observed_at) FROM inventory.scope_outcomes o WHERE o.scope_key=d.scope_key AND o.outcome='complete') AS last_complete_at
-    FROM decoded d WHERE field=4
+    SELECT m.scope_key,m.sweep_id,m.outcome,m.observed_at,m.names,
+           (SELECT max(observed_at) FROM inventory.scope_outcomes o WHERE o.scope_key=m.scope_key AND o.outcome='complete') AS last_complete_at
+    FROM matched m
     ORDER BY observed_at,names COLLATE "C",scope_key
     LIMIT $1
 )
 SELECT p.scope_key,p.sweep_id,p.outcome,p.observed_at,p.last_complete_at,
-       c.total_scopes,c.complete,c.partial,c.inaccessible,c.unsupported,c.failed,c.unobserved
-FROM counts c LEFT JOIN page p ON true
+       c.total_scopes,c.complete,c.partial,c.inaccessible,c.unsupported,c.failed,c.unobserved,
+       m.matching_scopes
+FROM counts c CROSS JOIN matching m LEFT JOIN page p ON true
 ORDER BY p.observed_at,p.names COLLATE "C",p.scope_key"#;
 
+// A pending row is not an observation. In particular, its presence must not
+// overwrite the timestamp of a previous completed observation of that scope.
+const PENDING: &str = "SELECT count(*) FILTER (WHERE state=0) AS queued, \
+    count(*) FILTER (WHERE state=1) AS leased FROM inventory.work_queue WHERE state IN (0,1)";
+
+const ACTIONABLE: [ScopeOutcome; 5] = [
+    ScopeOutcome::Partial,
+    ScopeOutcome::Inaccessible,
+    ScopeOutcome::Unsupported,
+    ScopeOutcome::Failed,
+    ScopeOutcome::Unobserved,
+];
+
 impl Snapshot {
+    /// Global queued/leased work alongside matching observation history.
+    ///
+    /// The query filters only history, not the pending-work counts. This opt-in
+    /// report additionally requires read access to `inventory.work_queue.state`.
+    pub async fn scope_coverage(
+        &mut self,
+        now_ms: i64,
+        limit: usize,
+        query: &ScopeFreshnessQuery,
+    ) -> Result<ScopeCoverageReport, StoreError> {
+        let observation_history = self.scope_freshness_matching(now_ms, limit, query).await?;
+        let row = sqlx::query(PENDING).fetch_one(&mut *self.tx).await?;
+        let pending_work = PendingScopeCounts {
+            queued: queries::unsigned(&row, "queued")?,
+            leased: queries::unsigned(&row, "leased")?,
+        };
+        Ok(ScopeCoverageReport {
+            observation_history,
+            pending_work,
+        })
+    }
+
+    /// Every observed scope, oldest observation first.
     pub async fn scope_freshness(
         &mut self,
         now_ms: i64,
         limit: usize,
     ) -> Result<ScopeFreshnessReport, StoreError> {
+        self.scope_freshness_matching(now_ms, limit, &ScopeFreshnessQuery::default())
+            .await
+    }
+
+    /// Up to `limit` scopes matching `query`, oldest observation first, with
+    /// outcome counts over every stored scope.
+    pub async fn scope_freshness_matching(
+        &mut self,
+        now_ms: i64,
+        limit: usize,
+        query: &ScopeFreshnessQuery,
+    ) -> Result<ScopeFreshnessReport, StoreError> {
         validate_page_limit(limit)?;
         let limit = i64::try_from(limit).map_err(|_| StoreError::PageLimit)?;
+        let outcomes: Option<Vec<&str>> = match query.outcomes {
+            ScopeOutcomeSelection::All => None,
+            ScopeOutcomeSelection::Actionable => {
+                Some(ACTIONABLE.iter().map(|outcome| outcome.as_str()).collect())
+            }
+            ScopeOutcomeSelection::Only(outcome) => Some(vec![outcome.as_str()]),
+        };
+        let search = query.search.trim();
+        let search = (!search.is_empty()).then(|| search.to_lowercase());
         let rows = sqlx::query(FRESHNESS)
             .bind(limit)
+            .bind(outcomes)
+            .bind(search)
             .fetch_all(&mut *self.tx)
             .await?;
         let mut scopes = Vec::with_capacity(rows.len());
         let mut counts = ScopeOutcomeCounts::default();
-        let mut total_scopes = None;
+        let mut totals = None;
         for row in rows {
-            if total_scopes.is_none() {
-                total_scopes = Some(queries::unsigned(&row, "total_scopes")?);
+            if totals.is_none() {
+                totals = Some((
+                    queries::unsigned(&row, "total_scopes")?,
+                    queries::unsigned(&row, "matching_scopes")?,
+                ));
                 counts = ScopeOutcomeCounts {
                     complete: queries::unsigned(&row, "complete")?,
                     partial: queries::unsigned(&row, "partial")?,
@@ -76,6 +160,7 @@ impl Snapshot {
                 scopes.push(decode(row, now_ms)?);
             }
         }
+        let (total_scopes, matching_scopes) = totals.ok_or(StoreError::StoredRow)?;
         let known_outcomes = [
             counts.complete,
             counts.partial,
@@ -88,13 +173,18 @@ impl Snapshot {
         .try_fold(0_u64, |sum, count| {
             sum.checked_add(count).ok_or(StoreError::StoredRow)
         })?;
-        if Some(known_outcomes) != total_scopes {
+        let listed = u64::try_from(scopes.len()).map_err(|_| StoreError::StoredRow)?;
+        if known_outcomes != total_scopes
+            || matching_scopes > total_scopes
+            || listed > matching_scopes
+        {
             return Err(StoreError::StoredRow);
         }
         Ok(ScopeFreshnessReport {
             now_ms,
             scopes,
-            total_scopes: total_scopes.ok_or(StoreError::StoredRow)?,
+            total_scopes,
+            matching_scopes,
             counts,
         })
     }

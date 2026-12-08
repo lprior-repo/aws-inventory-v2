@@ -11,6 +11,9 @@ pub enum ReadCommand {
         connection: ReadConnectionArgs,
         #[arg(long, default_value_t = 25, value_parser = clap::value_parser!(u16).range(1..=1000))]
         limit: u16,
+        /// Include queued and leased work separately from observed outcome history.
+        #[arg(long)]
+        include_pending: bool,
     },
     #[command(about = "Read a single stored resource by exact identity")]
     Get(ReadGetArgs),

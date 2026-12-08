@@ -63,9 +63,17 @@ pub(super) fn resolve(
     source: &BindingSource,
 ) -> Result<(bool, Option<Value>), SweepError> {
     match source {
-        BindingSource::Account => context
+        BindingSource::Account | BindingSource::AccountList => context
             .account
-            .map(|account| (false, Some(Value::Text(account.as_str().to_owned()))))
+            .map(|account| {
+                let value = Value::Text(account.as_str().to_owned());
+                let value = if matches!(source, BindingSource::AccountList) {
+                    Value::List(vec![value])
+                } else {
+                    value
+                };
+                (false, Some(value))
+            })
             .ok_or(SweepError::Operation(
                 "child account binding requires caller identity",
             )),

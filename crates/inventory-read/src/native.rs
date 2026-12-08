@@ -111,6 +111,25 @@ impl NativeReader {
         .map_err(|_| NativeReadError::SnapshotExpired)?
     }
 
+    pub(crate) async fn scope_coverage(
+        &self,
+        now_ms: i64,
+        limit: usize,
+    ) -> Result<crate::model::ScopeCoverageReport, NativeReadError> {
+        crate::model::validate_page_limit(limit)?;
+        let mut native = self.snapshot().await?;
+        let mut snapshot = native.take()?;
+        timeout_at(native.deadline, async {
+            let report = snapshot
+                .scope_coverage(now_ms, limit, &Default::default())
+                .await?;
+            snapshot.finish().await?;
+            Ok(report)
+        })
+        .await
+        .map_err(|_| NativeReadError::SnapshotExpired)?
+    }
+
     pub async fn close(&self) {
         self.database.close().await;
     }

@@ -101,6 +101,10 @@ Verify `full-001/checksums.sha256` and inspect `full-001/e2e.json` as in the smo
 
 For each account with known counts, `fleet.json` breaks down incomplete scopes into partial, inaccessible, unsupported, failed, and unobserved. The sum is `scopes_incomplete`; a reason breakdown does not turn a failed scope into an empty one.
 
+An inaccessible scope can mean AWS rejected the caller's permissions or that the account does not meet a service prerequisite. A `setup:` detail identifies a known prerequisite such as a missing service role, a subscription, or eligibility for a feature open only to existing customers. Granting administrator permissions to the scanner does not satisfy these prerequisites, and the collector does not enable services. A `throttled:` or `transport:` detail on a failed scope retains the cause even after retries are exhausted.
+
+Unsupported scopes include operations AWS does not offer in a selected Region. A retirement response for a legacy API also leaves that scope incomplete; it does not establish that its replacement API returned the same records.
+
 To get deployed resources from a full-record export, use the same catalog that collected it:
 
 ```sh
@@ -113,7 +117,7 @@ The command preserves matching resource records and reports counts for deployed,
 
 The command stages selected rows in a temporary file and writes nothing to stdout if export parsing or classification fails. Allow temporary storage for the selected output. A source cut off exactly between records can still look valid; verify the original export receipt or checksum and sweep coverage separately. Output I/O failures can still leave a partial destination.
 
-Documented unavailable AWS service/Region pairs are recorded as unobserved and not called. These exclusions do not make an otherwise complete run partial. Unknown pairs remain eligible; network and authorization failures are not availability evidence.
+When AWS documents that a service or an individual API feature is unavailable in a Region, the collector does not call it and records that scope as unobserved, not empty. These exclusions do not make an otherwise complete run partial. Network errors and authorization failures are not evidence of Regional unavailability.
 
 To browse the collected data, set `INVENTORY_DATABASE_URL` to the URL for a read-only role and run `cargo run --locked -p cmdb-ui -- --database-env INVENTORY_DATABASE_URL`. The viewer opens in **Fleet**. **Inventory** loads all matching pages automatically. Filters search the database, including rows beyond the first page. Use **Refresh** to retry a failed load.
 

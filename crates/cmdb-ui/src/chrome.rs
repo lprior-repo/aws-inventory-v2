@@ -7,6 +7,7 @@ type WidgetPath = &'static [LiveId];
 
 pub(crate) struct FacetControls {
     pub facet: Facet,
+    pub heading: (WidgetPath, &'static str),
     pub input: WidgetPath,
     pub chips: &'static [(WidgetPath, WidgetPath, WidgetPath)],
 }
@@ -14,6 +15,7 @@ pub(crate) struct FacetControls {
 pub(crate) const FACET_CONTROLS: [FacetControls; 3] = [
     FacetControls {
         facet: Facet::Account,
+        heading: (ids!(account_heading), "ACCOUNTS"),
         input: ids!(account_filter_input),
         chips: &[
             (
@@ -35,6 +37,7 @@ pub(crate) const FACET_CONTROLS: [FacetControls; 3] = [
     },
     FacetControls {
         facet: Facet::Region,
+        heading: (ids!(region_heading), "REGIONS"),
         input: ids!(region_filter_input),
         chips: &[
             (
@@ -51,6 +54,7 @@ pub(crate) const FACET_CONTROLS: [FacetControls; 3] = [
     },
     FacetControls {
         facet: Facet::Kind,
+        heading: (ids!(kind_heading), "KINDS"),
         input: ids!(kind_filter_input),
         chips: &[
             (ids!(ec2_button), ids!(ec2_mark), ids!(kind_option_0_row)),
@@ -112,10 +116,19 @@ pub(crate) fn sync_chrome(ui: &WidgetRef, cx: &mut Cx, expanded_tags: Option<&st
         return;
     };
     write_summary(ui, cx, &state);
-    for (controls, options) in FACET_CONTROLS.iter().zip(&state.options) {
+    for (controls, options) in FACET_CONTROLS.iter().zip(state.options) {
         let active = controls.value(&state.filter);
+        let total = options.len();
+        let shown = displayed_options(options, controls.chips.len(), active);
+        let (heading, title) = controls.heading;
+        let heading_text = if total > shown.len() {
+            format!("{title} · {} of {total}", shown.len())
+        } else {
+            title.to_owned()
+        };
+        ui.label(cx, heading).set_text(cx, &heading_text);
         for (index, &(button, mark, row)) in controls.chips.iter().enumerate() {
-            let option = options.get(index);
+            let option = shown.get(index);
             ui.widget(cx, row).set_visible(cx, option.is_some());
             write_chip(
                 ui.widget(cx, button),
@@ -128,6 +141,27 @@ pub(crate) fn sync_chrome(ui: &WidgetRef, cx: &mut Cx, expanded_tags: Option<&st
     }
     write_details(ui, cx, state.selected, expanded_tags);
     script_eval!(cx, { mod.state.visible_count = #(state.visible_len) });
+}
+
+/// The first `slots` ranked options, with an active value that ranks below
+/// them taking the last slot, so the chip for the applied filter (and its
+/// mark) never disappears from the rail.
+fn displayed_options(mut options: Vec<String>, slots: usize, active: Option<&str>) -> Vec<String> {
+    let promoted = active.and_then(|active| {
+        options
+            .iter()
+            .position(|option| option == active)
+            .filter(|&index| index >= slots)
+    });
+    match (promoted, slots.checked_sub(1)) {
+        (Some(index), Some(kept)) => {
+            let value = options.swap_remove(index);
+            options.truncate(kept);
+            options.push(value);
+        }
+        _ => options.truncate(slots),
+    }
+    options
 }
 
 fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
@@ -245,21 +279,6 @@ fn format_utc_millis(milliseconds: i64) -> String {
         .unwrap_or_else(|| format!("{milliseconds} ms since Unix epoch"))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::format_utc_millis;
-
-    #[test]
-    fn lifecycle_timestamps_render_as_utc_iso_values() {
-        assert_eq!(format_utc_millis(0), "1970-01-01T00:00:00Z");
-        assert_eq!(format_utc_millis(-1), "1969-12-31T23:59:59.999Z");
-        assert_eq!(
-            format_utc_millis(1_709_164_800_123),
-            "2024-02-29T00:00:00.123Z"
-        );
-    }
-}
-
 fn hide_details(ui: &WidgetRef, cx: &mut Cx) {
     ui.view(cx, ids!(detail_body)).set_visible(cx, false);
     ui.label(cx, ids!(detail_empty)).set_visible(cx, true);
@@ -321,4 +340,36 @@ fn tag_observation_summary(row: &Row) -> String {
         ));
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{displayed_options, format_utc_millis};
+
+    fn options() -> Vec<String> {
+        ["a", "b", "c", "d", "e"].map(String::from).to_vec()
+    }
+
+    #[test]
+    fn an_active_facet_value_below_the_chip_slots_takes_the_last_chip() {
+        assert_eq!(displayed_options(options(), 3, Some("e")), ["a", "b", "e"]);
+        assert_eq!(displayed_options(options(), 3, Some("b")), ["a", "b", "c"]);
+        assert_eq!(
+            displayed_options(options(), 3, Some("zzz")),
+            ["a", "b", "c"]
+        );
+        assert_eq!(displayed_options(options(), 3, None), ["a", "b", "c"]);
+        let two: Vec<String> = options().into_iter().take(2).collect();
+        assert_eq!(displayed_options(two, 3, Some("b")), ["a", "b"]);
+    }
+
+    #[test]
+    fn lifecycle_timestamps_render_as_utc_iso_values() {
+        assert_eq!(format_utc_millis(0), "1970-01-01T00:00:00Z");
+        assert_eq!(format_utc_millis(-1), "1969-12-31T23:59:59.999Z");
+        assert_eq!(
+            format_utc_millis(1_709_164_800_123),
+            "2024-02-29T00:00:00.123Z"
+        );
+    }
 }
