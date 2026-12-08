@@ -842,7 +842,7 @@ fn search_suffix(search: &str) -> String {
 fn queue_status(report: &OperationsReport) -> String {
     let panel = &report.freshness;
     if panel.total_scopes == 0 {
-        return "No sweep scopes found · run a sweep to populate coverage".to_owned();
+        return "No scope observations recorded yet".to_owned();
     }
     let shown = panel.rows.len();
     let view = format!(

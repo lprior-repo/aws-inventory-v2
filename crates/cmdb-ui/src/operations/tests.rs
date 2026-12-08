@@ -111,6 +111,6 @@ fn empty_search_names_the_loaded_outcome_and_needle() {
     let unswept = report(view(OutcomeFilter::All, ""), 0, 0, 0);
     assert_eq!(
         empty_queue(&unswept),
-        "No sweep scopes found · run a sweep to populate coverage"
+        "No scope observations recorded yet"
     );
 }
