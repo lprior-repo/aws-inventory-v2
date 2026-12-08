@@ -535,3 +535,33 @@ fn transit_gateway_shared_from_another_account_is_excluded() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn instance_connect_endpoint_counts_only_extant_lifecycle() -> Result<()> {
+    let kind = "AWS::EC2::InstanceConnectEndpoint";
+    for state in [
+        "create-in-progress",
+        "create-complete",
+        "delete-in-progress",
+        "update-in-progress",
+        "update-complete",
+        "update-failed",
+    ] {
+        let observed = map(vec![("State", text_value(state))]);
+        assert_eq!(decide(kind, &observed)?, Deployment::Deployed, "{state}");
+    }
+    for state in ["create-failed", "delete-complete"] {
+        let terminal = map(vec![("State", text_value(state))]);
+        assert_eq!(decide(kind, &terminal)?, Deployment::Excluded, "{state}");
+    }
+    for state in ["delete-failed", "unrecognized"] {
+        let ambiguous = map(vec![("State", text_value(state))]);
+        assert_eq!(
+            decide(kind, &ambiguous)?,
+            Deployment::Unclassified,
+            "{state}"
+        );
+    }
+    assert_eq!(decide(kind, &map(vec![]))?, Deployment::Unclassified);
+    Ok(())
+}

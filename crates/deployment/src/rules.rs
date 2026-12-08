@@ -132,6 +132,19 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
         },
         "AWS::EC2::SecurityGroup" => aws_default(&["GroupName"], Test::In(&["default"])),
         "AWS::ApiOnly::Ec2SecurityGroupRule" => Rule::SecurityGroupPermission,
+        "AWS::EC2::InstanceConnectEndpoint" => Rule::Lifecycle {
+            path: &["State"],
+            present: &[
+                "create-in-progress",
+                "create-complete",
+                "delete-in-progress",
+                "update-in-progress",
+                "update-complete",
+                "update-failed",
+            ],
+            terminal: &["create-failed", "delete-complete"],
+            owner_path: None,
+        },
         "AWS::EC2::VPCEndpoint" => Rule::Lifecycle {
             path: &["State"],
             present: &[
