@@ -421,3 +421,23 @@ fn discovered_resources_retain_their_parent_relationships() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn rds_subnet_group_vpc_link_matches_only_the_scoped_vpc_id() -> TestResult {
+    let map = embedded(include_bytes!(
+        "../../../../../../catalog/cloudcontrol-universal.json"
+    ))?;
+    let mut links = map.relations().iter().filter(|row| {
+        row.source_kind == "AWS::RDS::DBSubnetGroup"
+            && row.target_kinds.primary() == "AWS::EC2::VPC"
+    });
+    let row = links
+        .next()
+        .ok_or("missing RDS subnet group VPC relation")?;
+    assert_eq!(source_fields(row), Some("VpcId"));
+    assert_eq!(target_fields(row), Some("VpcId"));
+    assert_eq!(row.relation, "IN_VPC");
+    assert_eq!(row.scope, "account_region");
+    assert!(links.next().is_none());
+    Ok(())
+}
