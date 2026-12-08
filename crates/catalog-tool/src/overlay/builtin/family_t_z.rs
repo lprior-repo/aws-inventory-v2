@@ -13,8 +13,6 @@ mod timestream_influxdb;
 mod timestream_influxdb_plans_1;
 mod timestream_influxdb_plans_2;
 mod timestream_influxdb_plans_3;
-mod timestream_query;
-mod timestream_write;
 mod transcribe;
 mod transcribe_plans_1;
 mod transcribe_streaming;
@@ -60,6 +58,7 @@ mod xray_plans_1;
 
 use super::lowering::{deferred as defer, denied as deny};
 use super::{lowering, name, path};
+use crate::classes::DenyReason;
 use crate::overlay::{
     Identity, MemberPath, NameError, OperationOverlay, OverlayClass, Paginator, Scope,
     ServiceOverlay,
@@ -71,8 +70,8 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
             taxsettings::overlay()?,
             textract::overlay()?,
             timestream_influxdb::overlay()?,
-            timestream_query::overlay()?,
-            timestream_write::overlay()?,
+            timestream_query()?,
+            timestream_write()?,
             transcribe::overlay()?,
             transcribe_streaming::overlay()?,
             transfer::overlay()?,
@@ -140,7 +139,7 @@ fn bind(
 fn reviewed(
     key: &str,
     mut operations: Vec<(&'static str, OperationOverlay)>,
-    denied: &[(crate::classes::DenyReason, &[&'static str])],
+    denied: &[(DenyReason, &[&'static str])],
     deferred: &[(&str, &[&'static str])],
 ) -> Result<ServiceOverlay, NameError> {
     operations.extend(
@@ -154,4 +153,82 @@ fn reviewed(
             .flat_map(|(reason, names)| names.iter().map(|name| (*name, defer(reason)))),
     );
     super::service(key, operations)
+}
+
+const CELL_ENDPOINT_DEFERRED: &str = "This service requires discovered cell endpoints; the current endpoint transport cannot execute required endpoint discovery.";
+
+fn cell_policy(
+    key: &str,
+    denied: &[(DenyReason, &[&'static str])],
+    deferred: &[&'static str],
+) -> Result<ServiceOverlay, NameError> {
+    reviewed(
+        key,
+        Vec::new(),
+        denied,
+        &[(CELL_ENDPOINT_DEFERRED, deferred)],
+    )
+}
+
+fn timestream_query() -> Result<ServiceOverlay, NameError> {
+    cell_policy(
+        "timestream-query",
+        &[
+            (
+                DenyReason::Mutating,
+                &[
+                    "CancelQuery",
+                    "CreateScheduledQuery",
+                    "DeleteScheduledQuery",
+                    "TagResource",
+                    "UntagResource",
+                    "UpdateAccountSettings",
+                    "UpdateScheduledQuery",
+                ],
+            ),
+            (DenyReason::ReferenceData, &["DescribeEndpoints"]),
+            (DenyReason::Content, &["DescribeScheduledQuery", "Query"]),
+        ],
+        &[
+            "DescribeAccountSettings",
+            "ExecuteScheduledQuery",
+            "ListScheduledQueries",
+            "ListTagsForResource",
+            "PrepareQuery",
+        ],
+    )
+}
+
+fn timestream_write() -> Result<ServiceOverlay, NameError> {
+    cell_policy(
+        "timestream-write",
+        &[
+            (
+                DenyReason::Mutating,
+                &[
+                    "CreateBatchLoadTask",
+                    "CreateDatabase",
+                    "CreateTable",
+                    "DeleteDatabase",
+                    "DeleteTable",
+                    "ResumeBatchLoadTask",
+                    "TagResource",
+                    "UntagResource",
+                    "UpdateDatabase",
+                    "UpdateTable",
+                    "WriteRecords",
+                ],
+            ),
+            (DenyReason::ReferenceData, &["DescribeEndpoints"]),
+        ],
+        &[
+            "DescribeBatchLoadTask",
+            "DescribeDatabase",
+            "DescribeTable",
+            "ListBatchLoadTasks",
+            "ListDatabases",
+            "ListTables",
+            "ListTagsForResource",
+        ],
+    )
 }
