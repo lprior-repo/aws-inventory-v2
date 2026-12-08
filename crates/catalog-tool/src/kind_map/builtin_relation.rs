@@ -100,6 +100,13 @@ pub(super) const ENTRIES: &[RelationMapping<'static>] = &[
         "USES_INSTANCE",
     ),
     RelationMapping::selected_account_region(
+        "AWS::EC2::EIP",
+        "NetworkInterfaceId",
+        "AWS::EC2::NetworkInterface",
+        "NetworkInterfaceId",
+        "USES_NETWORK_INTERFACE",
+    ),
+    RelationMapping::selected_account_region(
         "AWS::EC2::TransitGatewayVpcAttachment",
         "TransitGatewayId",
         "AWS::EC2::TransitGateway",

@@ -71,6 +71,14 @@ fn native_scalar_relationships_preserve_exact_join_paths_and_scope() -> TestResu
     ))?;
     for (source, path, target, target_path, label, scope) in [
         (
+            "AWS::EC2::EIP",
+            "NetworkInterfaceId",
+            "AWS::EC2::NetworkInterface",
+            "NetworkInterfaceId",
+            "USES_NETWORK_INTERFACE",
+            "account_region",
+        ),
+        (
             "AWS::Events::ApiDestination",
             "ConnectionArn",
             "AWS::Events::Connection",
