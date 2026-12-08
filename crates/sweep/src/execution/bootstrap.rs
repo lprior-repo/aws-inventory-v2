@@ -84,7 +84,6 @@ async fn execute(
         metrics: context.metrics,
         account: account.map_or(crate::bucket::BOOTSTRAP_ACCOUNT, AccountId::as_str),
         scope: &region,
-        child_target: false,
     }
     .run()
     .await

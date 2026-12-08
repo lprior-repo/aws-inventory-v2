@@ -230,7 +230,6 @@ impl Probe<'_, '_> {
                 .account
                 .map_or(crate::bucket::BOOTSTRAP_ACCOUNT, AccountId::as_str),
             scope,
-            child_target: false,
         }
         .run()
         .await

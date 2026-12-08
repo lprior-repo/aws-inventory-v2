@@ -174,7 +174,6 @@ async fn discovery_call(
         metrics: bootstrap.metrics,
         account: context.account.as_str(),
         scope: &region,
-        child_target: false,
     }
     .run()
     .await
