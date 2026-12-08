@@ -3,7 +3,7 @@ use super::super::{empty, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator,
-    ResourceProjection, Scope, TokenPair,
+    ResourceProjection, Scope,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -152,14 +152,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 .into_iter()
                 .collect(),
                 identity: Some(Identity::Key(vec![path("AccessKeyId")?])),
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("Marker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("IsTruncated")?),
-                }),
+                paginator: Some(super::marker_paginator()?),
                 ..empty()
             },
         ),
@@ -170,14 +163,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 scope: Some(Scope::Account),
                 items: Some(ItemSelector::parse("AccountAliases")?),
                 identity: Some(Identity::Key(vec![path("$")?])),
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("Marker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("IsTruncated")?),
-                }),
+                paginator: Some(super::marker_paginator()?),
                 ..empty()
             },
         ),

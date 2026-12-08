@@ -3,7 +3,7 @@ use super::super::{empty, name, path};
 use crate::overlay::{
     Binding, FixedValue, Identity, IdentityField, ItemSelector, NameError, OperationOverlay,
     OverlayClass, Paginator, ResourceProjection, Scope, TagEndpoint, TagEndpointParent,
-    TagEndpointRequest, TagEndpointSelector, TokenPair,
+    TagEndpointRequest, TagEndpointSelector,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -27,14 +27,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                     IdentityField::Request(path("GroupName")?),
                     IdentityField::Selected(path("$")?),
                 ])),
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("Marker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("IsTruncated")?),
-                }),
+                paginator: Some(super::marker_paginator()?),
                 ..empty()
             },
         ),
@@ -46,14 +39,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 items: Some(ItemSelector::parse("Groups")?),
                 page_size: Some(1000),
                 identity: Some(Identity::Arn(path("Arn")?)),
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("Marker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("IsTruncated")?),
-                }),
+                paginator: Some(super::marker_paginator()?),
                 ..empty()
             },
         ),
@@ -80,14 +66,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                     "InstanceProfiles.Roles.AssumeRolePolicyDocument",
                 )?],
                 page_size: Some(1000),
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("Marker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("IsTruncated")?),
-                }),
+                paginator: Some(super::marker_paginator()?),
                 ..empty()
             },
         ),
@@ -111,14 +90,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 .into_iter()
                 .collect(),
                 page_size: Some(1000),
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("Marker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("IsTruncated")?),
-                }),
+                paginator: Some(super::marker_paginator()?),
                 ..empty()
             },
         ),
@@ -145,14 +117,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 .into_iter()
                 .collect(),
                 identity: Some(Identity::Key(vec![path("SerialNumber")?])),
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("Marker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("IsTruncated")?),
-                }),
+                paginator: Some(super::marker_paginator()?),
                 ..empty()
             },
         ),
@@ -197,14 +162,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 .into_iter()
                 .collect(),
                 identity: Some(Identity::Arn(path("Arn")?)),
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("Marker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("IsTruncated")?),
-                }),
+                paginator: Some(super::marker_paginator()?),
                 ..empty()
             },
         ),
@@ -240,14 +198,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                     IdentityField::Selected(path("VersionId")?),
                 ])),
                 queryable: vec![path("VersionId")?],
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("Marker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("IsTruncated")?),
-                }),
+                paginator: Some(super::marker_paginator()?),
                 ..empty()
             },
         ),
@@ -270,14 +221,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                     IdentityField::Request(path("RoleName")?),
                     IdentityField::Selected(path("$")?),
                 ])),
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("Marker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("IsTruncated")?),
-                }),
+                paginator: Some(super::marker_paginator()?),
                 ..empty()
             },
         ),
@@ -297,17 +241,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                     value: path("Value")?,
                 },
             }
-            .operation(
-                Scope::Account,
-                Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("Marker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("IsTruncated")?),
-                },
-            )?,
+            .operation(Scope::Account, super::marker_paginator()?)?,
         ),
         (
             "ListRoles",
@@ -326,14 +260,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 ],
                 page_size: Some(1000),
                 identity: Some(Identity::Arn(path("Arn")?)),
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("Marker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("IsTruncated")?),
-                }),
+                paginator: Some(super::marker_paginator()?),
                 ..empty()
             },
         ),
