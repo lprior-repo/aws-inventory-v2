@@ -11,7 +11,7 @@ const WORK: &str = "SELECT w.scope_key,w.bindings,w.authority_complete, \
               WHERE o.sweep_id=w.sweep_id AND o.scope_key=w.scope_key),'partial') AS outcome \
     FROM work_queue w WHERE w.sweep_id=$1 AND w.authority_generation=w.generation AND w.generation>0 \
     AND w.scope_key>=coalesce($2::bytea,''::bytea) AND w.scope_key IS DISTINCT FROM $2 \
-    ORDER BY w.scope_key LIMIT 4000";
+    ORDER BY w.scope_key LIMIT 1000";
 const MISSES: &str = "UPDATE resource_scopes s SET missing_complete=CASE WHEN missing_complete<2 THEN missing_complete+1 ELSE missing_complete END,last_seen=$2,completed_sweep=$1 FROM inventory_complete_authorities a WHERE s.scope_key=a.source AND a.complete AND a.prefix AND s.observed_sweep<>$1 AND s.completed_sweep<>$1";
 const MEMBER_MISSES: &str = "UPDATE inventory.scope_members sm SET missing_complete=CASE WHEN missing_complete<2 THEN missing_complete+1 ELSE missing_complete END,completed_sweep=$1 FROM inventory_complete_authorities a WHERE sm.scope_key=a.source AND a.complete AND a.prefix AND sm.observed_sweep<>$1 AND sm.completed_sweep<>$1 AND sm.missing_complete<2";
 
