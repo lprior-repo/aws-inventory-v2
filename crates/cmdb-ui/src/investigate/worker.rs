@@ -1,11 +1,14 @@
+use super::fields::{FieldLabels, FieldNames};
 use super::tree::InvestigationRecord;
 use cmdb_view::Database;
 use inventory_read::model::GraphNode;
 use makepad_widgets::makepad_platform::thread::SignalToUI;
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use tokio::runtime::Builder;
 use tokio::sync::watch;
+use tokio::task::JoinHandle as TaskHandle;
 
 #[derive(Clone, Debug)]
 struct Request {
@@ -86,6 +89,64 @@ impl Drop for InvestigationReader {
     }
 }
 
+/// One open database plus its field-name registry, loaded once in the
+/// background so the first record read is not serialized behind it.
+struct Session {
+    url: String,
+    database: Arc<Database>,
+    fields: FieldLoad,
+}
+
+enum FieldLoad {
+    Pending(TaskHandle<Result<FieldLabels, FieldLabels>>),
+    Ready(FieldLabels),
+    /// The last load failed on a database error; the next request retries it.
+    Retry,
+}
+
+impl FieldLoad {
+    fn start(database: &Arc<Database>) -> Self {
+        let loader = Arc::clone(database);
+        Self::Pending(tokio::spawn(
+            async move { load_field_labels(&loader).await },
+        ))
+    }
+}
+
+impl Session {
+    fn new(url: String, database: Database) -> Self {
+        let database = Arc::new(database);
+        let fields = FieldLoad::start(&database);
+        Self {
+            url,
+            database,
+            fields,
+        }
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if let FieldLoad::Pending(task) = &self.fields {
+            task.abort();
+        }
+    }
+}
+
+/// `Ok` is final for this database (resolved, absent or malformed catalog);
+/// `Err` is a transient read failure worth retrying.
+async fn load_field_labels(database: &Database) -> Result<FieldLabels, FieldLabels> {
+    let unavailable = |reason: String| FieldLabels::Unavailable(Arc::from(reason));
+    match database.reviewed_catalog().await {
+        Ok(Some(bytes)) => Ok(FieldNames::from_catalog(&bytes).map_or_else(
+            |error| unavailable(format!("reviewed catalog is unreadable: {error}")),
+            |names| FieldLabels::Resolved(Arc::new(names)),
+        )),
+        Ok(None) => Ok(unavailable("no reviewed catalog is stored".to_owned())),
+        Err(error) => Err(unavailable(error.to_string())),
+    }
+}
+
 fn run(
     mut receiver: watch::Receiver<Option<Request>>,
     events: Sender<ReaderEvent>,
@@ -103,7 +164,7 @@ fn run(
         return;
     };
     runtime.block_on(async move {
-        let mut database: Option<(String, Database)> = None;
+        let mut session: Option<Session> = None;
         'run: loop {
             if receiver.changed().await.is_err() {
                 break;
@@ -134,10 +195,11 @@ fn run(
                     break 'request;
                 };
 
-                if database
+                if session
                     .as_ref()
-                    .is_none_or(|(url, _)| url != &database_url)
+                    .is_none_or(|session| session.url != database_url)
                 {
+                    session = None;
                     let opened = tokio::select! {
                         result = Database::open(&database_url) => result,
                         changed = receiver.changed() => {
@@ -146,7 +208,7 @@ fn run(
                         }
                     };
                     match opened {
-                        Ok(opened) => database = Some((database_url.clone(), opened)),
+                        Ok(opened) => session = Some(Session::new(database_url.clone(), opened)),
                         Err(error) => {
                             publish(
                                 &events,
@@ -161,18 +223,46 @@ fn run(
                     }
                 }
 
-                let Some((_, database)) = database.as_ref() else {
+                let Some(session) = session.as_mut() else {
                     break 'request;
                 };
+                if matches!(session.fields, FieldLoad::Retry) {
+                    session.fields = FieldLoad::start(&session.database);
+                }
                 let result = tokio::select! {
-                    result = database.detail(&node) => result,
+                    result = session.database.detail(&node) => result,
                     changed = receiver.changed() => {
                         if changed.is_err() { break 'run; }
                         continue 'request;
                     }
                 };
+                let fields = match &mut session.fields {
+                    FieldLoad::Ready(fields) => fields.clone(),
+                    FieldLoad::Retry => FieldLabels::Unavailable(Arc::from("catalog load pending")),
+                    FieldLoad::Pending(task) => {
+                        let loaded = tokio::select! {
+                            loaded = task => loaded.unwrap_or_else(|error| {
+                                Err(FieldLabels::Unavailable(Arc::from(format!("catalog load failed: {error}"))))
+                            }),
+                            changed = receiver.changed() => {
+                                if changed.is_err() { break 'run; }
+                                continue 'request;
+                            }
+                        };
+                        match loaded {
+                            Ok(fields) => {
+                                session.fields = FieldLoad::Ready(fields.clone());
+                                fields
+                            }
+                            Err(fields) => {
+                                session.fields = FieldLoad::Retry;
+                                fields
+                            }
+                        }
+                    }
+                };
                 match result {
-                    Ok(Some(stored)) => match InvestigationRecord::from_stored(stored) {
+                    Ok(Some(stored)) => match InvestigationRecord::from_stored(stored, fields) {
                         Ok(record) => publish(
                             &events,
                             &signal,
@@ -231,16 +321,28 @@ mod tests {
             database_url: Some("postgres://first".into()),
             node: None,
         }));
-        receiver.changed().await.expect("first request");
-        assert_eq!(receiver.borrow_and_update().as_ref().unwrap().generation, 1);
+        assert!(receiver.changed().await.is_ok());
+        assert_eq!(
+            receiver
+                .borrow_and_update()
+                .as_ref()
+                .map(|request| request.generation),
+            Some(1)
+        );
 
         sender.send_replace(Some(Request {
             generation: 2,
             database_url: Some("postgres://second".into()),
             node: None,
         }));
-        receiver.changed().await.expect("replacement request");
-        assert_eq!(receiver.borrow_and_update().as_ref().unwrap().generation, 2);
+        assert!(receiver.changed().await.is_ok());
+        assert_eq!(
+            receiver
+                .borrow_and_update()
+                .as_ref()
+                .map(|request| request.generation),
+            Some(2)
+        );
     }
 
     #[tokio::test]

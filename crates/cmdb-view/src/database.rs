@@ -4,8 +4,8 @@ use inventory_core::inventory::ResourceKey;
 use inventory_read::model::GraphEdge;
 use inventory_read::model::{
     DatabaseCounts, EdgePage, EdgePageRequest, GraphNode, LodSummary, PageRequest, ResourceFilter,
-    ResourcePage, ResourceRow, ResourceRowPage, ResourceRowSlice, ScopeFreshnessReport,
-    StoredResource,
+    ResourcePage, ResourceRow, ResourceRowPage, ResourceRowSlice, ScopeFreshnessQuery,
+    ScopeFreshnessReport, StoredResource,
 };
 use inventory_read::{StoreError, pg};
 
@@ -66,6 +66,12 @@ impl Database {
 
     pub async fn lod_summary(&self) -> Result<LodSummary, ViewError> {
         self.read(async |snapshot| snapshot.lod_summary().await)
+            .await
+    }
+
+    /// Reviewed catalog bytes verified against the stored digest; `None` when absent.
+    pub async fn reviewed_catalog(&self) -> Result<Option<Vec<u8>>, ViewError> {
+        self.read(async |snapshot| snapshot.reviewed_catalog().await)
             .await
     }
 
@@ -184,11 +190,15 @@ impl DatabaseSnapshot {
         Ok(self.inner.lod_summary().await?)
     }
 
-    pub async fn scope_freshness(
+    pub async fn scope_freshness_matching(
         &mut self,
         now_ms: i64,
         limit: usize,
+        query: &ScopeFreshnessQuery,
     ) -> Result<ScopeFreshnessReport, ViewError> {
-        Ok(self.inner.scope_freshness(now_ms, limit).await?)
+        Ok(self
+            .inner
+            .scope_freshness_matching(now_ms, limit, query)
+            .await?)
     }
 }

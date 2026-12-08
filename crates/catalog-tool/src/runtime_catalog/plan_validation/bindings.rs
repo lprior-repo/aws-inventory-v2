@@ -33,7 +33,9 @@ fn validate_binding(
     let target = model_path::resolve(service, input, path.as_str())?.1;
     match binding {
         Binding::Region | Binding::Account => model_path::string_target(service, target),
-        Binding::RegionList => validate_region_list(service, target),
+        Binding::AccountList | Binding::RegionList => {
+            model_path::string_target(service, model_path::list_element(service, target)?)
+        }
         Binding::FromAny(alternatives) => {
             validate_binding_alternatives(alternatives, path.as_str())
         }
@@ -49,13 +51,6 @@ fn validate_binding(
         | Binding::FromBranch { .. }
         | Binding::ContextFromBranch { .. } => Ok(()),
     }
-}
-
-fn validate_region_list(
-    service: Service<'_>,
-    target: Target,
-) -> Result<(), RuntimeCatalogCompileError> {
-    model_path::string_target(service, model_path::list_element(service, target)?)
 }
 
 fn validate_transform(

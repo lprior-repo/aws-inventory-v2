@@ -69,6 +69,7 @@ fn plain_binding_value(
 ) -> Result<Value, RuntimeCatalogCompileError> {
     match binding {
         Binding::Account => binding_record(path, 0, nulls(), services),
+        Binding::AccountList => binding_record(path, 14, nulls(), services),
         Binding::Region => binding_record(path, 1, nulls(), services),
         Binding::RegionList => binding_record(path, 11, nulls(), services),
         Binding::FromAny(alternatives) => {

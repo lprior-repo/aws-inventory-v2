@@ -41,6 +41,12 @@ impl Plan {
                     .map(|row| row.key())
                     .chain(page.tags.iter().map(|tags| tags.resource()))
             })
+            .chain(
+                prepared
+                    .inputs
+                    .iter()
+                    .filter_map(|input| input.tag_finish.map(|(key, _)| key)),
+            )
             .map(Group::resource)
             .collect();
         let mut held = base.clone();

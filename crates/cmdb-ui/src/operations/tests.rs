@@ -1,18 +1,62 @@
 use super::*;
+use cmdb_ui::freshness::FreshnessRow;
+
+fn row(outcome: &'static str) -> FreshnessRow {
+    FreshnessRow {
+        account: "111111111111".to_owned(),
+        region: "us-east-1".to_owned(),
+        service: "ec2".to_owned(),
+        operation: "DescribeVpcs".to_owned(),
+        sweep_id: "sweep-1".to_owned(),
+        has_parent: false,
+        scope: "111111111111/us-east-1 ec2:DescribeVpcs".to_owned(),
+        outcome,
+        age: "1m".to_owned(),
+        last_complete: "never".to_owned(),
+    }
+}
+
+fn report(view: QueueView, rows: usize, matching: u64, total: u64) -> OperationsReport {
+    OperationsReport {
+        freshness: FreshnessPanel {
+            summary: String::new(),
+            total_scopes: total,
+            matching_scopes: matching,
+            counts: ScopeOutcomeCounts::default(),
+            rows: vec![row("inaccessible"); rows],
+            truncated: matching > u64::try_from(rows).unwrap_or(u64::MAX),
+        },
+        counts: DatabaseCounts::default(),
+        lod: LodSummary::default(),
+        view,
+    }
+}
+
+fn view(filter: OutcomeFilter, search: &str) -> QueueView {
+    QueueView {
+        filter,
+        search: search.to_owned(),
+    }
+}
 
 #[test]
-fn actionable_filter_keeps_every_non_complete_outcome() {
-    for outcome in [
-        "partial",
-        "inaccessible",
-        "unsupported",
-        "failed",
-        "unobserved",
+fn every_filter_maps_to_the_stored_outcome_it_names() {
+    assert_eq!(OutcomeFilter::All.selection(), ScopeOutcomeSelection::All);
+    assert_eq!(
+        OutcomeFilter::Actionable.selection(),
+        ScopeOutcomeSelection::Actionable
+    );
+    for (filter, outcome) in [
+        (OutcomeFilter::Complete, ScopeOutcome::Complete),
+        (OutcomeFilter::Partial, ScopeOutcome::Partial),
+        (OutcomeFilter::Inaccessible, ScopeOutcome::Inaccessible),
+        (OutcomeFilter::Unsupported, ScopeOutcome::Unsupported),
+        (OutcomeFilter::Failed, ScopeOutcome::Failed),
+        (OutcomeFilter::Unobserved, ScopeOutcome::Unobserved),
     ] {
-        assert!(OutcomeFilter::Actionable.matches(outcome));
+        assert_eq!(filter.selection(), ScopeOutcomeSelection::Only(outcome));
+        assert_eq!(filter.caption(), outcome.as_str().to_uppercase());
     }
-    assert!(!OutcomeFilter::Actionable.matches("complete"));
-    assert!(OutcomeFilter::All.matches("complete"));
 }
 
 #[test]
@@ -32,4 +76,41 @@ fn outcome_breakdown_covers_each_stored_outcome() {
     assert_eq!(outcome_count(counts, OutcomeFilter::Failed), 5);
     assert_eq!(outcome_count(counts, OutcomeFilter::Unobserved), 6);
     assert_eq!(outcome_count(counts, OutcomeFilter::All), 0);
+}
+
+#[test]
+fn capped_queue_reports_shown_of_matching_for_the_loaded_outcome() {
+    let capped = report(view(OutcomeFilter::Inaccessible, ""), 250, 1172, 26902);
+    assert_eq!(
+        queue_status(&capped),
+        "26902 scopes · 250 of 1172 shown · INACCESSIBLE · oldest observation first"
+    );
+    let complete = report(view(OutcomeFilter::Failed, ""), 32, 32, 26902);
+    assert_eq!(
+        queue_status(&complete),
+        "26902 scopes · 32 shown · FAILED · oldest observation first"
+    );
+}
+
+#[test]
+fn empty_search_names_the_loaded_outcome_and_needle() {
+    let empty = report(view(OutcomeFilter::Failed, "zzz"), 0, 0, 26902);
+    assert_eq!(
+        empty_queue(&empty),
+        "No FAILED scopes match “zzz” · clear the search or pick another outcome"
+    );
+    assert_eq!(
+        queue_status(&empty),
+        "26902 scopes · 0 shown · FAILED matching “zzz” · oldest observation first"
+    );
+    let none = report(view(OutcomeFilter::Actionable, ""), 0, 0, 3);
+    assert_eq!(
+        empty_queue(&none),
+        "No NEEDS ATTENTION scopes in the latest sweep results"
+    );
+    let unswept = report(view(OutcomeFilter::All, ""), 0, 0, 0);
+    assert_eq!(
+        empty_queue(&unswept),
+        "No sweep scopes found · run a sweep to populate coverage"
+    );
 }

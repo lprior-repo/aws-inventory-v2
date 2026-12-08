@@ -1,3 +1,4 @@
+use super::fields::FieldLabels;
 use inventory_core::record::{FieldId, Key, Time, Value, ValueRef};
 use inventory_read::model::StoredResource;
 use std::collections::BTreeSet;
@@ -26,6 +27,8 @@ pub struct InvestigationRecord {
     pub first_seen_ms: i64,
     pub last_changed_ms: i64,
     pub value: Option<Value>,
+    /// Resolves interned field IDs in `value` to their reviewed-catalog names.
+    pub fields: FieldLabels,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +40,11 @@ pub struct VisibleNode {
     pub depth: usize,
     pub expandable: bool,
     pub expanded: bool,
+    /// No later visible row shares this row's parent, so its connector ends here.
+    pub last_sibling: bool,
+    /// Bit `c` set: the ancestor at depth `c + 1` has a later sibling, so indent
+    /// column `c` carries a vertical guide through this row.
+    pub rails: u16,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -170,7 +178,7 @@ fn collect_paths<'a>(
 }
 
 impl InvestigationRecord {
-    pub fn from_stored(stored: StoredResource) -> Result<Self, String> {
+    pub fn from_stored(stored: StoredResource, fields: FieldLabels) -> Result<Self, String> {
         let record_bytes = stored.record.as_bytes().len();
         let value = if record_bytes <= MAX_RECORD_DETAIL_BYTES {
             Some(
@@ -199,6 +207,7 @@ impl InvestigationRecord {
             first_seen_ms: stored.first_seen_ms,
             last_changed_ms: stored.last_changed_ms,
             value,
+            fields,
         })
     }
 
@@ -207,15 +216,13 @@ impl InvestigationRecord {
             return Vec::new();
         };
         let mut output = FlattenOutput::default();
-        flatten(
-            value,
-            "Record",
-            "$".to_owned(),
-            0,
-            search.trim().to_lowercase().as_str(),
+        let search = search.trim().to_lowercase();
+        let walk = TreeWalk {
+            search: &search,
             expanded,
-            &mut output,
-        );
+            fields: &self.fields,
+        };
+        flatten(value, "Record", "$".to_owned(), 0, &walk, &mut output);
         let FlattenOutput {
             mut rows,
             path_truncated,
@@ -231,6 +238,8 @@ impl InvestigationRecord {
                 depth: 0,
                 expandable: false,
                 expanded: false,
+                last_sibling: true,
+                rails: 0,
             });
         } else if path_truncated {
             rows.push(VisibleNode {
@@ -241,8 +250,11 @@ impl InvestigationRecord {
                 depth: 0,
                 expandable: false,
                 expanded: false,
+                last_sibling: true,
+                rails: 0,
             });
         }
+        link_tree_rails(&mut rows);
         rows
     }
 
@@ -281,12 +293,68 @@ impl InvestigationRecord {
     }
 
     pub fn pretty_record(&self) -> Option<String> {
-        json_value(self.value.as_ref()?)
+        json_value(self.value.as_ref()?, &self.fields)
     }
 
     pub fn pretty_value(&self, path: &str) -> Option<String> {
-        json_value(self.value_at(path)?)
+        json_value(self.value_at(path)?, &self.fields)
     }
+
+    /// Operator-facing form of a stable tree path: `$/f:12/n:a~1b/i:0`
+    /// becomes `$.fieldName["a/b"][0]`.
+    pub fn display_path(&self, path: &str) -> String {
+        let mut output = String::from("$");
+        let Some(segments) = path.strip_prefix("$/") else {
+            return if path == "$" || path.is_empty() {
+                output
+            } else {
+                path.to_owned()
+            };
+        };
+        for segment in segments.split('/') {
+            let (tag, rest) = (segment.get(..2), segment.get(2..).unwrap_or_default());
+            match tag {
+                Some("f:") => match rest
+                    .parse::<u32>()
+                    .ok()
+                    .and_then(|id| FieldId::new(id).ok())
+                {
+                    Some(id) => push_member(&self.fields.label(id), &mut output),
+                    None => push_member(rest, &mut output),
+                },
+                Some("n:") => push_member(&unescape_path(rest), &mut output),
+                Some("i:") => {
+                    write!(output, "[{rest}]").unwrap_or_default();
+                }
+                _ => push_member(segment, &mut output),
+            }
+        }
+        output
+    }
+}
+
+fn push_member(name: &str, output: &mut String) {
+    let plain = name
+        .chars()
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-');
+    if plain {
+        output.push('.');
+        output.push_str(name);
+    } else {
+        output.push('[');
+        write_string(name, output);
+        output.push(']');
+    }
+}
+
+struct TreeWalk<'a> {
+    search: &'a str,
+    expanded: &'a BTreeSet<String>,
+    fields: &'a FieldLabels,
 }
 
 #[derive(Default)]
@@ -301,10 +369,12 @@ fn flatten(
     label: &str,
     path: String,
     depth: usize,
-    search: &str,
-    expanded: &BTreeSet<String>,
+    walk: &TreeWalk<'_>,
     output: &mut FlattenOutput,
 ) -> bool {
+    let TreeWalk {
+        search, expanded, ..
+    } = *walk;
     if output.rows.len() >= MAX_VISIBLE_NODES {
         return false;
     }
@@ -331,6 +401,8 @@ fn flatten(
         depth,
         expandable,
         expanded: expanded.contains(&path) || !search.is_empty(),
+        last_sibling: true,
+        rails: 0,
     });
 
     let mut descendant_matches = false;
@@ -342,8 +414,7 @@ fn flatten(
                 &key,
                 child_path,
                 depth.saturating_add(1),
-                search,
-                expanded,
+                walk,
                 output,
             ) {
                 descendant_matches = true;
@@ -355,9 +426,10 @@ fn flatten(
             Value::Map(entries) => {
                 for (key, child_value) in entries {
                     let (label, segment) = match key {
-                        Key::Field(id) => {
-                            (format!("Field {}", id.value()), format!("f:{}", id.value()))
-                        }
+                        Key::Field(id) => (
+                            walk.fields.label(*id).into_owned(),
+                            format!("f:{}", id.value()),
+                        ),
                         Key::Name(name) => (name.clone(), format!("n:{}", escape_path(name))),
                     };
                     visit_child(label, child_value, format!("{path}/{segment}"));
@@ -380,6 +452,36 @@ fn flatten(
         return false;
     }
     search_here || descendant_matches
+}
+
+/// Fills `last_sibling` and `rails` from the visible rows alone, so tree guides
+/// follow what is shown (search filtering and collapsed nodes included).
+fn link_tree_rails(rows: &mut [VisibleNode]) {
+    // `later[d]`: a later row at depth `d` shares the current ancestor chain.
+    let mut later: Vec<bool> = Vec::new();
+    for row in rows.iter_mut().rev() {
+        let depth = row.depth;
+        if later.len() <= depth {
+            later.resize(depth.saturating_add(1), false);
+        }
+        row.last_sibling = !later.get(depth).copied().unwrap_or(false);
+        row.rails = later
+            .iter()
+            .take(depth)
+            .enumerate()
+            .skip(1)
+            .filter(|(_, open)| **open)
+            .fold(0_u16, |bits, (ancestor, _)| {
+                bits | u32::try_from(ancestor.saturating_sub(1))
+                    .ok()
+                    .and_then(|column| 1_u16.checked_shl(column))
+                    .unwrap_or(0)
+            });
+        later.truncate(depth.saturating_add(1));
+        if let Some(slot) = later.get_mut(depth) {
+            *slot = true;
+        }
+    }
 }
 
 pub fn describe_value(value: &Value) -> (&'static str, String, usize) {
@@ -440,13 +542,13 @@ fn unescape_path(text: &str) -> String {
     text.replace("~1", "/").replace("~0", "~")
 }
 
-fn json_value(value: &Value) -> Option<String> {
+fn json_value(value: &Value, fields: &FieldLabels) -> Option<String> {
     let mut output = String::new();
-    write_json(value, 0, &mut output);
+    write_json(value, 0, fields, &mut output);
     (output.len() <= MAX_JSON_OUTPUT_BYTES).then_some(output)
 }
 
-fn write_json(value: &Value, depth: usize, output: &mut String) {
+fn write_json(value: &Value, depth: usize, fields: &FieldLabels, output: &mut String) {
     let indent = |out: &mut String, level: usize| out.push_str(&"  ".repeat(level));
     match value {
         Value::Null => output.push_str("null"),
@@ -488,7 +590,7 @@ fn write_json(value: &Value, depth: usize, output: &mut String) {
             output.push_str("[\n");
             for (index, item) in values.iter().enumerate() {
                 indent(output, depth.saturating_add(1));
-                write_json(item, depth.saturating_add(1), output);
+                write_json(item, depth.saturating_add(1), fields, output);
                 if index < values.len().saturating_sub(1) {
                     output.push(',');
                 }
@@ -505,13 +607,12 @@ fn write_json(value: &Value, depth: usize, output: &mut String) {
             output.push_str("{\n");
             for (index, (key, item)) in values.iter().enumerate() {
                 indent(output, depth.saturating_add(1));
-                let label = match key {
-                    Key::Field(id) => format!("Field {}", id.value()),
-                    Key::Name(name) => name.clone(),
-                };
-                write_string(&label, output);
+                match key {
+                    Key::Field(id) => write_string(&fields.label(*id), output),
+                    Key::Name(name) => write_string(name, output),
+                }
                 output.push_str(": ");
-                write_json(item, depth.saturating_add(1), output);
+                write_json(item, depth.saturating_add(1), fields, output);
                 if index < values.len().saturating_sub(1) {
                     output.push(',');
                 }
@@ -562,7 +663,10 @@ mod comparison_tests {
         let result = compare_values(&before, &after);
         assert!(result.complete);
         assert_eq!(result.differences.len(), 3);
-        assert_eq!(result.differences[0].kind, DiffKind::Changed);
+        assert_eq!(
+            result.differences.first().map(|diff| diff.kind),
+            Some(DiffKind::Changed)
+        );
         let added = result
             .differences
             .iter()
@@ -580,18 +684,14 @@ mod comparison_tests {
 
 #[cfg(test)]
 mod tree_tests {
-    use super::{InvestigationRecord, MAX_TREE_PATH_BYTES};
-    use inventory_core::record::{Key, Value};
+    use super::{FieldLabels, InvestigationRecord, MAX_TREE_PATH_BYTES};
+    use crate::investigate::fields::FieldNames;
+    use inventory_core::record::{FieldId, Key, Value};
     use std::collections::{BTreeMap, BTreeSet};
+    use std::sync::Arc;
 
-    #[test]
-    fn oversized_ancestor_path_does_not_materialize_thousands_of_descendants() {
-        let huge_name = "n".repeat(200 * 1024);
-        let value = Value::Map(BTreeMap::from([(
-            Key::Name(huge_name),
-            Value::List(vec![Value::Null; 30_000]),
-        )]));
-        let record = InvestigationRecord {
+    fn record(value: Value, fields: FieldLabels) -> InvestigationRecord {
+        InvestigationRecord {
             account: "account".into(),
             region: "region".into(),
             kind: "kind".into(),
@@ -602,11 +702,120 @@ mod tree_tests {
             first_seen_ms: 0,
             last_changed_ms: 0,
             value: Some(value),
+            fields,
+        }
+    }
+
+    /// An invalid id becomes a name key, which the label assertions then reject.
+    fn field(id: u32) -> Key {
+        FieldId::new(id).map_or_else(|_| Key::Name(format!("invalid {id}")), Key::Field)
+    }
+
+    fn api_gateway_account() -> Value {
+        Value::Map(BTreeMap::from([
+            (field(1), Value::Text("4".into())),
+            (
+                field(2),
+                Value::Map(BTreeMap::from([(field(3), Value::Int(5000))])),
+            ),
+            (
+                Key::Name("aws:tag/key".into()),
+                Value::List(vec![Value::Null]),
+            ),
+        ]))
+    }
+
+    #[test]
+    fn field_keys_render_catalog_names_in_tree_json_and_paths() {
+        let names = FieldNames::from_names(["apiKeyVersion", "throttleSettings", "burstLimit"]);
+        assert!(names.is_some());
+        let Some(names) = names.map(Arc::new) else {
+            return;
         };
+        let record = record(api_gateway_account(), FieldLabels::Resolved(names));
+        let rows = record.visible_nodes("burst", &BTreeSet::new());
+        let labels: Vec<_> = rows.iter().map(|row| row.label.as_str()).collect();
+        assert_eq!(labels, ["Record", "throttleSettings", "burstLimit"]);
+        let burst = rows.get(2).map(|row| row.path.as_str());
+        assert_eq!(burst, Some("$/f:2/f:3"));
+        assert_eq!(
+            burst.map(|path| record.display_path(path)).as_deref(),
+            Some("$.throttleSettings.burstLimit")
+        );
+        assert_eq!(
+            record.display_path("$/n:aws:tag~1key/i:0"),
+            "$[\"aws:tag/key\"][0]"
+        );
+        let json = record.pretty_record().unwrap_or_default();
+        assert!(json.contains("\"apiKeyVersion\": \"4\""), "{json}");
+        assert!(json.contains("\"burstLimit\": 5000"), "{json}");
+        assert!(!json.contains("Field "), "{json}");
+    }
+
+    #[test]
+    fn field_keys_fall_back_to_ids_without_a_catalog() {
+        let record = record(
+            api_gateway_account(),
+            FieldLabels::Unavailable(Arc::from("no reviewed catalog")),
+        );
+        let rows = record.visible_nodes("", &BTreeSet::from(["$".into()]));
+        assert_eq!(rows.get(1).map(|row| row.label.as_str()), Some("Field 1"));
+        assert_eq!(
+            record.display_path("$/f:2/f:3"),
+            "$[\"Field 2\"][\"Field 3\"]"
+        );
+        assert!(
+            record
+                .pretty_record()
+                .is_some_and(|json| json.contains("\"Field 3\": 5000"))
+        );
+    }
+
+    #[test]
+    fn tree_rails_follow_visible_siblings() {
+        let record = record(
+            api_gateway_account(),
+            FieldLabels::Unavailable(Arc::from("no reviewed catalog")),
+        );
+        let expanded = BTreeSet::from(["$".to_owned(), "$/f:2".to_owned()]);
+        let rows = record.visible_nodes("", &expanded);
+        let shape: Vec<_> = rows
+            .iter()
+            .map(|row| (row.path.as_str(), row.depth, row.last_sibling, row.rails))
+            .collect();
+        assert_eq!(
+            shape,
+            [
+                ("$", 0, true, 0),
+                ("$/f:1", 1, false, 0),
+                ("$/f:2", 1, false, 0),
+                // Its parent still has a later sibling, so column 0 keeps a guide.
+                ("$/f:2/f:3", 2, true, 0b1),
+                ("$/n:aws:tag~1key", 1, true, 0),
+            ]
+        );
+        // Filtering drops the later sibling, so the guide must go with it.
+        let rows = record.visible_nodes("burst", &BTreeSet::new());
+        assert!(rows.iter().all(|row| row.last_sibling && row.rails == 0));
+    }
+
+    #[test]
+    fn oversized_ancestor_path_does_not_materialize_thousands_of_descendants() {
+        let huge_name = "n".repeat(200 * 1024);
+        let value = Value::Map(BTreeMap::from([(
+            Key::Name(huge_name),
+            Value::List(vec![Value::Null; 30_000]),
+        )]));
+        let record = record(
+            value,
+            FieldLabels::Unavailable(Arc::from("no reviewed catalog")),
+        );
         let rows = record.visible_nodes("", &BTreeSet::from(["$".into()]));
         assert_eq!(rows.len(), 2);
-        assert_eq!(rows[1].kind, "limit");
-        assert_eq!(rows[1].path, "");
+        assert_eq!(
+            rows.get(1).map(|row| (row.kind, row.path.as_str())),
+            Some(("limit", ""))
+        );
         assert!(rows.iter().all(|row| row.path.len() <= MAX_TREE_PATH_BYTES));
     }
 }

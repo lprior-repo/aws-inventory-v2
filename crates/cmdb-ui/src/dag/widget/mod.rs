@@ -5,6 +5,7 @@ mod input;
 mod paint;
 mod paint_style;
 mod relation_labels;
+mod text_fit;
 
 use makepad_widgets::*;
 
@@ -17,6 +18,9 @@ use super::motion::{Camera, Fade, Pulse};
 use super::relations::{EdgeLabel, relation_labels};
 use super::view::ViewTransform;
 use focus::Focus;
+
+/// Screen pixels of the graph a drag, fling or zoom always leaves visible.
+const PAN_KEEP: f64 = 48.0;
 
 script_mod! {
     use mod.prelude.widgets.*
@@ -103,6 +107,8 @@ pub struct DagView {
     relationship_mode: bool,
     #[rust]
     relationship_labels: Vec<EdgeLabel>,
+    #[rust]
+    relation_chips: Vec<relation_labels::PlacedChip>,
     #[rust]
     focus_fade: Fade,
     #[rust]
@@ -249,6 +255,12 @@ impl DagView {
 }
 
 impl DagView {
+    /// `view`, panned back if it would leave less than `PAN_KEEP` pixels of
+    /// the graph on screen.
+    fn bounded(&self, view: ViewTransform) -> ViewTransform {
+        view.kept_in_view(self.rect, self.dag.width(), self.dag.height(), PAN_KEEP)
+    }
+
     pub fn fit_after_resize(&mut self, cx: &mut Cx) {
         self.camera.stop();
         self.needs_fit = true;

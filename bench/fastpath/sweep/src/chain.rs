@@ -353,6 +353,8 @@ pub struct ChainResult {
     pub rows: u64,
     pub bytes: u64,
     pub retries: u32,
+    /// Rate-limit responses the chain received, each paced by its lane.
+    pub throttles: u32,
     /// Index of the shard this chain listed. `None` for an unsharded scope.
     pub shard: Option<usize>,
     /// How the chain was listed, recorded as the outcome's `shard_kind`: `None` for a whole scope.
@@ -382,6 +384,7 @@ impl ChainResult {
             rows: 0,
             bytes: 0,
             retries: 0,
+            throttles: 0,
             shard: spec.shard.as_ref().map(|s| s.index),
             kind: kind_of(spec),
             start: now,
@@ -681,6 +684,7 @@ struct Run {
     rows: u64,
     bytes: u64,
     retries: u32,
+    throttles: u32,
     captured: Vec<String>,
     /// Charged against the chain budget; waits on the writer or the budget are not.
     clock: Arc<Clock>,
@@ -784,6 +788,7 @@ impl Run {
             rows: 0,
             bytes: 0,
             retries: 0,
+            throttles: 0,
             captured: Vec::new(),
             route: spec.route,
             clock: Arc::new(Clock::new()),
@@ -907,6 +912,7 @@ impl Run {
                 self.lane
                     .on_throttle(admission, Instant::now(), *retry_after, self.rng.next_u64());
                 self.retries += 1;
+                self.throttles += 1;
                 continue;
             }
             // Expired credentials are refreshed once for this page, then the page is retried
@@ -1413,6 +1419,7 @@ impl Run {
             rows: self.rows,
             bytes: self.bytes,
             retries: self.retries,
+            throttles: self.throttles,
             shard: self.shard_index,
             kind: self.kind,
             start: started.saturating_duration_since(t0),

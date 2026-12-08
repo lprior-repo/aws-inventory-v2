@@ -37,7 +37,8 @@ impl DagView {
             .map_or(1.0 / 60.0, |last| (time - last).clamp(0.0, MAX_STEP));
         self.last_tick = Some(time);
         if self.camera.is_active() {
-            self.view = self.camera.step(self.view, self.rect, dt);
+            let stepped = self.camera.step(self.view, self.rect, dt);
+            self.view = self.bounded(stepped);
         }
         self.hover_fade.step(HOVER_RATE, dt);
         self.focus_fade.step(FOCUS_RATE, dt);
@@ -65,6 +66,13 @@ impl DagView {
     }
 
     pub(super) fn hover_changed(&mut self, cx: &mut Cx) {
+        if self.hover.is_none() {
+            // Nothing is highlighted, so there is no fade to play: settle at
+            // rest instead of ticking invisible frames after the pointer leaves.
+            self.hover_fade = Fade::default();
+            self.redraw(cx);
+            return;
+        }
         self.hover_fade = Fade {
             value: if self.reduced_motion { 1.0 } else { 0.0 },
             target: 1.0,

@@ -90,17 +90,16 @@ fn given_multiple_alternative_inputs_when_producer_sets_differ_then_cross_produc
 }
 
 #[test]
-fn given_region_list_binding_when_target_is_list_of_text_then_scalar_coercion_is_rejected()
--> TestResult {
-    let mut plan = child(vec![alternative("ListA", "Id")?])?;
-    plan.bind
-        .insert(MemberPath::new("Regions")?, Binding::RegionList);
-    check_child(plan)?;
-    let mut invalid = child(vec![alternative("ListA", "Id")?])?;
-    invalid
-        .bind
-        .insert(MemberPath::new("OtherId")?, Binding::RegionList);
-    assert!(check_child(invalid).is_err());
+fn given_bootstrap_list_binding_when_target_is_scalar_then_checker_rejects_it() -> TestResult {
+    for binding in [Binding::AccountList, Binding::RegionList] {
+        let mut plan = child(vec![alternative("ListA", "Id")?])?;
+        plan.bind
+            .insert(MemberPath::new("Regions")?, binding.clone());
+        check_child(plan)?;
+        let mut invalid = child(vec![alternative("ListA", "Id")?])?;
+        invalid.bind.insert(MemberPath::new("OtherId")?, binding);
+        assert!(check_child(invalid).is_err());
+    }
     Ok(())
 }
 

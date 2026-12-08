@@ -14,6 +14,9 @@ use inventory_core::{
 };
 use inventory_engine::inventory::WorkSpec;
 
+#[cfg(test)]
+mod feature_tests;
+
 static SERVICE_REGIONS: LazyLock<BTreeMap<&'static str, BTreeSet<&'static str>>> =
     LazyLock::new(|| {
         parse_report(include_str!(
@@ -103,6 +106,137 @@ pub(super) fn unavailable_pair(scope: &ScopeKey) -> bool {
     })
 }
 
+// https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-regions.html
+const AGENTCORE_INSTANCES: &[&str] = &[
+    "ap-northeast-1",
+    "ap-northeast-2",
+    "ap-south-1",
+    "ap-southeast-1",
+    "ap-southeast-2",
+    "ca-central-1",
+    "eu-central-1",
+    "eu-north-1",
+    "eu-west-1",
+    "eu-west-2",
+    "eu-west-3",
+    "us-east-1",
+    "us-east-2",
+    "us-gov-west-1",
+    "us-west-1",
+    "us-west-2",
+];
+
+// https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-regions.html
+const AGENTCORE_MEMORY: &[&str] = &[
+    "ap-northeast-1",
+    "ap-northeast-2",
+    "ap-south-1",
+    "ap-southeast-1",
+    "ap-southeast-2",
+    "ca-central-1",
+    "eu-central-1",
+    "eu-north-1",
+    "eu-west-1",
+    "eu-west-2",
+    "eu-west-3",
+    "sa-east-1",
+    "us-east-1",
+    "us-east-2",
+    "us-gov-west-1",
+    "us-west-2",
+];
+
+// https://aws.amazon.com/about-aws/whats-new/2026/11/elastic-load-balancing-for-envoy-generally-available/
+const ELB_ENVOY: &[&str] = &[
+    "ap-east-1",
+    "ap-northeast-1",
+    "ap-south-1",
+    "ap-southeast-1",
+    "ap-southeast-2",
+    "ap-southeast-5",
+    "ap-southeast-7",
+    "eu-central-1",
+    "eu-north-1",
+    "eu-south-2",
+    "eu-west-1",
+    "us-east-1",
+    "us-east-2",
+    "us-west-2",
+];
+
+// The Custom Event Bus column, not the Classic event bus column.
+// https://docs.aws.amazon.com/eventbridge/latest/userguide/feature-availability.html
+const EVENTBRIDGE_CUSTOM_BUS: &[&str] = &[
+    "ap-east-1",
+    "ap-northeast-1",
+    "ap-south-1",
+    "ap-southeast-1",
+    "ap-southeast-2",
+    "ap-southeast-5",
+    "ap-southeast-7",
+    "eu-central-1",
+    "eu-north-1",
+    "eu-south-2",
+    "eu-west-1",
+    "us-east-1",
+    "us-east-2",
+    "us-west-2",
+];
+
+// https://docs.aws.amazon.com/glue/latest/dg/zero-etl-supported-regions.html
+const GLUE_ZERO_ETL: &[&str] = &[
+    "ap-east-1",
+    "ap-northeast-1",
+    "ap-northeast-2",
+    "ap-south-1",
+    "ap-southeast-1",
+    "ap-southeast-2",
+    "ca-central-1",
+    "eu-central-1",
+    "eu-north-1",
+    "eu-west-1",
+    "eu-west-2",
+    "sa-east-1",
+    "us-east-1",
+    "us-east-2",
+    "us-gov-east-1",
+    "us-gov-west-1",
+    "us-west-2",
+];
+
+// https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/omni-supported-regions.html
+const CLOUDWATCH_OMNI: &[&str] = &[
+    "ap-northeast-1",
+    "ap-south-1",
+    "ap-southeast-1",
+    "ap-southeast-2",
+    "ca-central-1",
+    "eu-central-1",
+    "eu-west-1",
+    "eu-west-2",
+    "sa-east-1",
+    "us-east-1",
+    "us-east-2",
+    "us-west-2",
+];
+
+// Custom Labels, Custom Moderation project control plane, and Bulk Image Analysis.
+// https://docs.aws.amazon.com/general/latest/gr/rekognition.html#endpoints-custom-labels
+// https://aws.amazon.com/about-aws/whats-new/2023/10/accuracy-pre-trained-rekognition-moderation-model-custom-moderation/
+const REKOGNITION_PROJECTS_AND_BULK_ANALYSIS: &[&str] = &[
+    "ap-northeast-1",
+    "ap-northeast-2",
+    "ap-south-1",
+    "ap-southeast-1",
+    "ap-southeast-2",
+    "eu-central-1",
+    "eu-west-1",
+    "eu-west-2",
+    "us-east-1",
+    "us-east-2",
+    "us-west-2",
+];
+
 fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
     let supported: &[&str] = match (service, operation) {
         // https://docs.aws.amazon.com/sagemaker/latest/dg/generative-ai-inference-recommendations.html
@@ -166,6 +300,100 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "sa-east-1",
             "us-east-1",
             "us-east-2",
+            "us-west-2",
+        ],
+        // https://aws.amazon.com/about-aws/whats-new/2026/11/amazon-workspaces-agentic-preview/
+        // https://docs.aws.amazon.com/workspaces/latest/adminguide/agentic-models.html
+        (
+            "workspaces",
+            "ListAccountModels"
+            | "ListAgenticConnectors"
+            | "ListAgenticContexts"
+            | "ListAgenticPersonaConfigurations",
+        ) => &["us-east-2"],
+        // https://docs.aws.amazon.com/workspaces-thin-client/latest/ag/getting-started.html#regions
+        ("workspaces-thin-client", _) => &[
+            "ap-south-1",
+            "ca-central-1",
+            "eu-central-1",
+            "eu-west-1",
+            "eu-west-2",
+            "us-east-1",
+            "us-west-2",
+        ],
+        // https://docs.aws.amazon.com/bedrock/latest/userguide/bda-library.html#bda-library-regions
+        ("bedrock-data-automation", "ListDataAutomationLibraries") => &[
+            "ap-south-1",
+            "ap-southeast-2",
+            "eu-central-1",
+            "eu-west-1",
+            "eu-west-2",
+            "us-east-1",
+            "us-west-2",
+        ],
+        // Analytics is a separate endpoint; the Workflows endpoint has wider coverage.
+        // https://docs.aws.amazon.com/general/latest/gr/healthomics-quotas.html#endpoints
+        ("omics", "ListAnnotationStores" | "ListVariantStores") => &[
+            "ap-southeast-1",
+            "eu-central-1",
+            "eu-west-1",
+            "eu-west-2",
+            "il-central-1",
+            "us-east-1",
+            "us-west-2",
+        ],
+        // The code vulnerabilities API, not the Continuum web app preview.
+        // https://aws.amazon.com/blogs/aws/aws-continuum-for-code-vulnerabilities-is-now-generally-available/
+        ("continuum", "ListCollectors" | "ListEnvironments" | "ListIntegrations") => {
+            &["us-east-1", "us-west-2"]
+        }
+        // https://docs.aws.amazon.com/general/latest/gr/signer.html#signer_lambda_region
+        ("lambda", "ListCodeSigningConfigs") => return region == "ap-northeast-3",
+        // https://docs.aws.amazon.com/bedrock/latest/userguide/model-customization-import-model.html
+        ("bedrock", "ListImportedModels" | "ListModelImportJobs" | "GetImportedModel") => {
+            &["eu-central-1", "us-east-1", "us-east-2", "us-west-2"]
+        }
+        // https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-automated-reasoning-checks.html#automated-reasoning-availability
+        ("bedrock", "ListAutomatedReasoningPolicies") => &[
+            "ap-southeast-2",
+            "eu-central-1",
+            "eu-west-1",
+            "eu-west-3",
+            "us-east-1",
+            "us-east-2",
+            "us-west-2",
+        ],
+        // https://docs.aws.amazon.com/bedrock/latest/userguide/advanced-prompt-optimization-quotas.html#advanced-prompt-optimization-quotas-regions
+        ("bedrock", "ListAdvancedPromptOptimizationJobs") => &[
+            "ap-northeast-1",
+            "ap-northeast-2",
+            "ap-south-1",
+            "ap-southeast-1",
+            "ap-southeast-2",
+            "ca-central-1",
+            "eu-central-1",
+            "eu-central-2",
+            "eu-west-1",
+            "eu-west-2",
+            "sa-east-1",
+            "us-east-1",
+            "us-east-2",
+            "us-west-2",
+        ],
+        // Call analytics has a smaller footprint than the general Media Pipelines and Voice APIs.
+        // https://docs.aws.amazon.com/chime-sdk/latest/dg/sdk-available-regions.html#call-analytics-regions
+        ("chime-sdk-media-pipelines", "ListMediaInsightsPipelineConfigurations") => {
+            &["eu-central-1", "us-east-1", "us-west-2"]
+        }
+        ("chime-sdk-voice", "ListVoiceProfileDomains") => &["us-east-1", "us-west-2"],
+        // Osaka is replica-only and has no published Connect control endpoint.
+        // https://docs.aws.amazon.com/general/latest/gr/connect_region.html#connect_region
+        // https://docs.aws.amazon.com/connect/latest/adminguide/get-started-connect-global-resiliency.html
+        ("connect", "ListTrafficDistributionGroups") => &[
+            "ap-northeast-1",
+            "eu-central-1",
+            "eu-west-2",
+            "us-east-1",
             "us-west-2",
         ],
         // https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-management-supported.html
@@ -285,6 +513,24 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-gov-west-1",
             "us-west-2",
         ],
+        ("bedrock-agentcore-control", "ListCapacityProviders") => AGENTCORE_INSTANCES,
+        ("bedrock-agentcore-control", "ListMemories") => AGENTCORE_MEMORY,
+        ("elb-proxy", "ListProxies") => ELB_ENVOY,
+        ("eventbridgev2", _) => EVENTBRIDGE_CUSTOM_BUS,
+        ("glue", "DescribeIntegrations") => GLUE_ZERO_ETL,
+        ("observabilityadmin", "ListDatasetIntegrations") => CLOUDWATCH_OMNI,
+        ("rekognition", "DescribeProjects" | "ListMediaAnalysisJobs") => {
+            REKOGNITION_PROJECTS_AND_BULK_ANALYSIS
+        }
+        // Canada Central and Tel Aviv document image operations only.
+        // https://docs.aws.amazon.com/general/latest/gr/rekognition.html#endpoints-ca-central-1
+        // https://docs.aws.amazon.com/general/latest/gr/rekognition.html#endpoints-tlv
+        ("rekognition", "ListStreamProcessors") => {
+            return matches!(region, "ca-central-1" | "il-central-1");
+        }
+        // Osaka has S3 Control but rejects Storage Lens listing because it is not a home Region.
+        // https://docs.aws.amazon.com/AmazonS3/latest/userguide/storage_lens_basics_metrics_recommendations.html#storage_lens_basics_home_region
+        ("s3-control", "ListStorageLensConfigurations") => return region == "ap-northeast-3",
         // Service-wide: https://docs.aws.amazon.com/appmonetization/latest/userguide/quotas-and-regions.html lists US East (Ohio) only.
         ("appmonetization", _) => &["us-east-2"],
         _ => return false,
@@ -457,6 +703,62 @@ mod tests {
                 "us-west-1",
                 false,
             ),
+            ("workspaces", "ListAccountModels", "us-east-1", true),
+            ("workspaces", "ListAgenticConnectors", "us-east-2", false),
+            ("workspaces", "ListAgenticContexts", "us-west-2", true),
+            (
+                "workspaces",
+                "ListAgenticPersonaConfigurations",
+                "eu-west-1",
+                true,
+            ),
+            ("workspaces", "DescribeWorkspaces", "us-east-1", false),
+            (
+                "workspaces-thin-client",
+                "ListDevices",
+                "ap-northeast-1",
+                true,
+            ),
+            (
+                "workspaces-thin-client",
+                "ListEnvironments",
+                "eu-west-2",
+                false,
+            ),
+            (
+                "bedrock-data-automation",
+                "ListDataAutomationLibraries",
+                "ap-northeast-1",
+                true,
+            ),
+            (
+                "bedrock-data-automation",
+                "ListDataAutomationLibraries",
+                "ap-south-1",
+                false,
+            ),
+            (
+                "bedrock-data-automation",
+                "ListDataAutomationProjects",
+                "ap-northeast-1",
+                false,
+            ),
+            ("omics", "ListAnnotationStores", "ap-northeast-2", true),
+            ("omics", "ListVariantStores", "us-east-2", true),
+            ("omics", "ListVariantStores", "il-central-1", false),
+            ("omics", "ListWorkflows", "us-east-2", false),
+            ("continuum", "ListCollectors", "eu-west-2", true),
+            ("continuum", "ListCollectors", "eu-central-1", true),
+            ("continuum", "ListCollectors", "eu-west-1", true),
+            ("continuum", "ListCollectors", "us-east-1", false),
+            ("continuum", "ListEnvironments", "eu-central-1", true),
+            ("continuum", "ListEnvironments", "eu-west-1", true),
+            ("continuum", "ListEnvironments", "us-west-2", false),
+            ("continuum", "ListIntegrations", "eu-central-1", true),
+            ("continuum", "ListIntegrations", "eu-west-1", true),
+            ("continuum", "ListIntegrations", "us-east-1", false),
+            ("lambda", "ListCodeSigningConfigs", "ap-northeast-3", true),
+            ("lambda", "ListFunctions", "ap-northeast-3", false),
         ] {
             assert_eq!(
                 feature_unavailable(service, operation, region),
@@ -464,6 +766,120 @@ mod tests {
                 "{service}:{operation}:{region}"
             );
         }
+    }
+
+    #[test]
+    fn region_selection_keeps_supported_bedrock_chime_and_connect_work()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use inventory_core::inventory::{AccountId, OperationId, RegionId, ServiceId};
+        let account = AccountId::parse("123456789012")?;
+        for (service, operation, region, excluded) in [
+            ("bedrock", "ListImportedModels", "eu-west-1", true),
+            ("bedrock", "ListImportedModels", "us-east-2", false),
+            ("bedrock", "ListModelImportJobs", "ap-northeast-1", true),
+            ("bedrock", "ListModelImportJobs", "eu-central-1", false),
+            ("bedrock", "GetImportedModel", "eu-west-1", true),
+            (
+                "bedrock",
+                "ListAutomatedReasoningPolicies",
+                "eu-west-2",
+                true,
+            ),
+            (
+                "bedrock",
+                "ListAutomatedReasoningPolicies",
+                "eu-west-3",
+                false,
+            ),
+            (
+                "bedrock",
+                "ListAdvancedPromptOptimizationJobs",
+                "ap-northeast-3",
+                true,
+            ),
+            (
+                "bedrock",
+                "ListAdvancedPromptOptimizationJobs",
+                "eu-west-3",
+                true,
+            ),
+            (
+                "bedrock",
+                "ListAdvancedPromptOptimizationJobs",
+                "ap-northeast-1",
+                false,
+            ),
+            ("bedrock", "ListGuardrails", "eu-west-1", false),
+            (
+                "chime-sdk-media-pipelines",
+                "ListMediaInsightsPipelineConfigurations",
+                "ca-central-1",
+                true,
+            ),
+            (
+                "chime-sdk-media-pipelines",
+                "ListMediaInsightsPipelineConfigurations",
+                "eu-central-1",
+                false,
+            ),
+            (
+                "chime-sdk-media-pipelines",
+                "ListMediaCapturePipelines",
+                "ca-central-1",
+                false,
+            ),
+            (
+                "chime-sdk-voice",
+                "ListVoiceProfileDomains",
+                "eu-central-1",
+                true,
+            ),
+            (
+                "chime-sdk-voice",
+                "ListVoiceProfileDomains",
+                "us-west-2",
+                false,
+            ),
+            (
+                "chime-sdk-voice",
+                "ListVoiceConnectors",
+                "eu-central-1",
+                false,
+            ),
+            (
+                "connect",
+                "ListTrafficDistributionGroups",
+                "ap-southeast-2",
+                true,
+            ),
+            (
+                "connect",
+                "ListTrafficDistributionGroups",
+                "ap-northeast-3",
+                true,
+            ),
+            (
+                "connect",
+                "ListTrafficDistributionGroups",
+                "ap-northeast-1",
+                false,
+            ),
+            ("connect", "ListInstances", "ap-southeast-2", false),
+        ] {
+            let scope = ScopeKey::new(
+                account.clone(),
+                Region::Regional(RegionId::parse(region)?),
+                ServiceId::parse(service)?,
+                OperationId::parse(operation)?,
+                None,
+            )?;
+            assert_eq!(
+                unavailable_pair(&scope),
+                excluded,
+                "{service}:{operation}:{region}"
+            );
+        }
+        Ok(())
     }
 
     #[test]

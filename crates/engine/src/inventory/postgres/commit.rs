@@ -295,6 +295,9 @@ async fn persist_batch(
                 }
             }
             batching::Item::Finish(item) => {
+                if let Some((owner, coverage)) = input.tag_finish {
+                    tags::finish(tx, owner, coverage, item).await?;
+                }
                 if !empty_terminal {
                     super::work::finish(
                         tx,

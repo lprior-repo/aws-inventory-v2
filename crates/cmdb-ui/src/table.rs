@@ -1,5 +1,8 @@
+mod facet_rank;
 mod state;
 mod widget;
+
+use facet_rank::FacetRank;
 
 use state::{
     apply_filter_enqueue_result, apply_graph_data, apply_selection_enqueue_result,
@@ -15,9 +18,11 @@ script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
-    mod.widgets.cmdb_col_account = 88
-    mod.widgets.cmdb_col_region = 96
-    mod.widgets.cmdb_col_kind = 128
+    // Sized for a 12-digit account id and "ap-northeast-1" at font_body_s plus a
+    // visible gutter; 88/96 let the account id run straight into the region.
+    mod.widgets.cmdb_col_account = 100
+    mod.widgets.cmdb_col_region = 106
+    mod.widgets.cmdb_col_kind = 140
 
     let TableRow = View{
         width: Fill height: 37
@@ -27,16 +32,29 @@ script_mod! {
             flow: Right spacing: 0
             align: Align{y: 0.5}
             draw_bg.color: theme.color_u_hidden
-            sel_mark := SolidView{width: 3 height: 36 draw_bg.color: #42d6c4 visible: false}
-            hover_mark := SolidView{width: 2 height: 36 draw_bg.color: #426c78 visible: false}
+            // A View only reports finger/hover actions when it has a cursor; without
+            // it row clicks and hover never reached `click_index`/`track_hover`.
+            cursor: MouseCursor.Hand
+            // One always-present 3px mark, recoloured for selected/hovered rows, so
+            // the cells keep the header's columns whatever the row state.
+            row_mark := SolidView{width: 3 height: 36 draw_bg.color: theme.color_u_hidden}
             View{
                 width: Fill height: Fill
                 flow: Right spacing: 0
                 align: Align{y: 0.5}
-                padding: Inset{left: 19 right: 24 top: 0 bottom: 0}
-                account := Label{width: mod.widgets.cmdb_col_account height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text_meta draw_text.text_style: theme.font_body_s}
-                region := Label{width: mod.widgets.cmdb_col_region height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text_meta draw_text.text_style: theme.font_body_s}
-                kind := Label{width: mod.widgets.cmdb_col_kind height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #55d9cb draw_text.text_style: theme.font_body_s}
+                padding: Inset{left: 21 right: 24 top: 0 bottom: 0}
+                // Every cell is a Fill-width label inside a sized View: Makepad lays
+                // out Fill-width and fixed-width labels with different line boxes, so
+                // mixing them put the ID/NAME text 2px above ACCOUNT/REGION/KIND.
+                View{width: mod.widgets.cmdb_col_account height: Fit
+                    account := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text_meta draw_text.text_style: theme.font_body_s}
+                }
+                View{width: mod.widgets.cmdb_col_region height: Fit
+                    region := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text_meta draw_text.text_style: theme.font_body_s}
+                }
+                View{width: mod.widgets.cmdb_col_kind height: Fit
+                    kind := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #55d9cb draw_text.text_style: theme.font_body_s}
+                }
                 View{
                     width: Fill height: Fit
                     padding: Inset{right: 12}
@@ -86,6 +104,9 @@ pub struct ResourceTable {
 
     #[rust]
     selected_index: Option<usize>,
+
+    #[rust]
+    facet_rank: FacetRank,
 }
 
 impl ResourceTable {
@@ -247,7 +268,14 @@ impl ResourceTable {
     }
 
     pub fn options(&self, facet: crate::data::Facet) -> Vec<String> {
-        self.data.options(facet)
+        self.facet_rank.rank(facet, self.data.options(facet))
+    }
+
+    /// Re-learns the facet order only from the unfiltered inventory.
+    fn learn_facet_rank(&mut self) {
+        if *self.data.filter() == Filter::default() {
+            self.facet_rank.learn(self.data.loaded_rows());
+        }
     }
 
     #[cfg(test)]
@@ -287,6 +315,7 @@ impl ResourceTable {
                     .is_some_and(|row| row.key == selected.key)
             })
         });
+        self.learn_facet_rank();
         self.pressed = None;
         self.hover = None;
         self.view.redraw(cx);
@@ -306,6 +335,7 @@ impl ResourceTable {
     ) -> bool {
         let accepted = self.data.apply_more(filter, rows, has_more, error);
         if accepted {
+            self.learn_facet_rank();
             self.view.redraw(cx);
         }
         accepted
@@ -385,19 +415,21 @@ impl ResourceTable {
 
         let selected = self.data.selected_row().is_some_and(|it| it.key == row.key);
         let hovered = self.hover == Some(index) && !selected;
-        item.view(cx, ids!(sel_mark)).set_visible(cx, selected);
-        item.view(cx, ids!(hover_mark)).set_visible(cx, hovered);
-        self.tint_row(cx, item, selected, hovered);
+        Self::tint_row(cx, item, selected, hovered);
     }
 
-    fn tint_row(&self, cx: &mut Cx2d, item: &WidgetRef, selected: bool, hovered: bool) {
+    fn tint_row(cx: &mut Cx2d, item: &WidgetRef, selected: bool, hovered: bool) {
         let mut head = item.view(cx, ids!(row_head));
+        let mut mark = item.view(cx, ids!(row_mark));
         if selected {
             script_apply_eval!(cx, head, { draw_bg +: { color: #123b47 } });
+            script_apply_eval!(cx, mark, { draw_bg +: { color: #42d6c4 } });
         } else if hovered {
             script_apply_eval!(cx, head, { draw_bg +: { color: #102a38 } });
+            script_apply_eval!(cx, mark, { draw_bg +: { color: #426c78 } });
         } else {
             script_apply_eval!(cx, head, { draw_bg +: { color: mod.theme.color_u_hidden } });
+            script_apply_eval!(cx, mark, { draw_bg +: { color: mod.theme.color_u_hidden } });
         }
     }
 }

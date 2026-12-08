@@ -1,5 +1,6 @@
 use super::DagView;
-use super::paint_style::{ACCENT, clamp_chars, edge_style, max_chars, mix_rgb, rgb};
+use super::paint_style::{ACCENT, edge_style, mix_rgb, rgb};
+use super::text_fit;
 use crate::dag::layout::LayoutRect;
 use crate::dag::motion::ease_out_cubic;
 use crate::dag::view::{LABEL_MIN_SCALE, f32_of};
@@ -19,6 +20,11 @@ const SMALL_OVERVIEW_NODES: usize = 80;
 const SMALL_OVERVIEW_EDGES: usize = 100;
 pub(super) const SAME_TIER_BEND: f32 = 44.0;
 pub(super) const RELATIONSHIP_SAME_TIER_BEND: f32 = 180.0;
+/// Screen gap between an arrow tip and its target node, so the tip is never
+/// drawn under the node's border.
+const ARROW_GAP: f64 = 2.5;
+/// Inner horizontal padding of node labels, each side, in screen pixels.
+const LABEL_PAD_X: f64 = 8.0;
 
 #[derive(Clone, Copy)]
 struct NodeGeometry {
@@ -118,8 +124,11 @@ impl DagView {
     fn paint_edge_quads(&mut self, cx: &mut Cx2d, visible: LayoutRect) {
         self.draw_line.begin_many_instances(cx);
         let overview = self.overview_mode();
-        let edges = self.dag.edges().to_vec();
-        for edge in edges {
+        let edge_count = self.dag.edges().len();
+        for slot in 0..edge_count {
+            let Some(&edge) = self.dag.edges().get(slot) else {
+                continue;
+            };
             let (Some(from), Some(to)) = (self.dag.rect(edge.from), self.dag.rect(edge.to)) else {
                 continue;
             };
@@ -346,6 +355,7 @@ impl DagView {
         };
         let start = self.view.to_screen(self.rect, sx, sy);
         let end = self.view.to_screen(self.rect, tx, ty);
+        let end = dvec2(end.x + if forward { -ARROW_GAP } else { ARROW_GAP }, end.y);
         let bend = if same_tier {
             let amount = if self.relationship_mode {
                 RELATIONSHIP_SAME_TIER_BEND
@@ -483,6 +493,10 @@ impl DagView {
             return false;
         };
         let (top_left, width, height) = self.label_metrics(rect);
+        let text_width = width - LABEL_PAD_X * 2.0;
+        if text_width <= 0.0 {
+            return false;
+        }
         let (title, kind) = node.label().split_once('\n').unwrap_or((node.label(), ""));
         let selected = self.selection == Some(index);
         let alpha = self.emphasis(index);
@@ -491,9 +505,9 @@ impl DagView {
         let title_line_height = f64::from(title_font) * 1.6;
         let line_height = title_line_height + f64::from(kind_font) * 1.45;
         let show_kind = !kind.is_empty() && self.view.scale >= 0.78 && height >= line_height;
-        let label = clamp_chars(title, max_chars(width, title_font));
         self.draw_text.text_style.font_size = title_font;
         self.draw_text.color = label_color(selected, alpha);
+        let fitted = text_fit::measure(&self.draw_text, cx, title, text_width);
         let title_y = top_left.y
             + (height
                 - if show_kind {
@@ -502,16 +516,24 @@ impl DagView {
                     title_line_height
                 })
                 * 0.5;
-        self.draw_text
-            .draw_abs(cx, dvec2(top_left.x + 7.0, title_y), label);
+        let text_x = top_left.x + LABEL_PAD_X;
+        text_fit::draw(
+            &mut self.draw_text,
+            cx,
+            dvec2(text_x, title_y),
+            title,
+            fitted,
+        );
         if show_kind {
-            let kind_label = clamp_chars(kind, max_chars(width, kind_font));
             self.draw_text.text_style.font_size = kind_font;
             self.draw_text.color = label_color(selected, alpha * 0.82);
-            self.draw_text.draw_abs(
+            let fitted = text_fit::measure(&self.draw_text, cx, kind, text_width);
+            text_fit::draw(
+                &mut self.draw_text,
                 cx,
-                dvec2(top_left.x + 7.0, title_y + title_line_height),
-                kind_label,
+                dvec2(text_x, title_y + title_line_height),
+                kind,
+                fitted,
             );
         }
         self.draw_text.text_style.font_size = font;

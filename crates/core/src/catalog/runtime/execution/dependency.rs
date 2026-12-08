@@ -66,6 +66,7 @@ fn ordinary(source: &BindingSource) -> Result<Dependency<'_>, ExecutionIndexErro
             Ok(Dependency::Alternatives(alternatives))
         }
         BindingSource::Account
+        | BindingSource::AccountList
         | BindingSource::Region
         | BindingSource::RegionList
         | BindingSource::Fixed(_) => Ok(Dependency::Independent),
