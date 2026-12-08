@@ -239,10 +239,7 @@ fn timing(job: &Completed, phase: &str, sql_ready: Duration, exported: Option<Du
 fn exact_listing_requests(script: &Script, phase: Phase) -> Result<()> {
     let history = script.history()?;
     let mut listing = std::collections::BTreeMap::<_, Vec<_>>::new();
-    for attempt in history
-        .iter()
-        .filter(|attempt| attempt.phase == phase && attempt.page.is_some())
-    {
+    for attempt in history.iter().filter(|attempt| attempt.phase == phase) {
         listing
             .entry((
                 attempt.account.as_str(),
@@ -254,6 +251,16 @@ fn exact_listing_requests(script: &Script, phase: Phase) -> Result<()> {
     }
 
     for account in [FIRST, SECOND] {
+        for operation in ["GetCallerIdentity", "DescribeRegions"] {
+            let key = (account, operation, None);
+            let attempts = listing
+                .remove(&key)
+                .context("missing required bootstrap request")?;
+            ensure!(
+                matches!(attempts.as_slice(), [attempt] if attempt.status == 200),
+                "{phase:?} {key:?}: expected one successful bootstrap request, got {attempts:?}"
+            );
+        }
         for operation in ["DescribeInstances", "ListBuckets"] {
             for page in [0, 1] {
                 let key = (account, operation, Some(page));
@@ -282,10 +289,7 @@ fn exact_listing_requests(script: &Script, phase: Phase) -> Result<()> {
             }
         }
     }
-    ensure!(
-        listing.is_empty(),
-        "unexpected listing requests: {listing:?}"
-    );
+    ensure!(listing.is_empty(), "unexpected AWS requests: {listing:?}");
     Ok(())
 }
 
