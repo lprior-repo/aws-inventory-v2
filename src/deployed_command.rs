@@ -253,6 +253,8 @@ fn rule(kind: &str) -> Option<Rule> {
         | "AWS::ApiOnly::Ec2VpcClassicLink"
         | "AWS::ApiOnly::Ec2VpcEncryptionNonCompliantResource"
         | "AWS::ApiOnly::EcsAccountSetting"
+        | "AWS::ApiOnly::EcsAttribute"
+        | "AWS::ApiOnly::EcsTaskDefinitionFamily"
         | "AWS::ApiOnly::ElasticLoadBalancingV2AccountLimit"
         | "AWS::ApiOnly::IAMAccountAlias"
         | "AWS::ApiOnly::IAMPolicyVersion"
@@ -405,6 +407,8 @@ fn rule(kind: &str) -> Option<Rule> {
         | "AWS::DynamoDB::Table"
         | "AWS::EC2::Volume"
         | "AWS::EC2::VPCEndpoint"
+        | "AWS::ECS::Cluster"
+        | "AWS::ECS::Service"
         | "AWS::ElasticLoadBalancingV2::Listener"
         | "AWS::ElasticLoadBalancingV2::LoadBalancer"
         | "AWS::ElasticLoadBalancingV2::TargetGroup"
@@ -803,6 +807,50 @@ mod tests {
                 Some("acl-default")
             ]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn counts_ecs_clusters_and_services_but_not_settings_or_groupings() -> Result<()> {
+        let cluster = "arn:aws:ecs:us-east-1:000000000000:cluster/default";
+        let service = "arn:aws:ecs:us-east-1:000000000000:service/default/orders";
+        let source = export(&[
+            (
+                "AWS::ECS::Cluster",
+                cluster,
+                map(vec![("$value", text_value(cluster))]),
+            ),
+            (
+                "AWS::ECS::Service",
+                service,
+                map(vec![("$value", text_value(service))]),
+            ),
+            (
+                "AWS::ApiOnly::EcsAccountSetting",
+                "serviceLongArnFormat",
+                map(vec![]),
+            ),
+            (
+                "AWS::ApiOnly::EcsAttribute",
+                "ecs.capability.task-eni",
+                map(vec![]),
+            ),
+            (
+                "AWS::ApiOnly::EcsTaskDefinitionFamily",
+                "orders",
+                map(vec![("$value", text_value("orders"))]),
+            ),
+        ])?;
+        let (counts, rows) = run_export(&source)?;
+        assert_eq!(
+            counts,
+            Counts {
+                deployed: 2,
+                excluded: 3,
+                ..Counts::default()
+            }
+        );
+        assert_eq!(ids(&rows), [Some(cluster), Some(service)]);
         Ok(())
     }
 
