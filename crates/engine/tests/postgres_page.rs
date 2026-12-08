@@ -4,6 +4,8 @@ mod catalog_store;
 mod pages;
 mod postgres_support;
 
+#[path = "postgres_page/authority_pages.rs"]
+mod authority_pages;
 #[path = "postgres_page/exclusions.rs"]
 mod exclusions;
 #[path = "postgres_page/facet_load.rs"]
