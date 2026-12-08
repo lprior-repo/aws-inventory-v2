@@ -16,8 +16,8 @@ pub use aws_smithy_runtime_api::client::http::SharedHttpClient;
 pub use aws_types::region::Region;
 pub use context::{Context, ContextOptions, DEFAULT_MAX_BODY_BYTES, StatisticsHandle};
 pub use error::{
-    SdkErrorKind, SdkServiceError, exact_f32, exact_f64, header_body_codes_disagree, map_sdk_error,
-    narrow_f32,
+    CREDENTIAL_PROVIDER_THROTTLED, SdkErrorKind, SdkServiceError, exact_f32, exact_f64,
+    header_body_codes_disagree, map_sdk_error, narrow_f32,
 };
 pub use input::operation_input_fields;
 pub use latency::{ApiLatencySummary, LatencySummary, ServiceLatencySummary, duration_ns};

@@ -31,11 +31,33 @@ impl CredentialError {
     }
 
     pub(super) fn into_provider(self) -> CredentialsError {
+        if self.sts_throttled() {
+            // Keep the signal and drop the provider body. STS error debug can echo request
+            // metadata; the collector retry path only needs to know this was a throttle.
+            // The text must match `inventory_sdk_runtime::CREDENTIAL_PROVIDER_THROTTLED`.
+            return CredentialsError::provider_error(std::io::Error::other(
+                CREDENTIAL_PROVIDER_THROTTLED,
+            ));
+        }
         if self.is_retryable() {
             CredentialsError::provider_error(self.to_string())
         } else {
             CredentialsError::invalid_configuration(self.to_string())
         }
+    }
+
+    fn sts_throttled(&self) -> bool {
+        let Self::Provider(inner) = self else {
+            return false;
+        };
+        let mut current = Some(inner as &(dyn std::error::Error + 'static));
+        while let Some(cause) = current {
+            if sts_operation_throttled(cause) {
+                return true;
+            }
+            current = cause.source();
+        }
+        false
     }
 
     fn name(&self) -> &'static str {
@@ -125,5 +147,128 @@ impl Failure {
             Self::InvalidCredentials => CredentialError::InvalidCredentials,
             Self::Cache => CredentialError::CacheUnavailable,
         }
+    }
+}
+
+/// Same text as `inventory_sdk_runtime::CREDENTIAL_PROVIDER_THROTTLED`.
+const CREDENTIAL_PROVIDER_THROTTLED: &str = "AWS credential provider was throttled";
+
+/// Codes from `aws_runtime` 1.10.4 `THROTTLING_ERRORS`, plus a bare `TooManyRequests`.
+/// STS `AssumeRole` reports these on `Unhandled` as `unhandled error ({code})`.
+const STS_THROTTLE_CODES: &[&str] = &[
+    "Throttling",
+    "ThrottlingException",
+    "ThrottledException",
+    "RequestThrottledException",
+    "TooManyRequestsException",
+    "TooManyRequests",
+    "ProvisionedThroughputExceededException",
+    "TransactionInProgressException",
+    "RequestLimitExceeded",
+    "BandwidthLimitExceeded",
+    "LimitExceededException",
+    "RequestThrottled",
+    "SlowDown",
+    "PriorRequestNotComplete",
+    "EC2ThrottledException",
+];
+
+fn sts_operation_throttled(error: &(dyn Error + 'static)) -> bool {
+    let text = error.to_string();
+    let Some(code) = text
+        .strip_prefix("unhandled error (")
+        .and_then(|rest| rest.strip_suffix(')'))
+    else {
+        return false;
+    };
+    STS_THROTTLE_CODES.contains(&code)
+}
+
+#[cfg(test)]
+mod throttle_tests {
+    use super::{CREDENTIAL_PROVIDER_THROTTLED, CredentialError};
+    use aws_credential_types::provider::error::CredentialsError;
+    use std::error::Error;
+    use std::fmt;
+
+    /// Display matches `aws-sdk-sts` 1.129.0 `AssumeRoleError::Unhandled`.
+    #[derive(Debug)]
+    struct UnhandledSts {
+        code: &'static str,
+        secret: &'static str,
+    }
+
+    impl fmt::Display for UnhandledSts {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(formatter, "unhandled error ({})", self.code)
+        }
+    }
+
+    impl Error for UnhandledSts {}
+
+    #[derive(Debug)]
+    struct ServiceLayer(UnhandledSts);
+
+    impl fmt::Display for ServiceLayer {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("service error")
+        }
+    }
+
+    impl Error for ServiceLayer {
+        fn source(&self) -> Option<&(dyn Error + 'static)> {
+            Some(&self.0)
+        }
+    }
+
+    fn provider(code: &'static str) -> CredentialError {
+        let operation = UnhandledSts {
+            code,
+            secret: "private-provider-material",
+        };
+        assert!(
+            format!("{operation:?}").contains(operation.secret),
+            "fixture must keep the secret where Debug would leak it"
+        );
+        CredentialError::Provider(CredentialsError::provider_error(ServiceLayer(operation)))
+    }
+
+    fn rendered_is_redacted_throttle(error: &CredentialsError) -> bool {
+        let rendered = format!("{error} {error:?}");
+        if rendered.contains("private-provider-material") {
+            return false;
+        }
+        let mut current = Some(error as &(dyn Error + 'static));
+        while let Some(cause) = current {
+            if cause.to_string() == CREDENTIAL_PROVIDER_THROTTLED {
+                return true;
+            }
+            current = cause.source();
+        }
+        false
+    }
+
+    #[test]
+    fn assume_role_throttling_survives_redaction_as_a_throttle_signal() {
+        for code in [
+            "Throttling",
+            "ThrottlingException",
+            "SlowDown",
+            "RequestLimitExceeded",
+        ] {
+            let throttled = provider(code).into_provider();
+            assert!(
+                rendered_is_redacted_throttle(&throttled),
+                "{code} was not preserved as a redacted throttle"
+            );
+        }
+        let denied = provider("AccessDenied").into_provider();
+        let rendered = format!("{denied} {denied:?}");
+        assert!(!rendered.contains("private-provider-material"));
+        assert!(!rendered.contains(CREDENTIAL_PROVIDER_THROTTLED));
+        assert_eq!(
+            denied.to_string(),
+            "an error occurred while loading credentials"
+        );
     }
 }
