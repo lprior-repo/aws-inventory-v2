@@ -204,6 +204,10 @@ impl ResourceTable {
         self.data.estate_error()
     }
 
+    pub fn inventory_error(&self) -> Option<&str> {
+        self.data.inventory_error()
+    }
+
     pub fn estate_loaded(&self) -> bool {
         self.data.estate_loaded()
     }

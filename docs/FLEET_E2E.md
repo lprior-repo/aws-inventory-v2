@@ -126,6 +126,7 @@ To browse the collected data, set `INVENTORY_DATABASE_URL` to the URL for a read
 - **Pin current** keeps one loaded configuration observation while you locate another resource. Investigation shows the field differences and both observed values. **Find path A → B** opens Topology with the pinned and current resources as its endpoints.
 - **Topology** opens the selected resource's relationship neighborhood. Set one selected resource as the start and another as the target, then choose **Find path**. The search follows stored edge direction in PostgreSQL and reports when its bounds prevent a definitive no-path result. **Copy path** includes stable resource identities and relationship provenance.
 - **Map focus** expands the canvas. In a neighborhood, select incoming or outgoing edges relative to the selected resource, or type part of a relationship name. The count shows how many loaded edges match. Select a neighbor to explore its connections and use **Back** to return.
+- **Estate** shows the deployed resources across the saved inventory and the recorded connections between them. Pan and zoom to explore, select a resource to inspect it, or choose **Fit** to see the whole map.
 - **Trace incoming** in Topology counts distinct resources that can reach the selected resource through up to three stored relationships. The graph shows one evidence route for each resource, and **Copy evidence** includes relationship provenance. If the scan hits its limits, the count is a lower bound and the hop groups describe the distances observed.
 - **Saved views** preserves named filters and bookmarks on the local machine. Search either list by its contents, then select the entry you want to reopen. **Investigate bookmark** reads the current record and compares its stored configuration hash and lifecycle evidence with the bookmark. The TSV action copies loaded inventory rows and reports the copied count.
 
@@ -140,6 +141,14 @@ See the [topology capability comparison](TOPOLOGY_COMPARISON.md) for the evidenc
 ```bash
 cargo build --locked -p cmdb-ui -p inventory-harness --bins
 bash crates/cmdb-ui/tests/operations/run.sh
+```
+
+The Estate failure and recovery scenarios run as Rust integration tests
+against a disposable database and the offscreen desktop:
+
+```bash
+cargo run --locked -p inventory-harness --bin inventory-harness -- postgres fixture -- \
+  cargo test --locked -p cmdb-ui --test estate_availability -- --ignored
 ```
 
 The dense frame test drives the optimized desktop through a 500-resource,
@@ -166,7 +175,7 @@ completed draws. A physical display is required to measure presentation cadence.
 Managed Linux desktops using Mesa can [provision the shader cache](CMDB_UI_SOFTWARE_RENDERER_CACHE.md)
 during image preparation to reduce compilation on the first user launch.
 
-The inventory total counts rows in `inventory.resources`, identified by `(account, region, kind, id)`. It includes API-only records and service defaults returned by AWS, not just assets you deployed. A partial sweep can populate the table; check its scope outcomes before treating the count as complete coverage.
+**Inventory** lists only resources that can be classified as deployed. AWS-created defaults and records lacking sufficient evidence are not listed. **Fleet** counts all stored records, including defaults and API-only observations. Check the scope outcomes before treating either view as complete coverage.
 
 Select a resource to inspect its identity, lifecycle timestamps, and tag observation coverage. The account, Region, and kind in the inspector apply exact filters. **Copy ID** copies the complete resource ID. **Show all tags** expands the fetched tags and preserves any database truncation notice. Use **Alt+↑** and **Alt+↓** to move between loaded resources.
 

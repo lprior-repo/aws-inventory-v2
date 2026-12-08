@@ -6,7 +6,7 @@
 
 use super::{ClassifyError, Deployment, Stored, flag, text};
 use inventory_core::{catalog::Catalog, record::MapRef};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 const VPC: &str = "AWS::EC2::VPC";
 const SECURITY_GROUP: &str = "AWS::EC2::SecurityGroup";
@@ -32,7 +32,7 @@ pub(crate) fn aws_role(name: &str, path: &str) -> bool {
 /// Alias prefix KMS reserves for the keys AWS services create on first use.
 pub(crate) const AWS_ALIAS_PREFIX: &str = "alias/aws/";
 
-/// The VPCs, default security groups, roles and key aliases of one snapshot,
+/// The VPCs, security groups, roles and key aliases of one snapshot,
 /// collected by a pass over its records before classifying the records that
 /// depend on them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -48,8 +48,8 @@ pub struct Evidence {
 pub(crate) struct Scope {
     /// VPC id to whether AWS created it as the Region's default VPC.
     pub(crate) vpcs: HashMap<String, bool>,
-    /// Ids of the security group AWS creates in every VPC.
-    pub(crate) security_groups: HashSet<String>,
+    /// Security group id to whether AWS created it as the VPC's default.
+    pub(crate) security_groups: HashMap<String, bool>,
     /// Role name to whether AWS created the role.
     roles: HashMap<String, bool>,
     /// Key id to whether an AWS-reserved alias names it (an AWS managed key).
@@ -64,7 +64,7 @@ impl Evidence {
         matches!(kind, VPC | SECURITY_GROUP | ROLE | ALIAS)
     }
 
-    /// Records the VPC, default security group, role or key alias in
+    /// Records the VPC, security group, role or key alias in
     /// `stored`, if it is one, under the account and Region it was observed in.
     ///
     /// # Errors
@@ -89,10 +89,13 @@ impl Evidence {
                 }
             }
             SECURITY_GROUP => {
-                if text(root, &["GroupName"], catalog)? == Some("default")
-                    && let Some(id) = text(root, &["GroupId"], catalog)?
-                {
-                    self.scope_mut(stored).security_groups.insert(id.to_owned());
+                if let (Some(id), Some(name)) = (
+                    text(root, &["GroupId"], catalog)?,
+                    text(root, &["GroupName"], catalog)?,
+                ) {
+                    self.scope_mut(stored)
+                        .security_groups
+                        .insert(id.to_owned(), name == "default");
                 }
             }
             ROLE => {

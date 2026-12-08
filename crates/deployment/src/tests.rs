@@ -983,6 +983,44 @@ fn defaults_of_one_account_and_region_never_decide_records_elsewhere() -> Result
         (
             OTHER_ACCOUNT,
             "us-east-1",
+            "AWS::EC2::SecurityGroup",
+            "owned-sg",
+            map(vec![
+                ("GroupId", text_value("sg-0f00")),
+                ("GroupName", text_value("application")),
+            ]),
+        ),
+        (
+            ACCOUNT,
+            "us-east-1",
+            "AWS::ApiOnly::Ec2SecurityGroupRule",
+            "sgr-default",
+            rule(ACCOUNT),
+        ),
+        (
+            ACCOUNT,
+            "eu-west-1",
+            "AWS::EC2::SecurityGroup",
+            "unknown-sg",
+            map(vec![("GroupId", text_value("sg-0f00"))]),
+        ),
+        (
+            ACCOUNT,
+            "eu-west-1",
+            "AWS::ApiOnly::Ec2SecurityGroupRule",
+            "sgr-incomplete-group",
+            rule(ACCOUNT),
+        ),
+        (
+            ACCOUNT,
+            "eu-west-2",
+            "AWS::ApiOnly::Ec2SecurityGroupRule",
+            "sgr-missing-group",
+            rule(ACCOUNT),
+        ),
+        (
+            OTHER_ACCOUNT,
+            "us-east-1",
             "AWS::ApiOnly::Ec2SecurityGroupRule",
             "sgr-owned",
             rule(OTHER_ACCOUNT),
@@ -998,9 +1036,20 @@ fn defaults_of_one_account_and_region_never_decide_records_elsewhere() -> Result
     ])?;
     assert_eq!(
         rows,
-        [Some("owned-vpc"), Some("igw-owned"), Some("sgr-owned")]
+        [
+            Some("owned-vpc"),
+            Some("igw-owned"),
+            Some("owned-sg"),
+            Some("sgr-owned"),
+        ]
     );
-    assert_eq!((counts.excluded, counts.unclassified), (3, 1));
+    assert_eq!((counts.excluded, counts.unclassified), (4, 4));
+    assert_eq!(
+        counts
+            .unclassified_kinds
+            .get("AWS::ApiOnly::Ec2SecurityGroupRule"),
+        Some(&2)
+    );
     Ok(())
 }
 

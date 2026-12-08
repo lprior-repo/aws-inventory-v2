@@ -77,8 +77,8 @@ pub(super) fn route_table(
     Ok(Deployment::Deployed)
 }
 
-/// A rule owned by `account`: excluded when it belongs to a default security
-/// group, deployed otherwise.
+/// A rule owned by `account`: excluded for a default security group,
+/// deployed for an owner-created group, and unclassified without evidence.
 pub(super) fn security_group_rule(
     root: MapRef<'_>,
     catalog: Catalog<'_>,
@@ -88,9 +88,10 @@ pub(super) fn security_group_rule(
     if text(root, &["GroupOwnerId"], catalog)? != Some(account) {
         return Ok(Deployment::Unclassified);
     }
-    Ok(match text(root, &["GroupId"], catalog)? {
-        Some(group) if scope.security_groups.contains(group) => Deployment::Excluded,
-        Some(_) => Deployment::Deployed,
+    let group = text(root, &["GroupId"], catalog)?.and_then(|id| scope.security_groups.get(id));
+    Ok(match group {
+        Some(true) => Deployment::Excluded,
+        Some(false) => Deployment::Deployed,
         None => Deployment::Unclassified,
     })
 }

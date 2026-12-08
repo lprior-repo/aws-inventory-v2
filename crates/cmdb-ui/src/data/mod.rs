@@ -228,6 +228,15 @@ impl Data {
         self.error = error;
     }
 
+    /// The current inventory read failure, if the worker is not retrying it.
+    pub fn inventory_error(&self) -> Option<&str> {
+        if self.loading || self.more_pending {
+            None
+        } else {
+            self.error.as_deref()
+        }
+    }
+
     pub fn set_graph(&mut self, graph: Graph, error: Option<String>) {
         self.graph = graph;
         self.graph_error = error;
@@ -445,17 +454,16 @@ impl Data {
         if self.loading {
             return "Loading inventory…".to_owned();
         }
-        if !self.more_pending {
-            if let Some(error) = &self.error {
-                return format!("Database error · {error}");
-            }
-            if let Some(error) = self
+        if let Some(error) = self.inventory_error() {
+            return format!("Database error · {error}");
+        }
+        if !self.more_pending
+            && let Some(error) = self
                 .estate_error
                 .as_ref()
                 .filter(|_| self.estate.nodes.is_empty())
-            {
-                return error.clone();
-            }
+        {
+            return error.clone();
         }
         let unfiltered = self.filter == Filter::default();
         let mut line = if unfiltered && self.total_matching == 0 {

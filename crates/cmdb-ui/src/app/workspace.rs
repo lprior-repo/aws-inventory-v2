@@ -319,7 +319,6 @@ impl App {
         for (id, visible) in [
             (ids!(table_status), !estate),
             (ids!(table_note), !estate),
-            (ids!(refresh_button), !estate),
             (ids!(search_input), !estate),
             (ids!(estate_status), estate),
             (ids!(estate_open), estate),
@@ -329,6 +328,10 @@ impl App {
         }
         if estate {
             self.sync_estate_map(cx);
+        } else {
+            self.ui
+                .button(cx, ids!(refresh_button))
+                .set_visible(cx, true);
         }
     }
 
@@ -345,7 +348,9 @@ impl App {
         };
         // A failed connection read still leaves the resources worth drawing;
         // only a load that produced none at all is a failure to show.
-        let error = table.estate_error();
+        let connections_error = table.estate_error();
+        let inventory_error = table.inventory_error();
+        let error = inventory_error.or(connections_error);
         let state = match error {
             Some(error) if table.estate().nodes.is_empty() => EstateState::Failed(error),
             Some(_) => EstateState::Ready,
@@ -356,18 +361,31 @@ impl App {
         map.set_estate(cx, table.estate(), state);
         let selected = table.selected_row().map(|row| row.key);
         map.select_key(cx, selected.as_deref());
-        let status = if ready {
+        let mut status = if ready {
             estate_status(
                 map.model(),
-                table.estate().edges_truncated || error.is_some(),
+                table.estate().edges_truncated || connections_error.is_some(),
             )
+        } else if inventory_error.is_some() {
+            String::from("Couldn't load estate")
+        } else if connections_error.is_some() {
+            String::from("Deployment unavailable")
         } else {
             String::new()
         };
+        if ready && inventory_error.is_some() {
+            status.push_str(" · refresh failed; showing last loaded map");
+        }
+        let can_retry = inventory_error.is_some();
         let has_selection = map.selected_key().is_some();
         drop(map);
         drop(table);
         self.ui.label(cx, ids!(estate_status)).set_text(cx, &status);
+        if self.view_mode == ViewMode::Estate {
+            self.ui
+                .button(cx, ids!(refresh_button))
+                .set_visible(cx, can_retry);
+        }
         self.ui
             .button(cx, ids!(estate_open))
             .set_enabled(cx, has_selection);
