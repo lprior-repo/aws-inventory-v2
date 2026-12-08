@@ -103,6 +103,14 @@ fn native_scalar_relationships_preserve_exact_join_paths_and_scope() -> TestResu
             "account_region",
         ),
         (
+            "AWS::RDS::DBInstance",
+            "DBClusterIdentifier",
+            "AWS::RDS::DBCluster",
+            "DBClusterIdentifier",
+            "IN_CLUSTER",
+            "account_region",
+        ),
+        (
             "AWS::Wisdom::AssistantAssociation",
             "associationData.knowledgeBaseAssociation.knowledgeBaseArn",
             "AWS::Wisdom::KnowledgeBase",
