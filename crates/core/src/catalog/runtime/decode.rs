@@ -29,7 +29,7 @@ pub(crate) fn read<'a>(
     bytes: &'a [u8],
     catalog: Catalog<'a>,
 ) -> Result<Decoded<'a>, RuntimeCatalogError> {
-    let root = MapRef::from_container_bytes(bytes, crate::catalog::MAX_CATALOG_BYTES)?;
+    let root = catalog.root;
     let extension_id = FieldId::new(60_000)?;
     let extension = match root.get_field(extension_id)? {
         Some(ValueRef::Map(value)) => value,
