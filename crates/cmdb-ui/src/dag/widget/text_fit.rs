@@ -9,7 +9,7 @@ const ELLIPSIS: &str = "…";
 
 /// How a single-line label fits a width.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum LabelFit {
+pub(crate) enum LabelFit {
     /// The whole label fits.
     Whole,
     /// Draw `text[..end]`, `width` wide, followed by an ellipsis.
@@ -67,7 +67,7 @@ pub(super) fn fit_label(
 
 /// A measured label: how it fits and how wide it draws, in screen pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct FittedText {
+pub(crate) struct FittedText {
     pub fit: LabelFit,
     pub width: f64,
 }
@@ -75,7 +75,7 @@ pub(super) struct FittedText {
 /// Measures `text` at the current `draw_text` style and fits it into
 /// `max_width` screen pixels. Layouts come from the font layout cache, so a
 /// steady frame does not allocate.
-pub(super) fn measure(
+pub(crate) fn measure(
     draw_text: &DrawText,
     cx: &mut Cx2d,
     text: &str,
@@ -121,7 +121,7 @@ pub(super) fn measure(
 }
 
 /// Draws a label measured by [`measure`] at `pos`.
-pub(super) fn draw(
+pub(crate) fn draw(
     draw_text: &mut DrawText,
     cx: &mut Cx2d,
     pos: DVec2,

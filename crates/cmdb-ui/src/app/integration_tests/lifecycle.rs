@@ -1,5 +1,6 @@
 use super::*;
 use crate::worker::DEFAULT_GRAPH_LIMITS;
+use crate::worker::tests::real::fixtures::everything_deployed;
 
 fn graph_status(app: &App, cx: &mut Cx) -> String {
     app.table(cx)
@@ -35,6 +36,7 @@ fn given_successful_empty_database_when_startup_page_commits_then_postgres_graph
                     graph_url: url.map(str::to_owned),
                     graph_name: name.map(str::to_owned),
                     graph_limits: DEFAULT_GRAPH_LIMITS,
+                    deployment: everything_deployed,
                     ..WorkerConfig::default()
                 },
             );
@@ -43,8 +45,7 @@ fn given_successful_empty_database_when_startup_page_commits_then_postgres_graph
                 |diagnostic| format!("Graph offline · {diagnostic}"),
             );
             wait_for(&mut app, &mut cx, |app, cx| {
-                status(app, cx) == "Database opened · no resources yet"
-                    && graph_status(app, cx) == expected
+                status(app, cx) == "No deployed resources" && graph_status(app, cx) == expected
             })?;
             assert_eq!(selected(&app, &mut cx), None);
             assert_eq!(graph(&app, &mut cx), Graph::default());
@@ -85,6 +86,7 @@ fn given_failed_resource_query_when_filter_removes_selection_then_new_empty_page
                 graph_url: Some(native.endpoint.clone()),
                 graph_name: Some(native.name.clone()),
                 graph_limits: DEFAULT_GRAPH_LIMITS,
+                deployment: everything_deployed,
                 ..WorkerConfig::default()
             },
         );
@@ -107,7 +109,7 @@ fn given_failed_resource_query_when_filter_removes_selection_then_new_empty_page
             "not-present-in-inventory",
         );
         wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "0 matching · 0 loaded"
+            status(app, cx) == "0 of 2 deployed"
         })?;
         assert_eq!(selected(&app, &mut cx), None);
         assert_eq!(
@@ -142,6 +144,7 @@ fn given_cached_access_failure_and_current_selection_when_stale_success_arrives_
                 database: Some(fixture.url().to_owned()),
                 graph_url: Some("redis://127.0.0.1:6379".into()),
                 graph_limits: DEFAULT_GRAPH_LIMITS,
+                deployment: everything_deployed,
                 ..WorkerConfig::default()
             },
         );
@@ -180,7 +183,7 @@ fn given_cached_access_failure_and_current_selection_when_stale_success_arrives_
             },
         );
         assert_eq!(selected(&app, &mut cx), None);
-        assert_eq!(status(&app, &mut cx), "0 matching · 0 loaded");
+        assert_eq!(status(&app, &mut cx), "No deployed resources");
         assert_eq!(app.graph_access_error.as_deref(), Some(access));
         assert_eq!(graph_status(&app, &mut cx), offline);
         shutdown(&mut app, &mut cx);
@@ -197,6 +200,7 @@ fn online_app(fixture: &Fixture, native: &NativeGraph, endpoint: &str) -> TestRe
             graph_url: Some(endpoint.to_owned()),
             graph_name: Some(native.name.clone()),
             graph_limits: DEFAULT_GRAPH_LIMITS,
+            deployment: everything_deployed,
             ..WorkerConfig::default()
         },
     );

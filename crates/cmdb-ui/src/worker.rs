@@ -1,3 +1,4 @@
+mod estate;
 mod frame_harness;
 mod graph_tasks;
 mod lifecycle;
@@ -10,15 +11,18 @@ mod test_events;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub use estate::DeploymentRule;
+
 use crate::data::{Counts, Filter, Graph, Row};
 use cmdb_view::{Database, GraphConnection, GraphLimits};
+use estate::Deployed;
 use graph_tasks::{GraphAccess, database_error, graph_failure};
-use inventory_read::model::{GraphNode, PageRequest, ResourceFilter};
+use inventory_read::model::GraphNode;
 use lifecycle::{Cancellation, Shutdown, shutdown_channel};
 use makepad_widgets::makepad_platform::thread::SignalToUI;
 use projection::graph_from_edges;
 use protocol::{COMMAND_CAPACITY, Command, EVENT_CAPACITY, Output, Revisions, current_events};
-use queries::{load_more, query_graph, refresh_page};
+use queries::{PreparedRefresh, apply_refresh, load_more, prepare_refresh, query_graph};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread::{self, JoinHandle};
@@ -57,13 +61,35 @@ pub fn parse_lod_config(config: &str) -> Result<GraphLimits, String> {
     })
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 pub struct WorkerConfig {
     pub database: Option<String>,
     pub graph_url: Option<String>,
     pub graph_name: Option<String>,
     pub graph_limits: GraphLimits,
     pub frame_harness: Option<crate::frame_harness::FrameConfig>,
+    /// Decides which stored records are deployed resources; only those are shown.
+    pub deployment: DeploymentRule,
+    pub timeouts: RefreshTimeouts,
+}
+
+/// How long one table refresh may run before it is abandoned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RefreshTimeouts {
+    /// Opening the snapshot and reading its revision, and a refresh that
+    /// reuses the last classification and only re-reads row metadata.
+    pub refresh: Duration,
+    /// A refresh whose stored content changed, which reads every record.
+    pub classify: Duration,
+}
+
+impl Default for RefreshTimeouts {
+    fn default() -> Self {
+        Self {
+            refresh: Duration::from_secs(10),
+            classify: Duration::from_secs(60),
+        }
+    }
 }
 
 impl std::fmt::Debug for WorkerConfig {
@@ -83,7 +109,20 @@ impl std::fmt::Debug for WorkerConfig {
             .field("graph_name", &self.graph_name)
             .field("graph_limits", &self.graph_limits)
             .field("frame_harness", &self.frame_harness)
+            .field("timeouts", &self.timeouts)
             .finish()
+    }
+}
+
+impl PartialEq for WorkerConfig {
+    fn eq(&self, other: &Self) -> bool {
+        self.database == other.database
+            && self.graph_url == other.graph_url
+            && self.graph_name == other.graph_name
+            && self.graph_limits == other.graph_limits
+            && self.frame_harness == other.frame_harness
+            && std::ptr::fn_addr_eq(self.deployment, other.deployment)
+            && self.timeouts == other.timeouts
     }
 }
 
@@ -95,6 +134,8 @@ impl Default for WorkerConfig {
             graph_name: None,
             graph_limits: DEFAULT_GRAPH_LIMITS,
             frame_harness: None,
+            deployment: inventory_deployment::classify,
+            timeouts: RefreshTimeouts::default(),
         }
     }
 }
@@ -125,6 +166,11 @@ pub enum WorkerEvent {
         graph: crate::dag::graph::DagGraph,
         resources: u64,
         edges: u64,
+    },
+    /// Every deployed resource and the relationships between them.
+    Estate {
+        estate: crate::data::Estate,
+        error: Option<String>,
     },
 }
 
@@ -254,21 +300,28 @@ struct WorkerState {
     graph: GraphAccess,
     database: Database,
     page: PageState,
+    deployment: DeploymentRule,
+    timeouts: RefreshTimeouts,
+    deployed: Deployed,
 }
 
-/// Keyset cursor for the page most recently loaded by a refresh or load-more.
-/// Only the matching filter may continue it.
+/// Offset of the next page after the one most recently sent by a refresh or
+/// load-more. Only the matching filter may continue it.
 struct PageState {
     filter: Filter,
-    next: Option<inventory_read::model::PageCursor>,
+    next: Option<usize>,
 }
 
 impl PageState {
-    fn new(filter: Filter, next: Option<inventory_read::model::PageCursor>) -> Self {
+    fn new(filter: Filter, next: Option<usize>) -> Self {
         Self { filter, next }
     }
 }
-async fn startup(mut config: WorkerConfig) -> Result<(WorkerState, WorkerEvent), String> {
+
+/// Opens the database. The frame harness answers with its graph at once; the
+/// inventory view answers with its first refresh, which may classify every
+/// record and so runs outside the startup deadline.
+async fn startup(mut config: WorkerConfig) -> Result<(WorkerState, Option<WorkerEvent>), String> {
     let url = match config.database.take() {
         Some(url) => url,
         None => return Err("missing --database URL".to_owned()),
@@ -278,28 +331,31 @@ async fn startup(mut config: WorkerConfig) -> Result<(WorkerState, WorkerEvent),
         .map_err(|_| "database startup timed out after 10 seconds".to_owned())?
 }
 
-async fn setup(url: String, config: WorkerConfig) -> Result<(WorkerState, WorkerEvent), String> {
+async fn setup(
+    url: String,
+    config: WorkerConfig,
+) -> Result<(WorkerState, Option<WorkerEvent>), String> {
     let database = Database::open(&url)
         .await
         .map_err(|error| error.to_string())?;
-    let (initial, next) = if config.frame_harness.is_some() {
+    let initial = if config.frame_harness.is_some() {
         let (graph, resources, edges) = frame_harness::load(&database).await?;
-        (
-            WorkerEvent::HarnessGraph {
-                graph,
-                resources,
-                edges,
-            },
-            None,
-        )
+        Some(WorkerEvent::HarnessGraph {
+            graph,
+            resources,
+            edges,
+        })
     } else {
-        refresh_page(&database, Filter::default()).await
+        None
     };
     let graph = GraphAccess::new(config.graph_url, config.graph_name, config.graph_limits);
     let state = WorkerState {
         graph,
         database,
-        page: PageState::new(Filter::default(), next),
+        page: PageState::new(Filter::default(), None),
+        deployment: config.deployment,
+        timeouts: config.timeouts,
+        deployed: Deployed::default(),
     };
     Ok((state, initial))
 }

@@ -1,12 +1,12 @@
 wait_frame
-click path=saved_tab
+click path=saved_views
 query ui
 expect "East checkout"
 expect_text path=view_count "1"
 expect_text path=bookmark_count "1"
 click path=apply_view
-expect_text path=table_status "400 matching · 400 loaded"
-click path=saved_tab
+expect_text path=table_status "400 of 1,201 deployed"
+click path=saved_views
 click path=compare_bookmark
 expect_text path=record_title "Checkout worker 2"
 expect_text path=baseline_delta "Compared with bookmark · configuration hash matches"

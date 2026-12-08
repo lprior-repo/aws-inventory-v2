@@ -1,5 +1,5 @@
 wait_frame
-click path=saved_tab
+click path=saved_views
 expect_text path=view_count "1"
 click path=save_name @ 12 12
 text "Global catalog"
@@ -21,13 +21,13 @@ text "East"
 query ui
 expect "East checkout"
 click path=apply_view
-expect_text path=table_status "400 matching · 400 loaded"
+expect_text path=table_status "400 of 1,201 deployed"
 key k ctrl
 sleep_frames 4
 click path=search_input @ 8 12
 text "i-000100"
 expect_text path=detail_id "i-000100"
-click path=saved_tab
+click path=saved_views
 click path=bookmark_current
 expect_text path=bookmark_count "2"
 click path=bookmark_search @ 12 12
@@ -36,5 +36,6 @@ query ui
 expect "Checkout worker 100 · i-000100"
 click path=compare_bookmark
 expect_text path=record_title "Checkout worker 100"
-click path=saved_tab
+click path=table_tab
+click path=saved_views
 snapshot saved-library

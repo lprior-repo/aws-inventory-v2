@@ -1,0 +1,811 @@
+//! Deterministic whole-estate dot layout.
+//!
+//! Every resource is a dot. Connected groups are relaxed with a seeded
+//! force-directed pass (hub at the centre of its group), packed outward from
+//! the largest group, and resources without any relationship are gathered
+//! into one sunflower cluster per service at the periphery. The layout runs
+//! once per estate change; drawing only reads it.
+
+use std::collections::BTreeMap;
+
+/// Base dot radius in world units; hubs grow up to `HUB_GROWTH` beyond it.
+pub const DOT_RADIUS: f32 = 6.0;
+const HUB_GROWTH: f64 = 5.0;
+/// Minimum world gap between the edges of two dots.
+pub const DOT_GAP: f32 = 8.0;
+/// Upper bound on laid-out resources; any beyond it are reported as dropped.
+pub const MAX_ESTATE_NODES: usize = 5_000;
+/// World margin around the laid-out estate.
+pub const PADDING: f32 = 36.0;
+/// Room below each standalone service cluster for its caption.
+pub const CAPTION_ROOM: f32 = 22.0;
+/// Ideal relationship length in world units.
+const LINK: f64 = 54.0;
+/// World gap between packed groups.
+const PACK_GAP: f64 = 34.0;
+/// Pair evaluations one connected group may spend relaxing.
+const PAIR_BUDGET: usize = 6_000_000;
+const MIN_ITERATIONS: usize = 24;
+const MAX_ITERATIONS: usize = 240;
+const SEPARATION_PASSES: usize = 48;
+/// Repulsion ignores dots further apart than this (world units).
+const REPEL_REACH: f64 = LINK * 2.0;
+/// Upper bound on spatial-grid cells per dot.
+const GRID_CELLS_PER_POINT: usize = 4;
+const MAX_RINGS: u32 = 20_000;
+const MAX_SAMPLES: u32 = 4_096;
+/// Packing spirals are this much wider than tall, matching a landscape canvas.
+const ASPECT: f64 = 1.55;
+const GRAVITY: f64 = 0.012;
+const GOLDEN_ANGLE: f64 = 2.399_963_229_728_653;
+const TAU: f64 = std::f64::consts::TAU;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EstateEdge {
+    pub from: usize,
+    pub to: usize,
+}
+
+/// A packed group: a connected component, or the standalone resources of one
+/// service (`service` is set only for those).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Group {
+    pub centre: [f32; 2],
+    pub radius: f32,
+    pub size: usize,
+    pub service: Option<usize>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EstateLayout {
+    points: Vec<[f32; 2]>,
+    radii: Vec<f32>,
+    edges: Vec<EstateEdge>,
+    offsets: Vec<usize>,
+    neighbours: Vec<usize>,
+    groups: Vec<Group>,
+    connected_groups: usize,
+    standalone: usize,
+    dropped_nodes: usize,
+    dropped_edges: usize,
+    pair_checks: usize,
+    width: f32,
+    height: f32,
+}
+
+/// One group before packing: members with their positions around the group
+/// centre, and the radius enclosing every dot.
+struct Item {
+    members: Vec<usize>,
+    local: Vec<[f64; 2]>,
+    radius: f64,
+    service: Option<usize>,
+    /// Dot-pair distances evaluated while laying the group out.
+    checks: usize,
+}
+
+pub(super) fn count_f64(value: usize) -> f64 {
+    u32::try_from(value).map_or(f64::from(u32::MAX), f64::from)
+}
+
+fn to_f32(value: f64) -> f32 {
+    crate::dag::view::f32_of(value)
+}
+
+/// FNV-1a: a stable, platform-independent hash for seeding.
+pub(super) fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+fn unit(key: &str) -> f64 {
+    let bits = u32::try_from(fnv(key.as_bytes()) >> 40).unwrap_or(0);
+    f64::from(bits) / f64::from(1_u32 << 24)
+}
+
+impl EstateLayout {
+    /// Lay out `keys.len()` resources. `service_of[i]` groups standalone
+    /// resources; `edges` are pairs of resource indexes, in either order.
+    pub fn compute(keys: &[&str], service_of: &[usize], edges: &[(usize, usize)]) -> Self {
+        let count = keys.len().min(MAX_ESTATE_NODES);
+        let mut layout = Self {
+            dropped_nodes: keys.len().saturating_sub(count),
+            ..Self::default()
+        };
+        let keys = keys.get(..count).unwrap_or_default();
+        layout.edges = visual_edges(edges, count);
+        layout.dropped_edges = edges.len().saturating_sub(layout.edges.len());
+        (layout.offsets, layout.neighbours) = adjacency(&layout.edges, count);
+        layout.radii = (0..count)
+            .map(|node| {
+                let degree = count_f64(layout.degree(node));
+                to_f32(f64::from(DOT_RADIUS) + (degree.sqrt() - 1.0).clamp(0.0, HUB_GROWTH))
+            })
+            .collect();
+        let items = layout.items(keys, service_of);
+        layout.place(&items);
+        layout
+    }
+
+    fn items(&mut self, keys: &[&str], service_of: &[usize]) -> Vec<Item> {
+        let count = keys.len();
+        let mut order: Vec<usize> = (0..count).collect();
+        order.sort_by(|&a, &b| {
+            self.degree(b)
+                .cmp(&self.degree(a))
+                .then_with(|| keys.get(a).cmp(&keys.get(b)))
+        });
+        let mut visited = vec![false; count];
+        let mut slot = vec![None; count];
+        let mut connected = Vec::new();
+        let mut alone: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for &start in &order {
+            if visited.get(start).copied().unwrap_or(true) {
+                continue;
+            }
+            let (members, depth) = self.component(start, &mut visited);
+            if members.len() < 2 {
+                let service = service_of.get(start).copied().unwrap_or(usize::MAX);
+                alone.entry(service).or_default().push(start);
+                continue;
+            }
+            connected.push(self.relax_component(members, &depth, keys, &mut slot));
+        }
+        self.connected_groups = connected.len();
+        self.standalone = alone.values().map(Vec::len).sum();
+        connected.sort_by(|a, b| {
+            b.members
+                .len()
+                .cmp(&a.members.len())
+                .then_with(|| first_key(a, keys).cmp(&first_key(b, keys)))
+        });
+        let mut groups: Vec<Item> = alone
+            .into_iter()
+            .map(|(service, mut members)| {
+                members.sort_by(|&a, &b| keys.get(a).cmp(&keys.get(b)));
+                self.sunflower(members, service)
+            })
+            .collect();
+        groups.sort_by_key(|group| std::cmp::Reverse(group.members.len()));
+        connected.extend(groups);
+        connected
+    }
+
+    /// Breadth-first members of `start`'s component with their hop depth.
+    fn component(&self, start: usize, visited: &mut [bool]) -> (Vec<usize>, Vec<usize>) {
+        let mut members = vec![start];
+        let mut depth = vec![0_usize];
+        if let Some(flag) = visited.get_mut(start) {
+            *flag = true;
+        }
+        let mut head = 0;
+        // Each node enters `members` once, so `head` passes at most n nodes.
+        while let Some(&node) = members.get(head) {
+            let level = depth.get(head).copied().unwrap_or(0).saturating_add(1);
+            for &next in self.neighbours_of(node) {
+                if let Some(flag) = visited.get_mut(next)
+                    && !*flag
+                {
+                    *flag = true;
+                    members.push(next);
+                    depth.push(level);
+                }
+            }
+            head = head.saturating_add(1);
+        }
+        (members, depth)
+    }
+
+    /// Relax one component. Members are put in `(hop depth, key)` order and
+    /// links sorted first, so the result never depends on input row order.
+    fn relax_component(
+        &self,
+        members: Vec<usize>,
+        depth: &[usize],
+        keys: &[&str],
+        slot: &mut [Option<usize>],
+    ) -> Item {
+        let mut ordered: Vec<(usize, usize)> = depth.iter().copied().zip(members).collect();
+        ordered.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| keys.get(a.1).cmp(&keys.get(b.1)))
+        });
+        let (depth, members): (Vec<usize>, Vec<usize>) = ordered.into_iter().unzip();
+        for (local, &node) in members.iter().enumerate() {
+            if let Some(entry) = slot.get_mut(node) {
+                *entry = Some(local);
+            }
+        }
+        let mut links = Vec::new();
+        for (local, &node) in members.iter().enumerate() {
+            for &next in self.neighbours_of(node) {
+                if let Some(Some(other)) = slot.get(next).copied()
+                    && local < other
+                {
+                    links.push((local, other));
+                }
+            }
+        }
+        links.sort_unstable();
+        let radii: Vec<f64> = members.iter().map(|&node| self.radius64(node)).collect();
+        let mut local = seed(&members, &depth, keys);
+        let relaxed = force_directed(&mut local, &links);
+        let separated = separate(&mut local, &radii);
+        let radius = recentre(&mut local, &radii);
+        Item {
+            members,
+            local,
+            radius,
+            service: None,
+            checks: relaxed.saturating_add(separated),
+        }
+    }
+
+    fn sunflower(&self, members: Vec<usize>, service: usize) -> Item {
+        let spacing = f64::from(DOT_RADIUS * 2.0 + DOT_GAP);
+        let mut local: Vec<[f64; 2]> = (0..members.len())
+            .map(|index| {
+                let step = count_f64(index);
+                let distance = spacing * 0.62 * (step + 0.5).sqrt();
+                let angle = step * GOLDEN_ANGLE;
+                [distance * angle.cos(), distance * angle.sin()]
+            })
+            .collect();
+        let radii: Vec<f64> = members.iter().map(|&node| self.radius64(node)).collect();
+        let checks = separate(&mut local, &radii);
+        let radius = recentre(&mut local, &radii);
+        Item {
+            members,
+            local,
+            radius,
+            service: Some(service),
+            checks,
+        }
+    }
+
+    fn place(&mut self, items: &[Item]) {
+        self.pair_checks = items
+            .iter()
+            .fold(0_usize, |sum, item| sum.saturating_add(item.checks));
+        let centres = pack(items.iter().map(|item| item.radius));
+        let count = self.radii.len();
+        let mut points = vec![[0.0_f64; 2]; count];
+        let (mut min_x, mut min_y) = (f64::MAX, f64::MAX);
+        let (mut max_x, mut max_y) = (f64::MIN, f64::MIN);
+        for (item, centre) in items.iter().zip(&centres) {
+            for (&node, local) in item.members.iter().zip(&item.local) {
+                let point = [centre[0] + local[0], centre[1] + local[1]];
+                let radius = self.radius64(node);
+                min_x = min_x.min(point[0] - radius);
+                min_y = min_y.min(point[1] - radius);
+                max_x = max_x.max(point[0] + radius);
+                max_y = max_y.max(point[1] + radius);
+                if let Some(slot) = points.get_mut(node) {
+                    *slot = point;
+                }
+            }
+            if item.service.is_some() {
+                max_y = max_y.max(centre[1] + item.radius + f64::from(CAPTION_ROOM));
+            }
+        }
+        if count == 0 {
+            return;
+        }
+        let pad = f64::from(PADDING);
+        let shift = [pad - min_x, pad - min_y];
+        self.points = points
+            .iter()
+            .map(|point| [to_f32(point[0] + shift[0]), to_f32(point[1] + shift[1])])
+            .collect();
+        self.groups = items
+            .iter()
+            .zip(&centres)
+            .map(|(item, centre)| Group {
+                centre: [to_f32(centre[0] + shift[0]), to_f32(centre[1] + shift[1])],
+                radius: to_f32(item.radius),
+                size: item.members.len(),
+                service: item.service,
+            })
+            .collect();
+        self.width = to_f32(max_x - min_x + pad * 2.0);
+        self.height = to_f32(max_y - min_y + pad * 2.0);
+    }
+
+    fn radius64(&self, node: usize) -> f64 {
+        f64::from(self.radii.get(node).copied().unwrap_or(DOT_RADIUS))
+    }
+
+    pub fn degree(&self, node: usize) -> usize {
+        self.neighbours_of(node).len()
+    }
+
+    /// Undirected neighbours of `node`, each once.
+    pub fn neighbours_of(&self, node: usize) -> &[usize] {
+        let start = self.offsets.get(node).copied().unwrap_or(0);
+        let end = self
+            .offsets
+            .get(node.saturating_add(1))
+            .copied()
+            .unwrap_or(start);
+        self.neighbours.get(start..end).unwrap_or_default()
+    }
+
+    pub fn point(&self, node: usize) -> Option<[f32; 2]> {
+        self.points.get(node).copied()
+    }
+
+    pub fn radius(&self, node: usize) -> f32 {
+        self.radii.get(node).copied().unwrap_or(DOT_RADIUS)
+    }
+
+    pub fn points(&self) -> &[[f32; 2]] {
+        &self.points
+    }
+
+    pub fn edges(&self) -> &[EstateEdge] {
+        &self.edges
+    }
+
+    pub fn groups(&self) -> &[Group] {
+        &self.groups
+    }
+
+    pub fn node_count(&self) -> usize {
+        self.points.len()
+    }
+
+    pub fn connected_groups(&self) -> usize {
+        self.connected_groups
+    }
+
+    pub fn standalone(&self) -> usize {
+        self.standalone
+    }
+
+    pub fn dropped_nodes(&self) -> usize {
+        self.dropped_nodes
+    }
+
+    pub fn dropped_edges(&self) -> usize {
+        self.dropped_edges
+    }
+
+    /// Dot-pair distances the layout evaluated: a cost measure that grows
+    /// with crowding, not with the square of the estate.
+    pub fn pair_checks(&self) -> usize {
+        self.pair_checks
+    }
+
+    pub fn width(&self) -> f32 {
+        self.width
+    }
+
+    pub fn height(&self) -> f32 {
+        self.height
+    }
+
+    /// The dot under world point `(x, y)`, allowing `slop` world units of
+    /// tolerance; the nearest centre wins when dots are within reach.
+    pub fn hit_test(&self, x: f32, y: f32, slop: f32) -> Option<usize> {
+        let mut best: Option<(usize, f32)> = None;
+        for (node, (point, radius)) in self.points.iter().zip(&self.radii).enumerate() {
+            let distance = (point[0] - x).hypot(point[1] - y);
+            if distance <= radius + slop && best.is_none_or(|(_, nearest)| distance < nearest) {
+                best = Some((node, distance));
+            }
+        }
+        best.map(|(node, _)| node)
+    }
+}
+
+fn first_key<'a>(item: &Item, keys: &[&'a str]) -> Option<&'a str> {
+    item.members
+        .first()
+        .and_then(|&node| keys.get(node).copied())
+}
+
+/// One line per visible resource pair; the Estate canvas doesn't draw arrows.
+fn visual_edges(edges: &[(usize, usize)], count: usize) -> Vec<EstateEdge> {
+    let mut kept: Vec<EstateEdge> = edges
+        .iter()
+        .filter(|(from, to)| from != to && *from < count && *to < count)
+        .map(|&(from, to)| EstateEdge {
+            from: from.min(to),
+            to: from.max(to),
+        })
+        .collect();
+    kept.sort_unstable_by_key(|edge| (edge.from, edge.to));
+    kept.dedup();
+    kept
+}
+
+/// Compressed undirected adjacency: `neighbours[offsets[i]..offsets[i + 1]]`.
+fn adjacency(edges: &[EstateEdge], count: usize) -> (Vec<usize>, Vec<usize>) {
+    let mut pairs: Vec<(usize, usize)> = edges
+        .iter()
+        .flat_map(|edge| [(edge.from, edge.to), (edge.to, edge.from)])
+        .collect();
+    pairs.sort_unstable();
+    let mut offsets = vec![0_usize; count.saturating_add(1)];
+    for &(from, _) in &pairs {
+        if let Some(slot) = offsets.get_mut(from.saturating_add(1)) {
+            *slot = slot.saturating_add(1);
+        }
+    }
+    let mut running = 0_usize;
+    for slot in &mut offsets {
+        running = running.saturating_add(*slot);
+        *slot = running;
+    }
+    (offsets, pairs.into_iter().map(|(_, to)| to).collect())
+}
+
+/// Rings by hop distance from the hub, each ring evenly spread and turned by
+/// a per-key jitter so equal-depth groups do not start collinear.
+fn seed(members: &[usize], depth: &[usize], keys: &[&str]) -> Vec<[f64; 2]> {
+    let deepest = depth.iter().copied().max().unwrap_or(0);
+    let mut ring_size = vec![0_usize; deepest.saturating_add(1)];
+    for &level in depth {
+        if let Some(size) = ring_size.get_mut(level) {
+            *size = size.saturating_add(1);
+        }
+    }
+    let mut ring_seen = vec![0_usize; ring_size.len()];
+    members
+        .iter()
+        .zip(depth)
+        .map(|(&node, &level)| {
+            let seen = ring_seen.get_mut(level).map_or(0, |seen| {
+                let index = *seen;
+                *seen = seen.saturating_add(1);
+                index
+            });
+            let size = count_f64(ring_size.get(level).copied().unwrap_or(1).max(1));
+            let jitter = keys.get(node).map_or(0.0, |key| unit(key));
+            let angle = TAU * (count_f64(seen) + jitter * 0.35) / size + count_f64(level) * 0.9;
+            let distance = LINK * count_f64(level);
+            [distance * angle.cos(), distance * angle.sin()]
+        })
+        .collect()
+}
+
+/// Fruchterman-Reingold with linear cooling and a weak pull to the centre.
+/// Repulsion is cut off at `REPEL_REACH`, so a pass costs about the number of
+/// dots times their local crowd instead of every pair. Returns the pair
+/// distances evaluated.
+fn force_directed(points: &mut [[f64; 2]], links: &[(usize, usize)]) -> usize {
+    let count = points.len();
+    let pairs = count.saturating_mul(count).max(1);
+    let iterations = PAIR_BUDGET
+        .checked_div(pairs)
+        .unwrap_or(MIN_ITERATIONS)
+        .clamp(MIN_ITERATIONS, MAX_ITERATIONS);
+    let start = LINK * count_f64(count).sqrt().max(2.0) * 0.6;
+    let mut displacement = vec![[0.0_f64; 2]; count];
+    let mut grid = Grid::default();
+    let mut checks = 0_usize;
+    for iteration in 0..iterations {
+        let progress = count_f64(iteration) / count_f64(iterations);
+        let temperature = start * (1.0 - progress) + LINK * 0.02;
+        grid.rebuild(points, REPEL_REACH);
+        checks = checks.saturating_add(repel(points, &mut displacement, &grid));
+        attract(points, &mut displacement, links);
+        for (point, push) in points.iter_mut().zip(&displacement) {
+            let push = [push[0] - point[0] * GRAVITY, push[1] - point[1] * GRAVITY];
+            let length = push[0].hypot(push[1]);
+            if length > f64::EPSILON {
+                let step = length.min(temperature) / length;
+                point[0] += push[0] * step;
+                point[1] += push[1] * step;
+            }
+        }
+    }
+    checks
+}
+
+fn repel(points: &[[f64; 2]], displacement: &mut [[f64; 2]], grid: &Grid) -> usize {
+    let k2 = LINK * LINK;
+    let reach2 = REPEL_REACH * REPEL_REACH;
+    let mut checks = 0_usize;
+    for (index, (point, push)) in points.iter().zip(displacement.iter_mut()).enumerate() {
+        let mut total = [0.0_f64, 0.0];
+        grid.near(*point, |other_index| {
+            if other_index == index {
+                return;
+            }
+            let Some(other) = points.get(other_index) else {
+                return;
+            };
+            checks = checks.saturating_add(1);
+            let (dx, dy) = (point[0] - other[0], point[1] - other[1]);
+            let distance2 = dx * dx + dy * dy;
+            if distance2 >= reach2 {
+                return;
+            }
+            if distance2 < 1e-6 {
+                // Coincident dots split along a stable axis.
+                total[0] += if index < other_index { -LINK } else { LINK };
+                return;
+            }
+            total[0] += dx * k2 / distance2;
+            total[1] += dy * k2 / distance2;
+        });
+        *push = total;
+    }
+    checks
+}
+
+fn attract(points: &[[f64; 2]], displacement: &mut [[f64; 2]], links: &[(usize, usize)]) {
+    for &(a, b) in links {
+        let (Some(pa), Some(pb)) = (points.get(a), points.get(b)) else {
+            continue;
+        };
+        let (dx, dy) = (pa[0] - pb[0], pa[1] - pb[1]);
+        let pull = dx.hypot(dy) / LINK;
+        if let Some(push) = displacement.get_mut(a) {
+            push[0] -= dx * pull;
+            push[1] -= dy * pull;
+        }
+        if let Some(push) = displacement.get_mut(b) {
+            push[0] += dx * pull;
+            push[1] += dy * pull;
+        }
+    }
+}
+
+/// Push overlapping dots apart until every pair keeps `DOT_GAP` (bounded).
+/// Only dots in neighbouring grid cells can overlap, so each pass checks
+/// each dot's few neighbours. Returns the pair distances evaluated.
+fn separate(points: &mut [[f64; 2]], radii: &[f64]) -> usize {
+    let gap = f64::from(DOT_GAP);
+    let widest = radii.iter().copied().fold(0.0_f64, f64::max);
+    let reach = widest * 2.0 + gap;
+    let mut displacement = vec![[0.0_f64; 2]; points.len()];
+    let mut grid = Grid::default();
+    let mut checks = 0_usize;
+    for _ in 0..SEPARATION_PASSES {
+        let mut overlapping = false;
+        grid.rebuild(points, reach);
+        for (index, push) in displacement.iter_mut().enumerate() {
+            let (Some(point), Some(radius)) = (points.get(index), radii.get(index)) else {
+                continue;
+            };
+            let mut total = [0.0_f64, 0.0];
+            grid.near(*point, |other_index| {
+                let (Some(other), Some(other_radius)) =
+                    (points.get(other_index), radii.get(other_index))
+                else {
+                    return;
+                };
+                if other_index == index {
+                    return;
+                }
+                checks = checks.saturating_add(1);
+                let need = radius + other_radius + gap;
+                let (dx, dy) = (point[0] - other[0], point[1] - other[1]);
+                let distance = dx.hypot(dy);
+                if distance >= need {
+                    return;
+                }
+                overlapping = true;
+                let (ux, uy) = if distance > 1e-9 {
+                    (dx / distance, dy / distance)
+                } else if index < other_index {
+                    (-1.0, 0.0)
+                } else {
+                    (1.0, 0.0)
+                };
+                // Slight over-push so the pass converges in few rounds.
+                let amount = (need - distance) * 0.52;
+                total[0] += ux * amount;
+                total[1] += uy * amount;
+            });
+            *push = total;
+        }
+        if !overlapping {
+            break;
+        }
+        for (point, push) in points.iter_mut().zip(&displacement) {
+            point[0] += push[0];
+            point[1] += push[1];
+        }
+    }
+    checks
+}
+
+/// Uniform buckets over a point set. Every point sits in one square cell at
+/// least `reach` wide, so all points within `reach` of a point lie in the
+/// 3 × 3 block of cells around it. Buffers are reused across rebuilds.
+#[derive(Default)]
+struct Grid {
+    cell: f64,
+    origin: [f64; 2],
+    columns: usize,
+    rows: usize,
+    /// `members[starts[c]..starts[c + 1]]` are the points in cell `c`.
+    starts: Vec<usize>,
+    members: Vec<usize>,
+    cells: Vec<usize>,
+}
+
+impl Grid {
+    fn rebuild(&mut self, points: &[[f64; 2]], reach: f64) {
+        let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for point in points {
+            min_x = min_x.min(point[0]);
+            min_y = min_y.min(point[1]);
+            max_x = max_x.max(point[0]);
+            max_y = max_y.max(point[1]);
+        }
+        if points.is_empty() {
+            (min_x, min_y, max_x, max_y) = (0.0, 0.0, 0.0, 0.0);
+        }
+        let (span_x, span_y) = ((max_x - min_x).max(0.0), (max_y - min_y).max(0.0));
+        // Wider cells when the points are sparse, so the cell count stays
+        // within a few per point however far the group spreads.
+        let budget = count_f64(points.len().saturating_mul(GRID_CELLS_PER_POINT).max(1));
+        let sparse = ((span_x + reach) * (span_y + reach) / budget).sqrt();
+        self.cell = reach.max(sparse).max(1e-6);
+        self.origin = [min_x, min_y];
+        self.columns = whole(span_x / self.cell).saturating_add(1);
+        self.rows = whole(span_y / self.cell).saturating_add(1);
+        let total = self.columns.saturating_mul(self.rows);
+        let mut cells = std::mem::take(&mut self.cells);
+        cells.clear();
+        cells.extend(points.iter().map(|point| self.cell_index(*point)));
+        self.cells = cells;
+        self.starts.clear();
+        self.starts.resize(total.saturating_add(1), 0);
+        for &cell in &self.cells {
+            if let Some(start) = self.starts.get_mut(cell.saturating_add(1)) {
+                *start = start.saturating_add(1);
+            }
+        }
+        let mut running = 0_usize;
+        for start in &mut self.starts {
+            running = running.saturating_add(*start);
+            *start = running;
+        }
+        // Counting sort: `fill[c]` is the next free slot of cell `c`.
+        self.members.clear();
+        self.members.resize(points.len(), 0);
+        let mut fill = self.starts.clone();
+        for (point, &cell) in self.cells.iter().enumerate() {
+            if let Some(next) = fill.get_mut(cell)
+                && let Some(slot) = self.members.get_mut(*next)
+            {
+                *slot = point;
+                *next = next.saturating_add(1);
+            }
+        }
+    }
+
+    fn column_row(&self, point: [f64; 2]) -> (usize, usize) {
+        let column = whole((point[0] - self.origin[0]) / self.cell);
+        let row = whole((point[1] - self.origin[1]) / self.cell);
+        (
+            column.min(self.columns.saturating_sub(1)),
+            row.min(self.rows.saturating_sub(1)),
+        )
+    }
+
+    fn cell_index(&self, point: [f64; 2]) -> usize {
+        let (column, row) = self.column_row(point);
+        row.saturating_mul(self.columns).saturating_add(column)
+    }
+
+    /// Call `visit` with every point in the 3 × 3 cells around `point`.
+    fn near(&self, point: [f64; 2], mut visit: impl FnMut(usize)) {
+        let (column, row) = self.column_row(point);
+        let columns =
+            column.saturating_sub(1)..=column.saturating_add(1).min(self.columns.saturating_sub(1));
+        for y in row.saturating_sub(1)..=row.saturating_add(1).min(self.rows.saturating_sub(1)) {
+            let base = y.saturating_mul(self.columns);
+            let first = base.saturating_add(*columns.start());
+            let last = base.saturating_add(*columns.end()).saturating_add(1);
+            let (Some(&from), Some(&to)) = (self.starts.get(first), self.starts.get(last)) else {
+                continue;
+            };
+            for &other in self.members.get(from..to).unwrap_or_default() {
+                visit(other);
+            }
+        }
+    }
+}
+
+/// The whole part of a non-negative value, saturating; NaN and negatives
+/// give 0. Decoded from the IEEE-754 bits, so no lossy cast is involved.
+fn whole(value: f64) -> usize {
+    if value.is_nan() || value < 1.0 {
+        return 0;
+    }
+    if value >= 4_294_967_296.0 {
+        return usize::try_from(u32::MAX).unwrap_or(usize::MAX);
+    }
+    let bits = value.to_bits();
+    let exponent = (bits >> 52) & 0x7ff;
+    let mantissa = (bits & 0x000f_ffff_ffff_ffff) | 0x0010_0000_0000_0000;
+    // 1 <= value < 2^32, so 1023 <= exponent < 1055 and the shift is < 52.
+    let shift = 1075_u64.saturating_sub(exponent);
+    usize::try_from(
+        mantissa
+            .checked_shr(u32::try_from(shift).unwrap_or(63))
+            .unwrap_or(0),
+    )
+    .unwrap_or(usize::MAX)
+}
+
+/// Centre the group on its bounding-box middle; return its enclosing radius.
+fn recentre(points: &mut [[f64; 2]], radii: &[f64]) -> f64 {
+    let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for point in points.iter() {
+        min_x = min_x.min(point[0]);
+        min_y = min_y.min(point[1]);
+        max_x = max_x.max(point[0]);
+        max_y = max_y.max(point[1]);
+    }
+    if points.is_empty() {
+        return 0.0;
+    }
+    let centre = [(min_x + max_x) * 0.5, (min_y + max_y) * 0.5];
+    let mut radius = 0.0_f64;
+    for (point, node_radius) in points.iter_mut().zip(radii) {
+        point[0] -= centre[0];
+        point[1] -= centre[1];
+        radius = radius.max(point[0].hypot(point[1]) + node_radius);
+    }
+    radius
+}
+
+/// Place circles of the given radii without overlap: the first at the
+/// origin, each next one at the first free spot on a widening elliptical
+/// spiral, so large groups sit central and small ones ring the outside.
+fn pack(radii: impl Iterator<Item = f64>) -> Vec<[f64; 2]> {
+    let mut placed: Vec<([f64; 2], f64)> = Vec::new();
+    for radius in radii {
+        let centre = placed
+            .first()
+            .map_or(Some([0.0, 0.0]), |&(_, first)| {
+                free_spot(&placed, first, radius)
+            })
+            .unwrap_or_else(|| beyond(&placed, radius));
+        placed.push((centre, radius));
+    }
+    placed.into_iter().map(|(centre, _)| centre).collect()
+}
+
+fn free_spot(placed: &[([f64; 2], f64)], first: f64, radius: f64) -> Option<[f64; 2]> {
+    let step = (radius * 0.5).max(LINK * 0.4);
+    let start = first + radius + PACK_GAP;
+    for ring in 0..MAX_RINGS {
+        let distance = start + f64::from(ring) * step;
+        let angle_step = (step / distance).min(TAU / 8.0);
+        let phase = f64::from(ring) * 0.61;
+        for sample in 0..MAX_SAMPLES {
+            let turn = f64::from(sample) * angle_step;
+            if turn >= TAU {
+                break;
+            }
+            let angle = phase + turn;
+            let candidate = [distance * angle.cos() * ASPECT, distance * angle.sin()];
+            let clear = placed.iter().all(|(centre, other)| {
+                (candidate[0] - centre[0]).hypot(candidate[1] - centre[1])
+                    >= radius + other + PACK_GAP
+            });
+            if clear {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+/// Fallback beyond every placed circle (only if the spiral budget ran out).
+fn beyond(placed: &[([f64; 2], f64)], radius: f64) -> [f64; 2] {
+    let right = placed
+        .iter()
+        .map(|(centre, other)| centre[0] + other)
+        .fold(0.0_f64, f64::max);
+    [right + radius + PACK_GAP, 0.0]
+}

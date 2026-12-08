@@ -58,7 +58,7 @@ script_mod! {
                 Label{text: "Saved investigations" draw_text.color: #ecf7f6 draw_text.text_style: theme.font_title_m}
                 status := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "Saved on this device only." draw_text.color: #9db3c1 draw_text.text_style: theme.font_body_s}
             }
-            Label{text: "Keep useful filters and compare bookmarked resource observations on this device." draw_text.color: #9db3c1 draw_text.text_style: theme.font_body_m}
+            Label{text: "Keep useful filters and compare bookmarked resource observations." draw_text.color: #9db3c1 draw_text.text_style: theme.font_body_m}
         }
         RoundedView{width: Fill height: Fit flow: Down spacing: 10 padding: Inset{left: 16 right: 16 top: 14 bottom: 14}
             draw_bg.color: #102534 draw_bg.border_color: #234252 draw_bg.border_radius: theme.radius_s

@@ -35,26 +35,6 @@ script_mod! {
         }
     }
 
-    mod.widgets.StatusChip = RoundedView{
-        width: Fit height: Fit
-        flow: Right spacing: 6
-        align: Align{y: 0.5}
-        padding: Inset{left: 10 right: 10 top: 4 bottom: 4}
-        draw_bg.color: theme.color_info_container
-        draw_bg.border_radius: theme.radius_full
-        RoundedView{
-            width: 6 height: 6
-            draw_bg.color: theme.color_on_info_container
-            draw_bg.border_radius: theme.radius_full
-        }
-        Label{
-            height: Fit
-            text: "READ ONLY"
-            draw_text.color: theme.color_on_info_container
-            draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
-        }
-    }
-
     mod.widgets.SectionLabel = Label{
         height: Fit
         draw_text.color: theme.color_text_meta
@@ -119,19 +99,6 @@ script_mod! {
             color_down: #ffffff
             text_style +: {font_size: theme.font_size_p}
         }
-    }
-
-    mod.widgets.MetricValue = Label{
-        height: Fit
-        text: "—"
-        draw_text.color: #f0f7f7
-        draw_text.text_style: theme.font_title_s
-    }
-
-    mod.widgets.MetricCaption = Label{
-        height: Fit
-        draw_text.color: #8fa6b0
-        draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
 
     mod.widgets.RailMark = SolidView{
@@ -254,7 +221,7 @@ script_mod! {
         View{
             width: Fill height: Fit flow: Right spacing: 8
             copy_resource_id := mod.widgets.InspectorAction{text: "Copy ID"}
-            open_resource_graph := mod.widgets.InspectorAction{text: "Explore graph"}
+            open_resource_graph := mod.widgets.InspectorAction{text: "Relationships"}
         }
         View{
             width: Fill height: Fit flow: Down spacing: 1

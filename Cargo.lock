@@ -259,6 +259,7 @@ dependencies = [
  "inventory-aws",
  "inventory-control",
  "inventory-core",
+ "inventory-deployment",
  "inventory-engine",
  "inventory-fleet",
  "inventory-fleet-core",
@@ -9585,6 +9586,7 @@ dependencies = [
  "cmdb-view",
  "criterion",
  "inventory-core",
+ "inventory-deployment",
  "inventory-engine",
  "inventory-graph",
  "inventory-harness",
@@ -10598,6 +10600,14 @@ dependencies = [
  "regex",
  "serde_json",
  "sha2 0.11.1",
+ "thiserror",
+]
+
+[[package]]
+name = "inventory-deployment"
+version = "0.6.0"
+dependencies = [
+ "inventory-core",
  "thiserror",
 ]
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::dag::estate::{EstateMap, EstateMapAction, EstateState};
 use crate::data::Row;
 use crate::investigate::InvestigationPanel;
 use crate::operations::{OperationsAction, OperationsPanel};
@@ -6,12 +7,9 @@ use crate::topology_path::Endpoint;
 use crate::workflows::{WorkflowAction, WorkflowPanel};
 use inventory_read::model::GraphNode;
 
-const DESTINATIONS: [(ViewMode, &[LiveId]); 5] = [
-    (ViewMode::Fleet, ids!(fleet_tab)),
+const PRIMARY_TABS: [(ViewMode, &[LiveId]); 2] = [
     (ViewMode::Table, ids!(table_tab)),
-    (ViewMode::Graph, ids!(graph_tab)),
-    (ViewMode::Investigation, ids!(investigate_tab)),
-    (ViewMode::Saved, ids!(saved_tab)),
+    (ViewMode::Estate, ids!(estate_tab)),
 ];
 
 impl App {
@@ -35,7 +33,10 @@ impl App {
         for (pane, visible) in [
             (
                 ids!(inventory_workspace),
-                matches!(self.view_mode, ViewMode::Table | ViewMode::Graph),
+                matches!(
+                    self.view_mode,
+                    ViewMode::Table | ViewMode::Graph | ViewMode::Estate
+                ),
             ),
             (ids!(ops_workspace), self.view_mode == ViewMode::Fleet),
             (
@@ -46,7 +47,10 @@ impl App {
         ] {
             self.ui.widget(cx, pane).set_visible(cx, visible);
         }
-        for (mode, id) in DESTINATIONS {
+        self.ui
+            .widget(cx, ids!(saved_views))
+            .set_visible(cx, self.view_mode == ViewMode::Table);
+        for (mode, id) in PRIMARY_TABS {
             let tab = self.ui.button(cx, id);
             if mode == self.view_mode {
                 highlight_tab(cx, tab);
@@ -54,7 +58,6 @@ impl App {
                 dim_tab(cx, tab);
             }
         }
-        self.ui.button(cx, ids!(map_focus)).set_visible(cx, graph);
         self.ui.button(cx, ids!(map_focus)).set_text(
             cx,
             if focused {
@@ -63,17 +66,9 @@ impl App {
                 "Map focus"
             },
         );
-        if focused {
-            highlight_tab(cx, self.ui.button(cx, ids!(map_focus)));
-        } else {
-            dim_tab(cx, self.ui.button(cx, ids!(map_focus)));
-        }
         self.ui
             .widget(cx, ids!(facet_rail))
-            .set_visible(cx, !focused);
-        self.ui
-            .widget(cx, ids!(explorer_header))
-            .set_visible(cx, !focused);
+            .set_visible(cx, !focused && self.view_mode != ViewMode::Estate);
         self.ui
             .widget(cx, ids!(inspector_rail))
             .set_visible(cx, !focused);
@@ -82,12 +77,17 @@ impl App {
             .set_visible(cx, !focused);
     }
 
-    pub(super) fn handle_workspace_tabs(&mut self, cx: &mut Cx, actions: &Actions) {
-        if let Some((mode, _)) = DESTINATIONS
-            .iter()
+    pub(super) fn handle_workspace_navigation(&mut self, cx: &mut Cx, actions: &Actions) {
+        let secondary: [(ViewMode, &[LiveId]); 2] = [
+            (ViewMode::Fleet, ids!(collection_status)),
+            (ViewMode::Saved, ids!(saved_views)),
+        ];
+        if let Some((mode, _)) = PRIMARY_TABS
+            .into_iter()
+            .chain(secondary)
             .find(|(_, id)| self.ui.button(cx, id).clicked(actions))
         {
-            self.set_view_mode(cx, *mode);
+            self.set_view_mode(cx, mode);
         }
         if self.view_mode == ViewMode::Graph && self.ui.button(cx, ids!(map_focus)).clicked(actions)
         {
@@ -100,9 +100,6 @@ impl App {
             {
                 dag.fit_after_resize(cx);
             }
-        }
-        if self.ui.button(cx, ids!(locate_resource)).clicked(actions) {
-            self.focus_resource_search(cx);
         }
         if self
             .ui
@@ -130,26 +127,6 @@ impl App {
             input.take_key_focus(cx);
             input.select_all(cx);
         }
-    }
-
-    /// The top bar is a single non-wrapping row; below these widths its
-    /// trailing "Find resource" and read-only chip were pushed off-screen
-    /// (a half-width 1920 tile is 956pt). Drop the wordmark first, then
-    /// shorten the finder label, so every control stays reachable.
-    pub(super) fn fit_top_bar(&self, cx: &mut Cx, width: f64) {
-        const FULL_WIDTH: f64 = 1240.0;
-        const COMPACT_WIDTH: f64 = 1040.0;
-        self.ui
-            .widget(cx, ids!(brand_title))
-            .set_visible(cx, width >= FULL_WIDTH);
-        self.ui.button(cx, ids!(locate_resource)).set_text(
-            cx,
-            if width >= COMPACT_WIDTH {
-                "Find resource   Ctrl K"
-            } else {
-                "Find  Ctrl K"
-            },
-        );
     }
 
     fn selected_row(&self, cx: &mut Cx) -> Option<Row> {
@@ -214,6 +191,7 @@ impl App {
                     panel.sync(cx, &filter, row.as_ref());
                 }
             }
+            ViewMode::Estate => self.sync_estate_map(cx),
             ViewMode::Graph | ViewMode::Table => {}
         }
     }
@@ -293,10 +271,198 @@ impl App {
                 self.handle_impact_actions(cx, actions);
             }
             ViewMode::Investigation => self.open_comparison_path(cx, actions),
+            ViewMode::Estate => self.handle_estate_actions(cx, actions),
             ViewMode::Table => {}
         }
     }
 
+    /// Title and pane of the inventory workspace for the current mode: the
+    /// table, the topology canvas or the estate map, each with only the
+    /// toolbar controls that act on it.
+    pub(super) fn sync_panes(&mut self, cx: &mut Cx) {
+        let mode = self.view_mode;
+        let estate = mode == ViewMode::Estate;
+        self.ui.label(cx, ids!(inventory_workspace_title)).set_text(
+            cx,
+            match mode {
+                ViewMode::Graph => "Relationships",
+                ViewMode::Estate => "Estate",
+                _ => "Inventory",
+            },
+        );
+        self.ui
+            .view(cx, ids!(table_pane))
+            .set_visible(cx, mode == ViewMode::Table);
+        self.ui
+            .view(cx, ids!(graph_pane))
+            .set_visible(cx, mode == ViewMode::Graph);
+        self.ui.view(cx, ids!(estate_pane)).set_visible(cx, estate);
+        for (id, visible) in [
+            (ids!(table_status), !estate),
+            (ids!(inventory_header_spacer), !estate),
+            (ids!(search_input), !estate),
+            (ids!(open_resource_graph), !estate),
+            (ids!(estate_status), estate),
+            (ids!(estate_open), estate),
+            (ids!(estate_fit), estate),
+        ] {
+            self.ui.widget(cx, id).set_visible(cx, visible);
+        }
+        if estate {
+            self.sync_estate_map(cx);
+        } else {
+            self.ui
+                .button(cx, ids!(refresh_button))
+                .set_visible(cx, true);
+        }
+    }
+
+    /// Hand the loaded estate and the current selection to the estate map
+    /// and summarise it in the toolbar.
+    pub(super) fn sync_estate_map(&mut self, cx: &mut Cx) {
+        let canvas = self.ui.widget(cx, ids!(estate_canvas));
+        let table = self.table(cx);
+        let (Some(mut map), Some(table)) = (
+            canvas.borrow_mut::<EstateMap>(),
+            table.borrow::<ResourceTable>(),
+        ) else {
+            return;
+        };
+        // A failed connection read still leaves the resources worth drawing;
+        // only a load that produced none at all is a failure to show.
+        let connections_error = table.estate_error();
+        let inventory_error = table.inventory_error();
+        let error = inventory_error.or(connections_error);
+        let state = match error {
+            Some(error) if table.estate().nodes.is_empty() => EstateState::Failed(error),
+            Some(_) => EstateState::Ready,
+            None if table.estate_loaded() => EstateState::Ready,
+            None => EstateState::Loading,
+        };
+        let ready = state == EstateState::Ready;
+        map.set_estate(cx, table.estate(), state);
+        let selected = table.selected_row().map(|row| row.key);
+        map.select_key(cx, selected.as_deref());
+        let mut status = if ready {
+            estate_status(
+                map.model(),
+                table.estate().edges_truncated || connections_error.is_some(),
+            )
+        } else if inventory_error.is_some() {
+            String::from("Couldn't load estate")
+        } else if connections_error.is_some() {
+            String::from("Deployment unavailable")
+        } else {
+            String::new()
+        };
+        if ready && inventory_error.is_some() {
+            status.push_str(" · refresh failed; showing last loaded map");
+        }
+        let can_retry = inventory_error.is_some();
+        let has_selection = map.selected_key().is_some();
+        drop(map);
+        drop(table);
+        self.ui.label(cx, ids!(estate_status)).set_text(cx, &status);
+        if self.view_mode == ViewMode::Estate {
+            self.ui
+                .button(cx, ids!(refresh_button))
+                .set_visible(cx, can_retry);
+        }
+        self.ui
+            .button(cx, ids!(estate_open))
+            .set_enabled(cx, has_selection);
+        self.ui.button(cx, ids!(estate_fit)).set_enabled(cx, ready);
+    }
+
+    fn handle_estate_actions(&mut self, cx: &mut Cx, actions: &Actions) {
+        let canvas = self.ui.widget(cx, ids!(estate_canvas));
+        if self.ui.button(cx, ids!(estate_fit)).clicked(actions)
+            && let Some(mut map) = canvas.borrow_mut::<EstateMap>()
+        {
+            map.fit(cx);
+        }
+        let picked = actions
+            .find_widget_action(canvas.widget_uid())
+            .map(|action| action.cast::<EstateMapAction>());
+        let open_clicked = self.ui.button(cx, ids!(estate_open)).clicked(actions);
+        let (key, open) = match picked {
+            Some(EstateMapAction { key, open }) => (key, open || open_clicked),
+            None if open_clicked => (
+                canvas
+                    .borrow::<EstateMap>()
+                    .and_then(|map| map.selected_key().map(str::to_owned)),
+                true,
+            ),
+            None => return,
+        };
+        let Some(key) = key else {
+            // Clear both selections so the map ring and resource action follow.
+            let changed = !open
+                && self
+                    .table(cx)
+                    .borrow_mut::<ResourceTable>()
+                    .is_some_and(|mut table| table.clear_selection(cx));
+            if changed {
+                let result = self
+                    .worker
+                    .as_ref()
+                    .map_or(Ok(()), crate::worker::DataWorker::invalidate_graph);
+                if let Err(error) = result {
+                    self.apply_graph_event(cx, crate::data::Graph::default(), Some(error));
+                }
+                self.refresh(cx);
+            }
+            if !open {
+                self.sync_estate_map(cx);
+            }
+            return;
+        };
+        let row = self.table(cx).borrow::<ResourceTable>().and_then(|table| {
+            table
+                .estate()
+                .nodes
+                .iter()
+                .find(|row| row.key == key)
+                .cloned()
+        });
+        let Some(row) = row else {
+            return;
+        };
+        if open {
+            self.request_graph_selection(cx, row);
+            self.topology_path.invalidate_result();
+            self.topology_impact.invalidate_result();
+            self.topology_overlay_hidden = true;
+            self.comparison_path_queued = false;
+            self.set_view_mode(cx, ViewMode::Graph);
+            self.sync_view(cx);
+        } else {
+            self.request_selection(cx, row);
+        }
+    }
+}
+
+/// `148 resources · 212 connections · 9 groups`, the estate at a glance.
+fn estate_status(model: &crate::dag::estate::model::EstateModel, truncated: bool) -> String {
+    let layout = model.layout();
+    let plural = |count: usize, one: &str, many: &str| {
+        format!("{count} {}", if count == 1 { one } else { many })
+    };
+    let mut parts = vec![
+        plural(layout.node_count(), "resource", "resources"),
+        plural(layout.edges().len(), "connection", "connections"),
+        plural(layout.connected_groups(), "group", "groups"),
+    ];
+    if truncated {
+        parts.push("connections incomplete".to_owned());
+    }
+    if layout.dropped_nodes() > 0 {
+        parts.push(format!("{} not drawn", layout.dropped_nodes()));
+    }
+    parts.join(" · ")
+}
+
+impl App {
     fn open_comparison_path(&mut self, cx: &mut Cx, actions: &Actions) {
         if !self.ui.button(cx, ids!(trace_comparison)).clicked(actions) {
             return;

@@ -204,20 +204,18 @@ script_mod! {
             draw_bg.color: #0b1d29
             View{width: Fill height: Fit flow: Right spacing: 10 align: Align{y: 0.5}
                 pin_comparison := ButtonFlatter{width: Fit height: 27 text: "Pin current" padding: Inset{left: 10 right: 10 top: 0 bottom: 0} draw_text +: {color: #67d7c9 color_hover: #ffffff}}
-                clear_comparison := ButtonFlatter{width: Fit height: 27 text: "Clear pin" padding: Inset{left: 10 right: 10 top: 0 bottom: 0} draw_text +: {color: #8ba5af color_hover: #e9f3f4}}
-                trace_comparison := ButtonFlatter{width: Fit height: 27 text: "Find path A → B" enabled: false padding: Inset{left: 9 right: 9 top: 0 bottom: 0} draw_text +: {color: #67d7c9 color_hover: #ffffff color_disabled: theme.color_text_meta}}
+                clear_comparison := ButtonFlatter{visible: false width: Fit height: 27 text: "Clear pin" padding: Inset{left: 10 right: 10 top: 0 bottom: 0} draw_text +: {color: #8ba5af color_hover: #e9f3f4}}
+                trace_comparison := ButtonFlatter{visible: false width: Fit height: 27 text: "Find path A → B" enabled: false padding: Inset{left: 9 right: 9 top: 0 bottom: 0} draw_text +: {color: #67d7c9 color_hover: #ffffff color_disabled: theme.color_text_meta}}
                 View{width: Fill height: 1}
-                diff_previous := ButtonFlatter{width: Fit height: 27 text: "‹" draw_text +: {color: #8ba5af color_hover: #ffffff}}
-                diff_next := ButtonFlatter{width: Fit height: 27 text: "›" draw_text +: {color: #8ba5af color_hover: #ffffff}}
+                diff_previous := ButtonFlatter{visible: false width: Fit height: 27 text: "‹" draw_text +: {color: #8ba5af color_hover: #ffffff}}
+                diff_next := ButtonFlatter{visible: false width: Fit height: 27 text: "›" draw_text +: {color: #8ba5af color_hover: #ffffff}}
             }
-            comparison_identity := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "Pinned observation: none · Current observation: none" draw_text.color: #91a5ae draw_text.text_style: theme.font_body_s}
-            comparison_summary := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "Pin a resource, then select another in Inventory to compare" draw_text.color: #67d7c9 draw_text.text_style: theme.font_body_s}
-            diff_position := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "0 / 0" draw_text.color: #67d7c9 draw_text.text_style: theme.font_code}
-            View{width: Fill height: Fit flow: Right spacing: 12
-                comparison_values := View{width: Fill height: Fit flow: Right spacing: 12
-                    comparison_before := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "A · Pinned value: —" draw_text.color: #c4d5da draw_text.text_style: theme.font_code}
-                    comparison_after := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "B · Current value: —" draw_text.color: #c4d5da draw_text.text_style: theme.font_code}
-                }
+            comparison_identity := Label{visible: false width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: #91a5ae draw_text.text_style: theme.font_body_s}
+            comparison_summary := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "Pin a resource to compare" draw_text.color: #78909a draw_text.text_style: theme.font_body_s}
+            diff_position := Label{visible: false width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: #67d7c9 draw_text.text_style: theme.font_code}
+            comparison_values := View{visible: false width: Fill height: Fit flow: Right spacing: 12
+                comparison_before := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: #c4d5da draw_text.text_style: theme.font_code}
+                comparison_after := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: #c4d5da draw_text.text_style: theme.font_code}
             }
         }
         View{
@@ -679,27 +677,38 @@ impl InvestigationPanel {
         );
         let pinned = self.pinned_record.as_ref();
         let current = self.record.as_ref();
-        let identity = match (pinned, current) {
-            (None, None) => "Pinned observation: none · Current observation: none".to_owned(),
-            (Some(pin), None) => format!(
-                "Pinned observation: {} · Current observation: {}",
-                identity_string(pin),
-                state_message(self.state, &self.error)
-            ),
-            (None, Some(now)) => format!(
-                "Pinned observation: none · Current observation: {}",
-                identity_string(now)
-            ),
-            (Some(pin), Some(now)) => format!(
-                "Pinned observation: {} · Current observation: {}",
-                identity_string(pin),
-                identity_string(now)
-            ),
-        };
-        view.label(cx, ids!(comparison_identity))
-            .set_text(cx, &identity);
+        if let Some(pin) = pinned {
+            let now = current.map_or_else(
+                || state_message(self.state, &self.error).to_owned(),
+                identity_string,
+            );
+            let identity = format!(
+                "Pinned observation: {} · Current observation: {now}",
+                identity_string(pin)
+            );
+            view.label(cx, ids!(comparison_identity))
+                .set_text(cx, &identity);
+        }
+        let pinned_any = pinned.is_some();
+        let difference = self.differences.get(self.difference_index);
+        let differing = difference.is_some();
+        for id in [
+            ids!(comparison_identity),
+            ids!(clear_comparison),
+            ids!(trace_comparison),
+        ] {
+            view.widget(cx, id).set_visible(cx, pinned_any);
+        }
+        for id in [
+            ids!(diff_position),
+            ids!(comparison_values),
+            ids!(diff_previous),
+            ids!(diff_next),
+        ] {
+            view.widget(cx, id).set_visible(cx, differing);
+        }
         let comparison = match (pinned, current) {
-            (None, _) => "Pin a resource, then select another in Inventory to compare".to_owned(),
+            (None, _) => "Pin a resource to compare".to_owned(),
             (Some(_), None) => format!(
                 "Current observation unavailable: {}",
                 state_message(self.state, &self.error)
@@ -743,41 +752,27 @@ impl InvestigationPanel {
         };
         view.label(cx, ids!(comparison_summary))
             .set_text(cx, &comparison);
-        let position = self.differences.get(self.difference_index).map_or_else(
-            || "0 / 0".to_owned(),
-            |diff| {
-                let kind = match diff.kind {
-                    DiffKind::Added => "Added",
-                    DiffKind::Removed => "Removed",
-                    DiffKind::Changed => "Changed",
-                };
-                let display = self
-                    .record
-                    .as_ref()
-                    .or(self.pinned_record.as_ref())
-                    .map_or_else(
-                        || diff.path.clone(),
-                        |record| record.display_path(&diff.path),
-                    );
-                format!(
-                    "{kind} · {display} · {} / {}",
-                    self.difference_index.saturating_add(1),
-                    self.differences.len()
-                )
-            },
-        );
-        view.label(cx, ids!(diff_position)).set_text(cx, &position);
-        let before = self.differences.get(self.difference_index).map_or_else(
-            || "A · Pinned value: —".to_owned(),
-            |diff| format!("A · Pinned value: {}", diff.before),
-        );
-        let after = self.differences.get(self.difference_index).map_or_else(
-            || "B · Current value: —".to_owned(),
-            |diff| format!("B · Current value: {}", diff.after),
-        );
-        view.label(cx, ids!(comparison_before))
-            .set_text(cx, &before);
-        view.label(cx, ids!(comparison_after)).set_text(cx, &after);
+        if let Some(diff) = difference {
+            let kind = match diff.kind {
+                DiffKind::Added => "Added",
+                DiffKind::Removed => "Removed",
+                DiffKind::Changed => "Changed",
+            };
+            let display = current.or(pinned).map_or_else(
+                || diff.path.clone(),
+                |record| record.display_path(&diff.path),
+            );
+            let position = format!(
+                "{kind} · {display} · {} / {}",
+                self.difference_index.saturating_add(1),
+                self.differences.len()
+            );
+            view.label(cx, ids!(diff_position)).set_text(cx, &position);
+            view.label(cx, ids!(comparison_before))
+                .set_text(cx, &format!("A · Pinned value: {}", diff.before));
+            view.label(cx, ids!(comparison_after))
+                .set_text(cx, &format!("B · Current value: {}", diff.after));
+        }
 
         let selected = self.record.as_ref().and_then(|record| {
             record.value_at(&self.selected_path).map(|value| {

@@ -1,6 +1,7 @@
 use super::*;
 use crate::worker::DEFAULT_GRAPH_LIMITS;
 use crate::worker::tests::isolation::supervised;
+use crate::worker::tests::real::fixtures::everything_deployed;
 use crate::worker::tests::real::fixtures::{
     self, ACCOUNT, Fixture, KIND, NativeGraph, REGION, TestResult, assert_edges, edge,
     falkor_available, root,
@@ -39,6 +40,7 @@ fn config(fixture: &Fixture, native: &NativeGraph) -> WorkerConfig {
         graph_url: Some(native.endpoint.clone()),
         graph_name: Some(native.name.clone()),
         graph_limits: DEFAULT_GRAPH_LIMITS,
+        deployment: everything_deployed,
         ..WorkerConfig::default()
     }
 }
@@ -120,10 +122,22 @@ fn given_superseded_refresh_after_admission_when_runner_completes_then_next_expa
                 0,
                 "superseded producer result must not publish"
             );
-            assert!(matches!(
-                runner.commands.try_recv()?,
-                Command::Refresh { .. }
-            ));
+            let command = runner.commands.try_recv()?;
+            assert!(matches!(command, Command::Refresh { .. }));
+            assert!(runner.process(command, &runtime, &mut state));
+            let events = worker.drain();
+            let estate = events.iter().find_map(|event| match event {
+                WorkerEvent::Estate {
+                    estate,
+                    error: None,
+                } => Some(estate),
+                _ => None,
+            });
+            assert_eq!(
+                estate.map(|estate| estate.nodes.len()),
+                Some(3),
+                "the next accepted refresh must publish the estate"
+            );
             worker.expand(a)?;
             let command = runner.commands.try_recv()?;
             let current = match &command {
@@ -210,18 +224,24 @@ fn given_obsolete_selection_queued_before_latest_refresh_when_real_runner_drains
             runner.run_commands(&runtime, state);
             stopper.join().map_err(|_| "stop sender panicked")??;
             let events = worker.drain();
-            assert_eq!(events.len(), 3);
+            assert_eq!(events.len(), 4);
             assert!(matches!(
                 events.first(),
                 Some(WorkerEvent::GraphStatus { error: None })
             ));
             assert!(matches!(
-                events.last(),
+                events.get(2),
                 Some(WorkerEvent::Snapshot {
                     total: 4,
                     error: None,
                     ..
                 })
+            ));
+            assert!(matches!(
+                events.last(),
+                Some(WorkerEvent::Estate {
+                    estate, error: None
+                }) if estate.nodes.len() == 4
             ));
             let graph = events
                 .into_iter()
@@ -309,6 +329,7 @@ fn given_full_queue_when_refresh_is_rejected_then_real_runner_commits_accepted_s
         let config = WorkerConfig {
             database: Some(fixture.url().to_owned()),
             graph_limits: DEFAULT_GRAPH_LIMITS,
+            deployment: everything_deployed,
             ..WorkerConfig::default()
         };
         let (mut state, _) = runtime.block_on(setup(fixture.url().to_owned(), config))?;

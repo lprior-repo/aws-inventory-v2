@@ -7,6 +7,8 @@ pub(super) struct WaitState {
     graph: bool,
     selected: bool,
     pending: Vec<WorkerEvent>,
+    /// The latest estate map, kept apart from the command accounting.
+    estate: Option<WorkerEvent>,
     last_status: Option<(Option<u64>, String)>,
 }
 
@@ -19,6 +21,7 @@ impl Default for WaitState {
             graph: false,
             selected: false,
             pending: Vec::new(),
+            estate: None,
             last_status: None,
         }
     }
@@ -59,6 +62,10 @@ impl WaitState {
         for output in outputs.take(EVENT_CAPACITY) {
             if let WorkerEvent::GraphStatus { error } = output.event {
                 self.last_status = error.map(|error| (output.revision, error));
+                continue;
+            }
+            if let WorkerEvent::Estate { .. } = output.event {
+                self.estate = Some(output.event);
                 continue;
             }
             if let WorkerEvent::PageMore { .. } = output.event {
@@ -113,6 +120,7 @@ impl WaitState {
         let revision = Some(self.revision);
         let pending = std::mem::take(&mut self.pending)
             .into_iter()
+            .chain(self.estate.take())
             .map(|event| Output { revision, event });
         let events = super::current_events(
             pending.chain(outputs).inspect(|output| {
@@ -175,6 +183,15 @@ impl DataWorker {
             state.receive(outputs.try_iter())?;
         }
         Ok(state.take(snapshot))
+    }
+
+    /// The latest estate map the worker published, once.
+    pub(crate) fn test_estate(&self) -> Result<Option<WorkerEvent>, String> {
+        let mut state = self.pending_test_events.borrow_mut();
+        if let Some(outputs) = &self.events {
+            state.receive(outputs.try_iter())?;
+        }
+        Ok(state.estate.take())
     }
 
     pub(super) fn last_test_graph_status(&self) -> String {

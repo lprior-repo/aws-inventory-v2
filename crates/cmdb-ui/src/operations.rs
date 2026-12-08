@@ -1,4 +1,5 @@
 use cmdb_ui::freshness::FreshnessPanel;
+use cmdb_ui::naming::grouped;
 use cmdb_view::{Database, ScopeOutcome};
 use inventory_read::model::{
     DatabaseCounts, LodSummary, ScopeFreshnessQuery, ScopeOutcomeCounts, ScopeOutcomeSelection,
@@ -20,9 +21,18 @@ const OUTCOME_CARDS: [(OutcomeFilter, &[LiveId]); 6] = [
     (OutcomeFilter::Failed, ids!(outcome_failed)),
     (OutcomeFilter::Unobserved, ids!(outcome_unobserved)),
 ];
+/// The count label laid over each card in `OUTCOME_CARDS`, in the same order.
+const OUTCOME_COUNTS: [&[LiveId]; 6] = [
+    ids!(outcome_complete_count),
+    ids!(outcome_partial_count),
+    ids!(outcome_inaccessible_count),
+    ids!(outcome_unsupported_count),
+    ids!(outcome_failed_count),
+    ids!(outcome_unobserved_count),
+];
 const QUEUE_TOGGLES: [(OutcomeFilter, &[LiveId]); 2] = [
     (OutcomeFilter::All, ids!(ops_outcome_all)),
-    (OutcomeFilter::Actionable, ids!(ops_outcome_actionable)),
+    (OutcomeFilter::FailedOrPartial, ids!(ops_outcome_failures)),
 ];
 
 script_mod! {
@@ -33,10 +43,10 @@ script_mod! {
     // the resting face so a clicked card never falls back to the theme's grey
     // focus fill.
     mod.widgets.OperationsMetric = ButtonFlatter{
-        width: Fill height: 74
+        width: Fill height: Fill
         align: Align{x: 0.0 y: 0.5}
-        padding: Inset{left: 12 right: 6 top: 0 bottom: 0}
-        text: "0  COMPLETE"
+        padding: Inset{left: 14 right: 8 top: 0 bottom: 0}
+        text: ""
         draw_bg +: {
             color: #102735
             color_hover: #153342
@@ -53,7 +63,7 @@ script_mod! {
             color_hover: #ffffff
             color_down: #ffffff
             color_focus: #c9d8dc
-            text_style: theme.font_bold{font_size: theme.type_label_s_size}
+            text_style: theme.font_body_s
         }
     }
 
@@ -61,6 +71,26 @@ script_mod! {
         width: Fit height: 32
         align: Align{x: 0.5 y: 0.5}
         padding: Inset{left: 12 right: 12 top: 0 bottom: 0}
+    }
+
+    // An outcome tile: the whole card is the (text-less) filter button, with
+    // its count over a muted caption laid on top.
+    let OperationsTile = View{width: Fill height: 56 flow: Overlay}
+    let OperationsTileFace = View{
+        width: Fill height: Fill
+        flow: Down spacing: 1
+        align: Align{y: 0.5}
+        padding: Inset{left: 14 right: 8 top: 0 bottom: 0}
+    }
+    let OperationsTileCount = Label{
+        width: Fill height: Fit text: "0"
+        draw_text.color: #f0f7f7
+        draw_text.text_style: theme.font_title_s
+    }
+    let OperationsTileCaption = Label{
+        width: Fill height: Fit
+        draw_text.color: #8fa6b0
+        draw_text.text_style: theme.font_body_s
     }
 
     let OperationsScopeRow = View{
@@ -96,8 +126,8 @@ script_mod! {
                 outcome_label := Label{
                     width: Fill height: Fit max_lines: 1
                     text: ""
-                    draw_text.color: #f0c27b
-                    draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
+                    draw_text.color: #e6c48f
+                    draw_text.text_style: theme.font_body_s
                 }
                 age_label := Label{
                     width: Fill height: Fit max_lines: 1
@@ -108,7 +138,7 @@ script_mod! {
             }
             open_scope := ButtonFlatter{
                 width: 94 height: 28
-                text: "OPEN REGION"
+                text: "Open region"
                 align: Align{x: 0.5 y: 0.5}
                 padding: Inset{left: 8 right: 8 top: 0 bottom: 0}
                 draw_bg +: {
@@ -124,7 +154,7 @@ script_mod! {
                     color: #c2d5d9
                     color_hover: #f3fbfa
                     color_down: #ffffff
-                    text_style +: {font_size: theme.type_label_s_size}
+                    text_style: theme.font_body_s
                 }
             }
         }
@@ -135,7 +165,7 @@ script_mod! {
         align: Center
         empty_message := Label{
             width: Fill height: Fit
-            text: "Loading fleet operations…"
+            text: "Loading API checks…"
             align: Align{x: 0.5 y: 0.5}
             draw_text.color: #91a8b1
             draw_text.text_style: theme.font_body_s
@@ -155,22 +185,22 @@ script_mod! {
             View{
                 width: Fill height: Fit
                 flow: Down spacing: 4
-                Label{
+                collection_title := Label{
                     width: Fill height: Fit
-                    text: "Fleet Operations"
+                    text: "Collection status"
                     draw_text.color: #edf6f5
                     draw_text.text_style: theme.font_title_m
                 }
                 Label{
                     width: Fill height: Fit
-                    text: "Coverage, collection health, and the next scopes to investigate"
+                    text: "Saved API results, not resources or pending work. Unobserved includes regional skips."
                     draw_text.color: #8da5af
                     draw_text.text_style: theme.font_body_s
                 }
             }
             refresh_ops := ButtonFlatter{
                 width: 116 height: 34
-                text: "REFRESH"
+                text: "Refresh"
                 align: Align{x: 0.5 y: 0.5}
                 padding: Inset{left: 14 right: 14 top: 0 bottom: 0}
                 draw_bg +: {
@@ -186,19 +216,37 @@ script_mod! {
                     color: #ddf8f2
                     color_hover: #ffffff
                     color_down: #ffffff
-                    text_style +: {font_size: theme.type_label_s_size}
+                    text_style: theme.font_body_s
                 }
             }
         }
         View{
             width: Fill height: Fit
             flow: Right spacing: 9
-            outcome_complete := mod.widgets.OperationsMetric{text: "0  COMPLETE"}
-            outcome_partial := mod.widgets.OperationsMetric{text: "0  PARTIAL"}
-            outcome_inaccessible := mod.widgets.OperationsMetric{text: "0  INACCESSIBLE"}
-            outcome_unsupported := mod.widgets.OperationsMetric{text: "0  UNSUPPORTED"}
-            outcome_failed := mod.widgets.OperationsMetric{text: "0  FAILED"}
-            outcome_unobserved := mod.widgets.OperationsMetric{text: "0  UNOBSERVED"}
+            OperationsTile{
+                outcome_complete := mod.widgets.OperationsMetric{}
+                OperationsTileFace{outcome_complete_count := OperationsTileCount{} OperationsTileCaption{text: "Complete"}}
+            }
+            OperationsTile{
+                outcome_partial := mod.widgets.OperationsMetric{}
+                OperationsTileFace{outcome_partial_count := OperationsTileCount{} OperationsTileCaption{text: "Partial"}}
+            }
+            OperationsTile{
+                outcome_inaccessible := mod.widgets.OperationsMetric{}
+                OperationsTileFace{outcome_inaccessible_count := OperationsTileCount{} OperationsTileCaption{text: "Inaccessible"}}
+            }
+            OperationsTile{
+                outcome_unsupported := mod.widgets.OperationsMetric{}
+                OperationsTileFace{outcome_unsupported_count := OperationsTileCount{} OperationsTileCaption{text: "Unsupported"}}
+            }
+            OperationsTile{
+                outcome_failed := mod.widgets.OperationsMetric{}
+                OperationsTileFace{outcome_failed_count := OperationsTileCount{} OperationsTileCaption{text: "Failed"}}
+            }
+            OperationsTile{
+                outcome_unobserved := mod.widgets.OperationsMetric{}
+                OperationsTileFace{outcome_unobserved_count := OperationsTileCount{} OperationsTileCaption{text: "Unobserved"}}
+            }
         }
         View{
             width: Fill height: Fill
@@ -215,13 +263,13 @@ script_mod! {
                     flow: Down spacing: 3
                     Label{
                         width: Fill height: Fit
-                        text: "Scope queue"
+                        text: "API checks"
                         draw_text.color: #e2eded
                         draw_text.text_style: theme.font_title_s
                     }
                     ops_status := Label{
                         width: Fill height: Fit
-                        text: "Loading NEEDS ATTENTION scopes…"
+                        text: "Loading API checks…"
                         draw_text.color: #849ca6
                         draw_text.text_style: theme.font_body_s
                     }
@@ -251,13 +299,13 @@ script_mod! {
                             text_style: theme.font_body_s
                         }
                     }
-                    ops_outcome_all := mod.widgets.OperationsToggle{text: "ALL"}
-                    ops_outcome_actionable := mod.widgets.OperationsToggle{text: "NEEDS ATTENTION"}
+                    ops_outcome_all := mod.widgets.OperationsToggle{text: "All checks"}
+                    ops_outcome_failures := mod.widgets.OperationsToggle{text: "Failed or partial"}
                 }
                 View{
                     width: Fill height: 23
                     flow: Right spacing: 12
-                    Label{width: Fill height: Fit text: "SCOPE / SWEEP" draw_text.color: #78919a draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
+                    Label{width: Fill height: Fit text: "API CHECK / SWEEP" draw_text.color: #78919a draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     Label{width: 108 height: Fit text: "OUTCOME / AGE" draw_text.color: #78919a draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     Label{width: 78 height: Fit text: ""}
                 }
@@ -277,12 +325,12 @@ script_mod! {
                 draw_bg.border_color: #1d3947
                 draw_bg.border_radius: theme.radius_s
                 Label{
-                    width: Fill height: Fit text: "INVENTORY FOOTPRINT"
+                    width: Fill height: Fit text: "STORED RECORDS"
                     draw_text.color: #83a0aa
                     draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
                 }
                 View{width: Fill height: Fit flow: Right
-                    Label{width: Fill height: Fit text: "Resources" draw_text.color: #a0b5bc draw_text.text_style: theme.font_body_s}
+                    Label{width: Fill height: Fit text: "All records" draw_text.color: #a0b5bc draw_text.text_style: theme.font_body_s}
                     ops_resources := Label{width: Fit height: Fit text: "—" draw_text.color: #eff6f5 draw_text.text_style: theme.font_bold}
                 }
                 View{width: Fill height: Fit flow: Right
@@ -300,18 +348,12 @@ script_mod! {
                     ops_edges := Label{width: Fit height: Fit text: "—" draw_text.color: #eff6f5 draw_text.text_style: theme.font_bold}
                 }
                 View{width: Fill height: Fit flow: Right
-                    Label{width: Fill height: Fit text: "Connected" draw_text.color: #a0b5bc draw_text.text_style: theme.font_body_s}
+                    Label{width: Fill height: Fit text: "Records with relationships" draw_text.color: #a0b5bc draw_text.text_style: theme.font_body_s}
                     ops_connected := Label{width: Fit height: Fit text: "—" draw_text.color: #eff6f5 draw_text.text_style: theme.font_bold}
                 }
                 View{width: Fill height: Fit flow: Right
-                    Label{width: Fill height: Fit text: "Isolated" draw_text.color: #a0b5bc draw_text.text_style: theme.font_body_s}
+                    Label{width: Fill height: Fit text: "Records without" draw_text.color: #a0b5bc draw_text.text_style: theme.font_body_s}
                     ops_isolated := Label{width: Fit height: Fit text: "—" draw_text.color: #eff6f5 draw_text.text_style: theme.font_bold}
-                }
-                ops_footnote := Label{
-                    width: Fill height: Fit max_lines: 3 text_overflow: Ellipsis
-                    text: "Waiting for PostgreSQL coverage data."
-                    draw_text.color: #78919a
-                    draw_text.text_style: theme.font_body_s
                 }
             }
         }
@@ -322,7 +364,7 @@ script_mod! {
 pub enum OutcomeFilter {
     All,
     #[default]
-    Actionable,
+    FailedOrPartial,
     Complete,
     Partial,
     Inaccessible,
@@ -669,11 +711,7 @@ impl OperationsPanel {
     fn status_text(&self) -> String {
         match &self.state {
             OperationsState::Unconfigured => "Waiting for PostgreSQL coverage data".to_owned(),
-            OperationsState::Loading => format!(
-                "Loading {} scopes{}…",
-                self.queue_view.filter.caption(),
-                search_suffix(&self.queue_view.search)
-            ),
+            OperationsState::Loading => "Loading API checks…".to_owned(),
             OperationsState::Error(error) => format!("Operations data unavailable · {error}"),
             OperationsState::Ready => self
                 .report
@@ -695,11 +733,10 @@ impl OperationsPanel {
             .set_text(cx, &self.status_text());
         let selected = self.queue_view.filter;
         let counts = self.report.as_ref().map(|report| report.freshness.counts);
-        for (filter, id) in OUTCOME_CARDS {
+        for ((filter, id), count_id) in OUTCOME_CARDS.into_iter().zip(OUTCOME_COUNTS) {
             let count = counts.map_or(0, |counts| outcome_count(counts, filter));
-            let button = self.view.button(cx, id);
-            button.set_text(cx, &format!("{count}  {}", filter.caption()));
-            style_choice(cx, button, filter == selected);
+            self.view.label(cx, count_id).set_text(cx, &grouped(count));
+            style_choice(cx, self.view.button(cx, id), filter == selected);
         }
         for (filter, id) in QUEUE_TOGGLES {
             style_choice(cx, self.view.button(cx, id), filter == selected);
@@ -713,31 +750,20 @@ impl OperationsPanel {
     fn sync_footprint(&self, cx: &mut Cx, report: &OperationsReport) {
         self.view
             .label(cx, ids!(ops_resources))
-            .set_text(cx, &report.counts.resources.to_string());
+            .set_text(cx, &grouped(report.counts.resources));
         self.view.label(cx, ids!(ops_accounts_regions)).set_text(
             cx,
             &format!("{} / {}", report.counts.accounts, report.counts.regions),
         );
         self.view
             .label(cx, ids!(ops_edges))
-            .set_text(cx, &report.lod.edges.to_string());
+            .set_text(cx, &grouped(report.lod.edges));
         self.view
             .label(cx, ids!(ops_connected))
-            .set_text(cx, &report.lod.connected_resources.to_string());
+            .set_text(cx, &grouped(report.lod.connected_resources));
         self.view
             .label(cx, ids!(ops_isolated))
-            .set_text(cx, &report.lod.isolated_resources.to_string());
-        let footnote = if report.freshness.truncated {
-            format!(
-                "Showing the {SCOPE_LIMIT} oldest of {} matching scopes; filters search all {} stored scopes.",
-                report.freshness.matching_scopes, report.freshness.total_scopes
-            )
-        } else {
-            "Scope outcomes come from the latest stored sweep result; last-complete age is independent of the latest attempt.".to_owned()
-        };
-        self.view
-            .label(cx, ids!(ops_footnote))
-            .set_text(cx, &footnote);
+            .set_text(cx, &grouped(report.lod.isolated_resources));
     }
 
     fn draw_queue(&self, cx: &mut Cx2d, list: &mut PortalList) {
@@ -770,12 +796,12 @@ impl OperationsPanel {
             item.label(cx, ids!(scope_meta)).set_text(
                 cx,
                 &format!(
-                    "latest sweep {} · last complete {}",
+                    "recorded by sweep {} · last complete {}",
                     row.sweep_id, row.last_complete
                 ),
             );
             item.label(cx, ids!(outcome_label))
-                .set_text(cx, &row.outcome.to_uppercase());
+                .set_text(cx, &sentence_case(row.outcome));
             item.label(cx, ids!(age_label))
                 .set_text(cx, &format!("{} ago", row.age));
             item.draw_all_unscoped(cx);
@@ -805,7 +831,7 @@ impl OutcomeFilter {
     fn selection(self) -> ScopeOutcomeSelection {
         match self {
             Self::All => ScopeOutcomeSelection::All,
-            Self::Actionable => ScopeOutcomeSelection::Actionable,
+            Self::FailedOrPartial => ScopeOutcomeSelection::FailedOrPartial,
             Self::Complete => ScopeOutcomeSelection::Only(ScopeOutcome::Complete),
             Self::Partial => ScopeOutcomeSelection::Only(ScopeOutcome::Partial),
             Self::Inaccessible => ScopeOutcomeSelection::Only(ScopeOutcome::Inaccessible),
@@ -815,51 +841,60 @@ impl OutcomeFilter {
         }
     }
 
-    fn caption(self) -> &'static str {
+    /// The outcome qualifier as it reads before “checks”.
+    fn qualifier(self) -> &'static str {
         match self {
-            Self::All => "ALL OUTCOMES",
-            Self::Actionable => "NEEDS ATTENTION",
-            Self::Complete => "COMPLETE",
-            Self::Partial => "PARTIAL",
-            Self::Inaccessible => "INACCESSIBLE",
-            Self::Unsupported => "UNSUPPORTED",
-            Self::Failed => "FAILED",
-            Self::Unobserved => "UNOBSERVED",
+            Self::All => "",
+            Self::FailedOrPartial => "failed or partial",
+            Self::Complete => "complete",
+            Self::Partial => "partial",
+            Self::Inaccessible => "inaccessible",
+            Self::Unsupported => "unsupported",
+            Self::Failed => "failed",
+            Self::Unobserved => "unobserved",
         }
     }
 }
 
-fn search_suffix(search: &str) -> String {
-    if search.is_empty() {
-        String::new()
+/// "unobserved" → "Unobserved".
+fn sentence_case(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        let mut out = String::with_capacity(text.len());
+        out.extend(first.to_uppercase());
+        out.push_str(chars.as_str());
+        out
+    })
+}
+
+fn view_phrase(view: &QueueView, count: u64) -> String {
+    let qualifier = view.filter.qualifier();
+    let unit = if count == 1 { "check" } else { "checks" };
+    let label = if qualifier.is_empty() {
+        unit.to_owned()
     } else {
-        format!(" matching “{search}”")
+        format!("{qualifier} {unit}")
+    };
+    if view.search.is_empty() {
+        label
+    } else {
+        format!("{label} matching “{}”", view.search)
     }
 }
 
-/// Header line for a loaded queue: how many scopes exist, how many match the
-/// loaded view, and how many of those the capped queue lists.
+/// Counts this filter's matches, not all outcomes in the database.
 fn queue_status(report: &OperationsReport) -> String {
     let panel = &report.freshness;
     if panel.total_scopes == 0 {
-        return "No sweep scopes found · run a sweep to populate coverage".to_owned();
+        return "No API check results saved".to_owned();
     }
-    let shown = panel.rows.len();
-    let view = format!(
-        "{}{}",
-        report.view.filter.caption(),
-        search_suffix(&report.view.search)
-    );
+    let total = grouped(panel.matching_scopes);
+    let phrase = view_phrase(&report.view, panel.matching_scopes);
     if panel.truncated {
-        format!(
-            "{} scopes · {shown} of {} shown · {view} · oldest observation first",
-            panel.total_scopes, panel.matching_scopes
-        )
+        let shown = panel.rows.len();
+        format!("Showing the oldest {shown} of {total} {phrase}")
     } else {
-        format!(
-            "{} scopes · {shown} shown · {view} · oldest observation first",
-            panel.total_scopes
-        )
+        format!("{total} {phrase} · oldest first")
     }
 }
 
@@ -868,14 +903,11 @@ fn empty_queue(report: &OperationsReport) -> String {
     if report.freshness.total_scopes == 0 {
         return queue_status(report);
     }
-    let caption = report.view.filter.caption();
+    let phrase = view_phrase(&report.view, 0);
     if report.view.search.is_empty() {
-        format!("No {caption} scopes in the latest sweep results")
+        format!("No {phrase} in saved inventory")
     } else {
-        format!(
-            "No {caption} scopes match “{}” · clear the search or pick another outcome",
-            report.view.search
-        )
+        format!("No {phrase} · clear the search or pick another outcome")
     }
 }
 
@@ -907,7 +939,7 @@ fn outcome_count(counts: ScopeOutcomeCounts, filter: OutcomeFilter) -> u64 {
         OutcomeFilter::Unsupported => counts.unsupported,
         OutcomeFilter::Failed => counts.failed,
         OutcomeFilter::Unobserved => counts.unobserved,
-        OutcomeFilter::All | OutcomeFilter::Actionable => 0,
+        OutcomeFilter::All | OutcomeFilter::FailedOrPartial => 0,
     }
 }
 

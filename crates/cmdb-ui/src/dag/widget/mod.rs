@@ -3,9 +3,10 @@ mod focus;
 mod frame_harness;
 mod input;
 mod paint;
-mod paint_style;
+pub(crate) mod paint_style;
 mod relation_labels;
-mod text_fit;
+pub(crate) mod segment;
+pub(crate) mod text_fit;
 
 use makepad_widgets::*;
 

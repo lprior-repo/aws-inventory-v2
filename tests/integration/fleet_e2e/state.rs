@@ -218,7 +218,10 @@ impl Session {
         )
         .await
         .context("SQL exact resource query exceeded fixture deadline")??;
-        ensure!(missing.is_none(), "SQL fixture resource missing: {missing:?}");
+        ensure!(
+            missing.is_none(),
+            "SQL fixture resource missing: {missing:?}"
+        );
         Ok(started.elapsed().as_micros())
     }
 

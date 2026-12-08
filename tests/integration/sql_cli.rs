@@ -67,6 +67,79 @@ async fn command(url: &str, sql: &str, limit: &str) -> TestResult<std::process::
     )
 }
 
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_a_reader_url_in_the_environment_when_searching_then_sql_finds_the_named_resource()
+-> TestResult {
+    sql_support::run(cli_environment_lookup).await
+}
+
+async fn cli_environment_lookup(fixture: &Fixture) -> TestResult {
+    sqlx::query(
+        "INSERT INTO inventory.resources (account,region,kind,id,name,content_hash,first_seen,last_changed)
+         VALUES ('111111111111','us-east-1','AWS::EC2::Instance','i-example','Checkout API','\\x00',1,1),
+                ('111111111111','us-east-1','AWS::EC2::Instance','i-other','Billing API','\\x01',1,1)",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    let browse = tokio::process::Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
+        .args(["sql"])
+        .env("INVENTORY_READER_DATABASE_URL", &fixture.reader_url)
+        .env("RUST_LOG", "off")
+        .output()
+        .await?;
+    assert!(
+        browse.status.success(),
+        "{}",
+        String::from_utf8_lossy(&browse.stderr)
+    );
+    let rows = String::from_utf8(browse.stdout)?;
+    assert!(rows.contains("i-example") && rows.contains("i-other"));
+
+    let started = std::time::Instant::now();
+    let found = tokio::process::Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
+        .args([
+            "sql",
+            "--database-env",
+            "TEST_SQL_READER",
+            "SELECT id FROM inventory.resources WHERE name ILIKE '%checkout%'",
+        ])
+        .env("TEST_SQL_READER", &fixture.reader_url)
+        .env_remove("INVENTORY_READER_DATABASE_URL")
+        .env("RUST_LOG", "off")
+        .output()
+        .await?;
+    let elapsed = started.elapsed();
+    assert!(
+        found.status.success(),
+        "{}",
+        String::from_utf8_lossy(&found.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(found.stdout)?,
+        "id       \n---------\ni-example\n"
+    );
+    eprintln!("SQL name lookup (CLI process plus local PostgreSQL): {elapsed:?}");
+    Ok(())
+}
+
+#[test]
+fn given_missing_reader_environment_when_invoking_sql_then_the_cli_names_the_required_setting()
+-> TestResult {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
+        .args(["sql", "--database-env", "MISSING_SQL_READER", "SELECT 1"])
+        .env_remove("MISSING_SQL_READER")
+        .env("RUST_LOG", "off")
+        .output()?;
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8(output.stderr)?
+            .contains("set MISSING_SQL_READER to a PostgreSQL reader URL")
+    );
+    Ok(())
+}
+
 #[test]
 fn given_disallowed_statement_when_invoking_sql_then_validation_precedes_connection() -> TestResult
 {

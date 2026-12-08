@@ -2,6 +2,7 @@ pub(crate) mod transport;
 
 use super::super::*;
 use super::real::fixtures::TestResult;
+use crate::worker::tests::real::fixtures::everything_deployed;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 
@@ -108,6 +109,7 @@ impl BlockedGraph {
             graph_url: Some(self.endpoint.clone()),
             graph_name: Some("blocked_shutdown_query".into()),
             graph_limits: DEFAULT_GRAPH_LIMITS,
+            deployment: everything_deployed,
             ..WorkerConfig::default()
         }
     }

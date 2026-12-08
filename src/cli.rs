@@ -65,8 +65,19 @@ pub enum Command {
 #[derive(Args, Debug)]
 #[command(about = "A bounded PostgreSQL statement and its reader connection")]
 pub struct SqlArgs {
-    #[arg(long)]
-    pub database: String,
+    #[arg(long, conflicts_with = "database_env", help = "PostgreSQL reader URL")]
+    pub database: Option<String>,
+    #[arg(
+        long,
+        value_name = "NAME",
+        help = "Read the URL from NAME (defaults to INVENTORY_READER_DATABASE_URL)"
+    )]
+    pub database_env: Option<String>,
+    #[arg(
+        value_name = "SQL",
+        default_value = "SELECT name, kind, region, id FROM inventory.resources ORDER BY account, region, kind, id LIMIT 50",
+        help = "One read-only PostgreSQL statement; omit it to browse stored resource IDs"
+    )]
     pub sql: String,
     #[arg(long, default_value_t = inventory_engine::sql::Bounds::default().rows)]
     pub limit: usize,

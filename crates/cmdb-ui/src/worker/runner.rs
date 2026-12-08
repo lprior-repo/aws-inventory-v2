@@ -94,22 +94,15 @@ impl WorkerContext {
         let _entered = runtime.enter();
         match command {
             Command::Refresh { revision, filter } => {
-                let page_filter = filter.clone();
-                let Some((event, next)) =
-                    runtime.block_on(self.cancellation.run(refresh_page(&state.database, filter)))
+                let Some(refresh) = runtime.block_on(self.cancellation.run(prepare_refresh(state)))
                 else {
                     return false;
                 };
-                state.page = PageState::new(page_filter, next);
-                let output = Output {
-                    revision: Some(revision),
-                    event,
-                };
-                if !self.revisions.accepts(&output) {
-                    return true;
-                }
-                if !self.publish(output) {
+                if !self.accept_refresh(state, revision, filter, refresh) {
                     return false;
+                }
+                if self.revisions.page() != revision {
+                    return true;
                 }
                 let status = runtime.block_on(self.cancellation.run(query_graph(state, None)));
                 status.is_some_and(|event| {
@@ -126,14 +119,48 @@ impl WorkerContext {
             }
             Command::PageMore { revision, filter } => {
                 // Refresh and append share a page revision, independent of graph selection.
-                let Some(event) = runtime.block_on(self.cancellation.run(load_more(state, filter)))
-                else {
-                    return false;
-                };
+                let event = load_more(state, filter);
                 self.emit(revision, event)
             }
             Command::Stop => false,
         }
+    }
+
+    fn accept_refresh(
+        &self,
+        state: &mut WorkerState,
+        revision: u64,
+        filter: Filter,
+        refresh: Result<PreparedRefresh, String>,
+    ) -> bool {
+        if self.cancellation.is_stopped() {
+            return false;
+        }
+        if self.revisions.page() != revision {
+            return true;
+        }
+        let (snapshot, estate) = apply_refresh(state, filter, refresh);
+        // An accepted estate belongs to the database session, not the filter.
+        // Deliver it even if the user changes filters before draining the queue.
+        self.emit(revision, snapshot)
+            && estate.is_none_or(|event| {
+                self.publish(Output {
+                    revision: None,
+                    event,
+                })
+            })
+    }
+
+    /// The first table page (and estate map) for a database session.
+    fn initial_refresh(
+        &mut self,
+        runtime: &tokio::runtime::Runtime,
+        state: &mut WorkerState,
+    ) -> bool {
+        let Some(refresh) = runtime.block_on(self.cancellation.run(prepare_refresh(state))) else {
+            return false;
+        };
+        self.accept_refresh(state, 0, Filter::default(), refresh)
     }
 }
 
@@ -148,8 +175,13 @@ pub(super) fn run_worker(config: WorkerConfig, mut context: WorkerContext) {
     let _entered = runtime.enter();
     let startup = runtime.block_on(context.cancellation.run(startup(config)));
     match startup {
-        Some(Ok((state, initial))) => {
-            if context.emit(0, state.graph.status()) && context.emit(0, initial) {
+        Some(Ok((mut state, initial))) => {
+            let started = context.emit(0, state.graph.status())
+                && match initial {
+                    Some(initial) => context.emit(0, initial),
+                    None => context.initial_refresh(&runtime, &mut state),
+                };
+            if started {
                 context.run_commands(&runtime, state);
             }
         }

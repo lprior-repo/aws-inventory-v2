@@ -55,7 +55,9 @@ impl Revisions {
             return true;
         };
         let latest = match &output.event {
-            WorkerEvent::Snapshot { .. } | WorkerEvent::PageMore { .. } => &self.page,
+            WorkerEvent::Snapshot { .. }
+            | WorkerEvent::PageMore { .. }
+            | WorkerEvent::Estate { .. } => &self.page,
             WorkerEvent::GraphStatus { .. }
             | WorkerEvent::Graph { .. }
             | WorkerEvent::HarnessGraph { .. } => &self.graph,
@@ -78,18 +80,21 @@ pub(super) fn current_events(
     outputs: impl Iterator<Item = Output>,
     revisions: &Revisions,
 ) -> Vec<WorkerEvent> {
-    let (status, graph, page, appended) = outputs
+    let (status, graph, page, appended, estate) = outputs
         .take(EVENT_CAPACITY)
         .filter(|output| revisions.accepts(output))
         .fold(
-            (None, None, None, None),
-            |(status, graph, page, appended), output| match output.event {
-                event @ WorkerEvent::GraphStatus { .. } => (Some(event), graph, page, appended),
-                event @ (WorkerEvent::Graph { .. } | WorkerEvent::HarnessGraph { .. }) => {
-                    (status, Some(event), page, appended)
+            (None, None, None, None, None),
+            |(status, graph, page, appended, estate), output| match output.event {
+                event @ WorkerEvent::GraphStatus { .. } => {
+                    (Some(event), graph, page, appended, estate)
                 }
-                event @ WorkerEvent::Snapshot { .. } => (status, graph, Some(event), None),
-                event @ WorkerEvent::PageMore { .. } => (status, graph, page, Some(event)),
+                event @ (WorkerEvent::Graph { .. } | WorkerEvent::HarnessGraph { .. }) => {
+                    (status, Some(event), page, appended, estate)
+                }
+                event @ WorkerEvent::Snapshot { .. } => (status, graph, Some(event), None, estate),
+                event @ WorkerEvent::PageMore { .. } => (status, graph, page, Some(event), estate),
+                event @ WorkerEvent::Estate { .. } => (status, graph, page, appended, Some(event)),
             },
         );
     status
@@ -97,6 +102,7 @@ pub(super) fn current_events(
         .chain(graph)
         .chain(page)
         .chain(appended)
+        .chain(estate)
         .collect()
 }
 

@@ -88,6 +88,16 @@ pub(crate) fn ui_edge(edge: &inventory_read::model::GraphEdge) -> TestResult<cra
     })
 }
 
+/// A deployment rule for fixtures whose example kinds the real rule does not
+/// know: every stored record is a deployed resource.
+pub(crate) fn everything_deployed(
+    _stored: inventory_deployment::Stored<'_>,
+    _catalog: inventory_core::catalog::Catalog<'_>,
+    _evidence: &inventory_deployment::Evidence,
+) -> Result<inventory_deployment::Deployment, inventory_deployment::ClassifyError> {
+    Ok(inventory_deployment::Deployment::Deployed)
+}
+
 pub(crate) struct Fixture {
     database: TestDatabase,
     store: PgStore,
@@ -119,6 +129,7 @@ impl Fixture {
                 graph_url: graph.map(|value| value.endpoint.clone()),
                 graph_name: graph.map(|value| value.name.clone()),
                 graph_limits: DEFAULT_GRAPH_LIMITS,
+                deployment: everything_deployed,
                 ..WorkerConfig::default()
             },
             SignalToUI::default(),

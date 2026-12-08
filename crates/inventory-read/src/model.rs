@@ -177,8 +177,8 @@ pub struct ScopeOutcomeCounts {
 pub enum ScopeOutcomeSelection {
     #[default]
     All,
-    /// Every outcome except `complete`.
-    Actionable,
+    /// A collection attempt failed or completed only partially.
+    FailedOrPartial,
     Only(inventory_core::inventory::ScopeOutcome),
 }
 

@@ -47,15 +47,29 @@ impl ViewTransform {
     }
 
     pub fn fit(rect: Rect, width: f32, height: f32) -> Self {
+        Self::fit_within(rect, width, height, MIN_SCALE)
+    }
+
+    /// The scale that frames a `width × height` world box inside `rect`
+    /// with the fit margin, unclamped; `None` for an empty box or viewport.
+    pub fn fit_scale(rect: Rect, width: f32, height: f32) -> Option<f32> {
         if width <= 0.0 || height <= 0.0 || rect.size.x <= 1.0 || rect.size.y <= 1.0 {
-            return Self::default();
+            return None;
         }
         let margin = f64::from(FIT_MARGIN) * 2.0;
         let avail_w = (rect.size.x - margin).max(1.0);
         let avail_h = (rect.size.y - margin).max(1.0);
-        let scale = (avail_w / f64::from(width))
-            .min(avail_h / f64::from(height))
-            .clamp(f64::from(MIN_SCALE), f64::from(MAX_SCALE));
+        Some(f32_of(
+            (avail_w / f64::from(width)).min(avail_h / f64::from(height)),
+        ))
+    }
+
+    /// [`Self::fit`] with a caller-chosen floor instead of [`MIN_SCALE`].
+    pub fn fit_within(rect: Rect, width: f32, height: f32, min_scale: f32) -> Self {
+        let Some(fit) = Self::fit_scale(rect, width, height) else {
+            return Self::default();
+        };
+        let scale = f64::from(fit.clamp(min_scale.min(MAX_SCALE), MAX_SCALE));
         let content = dvec2(f64::from(width) * scale, f64::from(height) * scale);
         // A graph too big even at MIN_SCALE starts at its top-left corner,
         // inset by the same margin a fitting graph gets.
@@ -94,7 +108,12 @@ impl ViewTransform {
     }
 
     pub fn zoomed(self, factor: f32, anchor: DVec2, rect: Rect) -> Self {
-        let scale = (self.scale * factor).clamp(MIN_SCALE, MAX_SCALE);
+        self.zoomed_within(factor, anchor, rect, MIN_SCALE)
+    }
+
+    /// [`Self::zoomed`] with a caller-chosen floor instead of [`MIN_SCALE`].
+    pub fn zoomed_within(self, factor: f32, anchor: DVec2, rect: Rect, min_scale: f32) -> Self {
+        let scale = (self.scale * factor).clamp(min_scale.min(MAX_SCALE), MAX_SCALE);
         let (world_x, world_y) = self.to_world(rect, anchor);
         let scale_64 = f64::from(scale);
         Self {
@@ -191,5 +210,23 @@ mod tests {
     fn graph_smaller_than_the_keep_strip_stays_wholly_visible() {
         let kept = at(-5_000.0, 5_000.0).kept_in_view(CANVAS, 40.0, 20.0, 48.0);
         assert_eq!(kept.offset, dvec2(0.0, 290.0 - 10.0));
+    }
+
+    #[test]
+    fn a_lower_floor_frames_a_world_the_shared_floor_cannot() {
+        // 20 000 world units wide needs ~0.045 to fit 960 px.
+        let fit = ViewTransform::fit_scale(CANVAS, 20_000.0, 2_000.0).unwrap_or(1.0);
+        assert!(fit < super::MIN_SCALE);
+        assert_eq!(
+            ViewTransform::fit(CANVAS, 20_000.0, 2_000.0).scale,
+            super::MIN_SCALE
+        );
+        let framed = ViewTransform::fit_within(CANVAS, 20_000.0, 2_000.0, fit);
+        assert_eq!(framed.scale, fit);
+        let corner = framed.to_screen(CANVAS, 20_000.0, 2_000.0);
+        assert!(corner.x <= CANVAS.pos.x + CANVAS.size.x);
+        assert!(corner.y <= CANVAS.pos.y + CANVAS.size.y);
+        let out = framed.zoomed_within(0.5, dvec2(300.0, 600.0), CANVAS, fit);
+        assert_eq!(out.scale, fit);
     }
 }

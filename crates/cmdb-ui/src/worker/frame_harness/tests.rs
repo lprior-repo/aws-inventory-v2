@@ -1,4 +1,5 @@
 use crate::worker::tests::isolation::supervised_async;
+use crate::worker::tests::real::fixtures::everything_deployed;
 use crate::worker::tests::real::fixtures::{ACCOUNT, Fixture, REGION, TestResult, edge, root};
 use crate::worker::{WorkerConfig, WorkerEvent};
 
@@ -28,10 +29,11 @@ fn given_inventory_database_when_harness_starts_then_real_rows_and_edges_reach_d
         let config = WorkerConfig {
             database: Some(fixture.url().to_owned()),
             frame_harness: Some(crate::frame_harness::FrameConfig::parse("20")?),
+            deployment: everything_deployed,
             ..WorkerConfig::default()
         };
         let (_, event) = super::super::setup(fixture.url().to_owned(), config).await?;
-        assert_graph(event)
+        assert_graph(event.ok_or("frame harness sent no initial graph")?)
     })
 }
 

@@ -11,14 +11,15 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 #[test]
 fn compact_row_budget_includes_identity_name_and_tag_utf8_bytes() -> TestResult {
-    let key = resource_key(["111111111111", "us-east-1", "AWS::Example::Thing", "thing"])?;
+    let key = resource_key(["111111111111", "us-east-1", "AWS::S3::Bucket", "bücket"])?;
     let tags = [ResourceTag {
         key: "é".into(),
         value: "雪".into(),
     }];
-    let identity_bytes = 12 + 9 + "AWS::Example::Thing".len() + "thing".len();
+    let identity_bytes = 12 + 9 + "AWS::S3::Bucket".len() + "bücket".len();
     let base = size_of::<ResourceRow>() + identity_bytes;
     assert_eq!(row_payload_bytes(&key, None, &[]), base);
+    assert_eq!(row_payload_bytes(&key, Some("雪"), &[]), base + 3);
     assert_eq!(
         row_payload_bytes(&key, Some("雪"), &tags),
         base + size_of::<ResourceTag>() + 8

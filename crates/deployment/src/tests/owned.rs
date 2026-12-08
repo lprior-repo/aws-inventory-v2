@@ -1,0 +1,312 @@
+//! Rules decided by who created a record: AWS services, the account owner, or
+//! another engine's listing of the same object. Records mirror the shapes the
+//! saved sweep stored.
+
+use super::*;
+
+/// A composite stored id: each component length-prefixed, joined by `|`.
+fn composite(parts: &[&str]) -> String {
+    parts
+        .iter()
+        .map(|part| format!("{}:{part}", part.len()))
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+#[test]
+fn inline_role_policies_and_keys_follow_their_role_and_alias() -> Result<()> {
+    let reserved = "AWSReservedSSO_backstage-provisioner_ebef7dd09c8c1808";
+    let reserved_policy = composite(&[reserved, "AwsSSOInlinePolicy"]);
+    let owned_policy = composite(&[
+        "backstage-flow-logs",
+        "terraform-c2de101be430404f1cd466d8af",
+    ]);
+    let orphan_policy = composite(&["deleted-role", "inline"]);
+    let (counts, rows) = run(&[
+        // Dependents first: evidence is gathered from the whole snapshot.
+        (
+            "AWS::IAM::RolePolicy",
+            &reserved_policy,
+            map(vec![("$", text_value("AwsSSOInlinePolicy"))]),
+        ),
+        (
+            "AWS::IAM::RolePolicy",
+            &owned_policy,
+            map(vec![(
+                "$",
+                text_value("terraform-c2de101be430404f1cd466d8af"),
+            )]),
+        ),
+        (
+            "AWS::IAM::RolePolicy",
+            &orphan_policy,
+            map(vec![("$", text_value("inline"))]),
+        ),
+        (
+            "AWS::KMS::Key",
+            "aws-key",
+            map(vec![("KeyId", text_value("348cf4ef"))]),
+        ),
+        (
+            "AWS::KMS::Key",
+            "owned-key",
+            map(vec![("KeyId", text_value("8edda0e8"))]),
+        ),
+        (
+            "AWS::KMS::Key",
+            "unaliased-key",
+            map(vec![("KeyId", text_value("91e35d07"))]),
+        ),
+        (
+            "AWS::KMS::Key",
+            "described-key",
+            map(vec![
+                ("KeyId", text_value("5d8b1312")),
+                ("KeyManager", text_value("CUSTOMER")),
+            ]),
+        ),
+        (
+            "AWS::IAM::Role",
+            "reserved-role",
+            map(vec![
+                ("RoleName", text_value(reserved)),
+                ("Path", text_value("/aws-reserved/sso.amazonaws.com/")),
+            ]),
+        ),
+        (
+            "AWS::IAM::Role",
+            "owned-role",
+            map(vec![
+                ("RoleName", text_value("backstage-flow-logs")),
+                ("Path", text_value("/")),
+            ]),
+        ),
+        (
+            "AWS::KMS::Alias",
+            "aws-alias",
+            map(vec![
+                ("AliasName", text_value("alias/aws/dynamodb")),
+                ("TargetKeyId", text_value("348cf4ef")),
+            ]),
+        ),
+        (
+            "AWS::KMS::Alias",
+            "owned-alias",
+            map(vec![
+                ("AliasName", text_value("alias/backstage-e2e-application")),
+                ("TargetKeyId", text_value("8edda0e8")),
+            ]),
+        ),
+    ])?;
+    assert_eq!(
+        rows,
+        [
+            Some(owned_policy.as_str()),
+            Some("owned-key"),
+            Some("described-key"),
+            Some("owned-role"),
+            Some("owned-alias"),
+        ]
+    );
+    assert_eq!((counts.excluded, counts.unclassified), (4, 2));
+    assert_eq!(
+        counts.unclassified_kinds,
+        BTreeMap::from([
+            ("AWS::IAM::RolePolicy".to_owned(), 1),
+            ("AWS::KMS::Key".to_owned(), 1),
+        ])
+    );
+    Ok(())
+}
+
+#[test]
+fn groups_every_rds_engine_api_lists_count_once_under_their_own_engine() -> Result<()> {
+    let postgres = || {
+        map(vec![
+            ("DBParameterGroupFamily", text_value("postgres16")),
+            (
+                "DBParameterGroupName",
+                text_value("backstage-e2e-postgres16"),
+            ),
+        ])
+    };
+    let aurora_default = || {
+        map(vec![
+            ("DBParameterGroupFamily", text_value("aurora5.6")),
+            (
+                "DBClusterParameterGroupName",
+                text_value("default.aurora5.6"),
+            ),
+        ])
+    };
+    let subnets = || {
+        map(vec![(
+            "DBSubnetGroupName",
+            text_value("backstage-e2e-database"),
+        )])
+    };
+    let (counts, rows) = run(&[
+        ("AWS::RDS::DBParameterGroup", "rds-postgres", postgres()),
+        (
+            "AWS::Neptune::DBParameterGroup",
+            "neptune-postgres",
+            postgres(),
+        ),
+        (
+            "AWS::Neptune::DBParameterGroup",
+            "neptune-own",
+            map(vec![
+                ("DBParameterGroupFamily", text_value("neptune1.3")),
+                ("DBParameterGroupName", text_value("graph")),
+            ]),
+        ),
+        (
+            "AWS::RDS::DBClusterParameterGroup",
+            "rds-default",
+            aurora_default(),
+        ),
+        (
+            "AWS::DocDB::DBClusterParameterGroup",
+            "docdb-default",
+            aurora_default(),
+        ),
+        ("AWS::RDS::DBSubnetGroup", "rds-subnets", subnets()),
+        ("AWS::Neptune::DBSubnetGroup", "neptune-subnets", subnets()),
+        ("AWS::DocDB::DBSubnetGroup", "docdb-subnets", subnets()),
+        (
+            "AWS::RDS::DBSecurityGroup",
+            "classic-default",
+            map(vec![("DBSecurityGroupName", text_value("default"))]),
+        ),
+        (
+            "AWS::RDS::OptionGroup",
+            "default-options",
+            map(vec![("OptionGroupName", text_value("default:mysql-5-7"))]),
+        ),
+        (
+            "AWS::RDS::DBSnapshot",
+            "final-snapshot",
+            map(vec![("SnapshotType", text_value("manual"))]),
+        ),
+        (
+            "AWS::RDS::DBSnapshot",
+            "nightly",
+            map(vec![("SnapshotType", text_value("automated"))]),
+        ),
+    ])?;
+    assert_eq!(
+        rows,
+        [
+            Some("rds-postgres"),
+            Some("neptune-own"),
+            Some("rds-subnets"),
+            Some("final-snapshot"),
+        ]
+    );
+    assert_eq!((counts.excluded, counts.unclassified), (8, 0));
+    Ok(())
+}
+
+#[test]
+fn records_aws_services_or_the_account_itself_own_are_excluded() -> Result<()> {
+    let rule = |managed: Option<&str>| {
+        let mut fields = vec![("Name", text_value("sf56-root-use"))];
+        fields.extend(managed.map(|by| ("ManagedBy", text_value(by))));
+        map(fields)
+    };
+    let config_rule = |created: Option<&str>| {
+        let mut fields = vec![("ConfigRuleName", text_value("rule"))];
+        fields.extend(created.map(|by| ("CreatedBy", text_value(by))));
+        map(fields)
+    };
+    let member =
+        |id: &str, state: &str| map(vec![("Id", text_value(id)), ("State", text_value(state))]);
+    let (counts, rows) = run(&[
+        ("AWS::Events::Rule", "owned-rule", rule(None)),
+        (
+            "AWS::Events::Rule",
+            "managed-rule",
+            rule(Some("securityhub.amazonaws.com")),
+        ),
+        (
+            "AWS::ApiOnly::EventBridgeEventRule",
+            "same-owned-rule",
+            rule(None),
+        ),
+        (
+            "AWS::Config::ConfigRule",
+            "owned-config-rule",
+            config_rule(None),
+        ),
+        (
+            "AWS::Config::ConfigRule",
+            "hub-config-rule",
+            config_rule(Some("securityhub.amazonaws.com")),
+        ),
+        (
+            "AWS::Lambda::Version",
+            "latest",
+            map(vec![("Version", text_value("$LATEST"))]),
+        ),
+        (
+            "AWS::Lambda::Version",
+            "published",
+            map(vec![("Version", text_value("3"))]),
+        ),
+        (
+            "AWS::Logs::ResourcePolicy",
+            "delivery-policy",
+            map(vec![(
+                "policyName",
+                text_value("AWSLogDeliveryWrite20150319"),
+            )]),
+        ),
+        (
+            "AWS::Logs::ResourcePolicy",
+            "owned-policy",
+            map(vec![("policyName", text_value("route53-query-logging"))]),
+        ),
+        (
+            "AWS::Organizations::Account",
+            "self",
+            member(ACCOUNT, "ACTIVE"),
+        ),
+        (
+            "AWS::Organizations::Account",
+            "member",
+            member("049665378316", "ACTIVE"),
+        ),
+        (
+            "AWS::Organizations::Account",
+            "closed",
+            member("380568927704", "CLOSED"),
+        ),
+        (
+            "AWS::S3::StorageLens",
+            "default-lens",
+            map(vec![("Id", text_value("default-account-dashboard"))]),
+        ),
+        (
+            "AWS::Billing::BillingView",
+            "primary-view",
+            map(vec![("billingViewType", text_value("PRIMARY"))]),
+        ),
+        (
+            "AWS::ApiOnly::BCMDashboardsDashboard",
+            "managed-dashboard",
+            map(vec![("type", text_value("AWS_MANAGED"))]),
+        ),
+    ])?;
+    assert_eq!(
+        rows,
+        [
+            Some("owned-rule"),
+            Some("owned-config-rule"),
+            Some("published"),
+            Some("owned-policy"),
+            Some("member"),
+        ]
+    );
+    assert_eq!((counts.excluded, counts.unclassified), (10, 0));
+    Ok(())
+}

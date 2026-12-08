@@ -134,7 +134,7 @@ pub(crate) fn sync_chrome(ui: &WidgetRef, cx: &mut Cx, expanded_tags: Option<&st
                 ui.widget(cx, button),
                 ui.widget(cx, mark),
                 cx,
-                option,
+                option.map(|value| (value, controls.facet)),
                 active,
             );
         }
@@ -165,16 +165,10 @@ fn displayed_options(mut options: Vec<String>, slots: usize, active: Option<&str
 }
 
 fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
-    for (id, count) in [
-        (ids!(metric_resources), state.counts.resources),
-        (ids!(metric_accounts), state.counts.accounts),
-        (ids!(metric_regions), state.counts.regions),
-        (ids!(metric_services), state.counts.services),
-    ] {
-        ui.label(cx, id).set_text(cx, &count.to_string());
-    }
     ui.label(cx, ids!(summary)).set_text(cx, &state.summary);
     ui.label(cx, ids!(table_status)).set_text(cx, &state.status);
+    ui.view(cx, ids!(account_head))
+        .set_visible(cx, state.counts.accounts > 1);
     ui.label(cx, ids!(all_mark))
         .set_visible(cx, state.filter == Filter::default());
     [
@@ -187,15 +181,39 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
     .for_each(|id| ui.label(cx, *id).set_visible(cx, false));
 }
 
+/// The filter value behind chip `index` of `controls`; kind chips show the
+/// readable kind, so a chip's text is not always its value.
+pub(crate) fn chip_value(
+    table: &ResourceTable,
+    controls: &FacetControls,
+    index: usize,
+) -> Option<String> {
+    let filter = table.filter();
+    displayed_options(
+        table.options(controls.facet),
+        controls.chips.len(),
+        controls.value(&filter),
+    )
+    .into_iter()
+    .nth(index)
+}
+
 fn write_chip(
     button: WidgetRef,
     mark: WidgetRef,
     cx: &mut Cx,
-    value: Option<&String>,
+    value: Option<(&String, Facet)>,
     active: Option<&str>,
 ) {
     match value {
-        Some(value) => {
+        Some((value, Facet::Kind)) => {
+            let mut text = String::new();
+            cmdb_ui::naming::write_friendly_kind(value, &mut text);
+            button.set_text(cx, &text);
+            button.set_visible(cx, true);
+            mark.set_visible(cx, active == Some(value));
+        }
+        Some((value, _)) => {
             button.set_text(cx, value);
             button.set_visible(cx, true);
             mark.set_visible(cx, active == Some(value));
@@ -208,6 +226,8 @@ fn write_chip(
 }
 
 fn write_details(ui: &WidgetRef, cx: &mut Cx, selected: Option<Row>, expanded_tags: Option<&str>) {
+    ui.widget(cx, ids!(inspect_configuration))
+        .set_visible(cx, selected.is_some());
     match selected {
         Some(row) => {
             let expanded = expanded_tags == Some(row.key.as_str());
@@ -221,14 +241,18 @@ fn show_details(ui: &WidgetRef, cx: &mut Cx, row: Row, expanded: bool) {
     ui.view(cx, ids!(detail_body)).set_visible(cx, true);
     ui.label(cx, ids!(detail_empty)).set_visible(cx, false);
     let detail = ui.widget(cx, ids!(detail_body));
-    detail.label(cx, ids!(detail_name)).set_text(cx, &row.name);
+    detail
+        .label(cx, ids!(detail_name))
+        .set_text(cx, cmdb_ui::naming::short_name(&row.name, &row.id));
     detail
         .button(cx, ids!(detail_account))
         .set_text(cx, &row.account);
     detail
         .button(cx, ids!(detail_region))
         .set_text(cx, &row.region);
-    detail.button(cx, ids!(detail_kind)).set_text(cx, &row.kind);
+    let mut kind = String::new();
+    cmdb_ui::naming::write_friendly_kind(&row.kind, &mut kind);
+    detail.button(cx, ids!(detail_kind)).set_text(cx, &kind);
     detail.label(cx, ids!(detail_id)).set_text(cx, &row.id);
     let record = row.record_bytes.map_or_else(
         || "Graph neighbor · record not loaded".to_owned(),

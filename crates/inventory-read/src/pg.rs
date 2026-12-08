@@ -5,9 +5,12 @@ mod native;
 mod probes;
 mod queries;
 mod records;
+mod scan;
 mod snapshot;
 #[cfg(test)]
 mod tests;
+
+pub use scan::{ParentLink, RecordRef, Revision};
 
 use crate::error::StoreError;
 use crate::model::*;

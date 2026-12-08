@@ -1,6 +1,7 @@
 use super::super::*;
 use super::isolation::supervised_async;
 use super::real::fixtures::{self, Fixture, TestResult, root, snapshot};
+use crate::worker::tests::real::fixtures::everything_deployed;
 
 fn configured_worker(fixture: &Fixture, endpoint: String, name: &str) -> DataWorker {
     DataWorker::start(
@@ -8,6 +9,7 @@ fn configured_worker(fixture: &Fixture, endpoint: String, name: &str) -> DataWor
             database: Some(fixture.url().to_owned()),
             graph_url: Some(endpoint),
             graph_name: Some(name.to_owned()),
+            deployment: everything_deployed,
             ..WorkerConfig::default()
         },
         SignalToUI::default(),

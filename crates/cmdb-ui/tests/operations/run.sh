@@ -54,7 +54,6 @@ printf 'CMDB operations fixture artifacts: %s\n' "$artifacts"
 ' bash "$fixture" "$artifacts" "$ui_bin"
 
 map_snapshot="$artifacts/snapshots/connection-map-focus.txt"
-grep -Fq 'static_text "Resource topology"' "$map_snapshot"
 if grep -En 'static_text "(ACCOUNTS|Resource explorer)"' "$map_snapshot"; then
     echo "map focus should hide the facet rail and resource-explorer header" >&2
     exit 1

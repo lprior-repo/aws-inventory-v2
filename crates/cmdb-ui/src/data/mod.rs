@@ -1,3 +1,5 @@
+use crate::naming::grouped;
+
 /// Kind namespace for records the collector reads from plain APIs rather than
 /// from a reviewed CloudFormation resource type.
 const API_ONLY_KIND_PREFIX: &str = "AWS::ApiOnly::";
@@ -38,6 +40,25 @@ pub struct Graph {
     pub tags_truncated: bool,
 }
 
+/// Every deployed resource and every recorded relationship between two
+/// deployed resources, loaded once per session for the estate map.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Estate {
+    /// Resources the shared deployment rule classifies as deployed.
+    pub nodes: Vec<Row>,
+    /// Edges whose both endpoints are in `nodes` (keys match `Row::key`).
+    pub edges: Vec<Edge>,
+    /// Stored records the rule excluded (AWS-managed, defaults, settings…).
+    pub excluded: u64,
+    /// Stored records whose kind has no deployment rule yet.
+    pub unclassified: u64,
+    /// Stored records whose body or evidence could not be read, so the rule
+    /// could not decide; never shown as deployed.
+    pub unreadable: u64,
+    /// True when the edge scan stopped at its budget before reading every edge.
+    pub edges_truncated: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Filter {
     pub account: Option<String>,
@@ -73,11 +94,33 @@ pub struct Data {
     accounts: Vec<String>,
     regions: Vec<String>,
     kinds: Vec<String>,
+    estate: Estate,
+    estate_error: Option<String>,
+    estate_loaded: bool,
 }
 
 impl Data {
     pub fn loaded_rows(&self) -> &[Row] {
         &self.rows
+    }
+
+    pub fn estate(&self) -> &Estate {
+        &self.estate
+    }
+
+    pub fn estate_error(&self) -> Option<&str> {
+        self.estate_error.as_deref()
+    }
+
+    /// True once the worker has classified the inventory (successfully or not).
+    pub fn estate_loaded(&self) -> bool {
+        self.estate_loaded
+    }
+
+    pub fn set_estate(&mut self, estate: Estate, error: Option<String>) {
+        self.estate = estate;
+        self.estate_error = error;
+        self.estate_loaded = true;
     }
 
     pub fn replace_page(&mut self, rows: Vec<Row>, total_matching: u64, has_more: bool) {
@@ -183,6 +226,15 @@ impl Data {
 
     pub fn set_error(&mut self, error: Option<String>) {
         self.error = error;
+    }
+
+    /// The current inventory read failure, if the worker is not retrying it.
+    pub fn inventory_error(&self) -> Option<&str> {
+        if self.loading || self.more_pending {
+            None
+        } else {
+            self.error.as_deref()
+        }
     }
 
     pub fn set_graph(&mut self, graph: Graph, error: Option<String>) {
@@ -388,33 +440,51 @@ impl Data {
 
     pub fn summary(&self) -> String {
         format!(
-            "{} accounts · {} inventory records · {} Region/global scopes · {} kind families",
-            self.counts.accounts, self.counts.resources, self.counts.regions, self.counts.services
+            "{} · {} · {} · {}",
+            plural(self.counts.resources, "resource"),
+            plural(self.counts.accounts, "account"),
+            plural(self.counts.regions, "Region"),
+            plural(self.counts.services, "service"),
         )
     }
 
+    /// The table's status: what is listed and how much of it is loaded
+    /// (`258 deployed`, `400 of 1,201 deployed · 100 shown`).
     pub fn status_line(&self) -> String {
         if self.loading {
             return "Loading inventory…".to_owned();
         }
-        if self.more_pending {
-            return format!(
-                "{} matching · {} loaded · Loading more…",
-                self.total_matching,
-                self.visible_len()
-            );
-        }
-        if let Some(error) = &self.error {
+        if let Some(error) = self.inventory_error() {
             return format!("Database error · {error}");
         }
-        if self.total_len() == 0 {
-            return "Database opened · no resources yet".to_owned();
+        if !self.more_pending
+            && let Some(error) = self
+                .estate_error
+                .as_ref()
+                .filter(|_| self.estate.nodes.is_empty())
+        {
+            return error.clone();
         }
-        format!(
-            "{} matching · {} loaded",
-            self.total_matching,
-            self.rows.len()
-        )
+        let unfiltered = self.filter == Filter::default();
+        let mut line = if unfiltered && self.total_matching == 0 {
+            "No deployed resources".to_owned()
+        } else if unfiltered {
+            format!("{} deployed", grouped(self.total_matching))
+        } else {
+            format!(
+                "{} of {} deployed",
+                grouped(self.total_matching),
+                grouped(self.counts.resources)
+            )
+        };
+        let shown = u64::try_from(self.rows.len()).unwrap_or(u64::MAX);
+        if shown < self.total_matching {
+            line.push_str(&format!(" · {} shown", grouped(shown)));
+        }
+        if self.more_pending {
+            line.push_str(" · Loading more…");
+        }
+        line
     }
 
     pub fn options(&self, facet: Facet) -> Vec<String> {
@@ -424,6 +494,12 @@ impl Data {
             Facet::Kind => self.kinds.clone(),
         }
     }
+}
+
+/// `count` and `noun`, with an `s` unless there is exactly one.
+fn plural(count: u64, noun: &str) -> String {
+    let many = format!("{noun}s");
+    crate::naming::counted(count, noun, &many)
 }
 
 fn add_option(values: &mut Vec<String>, value: &str) {
