@@ -7,8 +7,8 @@ mod part_5;
 mod part_6;
 mod part_7;
 mod part_8;
-use super::service;
-use crate::overlay::{NameError, ServiceOverlay};
+use super::{path, service};
+use crate::overlay::{NameError, Paginator, ServiceOverlay, TokenPair};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let operations = [
@@ -29,4 +29,17 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     overlay.reviewed = "2026-11-15".to_owned();
     overlay.reviewer = "Automated Sol model review; no human approval".to_owned();
     Ok(overlay)
+}
+
+// Shared only by operations whose request and response both use Marker.
+fn marker_paginator() -> Result<Paginator, NameError> {
+    let marker = path("Marker")?;
+    Ok(Paginator::Tokens {
+        pairs: vec![TokenPair {
+            input: marker.clone(),
+            output: marker,
+            optional: false,
+        }],
+        truncated: Some(path("IsTruncated")?),
+    })
 }

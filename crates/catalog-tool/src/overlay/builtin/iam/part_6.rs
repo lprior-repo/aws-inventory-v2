@@ -3,7 +3,7 @@ use super::super::{empty, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, FixedValue, Identity, IdentityField, ItemSelector, NameError, OperationOverlay,
-    OverlayClass, Paginator, Scope, TokenPair,
+    OverlayClass, Scope,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -28,14 +28,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                     path("UserName")?,
                     path("SSHPublicKeyId")?,
                 ])),
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("Marker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("IsTruncated")?),
-                }),
+                paginator: Some(super::marker_paginator()?),
                 ..empty()
             },
         ),
@@ -53,14 +46,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 items: Some(ItemSelector::parse("ServerCertificateMetadataList")?),
                 page_size: Some(1000),
                 identity: Some(Identity::Arn(path("Arn")?)),
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("Marker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("IsTruncated")?),
-                }),
+                paginator: Some(super::marker_paginator()?),
                 ..empty()
             },
         ),
@@ -78,14 +64,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                     path("ServiceSpecificCredentialId")?,
                 ])),
                 queryable: vec![path("UserName")?, path("ServiceSpecificCredentialId")?],
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("Marker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("IsTruncated")?),
-                }),
+                paginator: Some(super::marker_paginator()?),
                 ..empty()
             },
         ),
@@ -109,14 +88,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                     IdentityField::Request(path("UserName")?),
                     IdentityField::Selected(path("$")?),
                 ])),
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("Marker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("IsTruncated")?),
-                }),
+                paginator: Some(super::marker_paginator()?),
                 ..empty()
             },
         ),
@@ -135,14 +107,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                 page_size: Some(1000),
                 exclude_from_hash: vec![path("PasswordLastUsed")?],
                 identity: Some(Identity::Arn(path("Arn")?)),
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("Marker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("IsTruncated")?),
-                }),
+                paginator: Some(super::marker_paginator()?),
                 ..empty()
             },
         ),
@@ -158,14 +123,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
                     path("VirtualMFADevices.QRCodePNG")?,
                 ],
                 page_size: Some(1000),
-                paginator: Some(Paginator::Tokens {
-                    pairs: vec![TokenPair {
-                        input: path("Marker")?,
-                        output: path("Marker")?,
-                        optional: false,
-                    }],
-                    truncated: Some(path("IsTruncated")?),
-                }),
+                paginator: Some(super::marker_paginator()?),
                 ..empty()
             },
         ),
