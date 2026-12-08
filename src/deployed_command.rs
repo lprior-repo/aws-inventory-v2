@@ -481,6 +481,7 @@ fn rule(kind: &str) -> Option<Rule> {
         | "AWS::Lambda::Function"
         | "AWS::RDS::DBInstance"
         | "AWS::RDS::DBCluster"
+        | "AWS::Route53::HostedZone"
         | "AWS::S3::Bucket"
         | "AWS::S3Express::DirectoryBucket"
         | "AWS::Scheduler::Schedule"
@@ -820,6 +821,22 @@ mod tests {
             counts.unclassified_kinds,
             BTreeMap::from([(unknown.to_owned(), 1)])
         );
+        Ok(())
+    }
+
+    #[test]
+    fn counts_route53_hosted_zones_in_native_export() -> Result<()> {
+        let kind = "AWS::Route53::HostedZone";
+        let id = "/hostedzone/ZM4EH55NP1UNL7B";
+        let source = export(&[(kind, id, map(vec![("Id", text_value(id))]))])?;
+        let (counts, rows) = run_export(&source)?;
+        assert_eq!(ids(&rows), [Some(id)]);
+        assert_eq!(counts.deployed, 1);
+        assert!(counts.unclassified_kinds.is_empty());
+
+        let (counts, rows) = run_export(&export(&[])?)?;
+        assert_eq!(counts.deployed, 0);
+        assert!(rows.is_empty());
         Ok(())
     }
 
