@@ -75,6 +75,11 @@ enum Rule {
         matched: Deployment,
         unmatched: Deployment,
     },
+    Lifecycle {
+        path: &'static [&'static str],
+        present: &'static [&'static str],
+        terminal: &'static [&'static str],
+    },
     InternetGateway,
     DhcpOptions,
 }
@@ -226,6 +231,28 @@ fn rule(kind: &str) -> Option<Rule> {
         | "AWS::EC2::NetworkAcl"
         | "AWS::EC2::Subnet"
         | "AWS::EC2::SecurityGroup" => Rule::Always(Deployed),
+        "AWS::EC2::VPCEndpoint" => Rule::Lifecycle {
+            path: &["State"],
+            present: &[
+                "pendingAcceptance",
+                "pending",
+                "available",
+                "deleting",
+                "partial",
+            ],
+            terminal: &["deleted", "rejected", "failed", "expired"],
+        },
+        "AWS::EC2::VPCPeeringConnection" => Rule::Lifecycle {
+            path: &["Status", "Code"],
+            present: &[
+                "initiating-request",
+                "pending-acceptance",
+                "provisioning",
+                "active",
+                "deleting",
+            ],
+            terminal: &["deleted", "rejected", "failed", "expired"],
+        },
         "AWS::EC2::InternetGateway" => Rule::InternetGateway,
         "AWS::EC2::RouteTable" => Rule::Always(Deployed),
         "AWS::EC2::DHCPOptions" => Rule::DhcpOptions,
@@ -406,7 +433,6 @@ fn rule(kind: &str) -> Option<Rule> {
         | "AWS::Cognito::UserPoolGroup"
         | "AWS::DynamoDB::Table"
         | "AWS::EC2::Volume"
-        | "AWS::EC2::VPCEndpoint"
         | "AWS::ECS::Cluster"
         | "AWS::ECS::Service"
         | "AWS::ElasticLoadBalancingV2::Listener"
@@ -480,6 +506,27 @@ fn decide(
             Some(value) if test.matches(value, account) => matched,
             Some(_) => unmatched,
             None => Deployment::Unclassified,
+        },
+        Rule::Lifecycle {
+            path,
+            present,
+            terminal,
+        } => match text(root, path, catalog)? {
+            Some(value)
+                if present
+                    .iter()
+                    .any(|state| state.eq_ignore_ascii_case(value)) =>
+            {
+                Deployment::Deployed
+            }
+            Some(value)
+                if terminal
+                    .iter()
+                    .any(|state| state.eq_ignore_ascii_case(value)) =>
+            {
+                Deployment::Excluded
+            }
+            _ => Deployment::Unclassified,
         },
         Rule::InternetGateway => internet_gateway(root, catalog, vpcs)?,
         Rule::DhcpOptions => dhcp_options(root, catalog)?,
@@ -757,6 +804,68 @@ mod tests {
                 Some("app-listener"),
                 Some("app-targets"),
             ],
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn counts_present_vpc_connections_but_not_terminal_or_unknown_states() -> Result<()> {
+        const ENDPOINT: &str = "AWS::EC2::VPCEndpoint";
+        const PEERING: &str = "AWS::EC2::VPCPeeringConnection";
+        let field = |id, value| -> Result<Value> {
+            Ok(Value::Map(BTreeMap::from([(
+                Key::Field(inventory_core::record::FieldId::new(id)?),
+                value,
+            )])))
+        };
+        // These numeric fields match the generated EC2 SDK record emission.
+        let endpoint = |state| field(26130, text_value(state));
+        let peering = |state| field(26218, field(4497, text_value(state))?);
+        let source = export(&[
+            (ENDPOINT, "vpce-available", endpoint("Available")?),
+            (ENDPOINT, "vpce-pending", endpoint("pendingAcceptance")?),
+            (ENDPOINT, "vpce-partial", endpoint("Partial")?),
+            (ENDPOINT, "vpce-deleting", endpoint("Deleting")?),
+            (ENDPOINT, "vpce-deleted", endpoint("Deleted")?),
+            (ENDPOINT, "vpce-rejected", endpoint("Rejected")?),
+            (ENDPOINT, "vpce-failed", endpoint("Failed")?),
+            (ENDPOINT, "vpce-expired", endpoint("Expired")?),
+            (ENDPOINT, "vpce-unknown", endpoint("FutureState")?),
+            (ENDPOINT, "vpce-absent", map(vec![])),
+            (PEERING, "pcx-active", peering("active")?),
+            (PEERING, "pcx-initiating", peering("initiating-request")?),
+            (PEERING, "pcx-deleting", peering("deleting")?),
+            (PEERING, "pcx-deleted", peering("deleted")?),
+            (PEERING, "pcx-rejected", peering("rejected")?),
+            (PEERING, "pcx-failed", peering("failed")?),
+            (PEERING, "pcx-expired", peering("expired")?),
+            (PEERING, "pcx-unknown", peering("future-state")?),
+            (PEERING, "pcx-absent", map(vec![])),
+        ])?;
+        let (counts, rows) = run_export(&source)?;
+        assert_eq!(
+            counts,
+            Counts {
+                deployed: 7,
+                excluded: 8,
+                unclassified: 4,
+                unclassified_kinds: BTreeMap::from([
+                    (ENDPOINT.to_owned(), 2),
+                    (PEERING.to_owned(), 2)
+                ]),
+            }
+        );
+        assert_eq!(
+            ids(&rows),
+            [
+                Some("vpce-available"),
+                Some("vpce-pending"),
+                Some("vpce-partial"),
+                Some("vpce-deleting"),
+                Some("pcx-active"),
+                Some("pcx-initiating"),
+                Some("pcx-deleting"),
+            ]
         );
         Ok(())
     }
