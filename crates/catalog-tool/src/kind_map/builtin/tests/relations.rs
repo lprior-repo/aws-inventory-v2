@@ -199,6 +199,32 @@ fn serverless_execution_roles_join_global_iam_roles_in_account_scope() -> TestRe
 }
 
 #[test]
+fn lambda_function_uses_exact_same_account_execution_role_arn() -> TestResult {
+    let map = embedded(include_bytes!(
+        "../../../../../../catalog/cloudcontrol-universal.json"
+    ))?;
+    let mut matches = map
+        .relations()
+        .iter()
+        .filter(|row| row.source_kind == "AWS::Lambda::Function" && row.relation == "ASSUMES_ROLE");
+    let row = matches.next().ok_or("Lambda execution role rule missing")?;
+    assert!(
+        matches.next().is_none(),
+        "duplicate Lambda execution role rule"
+    );
+    assert!(matches!(
+        &row.source,
+        ReviewedRelationSource::SelectedOutput(ReviewedValuePath::Fields(path)) if path == "Role"
+    ));
+    assert_eq!(row.target_kinds.primary(), "AWS::IAM::Role");
+    assert_eq!(row.target_kinds.len(), 1);
+    assert_eq!(target_fields(row), Some("Arn"));
+    assert_eq!(row.scope, "account");
+    assert!(row.guard.is_none());
+    Ok(())
+}
+
+#[test]
 fn global_accelerator_children_preserve_routing_families_and_bound_parent_joins() -> TestResult {
     let map = embedded(include_bytes!(
         "../../../../../../catalog/cloudcontrol-universal.json"
