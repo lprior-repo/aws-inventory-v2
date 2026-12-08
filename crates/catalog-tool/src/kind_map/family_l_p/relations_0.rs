@@ -66,4 +66,11 @@ pub(super) const ENTRIES: &[RelationMapping<'static>] = &[
         "SiteId",
         "AT_SITE",
     ),
+    RelationMapping::selected_account_region(
+        "AWS::RDS::DBSubnetGroup",
+        "VpcId",
+        "AWS::EC2::VPC",
+        "VpcId",
+        "IN_VPC",
+    ),
 ];
