@@ -76,11 +76,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["DirectoryId", "TopicName", "TopicArn", "Status"],
             )?,
         ],
-        &[
-            super::s_directory_service_decisions_0::ENTRIES,
-            super::s_directory_service_decisions_1::ENTRIES,
-            super::s_directory_service_decisions_2::ENTRIES,
-        ],
+        &[super::s_directory_service_decisions_1::ENTRIES],
         &[],
         MODEL_DEFERRALS,
     )
