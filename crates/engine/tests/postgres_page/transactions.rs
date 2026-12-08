@@ -88,7 +88,12 @@ async fn retiring_members_keeps_a_child_with_a_live_member() -> TestResult {
             store,
             "initial",
             10,
-            &[("a", "old"), ("a", "live"), ("b", "gone")],
+            &[
+                ("a", "old"),
+                ("a", "live"),
+                ("b", "gone"),
+                ("b", "also-gone"),
+            ],
         )
         .await?;
         for _ in 0..2 {
