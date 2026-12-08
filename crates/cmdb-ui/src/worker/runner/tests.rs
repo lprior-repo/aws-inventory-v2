@@ -122,10 +122,22 @@ fn given_superseded_refresh_after_admission_when_runner_completes_then_next_expa
                 0,
                 "superseded producer result must not publish"
             );
-            assert!(matches!(
-                runner.commands.try_recv()?,
-                Command::Refresh { .. }
-            ));
+            let command = runner.commands.try_recv()?;
+            assert!(matches!(command, Command::Refresh { .. }));
+            assert!(runner.process(command, &runtime, &mut state));
+            let events = worker.drain();
+            let estate = events.iter().find_map(|event| match event {
+                WorkerEvent::Estate {
+                    estate,
+                    error: None,
+                } => Some(estate),
+                _ => None,
+            });
+            assert_eq!(
+                estate.map(|estate| estate.nodes.len()),
+                Some(3),
+                "the next accepted refresh must publish the estate"
+            );
             worker.expand(a)?;
             let command = runner.commands.try_recv()?;
             let current = match &command {
@@ -212,18 +224,24 @@ fn given_obsolete_selection_queued_before_latest_refresh_when_real_runner_drains
             runner.run_commands(&runtime, state);
             stopper.join().map_err(|_| "stop sender panicked")??;
             let events = worker.drain();
-            assert_eq!(events.len(), 3);
+            assert_eq!(events.len(), 4);
             assert!(matches!(
                 events.first(),
                 Some(WorkerEvent::GraphStatus { error: None })
             ));
             assert!(matches!(
-                events.last(),
+                events.get(2),
                 Some(WorkerEvent::Snapshot {
                     total: 4,
                     error: None,
                     ..
                 })
+            ));
+            assert!(matches!(
+                events.last(),
+                Some(WorkerEvent::Estate {
+                    estate, error: None
+                }) if estate.nodes.len() == 4
             ));
             let graph = events
                 .into_iter()

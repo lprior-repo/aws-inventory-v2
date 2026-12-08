@@ -31,41 +31,51 @@ pub(super) async fn enrich_graph(
         })
 }
 
-/// Reclassifies the inventory when its stored content changed since the last
-/// pass, re-reads every deployed row and answers with the first page of those
-/// matching `filter`. The second event is the estate map, sent only when the
-/// deployed set was reclassified.
-pub(super) async fn refresh_page(
-    state: &mut WorkerState,
-    filter: Filter,
-) -> (WorkerEvent, Option<WorkerEvent>) {
-    let (event, estate, next) = match refresh_deployed(state).await {
-        Ok(estate) => {
-            let (rows, total, next) = page_of(&state.deployed, &filter, 0);
-            let event = WorkerEvent::Snapshot {
-                counts: state.deployed.counts(),
-                rows,
-                total,
-                has_more: next.is_some(),
-                error: None,
-            };
-            (event, estate, next)
-        }
-        Err(error) => (database_error(error), None, None),
-    };
-    state.page = PageState::new(filter, next);
-    (event, estate)
+pub(super) enum PreparedRefresh {
+    Reclassified(Box<(Deployed, WorkerEvent)>),
+    Reloaded(Vec<Row>),
 }
 
-/// Runs one classification-and-reload pass in a single snapshot, finishing the
-/// database transaction before anything is published to the UI.
+/// Apply a refresh only after the runner accepts its page revision.
+pub(super) fn apply_refresh(
+    state: &mut WorkerState,
+    filter: Filter,
+    refresh: Result<PreparedRefresh, String>,
+) -> (WorkerEvent, Option<WorkerEvent>) {
+    let estate = match refresh {
+        Ok(PreparedRefresh::Reclassified(replacement)) => {
+            let (deployed, estate) = *replacement;
+            state.deployed = deployed;
+            Some(estate)
+        }
+        Ok(PreparedRefresh::Reloaded(rows)) => {
+            state.deployed.replace_rows(rows);
+            None
+        }
+        Err(error) => {
+            state.page = PageState::new(filter, None);
+            return (database_error(error), None);
+        }
+    };
+    let (rows, total, next) = page_of(&state.deployed, &filter, 0);
+    state.page = PageState::new(filter, next);
+    (
+        WorkerEvent::Snapshot {
+            counts: state.deployed.counts(),
+            rows,
+            total,
+            has_more: next.is_some(),
+            error: None,
+        },
+        estate,
+    )
+}
+
+/// Prepares a refresh without changing the active page or estate.
 ///
-/// The snapshot and its revision are read within the refresh timeout; the pass
-/// then gets the classify timeout when the stored content changed. A new
-/// classification replaces the last one only after its rows and estate map
-/// were read and the snapshot finished, so an abandoned pass leaves the last
-/// one stale and the next refresh classifies and sends the estate again.
-async fn refresh_deployed(state: &mut WorkerState) -> Result<Option<WorkerEvent>, String> {
+/// The snapshot and revision are read within the refresh timeout. The pass
+/// then gets the classify timeout if the stored content changed.
+pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefresh, String> {
     let timeouts = state.timeouts;
     let timed_out = |limit: Duration| {
         format!(
@@ -95,23 +105,20 @@ async fn refresh_deployed(state: &mut WorkerState) -> Result<Option<WorkerEvent>
     };
     let pass = tokio::time::timeout(limit, async {
         if stale {
-            reclassify(&mut snapshot, state.deployment, revision)
-                .await
-                .map(Some)
+            reclassify(&mut snapshot, state.deployment, revision).await
         } else {
-            state.deployed.load_rows(&mut snapshot).await.map(|()| None)
+            state
+                .deployed
+                .read_rows(&mut snapshot)
+                .await
+                .map(PreparedRefresh::Reloaded)
         }
     })
     .await;
     // An abandoned pass drops its snapshot unfinished, rolling it back.
-    let pass = pass.map_err(|_| timed_out(limit))?;
-    let finished = snapshot.finish().await;
-    let pass = pass?;
-    finished.map_err(|error| error.to_string())?;
-    Ok(pass.map(|(deployed, estate)| {
-        state.deployed = deployed;
-        estate
-    }))
+    let pass = pass.map_err(|_| timed_out(limit))??;
+    snapshot.finish().await.map_err(|error| error.to_string())?;
+    Ok(pass)
 }
 
 /// Classifies the snapshot at `revision`, reads its deployed rows and builds
@@ -120,11 +127,14 @@ async fn reclassify(
     snapshot: &mut DatabaseSnapshot,
     rule: DeploymentRule,
     revision: inventory_read::pg::Revision,
-) -> Result<(Deployed, WorkerEvent), String> {
+) -> Result<PreparedRefresh, String> {
     let mut deployed = Deployed::classify(snapshot, rule, revision).await?;
-    deployed.load_rows(snapshot).await?;
+    deployed.replace_rows(deployed.read_rows(snapshot).await?);
     let (estate, error) = deployed.estate(snapshot).await;
-    Ok((deployed, WorkerEvent::Estate { estate, error }))
+    Ok(PreparedRefresh::Reclassified(Box::new((
+        deployed,
+        WorkerEvent::Estate { estate, error },
+    ))))
 }
 
 /// Up to one page of deployed rows matching `filter`, starting at `offset`,

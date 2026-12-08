@@ -22,7 +22,7 @@ use lifecycle::{Cancellation, Shutdown, shutdown_channel};
 use makepad_widgets::makepad_platform::thread::SignalToUI;
 use projection::graph_from_edges;
 use protocol::{COMMAND_CAPACITY, Command, EVENT_CAPACITY, Output, Revisions, current_events};
-use queries::{load_more, query_graph, refresh_page};
+use queries::{PreparedRefresh, apply_refresh, load_more, prepare_refresh, query_graph};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread::{self, JoinHandle};

@@ -157,11 +157,11 @@ impl Deployed {
         }
     }
 
-    /// Re-reads the metadata of every deployed resource, in table order.
-    pub(super) async fn load_rows(
-        &mut self,
+    /// Reads the metadata of every deployed resource, in table order.
+    pub(super) async fn read_rows(
+        &self,
         snapshot: &mut DatabaseSnapshot,
-    ) -> Result<(), String> {
+    ) -> Result<Vec<Row>, String> {
         let mut rows = Vec::with_capacity(self.keys.len());
         for keys in self.keys.chunks(MAX_PAGE_LIMIT) {
             let stored = snapshot
@@ -180,8 +180,11 @@ impl Deployed {
                 &right.id,
             ))
         });
+        Ok(rows)
+    }
+
+    pub(super) fn replace_rows(&mut self, rows: Vec<Row>) {
         self.rows = rows;
-        Ok(())
     }
 
     /// The estate map: every deployed resource, every recorded relationship

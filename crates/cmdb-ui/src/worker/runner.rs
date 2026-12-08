@@ -94,23 +94,15 @@ impl WorkerContext {
         let _entered = runtime.enter();
         match command {
             Command::Refresh { revision, filter } => {
-                let Some((event, estate)) =
-                    runtime.block_on(self.cancellation.run(refresh_page(state, filter)))
+                let Some(refresh) = runtime.block_on(self.cancellation.run(prepare_refresh(state)))
                 else {
                     return false;
                 };
-                let output = Output {
-                    revision: Some(revision),
-                    event,
-                };
-                if !self.publish_estate(estate) {
+                if !self.accept_refresh(state, revision, filter, refresh) {
                     return false;
                 }
-                if !self.revisions.accepts(&output) {
+                if self.revisions.page() != revision {
                     return true;
-                }
-                if !self.publish(output) {
-                    return false;
                 }
                 let status = runtime.block_on(self.cancellation.run(query_graph(state, None)));
                 status.is_some_and(|event| {
@@ -134,15 +126,29 @@ impl WorkerContext {
         }
     }
 
-    /// The estate map belongs to the session, not to one filter, so it is
-    /// never superseded by a later refresh revision.
-    fn publish_estate(&self, estate: Option<WorkerEvent>) -> bool {
-        estate.is_none_or(|event| {
-            self.publish(Output {
-                revision: None,
-                event,
+    fn accept_refresh(
+        &self,
+        state: &mut WorkerState,
+        revision: u64,
+        filter: Filter,
+        refresh: Result<PreparedRefresh, String>,
+    ) -> bool {
+        if self.cancellation.is_stopped() {
+            return false;
+        }
+        if self.revisions.page() != revision {
+            return true;
+        }
+        let (snapshot, estate) = apply_refresh(state, filter, refresh);
+        // An accepted estate belongs to the database session, not the filter.
+        // Deliver it even if the user changes filters before draining the queue.
+        self.emit(revision, snapshot)
+            && estate.is_none_or(|event| {
+                self.publish(Output {
+                    revision: None,
+                    event,
+                })
             })
-        })
     }
 
     /// The first table page (and estate map) for a database session.
@@ -151,13 +157,10 @@ impl WorkerContext {
         runtime: &tokio::runtime::Runtime,
         state: &mut WorkerState,
     ) -> bool {
-        let Some((event, estate)) = runtime.block_on(
-            self.cancellation
-                .run(refresh_page(state, Filter::default())),
-        ) else {
+        let Some(refresh) = runtime.block_on(self.cancellation.run(prepare_refresh(state))) else {
             return false;
         };
-        self.emit(0, event) && self.publish_estate(estate)
+        self.accept_refresh(state, 0, Filter::default(), refresh)
     }
 }
 
