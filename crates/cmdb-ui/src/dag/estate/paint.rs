@@ -15,7 +15,7 @@ use crate::dag::widget::{segment, text_fit};
 
 /// Calm slate for relationship lines.
 const LINE: u32 = 0x6a7a92;
-const LINE_ALPHA: f32 = 0.34;
+const LINE_ALPHA: f32 = 0.50;
 /// Alpha of everything outside a hovered dot's neighbourhood.
 const DIM: f32 = 0.14;
 const TEXT: u32 = 0xdfe4ec;
@@ -185,7 +185,7 @@ impl EstateMap {
     }
 
     fn paint_lines(&mut self, cx: &mut Cx2d, bounds: [f32; 4]) {
-        let width = (1.1 * self.view.scale).clamp(0.6, 1.6);
+        let width = (1.1 * self.view.scale).clamp(1.0, 1.6);
         let hovering = self.focus_active();
         self.draw_line.begin_many_instances(cx);
         for edge in self.model.layout().edges() {

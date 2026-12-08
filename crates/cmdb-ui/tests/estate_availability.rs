@@ -37,6 +37,14 @@ expect_text path=inventory_workspace_title "Relationships"
 expect_text path=detail_id "checkout-fixture"
 "#;
 
+const CONNECTED_ESTATE: &str = r#"
+wait_frame
+click path=estate_tab
+expect_text path=estate_status "3 resources · 2 connections · 1 group"
+click path=estate_fit
+expect_text path=estate_status "3 resources · 2 connections · 1 group"
+"#;
+
 async fn seed_deployed_bucket(fixture: &Fixture) -> TestResult {
     sqlx::raw_sql(
         "CREATE TABLE inventory.estate_fixture (
@@ -49,6 +57,33 @@ async fn seed_deployed_bucket(fixture: &Fixture) -> TestResult {
          INSERT INTO inventory.estate_fixture
          SELECT account, region, id, decode('a0', 'hex'), content_hash FROM inventory.resources
          WHERE kind = 'AWS::S3::Bucket' AND id = 'checkout-fixture';",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    Ok(())
+}
+
+async fn seed_connected_buckets(fixture: &Fixture) -> TestResult {
+    seed_deployed_bucket(fixture).await?;
+    sqlx::raw_sql(
+        "INSERT INTO inventory.resources (account, region, kind, id, name, content_hash, first_seen, last_changed)
+         SELECT account, region, kind, extra.id, extra.id, content_hash, 1, 1
+         FROM inventory.resources CROSS JOIN (VALUES ('logs-fixture'), ('archive-fixture')) AS extra(id)
+         WHERE resources.id = 'checkout-fixture';
+         INSERT INTO inventory.estate_fixture
+         SELECT account, region, id, decode('a0', 'hex'), content_hash FROM inventory.resources
+         WHERE id IN ('logs-fixture', 'archive-fixture');
+         INSERT INTO inventory.edges
+         SELECT a.account, a.region, a.kind, links.origin, a.account, a.region, a.kind, links.target,
+                links.relation, links.source
+         FROM inventory.resources AS a CROSS JOIN (VALUES
+            ('checkout-fixture', 'logs-fixture', 'references', 'model'),
+            ('checkout-fixture', 'logs-fixture', 'references', 'secondary'),
+            ('logs-fixture', 'checkout-fixture', 'serves', 'model')
+         ) AS links(origin, target, relation, source) WHERE a.id = 'checkout-fixture';
+         INSERT INTO inventory.resource_parents
+         SELECT account, region, kind, 'logs-fixture', account, region, kind, 'archive-fixture', decode('01', 'hex')
+         FROM inventory.resources WHERE id = 'checkout-fixture';",
     )
     .execute(&fixture.pool)
     .await?;
@@ -133,5 +168,15 @@ async fn given_a_startup_read_timeout_when_estate_refreshes_then_the_deployed_ma
         .execute(&mut *blocked)
         .await?;
     run_offscreen(&fixture, TIMEOUT, Some(blocked)).await?;
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and the Linux Makepad offscreen backend"]
+async fn given_parallel_links_when_estate_opens_then_the_map_counts_connected_pairs() -> TestResult
+{
+    let fixture = Fixture::empty().await?;
+    seed_connected_buckets(&fixture).await?;
+    run_offscreen(&fixture, CONNECTED_ESTATE, None).await?;
     fixture.finish().await
 }

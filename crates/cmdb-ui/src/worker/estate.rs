@@ -4,14 +4,15 @@
 //! counted but never listed.
 
 use super::projection::{graph_node_key, row_from_row};
+use crate::dag::estate::layout::MAX_ESTATE_NODES;
 use crate::data::{Counts, Edge, Estate, Filter, Row};
 use cmdb_view::DatabaseSnapshot;
 use inventory_core::catalog::Catalog;
 use inventory_core::inventory::ResourceKey;
 use inventory_deployment::{ClassifyError, Deployment, Evidence, Stored};
-use inventory_read::model::{MAX_PAGE_LIMIT, resource_key};
+use inventory_read::model::{GraphNode, MAX_PAGE_LIMIT, resource_key};
 use inventory_read::pg::{RecordRef, Revision};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Account, Region, kind and id of one stored record.
 type RecordId = [String; 4];
@@ -23,7 +24,7 @@ pub type DeploymentRule =
 
 /// Records read per batch while classifying; bounds the bodies held at once.
 const RECORD_BATCH: usize = 500;
-/// Upper bound on relationships kept for the estate map.
+/// Upper bound on distinct pairs drawn on the estate map.
 const MAX_ESTATE_EDGES: usize = 20_000;
 /// Label of a containment link: the child was listed within its parent.
 const CONTAINED_IN: &str = "IN";
@@ -187,8 +188,8 @@ impl Deployed {
         self.rows = rows;
     }
 
-    /// The estate map: every deployed resource, every recorded relationship
-    /// and every containment link whose two endpoints are both deployed.
+    /// The deployed resources and the recorded connections between drawn dots.
+    /// Relationship direction and provenance remain available in Relationships.
     pub(super) async fn estate(&self, snapshot: &mut DatabaseSnapshot) -> (Estate, Option<String>) {
         if let Some(reason) = self.unavailable {
             return (Estate::default(), Some(reason.to_owned()));
@@ -210,83 +211,29 @@ impl Deployed {
         snapshot: &mut DatabaseSnapshot,
         estate: &mut Estate,
     ) -> Result<(), String> {
-        let deployed: HashSet<&str> = self.rows.iter().map(|row| row.key.as_str()).collect();
-        // Several sources may record one relationship; the map draws it once.
-        let mut seen = HashSet::new();
-        // Resources a recorded relationship already connects, in either direction.
-        let mut connected = HashSet::new();
-        let mut invalid = None;
+        let mut connections = Connections::new(&estate.nodes, &mut estate.edges);
+        // Prefer AWS relationships; containment fills gaps between other pairs.
         snapshot
             .visit_edges(MAX_PAGE_LIMIT, |edge| {
-                let (from, to) = match (graph_node_key(&edge.from), graph_node_key(&edge.to)) {
-                    (Ok(from), Ok(to)) => (from, to),
-                    (Err(error), _) | (_, Err(error)) => {
-                        invalid = Some(error);
-                        return false;
-                    }
-                };
-                if !deployed.contains(from.as_str())
-                    || !deployed.contains(to.as_str())
-                    || !seen.insert((from.clone(), to.clone(), edge.relation.clone()))
-                {
-                    return true;
-                }
-                if estate.edges.len() >= MAX_ESTATE_EDGES {
-                    estate.edges_truncated = true;
-                    return false;
-                }
-                connected.insert((from.clone(), to.clone()));
-                connected.insert((to.clone(), from.clone()));
-                estate.edges.push(Edge {
-                    from,
-                    to,
-                    label: edge.relation.clone(),
-                    provenance: edge.provenance.clone(),
-                });
-                true
+                connections.record(&edge.from, &edge.to, &edge.relation, &edge.provenance)
             })
             .await
-            .map_err(|error| format!("Couldn't read connections · {error}"))?;
-        if let Some(error) = invalid {
-            return Err(error);
+            .map_err(connection_read_error)?;
+        if connections.error.is_none() && !connections.truncated {
+            snapshot
+                .visit_parent_links(MAX_PAGE_LIMIT, |link| {
+                    connections.record(
+                        &link.child,
+                        &link.parent,
+                        CONTAINED_IN,
+                        CONTAINMENT_PROVENANCE,
+                    )
+                })
+                .await
+                .map_err(connection_read_error)?;
         }
-        if estate.edges_truncated {
-            return Ok(());
-        }
-        // A containment link adds a connection only between deployed resources
-        // no recorded relationship already joins.
-        let mut invalid = None;
-        snapshot
-            .visit_parent_links(MAX_PAGE_LIMIT, |link| {
-                let (from, to) = match (graph_node_key(&link.child), graph_node_key(&link.parent)) {
-                    (Ok(from), Ok(to)) => (from, to),
-                    (Err(error), _) | (_, Err(error)) => {
-                        invalid = Some(error);
-                        return false;
-                    }
-                };
-                if !deployed.contains(from.as_str())
-                    || !deployed.contains(to.as_str())
-                    || !connected.insert((from.clone(), to.clone()))
-                {
-                    return true;
-                }
-                connected.insert((to.clone(), from.clone()));
-                if estate.edges.len() >= MAX_ESTATE_EDGES {
-                    estate.edges_truncated = true;
-                    return false;
-                }
-                estate.edges.push(Edge {
-                    from,
-                    to,
-                    label: CONTAINED_IN.to_owned(),
-                    provenance: CONTAINMENT_PROVENANCE.to_owned(),
-                });
-                true
-            })
-            .await
-            .map_err(|error| format!("Couldn't read connections · {error}"))?;
-        invalid.map_or(Ok(()), Err)
+        estate.edges_truncated = connections.truncated;
+        connections.error.map_or(Ok(()), Err)
     }
 
     /// Deployed rows matching `filter`, in table order.
@@ -297,6 +244,64 @@ impl Deployed {
             .iter()
             .filter(move |row| matches(row, filter, &mut text))
     }
+}
+
+struct Connections<'a> {
+    drawn: HashMap<&'a str, usize>,
+    seen: HashSet<(usize, usize)>,
+    edges: &'a mut Vec<Edge>,
+    truncated: bool,
+    error: Option<String>,
+}
+
+impl<'a> Connections<'a> {
+    fn new(rows: &'a [Row], edges: &'a mut Vec<Edge>) -> Self {
+        Self {
+            drawn: rows
+                .iter()
+                .take(MAX_ESTATE_NODES)
+                .enumerate()
+                .map(|(index, row)| (row.key.as_str(), index))
+                .collect(),
+            seen: HashSet::new(),
+            edges,
+            truncated: false,
+            error: None,
+        }
+    }
+
+    fn record(&mut self, from: &GraphNode, to: &GraphNode, label: &str, provenance: &str) -> bool {
+        let keys = graph_node_key(from).and_then(|from| graph_node_key(to).map(|to| (from, to)));
+        let (from, to) = match keys {
+            Ok(keys) => keys,
+            Err(error) => {
+                self.error = Some(error);
+                return false;
+            }
+        };
+        let (Some(&a), Some(&b)) = (self.drawn.get(from.as_str()), self.drawn.get(to.as_str()))
+        else {
+            return true;
+        };
+        if a == b || !self.seen.insert((a.min(b), a.max(b))) {
+            return true;
+        }
+        if self.edges.len() >= MAX_ESTATE_EDGES {
+            self.truncated = true;
+            return false;
+        }
+        self.edges.push(Edge {
+            from,
+            to,
+            label: label.to_owned(),
+            provenance: provenance.to_owned(),
+        });
+        true
+    }
+}
+
+fn connection_read_error(error: cmdb_view::ViewError) -> String {
+    format!("Couldn't read connections · {error}")
 }
 
 fn stored<'a>(record: &RecordRef<'a>) -> Stored<'a> {

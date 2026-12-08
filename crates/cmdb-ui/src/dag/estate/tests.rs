@@ -44,8 +44,10 @@ fn estate() -> Estate {
         edges.push(edge(subnet, if n < 2 { &vpc_a } else { &vpc_b }));
     }
     edges.push(edge(&lambda, &role));
-    // Duplicate and dangling edges must not draw twice or at all.
+    // Parallel, reverse, self, and dangling edges don't add visible lines.
     edges.push(edge(&lambda, &role));
+    edges.push(edge(&role, &lambda));
+    edges.push(edge(&lambda, &lambda));
     edges.push(Edge {
         from: lambda.key.clone(),
         to: "missing".to_owned(),
@@ -93,7 +95,7 @@ fn groups_count_components_and_standalone_resources() {
     assert_eq!(layout.node_count(), 14);
     assert_eq!(layout.connected_groups(), 3, "two VPCs and lambda/role");
     assert_eq!(layout.standalone(), 6, "five buckets and one topic");
-    assert_eq!(layout.edges().len(), 5, "duplicate and dangling edges drop");
+    assert_eq!(layout.edges().len(), 5, "one line per connected pair");
     let captions: Vec<&str> = model
         .captions()
         .iter()

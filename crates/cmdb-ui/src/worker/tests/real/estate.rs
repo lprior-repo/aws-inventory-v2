@@ -129,7 +129,7 @@ fn given_a_relationship_to_an_excluded_record_when_estate_is_built_then_only_edg
 
 #[test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-fn given_containment_links_when_estate_is_built_then_each_link_between_two_deployed_resources_is_drawn_once()
+fn given_parallel_relationships_and_containment_when_estate_is_built_then_each_pair_is_drawn_once()
 -> TestResult {
     supervised_async(|| async {
         let fixture = Fixture::new().await?;
@@ -154,6 +154,19 @@ fn given_containment_links_when_estate_is_built_then_each_link_between_two_deplo
             )
             .await?;
         let pool = sqlx::PgPool::connect(fixture.url()).await?;
+        // Populate the persisted reverse relationship without changing the
+        // writer fixture's reviewed catalog for this reader-side regression.
+        let inserted = sqlx::query(
+            "INSERT INTO inventory.edges \
+             SELECT to_account, to_region, to_kind, to_id, \
+                    from_account, from_region, from_kind, from_id, relation, source \
+             FROM inventory.edges WHERE from_id = $1 AND to_id = $2",
+        )
+        .bind(&b.id)
+        .bind(&a.id)
+        .execute(&pool)
+        .await?;
+        assert_eq!(inserted.rows_affected(), 1, "reverse relationship fixture");
         // d within b twice (two listing scopes); b within a, which a recorded
         // relationship already joins; c is excluded; a within itself.
         for (child, parent, scope) in [
@@ -193,24 +206,25 @@ fn given_containment_links_when_estate_is_built_then_each_link_between_two_deplo
         snapshot(&worker).await?;
         let (estate, error) = estate(&worker).await?;
         assert_eq!(error, None);
-        let edges: Vec<_> = estate
+        let mut edges: Vec<_> = estate
             .edges
             .iter()
-            .map(|edge| (edge.from.as_str(), edge.to.as_str(), edge.label.as_str()))
+            .map(|edge| {
+                let (from, to) = (edge.from.as_str(), edge.to.as_str());
+                (from.min(to), from.max(to), edge.label.as_str())
+            })
             .collect();
-        let relationship = ui_edge(&relationship)?;
-        let (d, b) = (graph_node_key(&d)?, graph_node_key(&b)?);
-        assert_eq!(
-            edges,
-            [
-                (
-                    relationship.from.as_str(),
-                    relationship.to.as_str(),
-                    "references"
-                ),
-                (d.as_str(), b.as_str(), "IN"),
-            ]
-        );
+        let a = graph_node_key(&a)?;
+        let b = graph_node_key(&b)?;
+        let d = graph_node_key(&d)?;
+        let (a, b, d) = (a.as_str(), b.as_str(), d.as_str());
+        let mut expected = [
+            (a.min(b), a.max(b), "references"),
+            (d.min(b), d.max(b), "IN"),
+        ];
+        edges.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(edges, expected);
         assert!(!estate.edges_truncated);
         drop(worker);
         fixture.finish().await

@@ -106,7 +106,7 @@ fn unit(key: &str) -> f64 {
 
 impl EstateLayout {
     /// Lay out `keys.len()` resources. `service_of[i]` groups standalone
-    /// resources; `edges` are directed `(from, to)` index pairs.
+    /// resources; `edges` are pairs of resource indexes, in either order.
     pub fn compute(keys: &[&str], service_of: &[usize], edges: &[(usize, usize)]) -> Self {
         let count = keys.len().min(MAX_ESTATE_NODES);
         let mut layout = Self {
@@ -114,7 +114,7 @@ impl EstateLayout {
             ..Self::default()
         };
         let keys = keys.get(..count).unwrap_or_default();
-        layout.edges = directed_edges(edges, count);
+        layout.edges = visual_edges(edges, count);
         layout.dropped_edges = edges.len().saturating_sub(layout.edges.len());
         (layout.offsets, layout.neighbours) = adjacency(&layout.edges, count);
         layout.radii = (0..count)
@@ -405,14 +405,17 @@ fn first_key<'a>(item: &Item, keys: &[&'a str]) -> Option<&'a str> {
         .and_then(|&node| keys.get(node).copied())
 }
 
-/// Directed edges between laid-out nodes, without self-loops or duplicates.
-fn directed_edges(edges: &[(usize, usize)], count: usize) -> Vec<EstateEdge> {
+/// One line per visible resource pair; the Estate canvas doesn't draw arrows.
+fn visual_edges(edges: &[(usize, usize)], count: usize) -> Vec<EstateEdge> {
     let mut kept: Vec<EstateEdge> = edges
         .iter()
         .filter(|(from, to)| from != to && *from < count && *to < count)
-        .map(|&(from, to)| EstateEdge { from, to })
+        .map(|&(from, to)| EstateEdge {
+            from: from.min(to),
+            to: from.max(to),
+        })
         .collect();
-    kept.sort_by_key(|edge| (edge.from, edge.to));
+    kept.sort_unstable_by_key(|edge| (edge.from, edge.to));
     kept.dedup();
     kept
 }
@@ -424,7 +427,6 @@ fn adjacency(edges: &[EstateEdge], count: usize) -> (Vec<usize>, Vec<usize>) {
         .flat_map(|edge| [(edge.from, edge.to), (edge.to, edge.from)])
         .collect();
     pairs.sort_unstable();
-    pairs.dedup();
     let mut offsets = vec![0_usize; count.saturating_add(1)];
     for &(from, _) in &pairs {
         if let Some(slot) = offsets.get_mut(from.saturating_add(1)) {

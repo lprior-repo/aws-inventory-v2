@@ -1,5 +1,5 @@
-//! The estate map: every deployed resource as a dot, every relationship as a
-//! line, laid out once per estate change and drawn with culling.
+//! The estate map: deployed resources as dots and one line per connected pair,
+//! laid out once per estate change and drawn with culling.
 
 mod input;
 pub mod layout;
