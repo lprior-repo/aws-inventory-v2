@@ -115,6 +115,8 @@ aws-inventory deployed --input "$records_file" --catalog catalog/aws-api.catalog
 
 The command preserves matching resource records and reports counts for deployed, excluded, and unclassified rows on stderr, with unclassified rows broken down by resource kind. It omits account observations and designated defaults. Observed VPCs, subnets, security groups, network ACLs, and route tables count as resources, including their default or main variants. Route table associations do not determine whether a route table exists. When a gateway or DHCP option set could be either an AWS default or a deployment, it stays unclassified. The collection report separately shows whether the source sweep was complete.
 
+The command stages selected rows in a temporary file and writes nothing to stdout if export parsing or classification fails. Allow temporary storage for the selected output. A source cut off exactly between records can still look valid; verify the original export receipt or checksum and sweep coverage separately. Output I/O failures can still leave a partial destination.
+
 When AWS documents that a service or an individual API feature is unavailable in a Region, the collector does not call it and records that scope as unobserved, not empty. These exclusions do not make an otherwise complete run partial. Network errors and authorization failures are not evidence of Regional unavailability.
 
 To browse the collected data, set `INVENTORY_DATABASE_URL` to the URL for a read-only role and run `cargo run --locked -p cmdb-ui -- --database-env INVENTORY_DATABASE_URL`. The viewer opens in **Fleet**. **Inventory** loads all matching pages automatically. Filters search the database, including rows beyond the first page. Use **Refresh** to retry a failed load.
