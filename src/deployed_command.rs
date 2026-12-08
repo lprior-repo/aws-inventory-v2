@@ -470,6 +470,7 @@ fn rule(kind: &str) -> Option<Rule> {
         | "AWS::ElasticLoadBalancingV2::Listener"
         | "AWS::ElasticLoadBalancingV2::LoadBalancer"
         | "AWS::ElasticLoadBalancingV2::TargetGroup"
+        | "AWS::Events::Rule"
         | "AWS::IAM::Group"
         | "AWS::IAM::InstanceProfile"
         | "AWS::IAM::OIDCProvider"
@@ -755,6 +756,32 @@ mod tests {
         rows.iter()
             .map(|row| row.get("id").and_then(serde_json::Value::as_str))
             .collect()
+    }
+
+    #[test]
+    fn counts_enabled_and_disabled_eventbridge_rules_by_exact_arn() -> Result<()> {
+        let enabled =
+            "arn:aws:events:us-east-1:000000000000:rule/inventory-reporter-bus/inventory-enabled";
+        let disabled =
+            "arn:aws:events:us-east-1:000000000000:rule/inventory-reporter-bus/inventory-disabled";
+        let kind = "AWS::Events::Rule";
+        let row = |id: &str, state: &str| {
+            map(vec![("Arn", text_value(id)), ("State", text_value(state))])
+        };
+        let source = export(&[
+            (kind, disabled, row(disabled, "DISABLED")),
+            (kind, enabled, row(enabled, "ENABLED")),
+        ])?;
+        let (counts, rows) = run_export(&source)?;
+        assert_eq!(ids(&rows), vec![Some(disabled), Some(enabled)]);
+        assert_eq!(counts.deployed, 2);
+        assert!(counts.unclassified_kinds.is_empty());
+
+        let (counts, rows) = run_export(&export(&[(kind, disabled, row(disabled, "DISABLED"))])?)?;
+        assert_eq!(ids(&rows), vec![Some(disabled)]);
+        assert_eq!(counts.deployed, 1);
+        assert!(counts.unclassified_kinds.is_empty());
+        Ok(())
     }
 
     #[test]
