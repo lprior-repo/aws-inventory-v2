@@ -9,6 +9,7 @@ pub(super) struct Prepared {
     pub(super) fields: Vec<input::InputField>,
     pub(super) region: inventory_core::inventory::RegionId,
     scope: inventory_core::inventory::Region,
+    child_target: bool,
 }
 
 pub(super) async fn prepare(
@@ -26,6 +27,7 @@ pub(super) async fn prepare(
         fields,
         region,
         scope: lease.scope().region().clone(),
+        child_target: lease.scope().parent().is_some(),
     })
 }
 
@@ -99,6 +101,7 @@ impl Prepared {
             metrics: context.bootstrap.metrics,
             account: context.account.as_str(),
             scope: &self.scope,
+            child_target: self.child_target,
         }
         .run()
         .await
