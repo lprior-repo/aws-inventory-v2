@@ -236,6 +236,21 @@ fn composite_and_log_alarms_count_like_metric_alarms() -> Result<()> {
 }
 
 #[test]
+fn kinesis_stream_remains_deployed_while_listed_in_a_known_state() -> Result<()> {
+    let kind = "AWS::Kinesis::Stream";
+    for state in ["CREATING", "ACTIVE", "UPDATING", "DELETING"] {
+        let payload = map(vec![("StreamStatus", text_value(state))]);
+        assert_eq!(decide(kind, &payload)?, Deployment::Deployed);
+    }
+    assert_eq!(decide(kind, &map(vec![]))?, Deployment::Unclassified);
+    assert_eq!(
+        decide(kind, &map(vec![("StreamStatus", text_value("FUTURE"))]))?,
+        Deployment::Unclassified
+    );
+    Ok(())
+}
+
+#[test]
 fn cloudformation_stacks_count_in_every_existing_state() -> Result<()> {
     let stack = |status: &str| {
         map(vec![
@@ -439,21 +454,6 @@ fn default_event_bus_is_excluded_owner_buses_deployed() -> Result<()> {
     assert_eq!(
         decide(kind, &bus("lambda-go-template-dev-events"))?,
         Deployment::Deployed
-    );
-    Ok(())
-}
-
-#[test]
-fn kinesis_stream_remains_deployed_while_listed_in_a_known_state() -> Result<()> {
-    let kind = "AWS::Kinesis::Stream";
-    for state in ["CREATING", "ACTIVE", "UPDATING", "DELETING"] {
-        let payload = map(vec![("StreamStatus", text_value(state))]);
-        assert_eq!(decide(kind, &payload)?, Deployment::Deployed);
-    }
-    assert_eq!(decide(kind, &map(vec![]))?, Deployment::Unclassified);
-    assert_eq!(
-        decide(kind, &map(vec![("StreamStatus", text_value("FUTURE"))]))?,
-        Deployment::Unclassified
     );
     Ok(())
 }
