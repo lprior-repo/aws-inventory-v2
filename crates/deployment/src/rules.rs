@@ -184,6 +184,13 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             matched: Deployed,
             unmatched: Excluded,
         },
+        // A deleting stream still exists while Kinesis includes it in ListStreams.
+        "AWS::Kinesis::Stream" => Rule::Lifecycle {
+            path: &["StreamStatus"],
+            present: &["CREATING", "ACTIVE", "UPDATING", "DELETING"],
+            terminal: &[],
+            owner_path: None,
+        },
         "AWS::ApiOnly::AccountAccountInformation"
         | "AWS::ApiOnly::AccountRegion"
         | "AWS::ApiOnly::BedrockGetProjectResponse"
