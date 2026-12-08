@@ -87,7 +87,7 @@ async fn exercise(session: &Session, worker: &Worker, script: &Script) -> Result
         cold_ready,
         Some(worker.started.elapsed()),
     ));
-    retries(script)?;
+    exact_listing_requests(script, Phase::InitialRetry)?;
     let before = session.snapshots().await?;
     session.fixture.remove_cold_inputs()?;
     unchanged(session, worker, script, &before, &mut evidence).await?;
@@ -108,6 +108,7 @@ async fn unchanged(
         .run(Phase::Unchanged.label(), session.fixture.root.path())
         .await?;
     check_job(&job, JobState::Complete, 24, 0)?;
+    exact_listing_requests(script, Phase::Unchanged)?;
     let _sweeps = assertions::settled(session, true).await?;
     assertions::sql_state(session, Image::Original).await?;
     let ready = job.started.elapsed();
@@ -235,36 +236,55 @@ fn timing(job: &Completed, phase: &str, sql_ready: Duration, exported: Option<Du
         "native_export_verified":exported.is_some()})
 }
 
-fn retries(script: &Script) -> Result<()> {
+fn exact_listing_requests(script: &Script, phase: Phase) -> Result<()> {
     let history = script.history()?;
-    let items = history
+    let mut listing = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for attempt in history
         .iter()
-        .filter(|attempt| {
-            attempt.phase == Phase::InitialRetry && attempt.operation == "DescribeInstances"
-        })
-        .collect::<Vec<_>>();
+        .filter(|attempt| attempt.phase == phase && attempt.page.is_some())
+    {
+        listing
+            .entry((
+                attempt.account.as_str(),
+                attempt.operation.as_str(),
+                attempt.page,
+            ))
+            .or_default()
+            .push(attempt);
+    }
+
+    for account in [FIRST, SECOND] {
+        for operation in ["DescribeInstances", "ListBuckets"] {
+            for page in [0, 1] {
+                let key = (account, operation, Some(page));
+                let attempts = listing
+                    .remove(&key)
+                    .context("missing required listing request")?;
+                let expected: &[u16] = match (phase, account, operation, page) {
+                    (Phase::InitialRetry, FIRST, "DescribeInstances", 1) => &[429, 200],
+                    (Phase::InitialRetry, SECOND, "DescribeInstances", 0) => &[503, 200],
+                    _ => &[200],
+                };
+                ensure!(
+                    attempts
+                        .iter()
+                        .map(|attempt| attempt.status)
+                        .eq(expected.iter().copied()),
+                    "{phase:?} {key:?}: expected HTTP statuses {expected:?}, got {attempts:?}"
+                );
+                if let [first, second] = attempts.as_slice() {
+                    ensure!(
+                        first.status != 429
+                            || second.at.duration_since(first.at) >= Duration::from_secs(1),
+                        "Retry-After admission horizon was not respected"
+                    );
+                }
+            }
+        }
+    }
     ensure!(
-        items.len() == 6,
-        "paginated initial collection did not make exactly two additional attempts"
-    );
-    ensure!(
-        items.iter().filter(|attempt| attempt.status == 429).count() == 1
-            && items.iter().filter(|attempt| attempt.status == 503).count() == 1,
-        "transient fixture was not exercised exactly once"
-    );
-    let attempts = items
-        .iter()
-        .filter(|attempt| attempt.account == FIRST && attempt.page == Some(1))
-        .collect::<Vec<_>>();
-    let first = attempts.first().context("throttled continuation attempt")?;
-    let second = attempts.get(1).context("successful continuation retry")?;
-    ensure!(
-        first.status == 429 && second.status == 200 && attempts.len() == 2,
-        "continuation retry did not retain the exact cursor"
-    );
-    ensure!(
-        second.at.duration_since(first.at) >= Duration::from_secs(1),
-        "Retry-After admission horizon was not respected"
+        listing.is_empty(),
+        "unexpected listing requests: {listing:?}"
     );
     Ok(())
 }

@@ -716,14 +716,14 @@ fn probe_observation(
             "pages_per_root":pages,
             "requests":requests.len(),
             "root_requests":requests.iter().filter(|request| request.root.is_some()).count(),
-            "retries":retry_count(requests)?,
+            "surplus_matching_requests":repeated_request_count(requests)?,
             "rows":rows,
             "report":&collected.report
         }
     }))
 }
 
-fn retry_count(requests: &[peer::Request]) -> Result<usize> {
+fn repeated_request_count(requests: &[peer::Request]) -> Result<usize> {
     let mut attempts = BTreeMap::new();
     for request in requests {
         let key = (
@@ -742,7 +742,7 @@ fn retry_count(requests: &[peer::Request]) -> Result<usize> {
     attempts.values().try_fold(0_usize, |total, count| {
         total
             .checked_add(count.saturating_sub(1))
-            .context("probe retry count overflow")
+            .context("probe repeated-request count overflow")
     })
 }
 fn assert_probe_requests(
