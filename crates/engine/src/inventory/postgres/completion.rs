@@ -68,12 +68,14 @@ async fn scope_member_deletion(
 ) -> Result<(), StoreError> {
     // The DELETE and the live-member read share a snapshot. Their miss counts
     // are disjoint, so a child with another live member keeps its resources.
+    // Only look for live alternatives among child scopes we actually removed.
     sqlx::query(
         "WITH removed AS (\
          DELETE FROM inventory.scope_members WHERE account=$3 AND missing_complete>=2 AND completed_sweep=$1 \
          RETURNING child_scope), vanished AS (\
          SELECT child_scope FROM removed \
-         EXCEPT SELECT child_scope FROM inventory.scope_members WHERE account=$3 AND missing_complete<2\
+         EXCEPT SELECT child_scope FROM inventory.scope_members WHERE account=$3 AND missing_complete<2 \
+         AND child_scope IN (SELECT child_scope FROM removed)\
          ) UPDATE inventory.resource_scopes rs \
          SET missing_complete=2,completed_sweep=$1,last_seen=$2 FROM vanished \
          WHERE rs.account=$3 AND rs.scope_key=vanished.child_scope AND rs.missing_complete<2 AND rs.observed_sweep<>$1",
