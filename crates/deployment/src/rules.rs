@@ -510,6 +510,7 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
         | "AWS::Lambda::Function"
         | "AWS::RDS::DBInstance"
         | "AWS::RDS::DBCluster"
+        | "AWS::Route53::HostedZone"
         | "AWS::ResourceExplorer2::View"
         | "AWS::S3::Bucket"
         | "AWS::S3Express::DirectoryBucket"

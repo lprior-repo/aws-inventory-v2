@@ -444,6 +444,28 @@ fn default_event_bus_is_excluded_owner_buses_deployed() -> Result<()> {
 }
 
 #[test]
+fn route53_hosted_zones_report_exact_ids_without_substituting_settings() -> Result<()> {
+    let kind = "AWS::Route53::HostedZone";
+    let first = "/hostedzone/ZM4EH55NP1UNL7B";
+    let second = "/hostedzone/ZM4EH55NP1UNL7C";
+    let zone = |id: &str| map(vec![("Id", text_value(id))]);
+    let (counts, deployed) = run(&[
+        (kind, first, zone(first)),
+        (kind, second, zone(second)),
+        ("AWS::ApiOnly::Route53ResolverConfig", "config", zone(first)),
+    ])?;
+    assert_eq!(deployed, [Some(first), Some(second)]);
+    assert_eq!(
+        (counts.deployed, counts.excluded, counts.unclassified),
+        (2, 1, 0)
+    );
+    let (counts, deployed) = run(&[(kind, second, zone(second))])?;
+    assert_eq!(deployed, [Some(second)]);
+    assert_eq!(counts.deployed, 1);
+    Ok(())
+}
+
+#[test]
 fn transit_gateway_shared_from_another_account_is_excluded() -> Result<()> {
     let gateway = |owner: &str| {
         map(vec![
