@@ -169,6 +169,13 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             terminal: &["deleted"],
             owner_path: Some(&["OwnerId"]),
         },
+        // A deleting stream still exists while Kinesis includes it in ListStreams.
+        "AWS::Kinesis::Stream" => Rule::Lifecycle {
+            path: &["StreamStatus"],
+            present: &["CREATING", "ACTIVE", "UPDATING", "DELETING"],
+            terminal: &[],
+            owner_path: None,
+        },
         "AWS::EC2::InternetGateway" => Rule::InternetGateway,
         "AWS::EC2::RouteTable" => Rule::RouteTable,
         "AWS::EC2::DHCPOptions" => Rule::DhcpOptions,

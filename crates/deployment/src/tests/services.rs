@@ -444,6 +444,21 @@ fn default_event_bus_is_excluded_owner_buses_deployed() -> Result<()> {
 }
 
 #[test]
+fn kinesis_stream_remains_deployed_while_listed_in_a_known_state() -> Result<()> {
+    let kind = "AWS::Kinesis::Stream";
+    for state in ["CREATING", "ACTIVE", "UPDATING", "DELETING"] {
+        let payload = map(vec![("StreamStatus", text_value(state))]);
+        assert_eq!(decide(kind, &payload)?, Deployment::Deployed);
+    }
+    assert_eq!(decide(kind, &map(vec![]))?, Deployment::Unclassified);
+    assert_eq!(
+        decide(kind, &map(vec![("StreamStatus", text_value("FUTURE"))]))?,
+        Deployment::Unclassified
+    );
+    Ok(())
+}
+
+#[test]
 fn transit_gateway_shared_from_another_account_is_excluded() -> Result<()> {
     let gateway = |owner: &str| {
         map(vec![
