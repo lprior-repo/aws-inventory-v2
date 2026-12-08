@@ -241,6 +241,7 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
                 .account
                 .map_or(crate::bucket::BOOTSTRAP_ACCOUNT, AccountId::as_str),
             scope: &scope,
+            child_target: false,
         }
         .run_raw()
         .await

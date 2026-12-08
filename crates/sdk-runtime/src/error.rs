@@ -18,6 +18,10 @@ mod error_regression_tests;
 // This is checked at compile time and will fail if the struct grows too large.
 const _: () = assert!(std::mem::size_of::<SdkServiceError>() <= 128);
 
+/// Secret-free marker `inventory-aws` leaves on a redacted credential error when STS throttled
+/// `AssumeRole` (or another credential-minting STS call). The raw provider error is not forwarded.
+pub const CREDENTIAL_PROVIDER_THROTTLED: &str = "AWS credential provider was throttled";
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SdkErrorKind {
     Throttled,
@@ -441,6 +445,9 @@ fn credential_failure_kind(source: &(dyn Error + 'static)) -> Option<SdkErrorKin
     use aws_credential_types::provider::error::CredentialsError;
 
     match source.downcast_ref::<CredentialsError>()? {
+        CredentialsError::ProviderError(_) if credential_provider_throttled(source) => {
+            Some(SdkErrorKind::Throttled)
+        }
         CredentialsError::ProviderError(_) => Some(SdkErrorKind::Transient),
         CredentialsError::ProviderTimedOut(_) => Some(SdkErrorKind::Timeout),
         CredentialsError::CredentialsNotLoaded(_)
@@ -448,6 +455,17 @@ fn credential_failure_kind(source: &(dyn Error + 'static)) -> Option<SdkErrorKin
         | CredentialsError::Unhandled(_) => Some(SdkErrorKind::Permanent),
         _ => Some(SdkErrorKind::Permanent),
     }
+}
+
+fn credential_provider_throttled(error: &(dyn Error + 'static)) -> bool {
+    let mut current = Some(error);
+    while let Some(cause) = current {
+        if cause.to_string() == CREDENTIAL_PROVIDER_THROTTLED {
+            return true;
+        }
+        current = cause.source();
+    }
+    false
 }
 
 /// Converts an integer to `f64` only when `f64` represents it exactly.
@@ -955,6 +973,25 @@ mod tests {
             Some(1.0)
         );
     }
+    #[test]
+    fn credential_provider_throttle_is_not_a_generic_transient_failure() {
+        use aws_credential_types::provider::error::CredentialsError;
+        use aws_smithy_runtime_api::client::{orchestrator::HttpResponse, result::SdkError};
+
+        let throttled = CredentialsError::provider_error(std::io::Error::other(
+            super::CREDENTIAL_PROVIDER_THROTTLED,
+        ));
+        let refresh = CredentialsError::provider_error(std::io::Error::other("refresh failed"));
+        let throttled = SdkError::<TestModeledError, HttpResponse>::construction_failure(throttled);
+        let refresh = SdkError::<TestModeledError, HttpResponse>::construction_failure(refresh);
+        let throttled = super::map_sdk_error(&throttled);
+        let refresh = super::map_sdk_error(&refresh);
+        assert_eq!(throttled.kind, SdkErrorKind::Throttled);
+        assert!(matches!(throttled.into_api_error(), ApiError::Throttled(_)));
+        assert_eq!(refresh.kind, SdkErrorKind::Transient);
+        assert!(matches!(refresh.into_api_error(), ApiError::Transient(_)));
+    }
+
     #[test]
     fn credential_provider_failures_keep_retryable_and_permanent_distinctions() {
         use aws_credential_types::provider::error::CredentialsError;

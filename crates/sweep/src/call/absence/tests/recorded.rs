@@ -10,7 +10,13 @@ fn classify_at(
     account: &str,
     region: &str,
 ) -> Result<ValidatedResponse, ApiError> {
-    super::super::classify(plan, service_error(status, code, message), account, region)
+    super::super::classify(
+        plan,
+        service_error(status, code, message),
+        account,
+        region,
+        false,
+    )
 }
 
 fn assert_absence(
