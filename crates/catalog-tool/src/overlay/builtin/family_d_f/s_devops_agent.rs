@@ -186,10 +186,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["items.condition", "items.action"],
             )?,
         ],
-        &[
-            super::s_devops_agent_decisions_0::ENTRIES,
-            super::s_devops_agent_decisions_1::ENTRIES,
-        ],
+        &[super::s_devops_agent_decisions_0::ENTRIES],
         &[("GetChat", DenyReason::Content)],
         MODEL_DEFERRALS,
     )
