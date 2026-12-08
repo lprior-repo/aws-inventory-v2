@@ -76,6 +76,7 @@ enum Rule {
         path: &'static [&'static str],
         present: &'static [&'static str],
         terminal: &'static [&'static str],
+        owner_path: Option<&'static [&'static str]>,
     },
     DhcpOptions,
 }
@@ -197,12 +198,19 @@ fn rule(kind: &str) -> Option<Rule> {
             path: &["State", "Name"],
             present: &["pending", "running", "stopping", "stopped", "shutting-down"],
             terminal: &["terminated"],
+            owner_path: None,
         },
         // Default VPC components are real, addressable resources regardless of who created them.
         "AWS::EC2::VPC"
         | "AWS::EC2::NetworkAcl"
         | "AWS::EC2::Subnet"
         | "AWS::EC2::SecurityGroup" => Rule::Always(Deployed),
+        "AWS::ApiOnly::Ec2SecurityGroupRule" => Rule::Text {
+            path: &["GroupOwnerId"],
+            test: Test::Account,
+            matched: Deployed,
+            unmatched: Unclassified,
+        },
         "AWS::EC2::VPCEndpoint" => Rule::Lifecycle {
             path: &["State"],
             present: &[
@@ -213,6 +221,7 @@ fn rule(kind: &str) -> Option<Rule> {
                 "partial",
             ],
             terminal: &["deleted", "rejected", "failed", "expired"],
+            owner_path: None,
         },
         "AWS::EC2::VPCPeeringConnection" => Rule::Lifecycle {
             path: &["Status", "Code"],
@@ -224,6 +233,20 @@ fn rule(kind: &str) -> Option<Rule> {
                 "deleting",
             ],
             terminal: &["deleted", "rejected", "failed", "expired"],
+            owner_path: None,
+        },
+        "AWS::EC2::NatGateway" => Rule::Lifecycle {
+            path: &["State"],
+            present: &["pending", "available", "deleting"],
+            terminal: &["failed", "deleted"],
+            owner_path: None,
+        },
+        // DescribeTransitGateways also returns gateways shared through AWS RAM.
+        "AWS::EC2::TransitGateway" => Rule::Lifecycle {
+            path: &["State"],
+            present: &["pending", "available", "modifying", "deleting"],
+            terminal: &["deleted"],
+            owner_path: Some(&["OwnerId"]),
         },
         "AWS::EC2::InternetGateway" => Rule::Always(Deployed),
         "AWS::EC2::RouteTable" => Rule::Always(Deployed),
@@ -420,6 +443,7 @@ fn rule(kind: &str) -> Option<Rule> {
         | "AWS::RDS::DBInstance"
         | "AWS::RDS::DBCluster"
         | "AWS::S3::Bucket"
+        | "AWS::S3Express::DirectoryBucket"
         | "AWS::Scheduler::Schedule"
         | "AWS::SecretsManager::Secret"
         | "AWS::SSM::Association"
@@ -461,23 +485,38 @@ fn decide(root: MapRef<'_>, rule: Rule, catalog: Catalog<'_>, account: &str) -> 
             path,
             present,
             terminal,
-        } => match text(root, path, catalog)? {
-            Some(value)
-                if present
-                    .iter()
-                    .any(|state| state.eq_ignore_ascii_case(value)) =>
-            {
-                Deployment::Deployed
+            owner_path,
+        } => {
+            if let Some(owner_path) = owner_path {
+                match text(root, owner_path, catalog)? {
+                    Some(owner)
+                        if AccountId::parse(owner).is_ok() && AccountId::parse(account).is_ok() =>
+                    {
+                        if owner != account {
+                            return Ok(Deployment::Excluded);
+                        }
+                    }
+                    _ => return Ok(Deployment::Unclassified),
+                }
             }
-            Some(value)
-                if terminal
-                    .iter()
-                    .any(|state| state.eq_ignore_ascii_case(value)) =>
-            {
-                Deployment::Excluded
+            match text(root, path, catalog)? {
+                Some(value)
+                    if present
+                        .iter()
+                        .any(|state| state.eq_ignore_ascii_case(value)) =>
+                {
+                    Deployment::Deployed
+                }
+                Some(value)
+                    if terminal
+                        .iter()
+                        .any(|state| state.eq_ignore_ascii_case(value)) =>
+                {
+                    Deployment::Excluded
+                }
+                _ => Deployment::Unclassified,
             }
-            _ => Deployment::Unclassified,
-        },
+        }
         Rule::DhcpOptions => dhcp_options(root, catalog)?,
     })
 }
@@ -633,6 +672,149 @@ mod tests {
         rows.iter()
             .map(|row| row.get("id").and_then(serde_json::Value::as_str))
             .collect()
+    }
+
+    #[test]
+    fn counts_caller_owned_regional_s3_directory_buckets() -> Result<()> {
+        let kind = "AWS::S3Express::DirectoryBucket";
+        let name = "inventory-storage-one--use1-az1--x-s3";
+        let arn =
+            "arn:aws:s3express:us-east-1:000000000000:bucket/inventory-storage-one--use1-az1--x-s3";
+        let name_only = "inventory-storage-two--use1-az1--x-s3";
+        let source = export(&[
+            (
+                kind,
+                arn,
+                map(vec![
+                    ("Name", text_value(name)),
+                    ("BucketArn", text_value(arn)),
+                ]),
+            ),
+            (kind, name_only, map(vec![("Name", text_value(name_only))])),
+        ])?;
+        let (counts, rows) = run_export(&source)?;
+        assert_eq!(
+            counts,
+            Counts {
+                deployed: 2,
+                ..Counts::default()
+            }
+        );
+        assert_eq!(ids(&rows), [Some(arn), Some(name_only)]);
+        Ok(())
+    }
+
+    #[test]
+    fn gateway_lifecycle_distinguishes_present_terminal_and_unknown() -> Result<()> {
+        let nat = "AWS::EC2::NatGateway";
+        let transit = "AWS::EC2::TransitGateway";
+        let state = |value| map(vec![("State", text_value(value))]);
+        let transit_state = |value, owner| {
+            map(vec![
+                ("State", text_value(value)),
+                ("OwnerId", text_value(owner)),
+            ])
+        };
+        let owned = |value| transit_state(value, "000000000000");
+        let source = export(&[
+            (nat, "nat-pending", state("pending")),
+            (nat, "nat-available", state("available")),
+            (nat, "nat-deleting", state("deleting")),
+            (nat, "nat-deleted", state("deleted")),
+            (nat, "nat-failed", state("failed")),
+            (nat, "nat-future", state("future-state")),
+            (nat, "nat-no-state", map(vec![])),
+            (transit, "tgw-pending", owned("pending")),
+            (transit, "tgw-available", owned("available")),
+            (transit, "tgw-modifying", owned("modifying")),
+            (transit, "tgw-deleting", owned("deleting")),
+            (transit, "tgw-deleted", owned("deleted")),
+            (transit, "tgw-future", owned("future-state")),
+            (
+                transit,
+                "tgw-shared",
+                transit_state("available", "111111111111"),
+            ),
+            (
+                transit,
+                "tgw-malformed-owner",
+                transit_state("available", "invalid"),
+            ),
+            (transit, "tgw-no-owner", state("available")),
+            (transit, "tgw-no-state", map(vec![])),
+        ])?;
+        let (counts, rows) = run_export(&source)?;
+        assert_eq!(
+            counts,
+            Counts {
+                deployed: 7,
+                excluded: 4,
+                unclassified: 6,
+                unclassified_kinds: [(nat.to_owned(), 2), (transit.to_owned(), 4)].into(),
+            }
+        );
+        assert_eq!(
+            ids(&rows),
+            [
+                Some("nat-pending"),
+                Some("nat-available"),
+                Some("nat-deleting"),
+                Some("tgw-pending"),
+                Some("tgw-available"),
+                Some("tgw-modifying"),
+                Some("tgw-deleting"),
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn security_group_rule_counts_each_observed_rule_owned_by_the_account() -> Result<()> {
+        let kind = "AWS::ApiOnly::Ec2SecurityGroupRule";
+        let rule = |id, owner, referenced| {
+            let mut fields = vec![("SecurityGroupRuleId", text_value(id))];
+            if let Some(owner) = owner {
+                fields.push(("GroupOwnerId", text_value(owner)));
+            }
+            if let Some(referenced) = referenced {
+                fields.push((
+                    "ReferencedGroupInfo",
+                    map(vec![("GroupId", text_value(referenced))]),
+                ));
+            }
+            map(fields)
+        };
+        let source = export(&[
+            (
+                kind,
+                "sgr-default-egress",
+                rule("sgr-default-egress", Some("000000000000"), None),
+            ),
+            (
+                kind,
+                "sgr-explicit-reference",
+                rule(
+                    "sgr-explicit-reference",
+                    Some("000000000000"),
+                    Some("sg-other"),
+                ),
+            ),
+            (
+                kind,
+                "sgr-foreign",
+                rule("sgr-foreign", Some("123456789012"), None),
+            ),
+            (kind, "sgr-no-owner", rule("sgr-no-owner", None, None)),
+        ])?;
+        let (counts, rows) = run_export(&source)?;
+        assert_eq!(
+            ids(&rows),
+            vec![Some("sgr-default-egress"), Some("sgr-explicit-reference")]
+        );
+        assert_eq!(counts.deployed, 2);
+        assert_eq!(counts.excluded, 0);
+        assert_eq!(counts.unclassified, 2);
+        Ok(())
     }
 
     #[test]
