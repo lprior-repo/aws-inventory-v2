@@ -48,6 +48,21 @@ pub(super) struct Decisions {
     pub(super) denied: &'static [(DenyReason, &'static [&'static str])],
 }
 
+/// Keeps decision-only services on the same reviewed path, including modeled deferrals.
+pub(super) fn denied_only(
+    key: &str,
+    denied: &'static [(DenyReason, &'static [&'static str])],
+) -> Result<ServiceOverlay, NameError> {
+    reviewed(
+        key,
+        &[],
+        &[Decisions {
+            deferred: &[],
+            denied,
+        }],
+    )
+}
+
 pub(super) fn reviewed(
     key: &str,
     inventory: &[&[Inventory]],

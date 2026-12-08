@@ -1,4 +1,5 @@
 use super::{NameError, ServiceOverlay};
+use crate::classes::DenyReason;
 mod construction;
 mod coverage_plans;
 mod model_diagnostics;
@@ -8,7 +9,6 @@ mod qbusiness;
 mod qconnect;
 mod quicksight;
 mod ram;
-mod rbin;
 mod rds_data;
 mod redshift;
 mod redshift_data;
@@ -38,14 +38,11 @@ mod s3tables;
 mod s3vectors;
 mod sagemaker;
 mod sagemaker_a2i_runtime;
-mod sagemaker_edge;
 mod sagemaker_featurestore_runtime;
 mod sagemaker_gateway_runtime;
 mod sagemaker_geospatial;
 mod sagemaker_inference_router_runtime;
 mod sagemaker_metrics;
-mod sagemaker_runtime;
-mod sagemaker_runtime_http2;
 mod sagemakerjobruntime;
 mod sagemakertrainingsessionruntime;
 mod savingsplans;
@@ -85,7 +82,6 @@ mod supplychain;
 mod support;
 mod support_app;
 mod supportauthz;
-mod sustainability;
 mod swf;
 mod synthetics;
 mod tag_plans;
@@ -97,7 +93,19 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
         qconnect::overlay(),
         quicksight::overlay(),
         ram::overlay(),
-        rbin::overlay(),
+        construction::denied_only(
+            "rbin",
+            &[(
+                DenyReason::Mutating,
+                &[
+                    "CreateRule",
+                    "DeleteRule",
+                    "TagResource",
+                    "UntagResource",
+                    "UpdateRule",
+                ],
+            )],
+        ),
         rds_data::overlay(),
         redshift::overlay(),
         redshift_data::overlay(),
@@ -126,12 +134,28 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
         s3vectors::overlay(),
         sagemaker::overlay(),
         sagemaker_a2i_runtime::overlay(),
-        sagemaker_edge::overlay(),
+        construction::denied_only(
+            "sagemaker-edge",
+            &[(DenyReason::Mutating, &["SendHeartbeat"])],
+        ),
         sagemaker_featurestore_runtime::overlay(),
         sagemaker_geospatial::overlay(),
         sagemaker_metrics::overlay(),
-        sagemaker_runtime::overlay(),
-        sagemaker_runtime_http2::overlay(),
+        construction::denied_only(
+            "sagemaker-runtime",
+            &[(
+                DenyReason::Paid,
+                &[
+                    "InvokeEndpoint",
+                    "InvokeEndpointAsync",
+                    "InvokeEndpointWithResponseStream",
+                ],
+            )],
+        ),
+        construction::denied_only(
+            "sagemaker-runtime-http2",
+            &[(DenyReason::Paid, &["InvokeEndpointWithBidirectionalStream"])],
+        ),
         sagemaker_gateway_runtime::overlay(),
         sagemaker_inference_router_runtime::overlay(),
         sagemakerjobruntime::overlay(),
@@ -173,7 +197,18 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
         support::overlay(),
         support_app::overlay(),
         supportauthz::overlay(),
-        sustainability::overlay(),
+        construction::denied_only(
+            "sustainability",
+            &[(
+                DenyReason::Content,
+                &[
+                    "GetEstimatedCarbonEmissions",
+                    "GetEstimatedCarbonEmissionsDimensionValues",
+                    "GetEstimatedWaterAllocation",
+                    "GetEstimatedWaterAllocationDimensionValues",
+                ],
+            )],
+        ),
         swf::overlay(),
         synthetics::overlay(),
     ]
