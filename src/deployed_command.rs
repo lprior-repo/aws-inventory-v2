@@ -76,7 +76,6 @@ enum Rule {
         unmatched: Deployment,
     },
     InternetGateway,
-    RouteTable,
     DhcpOptions,
 }
 
@@ -234,7 +233,7 @@ fn rule(kind: &str) -> Option<Rule> {
         },
         "AWS::EC2::SecurityGroup" => aws_default(&["GroupName"], Test::In(&["default"])),
         "AWS::EC2::InternetGateway" => Rule::InternetGateway,
-        "AWS::EC2::RouteTable" => Rule::RouteTable,
+        "AWS::EC2::RouteTable" => Rule::Always(Deployed),
         "AWS::EC2::DHCPOptions" => Rule::DhcpOptions,
         "AWS::EC2::PrefixList" => Rule::Text {
             path: &["OwnerId"],
@@ -247,6 +246,7 @@ fn rule(kind: &str) -> Option<Rule> {
         | "AWS::ApiOnly::BedrockGetProjectResponse"
         | "AWS::ApiOnly::BedrockGetTrustedAccessProgramResponse"
         | "AWS::ApiOnly::BedrockAgentCoreControlGetAgentInsightStoreResponse"
+        | "AWS::ApiOnly::DynamoDBGlobalTableSettings"
         | "AWS::ApiOnly::Ec2AccountAttribute"
         | "AWS::ApiOnly::Ec2ClassicLinkDnsSupport"
         | "AWS::ApiOnly::Ec2IdFormat"
@@ -260,6 +260,7 @@ fn rule(kind: &str) -> Option<Rule> {
         | "AWS::ApiOnly::Ec2VpcEncryptionNonCompliantResource"
         | "AWS::ApiOnly::EcsAccountSetting"
         | "AWS::ApiOnly::ElasticLoadBalancingV2AccountLimit"
+        | "AWS::ApiOnly::IAMAccountAlias"
         | "AWS::ApiOnly::IAMPolicyVersion"
         | "AWS::ApiOnly::KMSKeyPolicy"
         | "AWS::ApiOnly::RdsAccountQuota"
@@ -269,8 +270,7 @@ fn rule(kind: &str) -> Option<Rule> {
         | "AWS::ApiOnly::SecurityHubAccountFreeTrialStatus"
         | "AWS::ApiOnly::ServiceQuotaChangeRequest"
         | "AWS::ApiGateway::Account"
-        | "AWS::EC2::VPCBlockPublicAccessOptions"
-        | "AWS::Logs::LogStream" => Rule::Always(Excluded),
+        | "AWS::EC2::VPCBlockPublicAccessOptions" => Rule::Always(Excluded),
         "AWS::EC2::NetworkInterface" => Rule::Flag {
             field: "RequesterManaged",
             when_true: Unclassified,
@@ -411,6 +411,9 @@ fn rule(kind: &str) -> Option<Rule> {
         | "AWS::DynamoDB::Table"
         | "AWS::EC2::Volume"
         | "AWS::EC2::VPCEndpoint"
+        | "AWS::ElasticLoadBalancingV2::Listener"
+        | "AWS::ElasticLoadBalancingV2::LoadBalancer"
+        | "AWS::ElasticLoadBalancingV2::TargetGroup"
         | "AWS::IAM::Group"
         | "AWS::IAM::InstanceProfile"
         | "AWS::IAM::OIDCProvider"
@@ -418,6 +421,7 @@ fn rule(kind: &str) -> Option<Rule> {
         | "AWS::IAM::User"
         | "AWS::Logs::DeliverySource"
         | "AWS::Logs::LogGroup"
+        | "AWS::Logs::LogStream"
         | "AWS::Lambda::Function"
         | "AWS::RDS::DBInstance"
         | "AWS::RDS::DBCluster"
@@ -427,6 +431,7 @@ fn rule(kind: &str) -> Option<Rule> {
         | "AWS::SSM::Association"
         | "AWS::SSM::Parameter"
         | "AWS::SNS::Topic"
+        | "AWS::SQS::Queue"
         | "AWS::StepFunctions::StateMachine"
         | "AWS::WAFv2::WebACL" => Rule::Always(Deployed),
         _ => return None,
@@ -479,7 +484,6 @@ fn decide(
             None => Deployment::Unclassified,
         },
         Rule::InternetGateway => internet_gateway(root, catalog, vpcs)?,
-        Rule::RouteTable => route_table(root, catalog)?,
         Rule::DhcpOptions => dhcp_options(root, catalog)?,
     })
 }
@@ -509,22 +513,6 @@ fn internet_gateway(
         });
     }
     Ok(Deployment::Unclassified)
-}
-
-fn route_table(root: MapRef<'_>, catalog: Catalog<'_>) -> Result<Deployment> {
-    let Some(ValueRef::List(associations)) = field(root, "Associations", catalog)? else {
-        return Ok(Deployment::Unclassified);
-    };
-    for association in associations.iter()? {
-        let ValueRef::Map(association) = association? else {
-            return Ok(Deployment::Unclassified);
-        };
-        match flag(association, "Main", catalog)? {
-            Some(false) => {}
-            _ => return Ok(Deployment::Unclassified),
-        }
-    }
-    Ok(Deployment::Deployed)
 }
 
 fn dhcp_options(root: MapRef<'_>, catalog: Catalog<'_>) -> Result<Deployment> {
@@ -702,6 +690,71 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn counts_real_child_resources_but_not_settings_or_quotas() -> Result<()> {
+        let source = export(&[
+            ("AWS::SQS::Queue", "orders.fifo", map(vec![])),
+            ("AWS::Logs::LogStream", "app/worker", map(vec![])),
+            (
+                "AWS::ElasticLoadBalancingV2::LoadBalancer",
+                "app-lb",
+                map(vec![]),
+            ),
+            (
+                "AWS::ElasticLoadBalancingV2::Listener",
+                "app-listener",
+                map(vec![]),
+            ),
+            (
+                "AWS::ElasticLoadBalancingV2::TargetGroup",
+                "app-targets",
+                map(vec![]),
+            ),
+            (
+                "AWS::ApiOnly::EcsAccountSetting",
+                "serviceLongArnFormat",
+                map(vec![]),
+            ),
+            (
+                "AWS::ApiOnly::ElasticLoadBalancingV2AccountLimit",
+                "target-groups",
+                map(vec![]),
+            ),
+            (
+                "AWS::ApiOnly::DynamoDBGlobalTableSettings",
+                "orders-settings",
+                map(vec![]),
+            ),
+            (
+                "AWS::ApiOnly::IAMAccountAlias",
+                "account-alias",
+                map(vec![]),
+            ),
+            ("AWS::Fictional::Resource", "unknown-kind", map(vec![])),
+        ])?;
+        let (counts, rows) = run_export(&source)?;
+        assert_eq!(
+            counts,
+            Counts {
+                deployed: 5,
+                excluded: 4,
+                unclassified: 1,
+                unclassified_kinds: BTreeMap::from([("AWS::Fictional::Resource".to_owned(), 1)]),
+            }
+        );
+        assert_eq!(
+            ids(&rows),
+            [
+                Some("orders.fifo"),
+                Some("app/worker"),
+                Some("app-lb"),
+                Some("app-listener"),
+                Some("app-targets"),
+            ],
+        );
+        Ok(())
+    }
+
     fn run_export_with_catalog_digest(source: &[u8], digest: &str) -> Result<Counts> {
         let catalog = Catalog::open(include_bytes!("../catalog/aws-api.catalog"))?;
         let vpcs = scan_vpcs(source, catalog, digest)?;
@@ -829,14 +882,13 @@ mod tests {
         assert_eq!(
             counts,
             Counts {
-                deployed: 6,
+                deployed: 7,
                 excluded: 2,
-                unclassified: 5,
+                unclassified: 4,
                 unclassified_kinds: BTreeMap::from([
                     ("AWS::ApiOnly::ElasticsearchPackage".to_owned(), 2),
                     ("AWS::EC2::DHCPOptions".to_owned(), 1),
                     ("AWS::EC2::InternetGateway".to_owned(), 1),
-                    ("AWS::EC2::RouteTable".to_owned(), 1),
                 ]),
             }
         );
@@ -846,6 +898,7 @@ mod tests {
                 Some("vpc-custom"),
                 Some("igw-custom"),
                 Some("igw-detached"),
+                Some("rtb-main"),
                 Some("rtb-custom"),
                 Some("dopt-custom"),
                 Some("orders-table"),
