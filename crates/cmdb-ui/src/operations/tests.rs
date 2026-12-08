@@ -43,8 +43,8 @@ fn view(filter: OutcomeFilter, search: &str) -> QueueView {
 fn every_filter_maps_to_the_stored_outcome_it_names() {
     assert_eq!(OutcomeFilter::All.selection(), ScopeOutcomeSelection::All);
     assert_eq!(
-        OutcomeFilter::Actionable.selection(),
-        ScopeOutcomeSelection::Actionable
+        OutcomeFilter::FailedOrPartial.selection(),
+        ScopeOutcomeSelection::FailedOrPartial
     );
     for (filter, outcome) in [
         (OutcomeFilter::Complete, ScopeOutcome::Complete),
@@ -80,21 +80,18 @@ fn outcome_breakdown_covers_each_stored_outcome() {
 
 #[test]
 fn capped_queue_reports_shown_of_matching_for_the_loaded_outcome() {
-    let capped = report(view(OutcomeFilter::Actionable, ""), 250, 4989, 26902);
+    let capped = report(view(OutcomeFilter::FailedOrPartial, ""), 250, 350, 26902);
     assert_eq!(
         queue_status(&capped),
-        "26,902 scopes · showing the oldest 250 of 4,989 needing attention"
+        "Showing the oldest 250 of 350 failed or partial checks"
     );
     let everything = report(view(OutcomeFilter::All, ""), 250, 26902, 26902);
     assert_eq!(
         queue_status(&everything),
-        "26,902 scopes · showing the oldest 250"
+        "Showing the oldest 250 of 26,902 checks"
     );
     let complete = report(view(OutcomeFilter::Failed, ""), 32, 32, 26902);
-    assert_eq!(
-        queue_status(&complete),
-        "26,902 scopes · 32 failed, oldest first"
-    );
+    assert_eq!(queue_status(&complete), "32 failed checks · oldest first");
 }
 
 #[test]
@@ -102,20 +99,17 @@ fn empty_search_names_the_loaded_outcome_and_needle() {
     let empty = report(view(OutcomeFilter::Failed, "zzz"), 0, 0, 26902);
     assert_eq!(
         empty_queue(&empty),
-        "Nothing failed matching “zzz” · clear the search or pick another outcome"
+        "No failed checks matching “zzz” · clear the search or pick another outcome"
     );
     assert_eq!(
         queue_status(&empty),
-        "26,902 scopes · 0 failed matching “zzz”, oldest first"
+        "0 failed checks matching “zzz” · oldest first"
     );
-    let none = report(view(OutcomeFilter::Actionable, ""), 0, 0, 3);
+    let none = report(view(OutcomeFilter::FailedOrPartial, ""), 0, 0, 3);
     assert_eq!(
         empty_queue(&none),
-        "Nothing needing attention in the latest sweep"
+        "No failed or partial checks in saved inventory"
     );
     let unswept = report(view(OutcomeFilter::All, ""), 0, 0, 0);
-    assert_eq!(
-        empty_queue(&unswept),
-        "No sweep scopes found · run a sweep to populate coverage"
-    );
+    assert_eq!(empty_queue(&unswept), "No API check results saved");
 }

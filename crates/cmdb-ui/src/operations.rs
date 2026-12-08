@@ -32,7 +32,7 @@ const OUTCOME_COUNTS: [&[LiveId]; 6] = [
 ];
 const QUEUE_TOGGLES: [(OutcomeFilter, &[LiveId]); 2] = [
     (OutcomeFilter::All, ids!(ops_outcome_all)),
-    (OutcomeFilter::Actionable, ids!(ops_outcome_actionable)),
+    (OutcomeFilter::FailedOrPartial, ids!(ops_outcome_failures)),
 ];
 
 script_mod! {
@@ -165,7 +165,7 @@ script_mod! {
         align: Center
         empty_message := Label{
             width: Fill height: Fit
-            text: "Loading fleet operations…"
+            text: "Loading API checks…"
             align: Align{x: 0.5 y: 0.5}
             draw_text.color: #91a8b1
             draw_text.text_style: theme.font_body_s
@@ -193,7 +193,7 @@ script_mod! {
                 }
                 Label{
                     width: Fill height: Fit
-                    text: "See what was collected and which account or region needs attention"
+                    text: "Saved API results, not resources or pending work. Unobserved includes regional skips."
                     draw_text.color: #8da5af
                     draw_text.text_style: theme.font_body_s
                 }
@@ -263,13 +263,13 @@ script_mod! {
                     flow: Down spacing: 3
                     Label{
                         width: Fill height: Fit
-                        text: "Scope queue"
+                        text: "API checks"
                         draw_text.color: #e2eded
                         draw_text.text_style: theme.font_title_s
                     }
                     ops_status := Label{
                         width: Fill height: Fit
-                        text: "Loading scopes…"
+                        text: "Loading API checks…"
                         draw_text.color: #849ca6
                         draw_text.text_style: theme.font_body_s
                     }
@@ -299,13 +299,13 @@ script_mod! {
                             text_style: theme.font_body_s
                         }
                     }
-                    ops_outcome_all := mod.widgets.OperationsToggle{text: "All"}
-                    ops_outcome_actionable := mod.widgets.OperationsToggle{text: "Needs attention"}
+                    ops_outcome_all := mod.widgets.OperationsToggle{text: "All checks"}
+                    ops_outcome_failures := mod.widgets.OperationsToggle{text: "Failed or partial"}
                 }
                 View{
                     width: Fill height: 23
                     flow: Right spacing: 12
-                    Label{width: Fill height: Fit text: "SCOPE / SWEEP" draw_text.color: #78919a draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
+                    Label{width: Fill height: Fit text: "API CHECK / SWEEP" draw_text.color: #78919a draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     Label{width: 108 height: Fit text: "OUTCOME / AGE" draw_text.color: #78919a draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     Label{width: 78 height: Fit text: ""}
                 }
@@ -355,12 +355,6 @@ script_mod! {
                     Label{width: Fill height: Fit text: "Records without" draw_text.color: #a0b5bc draw_text.text_style: theme.font_body_s}
                     ops_isolated := Label{width: Fit height: Fit text: "—" draw_text.color: #eff6f5 draw_text.text_style: theme.font_bold}
                 }
-                ops_footnote := Label{
-                    width: Fill height: Fit max_lines: 3 text_overflow: Ellipsis
-                    text: "Waiting for PostgreSQL coverage data."
-                    draw_text.color: #78919a
-                    draw_text.text_style: theme.font_body_s
-                }
             }
         }
     }
@@ -370,7 +364,7 @@ script_mod! {
 pub enum OutcomeFilter {
     All,
     #[default]
-    Actionable,
+    FailedOrPartial,
     Complete,
     Partial,
     Inaccessible,
@@ -717,7 +711,7 @@ impl OperationsPanel {
     fn status_text(&self) -> String {
         match &self.state {
             OperationsState::Unconfigured => "Waiting for PostgreSQL coverage data".to_owned(),
-            OperationsState::Loading => "Loading scopes…".to_owned(),
+            OperationsState::Loading => "Loading API checks…".to_owned(),
             OperationsState::Error(error) => format!("Operations data unavailable · {error}"),
             OperationsState::Ready => self
                 .report
@@ -770,18 +764,6 @@ impl OperationsPanel {
         self.view
             .label(cx, ids!(ops_isolated))
             .set_text(cx, &grouped(report.lod.isolated_resources));
-        let footnote = if report.freshness.truncated {
-            format!(
-                "The queue lists the oldest {SCOPE_LIMIT} of {} matching scopes; search covers all {}.",
-                grouped(report.freshness.matching_scopes),
-                grouped(report.freshness.total_scopes)
-            )
-        } else {
-            "Scope outcomes come from the latest stored sweep result; last-complete age is independent of the latest attempt.".to_owned()
-        };
-        self.view
-            .label(cx, ids!(ops_footnote))
-            .set_text(cx, &footnote);
     }
 
     fn draw_queue(&self, cx: &mut Cx2d, list: &mut PortalList) {
@@ -814,7 +796,7 @@ impl OperationsPanel {
             item.label(cx, ids!(scope_meta)).set_text(
                 cx,
                 &format!(
-                    "latest sweep {} · last complete {}",
+                    "recorded by sweep {} · last complete {}",
                     row.sweep_id, row.last_complete
                 ),
             );
@@ -849,7 +831,7 @@ impl OutcomeFilter {
     fn selection(self) -> ScopeOutcomeSelection {
         match self {
             Self::All => ScopeOutcomeSelection::All,
-            Self::Actionable => ScopeOutcomeSelection::Actionable,
+            Self::FailedOrPartial => ScopeOutcomeSelection::FailedOrPartial,
             Self::Complete => ScopeOutcomeSelection::Only(ScopeOutcome::Complete),
             Self::Partial => ScopeOutcomeSelection::Only(ScopeOutcome::Partial),
             Self::Inaccessible => ScopeOutcomeSelection::Only(ScopeOutcome::Inaccessible),
@@ -859,12 +841,11 @@ impl OutcomeFilter {
         }
     }
 
-    /// The outcome as it reads after a count: "250 of 4,989 needing
-    /// attention", "32 failed". Empty for the unfiltered view.
+    /// The outcome qualifier as it reads before “checks”.
     fn qualifier(self) -> &'static str {
         match self {
             Self::All => "",
-            Self::Actionable => "needing attention",
+            Self::FailedOrPartial => "failed or partial",
             Self::Complete => "complete",
             Self::Partial => "partial",
             Self::Inaccessible => "inaccessible",
@@ -886,35 +867,34 @@ fn sentence_case(text: &str) -> String {
     })
 }
 
-/// The loaded view after a count: its outcome and search, e.g. `failed
-/// matching “zzz”`; empty for every scope.
-fn view_phrase(view: &QueueView) -> String {
+fn view_phrase(view: &QueueView, count: u64) -> String {
     let qualifier = view.filter.qualifier();
-    match (qualifier.is_empty(), view.search.is_empty()) {
-        (_, true) => qualifier.to_owned(),
-        (true, false) => format!("matching “{}”", view.search),
-        (false, false) => format!("{qualifier} matching “{}”", view.search),
+    let unit = if count == 1 { "check" } else { "checks" };
+    let label = if qualifier.is_empty() {
+        unit.to_owned()
+    } else {
+        format!("{qualifier} {unit}")
+    };
+    if view.search.is_empty() {
+        label
+    } else {
+        format!("{label} matching “{}”", view.search)
     }
 }
 
-/// Header line for a loaded queue: how many scopes exist, how many match the
-/// loaded view, and how many of those the capped queue lists.
+/// Counts this filter's matches, not all outcomes in the database.
 fn queue_status(report: &OperationsReport) -> String {
     let panel = &report.freshness;
     if panel.total_scopes == 0 {
-        return "No sweep scopes found · run a sweep to populate coverage".to_owned();
+        return "No API check results saved".to_owned();
     }
-    let total = grouped(panel.total_scopes);
-    let shown = panel.rows.len();
-    let phrase = view_phrase(&report.view);
-    match (panel.truncated, phrase.is_empty()) {
-        (true, true) => format!("{total} scopes · showing the oldest {shown}"),
-        (true, false) => format!(
-            "{total} scopes · showing the oldest {shown} of {} {phrase}",
-            grouped(panel.matching_scopes)
-        ),
-        (false, true) => format!("{total} scopes · {shown} shown, oldest first"),
-        (false, false) => format!("{total} scopes · {shown} {phrase}, oldest first"),
+    let total = grouped(panel.matching_scopes);
+    let phrase = view_phrase(&report.view, panel.matching_scopes);
+    if panel.truncated {
+        let shown = panel.rows.len();
+        format!("Showing the oldest {shown} of {total} {phrase}")
+    } else {
+        format!("{total} {phrase} · oldest first")
     }
 }
 
@@ -923,11 +903,11 @@ fn empty_queue(report: &OperationsReport) -> String {
     if report.freshness.total_scopes == 0 {
         return queue_status(report);
     }
-    let phrase = view_phrase(&report.view);
-    match (phrase.is_empty(), report.view.search.is_empty()) {
-        (true, _) => "No scopes in the latest sweep".to_owned(),
-        (false, true) => format!("Nothing {phrase} in the latest sweep"),
-        (false, false) => format!("Nothing {phrase} · clear the search or pick another outcome"),
+    let phrase = view_phrase(&report.view, 0);
+    if report.view.search.is_empty() {
+        format!("No {phrase} in saved inventory")
+    } else {
+        format!("No {phrase} · clear the search or pick another outcome")
     }
 }
 
@@ -959,7 +939,7 @@ fn outcome_count(counts: ScopeOutcomeCounts, filter: OutcomeFilter) -> u64 {
         OutcomeFilter::Unsupported => counts.unsupported,
         OutcomeFilter::Failed => counts.failed,
         OutcomeFilter::Unobserved => counts.unobserved,
-        OutcomeFilter::All | OutcomeFilter::Actionable => 0,
+        OutcomeFilter::All | OutcomeFilter::FailedOrPartial => 0,
     }
 }
 

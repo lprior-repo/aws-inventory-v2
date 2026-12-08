@@ -72,14 +72,6 @@ ORDER BY p.observed_at,p.names COLLATE "C",p.scope_key"#;
 const PENDING: &str = "SELECT count(*) FILTER (WHERE state=0) AS queued, \
     count(*) FILTER (WHERE state=1) AS leased FROM inventory.work_queue WHERE state IN (0,1)";
 
-const ACTIONABLE: [ScopeOutcome; 5] = [
-    ScopeOutcome::Partial,
-    ScopeOutcome::Inaccessible,
-    ScopeOutcome::Unsupported,
-    ScopeOutcome::Failed,
-    ScopeOutcome::Unobserved,
-];
-
 impl Snapshot {
     /// Global queued/leased work alongside matching observation history.
     ///
@@ -125,9 +117,10 @@ impl Snapshot {
         let limit = i64::try_from(limit).map_err(|_| StoreError::PageLimit)?;
         let outcomes: Option<Vec<&str>> = match query.outcomes {
             ScopeOutcomeSelection::All => None,
-            ScopeOutcomeSelection::Actionable => {
-                Some(ACTIONABLE.iter().map(|outcome| outcome.as_str()).collect())
-            }
+            ScopeOutcomeSelection::FailedOrPartial => Some(vec![
+                ScopeOutcome::Failed.as_str(),
+                ScopeOutcome::Partial.as_str(),
+            ]),
             ScopeOutcomeSelection::Only(outcome) => Some(vec![outcome.as_str()]),
         };
         let search = query.search.trim();

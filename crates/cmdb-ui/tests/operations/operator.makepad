@@ -6,12 +6,20 @@ expect_text path=collection_title "Collection status"
 expect_text path=ops_resources "1,201"
 expect_text path=ops_edges "69"
 expect_text path=outcome_partial_count "1"
-query ui
-expect "6 scopes"
+expect_text path=ops_status "2 failed or partial checks · oldest first"
+click path=outcome_inaccessible
+expect_text path=ops_status "1 inaccessible check · oldest first"
+click path=outcome_unsupported
+expect_text path=ops_status "1 unsupported check · oldest first"
+click path=outcome_unobserved
+expect_text path=ops_status "1 unobserved check · oldest first"
+click path=ops_outcome_all
+expect_text path=ops_status "6 checks · oldest first"
+click path=ops_outcome_failures
+expect_text path=ops_status "2 failed or partial checks · oldest first"
 snapshot fleet-operations
 click path=outcome_partial
-query ui
-expect "6 scopes · 1 partial, oldest first"
+expect_text path=ops_status "1 partial check · oldest first"
 click path=open_scope
 expect_text path=table_status "400 of 1,201 deployed"
 expect_text path=detail_name "Checkout worker 2"
