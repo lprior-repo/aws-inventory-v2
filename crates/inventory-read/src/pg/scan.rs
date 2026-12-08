@@ -99,10 +99,11 @@ impl Snapshot {
             return Err(StoreError::PageLimit);
         }
         let mut after: Option<ParentLink> = None;
+        let mut continuation = LINKS;
         // Each batch strictly advances the keyset cursor, so the scan ends after
         // at most links/batch + 1 queries.
         loop {
-            let mut query = sqlx::query(LINKS);
+            let mut query = sqlx::query(continuation);
             for node in [
                 after.as_ref().map(|link| &link.child),
                 after.as_ref().map(|link| &link.parent),
@@ -127,6 +128,15 @@ impl Snapshot {
             }
             if rows.len() < batch {
                 return Ok(());
+            }
+            // The full first page already holds the relation lock for
+            // this snapshot. Single-page reads need no collation probe.
+            if after.is_none()
+                && sqlx::query_scalar::<_, bool>(PARENT_KEYS_ARE_BYTEWISE)
+                    .fetch_one(&mut *self.tx)
+                    .await?
+            {
+                continuation = PARENT_LINKS_NEXT;
             }
             after = last;
         }
@@ -297,6 +307,30 @@ impl Snapshot {
         }
     }
 }
+
+// Native byte order enables the existing child-key index. A database can
+// report datcollate = 'C' with a different locale provider, and individual
+// columns can override the database default.
+const PARENT_KEYS_ARE_BYTEWISE: &str = r#"
+SELECT coalesce((SELECT d.datlocprovider='c' AND d.datcollate='C'
+    AND NOT pg_catalog.row_security_active('inventory.resource_parents'::regclass)
+    AND (SELECT count(*)=8 AND bool_and(a.attcollation='pg_catalog."default"'::regcollation)
+         FROM pg_catalog.pg_attribute a
+         WHERE a.attrelid='inventory.resource_parents'::regclass AND NOT a.attisdropped
+           AND a.attname IN ('child_account','child_region','child_kind','child_id',
+                              'parent_account','parent_region','parent_kind','parent_id'))
+    FROM pg_catalog.pg_database d WHERE d.datname=current_database()),false)"#;
+
+const PARENT_LINKS_NEXT: &str = "
+    SELECT DISTINCT child_account,child_region,child_kind,child_id,
+                    parent_account,parent_region,parent_kind,parent_id
+    FROM inventory.resource_parents
+    WHERE (child_account,child_region,child_kind,child_id)
+          IS DISTINCT FROM (parent_account,parent_region,parent_kind,parent_id)
+      AND (child_account,child_region,child_kind,child_id) >= ($1,$2,$3,$4)
+      AND (child_account,child_region,child_kind,child_id,
+           parent_account,parent_region,parent_kind,parent_id) > ($1,$2,$3,$4,$5,$6,$7,$8)
+    ORDER BY 1,2,3,4,5,6,7,8 LIMIT $9";
 
 /// The resource key held in four columns of a containment link row.
 fn link_node(
