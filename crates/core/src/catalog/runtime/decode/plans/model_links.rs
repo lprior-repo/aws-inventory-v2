@@ -10,7 +10,12 @@ use crate::{
     inventory::{Kind, KindSchema, ScalarType},
     record::FieldId,
 };
-use std::sync::Arc;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+type Sources<'p, 'a> = BTreeMap<&'p Kind, Vec<(&'p CallablePlan<'a>, &'p ResourceEmissionPlan)>>;
 
 impl CallablePlan<'_> {
     pub fn supports_relationship(
@@ -106,12 +111,33 @@ pub(in crate::catalog::runtime::decode) fn validate(
     relations: &[RelationshipPlan],
     coverage: &[KindCoverage],
 ) -> Result<(), RuntimeCatalogError> {
+    let linked_schemas = schemas
+        .iter()
+        .map(|schema| schema.kind())
+        .collect::<BTreeSet<_>>();
+    let mapped_coverage = coverage
+        .iter()
+        .filter(|entry| entry.mapped)
+        .filter_map(|entry| entry.kind.as_ref())
+        .collect::<BTreeSet<_>>();
+    let mut sources = Sources::new();
     for plan in plans.iter().filter(|plan| emits_resource(plan)) {
         for emission in plan.resource_emissions().iter() {
-            linked(emission.kind(), schemas, coverage)?;
+            linked(emission.kind(), &linked_schemas, &mapped_coverage)?;
+            sources
+                .entry(emission.kind())
+                .or_default()
+                .push((plan, emission));
             if let Some(classification) = emission.classification() {
                 for (_, kind) in classification.variants.iter() {
-                    linked(kind, schemas, coverage)?;
+                    linked(kind, &linked_schemas, &mapped_coverage)?;
+                    let matches = sources.entry(kind).or_default();
+                    if !matches
+                        .last()
+                        .is_some_and(|(_, previous)| std::ptr::eq(*previous, emission))
+                    {
+                        matches.push((plan, emission));
+                    }
                 }
             }
         }
@@ -126,15 +152,18 @@ pub(in crate::catalog::runtime::decode) fn validate(
         validate_path(plans, &name.kind, &name.path, ScalarType::Text)?;
     }
     for relation in relations {
-        let supported = plans.iter().try_fold(false, |found, plan| {
-            plan.supports_relationship(relation)
-                .map(|supported| found || supported)
-        })?;
+        let supported = sources
+            .get(&relation.source_kind)
+            .into_iter()
+            .flatten()
+            .try_fold(false, |found, (plan, emission)| {
+                supports_emission(plan, emission, relation).map(|supported| found || supported)
+            })?;
         if !supported {
             return Err(RuntimeCatalogError::Capability);
         }
         for kind in relation.target_kinds.iter() {
-            linked(kind, schemas, coverage)?;
+            linked(kind, &linked_schemas, &mapped_coverage)?;
             validate_target(
                 plans,
                 schemas,
@@ -177,14 +206,10 @@ fn validate_target(
 
 fn linked(
     kind: &Kind,
-    schemas: &[Arc<KindSchema>],
-    coverage: &[KindCoverage],
+    schemas: &BTreeSet<&Kind>,
+    coverage: &BTreeSet<&Kind>,
 ) -> Result<(), RuntimeCatalogError> {
-    if schemas.iter().any(|schema| schema.kind() == kind)
-        && coverage
-            .iter()
-            .any(|entry| entry.mapped && entry.kind.as_ref() == Some(kind))
-    {
+    if schemas.contains(kind) && coverage.contains(kind) {
         Ok(())
     } else {
         Err(RuntimeCatalogError::Capability)
