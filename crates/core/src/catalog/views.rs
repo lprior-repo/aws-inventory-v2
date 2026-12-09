@@ -25,6 +25,16 @@ impl<'a> Service<'a> {
         field_names: &'a [u8],
         field_offsets: &'a [u8],
     ) -> Result<Self, CatalogError> {
+        Self::open_visiting(bytes, field_names, field_offsets, |_, _| {})
+            .map(|(service, _)| service)
+    }
+
+    pub(super) fn open_visiting(
+        bytes: &'a [u8],
+        field_names: &'a [u8],
+        field_offsets: &'a [u8],
+        visit: impl FnMut(&'a str, Operation<'a>),
+    ) -> Result<(Self, &'a str), CatalogError> {
         let map = MapRef::from_bytes_bounded(bytes)?;
         let fields = fields::Fields::new(map)?;
         let shapes = fields.list(CatalogKey::Shapes)?;
@@ -46,8 +56,8 @@ impl<'a> Service<'a> {
             field_names,
             field_offsets,
         };
-        service::validate(&fields, shape_count)?;
-        Ok(service)
+        let name = service::validate(&fields, shape_count, visit)?;
+        Ok((service, name))
     }
     #[cfg(test)]
     fn validate_scanned(self) -> Result<(), CatalogError> {
@@ -62,7 +72,8 @@ impl<'a> Service<'a> {
         self.resources()?.try_for_each(|item| item.map(|_| ()))?;
         self.wire()?.validate()?;
         self.aws_query_compatible()?;
-        self.operations()?.try_for_each(|item| item?.validate())?;
+        self.operations()?
+            .try_for_each(|item| item?.validate().map(|_| ()))?;
         Ok(())
     }
 
