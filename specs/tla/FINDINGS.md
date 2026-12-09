@@ -31,14 +31,29 @@ Model: `work_queue_lease/` (`WorkQueueLease_skew.cfg`)
   `crates/engine/src/inventory/postgres/commit/validation.rs:7`.
 - Resume uses the resumer's `now()`: `work/resume.rs:33`.
 
-**Failure:** a worker whose clock runs ahead reclaims a row whose lease is still
-live by DB time (TLC: `NoTwoBelievedLiveLeases` violated at depth 9, one worker
-clock +1). The generation fence still rejects the superseded holder's
+**Failure:** a *claimer* whose clock runs ahead reclaims a row whose lease is still
+live by DB time (TLC: `NoTwoBelievedLiveLeases` violated, shortest trace 4 states, one
+worker clock +1). The generation fence still rejects the superseded holder's
 renew/release/commit/finish, so DB state stays consistent (`AtMostOneFencedHolder`
 holds), but **two workers do the same AWS work concurrently** during the overlap.
 
-**Fix (suggested, untested):** take claim timestamps from a single clock source,
-e.g. compute `now` with `clock_timestamp()` inside the claim CTE, matching renew.
+*(Review: confirmed with evidence. `$2` comes from `claim_some`
+(`crates/sweep/src/execution/draining/admission.rs:14`) → `now_ms()` = `SystemTime::now()`
+(`draining.rs:297-303`): a local wall clock, passed through unchanged. No other guard
+prevents the reclaim. The fleet coordinator uses the DB clock but fences only the account
+coordinator, and the unguarded claim paths (`lease.rs:42,52,110`) skip it entirely. The
+relevant clock is the claimer's, not the holder's.)*
+
+**Fix (suggested; validated in model only):** take claim timestamps from the DB clock,
+e.g. compute `now` with `clock_timestamp()` inside the claim CTE, matching renew. In the
+model this removes the violation (246,506 distinct, all invariants pass). Resume
+(`resume.rs:33`) has the same mismatch and should get the same fix.
+
+**Related (found in review):** a page continuation writes the keep deadline computed from
+the worker's *copy* of `lease_until` (`inventory/work.rs:251-252`) straight into
+`work_queue.lease_until` (`commit/queue.rs:10`), so it can **lower** a deadline that a
+concurrent renew had just extended. Reachable in the model at Lease 2 and Lease 3; same
+duplicate-work class, no DB safety violation.
 
 ### 1.2 Retained fleet lease can be re-claimed by the same warm service — Bug (confirmed)
 Model: `fleet_lease/` (`FleetLease_retained.cfg`)
@@ -291,7 +306,7 @@ every config.
 | `pipeline_stages/` | Pass (3 specs) | 59 / 279 / 156 | O7–O11 | yes |
 | `projection_outbox/` | Pass (safety + liveness); dest-change config **fails RebuildPersisted** | 39,505 / 10,749 (1.18M larger) | D3 | yes |
 | `control_job_lifecycle/` | Pass (safety + liveness) | 81,843 / 42,711 | D4, D5, D6 | yes |
-| `work_queue_lease/` | Pass synced clocks; **Fail under skew** | 237,804 (9.7M larger) | Bug 1.1 | in progress |
+| `work_queue_lease/` | Pass synced clocks + liveness; **Fail under skew** (4-state trace) | 237,804 / 241,520 (9.7M larger) | Bug 1.1 | yes |
 | `sweep_page/` | Pass | 7,009 / 7,009 | D8, D9, D10, O12 | yes |
 | `fleet_lease/` | Hypothetical fenced + as-built G=C pass; **Fail overlap, reclaim, retained** | 769,159 / 79,897 | Bugs 1.2, 1.3 | yes |
 | `resource_observation/` | Safe core pass; **3 bug properties fail**; pass with guard (D11 still fails) | 1,207 / 1,216 | Bugs 1.4, 1.5; D11, D12 | yes |

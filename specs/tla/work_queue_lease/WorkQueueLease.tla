@@ -51,6 +51,8 @@ VARIABLES
 vars == <<st, gen, agen, until, tok, hl, clock, cgen>>
 
 \* Worker-side clock: the caller-supplied now_ms that claim uses (lease.rs:92,121).
+\* It is the sweep process's SystemTime (crates/sweep/src/execution/draining/admission.rs:14
+\* via draining.rs:297-303), not a database value. Renew uses the database clock.
 ClockOf(w) == clock + (IF w = SkewedWorker THEN SkewAmt ELSE 0)
 
 EmptyHold(i) == [on |-> FALSE, item |-> i, gen |-> 0, tok |-> 0, until |-> 0, obs |-> -1]
@@ -144,23 +146,26 @@ Renew(w) ==
                     ELSE clock + Lease]
     /\ UNCHANGED <<st, gen, agen, tok, hl, clock, cgen>>
 
-\* Non-terminal page commit that keeps the lease (commit.rs:329-345 advance with
+\* Non-terminal page commit that keeps the lease (commit.rs:329-347 advance with
 \* a keep bound; queue.rs:10 ADVANCE with $8 keep_until). The bound is
-\* kept_until = max(obs + lease, current + 1) (work.rs:251-267): monotone.
+\* kept_until = max(obs + lease, W + 1) (inventory/work.rs:251-268), where W is the
+\* WORKER's copy of lease_until (page.lease.lease_until_ms), not the database
+\* value: renew does not update the copy. The stored value OVERWRITES lease_until
+\* (queue.rs:10 SET lease_until = $8), so it can be lower than a renewed DB deadline.
 \* The scope stays Leased, the token advances, and the worker must observe again.
+KeptUntil(w) ==
+    IF hl[w].obs + Lease >= hl[w].until + 1
+    THEN hl[w].obs + Lease ELSE hl[w].until + 1
+
 PageContinue(w) ==
     /\ CommitOK(w)
     /\ tok[hl[w].item] < MaxTok
     /\ st'    = st
     /\ tok'   = [tok   EXCEPT ![hl[w].item] = tok[hl[w].item] + 1]
-    /\ until' = [until EXCEPT ![hl[w].item] =
-                    IF hl[w].obs + Lease >= until[hl[w].item] + 1
-                    THEN hl[w].obs + Lease ELSE until[hl[w].item] + 1]
+    /\ until' = [until EXCEPT ![hl[w].item] = KeptUntil(w)]
     /\ hl'    = [hl EXCEPT ![w] = [on |-> TRUE, item |-> hl[w].item, gen |-> hl[w].gen,
                                    tok |-> tok[hl[w].item] + 1,
-                                   until |-> IF hl[w].obs + Lease >= until[hl[w].item] + 1
-                                             THEN hl[w].obs + Lease
-                                             ELSE until[hl[w].item] + 1,
+                                   until |-> KeptUntil(w),
                                    obs |-> -1]]
     /\ UNCHANGED <<gen, agen, clock, cgen>>
 
@@ -216,16 +221,20 @@ Abandon(w) ==
     /\ UNCHANGED <<st, gen, agen, until, tok, clock, cgen>>
 
 \* RESUME (work/resume.rs:15-39, check_leases 42-66). Allowed only when no
-\* state=1 row has lease_until > now. Then each state=1 row becomes state=0,
-\* generation+1, lease_until=0. resume.rs:33 uses the resumer's clock; modelled
-\* here with the database clock.
-ResumeAll ==
-    /\ \A i \in Items : (st[i] = Leased => (until[i] <= clock /\ gen[i] < MaxGen))
+\* state=1 row has lease_until > r, where r is the resumer's clock: resume.rs:33
+\* passes now()?, the resumer host's SystemTime (work.rs:82-88), not the database
+\* clock. The resumer may run on any host, so r is either the database clock or
+\* the skewed clock. Then each state=1 row becomes state=0, generation+1,
+\* lease_until=0.
+ResumeAt(r) ==
+    /\ \A i \in Items : (st[i] = Leased => (until[i] <= r /\ gen[i] < MaxGen))
     /\ \E i \in Items : st[i] \in {Pending, Leased}
     /\ st'    = [i \in Items |-> IF st[i] = Leased THEN Pending ELSE st[i]]
     /\ gen'   = [i \in Items |-> IF st[i] = Leased THEN gen[i] + 1 ELSE gen[i]]
     /\ until' = [i \in Items |-> IF st[i] = Leased THEN 0 ELSE until[i]]
     /\ UNCHANGED <<agen, tok, hl, clock, cgen>>
+
+ResumeAll == \E r \in {clock, clock + SkewAmt} : ResumeAt(r)
 
 WorkerCommit(w) == PageContinue(w) \/ PageRequeue(w) \/ PageDone(w) \/ Finish(w)
 
