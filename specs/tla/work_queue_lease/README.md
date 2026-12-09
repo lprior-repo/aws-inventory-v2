@@ -6,6 +6,35 @@ Spec: `WorkQueueLease.tla`. Configs: `WorkQueueLease.cfg` (safety, synchronized 
 
 Run with `tlc WorkQueueLease.tla <cfg>` from this directory. `sany WorkQueueLease.tla` parses cleanly.
 
+## Runtime clock parity (finding 1.1)
+
+The PostgreSQL change samples `statement_timestamp()` in the claim statement
+for both expiration and the new deadline, and in the resume locking query
+for expiration. Set `UseDbClock = TRUE` to model that policy. The model step
+is atomic and does not include statement runtime, lock waits, clock steps, or
+the interval before the client receives the lease. Renew already uses DB time.
+Worker observations, local beliefs, commit/finish validation, and deadlines
+written by `PageContinue` still depend on the worker clock or cached lease.
+The combined patch retains the caller observation and proposed bound, but PostgreSQL persists the greater of the existing and proposed deadline and returns that stored value on continuation. References below to an unconditional overwrite describe the historical implementation.
+
+| Config | Meaning | Expected result |
+|---|---|---|
+| `WorkQueueLease.cfg` | DB claim and resume, synchronized | Pass server-live claim/resume and existing safety checks |
+| `WorkQueueLease_live.cfg` | DB claim under original fair progress bounds | Pass liveness |
+| `WorkQueueLease_dbclock_skew.cfg` | DB claim/resume, one worker +1 tick | Pass both server-clock checks and modeled local-belief check |
+| `WorkQueueLease_skew.cfg` | Historical caller-clock claim/resume, one worker +1 tick | Expected local-belief counterexample |
+| `WorkQueueLease_historical_replacement.cfg` | Historical policy, independent action check | Expected server-live replacement counterexample |
+| `WorkQueueLease_historical_resume.cfg` | Historical policy, independent action check | Expected server-live resume-reset counterexample |
+
+A pass is limited to the configured model: two scopes, two workers, a finite
+clock and one positive-skew worker. The server-live properties are stronger
+than merely keeping database writes fenced, but do not make client belief or
+real-time progress guarantees outside these bounds.
+
+The sections below preserve the original worker-clock findings and review
+history. Their descriptions of Claim and Resume refer to the historical
+`UseDbClock = FALSE` mode unless otherwise noted.
+
 ## Source files read
 
 Paths are under `crates/engine/src/inventory/` unless noted.

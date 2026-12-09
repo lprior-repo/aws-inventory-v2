@@ -45,7 +45,7 @@ fn work(sweep: &str, region: &str) -> TestResult<WorkSpec> {
 
 async fn claim(store: &PgStore, sweep: &str, at: i64) -> TestResult<WorkLease> {
     Ok(store
-        .claim(&SweepId::new(sweep.to_owned())?, at, 20)
+        .claim(&SweepId::new(sweep.to_owned())?, at, 60_000)
         .await?
         .ok_or("missing lease")?)
 }
@@ -56,7 +56,7 @@ async fn postgres_work_given_two_regions_when_claimed_then_fenced() -> TestResul
     run(identity).await
 }
 
-async fn identity(store: &PgStore, _: &PgPool, _: &str) -> TestResult {
+async fn identity(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     store
         .seed_works(&[work("s", "us-east-1")?, work("s", "us-west-2")?])
         .await?;
@@ -69,6 +69,7 @@ async fn identity(store: &PgStore, _: &PgPool, _: &str) -> TestResult {
     regions.sort_unstable();
     assert_eq!(regions, ["us-east-1", "us-west-2"]);
     assert!(store.claim(first.sweep(), 119, 20).await?.is_none());
+    expire_leases(pool, first.sweep()).await?;
     let reclaimed = claim(store, "s", 120).await?;
     assert_eq!(reclaimed.scope(), first.scope());
     assert!(matches!(
@@ -128,15 +129,15 @@ async fn postgres_work_given_manifests_when_resumed_then_checked() -> TestResult
     run(resume).await
 }
 
-async fn resume(store: &PgStore, _: &PgPool, _: &str) -> TestResult {
+async fn resume(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let account = AccountId::parse("123456789012")?;
     let sweep = SweepId::new("s".to_owned())?;
     store.seed_works(&[work("s", "us-east-1")?]).await?;
     check_manifest(store, &sweep, &account).await?;
-    check_expired(store, &sweep, &account).await?;
+    check_expired(store, pool, &sweep, &account).await?;
     let now = i64::try_from(std::time::UNIX_EPOCH.elapsed()?.as_millis())?;
     // This case needs a live owner throughout several database round trips.
-    // The 20ms helper remains for tests that deliberately exercise expiry.
+    // The expiry fixture is separately and explicitly dated in PostgreSQL.
     let lease = store
         .claim(&sweep, now, 60_000)
         .await?
@@ -179,6 +180,7 @@ async fn resume_pending_claim(store: &PgStore, pool: &PgPool, url: &str) -> Test
         (second, first)
     };
     store.release_lease(pending).await?;
+    expire_leases(pool, &sweep).await?;
 
     // Keep the later leased row locked so the public resume operation pauses
     // after it has acquired earlier rows in scope-key order. A concurrent
@@ -190,7 +192,7 @@ async fn resume_pending_claim(store: &PgStore, pool: &PgPool, url: &str) -> Test
     .bind(sweep.as_str())
     .fetch_one(&mut *blocker)
     .await?;
-    assert_eq!(locked, (1, 120));
+    assert_eq!(locked, (1, 0));
     let resumer =
         crate::postgres_work::catalog_store::open_store(url, PgWriteConfig::default()).await?;
     let resume_account = account.clone();
@@ -204,7 +206,7 @@ async fn resume_pending_claim(store: &PgStore, pool: &PgPool, url: &str) -> Test
         if !wait_for_lock_wait(
             pool,
             &resume,
-            "SELECT %generation,lease_until FROM work_queue%",
+            "SELECT %generation,lease_until>% AS live FROM work_queue%",
         )
         .await?
         {
@@ -278,8 +280,22 @@ async fn check_manifest(store: &PgStore, sweep: &SweepId, account: &AccountId) -
     Ok(())
 }
 
-async fn check_expired(store: &PgStore, sweep: &SweepId, account: &AccountId) -> TestResult {
+async fn expire_leases(pool: &PgPool, sweep: &SweepId) -> TestResult {
+    sqlx::query("UPDATE inventory.work_queue SET lease_until=0 WHERE sweep_id=$1 AND state=1")
+        .bind(sweep.as_str())
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+async fn check_expired(
+    store: &PgStore,
+    pool: &PgPool,
+    sweep: &SweepId,
+    account: &AccountId,
+) -> TestResult {
     let old = claim(store, "s", 100).await?;
+    expire_leases(pool, sweep).await?;
     store.resume_sweep(sweep, account).await?;
     assert!(matches!(
         store

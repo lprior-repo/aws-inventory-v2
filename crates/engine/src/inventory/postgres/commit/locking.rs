@@ -109,6 +109,9 @@ impl Plan {
                 return Ok(None);
             }
         };
+        // Admission takes the lifecycle gate before coordinator rows. Match
+        // that order and never wait on a coordinator while holding work rows.
+        prepared.validate_coordinators(tx).await?;
         if self.mode == Mode::Shared {
             if !self.concurrent(tx).await? {
                 return Ok(None);

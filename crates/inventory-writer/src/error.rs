@@ -34,7 +34,8 @@ pub(crate) fn unknown() -> StoreError {
 pub(crate) fn definitely_rejected(error: &StoreError) -> bool {
     matches!(
         error,
-        StoreError::StaleLease
+        StoreError::FleetLeaseLost
+            | StoreError::StaleLease
             | StoreError::Invalid(_)
             | StoreError::Catalog(_)
             | StoreError::RuntimeCatalog(_)

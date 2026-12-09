@@ -61,8 +61,9 @@ async fn measure(store: &PgStore, pool: &PgPool, count: u32, mixed: bool) -> Tes
     let mut legacy_elapsed = Vec::new();
     let mut expected = None;
     for sample in 0..WARMUP + SAMPLES {
-        // Each 1ms lease expires at the next logical timestamp, keeping both
-        // APIs on the same priority prefix without a queue reset.
+        // Reset only previously claimed deadlines outside each measured arm.
+        // Real leases use the database clock, not this synthetic API argument.
+        expire_claimed(pool, &sweep).await?;
         let now = i64::from(sample).saturating_mul(2).saturating_add(1_000);
         let pending = if mixed {
             count.saturating_sub(count / 4)
@@ -73,10 +74,11 @@ async fn measure(store: &PgStore, pool: &PgPool, count: u32, mixed: bool) -> Tes
         let (first, rest) = legacy_claim(store, &sweep, now, LIMIT).await?;
         let legacy_ns = start.elapsed().as_nanos();
         let legacy_scopes = verify_legacy_claim(first, rest, u64::from(pending))?;
+        expire_claimed(pool, &sweep).await?;
         let next_now = now.saturating_add(1);
         let start = Instant::now();
         let leases = store
-            .claim_batch_with_depth(&sweep, next_now, 1, LIMIT)
+            .claim_batch_with_depth(&sweep, next_now, 60_000, LIMIT)
             .await?;
         let ns = start.elapsed().as_nanos();
         let generation = i64::from(sample).saturating_add(1).saturating_mul(2);
@@ -109,9 +111,9 @@ async fn legacy_claim(
     now: i64,
     limit: u16,
 ) -> TestResult<(Option<WorkLease>, Vec<WorkLease>)> {
-    let first = store.claim_with_depth(sweep, now, 1).await?;
+    let first = store.claim_with_depth(sweep, now, 60_000).await?;
     let rest = store
-        .claim_batch(sweep, now, 1, limit.saturating_sub(1))
+        .claim_batch(sweep, now, 60_000, limit.saturating_sub(1))
         .await?;
     Ok((first, rest))
 }
@@ -158,6 +160,12 @@ fn work(sweep: &SweepId, index: u32) -> TestResult<WorkSpec> {
     Ok(WorkSpec::new(sweep.clone(), scope, None, Vec::new())?)
 }
 
+async fn expire_claimed(pool: &PgPool, sweep: &SweepId) -> TestResult {
+    sqlx::query("UPDATE inventory.work_queue SET lease_until=0 WHERE sweep_id=$1 AND state=1 AND generation>0")
+        .bind(sweep.as_str()).execute(pool).await?;
+    Ok(())
+}
+
 async fn configure(pool: &PgPool, sweep: &SweepId, mixed: bool) -> TestResult {
     sqlx::query(
         "WITH ordered AS MATERIALIZED (\
@@ -166,7 +174,7 @@ async fn configure(pool: &PgPool, sweep: &SweepId, mixed: bool) -> TestResult {
          UPDATE inventory.work_queue w SET \
          state=CASE WHEN NOT $2::bool THEN 0 WHEN o.ordinal%4=0 THEN 2 \
          WHEN o.ordinal%4=1 THEN 0 ELSE 1 END, \
-         lease_until=CASE WHEN NOT $2::bool THEN 0 WHEN o.ordinal%4=3 THEN 1000000000 \
+         lease_until=CASE WHEN NOT $2::bool THEN 0 WHEN o.ordinal%4=3 THEN 9223372036854775807 \
          WHEN o.ordinal%4=2 THEN 10 ELSE 0 END,last_complete=o.ordinal%17 \
          FROM ordered o WHERE w.sweep_id=$1 AND w.scope_key=o.scope_key",
     )

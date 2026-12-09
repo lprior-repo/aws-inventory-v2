@@ -50,8 +50,7 @@ async fn postgres_candidate_claim_uses_md5_uuid_priority_before_encoded_scope() 
         }
         let rows = sqlx::query(CLAIM)
             .bind(sweep.as_str())
-            .bind(1_i64)
-            .bind(100_i64)
+            .bind(60_000_i64)
             .bind(1_i64)
             .fetch_all(&mut conn)
             .await?;
@@ -61,6 +60,15 @@ async fn postgres_candidate_claim_uses_md5_uuid_priority_before_encoded_scope() 
             .ok_or("claim returned no row")?
             .try_get::<Vec<u8>, _>("scope_key")?;
         assert_eq!(selected, encode_scope(&scope("B")?)?);
+        let deadline: i64 = rows
+            .first()
+            .ok_or("claim returned no row")?
+            .try_get("lease_until")?;
+        let now: i64 =
+            sqlx::query_scalar("SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint")
+                .fetch_one(&mut conn)
+                .await?;
+        assert!(deadline > now, "claim deadline is not in the server future");
         conn.close().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     }
