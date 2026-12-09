@@ -254,14 +254,11 @@ an incompatible or invalid report. `CMDB_BENCH_MACHINE_ID` can supply an explici
 machine identity for paired runs on systems without a discoverable host ID.
 Use the same value only for the same controlled execution environment.
 
-## CI and Moon
+## Local verification with Moon
 
-`.github/workflows/performance-suite.yml` supplies a correctness job plus release
-smoke runs on Linux x86-64, Linux ARM64, macOS and Windows. Manual dispatch runs
-the standard or full matrix in eight shards per family. PostgreSQL shards run
-inside the owned TLS fixture. Jobs upload raw reports and diagnostics even when
-a case fails. Hosted timing results are advisory; correctness and completion
-failures still fail the job.
+Run correctness and smoke checks on the machine doing the verification. The
+repository does not configure hosted GitHub Actions. For performance comparisons,
+keep before/after runs on the same controlled machine and record its platform.
 
 ```sh
 moon run aws-inventory:perf-check

@@ -91,14 +91,15 @@ cargo run --locked -p inventory-harness --bin inventory-harness -- postgres fixt
   cargo test --locked --features fleet --test integration fleet_e2e:: -- --ignored --test-threads=1
 ```
 
-### Optional Moon tasks
+### Local verification with Moon
 
 Install [Moon 2.6.6](https://github.com/moonrepo/moon/releases/tag/v2.6.6)
 (or run `proto install moon` with proto already installed). With rustup's Cargo on `PATH`, Moon uses the existing Rust 1.100.0
 `rust-toolchain.toml` pin and does not install another Rust toolchain. Cargo remains usable without Moon.
 
-After the Git LFS and model submodule setup above, use the same commands
-locally or in CI:
+GitHub Actions are not configured for this repository. After the Git LFS and
+model submodule setup above, run the relevant checks on your machine or an
+owned build VM:
 
 ```bash
 moon run aws-inventory:catalog-bootstrap  # Before the first check, or when catalog inputs change
