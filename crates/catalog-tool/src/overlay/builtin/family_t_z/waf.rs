@@ -1,8 +1,10 @@
 use super::super::service;
-use super::{defer, deny, waf_plans_1, waf_plans_2};
+use super::{bind, defer, deny, inventory, path, paths, token};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, Scope, ServiceOverlay},
+    overlay::{
+        FixedValue, Identity, NameError, OperationOverlay, Paginator, Scope, ServiceOverlay,
+    },
 };
 
 enum ClassicWaf {
@@ -51,7 +53,16 @@ fn overlay_for(waf: ClassicWaf) -> Result<ServiceOverlay, NameError> {
         ("DeleteSqlInjectionMatchSet", deny(DenyReason::Mutating)),
         ("DeleteWebACL", deny(DenyReason::Mutating)),
         ("DeleteXssMatchSet", deny(DenyReason::Mutating)),
-        ("GetByteMatchSet", waf_plans_1::get_byte_match_set(scope)?),
+        (
+            "GetByteMatchSet",
+            get(
+                scope,
+                "ByteMatchSet",
+                "ByteMatchSetId",
+                "ListByteMatchSets",
+                &["ByteMatchSetId", "Name"],
+            )?,
+        ),
         (
             "GetChangeToken",
             defer(
@@ -64,8 +75,26 @@ fn overlay_for(waf: ClassicWaf) -> Result<ServiceOverlay, NameError> {
                 "Missing executable inventory binding for ChangeToken: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
             ),
         ),
-        ("GetGeoMatchSet", waf_plans_1::get_geo_match_set(scope)?),
-        ("GetIPSet", waf_plans_1::get_ip_set(scope)?),
+        (
+            "GetGeoMatchSet",
+            get(
+                scope,
+                "GeoMatchSet",
+                "GeoMatchSetId",
+                "ListGeoMatchSets",
+                &["GeoMatchSetId", "Name"],
+            )?,
+        ),
+        (
+            "GetIPSet",
+            get(
+                scope,
+                "IPSet",
+                "IPSetId",
+                "ListIPSets",
+                &["IPSetId", "Name"],
+            )?,
+        ),
         (
             "GetLoggingConfiguration",
             defer(
@@ -78,20 +107,62 @@ fn overlay_for(waf: ClassicWaf) -> Result<ServiceOverlay, NameError> {
                 "Missing executable inventory binding for ResourceArn: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
             ),
         ),
-        ("GetRateBasedRule", waf_plans_1::get_rate_based_rule(scope)?),
+        (
+            "GetRateBasedRule",
+            get(
+                scope,
+                "Rule",
+                "RuleId",
+                "ListRateBasedRules",
+                &["RuleId", "Name", "MetricName", "RateKey", "RateLimit"],
+            )?,
+        ),
         (
             "GetRateBasedRuleManagedKeys",
             defer(
                 "Missing executable inventory binding for RuleId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
             ),
         ),
-        ("GetRegexMatchSet", waf_plans_1::get_regex_match_set(scope)?),
+        (
+            "GetRegexMatchSet",
+            get(
+                scope,
+                "RegexMatchSet",
+                "RegexMatchSetId",
+                "ListRegexMatchSets",
+                &["RegexMatchSetId", "Name"],
+            )?,
+        ),
         (
             "GetRegexPatternSet",
-            waf_plans_1::get_regex_pattern_set(scope)?,
+            get(
+                scope,
+                "RegexPatternSet",
+                "RegexPatternSetId",
+                "ListRegexPatternSets",
+                &["RegexPatternSetId", "Name"],
+            )?,
         ),
-        ("GetRule", waf_plans_1::get_rule(scope)?),
-        ("GetRuleGroup", waf_plans_1::get_rule_group(scope)?),
+        (
+            "GetRule",
+            get(
+                scope,
+                "Rule",
+                "RuleId",
+                "ListRules",
+                &["RuleId", "Name", "MetricName"],
+            )?,
+        ),
+        (
+            "GetRuleGroup",
+            get(
+                scope,
+                "RuleGroup",
+                "RuleGroupId",
+                "ListRuleGroups",
+                &["RuleGroupId", "Name", "MetricName"],
+            )?,
+        ),
         (
             "GetSampledRequests",
             defer(
@@ -100,14 +171,44 @@ fn overlay_for(waf: ClassicWaf) -> Result<ServiceOverlay, NameError> {
         ),
         (
             "GetSizeConstraintSet",
-            waf_plans_1::get_size_constraint_set(scope)?,
+            get(
+                scope,
+                "SizeConstraintSet",
+                "SizeConstraintSetId",
+                "ListSizeConstraintSets",
+                &["SizeConstraintSetId", "Name"],
+            )?,
         ),
         (
             "GetSqlInjectionMatchSet",
-            waf_plans_1::get_sql_injection_match_set(scope)?,
+            get(
+                scope,
+                "SqlInjectionMatchSet",
+                "SqlInjectionMatchSetId",
+                "ListSqlInjectionMatchSets",
+                &["SqlInjectionMatchSetId", "Name"],
+            )?,
         ),
-        ("GetWebACL", waf_plans_1::get_web_acl(scope)?),
-        ("GetXssMatchSet", waf_plans_1::get_xss_match_set(scope)?),
+        (
+            "GetWebACL",
+            get(
+                scope,
+                "WebACL",
+                "WebACLId",
+                "ListWebACLs",
+                &["WebACLId", "Name", "MetricName", "WebACLArn"],
+            )?,
+        ),
+        (
+            "GetXssMatchSet",
+            get(
+                scope,
+                "XssMatchSet",
+                "XssMatchSetId",
+                "ListXssMatchSets",
+                &["XssMatchSetId", "Name"],
+            )?,
+        ),
         (
             "ListActivatedRulesInRuleGroup",
             defer(
@@ -116,37 +217,37 @@ fn overlay_for(waf: ClassicWaf) -> Result<ServiceOverlay, NameError> {
         ),
         (
             "ListByteMatchSets",
-            waf_plans_1::list_byte_match_sets(scope)?,
+            list(scope, "ByteMatchSets", "ByteMatchSetId")?,
         ),
-        ("ListGeoMatchSets", waf_plans_1::list_geo_match_sets(scope)?),
-        ("ListIPSets", waf_plans_1::list_ip_sets(scope)?),
+        (
+            "ListGeoMatchSets",
+            list(scope, "GeoMatchSets", "GeoMatchSetId")?,
+        ),
+        ("ListIPSets", list(scope, "IPSets", "IPSetId")?),
         (
             "ListLoggingConfigurations",
             defer(
                 "The documented response is aggregate, reference, operational history, or a singleton without an exact returned resource identity; it is not an executable resource enumeration.",
             ),
         ),
-        (
-            "ListRateBasedRules",
-            waf_plans_1::list_rate_based_rules(scope)?,
-        ),
+        ("ListRateBasedRules", list(scope, "Rules", "RuleId")?),
         (
             "ListRegexMatchSets",
-            waf_plans_2::list_regex_match_sets(scope)?,
+            list(scope, "RegexMatchSets", "RegexMatchSetId")?,
         ),
         (
             "ListRegexPatternSets",
-            waf_plans_2::list_regex_pattern_sets(scope)?,
+            list(scope, "RegexPatternSets", "RegexPatternSetId")?,
         ),
-        ("ListRuleGroups", waf_plans_2::list_rule_groups(scope)?),
-        ("ListRules", waf_plans_2::list_rules(scope)?),
+        ("ListRuleGroups", list(scope, "RuleGroups", "RuleGroupId")?),
+        ("ListRules", list(scope, "Rules", "RuleId")?),
         (
             "ListSizeConstraintSets",
-            waf_plans_2::list_size_constraint_sets(scope)?,
+            list(scope, "SizeConstraintSets", "SizeConstraintSetId")?,
         ),
         (
             "ListSqlInjectionMatchSets",
-            waf_plans_2::list_sql_injection_match_sets(scope)?,
+            list(scope, "SqlInjectionMatchSets", "SqlInjectionMatchSetId")?,
         ),
         (
             "ListSubscribedRuleGroups",
@@ -160,8 +261,11 @@ fn overlay_for(waf: ClassicWaf) -> Result<ServiceOverlay, NameError> {
                 "Tag-only response omits the resource identity; the runtime does not yet merge bound-parent identity into complete tag-only observations.",
             ),
         ),
-        ("ListWebACLs", waf_plans_2::list_web_ac_ls(scope)?),
-        ("ListXssMatchSets", waf_plans_2::list_xss_match_sets(scope)?),
+        ("ListWebACLs", list(scope, "WebACLs", "WebACLId")?),
+        (
+            "ListXssMatchSets",
+            list(scope, "XssMatchSets", "XssMatchSetId")?,
+        ),
         ("PutLoggingConfiguration", deny(DenyReason::Mutating)),
         ("PutPermissionPolicy", deny(DenyReason::Mutating)),
         ("TagResource", deny(DenyReason::Mutating)),
@@ -192,4 +296,36 @@ fn overlay_for(waf: ClassicWaf) -> Result<ServiceOverlay, NameError> {
         ]);
     }
     service(key, operations)
+}
+
+fn get(
+    scope: Scope,
+    output: &str,
+    key: &str,
+    list_operation: &str,
+    queryable: &[&str],
+) -> Result<OperationOverlay, NameError> {
+    let mut operation = inventory(
+        output,
+        Identity::Key(paths(&[key])?),
+        Paginator::None,
+        scope,
+    )?;
+    operation.queryable = paths(queryable)?;
+    bind(&mut operation, key, list_operation, key)?;
+    Ok(operation)
+}
+
+fn list(scope: Scope, output: &str, key: &str) -> Result<OperationOverlay, NameError> {
+    let mut operation = inventory(
+        output,
+        Identity::Key(paths(&[key])?),
+        token("NextMarker", "NextMarker")?,
+        scope,
+    )?;
+    operation.queryable = paths(&[key, "Name"])?;
+    operation
+        .fixed
+        .insert(path("Limit")?, FixedValue::Integer(100));
+    Ok(operation)
 }
