@@ -168,6 +168,13 @@ pub trait ProjectionStore: Send + Sync {
         &self,
         ack: ProjectionAck,
     ) -> impl Future<Output = Result<u64, StoreError>> + Send;
+    /// Acknowledge an exact rebuild revision and persist its destination atomically.
+    /// An obsolete revision does not change the stored destination.
+    fn ack_projection_rebuild(
+        &self,
+        revision: i64,
+        identity: &ProjectionIdentity,
+    ) -> impl Future<Output = Result<u64, StoreError>> + Send;
     fn begin_projection_snapshot(
         &self,
     ) -> impl Future<Output = Result<Self::Snapshot, StoreError>> + Send;

@@ -96,11 +96,23 @@ pub(super) async fn rebuild_graph<S: ProjectionStore, G: GraphBackend>(
     if !nodes_done || !edges_done {
         return Ok(None);
     }
-    Ok(Some(
-        store
-            .ack_projection(ProjectionAck::full_rebuild(marker.revision)?)
-            .await?,
-    ))
+    let acknowledged = match client.target_identity() {
+        Some((endpoint, graph)) => {
+            let identity = ProjectionIdentity {
+                endpoint: endpoint.to_owned(),
+                graph: graph.to_owned(),
+            };
+            store
+                .ack_projection_rebuild(marker.revision, &identity)
+                .await?
+        }
+        None => {
+            store
+                .ack_projection(ProjectionAck::full_rebuild(marker.revision)?)
+                .await?
+        }
+    };
+    Ok(Some(acknowledged))
 }
 
 #[derive(Clone, Copy)]

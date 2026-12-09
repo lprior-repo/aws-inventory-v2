@@ -1,5 +1,17 @@
 # Projection outbox delivery (Postgres -> graph store) TLA+ model
 
+## Current acknowledgement contract
+
+The matching rebuild acknowledgement now stores the destination identity
+in the same PostgreSQL transaction that removes the rebuild marker. A stale
+revision changes neither. The destination configuration with
+AtomicRebuildAck enabled passes RebuildPersisted over 10,482 distinct states.
+The split-ack mutation still fails RebuildPersisted over 10,749 states.
+The prior crash-window analysis below is retained as historical evidence;
+it describes AtomicRebuildAck disabled. This does not model all graph or
+delivery-lock failure modes.
+
+
 Files:
 - `ProjectionOutbox.tla` - the spec (source references in the header comment and on each action)
 - `ProjectionOutbox.cfg` - default TLC config (2 keys, 3 writes, 1 rebuild request, 2 crashes, no destination change)

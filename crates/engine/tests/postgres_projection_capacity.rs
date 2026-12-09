@@ -89,3 +89,68 @@ async fn minimum_projection_pool_keeps_capacity_for_snapshots_and_acknowledgemen
     })
     .await
 }
+
+#[tokio::test]
+async fn rebuild_ack_persists_destination_only_for_the_current_revision() -> TestResult {
+    use inventory_engine::inventory::ProjectionIdentity;
+
+    with_store(2, async |store| {
+        let original = ProjectionIdentity {
+            endpoint: "redis://127.0.0.1:1".into(),
+            graph: "original".into(),
+        };
+        let destination = ProjectionIdentity {
+            endpoint: "redis://127.0.0.1:2".into(),
+            graph: "destination".into(),
+        };
+        store.write_projection_identity(&original).await?;
+        store.mark_projection_rebuild_required().await?;
+        store.request_graph_rebuild().await?;
+        let stale = store.drain_projection(1).await?;
+        let stale = stale
+            .first()
+            .ok_or("missing first rebuild marker")?
+            .revision;
+
+        store.request_graph_rebuild().await?;
+        let current = store.drain_projection(1).await?;
+        let current = current
+            .first()
+            .ok_or("missing second rebuild marker")?
+            .revision;
+        assert_ne!(stale, current);
+        assert_eq!(store.ack_projection_rebuild(stale, &destination).await?, 0);
+        assert_eq!(
+            store.read_projection_identity().await?,
+            Some(original.clone())
+        );
+        assert!(store.projection_state().await?.rebuild_required);
+
+        let invalid = ProjectionIdentity {
+            endpoint: "redis://127.0.0.1:2".into(),
+            graph: "invalid\nname".into(),
+        };
+        assert!(
+            store
+                .ack_projection_rebuild(current, &invalid)
+                .await
+                .is_err()
+        );
+        assert_eq!(store.read_projection_identity().await?, Some(original));
+        let pending = store.drain_projection(1).await?;
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending.first().map(|entry| entry.revision), Some(current));
+        assert!(store.projection_state().await?.rebuild_required);
+
+        assert_eq!(
+            store.ack_projection_rebuild(current, &destination).await?,
+            1
+        );
+        let status = store.projection_state().await?;
+        assert_eq!(status.pending, 0);
+        assert!(!status.rebuild_required);
+        assert_eq!(store.read_projection_identity().await?, Some(destination));
+        Ok(())
+    })
+    .await
+}
