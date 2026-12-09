@@ -435,6 +435,8 @@ struct OperationsWorker {
     thread: Option<JoinHandle<()>>,
 }
 
+const OPERATIONS_WORKER_STACK: usize = 2 * 1024 * 1024;
+
 /// Serve operations refreshes until asked to stop or the panel goes away.
 fn serve(receiver: Receiver<Command>, events: SyncSender<ResultEvent>, signal: SignalToUI) {
     let runtime = Builder::new_current_thread().enable_all().build();
@@ -467,21 +469,25 @@ fn serve(receiver: Receiver<Command>, events: SyncSender<ResultEvent>, signal: S
 }
 
 impl OperationsWorker {
-    fn start(signal: SignalToUI) -> Self {
+    fn start(signal: SignalToUI) -> Result<Self, String> {
+        Self::start_with_stack(signal, OPERATIONS_WORKER_STACK)
+    }
+
+    /// Starts the worker thread. A thread the operating system refuses to start
+    /// must not panic the UI thread, so the refusal is returned with its reason.
+    fn start_with_stack(signal: SignalToUI, stack: usize) -> Result<Self, String> {
         let (commands, receiver) = mpsc::sync_channel(1);
         let (events, results) = mpsc::sync_channel(1);
-        // A thread the operating system refuses to start must not panic the UI
-        // thread. The closure takes the command receiver with it, so a refused
-        // start leaves a worker whose `refresh` reports that it has stopped.
         let thread = thread::Builder::new()
             .name("cmdb-operations-worker".to_owned())
+            .stack_size(stack)
             .spawn(move || serve(receiver, events, signal))
-            .ok();
-        Self {
+            .map_err(|error| format!("Operations worker could not start · {error}"))?;
+        Ok(Self {
             commands,
             results: Some(results),
-            thread,
-        }
+            thread: Some(thread),
+        })
     }
 
     fn refresh(
@@ -615,10 +621,15 @@ impl OperationsPanel {
         {
             self.worker = None;
         }
-        let worker = self
-            .worker
-            .get_or_insert_with(|| OperationsWorker::start(SignalToUI::default()));
-        match worker.refresh(target, request, self.queue_view.clone()) {
+        let started = match self.worker.as_mut() {
+            Some(worker) => worker.refresh(target, request, self.queue_view.clone()),
+            None => OperationsWorker::start(SignalToUI::default()).and_then(|worker| {
+                let outcome = worker.refresh(target, request, self.queue_view.clone());
+                self.worker = Some(worker);
+                outcome
+            }),
+        };
+        match started {
             Ok(()) => {
                 self.next_request = request;
                 self.in_flight = Some(request);

@@ -574,23 +574,39 @@ fn empty_queue_suggests_clearing_search_or_filter_when_searching() {
 }
 
 #[test]
-fn a_worker_whose_thread_never_started_reports_that_it_stopped() {
-    // When the operating system refuses the worker's thread, `start` drops the
-    // closure and with it the command receiver. The result receiver stays, but
-    // its sender went with the closure, so it reads as disconnected too.
-    let (commands, receiver) = mpsc::sync_channel(1);
-    drop(receiver);
-    let (events, results) = mpsc::sync_channel(1);
-    drop(events);
-    let worker = OperationsWorker {
-        commands,
-        results: Some(results),
-        thread: None,
+fn given_a_stack_size_the_system_refuses_when_starting_then_the_refusal_is_returned()
+-> Result<(), Box<dyn std::error::Error>> {
+    // 256 TiB is far past what the operating system will reserve for a thread,
+    // so this is a real refusal and not a modelled one.
+    let Err(error) = OperationsWorker::start_with_stack(SignalToUI::default(), 1 << 48) else {
+        return Err("a refused thread must not start a worker".into());
     };
-    assert_eq!(
-        worker.refresh("sweep-1".to_owned(), 1, view(OutcomeFilter::All, "")),
-        Err("Operations worker stopped".to_owned())
+    assert!(
+        error.starts_with("Operations worker could not start · "),
+        "{error}"
     );
-    assert!(worker.is_finished());
-    assert!(worker.try_result().is_err(), "results channel still open");
+    Ok(())
+}
+
+#[test]
+fn given_a_stack_size_the_system_allows_when_starting_then_the_worker_serves_and_stops()
+-> Result<(), Box<dyn std::error::Error>> {
+    let worker = OperationsWorker::start_with_stack(SignalToUI::default(), 1 << 20)?;
+    assert!(!worker.is_finished());
+    let Ok(None) = worker.try_result() else {
+        return Err("a started worker must have an empty, open result queue".into());
+    };
+    Ok(())
+}
+
+#[test]
+fn given_a_full_command_queue_when_refreshing_then_the_second_refresh_is_refused()
+-> Result<(), Box<dyn std::error::Error>> {
+    let worker = OperationsWorker::start(SignalToUI::default())?;
+    worker.refresh("sweep-1".to_owned(), 1, view(OutcomeFilter::All, ""))?;
+    let Err(error) = worker.refresh("sweep-2".to_owned(), 2, view(OutcomeFilter::All, "")) else {
+        return Err("a second refresh must be refused while the first is queued".into());
+    };
+    assert_eq!(error, "An operations refresh is already queued");
+    Ok(())
 }
