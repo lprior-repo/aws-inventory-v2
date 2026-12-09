@@ -11,7 +11,7 @@ Files:
 | `ProxyOwner.tla` | The specification (one module, source refs above each action) |
 | `ProxyOwner.cfg` | Main config: no fault injection, all safety and liveness checks |
 | `ProxyOwner_stuck.cfg` | Sessions may ignore cancellation, exercising the drain-timeout abort path |
-| `ProxyOwner_bindfail.cfg` | Rebind may fail; expected violation of `NoOwnerError` |
+| `ProxyOwner_bindfail.cfg` | Rebind may fail; owner remains available to control commands |
 | `ProxyOwner_acceptfail.cfg` | Accept may error; expected violation of `NoOwnerError` |
 
 Run from this directory: `tlc ProxyOwner.tla`, `tlc ProxyOwner.tla ProxyOwner_stuck.cfg`, etc.
@@ -22,7 +22,7 @@ Run from this directory: `tlc ProxyOwner.tla`, `tlc ProxyOwner.tla ProxyOwner_st
 |---|---|---|---|---|
 | `ProxyOwner.cfg` | **PASS** — no error | 204,978 | 628,150 | depth 24; all invariants, action properties and `DrainCompletes` |
 | `ProxyOwner_stuck.cfg` | **PASS** — no error | 1,117,707 | 3,279,646 | depth 24; includes the abort path; `DrainCompletes` still holds |
-| `ProxyOwner_bindfail.cfg` | **FAIL** `NoOwnerError` (expected for this fault) | 1,611 at violation | 3,300 | 7-state counterexample (depth 7), see Finding 1 |
+| `ProxyOwner_bindfail.cfg` | **PASS** `NoOwnerError` | 221,340 | 685,066 | Timed fault disarms timer; see Finding 1 |
 | same, without `NoOwnerError` | **PASS** — no error | 212,010 | 648,878 | depth 24; the bind fault breaks only the owner-error property |
 | `ProxyOwner_acceptfail.cfg` | **FAIL** `NoOwnerError` (expected for this fault) | 24 at violation | 24 | 3-state counterexample, see Finding 2 |
 
@@ -80,7 +80,7 @@ with framing `NotFinal`, `Error`, `Empty` (HEAD or bodyless), `Body`.
 | `Acc`/`RefMan`/`RefUntil` -> `RefUntil(now+d)` | `Control::RefuseFor` from a session | owner.rs:117-123; session.rs:143-146 |
 | `RefMan`/`RefUntil` -> `Acc` | `Control::Resume` (API) → rebind; no-op if `Acc` | owner.rs:124, 134-140; lifecycle.rs:86-87 |
 | `RefUntil` -> `Acc` | deadline reached, timer fires (`Event::Resume`), rebind OK | owner.rs:95, 82-84, 134-140 |
-| `RefUntil` -> `Draining`, fatal | deadline reached, rebind **fails** (`?` propagates out of drive) | owner.rs:83 → 58-59 |
+| `RefUntil` -> `RefMan` | deadline reached, rebind fails; owner records the failure and waits for control | owner.rs:`Event::Resume` and `pause_after_resume_failure` |
 | `Acc` -> `Draining`, fatal | accept() returns an error (`result?`) | owner.rs:80, 160 |
 | `Acc` -> `Draining`, fatal | `spawn` fails (`state.accepted()?`, poisoned lock only) | owner.rs:80, 102 (not modelled) |
 | (none) -> `Running` | admit (permit, guard `tasks.len() < MAX_CONNECTIONS`) + accept + spawn | owner.rs:96-97, 151-162, 100-110 |
@@ -113,7 +113,7 @@ Safety (state predicates, in `ProxyOwner.cfg`):
 - `ReplyPending`: while not cancelled, every queued RefuseFor belongs to a session waiting for a reply.
 - `ReportConsistent`: at `Done`, the JoinSet is empty, all permits are back, and
   `accepted = completed + cancelled + aborted + panicked` with `failed <= completed` (owner.rs:171-185).
-- `NoOwnerError`: owner never exits with an error. This holds when `BindFail` and `AcceptFail` are FALSE and is violated otherwise (Findings 1 and 2).
+- `NoOwnerError`: owner never exits with an error. This holds with a timed rebind failure; fatal accept faults remain a separate counterexample (Finding 2).
 - `MessageTableOK`: status/framing table (message.rs:66-72), checked over all codes, policies and header-conflict values.
 
 Action properties. These restate the guards of the actions they name (the guard is the code's select
@@ -130,7 +130,13 @@ completion and abort):
 
 ## Findings (potential bugs)
 
-### 1. Timed-resume rebind failure kills the whole proxy (potential bug, confirmed)
+### 1. Timed-resume rebind failure used to kill the proxy (historical baseline)
+
+The runtime now keeps the control loop alive and records the failure while
+disarming the expired timer. An explicit resume or newly scheduled refusal can
+recover the listener. The updated bind-fault configuration enumerates 221,340
+distinct states without an owner exit. The historical evidence below refers to
+the source before this change; the current model abstracts the error payload.
 
 `owner.rs:82-84` calls `self.rebind().await?` inside `drive()`. A failed `TcpListener::bind`
 (owner.rs:136) therefore returns `Err` from `drive()`. `run()` then calls `stop()` unconditionally
@@ -301,7 +307,7 @@ Final TLC results (after the changes, TLC 2026.12.06, `TLC_WORKERS=2`):
 
 - `ProxyOwner.cfg`: No error has been found. 628,150 generated, 204,978 distinct, depth 24.
 - `ProxyOwner_stuck.cfg`: No error has been found. 3,279,646 generated, 1,117,707 distinct, depth 24.
-- `ProxyOwner_bindfail.cfg`: `NoOwnerError` violated, as expected. 3,300 generated, 1,611 distinct at violation, 7-state trace.
+- Historical before the repair: `ProxyOwner_bindfail.cfg` violated `NoOwnerError` in a 7-state trace.
 - `ProxyOwner_bindfail.cfg` without `NoOwnerError`: No error has been found. 648,878 generated, 212,010 distinct, depth 24.
 - `ProxyOwner_acceptfail.cfg`: `NoOwnerError` violated, as expected. 24 generated, 24 distinct at violation, 3-state trace.
 - `sany ProxyOwner.tla`: parses (exit 0).

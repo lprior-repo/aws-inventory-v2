@@ -286,11 +286,9 @@ CmdResume ==
        \/ (intake # "Acc" /\ BindFail /\ intake' = intake)
     /\ UNCHANGED <<clock, clientsLeft, pending, refusedConn, apiBudget, phase, fatal, deadline, ctxCancel, sessVars, ctrVars>>
 
-\* owner.rs:95 and owner.rs:82-84: timer-driven resume. The rebind error is propagated with `?`
-\* (owner.rs:83), so a failed rebind here ends drive() with Err, i.e. the whole owner is FATAL
-\* (stop() then runs; shutdown returns Err). Property NoOwnerError is violated when BindFail.
-\* ctxCancel models the owner's child token (owner.rs:65 in stop()), not the Proxy root, which
-\* stays uncancelled; the model only needs it for session cancellation and the Shutdown guard.
+\* Timed resume: when rebind fails the listener stays closed and the owner
+\* disarms the timer by switching to manual refusal. The report's specific
+\* last_error payload is outside this model (fatal models owner exit only).
 ResumeTimerOK ==
     /\ phase = "Driving" /\ ctxCancel = FALSE /\ NoHigherReady /\ ResumeDue
     /\ intake' = "Acc"
@@ -299,9 +297,8 @@ ResumeTimerOK ==
 ResumeTimerFail ==
     /\ BindFail
     /\ phase = "Driving" /\ ctxCancel = FALSE /\ NoHigherReady /\ ResumeDue
-    /\ phase' = "Draining" /\ fatal' = TRUE /\ ctxCancel' = TRUE
-    /\ DropListener("RefMan")
-    /\ UNCHANGED <<clock, clientsLeft, apiBudget, deadline, cmds, sessVars, ctrVars>>
+    /\ intake' = "RefMan"
+    /\ UNCHANGED <<envVars, phase, fatal, deadline, ctxCancel, cmds, sessVars, ctrVars>>
 
 \* owner.rs:96-97, 151-162, 100-110: admit() acquires a permit (owner.rs:155-159), accepts
 \* (owner.rs:160), then spawn() (owner.rs:100-110) counts it and spawns the session with the permit.

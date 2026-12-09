@@ -80,7 +80,9 @@ impl Owner {
                 Event::Accepted(result) => self.spawn(result?)?,
                 Event::Command(Some(command)) => self.command(command).await,
                 Event::Resume => {
-                    self.rebind().await?;
+                    if let Err(error) = self.rebind().await {
+                        pause_after_resume_failure(&mut self.intake, &mut self.report, error);
+                    }
                 }
             }
         }
@@ -148,6 +150,17 @@ impl Owner {
     }
 }
 
+fn pause_after_resume_failure(
+    intake: &mut ListenerState,
+    report: &mut DrainReport,
+    error: ProxyError,
+) {
+    // Disable the expired timer. The owner still accepts control commands, so
+    // an explicit Resume or a new timed refusal can recover the listener.
+    *intake = ListenerState::Refusing(ResumePolicy::Manual);
+    report.last_error = Some(error);
+}
+
 async fn admit(intake: &ListenerState, permits: &Arc<Semaphore>) -> Admitted {
     let ListenerState::Accepting(listener) = intake else {
         return std::future::pending().await;
@@ -181,5 +194,28 @@ impl DrainReport {
             Err(error) if error.is_panic() => self.panicked = self.panicked.saturating_add(1),
             Err(_) => self.aborted = self.aborted.saturating_add(1),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timed_resume_failure_disarms_the_timer_and_preserves_the_error() {
+        let mut intake = ListenerState::Refusing(ResumePolicy::Until(Instant::now()));
+        let mut report = DrainReport::default();
+        let error = std::io::Error::other("injected listener failure").into();
+
+        pause_after_resume_failure(&mut intake, &mut report, error);
+
+        assert!(matches!(
+            intake,
+            ListenerState::Refusing(ResumePolicy::Manual)
+        ));
+        assert_eq!(
+            report.last_error.map(|error| error.to_string()),
+            Some("injected listener failure".into())
+        );
     }
 }
