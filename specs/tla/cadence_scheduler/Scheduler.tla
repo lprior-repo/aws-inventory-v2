@@ -215,6 +215,12 @@ StalestFirstAtStart ==
        \A i \in 1..(Len(order') - 1) :
          KeyOf(last', order'[i]) < KeyOf(last', order'[i + 1])]_vars
 
+\* A fresh pass visits each configured profile; deferred rounds may be shorter.
+FreshPassContainsAllProfiles ==
+  [][(passes' = passes + 1) =>
+       /\ Len(order') = Cardinality(Profiles)
+       /\ {order'[i] : i \in 1..Len(order')} = Profiles]_vars
+
 \* A pass's order is a duplicate-free sequence of profiles (cursor walks it once).
 PassOrderDistinct ==
   phase = "Pass" =>

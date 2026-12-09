@@ -104,6 +104,16 @@ BeginMore ==
   /\ morePending' = TRUE
   /\ UNCHANGED <<loaded, hasNodes, estErr, invErr, loading, users, pending, hasMore>>
 
+(* UI reserves a page via begin_more; if the worker is absent or the
+   channel rejects load_more, request_more immediately applies an error with
+   has_more = false. This is not a worker delivery and can run while an earlier
+   refresh still has a valid delivery: app/requests.rs:10-29,
+   worker.rs:228-235, data/mod.rs:181-201. *)
+BeginMoreRejected ==
+  /\ ~loading /\ hasMore /\ ~morePending
+  /\ morePending' = FALSE /\ hasMore' = FALSE /\ invErr' = TRUE
+  /\ UNCHANGED <<loaded, hasNodes, estErr, loading, users, pending>>
+
 (* Snapshot{error}, no estate event (queries.rs:55-58; table/state.rs:37-55).
    apply_snapshot_data: set_loading(false), replace_page(.., false) (clears more_pending
    and has_more), set_error(Some). *)
@@ -149,7 +159,7 @@ PageMoreDeliver ==
 \* Worker deliveries: the outcome of the latest refresh
 WorkerDeliver == SnapshotErr \/ SnapshotOkReloaded \/ SnapshotOkReclassified
 
-Next == UserLoadOk \/ UserLoadFail \/ BeginMore \/ WorkerDeliver \/ PageMoreDeliver
+Next == UserLoadOk \/ UserLoadFail \/ BeginMore \/ WorkerDeliver \/ PageMoreDeliver \/ BeginMoreRejected
 
 Spec == Init /\ [][Next]_vars
           /\ WF_vars(WorkerDeliver) /\ WF_vars(PageMoreDeliver)
@@ -189,6 +199,10 @@ LoadedMonotone == [][loaded => loaded']_vars
 
 \* Liveness: the map eventually leaves Loading once the worker delivers
 LiveLoading == [](Shown = "Loading" => <>(Shown /= "Loading"))
+
+(* Rejection cannot leave the table waiting for a request it never sent. *)
+PageEnqueueFailureIsTerminal ==
+  [][BeginMoreRejected => (~morePending' /\ ~hasMore' /\ invErr' /\ pending' = pending)]_vars
 
 \* OBSERVATION (not a safety requirement; expected to FAIL, see README):
 \* a refresh started while an estate error is stored keeps showing
