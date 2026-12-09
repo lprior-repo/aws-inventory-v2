@@ -18,7 +18,10 @@ impl SliceBudget {
     }
 
     pub(super) fn exhausted(self, now_ms: i64) -> bool {
-        self.deadline_ms.is_some_and(|deadline| now_ms >= deadline)
+        match self.deadline_ms {
+            Some(deadline) => now_ms >= deadline,
+            None => false,
+        }
     }
 }
 
