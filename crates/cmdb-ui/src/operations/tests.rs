@@ -113,3 +113,39 @@ fn empty_search_names_the_loaded_outcome_and_needle() {
     let unswept = report(view(OutcomeFilter::All, ""), 0, 0, 0);
     assert_eq!(empty_queue(&unswept), "No API check results saved");
 }
+
+#[test]
+fn worker_queue_distinguishes_full_from_disconnect() -> Result<(), &'static str> {
+    let (commands, queued) = mpsc::sync_channel(1);
+    let worker = OperationsWorker {
+        commands,
+        results: None,
+        thread: None,
+    };
+    let old = view(OutcomeFilter::All, "old");
+    let new = view(OutcomeFilter::Failed, "new");
+    worker
+        .refresh("A".to_owned(), 1, old)
+        .map_err(|_| "first refresh rejected")?;
+    assert!(matches!(
+        worker.refresh("B".to_owned(), 2, new.clone()),
+        Err(TrySendError::Full(Command::Refresh { request: 2, .. }))
+    ));
+    let command = queued.try_recv().map_err(|_| "first refresh lost")?;
+    assert!(matches!(command, Command::Refresh { request: 1, .. }));
+    worker
+        .refresh("B".to_owned(), 2, new)
+        .map_err(|_| "latest refresh was not admitted after dequeue")?;
+    let command = queued.try_recv().map_err(|_| "latest refresh lost")?;
+    assert!(matches!(
+        command,
+        Command::Refresh { request: 2, target, view }
+            if target == "B" && view.search == "new"
+    ));
+    drop(queued);
+    assert!(matches!(
+        worker.refresh("B".to_owned(), 3, QueueView::default()),
+        Err(TrySendError::Disconnected(_))
+    ));
+    Ok(())
+}

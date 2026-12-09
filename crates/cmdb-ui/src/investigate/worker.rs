@@ -19,6 +19,9 @@ struct Request {
 
 #[derive(Debug)]
 pub(super) enum ReaderEvent {
+    Stopped {
+        error: String,
+    },
     Cleared {
         generation: u64,
     },
@@ -35,6 +38,18 @@ pub(super) enum ReaderEvent {
     },
 }
 
+impl ReaderEvent {
+    pub(super) fn applies_to(&self, current: u64) -> bool {
+        match self {
+            Self::Stopped { .. } => true,
+            Self::Cleared { generation }
+            | Self::Loaded { generation, .. }
+            | Self::Missing { generation }
+            | Self::Failed { generation, .. } => *generation == current,
+        }
+    }
+}
+
 pub(super) struct InvestigationReader {
     request: Option<watch::Sender<Option<Request>>>,
     events: Receiver<ReaderEvent>,
@@ -42,18 +57,17 @@ pub(super) struct InvestigationReader {
 }
 
 impl InvestigationReader {
-    pub fn start(signal: SignalToUI) -> Self {
+    pub fn start(signal: SignalToUI) -> std::io::Result<Self> {
         let (request, receiver) = watch::channel(None::<Request>);
         let (events_tx, events) = mpsc::channel();
         let join = thread::Builder::new()
             .name("cmdb-investigation-reader".to_owned())
-            .spawn(move || run(receiver, events_tx, signal))
-            .ok();
-        Self {
+            .spawn(move || run(receiver, events_tx, signal))?;
+        Ok(Self {
             request: Some(request),
             events,
-            join,
-        }
+            join: Some(join),
+        })
     }
 
     pub fn request(&self, request: Option<RequestData>) {
@@ -156,8 +170,7 @@ fn run(
         publish(
             &events,
             &signal,
-            ReaderEvent::Failed {
-                generation: 0,
+            ReaderEvent::Stopped {
                 error: "Could not start the investigation runtime".to_owned(),
             },
         );
@@ -310,7 +323,22 @@ fn publish(events: &Sender<ReaderEvent>, signal: &SignalToUI, event: ReaderEvent
 
 #[cfg(test)]
 mod tests {
-    use super::Request;
+    use super::{ReaderEvent, Request};
+
+    #[test]
+    fn reader_shutdown_is_not_filtered_like_a_stale_request_error() {
+        let stale = ReaderEvent::Failed {
+            generation: 0,
+            error: "old request".to_owned(),
+        };
+        assert!(!stale.applies_to(42));
+        assert!(stale.applies_to(0));
+        let stopped = ReaderEvent::Stopped {
+            error: "runtime unavailable".to_owned(),
+        };
+        assert!(stopped.applies_to(42));
+        assert!(stopped.applies_to(0));
+    }
     use tokio::sync::watch;
 
     #[tokio::test]
