@@ -29,7 +29,6 @@ mod voice_id;
 mod vpc_lattice;
 mod vpc_lattice_plans_1;
 mod vpc_lattice_plans_2;
-mod vpc_lattice_plans_3;
 mod waf;
 mod wafv2;
 mod wellarchitected;
