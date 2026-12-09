@@ -436,12 +436,15 @@ impl InvestigationPanel {
             return;
         }
         for event in events {
+            if !event.applies_to(self.generation) {
+                continue;
+            }
             match event {
-                ReaderEvent::Cleared { generation } if generation == self.generation => {
+                ReaderEvent::Cleared { .. } => {
                     self.state = PanelState::Empty;
                     self.record = None;
                 }
-                ReaderEvent::Loaded { generation, record } if generation == self.generation => {
+                ReaderEvent::Loaded { record, .. } => {
                     if record.value.is_some() {
                         self.state = PanelState::Ready;
                         self.expanded.insert("$".to_owned());
@@ -461,7 +464,7 @@ impl InvestigationPanel {
                     self.refresh_comparison();
                     self.rebuild_rows();
                 }
-                ReaderEvent::Missing { generation } if generation == self.generation => {
+                ReaderEvent::Missing { .. } => {
                     self.state = PanelState::Missing;
                     self.record = None;
                     self.rows.clear();
@@ -469,16 +472,13 @@ impl InvestigationPanel {
                         .label(cx, ids!(record_action_status))
                         .set_text(cx, "Record not found");
                 }
-                ReaderEvent::Failed { generation, error } if generation == self.generation => {
-                    self.state = PanelState::Failed;
-                    self.error = error;
-                    self.record = None;
-                    self.rows.clear();
-                    self.view
-                        .label(cx, ids!(record_action_status))
-                        .set_text(cx, "Record unavailable");
+                ReaderEvent::Failed { error, .. } => {
+                    self.read_failed(cx, error);
                 }
-                _ => {}
+                ReaderEvent::Stopped { error } => {
+                    self.reader = None;
+                    self.read_failed(cx, error);
+                }
             }
         }
         self.sync_labels(cx);
@@ -527,14 +527,32 @@ impl InvestigationPanel {
             .set_text(cx, delta);
     }
 
-    fn ensure_reader(&mut self) {
-        if self.reader.is_none() {
-            self.reader = Some(InvestigationReader::start(SignalToUI::default()));
+    fn read_failed(&mut self, cx: &mut Cx, error: String) {
+        if self.node.is_none() {
+            return;
         }
+        self.state = PanelState::Failed;
+        self.error = error;
+        self.record = None;
+        self.rows.clear();
+        self.view
+            .label(cx, ids!(record_action_status))
+            .set_text(cx, "Record unavailable");
     }
 
     fn request_read(&mut self, cx: &mut Cx) {
-        self.ensure_reader();
+        if self.reader.is_none() {
+            match InvestigationReader::start(SignalToUI::default()) {
+                Ok(reader) => self.reader = Some(reader),
+                Err(error) => {
+                    self.read_failed(
+                        cx,
+                        format!("Could not start the investigation reader: {error}"),
+                    );
+                    return;
+                }
+            }
+        }
         if let Some(reader) = &self.reader {
             reader.request(Some(RequestData {
                 generation: self.generation,

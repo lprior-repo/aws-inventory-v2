@@ -469,17 +469,17 @@ impl OperationsWorker {
         }
     }
 
-    fn refresh(&self, target: String, request: u64, view: QueueView) -> Result<(), String> {
-        self.commands
-            .try_send(Command::Refresh {
-                target,
-                request,
-                view,
-            })
-            .map_err(|error| match error {
-                TrySendError::Full(_) => "An operations refresh is already queued".to_owned(),
-                TrySendError::Disconnected(_) => "Operations worker stopped".to_owned(),
-            })
+    fn refresh(
+        &self,
+        target: String,
+        request: u64,
+        view: QueueView,
+    ) -> Result<(), TrySendError<Command>> {
+        self.commands.try_send(Command::Refresh {
+            target,
+            request,
+            view,
+        })
     }
 
     fn try_result(&self) -> Result<Option<ResultEvent>, ()> {
@@ -532,6 +532,8 @@ pub struct OperationsPanel {
     #[rust]
     refresh_after_current: bool,
     #[rust]
+    refresh_deferred: bool,
+    #[rust]
     queue_view: QueueView,
 }
 
@@ -544,6 +546,7 @@ impl OperationsPanel {
         self.report = None;
         self.in_flight = None;
         self.refresh_after_current = false;
+        self.refresh_deferred = false;
         self.loaded = false;
         self.loading = false;
         self.state = if target.is_some() {
@@ -559,7 +562,7 @@ impl OperationsPanel {
 
     pub fn activate(&mut self, cx: &mut Cx) {
         self.active = true;
-        if !self.loaded && !self.loading {
+        if !self.loaded && !self.loading && !self.refresh_deferred {
             self.refresh(cx);
         }
     }
@@ -568,6 +571,7 @@ impl OperationsPanel {
     /// request is coalesced: the running result is discarded and one fresh load
     /// starts when it lands, so a superseded view never paints over a newer one.
     pub fn refresh(&mut self, cx: &mut Cx) {
+        self.refresh_deferred = false;
         let Some(target) = self.database_target.clone() else {
             self.state = OperationsState::Error("Database URL is not configured".to_owned());
             self.loading = false;
@@ -586,7 +590,6 @@ impl OperationsPanel {
             self.sync(cx);
             return;
         };
-        self.next_request = request;
         if self
             .worker
             .as_ref()
@@ -599,12 +602,19 @@ impl OperationsPanel {
             .get_or_insert_with(|| OperationsWorker::start(SignalToUI::default()));
         match worker.refresh(target, request, self.queue_view.clone()) {
             Ok(()) => {
+                self.next_request = request;
                 self.in_flight = Some(request);
                 self.loading = true;
                 self.state = OperationsState::Loading;
             }
-            Err(error) => {
-                self.state = OperationsState::Error(error);
+            Err(TrySendError::Full(_)) => {
+                // The queued command belongs to a superseded target. Any
+                // completion frees a slot; retry with the latest target/view.
+                self.refresh_deferred = true;
+                self.state = OperationsState::Loading;
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                self.state = OperationsState::Error("Operations worker stopped".to_owned());
                 self.loaded = true;
             }
         }
@@ -676,13 +686,21 @@ impl OperationsPanel {
                     self.worker = None;
                     self.in_flight = None;
                     self.loading = false;
+                    if self.refresh_deferred {
+                        self.refresh(cx);
+                        return;
+                    }
                     self.loaded = true;
                     self.state = OperationsState::Error("Operations worker stopped".to_owned());
                     self.sync(cx);
                     return;
                 }
             };
-            self.apply_result(cx, event);
+            if self.refresh_deferred {
+                self.refresh(cx);
+            } else {
+                self.apply_result(cx, event);
+            }
         }
     }
 

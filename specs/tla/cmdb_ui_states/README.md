@@ -4,7 +4,7 @@ Three small UI state machines from `crates/cmdb-ui`, modelled in TLA+ and checke
 
 | Spec | Source | Configs | Result |
 |---|---|---|---|
-| `OperationsPanel.tla` | `crates/cmdb-ui/src/operations.rs` | `OperationsPanel.cfg` (as written), `OperationsPanel_norefusal.cfg`, `OperationsPanel_fixed.cfg` | Safety and liveness hold, except the queue-full refusal (see Findings 1) |
+| `OperationsPanel.tla` | `crates/cmdb-ui/src/operations.rs` | `OperationsPanel.cfg` (historical refusal), `OperationsPanel_norefusal.cfg`, `OperationsPanel_fixed.cfg` | Safety and liveness hold, except the queue-full refusal (see Findings 1) |
 | `InvestigationPanel.tla` | `crates/cmdb-ui/src/investigate.rs`, `investigate/worker.rs` | `InvestigationPanel_healthy.cfg`, `_gen0.cfg`, `_silent.cfg` | Safety holds. Liveness fails when the reader dies (Finding 2) |
 | `EstateState.tla` | `crates/cmdb-ui/src/dag/estate/mod.rs`, `app/workspace.rs`, `data/mod.rs`, `worker/queries.rs` | `EstateState.cfg`, `EstateState_observation.cfg` | Safety and liveness hold. One UI observation fails by design (Finding 3) |
 
@@ -72,9 +72,9 @@ Worker side (not a panel transition): `WorkerTake` takes the buffered command on
 
 | Config | Result | Distinct states |
 |---|---|---|
-| `OperationsPanel.cfg` (as written, MaxReq=3, MaxUser=4) | **Invariant `NoRefusal` violated.** Shortest counterexample is 4 steps (see below) | 38 seen before stop (51 generated, depth 4) |
+| `OperationsPanel.cfg` (as written, MaxReq=3, MaxUser=4) | **Invariant `NoRefusal` violated.** Shortest counterexample is 4 steps (see below) | 35 seen before stop (47 generated) |
 | `OperationsPanel_norefusal.cfg` (as written, same bounds, no `NoRefusal`) | No error. All other invariants, `StopFrozen`, `LiveLoading` hold | 7,148 (depth 16) |
-| `OperationsPanel_fixed.cfg` (`Fixed = TRUE`, same bounds) | **No error.** All invariants and both properties hold | 5,368 (depth 16) |
+| `OperationsPanel_fixed.cfg` (`Fixed = TRUE`, same bounds) | **No error.** All invariants and both properties hold | 5,826 (depth 16) |
 | Ad hoc: as written minus `NoRefusal`, MaxReq=4, MaxUser=5 | No error | 23,392 |
 | Ad hoc: `Fixed = TRUE`, MaxReq=4, MaxUser=5 | No error | 14,100 |
 
@@ -96,7 +96,7 @@ A realistic version (checked in TLC with a scratch invariant) needs a load alrea
 - The panel shows `Error("Operations data unavailable · An operations refresh is already queued")`.
 - `loaded` is set to true, so `activate()` (operations.rs:562) does not retry when the tab is re-entered. Any later refresh path does recover (Refresh button 621-623, `set_view` 667, `set_database` 555, search change 624-631), so the user can recover without a restart, but not by re-entering the tab.
 - Realistic trigger: the worker is busy with a slow report (`REPORT_TIMEOUT` is 20 s, operations.rs:15), the user switches target to B (buffered), then back to A. The second switch (the first being the initial target) is refused.
-- Suggested fixes: on `Full`, replace the buffered command with the newest one (what `Fixed = TRUE` models), or coalesce in the UI layer and keep `loading` tied to the buffered request. Either way, do not set `loaded = true` on refusal.
+- Suggested fixes: on `Full`, defer the latest refresh without replacing the queued command, and retry it when any result is drained. This is what `Fixed = TRUE` now models; `loading` still means an accepted request, not a deferred refresh.
 - `Fixed = TRUE` passes the same invariants.
 
 **2. Verified as designed.** A stale response is ignored by id (`ReadyIsNewest`, `InFlightTracked`), `loading` and `in_flight` stay in sync, coalescing keeps only the newest view, and nothing changes after `Drop` (`StopFrozen`). A `Loading` panel always resolves under fairness (`LiveLoading`).
@@ -113,7 +113,35 @@ A realistic version (checked in TLC with a scratch invariant) needs a load alrea
 
 ---
 
+### PR #259 Operations model (cdc4e05)
+
+The fixed model preserves the buffered command and request sequence on Full.
+The deferred flag sets the UI state to Loading without marking a request
+in flight. Dequeue alone does not issue the refresh: a drained result triggers
+a retry before checking whether that result is stale. A retry may encounter a
+still-full slot and defer again. `PreserveQueued` checks channel integrity,
+while `DeferredHasNoId` and `LoadingState` distinguish the UI state from
+an accepted request.
+
+With MaxReq=3 and MaxUser=4, TLC revision ee917f6 checked 5,826 distinct
+states with no error. `OperationsPanel_no_retry.cfg` keeps the same Full
+behavior but disables completion-triggered retry; it fails `LiveLoading`
+on 5,848 distinct states. This is a bounded check of normal worker
+completion, not a native UI build or a guarantee about spawn failures or
+worker disconnect/panic, which are not modeled.
+
 ## 2. InvestigationPanel (`InvestigationPanel.tla`)
+
+PR #259 startup outcomes are modeled by `InvestigationPanel_startup.cfg`
+(MaxGen=3). A new reader can start, fail synchronously, or stop before
+taking a request. Only a stopped current reader can publish the unversioned
+terminal event. Poll clears that reader and its pending work; the selected
+node determines whether the panel stays Empty or shows Failed. A subsequent
+reload may start a new reader. TLC revision ee917f6 found no violation in
+2,639 distinct states. Historical healthy (201), gen0 (40) and silent (14)
+retain their previous pass/fail outcomes. Unexpected failure after startup
+and native Makepad compile/smoke are outside the check.
+
 
 ### States
 
@@ -279,16 +307,16 @@ Reviewed 2026-12-08 by an independent reviewer, who checked every action against
 
 | Config | Result | Distinct states |
 |---|---|---|
-| `OperationsPanel.cfg` | `Error: Invariant NoRefusal is violated` (depth 4) | 38 before stop (51 generated) |
+| `OperationsPanel.cfg` | `Error: Invariant NoRefusal is violated` (depth 4) | 35 before stop (47 generated) |
 | `OperationsPanel_norefusal.cfg` | `Model checking completed. No error has been found.` | 7,148 (depth 16) |
-| `OperationsPanel_fixed.cfg` | `Model checking completed. No error has been found.` | 5,368 (depth 16) |
+| `OperationsPanel_fixed.cfg` | `Model checking completed. No error has been found.` | 5,826 (depth 16) |
 | `InvestigationPanel_healthy.cfg` | `Model checking completed. No error has been found.` | 201 (depth 8) |
 | `InvestigationPanel_gen0.cfg` | `Error: Temporal property LiveLoading was violated` | 40 (depth 5) |
 | `InvestigationPanel_silent.cfg` | `Error: Temporal property LiveLoading was violated` | 14 (depth 3) |
 | `EstateState.cfg` | `Model checking completed. No error has been found.` | 167 (depth 6) |
 | `EstateState_observation.cfg` | `Error: Invariant NoFailedWhileLoading is violated` | 30 before stop (43 generated) |
 
-SANY parses all three specs with no errors. Ad hoc bounds re-run: Operations as written minus `NoRefusal` at MaxReq=4, MaxUser=5: 23,392 distinct, no error. Operations `Fixed = TRUE` at the same bounds: 14,100 distinct, no error. Investigation healthy at MaxGen=3: 2,573 distinct, no error.
+SANY parses all three specs with no errors. Ad hoc bounds re-run: Operations as written minus `NoRefusal` at MaxReq=4, MaxUser=5: 23,392 distinct, no error. The previous, hypothetical queue-replacement model passed at the same bounds (14,100 distinct); PR #259 instead defers. Investigation healthy at MaxGen=3: 2,573 distinct, no error.
 
 Before the review, the Operations model reported 267 (default cfg), 11,022 (norefusal) and 8,588 (fixed). The change to the results channel reduced these. The state counts in the earlier version were not wrong for the model they described, but the model did not match the code.
 
