@@ -517,12 +517,28 @@ mod tests {
             let graph = impact.graph().ok_or("report graph missing")?;
             assert_eq!(graph.nodes.len(), 3);
             assert_eq!(graph.edges.len(), 2);
+            // Each evidence row names the resources at that hop, the
+            // relationship and where it was recorded.
+            let at = |id: &str| {
+                format!(
+                    "{}/{}/{}/{}",
+                    fixtures::ACCOUNT,
+                    fixtures::REGION,
+                    fixtures::KIND,
+                    id
+                )
+            };
             let evidence = impact.evidence();
-            assert!(evidence.contains("1 | "), "first hop is listed: {evidence}");
             assert!(
-                evidence.contains("2 | "),
-                "second hop is listed: {evidence}"
+                evidence.contains(&format!("1 | {} → {} | references [model]", at("level-1"), at("root"))),
+                "first hop: {evidence}"
             );
+            assert!(
+                evidence.contains(&format!("2 | {} → {} | references [model]", at("level-2"), at("level-1"))),
+                "second hop: {evidence}"
+            );
+            // Hop 2 does not skip the middle resource to reach the root.
+            assert!(!evidence.contains(&format!("2 | {} → {}", at("level-2"), at("root"))));
             fixture.finish().await
         })
     }

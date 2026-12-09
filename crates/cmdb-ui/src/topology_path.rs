@@ -599,6 +599,34 @@ mod tests {
 
     #[test]
     #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+    fn a_malformed_endpoint_account_is_rejected_before_any_search() -> TestResult {
+        supervised_async(|| async {
+            let fixture = fixtures::Fixture::new().await?;
+            fixture
+                .commit(
+                    "topo-path-missing-endpoint",
+                    fixtures::ACCOUNT,
+                    fixtures::REGION,
+                    &[("a", "A")],
+                    &[],
+                    1,
+                )
+                .await?;
+            let mut path = TopologyPath::default();
+            // The start exists, but the target's account is not a valid account
+            // id, so the search is refused before the inventory is consulted.
+            both(&mut path, endpoint("a"), bad_endpoint());
+            let status = finished(&mut path, fixture.url());
+            assert_eq!(status, "account must contain exactly 12 ASCII digits");
+            assert!(path.graph().is_none());
+            assert!(path.chain().is_empty());
+            assert!(path.can_search());
+            fixture.finish().await
+        })
+    }
+
+    #[test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
     fn path_across_a_chain_is_found_with_hop_count_chain_and_evidence() -> TestResult {
         supervised_async(|| async {
             let fixture = fixtures::Fixture::new().await?;
