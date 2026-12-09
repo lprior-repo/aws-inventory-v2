@@ -335,4 +335,286 @@ mod tests {
         assert!(impact.available());
         assert!(impact.report.is_none());
     }
+
+    use crate::worker::tests::isolation::supervised_async;
+    use crate::worker::tests::real::fixtures::{self, TestResult};
+
+    const DEADLINE_MS: u128 = 10_000;
+    const MISSING_DB: &str = "/nonexistent/cmdb-topology-test";
+
+    fn endpoint(id: &str) -> Endpoint {
+        Endpoint {
+            title: id.to_owned(),
+            node: fixtures::node(fixtures::ACCOUNT, fixtures::REGION, fixtures::KIND, id),
+        }
+    }
+
+    fn settle(impact: &mut TopologyImpact) -> bool {
+        let start = std::time::Instant::now();
+        while start.elapsed().as_millis() < DEADLINE_MS {
+            if impact.poll() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        false
+    }
+
+    fn finished(impact: &mut TopologyImpact, database: &str, root: Endpoint) -> String {
+        impact.launch(database, root, SignalToUI::default());
+        assert!(settle(impact), "impact worker never replied");
+        impact.status()
+    }
+
+    #[test]
+    fn status_without_a_root_explains_what_the_trace_does() {
+        let impact = TopologyImpact::default();
+        assert_eq!(
+            impact.status(),
+            "Trace which recorded resources can reach the selection through incoming edges."
+        );
+        assert!(!impact.active());
+        assert!(impact.available());
+        assert!(impact.graph().is_none());
+        assert_eq!(impact.evidence(), "");
+    }
+
+    #[test]
+    fn launch_shows_the_tracing_status_and_blocks_relaunch() {
+        let mut impact = TopologyImpact::default();
+        impact.launch(MISSING_DB, endpoint("root"), SignalToUI::default());
+        assert!(impact.active());
+        assert!(!impact.available());
+        assert_eq!(impact.status(), "root · Tracing incoming relationships…");
+        assert!(impact.graph().is_none());
+        assert!(settle(&mut impact));
+        assert!(impact.available());
+    }
+
+    #[test]
+    fn launch_with_an_unreachable_database_surfaces_the_error_text() {
+        let mut impact = TopologyImpact::default();
+        let status = finished(&mut impact, MISSING_DB, endpoint("root"));
+        // The trace ran and reported that the database could not be reached.
+        assert_eq!(status, "root · PostgreSQL connection failed");
+        assert!(impact.graph().is_none());
+    }
+
+    #[test]
+    fn launch_is_refused_while_a_trace_is_pending() {
+        let mut impact = TopologyImpact::default();
+        impact.launch(MISSING_DB, endpoint("root"), SignalToUI::default());
+        let before = impact.status();
+        impact.launch(MISSING_DB, endpoint("other"), SignalToUI::default());
+        assert_eq!(impact.status(), before);
+        assert!(settle(&mut impact));
+        // The refused launch left the pending trace's root in place.
+        assert!(impact.status().starts_with("root · "));
+    }
+
+    #[test]
+    fn clear_forgets_the_root_and_report() {
+        let mut impact = TopologyImpact::default();
+        impact.launch(MISSING_DB, endpoint("root"), SignalToUI::default());
+        assert!(settle(&mut impact));
+        impact.clear();
+        assert!(!impact.active());
+        assert!(impact.graph().is_none());
+        assert_eq!(
+            impact.status(),
+            "Trace which recorded resources can reach the selection through incoming edges."
+        );
+    }
+
+    #[test]
+    fn invalidate_result_hides_the_report_but_keeps_the_root_for_a_rerun() {
+        let mut impact = TopologyImpact::default();
+        impact.launch(MISSING_DB, endpoint("root"), SignalToUI::default());
+        assert!(settle(&mut impact));
+        impact.invalidate_result();
+        assert!(impact.active());
+        assert!(impact.available());
+        assert!(impact.graph().is_none());
+        assert_eq!(
+            impact.status(),
+            "root · Ready to trace incoming relationships."
+        );
+        let status = finished(&mut impact, MISSING_DB, endpoint("root"));
+        assert_eq!(status, "root · PostgreSQL connection failed");
+    }
+
+    #[test]
+    fn reply_arriving_after_clear_is_discarded() {
+        let mut impact = TopologyImpact::default();
+        impact.launch(MISSING_DB, endpoint("root"), SignalToUI::default());
+        impact.clear();
+        assert!(settle(&mut impact));
+        assert!(impact.graph().is_none());
+        assert_eq!(
+            impact.status(),
+            "Trace which recorded resources can reach the selection through incoming edges."
+        );
+    }
+
+    #[test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+    fn an_isolated_resource_has_no_reachable_dependents() -> TestResult {
+        supervised_async(|| async {
+            let fixture = fixtures::Fixture::new().await?;
+            fixture
+                .commit(
+                    "topo-impact-isolated",
+                    fixtures::ACCOUNT,
+                    fixtures::REGION,
+                    &[("root", "Root")],
+                    &[],
+                    1,
+                )
+                .await?;
+            let mut impact = TopologyImpact::default();
+            let status = finished(&mut impact, fixture.url(), endpoint("root"));
+            assert_eq!(
+                status,
+                "root · 0 reachable within 3 hops · H1 0 / H2 0 / H3 0"
+            );
+            let graph = impact.graph().ok_or("report graph missing")?;
+            assert_eq!(graph.nodes.len(), 1);
+            assert!(graph.edges.is_empty());
+            assert!(
+                impact
+                    .evidence()
+                    .contains("Recorded incoming reachability for")
+            );
+            fixture.finish().await
+        })
+    }
+
+    #[test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+    fn a_chain_of_incoming_edges_is_counted_per_hop() -> TestResult {
+        supervised_async(|| async {
+            let fixture = fixtures::Fixture::new().await?;
+            let (root, l1, l2) = (endpoint("root"), endpoint("level-1"), endpoint("level-2"));
+            fixture
+                .commit(
+                    "topo-impact-chain",
+                    fixtures::ACCOUNT,
+                    fixtures::REGION,
+                    &[("root", "Root"), ("level-1", "L1"), ("level-2", "L2")],
+                    &[
+                        fixtures::edge(&l1.node, &root.node, "references", "model"),
+                        fixtures::edge(&l2.node, &l1.node, "references", "model"),
+                    ],
+                    1,
+                )
+                .await?;
+            let mut impact = TopologyImpact::default();
+            let status = finished(&mut impact, fixture.url(), root);
+            assert_eq!(
+                status,
+                "root · 2 reachable within 3 hops · H1 1 / H2 1 / H3 0"
+            );
+            let graph = impact.graph().ok_or("report graph missing")?;
+            assert_eq!(graph.nodes.len(), 3);
+            assert_eq!(graph.edges.len(), 2);
+            let evidence = impact.evidence();
+            assert!(evidence.contains("1 | "), "first hop is listed: {evidence}");
+            assert!(
+                evidence.contains("2 | "),
+                "second hop is listed: {evidence}"
+            );
+            fixture.finish().await
+        })
+    }
+
+    #[test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+    fn a_cycle_counts_each_resource_once() -> TestResult {
+        supervised_async(|| async {
+            let fixture = fixtures::Fixture::new().await?;
+            let (root, peer) = (endpoint("root"), endpoint("peer"));
+            fixture
+                .commit(
+                    "topo-impact-cycle",
+                    fixtures::ACCOUNT,
+                    fixtures::REGION,
+                    &[("root", "Root"), ("peer", "Peer")],
+                    &[
+                        fixtures::edge(&peer.node, &root.node, "references", "model"),
+                        fixtures::edge(&root.node, &peer.node, "back", "model"),
+                    ],
+                    1,
+                )
+                .await?;
+            let mut impact = TopologyImpact::default();
+            let status = finished(&mut impact, fixture.url(), root);
+            assert_eq!(
+                status,
+                "root · 1 reachable within 3 hops · H1 1 / H2 0 / H3 0"
+            );
+            let graph = impact.graph().ok_or("report graph missing")?;
+            assert_eq!(graph.nodes.len(), 2);
+            fixture.finish().await
+        })
+    }
+
+    #[test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+    fn disconnected_resources_are_not_counted() -> TestResult {
+        supervised_async(|| async {
+            let fixture = fixtures::Fixture::new().await?;
+            let (root, lone) = (endpoint("root"), endpoint("lone"));
+            let other = endpoint("other");
+            fixture
+                .commit(
+                    "topo-impact-split",
+                    fixtures::ACCOUNT,
+                    fixtures::REGION,
+                    &[("root", "Root"), ("lone", "Lone"), ("other", "Other")],
+                    &[fixtures::edge(
+                        &other.node,
+                        &lone.node,
+                        "references",
+                        "model",
+                    )],
+                    1,
+                )
+                .await?;
+            let mut impact = TopologyImpact::default();
+            let status = finished(&mut impact, fixture.url(), root);
+            assert_eq!(
+                status,
+                "root · 0 reachable within 3 hops · H1 0 / H2 0 / H3 0"
+            );
+            let graph = impact.graph().ok_or("report graph missing")?;
+            assert_eq!(graph.nodes.len(), 1);
+            fixture.finish().await
+        })
+    }
+
+    #[test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+    fn an_unknown_root_is_reported_as_missing_from_the_snapshot() -> TestResult {
+        supervised_async(|| async {
+            let fixture = fixtures::Fixture::new().await?;
+            fixture
+                .commit(
+                    "topo-impact-unknown",
+                    fixtures::ACCOUNT,
+                    fixtures::REGION,
+                    &[("root", "Root")],
+                    &[],
+                    1,
+                )
+                .await?;
+            let mut impact = TopologyImpact::default();
+            let status = finished(&mut impact, fixture.url(), endpoint("ghost"));
+            assert_eq!(
+                status,
+                "ghost · The starting resource no longer exists in this inventory snapshot"
+            );
+            assert!(impact.graph().is_none());
+            fixture.finish().await
+        })
+    }
 }

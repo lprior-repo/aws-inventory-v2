@@ -361,3 +361,431 @@ async fn path_result(
         chain,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::worker::tests::isolation::supervised_async;
+    use crate::worker::tests::real::fixtures::{self, TestResult};
+
+    const DEADLINE_MS: u128 = 10_000;
+    const MISSING_DB: &str = "/nonexistent/cmdb-topology-test";
+
+    fn endpoint(id: &str) -> Endpoint {
+        Endpoint {
+            title: id.to_owned(),
+            node: fixtures::node(fixtures::ACCOUNT, fixtures::REGION, fixtures::KIND, id),
+        }
+    }
+
+    fn bad_endpoint() -> Endpoint {
+        Endpoint {
+            title: "bogus".to_owned(),
+            node: GraphNode {
+                account: "not-an-account".to_owned(),
+                region: fixtures::REGION.to_owned(),
+                kind: fixtures::KIND.to_owned(),
+                id: "bogus".to_owned(),
+            },
+        }
+    }
+
+    fn both(path: &mut TopologyPath, start: Endpoint, target: Endpoint) {
+        path.update(start, true);
+        path.update(target, false);
+    }
+
+    /// Polls until the worker replies; the bad-database thread still runs the
+    /// full timeout window, so give it generous room.
+    fn settle(path: &mut TopologyPath) -> bool {
+        let start = std::time::Instant::now();
+        while start.elapsed().as_millis() < DEADLINE_MS {
+            if path.poll() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        false
+    }
+
+    fn finished(path: &mut TopologyPath, database: &str) -> String {
+        path.launch(database, SignalToUI::default());
+        assert!(settle(path), "path worker never replied");
+        path.status().to_owned()
+    }
+
+    #[test]
+    fn row_becomes_an_endpoint() {
+        let row = Row {
+            account: "1".to_owned(),
+            region: "r".to_owned(),
+            kind: "k".to_owned(),
+            id: "i".to_owned(),
+            name: "named".to_owned(),
+            ..Default::default()
+        };
+        let endpoint = Endpoint::from(row);
+        assert_eq!(endpoint.title, "named");
+        assert_eq!(endpoint.node.account, "1");
+        assert_eq!(endpoint.node.region, "r");
+        assert_eq!(endpoint.node.kind, "k");
+        assert_eq!(endpoint.node.id, "i");
+    }
+
+    #[test]
+    fn status_before_any_endpoint_asks_for_both() {
+        let path = TopologyPath::default();
+        assert_eq!(
+            path.status(),
+            "Use selected resources to set the start and target."
+        );
+        assert!(!path.can_search());
+        assert!(path.graph().is_none());
+        assert_eq!(path.evidence(), "");
+        assert_eq!(path.chain(), "");
+    }
+
+    #[test]
+    fn status_with_only_one_endpoint_still_asks_for_both() {
+        let mut path = TopologyPath::default();
+        path.update(endpoint("a"), true);
+        assert_eq!(
+            path.status(),
+            "Use selected resources to set the start and target."
+        );
+        assert!(!path.can_search());
+    }
+
+    #[test]
+    fn status_with_both_endpoints_is_ready_to_search() {
+        let mut path = TopologyPath::default();
+        both(&mut path, endpoint("a"), endpoint("b"));
+        assert_eq!(path.status(), "Ready to search outgoing relationships");
+        assert!(path.can_search());
+    }
+
+    #[test]
+    fn clear_resets_endpoints_status_and_result() {
+        let mut path = TopologyPath::default();
+        both(&mut path, endpoint("a"), endpoint("b"));
+        path.result = Some(Err("stale".to_owned()));
+        path.clear();
+        assert!(path.start.is_none());
+        assert!(path.target.is_none());
+        assert!(path.result.is_none());
+        assert!(!path.can_search());
+        assert_eq!(
+            path.status(),
+            "Use selected resources to set the start and target."
+        );
+    }
+
+    #[test]
+    fn invalidate_result_hides_a_finished_search_but_keeps_endpoints() {
+        let mut path = TopologyPath::default();
+        both(&mut path, endpoint("a"), endpoint("b"));
+        path.result = Some(Err("stale".to_owned()));
+        path.invalidate_result();
+        assert!(path.result.is_none());
+        assert!(path.start.is_some());
+        assert!(path.target.is_some());
+        assert!(path.can_search());
+        assert_eq!(path.status(), "Ready to search outgoing relationships");
+    }
+
+    #[test]
+    fn changing_an_endpoint_drops_the_previous_result() {
+        let mut path = TopologyPath::default();
+        both(&mut path, endpoint("a"), endpoint("b"));
+        path.result = Some(Err("old".to_owned()));
+        path.update(endpoint("c"), false);
+        assert!(path.result.is_none());
+        assert!(path.can_search());
+    }
+
+    #[test]
+    fn re_selecting_the_same_endpoint_keeps_the_result() {
+        let mut path = TopologyPath::default();
+        both(&mut path, endpoint("a"), endpoint("b"));
+        path.result = Some(Err("kept".to_owned()));
+        path.update(endpoint("b"), false);
+        assert_eq!(path.status(), "kept");
+    }
+
+    #[test]
+    fn launch_without_both_endpoints_does_nothing() {
+        let mut path = TopologyPath::default();
+        path.update(endpoint("a"), true);
+        path.launch(MISSING_DB, SignalToUI::default());
+        assert!(path.pending.is_none());
+        assert!(path.result.is_none());
+        assert!(!path.poll());
+    }
+
+    #[test]
+    fn launch_with_an_unreachable_database_reports_the_error() {
+        let mut path = TopologyPath::default();
+        both(&mut path, endpoint("a"), endpoint("b"));
+        path.launch(MISSING_DB, SignalToUI::default());
+        assert_eq!(path.status(), "Searching directed relationships…");
+        assert!(!path.can_search());
+        assert!(settle(&mut path), "path worker never replied");
+        // The search ran and reported that the database could not be reached.
+        assert_eq!(path.status(), "PostgreSQL connection failed");
+        assert!(path.graph().is_none());
+        assert!(path.can_search());
+        assert!(!path.poll(), "poll after completion must stay quiet");
+    }
+
+    #[test]
+    fn launch_is_refused_while_a_search_is_pending() {
+        let mut path = TopologyPath::default();
+        both(&mut path, endpoint("a"), endpoint("b"));
+        path.launch(MISSING_DB, SignalToUI::default());
+        let before = path.status().to_owned();
+        path.launch(MISSING_DB, SignalToUI::default());
+        assert_eq!(path.status(), before, "second launch must be ignored");
+        assert!(settle(&mut path));
+    }
+
+    #[test]
+    fn result_arriving_for_a_superseded_search_is_discarded() {
+        let mut path = TopologyPath::default();
+        both(&mut path, endpoint("a"), endpoint("b"));
+        path.launch(MISSING_DB, SignalToUI::default());
+        path.update(endpoint("c"), false);
+        assert!(settle(&mut path));
+        assert!(path.result.is_none());
+        assert!(path.can_search());
+        assert_eq!(path.status(), "Ready to search outgoing relationships");
+    }
+
+    #[test]
+    fn invalidate_result_while_pending_discards_the_reply() {
+        let mut path = TopologyPath::default();
+        both(&mut path, endpoint("a"), endpoint("b"));
+        path.launch(MISSING_DB, SignalToUI::default());
+        path.invalidate_result();
+        assert!(settle(&mut path));
+        assert!(path.result.is_none());
+        assert_eq!(path.status(), "Ready to search outgoing relationships");
+    }
+
+    #[test]
+    fn clear_while_pending_discards_the_reply() {
+        let mut path = TopologyPath::default();
+        both(&mut path, endpoint("a"), endpoint("b"));
+        path.launch(MISSING_DB, SignalToUI::default());
+        path.clear();
+        assert!(settle(&mut path));
+        assert!(path.result.is_none());
+        assert_eq!(
+            path.status(),
+            "Use selected resources to set the start and target."
+        );
+    }
+
+    #[test]
+    fn malformed_endpoint_account_is_handled_without_panicking() {
+        let mut path = TopologyPath::default();
+        both(&mut path, endpoint("a"), bad_endpoint());
+        // The endpoint is accepted as given; the search then fails on the
+        // missing database rather than on the malformed account.
+        let status = finished(&mut path, MISSING_DB);
+        assert_eq!(status, "PostgreSQL connection failed");
+        assert!(path.graph().is_none());
+        assert!(path.can_search());
+    }
+
+    #[test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+    fn path_across_a_chain_is_found_with_hop_count_chain_and_evidence() -> TestResult {
+        supervised_async(|| async {
+            let fixture = fixtures::Fixture::new().await?;
+            let (a, b, c) = (endpoint("a"), endpoint("b"), endpoint("c"));
+            fixture
+                .commit(
+                    "topo-path-chain",
+                    fixtures::ACCOUNT,
+                    fixtures::REGION,
+                    &[("a", "A"), ("b", "B"), ("c", "C")],
+                    &[
+                        fixtures::edge(&a.node, &b.node, "references", "model"),
+                        fixtures::edge(&b.node, &c.node, "references", "model"),
+                    ],
+                    1,
+                )
+                .await?;
+            let mut path = TopologyPath::default();
+            both(&mut path, a, c);
+            assert_eq!(finished(&mut path, fixture.url()), "Directed path found · 2 hops");
+            assert_eq!(path.chain(), "a  — references →  b  — references →  c");
+            let graph = path.graph().ok_or("no path graph")?;
+            assert_eq!(graph.nodes.len(), 3);
+            assert_eq!(graph.edges.len(), 2);
+            let evidence = path.evidence();
+            assert!(evidence.contains("A ("), "evidence names the stored resource: {evidence}");
+            assert!(evidence.contains("[model]"), "evidence cites provenance: {evidence}");
+            fixture.finish().await
+        })
+    }
+
+    #[test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+    fn a_single_hop_path_uses_the_singular_noun() -> TestResult {
+        supervised_async(|| async {
+            let fixture = fixtures::Fixture::new().await?;
+            let (a, b) = (endpoint("a"), endpoint("b"));
+            fixture
+                .commit(
+                    "topo-path-one-hop",
+                    fixtures::ACCOUNT,
+                    fixtures::REGION,
+                    &[("a", "A"), ("b", "B")],
+                    &[fixtures::edge(&a.node, &b.node, "references", "model")],
+                    1,
+                )
+                .await?;
+            let mut path = TopologyPath::default();
+            both(&mut path, a, b);
+            assert_eq!(finished(&mut path, fixture.url()), "Directed path found · 1 hop");
+            assert_eq!(path.chain(), "a  — references →  b");
+            fixture.finish().await
+        })
+    }
+
+    #[test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+    fn a_reverse_only_edge_means_no_directed_path() -> TestResult {
+        supervised_async(|| async {
+            let fixture = fixtures::Fixture::new().await?;
+            let (a, b) = (endpoint("a"), endpoint("b"));
+            fixture
+                .commit(
+                    "topo-path-reverse",
+                    fixtures::ACCOUNT,
+                    fixtures::REGION,
+                    &[("a", "A"), ("b", "B")],
+                    &[fixtures::edge(&b.node, &a.node, "references", "model")],
+                    1,
+                )
+                .await?;
+            let mut path = TopologyPath::default();
+            both(&mut path, a, b);
+            assert_eq!(
+                finished(&mut path, fixture.url()),
+                "No directed path exists in the recorded relationships"
+            );
+            assert!(path.graph().is_none());
+            assert_eq!(path.chain(), "");
+            assert_eq!(path.evidence(), "");
+            fixture.finish().await
+        })
+    }
+
+    #[test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+    fn disconnected_resources_have_no_path() -> TestResult {
+        supervised_async(|| async {
+            let fixture = fixtures::Fixture::new().await?;
+            fixture
+                .commit(
+                    "topo-path-split",
+                    fixtures::ACCOUNT,
+                    fixtures::REGION,
+                    &[("a", "A"), ("b", "B"), ("c", "C")],
+                    &[fixtures::edge(&endpoint("c").node, &endpoint("b").node, "references", "model")],
+                    1,
+                )
+                .await?;
+            let mut path = TopologyPath::default();
+            both(&mut path, endpoint("a"), endpoint("b"));
+            assert_eq!(
+                finished(&mut path, fixture.url()),
+                "No directed path exists in the recorded relationships"
+            );
+            fixture.finish().await
+        })
+    }
+
+    #[test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+    fn same_resource_as_start_and_target_is_a_zero_hop_path() -> TestResult {
+        supervised_async(|| async {
+            let fixture = fixtures::Fixture::new().await?;
+            fixture
+                .commit(
+                    "topo-path-same",
+                    fixtures::ACCOUNT,
+                    fixtures::REGION,
+                    &[("a", "A")],
+                    &[],
+                    1,
+                )
+                .await?;
+            let mut path = TopologyPath::default();
+            both(&mut path, endpoint("a"), endpoint("a"));
+            assert_eq!(finished(&mut path, fixture.url()), "Directed path found · 0 hops");
+            assert_eq!(path.chain(), "a");
+            let evidence = path.evidence();
+            assert!(evidence.ends_with(" · start and target are the same resource"), "{evidence}");
+            let graph = path.graph().ok_or("no path graph")?;
+            assert_eq!(graph.nodes.len(), 1);
+            assert!(graph.edges.is_empty());
+            fixture.finish().await
+        })
+    }
+
+    #[test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+    fn unknown_target_is_reported_as_missing_from_the_snapshot() -> TestResult {
+        supervised_async(|| async {
+            let fixture = fixtures::Fixture::new().await?;
+            fixture
+                .commit(
+                    "topo-path-unknown",
+                    fixtures::ACCOUNT,
+                    fixtures::REGION,
+                    &[("a", "A")],
+                    &[],
+                    1,
+                )
+                .await?;
+            let mut path = TopologyPath::default();
+            both(&mut path, endpoint("a"), endpoint("ghost"));
+            assert_eq!(
+                finished(&mut path, fixture.url()),
+                "The start or target no longer exists in this inventory snapshot"
+            );
+            assert!(path.graph().is_none());
+            fixture.finish().await
+        })
+    }
+
+    #[test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+    fn a_cycle_still_finds_the_direct_path_without_looping() -> TestResult {
+        supervised_async(|| async {
+            let fixture = fixtures::Fixture::new().await?;
+            let (a, b) = (endpoint("a"), endpoint("b"));
+            fixture
+                .commit(
+                    "topo-path-cycle",
+                    fixtures::ACCOUNT,
+                    fixtures::REGION,
+                    &[("a", "A"), ("b", "B")],
+                    &[
+                        fixtures::edge(&a.node, &b.node, "references", "model"),
+                        fixtures::edge(&b.node, &a.node, "back", "model"),
+                    ],
+                    1,
+                )
+                .await?;
+            let mut path = TopologyPath::default();
+            both(&mut path, b, a);
+            assert_eq!(finished(&mut path, fixture.url()), "Directed path found · 1 hop");
+            assert_eq!(path.chain(), "b  — back →  a");
+            fixture.finish().await
+        })
+    }
+}

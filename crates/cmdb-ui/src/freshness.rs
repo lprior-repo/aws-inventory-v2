@@ -212,4 +212,82 @@ mod tests {
                 .all(|row| row.scope.ends_with("(children)"))
         );
     }
+
+    #[test]
+
+    fn age_boundaries_stay_in_the_lower_bucket() {
+        for (age_ms, expected) in [
+            (1, "0s"),
+            (59_000, "59s"),
+            (60_000, "1m"),
+            (119_999, "1m"),
+            (3_599_999, "59m"),
+            (3_600_000, "1h 00m"),
+            (3_660_000, "1h 01m"),
+            (86_399_999, "23h 59m"),
+            (86_400_000, "1d 00h"),
+            (900_000, "15m"),
+        ] {
+            assert_eq!(format_age(age_ms), expected, "{age_ms}");
+        }
+    }
+
+    #[test]
+    fn very_old_scopes_use_whole_days() {
+        assert_eq!(format_age(u64::MAX), "213503982334d 14h");
+        assert_eq!(format_age(1_000_000_000 * 3_600_000), "41666666d 16h");
+    }
+
+    #[test]
+    fn rows_name_each_outcome_in_the_summary() {
+        let outcomes = [
+            ScopeOutcome::Complete,
+            ScopeOutcome::Partial,
+            ScopeOutcome::Inaccessible,
+            ScopeOutcome::Unsupported,
+            ScopeOutcome::Failed,
+            ScopeOutcome::Unobserved,
+        ];
+        let labels = [
+            "complete",
+            "partial",
+            "inaccessible",
+            "unsupported",
+            "failed",
+            "unobserved",
+        ];
+        let mut report = ScopeFreshnessReport {
+            now_ms: 0,
+            scopes: vec![],
+            total_scopes: 6,
+            matching_scopes: 6,
+            counts: ScopeOutcomeCounts {
+                complete: 1,
+                partial: 2,
+                inaccessible: 3,
+                unsupported: 4,
+                failed: 5,
+                unobserved: 6,
+            },
+        };
+        for ((outcome, label), index) in outcomes.into_iter().zip(labels).zip(0u64..) {
+            report.scopes.push(scope(outcome, 0, Some(0)));
+            let panel = FreshnessPanel::from_report(&report);
+            let row = panel.rows.last();
+            assert_eq!(row.map(|row| row.outcome), Some(label));
+            assert_eq!(row.map(|row| row.age.as_str()), Some("0s"));
+            let summary_count = panel.summary.rsplit_once(':').and_then(|(_, counts)| {
+                counts.split(", ").find_map(|entry| {
+                    entry
+                        .strip_suffix(label)
+                        .and_then(|count| count.trim().parse::<u64>().ok())
+                })
+            });
+            assert_eq!(summary_count, Some(index.saturating_add(1)), "{}", panel.summary);
+        }
+        assert_eq!(
+            FreshnessPanel::from_report(&report).summary,
+            "6 scopes: 1 complete, 2 partial, 3 inaccessible, 4 unsupported, 5 failed, 6 unobserved"
+        );
+    }
 }

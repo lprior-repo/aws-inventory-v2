@@ -414,6 +414,8 @@ pub(super) fn database_error(error: String) -> WorkerEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::worker::tests::isolation::supervised_async;
+    use crate::worker::tests::real::fixtures::TestResult;
 
     fn configured_access() -> GraphAccess {
         GraphAccess::new(
@@ -519,5 +521,227 @@ mod tests {
             access.status(),
             WorkerEvent::GraphStatus { error: None }
         ));
+    }
+
+    fn node(id: &str) -> GraphNode {
+        GraphNode {
+            account: "111111111111".to_owned(),
+            region: "us-east-1".to_owned(),
+            kind: "AWS::Example::Thing".to_owned(),
+            id: id.to_owned(),
+        }
+    }
+
+    fn root_key(node: &GraphNode) -> String {
+        projection::graph_node_key(node).unwrap_or_default()
+    }
+
+    #[test]
+    fn given_an_unreachable_graph_when_expanding_then_the_failure_is_scoped_to_the_node() -> TestResult {
+        supervised_async(|| async {
+        let mut access = GraphAccess::new(
+            Some("redis://127.0.0.1:1".to_owned()),
+            Some("inventory".to_owned()),
+            DEFAULT_GRAPH_LIMITS,
+        );
+        let root = node("root");
+        let event = access.expand(root.clone()).await;
+        let WorkerEvent::Graph { graph, error } = event else {
+            assert!(false, "expected a graph event, got {event:?}");
+            return Ok::<_, Box<dyn std::error::Error>>(());
+        };
+        assert_eq!(graph.tag_root, Some(root_key(&root)));
+        assert!(graph.nodes.is_empty());
+        assert!(error.as_deref().is_some_and(|message| message.starts_with("connection/query unavailable")));
+        assert!(matches!(
+            access.status(),
+            WorkerEvent::GraphStatus { error: Some(_) }
+        ));
+        Ok::<_, Box<dyn std::error::Error>>(())
+        })?;
+        Ok(())
+    }
+    #[test]
+    fn given_a_successful_query_when_recorded_then_the_previous_access_failure_is_cleared() {
+        let mut access = configured_access();
+        access.state = Err(GraphFailure {
+            error: "connection/query timed out".to_owned(),
+            access_failure: true,
+        });
+        access.reconnect();
+        let event = WorkerEvent::Graph {
+            graph: Graph::default(),
+            error: None,
+        };
+        access.record(&event, false);
+        assert!(matches!(
+            access.status(),
+            WorkerEvent::GraphStatus { error: None }
+        ));
+    }
+
+    #[test]
+    fn given_an_empty_node_id_when_expanding_without_a_database_then_the_failure_is_not_scoped() -> TestResult {
+        supervised_async(|| async {
+            let mut access = GraphAccess::new(None, None, DEFAULT_GRAPH_LIMITS);
+            let event = access.expand(node("")).await;
+            let _ = &event;
+            let WorkerEvent::Graph { graph, error } = &event else {
+                assert!(false, "expected a graph event, got {event:?}");
+                return Ok::<_, Box<dyn std::error::Error>>(());
+            };
+            assert_eq!(*graph, Graph::default());
+            assert!(error.as_deref().is_some_and(|message| message.starts_with("invalid graph identity · ")));
+            Ok(())
+        })?;
+        Ok(())
+    }
+    #[test]
+    fn given_partial_configuration_when_creating_access_then_only_both_options_configure_a_graph() {
+        let only_url = GraphAccess::new(Some("redis://127.0.0.1:1".to_owned()), None, DEFAULT_GRAPH_LIMITS);
+        let only_url_status = only_url.status();
+        assert!(matches!(
+            only_url_status,
+            WorkerEvent::GraphStatus { error: Some(error) } if error == "configure both --graph-url and --graph-name"
+        ));
+        let only_name = GraphAccess::new(None, Some("inventory".to_owned()), DEFAULT_GRAPH_LIMITS);
+        assert!(matches!(
+            only_name.status(),
+            WorkerEvent::GraphStatus { error: Some(error) } if error == "configure both --graph-url and --graph-name"
+        ));
+    }
+
+    #[test]
+    fn given_no_database_when_expanding_then_the_postgres_fallback_reports_its_requirement() -> TestResult {
+        supervised_async(|| async {
+        let mut access = GraphAccess::new(None, None, DEFAULT_GRAPH_LIMITS);
+        let root = node("root");
+        let event = access.expand(root.clone()).await;
+        let WorkerEvent::Graph { graph, error } = event else {
+            assert!(false, "expected a graph event, got {event:?}");
+            return Ok::<_, Box<dyn std::error::Error>>(());
+        };
+        assert_eq!(graph.tag_root, Some(root_key(&root)));
+        assert_eq!(
+            error,
+            Some("PostgreSQL graph fallback requires an inventory database".to_owned())
+        );
+        Ok::<_, Box<dyn std::error::Error>>(())
+        })?;
+        Ok(())
+    }
+    #[test]
+    fn given_malformed_nodes_when_building_a_failure_then_it_is_not_scoped() {
+        let mut broken = node("x");
+        broken.account = "not-an-account".to_owned();
+        let event = scoped_graph_failure(&broken, "boom".to_owned());
+        let WorkerEvent::Graph { graph, error } = &event else {
+            return assert!(false, "expected a graph event, got {event:?}");
+        };
+        assert_eq!(*graph, Graph::default());
+        assert!(error.as_deref().is_some_and(|message| message.starts_with("invalid graph identity · ")));
+    }
+
+    #[test]
+    fn given_valid_nodes_when_building_an_event_then_it_is_scoped_to_the_node_and_keeps_truncation() {
+        let root = node("root");
+        let peer = node("peer");
+        let neighborhood = cmdb_view::GraphNeighborhood {
+            edges: vec![inventory_read::model::GraphEdge {
+                from: root.clone(),
+                to: peer.clone(),
+                relation: "uses".to_owned(),
+                provenance: "reviewed-rule".to_owned(),
+            }],
+            truncated: true,
+        };
+        let tags = cmdb_view::TagAffiliations {
+            affiliations: vec![],
+            truncated: false,
+        };
+        let event = neighborhood_event(&root, neighborhood, tags);
+        let WorkerEvent::Graph { graph, error } = event else {
+            return assert!(false, "expected a graph event, got {event:?}");
+        };
+        assert_eq!(error, None);
+        assert!(graph.truncated);
+        assert!(!graph.postgres_fallback);
+        assert_eq!(graph.nodes.len(), 2);
+        assert_eq!(graph.tag_root, Some(root_key(&root)));
+        let edge = graph.edges.first().cloned().unwrap_or(crate::data::Edge { from: String::new(), to: String::new(), label: String::new(), provenance: String::new() });
+        assert_eq!(
+            (edge.from, edge.to, edge.label, edge.provenance),
+            (root_key(&root), root_key(&peer), "uses".to_owned(), "reviewed-rule".to_owned())
+        );
+    }
+
+    #[test]
+    fn given_an_edge_with_a_malformed_endpoint_when_building_an_event_then_it_fails_instead_of_dropping_it() {
+        let mut broken = node("peer");
+        broken.id = String::new();
+        let neighborhood = cmdb_view::GraphNeighborhood {
+            edges: vec![inventory_read::model::GraphEdge {
+                from: node("root"),
+                to: broken,
+                relation: "uses".to_owned(),
+                provenance: "model".to_owned(),
+            }],
+            truncated: false,
+        };
+        let event = neighborhood_event(&node("root"), neighborhood, cmdb_view::TagAffiliations { affiliations: vec![], truncated: false });
+        let WorkerEvent::Graph { graph, error } = event else {
+            return assert!(false, "expected a graph event, got {event:?}");
+        };
+        assert_eq!(graph.tag_root, Some(root_key(&node("root"))));
+        assert!(error.as_deref().is_some_and(|message| message.starts_with("invalid graph identity · ")));
+    }
+
+    #[test]
+    fn given_a_configured_graph_without_a_connection_when_expanding_then_the_state_is_named_inconsistent() -> TestResult {
+        supervised_async(|| async {
+            let mut access = configured_access();
+            access.state = Ok(GraphSession {
+                connection: None,
+                access_error: None,
+            });
+            let root = node("root");
+            let event = access.expand(root).await;
+            let WorkerEvent::Graph { graph, error } = event else {
+                assert!(false, "expected a graph event, got unexpected status");
+                return Ok::<_, Box<dyn std::error::Error>>(());
+            };
+            assert_eq!(graph, Graph::default());
+            assert_eq!(error, Some("graph configuration state is inconsistent".to_owned()));
+            Ok(())
+        })?;
+        Ok(())
+    }
+    #[test]
+    fn given_a_selected_node_when_refreshing_then_the_last_expansion_is_repeated() -> TestResult {
+        supervised_async(|| async {
+        let mut access = GraphAccess::new(None, None, DEFAULT_GRAPH_LIMITS);
+        let root = node("root");
+        access.expand(root.clone()).await;
+        let event = access.refresh().await;
+        let WorkerEvent::Graph { graph, error } = event else {
+            assert!(false, "expected the last expansion to be repeated, got {event:?}");
+            return Ok::<_, Box<dyn std::error::Error>>(());
+        };
+        assert_eq!(graph.tag_root, Some(root_key(&root)));
+        assert_eq!(error, Some("PostgreSQL graph fallback requires an inventory database".to_owned()));
+        Ok::<_, Box<dyn std::error::Error>>(())
+        })?;
+        Ok(())
+    }
+    #[test]
+    fn given_transport_errors_when_classified_then_the_refusal_prefix_is_removed() {
+        let message = classify_graph_error(cmdb_view::ViewError::Backend(cmdb_view::GraphError::Transport(
+            "connection refused: redis://127.0.0.1:1".to_owned(),
+        )));
+        assert_eq!(message, "connection/query unavailable · redis://127.0.0.1:1");
+        assert_eq!(
+            classify_graph_error(cmdb_view::ViewError::Backend(cmdb_view::GraphError::GraphName)),
+            "connection/query unavailable · graph name is invalid"
+        );
     }
 }

@@ -125,4 +125,78 @@ mod tests {
         let _elapsed = recorder.frame(5);
         assert!(recorder.output.is_none());
     }
+
+    #[test]
+    fn given_first_frame_when_recorded_then_elapsed_is_near_zero_and_frame_is_one() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("frames.csv");
+        let mut recorder = FrameTimeRecorder::to_path(&path)?;
+        let elapsed = recorder.frame(0);
+        assert!(elapsed < 1_000, "{elapsed}");
+        assert_eq!(recorder.frames, 1);
+        recorder.shutdown();
+        let content = std::fs::read_to_string(&path)?;
+        let fields: Vec<&str> = content.trim_end().split(',').collect();
+        assert_eq!(fields.first().copied(), Some("1"));
+        assert!(fields.get(1).is_some_and(|f| f.parse::<u64>().is_ok_and(|e| e < 1_000)));
+        assert_eq!(fields.get(2).copied(), Some("0"));
+        Ok(())
+    }
+
+    #[test]
+    fn given_frame_after_a_wait_when_recorded_then_elapsed_covers_the_wait() -> TestResult {
+        let mut recorder = FrameTimeRecorder::disabled();
+        recorder.frame(0);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let elapsed = recorder.frame(0);
+        assert!(elapsed >= 40, "{elapsed}");
+        assert_eq!(recorder.frames, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn given_frame_counts_when_formatted_then_lines_are_index_elapsed_nodes() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("frames.csv");
+        let mut recorder = FrameTimeRecorder::to_path(&path)?;
+        for node_count in [0, 1, usize::MAX] {
+            recorder.frame(node_count);
+        }
+        recorder.shutdown();
+        let content = std::fs::read_to_string(&path)?;
+        let ends = content
+            .lines()
+            .map(|line| line.split_once(',').map(|(index, _)| index.to_owned()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            ends,
+            [Some("1".to_owned()), Some("2".to_owned()), Some("3".to_owned())]
+        );
+        let node_counts = content
+            .lines()
+            .map(|line| line.rsplit(',').next().map(|value| value.to_owned()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            node_counts,
+            [
+                Some("0".to_owned()),
+                Some("1".to_owned()),
+                Some(usize::MAX.to_string())
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn given_shutdown_when_called_twice_then_output_is_released() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("frames.csv");
+        let mut recorder = FrameTimeRecorder::to_path(&path)?;
+        recorder.frame(1);
+        recorder.shutdown();
+        recorder.shutdown();
+        assert!(recorder.output.is_none());
+        assert_eq!(std::fs::read_to_string(&path)?.lines().count(), 1);
+        Ok(())
+    }
 }

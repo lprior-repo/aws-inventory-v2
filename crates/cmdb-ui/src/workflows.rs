@@ -742,4 +742,116 @@ mod tests {
             )))
         }
     }
+
+    #[test]
+    fn compare_reports_no_changes_for_identical_complete_observations() {
+        let row = row_with_id("bucket/a");
+        // Both sides must have seen every tag. Otherwise the comparison says
+        // it cannot tell, rather than claiming nothing changed.
+        let observed = Row {
+            tag_observation: Some(inventory_read::model::StoredTagObservation {
+                coverage: inventory_core::inventory::TagCoverage::Complete,
+                observed_at_ms: 0,
+                last_complete_at_ms: None,
+            }),
+            tags: vec![inventory_read::model::ResourceTag {
+                key: "owner".into(),
+                value: "team-a".into(),
+            }],
+            ..row.clone()
+        };
+        let bookmark = Bookmark::from(&observed);
+        assert!(bookmark.tags_complete);
+        let diff = compare(&bookmark, &observed);
+        assert!(diff.lifecycle.is_empty());
+        assert!(diff.properties.is_empty());
+        assert!(diff.identity.contains("123"));
+        assert!(diff.identity.contains("bucket/a"));
+    }
+
+    #[test]
+    fn compare_notes_incomplete_tag_evidence_when_observation_missing() {
+        let row = row_with_id("bucket/a");
+        let bookmark = Bookmark::from(&row);
+        let mut row2 = row_with_id("bucket/a");
+        row2.tags.push(inventory_read::model::ResourceTag {
+            key: "new".into(),
+            value: "added".into(),
+        });
+        let diff = compare(&bookmark, &row2);
+        assert!(
+            diff.properties
+                .iter()
+                .any(|p| p.contains("incomplete or unobserved")),
+            "should note incomplete tag evidence"
+        );
+    }
+
+    fn row_with_id(id: &str) -> Row {
+        Row {
+            account: "123".into(),
+            region: "us-east-1".into(),
+            kind: "AWS::S3::Bucket".into(),
+            id: id.into(),
+            name: id.into(),
+            key: format!("key/{}", id),
+            record_bytes: None,
+            content_hash: None,
+            first_seen_ms: None,
+            last_changed_ms: None,
+            tags: vec![],
+            tags_truncated: false,
+            tag_observation: None,
+        }
+    }
+
+    #[test]
+    fn export_loaded_tsv_bounded_limits_total_bytes_and_reports_rows() -> io::Result<()> {
+        let mut row1 = row_with_id("id1");
+        row1.account = "111".into();
+        row1.region = "r1".into();
+        let mut row2 = row_with_id("id2");
+        row2.account = "222".into();
+        row2.region = "r2".into();
+        let rows = vec![row1, row2];
+        // A generous budget admits every row, in order, one tab-separated line
+        // per resource with every column in a fixed position.
+        let (text, count) = export_loaded_tsv_bounded(&rows, 4096);
+        assert_eq!(count, 2);
+        let second = "222\tr2\tAWS::S3::Bucket\tid2\tid2\tkey/id2\t\t\t\n";
+        let first = "111\tr1\tAWS::S3::Bucket\tid1\tid1\tkey/id1\t\t\t\n";
+        // Both rows appear, in order, with the header in front.
+        assert!(text.ends_with(&format!("{first}{second}")), "both rows: {text}");
+        assert!(text.starts_with("account\tregion\tkind\tid\tname\tresource_key"));
+        // The budget is the largest number of bytes that admits the first row
+        // but not the second: everything before the second row, plus one byte
+        // short of what the second row needs.
+        let second_row_start = text.find(second).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "second row missing")
+        })?;
+        let one_row_budget = second_row_start.saturating_add(second.len()).saturating_sub(1);
+        let (one_row, one) = export_loaded_tsv_bounded(&rows, one_row_budget);
+        assert_eq!(one, 1);
+        assert!(one_row.ends_with(first));
+        assert_eq!(one_row.len(), second_row_start);
+        // No row fits, so only the header is written.
+        let (header_only, none) = export_loaded_tsv_bounded(&rows, 20);
+        assert_eq!(none, 0);
+        assert!(header_only.starts_with("account\tregion"));
+        Ok(())
+    }
+
+    #[test]
+    fn enc_dec_round_trips_special_characters_in_tag_keys_and_values() -> io::Result<()> {
+        let original = "owner;= %é";
+        let encoded = enc(original);
+        assert!(encoded.contains("%3B"));
+        assert!(encoded.contains("%3D"));
+        assert!(encoded.contains("%25"));
+        let decoded = dec(&encoded).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "decode failed")
+        })?;
+        assert_eq!(decoded, original);
+        Ok(())
+    }
 }

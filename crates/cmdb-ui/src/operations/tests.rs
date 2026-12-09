@@ -528,3 +528,47 @@ mod native_frame {
         assert_eq!(ui.key(false), Some(open_b));
     }
 }
+
+#[test]
+fn sentence_case_capitalizes_first_letter_of_outcome_labels() {
+    assert_eq!(sentence_case("failed"), "Failed");
+    assert_eq!(sentence_case("inaccessible"), "Inaccessible");
+    assert_eq!(sentence_case("partial"), "Partial");
+    assert_eq!(sentence_case("complete"), "Complete");
+    assert_eq!(sentence_case("unsupported"), "Unsupported");
+    assert_eq!(sentence_case("unobserved"), "Unobserved");
+    assert_eq!(sentence_case(""), "");
+}
+
+#[test]
+fn view_phrase_chooses_singular_or_plural_unit() {
+    let single = view_phrase(&view(OutcomeFilter::Failed, ""), 1);
+    assert_eq!(single, "failed check");
+    let plural = view_phrase(&view(OutcomeFilter::Failed, ""), 42);
+    assert_eq!(plural, "failed checks");
+    let all = view_phrase(&view(OutcomeFilter::All, ""), 100);
+    assert_eq!(all, "checks");
+}
+
+#[test]
+fn view_phrase_includes_search_needle_in_quotes() {
+    let search = view_phrase(&view(OutcomeFilter::Failed, "vpc"), 5);
+    assert_eq!(search, "failed checks matching “vpc”");
+    let all_search = view_phrase(&view(OutcomeFilter::All, "us-east"), 12);
+    assert_eq!(all_search, "checks matching “us-east”");
+}
+
+#[test]
+fn empty_queue_names_specific_outcome_when_total_is_nonzero() {
+    let none = report(view(OutcomeFilter::Complete, ""), 0, 0, 3);
+    assert_eq!(empty_queue(&none), "No complete checks in saved inventory");
+}
+
+#[test]
+fn empty_queue_suggests_clearing_search_or_filter_when_searching() {
+    let search = report(view(OutcomeFilter::Complete, "vpc"), 0, 0, 3);
+    assert_eq!(
+        empty_queue(&search),
+        "No complete checks matching “vpc” · clear the search or pick another outcome"
+    );
+}

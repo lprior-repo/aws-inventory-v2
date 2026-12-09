@@ -780,4 +780,106 @@ mod tests {
         assert_eq!(visible_rows(2), 2);
         assert_eq!(visible_rows(12_000), MAX_VISIBLE_ROWS);
     }
+
+    fn row_with_id(id: &str) -> Row {
+        Row {
+            account: "123".into(),
+            region: "us-east-1".into(),
+            kind: "AWS::S3::Bucket".into(),
+            id: id.into(),
+            name: id.into(),
+            key: format!("key/{}", id),
+            record_bytes: None,
+            content_hash: None,
+            first_seen_ms: None,
+            last_changed_ms: None,
+            tags: vec![],
+            tags_truncated: false,
+            tag_observation: None,
+        }
+    }
+
+    #[test]
+    fn bookmark_title_pairs_a_name_with_its_id_and_falls_back_to_the_id() {
+        let row = row_with_id("bucket/a");
+        let mut row_named = row.clone();
+        row_named.name = "my-bucket".into();
+        let bookmark = Bookmark::from(&row_named);
+        // The id stays in the title, so bookmarks that share a name are
+        // still told apart.
+        assert_eq!(bookmark_title(&bookmark), "my-bucket · bucket/a");
+        let bookmark_id = Bookmark::from(&row);
+        assert_eq!(bookmark_title(&bookmark_id), row.id.as_str());
+    }
+
+    #[test]
+    fn matching_indices_finds_all_rows_containing_the_query() {
+        assert_eq!(
+            matching_indices(
+                ["apple", "apricot", "banana"]
+                    .iter()
+                    .map(|s| s.to_string()),
+                "ap"
+            ),
+            vec![0, 1]
+        );
+        assert_eq!(
+            matching_indices(["hello"].iter().map(|s| s.to_string()), "x"),
+            Vec::<usize>::new()
+        );
+    }
+
+    #[test]
+    fn keep_selection_preserves_match_or_resets_to_first() {
+        assert_eq!(keep_selection(&[2, 5, 8], 5), 5);
+        assert_eq!(keep_selection(&[2, 5, 8], 3), 2);
+        assert_eq!(keep_selection(&[2, 5, 8], usize::MAX), 2);
+    }
+
+    #[test]
+    fn comparison_text_says_when_tags_could_not_be_compared_or_show_no_change() {
+        let row = row_with_id("bucket/a");
+        // Tags were never observed, so nothing can be claimed about them.
+        let unobserved = comparison_text(Some(&Bookmark::from(&row)), Some(&row));
+        assert_eq!(
+            unobserved,
+            "Tag comparison unavailable: one observation is incomplete or unobserved."
+        );
+
+        // With every tag observed on both sides, an unchanged resource says so.
+        let observed = Row {
+            tag_observation: Some(inventory_read::model::StoredTagObservation {
+                coverage: inventory_core::inventory::TagCoverage::Complete,
+                observed_at_ms: 0,
+                last_complete_at_ms: None,
+            }),
+            ..row.clone()
+        };
+        let same = comparison_text(Some(&Bookmark::from(&observed)), Some(&observed));
+        assert_eq!(same, "No observed differences");
+
+        let row2 = row_with_id("bucket/b");
+        let mismatch = comparison_text(Some(&Bookmark::from(&row)), Some(&row2));
+        assert!(mismatch.starts_with("Select the same bookmarked resource"));
+        let nothing = comparison_text(None, None);
+        assert!(nothing.starts_with("Select a bookmarked identity"));
+    }
+
+    #[test]
+    fn filter_summary_describes_all_filter_dimensions() {
+        let all = filter_summary(&Filter::default());
+        assert_eq!(all, "All resources");
+        let account = filter_summary(&Filter {
+            account: Some("111".into()),
+            ..Filter::default()
+        });
+        assert_eq!(account, "account 111");
+        let multi = filter_summary(&Filter {
+            account: Some("222".into()),
+            kind: Some("AWS::EC2::Instance".into()),
+            query: "running".into(),
+            ..Filter::default()
+        });
+        assert_eq!(multi, "account 222 · AWS::EC2::Instance · query ‘running’");
+    }
 }

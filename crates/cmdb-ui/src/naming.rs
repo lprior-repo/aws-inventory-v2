@@ -205,4 +205,46 @@ mod tests {
         assert_eq!(counted(1, "account", "accounts"), "1 account");
         assert_eq!(counted(1_201, "resource", "resources"), "1,201 resources");
     }
+
+    #[test]
+    fn short_name_uses_the_recorded_name_unless_it_is_empty() {
+        assert_eq!(short_name("portal", "arn:aws:s3:::bucket"), "portal");
+        assert_eq!(short_name("  ", "arn:aws:s3:::bucket"), "bucket");
+        assert_eq!(short_name("Budget", "Budget"), "Budget");
+        assert_eq!(short_name("", ""), "");
+        assert_eq!(short_name("arn:aws:s3:::bucket", "ignored-id"), "bucket");
+    }
+
+    #[test]
+    fn friendly_kinds_handle_odd_and_malformed_input() {
+        for (value, expected) in [
+            ("AWS::S3::Bucket", "S3 · Bucket"),
+            ("AWS::ApiOnly::ServiceQuotas", "Service quotas"),
+            ("AWS::", ""),
+            ("AWS::::", ""),
+            ("", ""),
+            ("AWS::EC2::", "EC2"),
+            ("AWS::EC2::NetworkAcl_Entry", "EC2 · Network acl entry"),
+            ("Ä::Thing", "Ä · Thing"),
+        ] {
+            assert_eq!(kind(value), expected, "{value:?}");
+        }
+    }
+
+    #[test]
+    fn grouped_covers_every_digit_length() {
+        for (count, expected) in [
+            (0, "0"),
+            (1, "1"),
+            (10, "10"),
+            (100, "100"),
+            (999, "999"),
+            (1_000, "1,000"),
+            (1_000_000, "1,000,000"),
+            (1_000_000_000, "1,000,000,000"),
+            (u64::MAX, "18,446,744,073,709,551,615"),
+        ] {
+            assert_eq!(grouped(count), expected, "{count}");
+        }
+    }
 }

@@ -737,3 +737,7 @@ impl App {
         chain.set_text(cx, self.topology_path.chain());
     }
 }
+
+#[cfg(test)]
+#[path = "workspace_tests.rs"]
+mod tests;
