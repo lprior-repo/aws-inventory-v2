@@ -308,12 +308,19 @@ impl PgStore {
                     WorkCommit::Finish(item) => item.lease = lease,
                 }
             }
-            // Distinct-scope claim windows can share lock and lease checks.
-            // Keep terminal and child-admitting work on the original path.
-            let width = if window.iter().all(|work| {
-                matches!(work, WorkCommit::Page(item)
+            // An empty terminal window still validates every page. Its
+            // distinct scope advances can share the existing bulk statement;
+            // account completion remains after every replay and seed window.
+            let all_empty_terminal = window.iter().all(|work| {
+                as_item(work)
+                    .page()
+                    .is_some_and(batching::is_empty_terminal_page)
+            });
+            let width = if all_empty_terminal
+                || window.iter().all(|work| {
+                    matches!(work, WorkCommit::Page(item)
                     if !item.page.done && item.page.children.is_empty())
-            }) {
+                }) {
                 len
             } else {
                 1

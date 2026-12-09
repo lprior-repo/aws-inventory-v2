@@ -12,6 +12,9 @@ mod exclusions;
 mod facet_load;
 #[path = "postgres_page/facets.rs"]
 mod facets;
+#[cfg(feature = "memory-shadow")]
+#[path = "postgres_page/memory_shadow.rs"]
+mod memory_shadow;
 #[path = "postgres_page/retirement.rs"]
 mod retirement;
 #[path = "postgres_page/scalars.rs"]
