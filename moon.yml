@@ -3,6 +3,8 @@ taskOptions:
   shell: false
 
 tasks:
+  formal-fleet-lease-receipts:
+    command: [python3, specs/verus/fleet_lease_receipts/check.py]
   perf-check:
     command: [cargo, clippy, --locked, -p, cmdb-bench, --no-default-features, --bin, cmdb-bench, --, -D, warnings]
   perf-test:
