@@ -192,3 +192,10 @@ Reviewed 2026-12-08 by an independent reviewer, against `policy.rs`, `run.rs` an
 | `SqlPolicyLexer_witness.cfg` (Mode 3) | Invariant OracleOK is violated (expected); final result `ok` | 21 | 21 |
 
 **Not verified:** the Rust tests (no `cargo` run); the PostgreSQL behavior in finding 1 (no server; the statements above are from memory); the Termination property was not mutation-tested; the MaxLen 5 attempt was not re-run.
+
+## Deployment note (2026-12-08)
+
+Production runs PostgreSQL 18. PostgreSQL 15+ rejects numeric literals followed by
+identifier characters ("trailing junk after numeric literal"), so the `1e'...'` witness
+is a syntax error on the deployed server. Finding 1 is a lexer/PG-14 disagreement only,
+not an exploitable bypass on PG 18.

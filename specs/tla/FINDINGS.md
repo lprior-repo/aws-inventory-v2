@@ -143,7 +143,14 @@ Related design question: `owner.rs:80` (`self.spawn(result?)`) makes any single
 `accept()` error fatal, including transient ones such as EMFILE/descriptor exhaustion
 (TLC: `ProxyOwner_acceptfail.cfg`, 3-state trace).
 
-### 1.7 SQL policy lexer diverges from PostgreSQL on `<digit>e'...'` — Tokenizer disagreement (downgraded in review: no executable path shown)
+### 1.7 SQL policy lexer diverges from PostgreSQL on `<digit>e'...'` — Not exploitable on the deployed PostgreSQL 18 (defence-in-depth only)
+
+**Deployment note (2026-12-08):** production runs PostgreSQL 18. Since PostgreSQL 15 the
+scanner rejects numeric literals immediately followed by identifier characters
+("trailing junk after numeric literal"), so `1e'...'` and `1pg_advisory_lock(...)` are
+syntax errors on PG 18 and never reach execution. The lexer disagreement remains real
+in the Rust and would matter only on PG ≤ 14, or if the policy were reused for other
+dialects. Optional hardening: reject `[0-9][A-Za-z_]` in the lexer to mirror PG 15+.
 
 *(Review: the Rust behaviour is confirmed by hand trace and TLC: the witness lexes as
 "ok". Downgraded because no PostgreSQL grammar production accepts an integer followed
@@ -268,7 +275,7 @@ let `ensure_reader` restart a dead reader.
 
 | `proxy_owner/` | Pass (safety + liveness, 131,781 / 740,796); **Fail with bind/accept faults** | 131,781 | Bug 1.6 |
 
-| `sql_policy_lexer/` | Pass exhaustive (len ≤ 4) + 96 Rust test oracles; witness fails (expected) | 320,759 / 943 | 1.7 (downgraded) |
+| `sql_policy_lexer/` | Pass exhaustive (len ≤ 4) + 96 Rust test oracles; witness fails (expected) | 320,759 / 943 | 1.7 (not exploitable on PG 18) |
 
 | `cmdb_ui_states/` | Estate pass; Operations **fails NoRefusal**, passes with fix; Investigation **fails LiveLoading** on reader-start failure | 11,022 / 8,588 / 201 / 59 | Bugs 1.8, 1.9; O17 |
 
