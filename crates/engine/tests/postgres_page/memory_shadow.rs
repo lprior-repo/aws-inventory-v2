@@ -1,5 +1,6 @@
 use super::{TestResult, pages, registry};
-use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
+use inventory_core::inventory::{AccountId, Observation, OperationId, Region, ScopeKey, ServiceId};
+use inventory_core::record::Exclusions;
 use inventory_engine::inventory::{
     InventoryStore, MAX_COMMIT_BATCH_PAGES, MemorySweep, MemorySweepLimits, MemoryTrace, PgStore,
     StageLimits, SweepId, WorkSpec, decode_scope_key,
@@ -10,15 +11,17 @@ use tokio_util::sync::CancellationToken;
 
 const N: usize = MAX_COMMIT_BATCH_PAGES + 3;
 const AT: i64 = 1_000;
+const MIXED_ID: &str = "mixed-terminal-resource";
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn empty_terminal_shadow_windows_publish_every_scope_or_roll_back_together() -> TestResult {
-    pages::run(check).await
+async fn terminal_shadow_windows_publish_every_scope_or_roll_back_together() -> TestResult {
+    pages::run(async |store, pool, url| check(store, pool, url, false).await).await?;
+    pages::run(async |store, pool, url| check(store, pool, url, true).await).await
 }
 
-async fn check(store: &PgStore, pool: &PgPool, url: &str) -> TestResult {
-    let (trace, expected) = staged().await?;
+async fn check(store: &PgStore, pool: &PgPool, url: &str, mixed: bool) -> TestResult {
+    let (trace, expected, region) = staged(mixed).await?;
     sqlx::query(
         "ALTER TABLE inventory.scope_outcomes ADD CONSTRAINT reject_last_window CHECK (observed_at <> 1001)",
     )
@@ -28,17 +31,17 @@ async fn check(store: &PgStore, pool: &PgPool, url: &str) -> TestResult {
         return Err("late window unexpectedly committed".into());
     };
     assert!(error.to_string().contains("reject_last_window"));
-    let clean: (i64, i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM inventory.sweeps),          (SELECT count(*) FROM inventory.work_queue), (SELECT count(*) FROM inventory.scope_outcomes)",
+    let clean: (i64, i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM inventory.sweeps),          (SELECT count(*) FROM inventory.work_queue), (SELECT count(*) FROM inventory.scope_outcomes), (SELECT count(*) FROM inventory.resources), (SELECT count(*) FROM inventory.projection_outbox)",
     )
     .fetch_one(pool)
     .await?;
-    assert_eq!(clean, (0, 0, 0));
+    assert_eq!(clean, (0, 0, 0, 0, 0));
 
     sqlx::query("ALTER TABLE inventory.scope_outcomes DROP CONSTRAINT reject_last_window")
         .execute(pool)
         .await?;
-    let (trace, _) = staged().await?;
+    let (trace, _, _) = staged(mixed).await?;
     let _ = store.publish_memory_shadow(trace).await?;
     let reader = PgPool::connect(url).await?;
     let state: (i64, i64, i64) = sqlx::query_as(
@@ -57,11 +60,20 @@ async fn check(store: &PgStore, pool: &PgPool, url: &str) -> TestResult {
         .map(|bytes| decode_scope_key(bytes))
         .collect::<Result<BTreeSet<_>, _>>()?;
     assert_eq!(actual, expected);
+    let resources: Vec<(String, String)> =
+        sqlx::query_as("SELECT region,id FROM inventory.resources")
+            .fetch_all(&reader)
+            .await?;
+    let expected_resources: Vec<_> = region
+        .into_iter()
+        .map(|region| (region, MIXED_ID.to_owned()))
+        .collect();
+    assert_eq!(resources, expected_resources);
     reader.close().await;
     Ok(())
 }
 
-async fn staged() -> TestResult<(MemoryTrace, BTreeSet<ScopeKey>)> {
+async fn staged(mixed: bool) -> TestResult<(MemoryTrace, BTreeSet<ScopeKey>, Option<String>)> {
     let account = AccountId::parse("123456789012")?;
     let sweep = SweepId::new("shadow-terminals".into())?;
     let (registry, _) = registry(1, None)?;
@@ -94,15 +106,30 @@ async fn staged() -> TestResult<(MemoryTrace, BTreeSet<ScopeKey>)> {
     let memory = MemorySweep::new(account.clone(), registry, limits, CancellationToken::new());
     memory.create_sweep_manifest(&sweep, &account).await?;
     memory.seed_works(&works).await?;
+    let mut region = None;
     for pos in 1..=N {
         let lease = memory
             .claim(&sweep, AT, 60_000)
             .await?
             .ok_or("missing claimed scope")?;
         let at = if pos == N { AT.saturating_add(1) } else { AT };
+        let observations = if mixed && pos == MAX_COMMIT_BATCH_PAGES / 2 {
+            let fixture = pages::observation(MIXED_ID, [], Exclusions::none())?;
+            let mut key = fixture.key().clone();
+            key.region = lease.scope().region().clone();
+            region = Some(key.region.as_str().to_owned());
+            vec![Observation::new(
+                key,
+                fixture.record().clone(),
+                &Exclusions::none(),
+                None,
+            )?]
+        } else {
+            Vec::new()
+        };
         let _ = memory
-            .commit_page(pages::terminal_page(lease, Vec::new(), at))
+            .commit_page(pages::terminal_page(lease, observations, at))
             .await?;
     }
-    Ok((memory.freeze()?, keys))
+    Ok((memory.freeze()?, keys, region))
 }
