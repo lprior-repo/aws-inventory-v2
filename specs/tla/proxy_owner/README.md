@@ -158,8 +158,9 @@ Counterexample (`ProxyOwner_bindfail.cfg`, invariant `NoOwnerError` violated, 7 
 The model's trace does not need session 1 to finish first. In the code, session 1 then finishes as
 Completed when its task is polled; that is not on the path to the violation.
 
-Suggested direction (for the author to decide): treat a timer rebind failure like the API path,
-e.g. retry or stay `RefUntil` and report the error, rather than propagating it with `?`.
+Current behavior: stay in manual refusal on failure, not in expired timed refusal.
+The runtime remembers the latest error in its shutdown report; later errors may replace
+it. The model only asserts that the owner and sessions remain active.
 
 ### 2. Any accept() error is fatal to the owner (potential bug / design question, confirmed)
 
@@ -308,6 +309,6 @@ Final TLC results (after the changes, TLC 2026.12.06, `TLC_WORKERS=2`):
 - `ProxyOwner.cfg`: No error has been found. 628,150 generated, 204,978 distinct, depth 24.
 - `ProxyOwner_stuck.cfg`: No error has been found. 3,279,646 generated, 1,117,707 distinct, depth 24.
 - Historical before the repair: `ProxyOwner_bindfail.cfg` violated `NoOwnerError` in a 7-state trace.
-- `ProxyOwner_bindfail.cfg` without `NoOwnerError`: No error has been found. 648,878 generated, 212,010 distinct, depth 24.
+- Historical (before the repair): `ProxyOwner_bindfail.cfg` without `NoOwnerError`: No error has been found. 648,878 generated, 212,010 distinct, depth 24.
 - `ProxyOwner_acceptfail.cfg`: `NoOwnerError` violated, as expected. 24 generated, 24 distinct at violation, 3-state trace.
 - `sany ProxyOwner.tla`: parses (exit 0).

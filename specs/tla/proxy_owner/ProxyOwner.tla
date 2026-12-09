@@ -425,8 +425,7 @@ ReportConsistent ==
         /\ rAccepted = rCompleted + rCancelled + rAborted + rPanicked
         /\ rFailed <= rCompleted
 
-\* The owner never exits with an error. Expected to hold when BindFail and AcceptFail are both
-\* FALSE; with either set TLC produces a counterexample (see README).
+\* A timed bind failure is nonfatal; the separate accept-fault configuration can exit.
 NoOwnerError == ~fatal
 
 (* ----------------------- response status (message.rs) ----------------------- *)
