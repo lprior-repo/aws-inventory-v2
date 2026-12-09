@@ -72,18 +72,22 @@ Init ==
     /\ done    = FALSE
     /\ sweep   = 0
 
-\* One complete sweep. o: scope outcomes; ob: resource_scopes rows observed
-\* (only in worked scopes); addL: parent links written by those observations.
-Drain(o, ob, addL) ==
+\* One complete sweep. o: scope outcomes; pre: work_queue.authority_complete
+\* per scope (prefix flag); ob: resource_scopes rows observed (only in worked
+\* scopes). Parent links written by the observations are addL = ob \cap LinkPairs:
+\* every observed member of a parented scope gets its link (resources.rs:17,
+\* resource_write.rs:156-158), so no observed child is left unlinked.
+Drain(o, pre, ob) ==
     LET W == {s \in S : o[s] /= "unworked"}
         obsRes == {p[1] : p \in ob}
+        addL == ob \cap LinkPairs
         \* observation upsert (resource_write.rs:73-80,122-129; resources.rs:17)
         resU == [r \in R |-> res[r] \/ r \in obsRes]
         rowU == [p \in Pairs |-> rowP[p] \/ p \in ob]
         missU == [p \in Pairs |-> IF p \in ob THEN 0 ELSE miss[p]]
         linkU == [p \in Pairs |-> link[p] \/ p \in addL]
-        auth == [s \in S |-> o[s] = "complete"]
-        \* MISSES (completion/authorities.rs:189): only complete+prefix authority,
+        auth == [s \in S |-> o[s] = "complete" /\ pre[s]]
+        \* MISSES (completion/authorities.rs:15): complete AND prefix authority,
         \* only rows not observed this sweep. completed_sweep is set on every match.
         completed == {p \in Pairs : rowU[p] /\ p[2] \in W /\ auth[p[2]] /\ p \notin ob}
         missover == [p \in Pairs |->
@@ -102,8 +106,10 @@ Drain(o, ob, addL) ==
                     linkU[<<c, s>>] /\ ParentS[s] \in Base
                     /\ rowU[<<c, s>>] /\ missover[<<c, s>>] < 2}
         D == Cand \ Surv                               \* retire keys
-        \* SOURCES (deletion.rs:22-23): first arm = missing>=2 completed this sweep;
-        \* second arm = children of retired parents, regardless of their own state.
+        \* SOURCES (deletion.rs:22-23): first arm = missing>=2 completed this sweep
+        \* (SQL also joins resource_facets on source_key; the join is not modeled,
+        \* see README); second arm = children of retired parents, regardless of their
+        \* own state (the SQL has no facet join and no observed/authority check).
         SRC1 == {p \in completed : missover[p] >= 2 /\ p[1] \notin D}
         SRC2 == {p \in LinkPairs : linkU[p] /\ ParentS[p[2]] \in D /\ p[1] \notin D /\ rowU[p]
                                    /\ ~(Guarded /\ p \in ob)
@@ -112,7 +118,8 @@ Drain(o, ob, addL) ==
         \* deletion.rs:65: greatest(missing_complete, 2) on every source row, no observed check
         missF == [p \in Pairs |->
                     IF p \in SRC /\ rowU[p] /\ missover[p] < 2 THEN 2 ELSE missover[p]]
-        \* facets.rs:17: parent rows whose child scope is a source are removed
+        \* facets.rs:16-18: parent links whose child scope is a source are removed
+        \* (facets.rs:19-20 also deletes the facet rows; facets are not modeled)
         linkR == [p \in Pairs |-> linkU[p] /\ p \notin SRC]
         \* resource deletion cascades to scope rows and parent links (shared.rs FKs)
         resF == [r \in R |-> resU[r] /\ r \notin D]
@@ -122,7 +129,8 @@ Drain(o, ob, addL) ==
                     /\ (IF ParentS[p[2]] = "none" THEN TRUE ELSE resF[ParentS[p[2]]])]
         missFinal == [p \in Pairs |-> IF rowF[p] THEN missF[p] ELSE 0]
         \* reference reconciliation runs for changed keys (observed or deleted)
-        changed == obsRes \cup D
+        \* projection.rs STAGE includes the source keys (deleted=false) as well
+        changed == obsRes \cup D \cup {p[1] : p \in SRC}
         refNew ==
             IF ~resF[RefFrom] THEN "none"
             ELSE IF RefFrom \in changed \/ RefTo \in changed
@@ -134,7 +142,9 @@ Drain(o, ob, addL) ==
         doneNew == \A s \in S : o[s] /= "unworked" => o[s] = "complete"
     IN  /\ sweep < MaxSweeps
         /\ \A p \in ob : o[p[2]] /= "unworked"
-        /\ \A p \in addL : p \in ob /\ resU[ParentS[p[2]]]
+        \* FK resource_parents.parent -> resources: a link to an absent parent fails
+        \* the commit, so the drain is not enabled (no transition).
+        /\ \A p \in addL : resU[ParentS[p[2]]]
         /\ res'     = resF
         /\ rowP'    = rowF
         /\ miss'    = missFinal
@@ -148,8 +158,8 @@ Drain(o, ob, addL) ==
         /\ sweep'   = sweep + 1
 
 Next ==
-    \/ \E o \in [S -> Outcomes], ob \in SUBSET Members, addL \in SUBSET LinkPairs :
-           Drain(o, ob, addL)
+    \/ \E o \in [S -> Outcomes], pre \in [S -> BOOLEAN], ob \in SUBSET Members :
+           Drain(o, pre, ob)
     \/ /\ sweep = MaxSweeps          \* terminal stutter (bounded horizon)
        /\ UNCHANGED vars
 
@@ -169,7 +179,9 @@ RefConsistent ==
     /\ (refRes = "none") <=> ~res[RefFrom]
     /\ (refRes \in {"resolved", "unresolved"}) => ((refRes = "resolved") <=> res[RefTo])
 
-\* sweeps.completed is only set when every worked scope completed.
+\* sweeps.completed is only set when every worked scope completed (success.rs:4).
+\* NOTE: tautological in this model. done' is defined by the same formula
+\* (doneNew), so this only re-checks the transcription of MARK, not a behaviour.
 DoneSound == done => \A s \in S : outcome[s] \in {"complete", "unworked"}
 
 \* Safety 1: no resource is deleted while one of its live rows sits in a scope

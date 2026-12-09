@@ -100,7 +100,7 @@ Model: `resource_observation/` (`Cfg_ObservedZeroMissing.cfg`, `Cfg_MissOnlyOnCo
 - Then `UPDATE resource_scopes ... SET missing_complete=greatest(missing_complete,2)`
   over all staged rows: `deletion.rs:65`. There is no check that the row was
   observed this sweep and no check that the child's own scope had complete authority.
-- `completion/facets.rs:191-192` then retires that scope's facets.
+- `completion/facets.rs:16-20` then retires that scope's links and facets.
 
 **Failure:** a child row observed this sweep (missing 0), or living in a partial/failed
 scope, is forced to "missing twice" and its facet data retired. Breaks
@@ -108,10 +108,28 @@ scope, is forced to "missing twice" and its facet data retired. Breaks
 (each increment needs complete, prefix-complete authority, `authorities.rs:15`); only
 this parent-retirement arm bypasses it.
 
+*(Review: mechanically confirmed. Realism split in two:*
+- *Partial-scope variant: **confirmed with consistent AWS sources**. A partial scope's
+  row under a parent that has gone away is forced to 2 and its facets deleted. Low to
+  medium severity; this may be intended as "membership retirement under a gone parent".
+  Needs a design call.*
+- *Observed-child variant: **downgraded to conditional**. It needs the parent to be absent
+  from a complete scope for two consecutive complete sweeps while the child's scope still
+  lists the child under it, i.e. cross-source disagreement or a race.*
+
+*Not modelled, but noted: `scope_member_deletion` (`completion.rs:72-81`) also sets
+`missing=2` on the listing scope's authority and can feed `SOURCES` arm 1.)*
+
 **Fix (validated in model with `Guarded=TRUE`):** exclude from arm 2 rows observed in
 the current sweep and rows whose own scope outcome is not complete.
 
-### 1.5 Observed child can be deleted along with its retired parent — Bug (likely)
+### 1.5 Observed child can be deleted along with its retired parent — Bug (conditional; mechanically confirmed in review)
+
+*(Review: the full `survivors` SQL was re-modelled. The base arm needs no link or a
+non-candidate parent (`deletion.rs:18`); the recursive arm needs a survivor parent. So
+r2 is not rescued when its only live row is linked to the retired r1. An extra unlinked
+live row would rescue it. The precondition is the same cross-source disagreement as the
+observed-child variant of 1.4.)*
 Model: `resource_observation/` (`Cfg_ObservedNotDeleted.cfg`)
 
 - `TREE` adds children of candidates recursively, and `survivors` only rescues a child
@@ -223,7 +241,7 @@ let `ensure_reader` restart a dead reader.
 | D7 | Memory queue | Unobserved finish with `REGION_UNAVAILABLE_DETAIL` parks the scope: no outcome, not counted in `summary()`; for a scope not marked region-unavailable it silently disappears from counts. | `crates/engine/src/inventory/memory_queue.rs:331-335,398-419` |
 | D8 | Sweep pages | Repeated-token digest covers the whole merged request, so a multi-token tuple where one token cycles runs to `max_pages` instead of stopping early (bounded). | `crates/sweep/src/execution/page/cursor.rs` |
 | D9 | Sweep pages | Mid-pagination Absent with a prefix → Partial, but EndpointAbsent → Unobserved. Inconsistent rules (both non-Complete). | `crates/sweep/src/execution/page/settlement.rs:24-26,50-57` |
-| D11 | Resource deletion | Parent-cascade (`TREE`) deletes a child whose only live row is in a partial/failed/unworked scope, ignoring the child's own scope outcome. Still fails under the 1.4 guard. Intended? | `completion/deletion.rs:15-20` |
+| D11 | Resource deletion | Parent-cascade (`TREE`) deletes a child whose only live row is in a partial/failed/unworked scope, ignoring the child's own scope outcome. **Realistic without any source disagreement** (review): a stale parent link from an earlier sweep, the child's scope partial for two sweeps, and the parent retired → the child is deleted. Still fails under the 1.4 guard (`Guarded_NoLiveIncompleteScope.cfg`). Intended? | `completion/deletion.rs:15-20` |
 | D12 | Resource deletion | Deletion does not check `sweeps.completed`; the drain deletes in incomplete sweeps when the scope's authority is complete. `sweeps.completed` (`success.rs:4`) ignores unobserved scopes and is vacuously true with no work. | `completion/success.rs:4` |
 | D13 | Credentials cache | Expiry safety assumes local wall clock is within `refresh_before_expiry` of the provider clock (refresh deadline is wall-derived). Lag beyond the margin serves expired credentials (TLC counterexample, depth 7, `credentials_cache/run_B_skewlag.log`). `validate()` only caps the margin at 900 s, so `0` is accepted and then any lag breaks it. Default 60 s. Suggest a non-zero minimum. | `crates/aws/src/model_credentials/cache.rs:36-56`, `options.rs:32` |
 | D14 | Credentials cache | `resolve()` re-reads the cache after a successful `refresh()`; if the fresh entry ages out in between, the caller gets a spurious `Expired` error (no safety violation). | `crates/aws/src/model_credentials.rs:117-122` |
@@ -269,7 +287,7 @@ let `ensure_reader` restart a dead reader.
 | `work_queue_lease/` | Pass synced clocks; **Fail under skew** | 237,804 (9.7M larger) | Bug 1.1 |
 | `sweep_page/` | Pass | 6,721 / 9,389 | |
 | `fleet_lease/` | Hypothetical fenced + as-built G=C pass; **Fail overlap, reclaim, retained** | 769,159 / 79,897 | Bugs 1.2, 1.3 |
-| `resource_observation/` | Safe core pass; **3 bug properties fail**; pass with guard | 1,836 / 1,821 | Bugs 1.4, 1.5; D11, D12 |
+| `resource_observation/` | Safe core pass; **3 bug properties fail**; pass with guard (D11 still fails) | 1,207 / 1,216 | Bugs 1.4, 1.5; D11, D12 |
 
 | `credentials_cache/` | Pass (safety + liveness); **Fail under clock lag** | 1,362,983 | D13, D14 |
 
