@@ -40,7 +40,7 @@ store's `work_tokens`).
 | From | To | Trigger | Source |
 |---|---|---|---|
 | (Init) | NotStarted | `ResumeMode::Required`, no pending sweep | `fleet.rs:69-70` |
-| (Init) | Pending | `Fresh`, or `IfPresent`/`Required` with pending or a new sweep | `fleet.rs:59-73`, `shared.rs:39-44` |
+| (Init) | Pending | `Fresh` or `IfPresent` without pending selects a new ID; the model assumes manifest and seed admission succeed | `fleet.rs:59-75`, `collection.rs:279-288` |
 | (Init) | Pending from a mid checkpoint (pages=1, digest {A}) | `IfPresent`/`Required` resumes a pending sweep | `fleet.rs:65-68` |
 | Pending, stage none | stage Cancel | executor cancelled at lease start | `page.rs:87-92` |
 | Pending, stage none | stage Failure(Failed) | preflight error (persisted cursor decode, lookup, ancestry); no API call, checked before the limit | `page.rs:107`, `page/cursor/resume.rs:3-23` |
@@ -79,11 +79,11 @@ Invariants:
   assigns to it (Done->Complete, Repeated->Partial, Limit->Partial at the limit,
   AbsentEmpty->Complete, AbsentPrefix->Partial, Error->non-Complete).
 - `RowCountsConsistent`: reported rows never exceed committed pages.
-- `ResumeConsistent`: restates `fleet.rs:59-76` (Fresh always creates; resume when
-  pending and not Fresh; Required without pending is an error and leaves
-  `NotStarted`). It is tautological against this model: `resumeOutcome` is
-  defined by the same `ResumeOutcome` operator, so it checks the operator's
-  shape, not more of the Rust code.
+- `ResumeConsistent`: restates the ID-selection decision in `fleet.rs:59-73`
+  (Fresh always selects a new ID; resume when pending and not Fresh; Required
+  without pending leaves `NotStarted`). It does not check manifest or seed
+  admission. The same `ResumeOutcome` operator defines `resumeOutcome`, so
+  this is a model-consistency check, not additional Rust behavior evidence.
 
 Temporal:
 
@@ -159,27 +159,29 @@ correctness bug as far as the model shows:
    `max_pages` (bounded, so it still terminates). The model uses one token, so
    this case is not checked. It is a property of the design, not a defect.
 
-3. **Fresh ignores a pending sweep: it creates a second active sweep instead
-   of replacing the first (corrected; the earlier "simply replaced" claim was
-   wrong).** `ResumeMode::Fresh` skips `discover_active_sweep_for`
-   (`fleet.rs:59-60`) and creates a new sweep id (`fleet.rs:72`). What happens
-   next depends on the store, and is not in this page state machine:
-   - In-memory store (`memory_sweep/store.rs:178-184`): `create_sweep_manifest`
-     returns `ActiveSweepConflict` whenever a different sweep is already
-     active, and the active slot is never cleared. So `Fresh` after a pending
-     sweep fails at `fleet.rs:74` with `ActiveSweepConflict`; it does not
-     replace the sweep.
-   - Postgres (`postgres/accounts.rs:33-48`, `work/manifest.rs:16-32`): the new
-     sweep is accepted (no owner conflict for a new id). The old sweep's queued
-     rows still count as active (`state IN (0,1)`), so while both have pending
-     work, `discover_active_sweep_for` returns `MultipleActiveSweeps`
-     (`accounts.rs:37-39`) and `IfPresent`/`Required` runs for that account
-     fail at `fleet.rs:62`. The old sweep is not resumed and not marked
-     finished. It is not permanently orphaned: once one of the two drains, discovery
-     succeeds again.
-   Both rows were read statically from the code. Neither store was run against
-   a Fresh-after-pending sequence, so treat the exact error behaviour as
-   medium confidence until a store-level test confirms it.
+3. **Fresh selects a new ID; it does not create a second active sweep.**
+   `ResumeMode::Fresh` skips discovery and selects a new sweep ID
+   (`collection/fleet.rs:59-75`). The model's `Created` result abstracts that
+   choice, not whether the store admits the manifest or work.
+   - The in-memory store rejects manifest creation with `ActiveSweepConflict`
+     when its active slot holds a different ID (`memory_sweep/store.rs:178-184`).
+   - PostgreSQL accepts a new account manifest without adding queue rows
+     (`postgres/work/manifest.rs:22-31`). Root enumeration goes through
+     `collection.rs:279-288` and `draining/seeding.rs:3-16` to the store.
+     For a nonempty seed batch, `seed_works_guarded` checks the expected sweep
+     ID under the queue lock before inserting work (`postgres/work.rs:23-35`).
+     When the older sweep is the only one with pending or leased rows, the
+     check returns `ActiveSweepConflict` for the new ID
+     (`postgres/accounts.rs:16-47`). An empty seed bypasses the check but
+     inserts nothing.
+   - The manifest alone is not active. Account discovery reads state-0/1 queue
+     rows, so the older pending sweep remains discoverable; a manifest-only
+     second ID does not cause `MultipleActiveSweeps`.
+
+   This is a source correction, not a reproduced end-to-end Fresh run. The
+   repository's ignored PostgreSQL test asserts that only one of two
+   competing sweep IDs may seed work for the same account
+   (`crates/engine/tests/postgres_work.rs:104-122`).
 
 4. **Two different rules for absence mid-pagination.** An `Absent` error with a
    committed prefix becomes `Partial` (`settlement.rs:50-57`), but an
@@ -238,8 +240,8 @@ What was verified:
   `postgres/commit/queue.rs` and `memory_queue.rs:242-319`.
 - Finding 1 (work hint): `page.rs:38` gives `work_available = true` on a
   repeated token, and `draining.rs:129-133` is the caller.
-- Finding 3 (Fresh): found the README was wrong (see below) and checked the
-  memory and Postgres store behaviour statically.
+- Finding 3 (Fresh): checked ID selection, manifest publication, active
+  discovery and seed admission against both store implementations.
 - Finding 4 (absence): `settlement.rs:24-26` and `50-57` are as stated.
 - ResumeMode decisions against `fleet.rs:59-76` (matches `ResumeOutcome`).
 - Reachability of each terminal cause in both configs, by probes.
@@ -260,9 +262,9 @@ What was changed:
   (`settlement.rs:27-30`).
 - `SweepPage_NoTrunc.cfg`: `MaxPages` 4 -> 3. At 4 the `Limit` cause was never
   reachable (verified by probe), so the limit path had no coverage in that model.
-- README Finding 3: the "simply replaced" claim was wrong. The memory store
-  rejects a second sweep with `ActiveSweepConflict`; Postgres leaves two
-  active sweeps. The Postgres behaviour is now described (static reading only).
+- README Finding 3: neither replacement nor a second active sweep follows
+  from selecting a Fresh ID. In memory the conflict is at manifest admission;
+  in PostgreSQL it is at nonempty seed admission. This is a source finding.
 - README Finding 1: added the caller at `draining.rs:129-133` and the
   `memory_queue.rs` `next = None` cite; the worker re-check is marked as read
   but not run.
