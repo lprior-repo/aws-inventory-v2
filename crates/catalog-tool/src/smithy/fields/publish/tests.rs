@@ -122,6 +122,22 @@ fn same_length_snapshot_change_rejects_publication() -> Result<(), Box<dyn std::
 }
 
 #[test]
+fn stale_snapshot_equality_does_not_report_success() -> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("field-ids.txt");
+    fs::write(&path, b"new\n")?;
+
+    let result = publish_bytes(&path, Some(b"old\n"), b"old\n", 64);
+    let Err(Error::RegistryChanged { path: changed }) = result else {
+        return Err(format!("expected RegistryChanged, got {result:?}").into());
+    };
+    assert_eq!(changed, path);
+    assert_eq!(fs::read(&path)?, b"new\n");
+    assert!(!root.path().join("field-ids.txt.tmp").exists());
+    Ok(())
+}
+
+#[test]
 fn bootstrap_at_byte_limit_publishes_and_survives_both_reads()
 -> Result<(), Box<dyn std::error::Error>> {
     let root = tempfile::tempdir()?;

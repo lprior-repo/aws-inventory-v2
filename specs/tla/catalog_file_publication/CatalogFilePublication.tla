@@ -92,6 +92,12 @@ ExclusiveTempOwnership ==
 
 NoStaleRename == validAtRename
 
+UnchangedOnlyAfterMatchingSnapshot ==
+    \A w \in Writers : phase[w] = "Unchanged" => snapshot[w] = destination
+
+MatchingNoOpUnreachable ==
+    ~ (\E w \in Writers : phase[w] = "Unchanged" /\ snapshot[w] = destination)
+
 OrphanBusyUnreachable ==
     ~ (temporary = "Orphan" /\ \E a, b \in Writers :
         a # b /\ phase[a] = "Crashed" /\ phase[b] = "Busy")
