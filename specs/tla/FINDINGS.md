@@ -332,7 +332,7 @@ every config.
 | `sweep_page/` | Pass | 7,009 / 7,009 | D8, D9, D10, O12 | yes |
 | `fleet_lease/` | Hypothetical fenced + as-built G=C pass; **Fail overlap, reclaim, retained** | 769,159 / 79,897 | Bugs 1.2, 1.3 | yes |
 | `resource_observation/` | Safe core pass; **3 bug properties fail**; pass with guard (D11 still fails) | 1,207 / 1,216 | Bugs 1.4, 1.5; D11, D12 | yes |
-| `credentials_cache/` | Pass (safety + liveness); **Fail under clock lag** | 1,362,983 | D13, D14 | in progress |
+| `credentials_cache/` | Pass (safety + liveness; MaxWaiters 1 and 2); **Fail under clock lag** | 1,362,983 / 2,015,501 | D13, D14 | yes |
 | `proxy_owner/` | Pass (safety + liveness); **Fail with bind/accept faults** | 204,978 / 1,117,707 | Bug 1.6; O13, O14 | yes |
 | `sql_policy_lexer/` | Pass exhaustive (len ≤ 4) + 96 Rust test oracles; witness fails (expected) | 320,759 / 943 | 1.7 (not exploitable on PG 18); O15, O16 | yes |
 | `cmdb_ui_states/` | Estate pass; Operations **fails NoRefusal**, passes with fix; Investigation **fails LiveLoading** | 7,148 / 5,368 / 201 / 167 | Bugs 1.8, 1.9; O17 | yes |
