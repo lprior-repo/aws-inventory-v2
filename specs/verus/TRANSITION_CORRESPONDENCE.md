@@ -13,7 +13,7 @@ prove the TLA+ action that uses it, or its production caller.
 | Sweep release receipt | Source-audited TLA+ only. | Bind the post-release return classifier to the actual Rust match, then cover sequential release, deadlines and unknown durable outcomes. |
 | Graph clear versus copy | Source-audited TLA+ only. | Split short-page termination from the final one-row exhaustion probe; bind the predicate before modeling the snapshot/ack relation. |
 | ZIP package receipt | Source-audited TLA+ only. | Bind payload/entry checks and distinguish durable publication from equal bytes and process crashes. |
-| Controller restart / retry | Source-audited TLA+ only. | Isolate the production recovery classifier and bind cancellation priority and inclusive retry threshold; PostgreSQL event commit is a separate boundary. |
+| Controller restart / retry | [Exact recovery classifier](control_recovery_bridge/README.md): 200 native/TLC decisions with complete state/event/code; Verus proves the extracted branching over its integer types. | Acquisition wiring, reachable changed-budget restart, queued retirement and PostgreSQL event/commit receipt. |
 | D7 Region exclusion counter | Source-audited TLA+ only. | Bind queue counters separately from the success marker and durable publication; establish production reachability before claiming traces across those layers. |
 | D12 scope retirement | Scoped actual PostgreSQL regression and bounded TLA+ model, not a Verus bridge. | Bind exact authoritative-miss predicates without treating SQL lock, commit errors or receipts as pure Rust. |
 | Export checkpoint receipt | Source-audited TLA+ only. | Match resume/validation and file rename/sync outcomes under explicit filesystem assumptions. |
