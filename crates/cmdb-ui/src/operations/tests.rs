@@ -1017,3 +1017,14 @@ fn a_worker_whose_thread_never_started_reports_that_it_stopped() {
     ));
     assert!(worker.is_finished());
 }
+
+#[test]
+fn given_a_stack_size_the_system_allows_when_starting_then_the_worker_serves_and_stops()
+-> Result<(), Box<dyn std::error::Error>> {
+    let worker = OperationsWorker::start_with_stack(SignalToUI::default(), 1 << 20)?;
+    assert!(!worker.is_finished());
+    let Ok(None) = worker.try_result() else {
+        return Err("a started worker must have an empty, open result queue".into());
+    };
+    Ok(())
+}
