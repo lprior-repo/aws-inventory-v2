@@ -128,7 +128,8 @@ impl Workspace {
             revision: Some(revision(&text)),
             ..Self::default()
         };
-        for line in text.lines().take(5001) {
+        let mut lines = text.lines();
+        for line in lines.by_ref().take(5001) {
             if out.views.len() + out.bookmarks.len() >= 5000 {
                 out.storage_error = Some("Only the first 5,000 saved items were loaded.".into());
                 out.load_blocked = true;
@@ -276,6 +277,11 @@ impl Workspace {
                 break;
             }
         }
+        if !out.load_blocked && lines.next().is_some() {
+            out.storage_error =
+                Some("Saved workspace exceeds 5,001 lines; loaded data is read-only.".into());
+            out.load_blocked = true;
+        }
         out
     }
     pub fn save_view(&mut self, name: impl Into<String>, filter: Filter) {
@@ -358,6 +364,12 @@ impl Workspace {
         }
     }
     pub fn persist_to(&mut self, path: &Path) -> io::Result<()> {
+        if self.load_blocked {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "saved workspace was not fully loaded; reload before saving",
+            ));
+        }
         let mut data = String::from("# local CMDB investigation state v2\n");
         for v in &self.views {
             let f = &v.filter;
@@ -635,6 +647,44 @@ pub fn export_loaded_tsv_bounded(rows: &[Row], max_bytes: usize) -> (String, usi
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn workspace_rejects_an_unread_tail_without_overwriting_disk() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("workspace.tsv");
+        let fixture = |comments: usize| {
+            format!(
+                "# local CMDB investigation state v2\nview\tfirst\t\t\t\t\tN\tN\n{}view\tlast\t\t\t\t\tN\tN\n",
+                "# ignored\n".repeat(comments)
+            )
+        };
+
+        let at_limit = fixture(4998);
+        assert_eq!(at_limit.lines().count(), 5001);
+        fs::write(&path, &at_limit)?;
+        let mut complete = Workspace::load_from(&path);
+        assert!(!complete.load_blocked);
+        assert_eq!(complete.views.len(), 2);
+        complete.persist_to(&path)?;
+
+        let over_limit = fixture(4999);
+        assert_eq!(over_limit.lines().count(), 5002);
+        fs::write(&path, &over_limit)?;
+        let mut prefix = Workspace::load_from(&path);
+        assert!(prefix.load_blocked);
+        assert!(prefix.storage_error.is_some());
+        assert_eq!(prefix.views.len(), 1);
+        prefix.views.push(SavedView {
+            name: "unrelated".into(),
+            filter: Filter::default(),
+        });
+        assert_eq!(
+            prefix.persist_to(&path).err().map(|e| e.kind()),
+            Some(io::ErrorKind::InvalidData)
+        );
+        assert_eq!(fs::read_to_string(&path)?, over_limit);
+        Ok(())
+    }
+
     #[test]
     fn workspace_round_trip_keeps_tag_modes_and_bookmark_evidence() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
