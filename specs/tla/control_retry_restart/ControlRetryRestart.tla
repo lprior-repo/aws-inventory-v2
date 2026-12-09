@@ -1,7 +1,7 @@
 ------------------------ MODULE ControlRetryRestart -------------------------
 EXTENDS Naturals, FiniteSets
 CONSTANT Fault
-ASSUME Fault \in {"none", "skip-retire", "claim-with-retire", "stale-recovery"}
+ASSUME Fault \in {"none", "skip-retire", "claim-with-retire", "stale-recovery", "drop-cancel-event"}
 
 Jobs == 1..2
 OldBudget == 3
@@ -33,7 +33,9 @@ LoseOwner ==
 RequestCancel(j) ==
     /\ live /\ j \in Running /\ ~cancelled[j]
     /\ cancelled' = [cancelled EXCEPT ![j] = TRUE]
-    /\ UNCHANGED <<state, attempt, epoch, live, budget, event, poll, retired>>
+    /\ event' = IF Fault = "drop-cancel-event" THEN event
+                ELSE [event EXCEPT ![j] = "cancel_requested"]
+    /\ UNCHANGED <<state, attempt, epoch, live, budget, poll, retired>>
 
 Settle(j) ==
     /\ live /\ j \in Running
@@ -102,7 +104,7 @@ TypeOK ==
     /\ attempt \in [Jobs -> 0..(OldBudget + 1)]
     /\ cancelled \in [Jobs -> BOOLEAN]
     /\ event \in [Jobs -> {"submitted", "started", "recovered", "recovered_cancelled",
-                           "recovery_exhausted", "settled"}]
+                           "recovery_exhausted", "settled", "cancel_requested"}]
     /\ epoch \in 1..4 /\ live \in BOOLEAN /\ budget \in {OldBudget, NewBudget}
     /\ poll \in {"none", "claim"}
     /\ retired \subseteq Jobs
@@ -126,6 +128,11 @@ RecoverWithNewBudget ==
        ELSE /\ state'[j] = state[j]
             /\ event'[j] = event[j]
             /\ attempt'[j] = attempt[j]]_vars
+
+RunningCancelHasEvent ==
+    \A j \in Running : cancelled[j] => event[j] = "cancel_requested"
+
+NoRunningCancel == \A j \in Running : ~cancelled[j]
 
 NoQueuedExhaustedAfterLower == ~(live /\ budget = NewBudget /\ Exhausted # {})
 NoRetireThenOtherClaim ==

@@ -1,7 +1,7 @@
 # D7: Region exclusion is not an incomplete observation
 
 The memory queue and PostgreSQL intentionally use the same completion-count
-semantics. This does not mean a coverage row disappears after publication.
+semantics for the queue counters, not necessarily the sweep history marker. A durable exclusion row is distinct from both those counters and acknowledgement of publication.
 
 | Transition / observation | Source |
 | --- | --- |
@@ -10,7 +10,7 @@ semantics. This does not mean a coverage row disappears after publication.
 | Finish an explicit Region exclusion: release the lease, leave the queue outcome unset | `crates/engine/src/inventory/memory_queue.rs::finish` |
 | Finish an ordinary unobserved scope: release the lease, store `Unobserved` | Same finish method; `crates/sweep/src/execution/page/settlement.rs::finish_error` produces a different detail for DNS NXDOMAIN |
 | Report ordinary unobserved scopes, not explicit exclusions | `crates/engine/src/inventory/memory_queue.rs::summary` counts recorded outcomes; `crates/engine/src/inventory/postgres/summary.rs::SUMMARY` filters the sentinel for the same counter |
-| Preserve the exclusion as coverage | `crates/engine/src/inventory/memory_sweep/store.rs::finish_scope` stages the full finish; seed traces retain flagged `WorkSpec`s; `crates/engine/src/inventory/postgres/commit/memory_replay.rs` replays them, and `crates/engine/src/inventory/postgres/work/seed.rs::insert` records seeded exclusions |
+| Carry the exclusion in staged evidence and attempt to replay it as coverage | `crates/engine/src/inventory/memory_sweep/store.rs::finish_scope` stages the full finish; seed traces retain flagged `WorkSpec`s; `crates/engine/src/inventory/postgres/commit/memory_replay.rs` replays them, and `crates/engine/src/inventory/postgres/work/seed.rs::insert` records seeded exclusions |
 
 The model fixes one scope for each of the three dispositions and explores all
 interleavings of seed, claim, and finish. It checks the queue's pending and
@@ -18,6 +18,8 @@ unobserved counts by their unique contributing scopes. It does not model
 PostgreSQL replay, durable coverage, registry validation, lease clocks,
 pagination, other outcomes, or AWS calls. See `MemoryQueue.tla` for the wider
 queue lifecycle.
+
+The PostgreSQL history marker checks current positive-generation rows separately (completion/success.rs). A seeded generation-zero exclusion does not block it; this model does not establish that a positively claimed exclusion permits the marker or that a trace containing it can publish. Replay requires a successful marker before acknowledging publication (commit/memory_replay.rs). The separate seed/stage availability checks also constrain whether such a claimed exclusion can arise in a fresh sweep. No runtime reachability is claimed here.
 
 Run with TLC 1.8.0: `tlc -config RegionExclusionNormal.cfg RegionExclusionSummary.tla`.
 
