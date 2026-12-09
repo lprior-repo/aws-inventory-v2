@@ -36,8 +36,7 @@ async fn runtime_catalog_validation_survives_fleet_and_writer_wrappers() -> Test
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL; isolated PostgreSQL database"]
-async fn coordinator_takeover_fences_admission_but_allows_previously_leased_page_to_drain()
--> TestResult {
+async fn coordinator_takeover_rejects_old_admission_and_page_settlement() -> TestResult {
     run(async |fixture| {
         let old = fixture.fleet(1).await?;
         let writer = fixture.writer(1)?;
@@ -72,20 +71,23 @@ async fn coordinator_takeover_fences_admission_but_allows_previously_leased_page
             guarded.resume_sweep(work.sweep(), old.account()).await,
             Err(StoreError::FleetLeaseLost)
         ));
-        assert_eq!(
-            guarded
-                .commit_page(page(leased, 0)?.page)
-                .await?
-                .stats
-                .resources_inserted,
-            1
-        );
+        let item = page(leased.clone(), 0)?.page;
+        let direct = fixture.store.fleet_store(&old);
+        assert!(matches!(
+            direct.commit_page(page(leased, 0)?.page).await,
+            Err(StoreError::FleetLeaseLost)
+        ));
+        assert!(matches!(
+            guarded.commit_page(item).await,
+            Err(StoreError::FleetLeaseLost)
+        ));
         assert_eq!(
             guarded.sweep_summary(work.sweep()).await?.complete_scopes,
-            1
+            0
         );
-        assert_eq!(fixture.counts().await?, (1, 1, 1, 1));
-        assert_eq!(writer.drain(GRACE).await?.committed_pages, 1);
+        assert_eq!(fixture.counts().await?, (0, 0, 0, 0));
+        let stats = writer.drain(GRACE).await?;
+        assert_eq!((stats.committed_pages, stats.rejected_pages), (0, 1));
         Ok(())
     })
     .await

@@ -142,6 +142,7 @@ pub struct WorkLease {
     pub(crate) context: Vec<u8>,
     pub(crate) lease_until_ms: i64,
     pub(crate) pending_work: Option<u64>,
+    pub(crate) coordinator: Option<std::sync::Arc<super::FleetLease>>,
 }
 
 impl WorkLease {

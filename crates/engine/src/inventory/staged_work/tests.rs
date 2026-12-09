@@ -20,6 +20,7 @@ fn lease(account: &str) -> Result<WorkLease, Box<dyn std::error::Error>> {
         context: Vec::new(),
         lease_until_ms: 10_000,
         pending_work: None,
+        coordinator: None,
     })
 }
 

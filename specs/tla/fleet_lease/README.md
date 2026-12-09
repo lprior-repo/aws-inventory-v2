@@ -1,5 +1,23 @@
 # FleetLease: fleet account-coordinator lease model
 
+## Runtime proof boundary for coordinator-fenced commits
+
+Guarded work claims now carry the coordinator with the work lease. Direct
+and grouped page or scope-finish operations check the coordinator inside the
+common PostgreSQL transaction. They hold coordinator shared-row locks through
+commit. A transaction admitted earlier can still finish after the lease's
+wall-clock deadline while takeover waits for its lock. A later transaction
+cannot publish a guarded page under a superseded coordinator. The abstract
+DrainFenced configuration models post-takeover write exclusion, not the
+transaction lock timings, coordinator heartbeat delay, or individual
+work-lease renewal and release.
+
+Fresh DrainFenced TLC run: 769,159 distinct states. The reduced exact-source
+writer PostgreSQL integration suite covers 19 cases, including retired-owner
+direct and grouped rejection and live same-owner settlement. Its PG fixture
+is not a full native CLI or live AWS run.
+
+
 TLA+ model of one state machine: the per-account coordinator lease used by fleet
 hosts. It covers claim (fence/epoch issue), renewal, renewal loss, shutdown grace
 (drain), release, and fencing. Two hosts, one account, one DB clock.

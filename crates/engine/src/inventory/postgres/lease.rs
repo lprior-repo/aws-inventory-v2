@@ -92,7 +92,7 @@ impl PgStore {
         let until = deadline(now_ms, lease_ms)?;
         let mut tx = self.pool.begin().await?;
         authorize(&mut tx, sweep, guard).await?;
-        let mut leases = claim_rows(&mut tx, sweep, now_ms, until, i64::from(limit)).await?;
+        let mut leases = claim_rows(&mut tx, sweep, now_ms, until, i64::from(limit), guard).await?;
         leases.sort_unstable_by(|left, right| left.scope().cmp(right.scope()));
         if with_depth {
             populate_depth(&mut tx, leases.first_mut()).await?;
@@ -121,7 +121,7 @@ impl PgStore {
         let until = deadline(now_ms, lease_ms)?;
         let mut tx = self.pool.begin().await?;
         authorize(&mut tx, sweep, guard).await?;
-        let rows = claim_rows(&mut tx, sweep, now_ms, until, 1).await?;
+        let rows = claim_rows(&mut tx, sweep, now_ms, until, 1, guard).await?;
         let mut lease = rows.into_iter().next();
         populate_depth(&mut tx, lease.as_mut()).await?;
         tx.commit().await?;
@@ -154,6 +154,7 @@ async fn claim_rows(
     now: i64,
     until: i64,
     limit: i64,
+    guard: Option<&fleet::FleetLease>,
 ) -> Result<Vec<WorkLease>, StoreError> {
     let statement = if limit <= INDEXED_CLAIM_LIMIT {
         CLAIM
@@ -167,9 +168,10 @@ async fn claim_rows(
         .bind(limit)
         .fetch_all(&mut **tx)
         .await?;
+    let coordinator = guard.cloned().map(std::sync::Arc::new);
     let mut leases = Vec::with_capacity(rows.len());
     for row in rows {
-        leases.push(decode(row, sweep)?);
+        leases.push(decode(row, sweep, coordinator.clone())?);
     }
     Ok(leases)
 }
@@ -199,7 +201,11 @@ fn deadline(now: i64, duration: i64) -> Result<i64, StoreError> {
         .ok_or(StoreError::Invalid("lease interval overflow"))
 }
 
-fn decode(row: PgRow, sweep: &SweepId) -> Result<WorkLease, StoreError> {
+fn decode(
+    row: PgRow,
+    sweep: &SweepId,
+    coordinator: Option<std::sync::Arc<fleet::FleetLease>>,
+) -> Result<WorkLease, StoreError> {
     row.try_get::<i64, _>("previous_generation")?
         .checked_add(1)
         .ok_or(StoreError::LeaseGenerationOverflow)?;
@@ -212,6 +218,7 @@ fn decode(row: PgRow, sweep: &SweepId) -> Result<WorkLease, StoreError> {
         context: row.try_get("context")?,
         lease_until_ms: row.try_get("lease_until")?,
         pending_work: None,
+        coordinator,
     })
 }
 

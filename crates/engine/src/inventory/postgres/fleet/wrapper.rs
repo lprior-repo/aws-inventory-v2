@@ -9,13 +9,29 @@ use inventory_core::inventory::{AccountId, ScopeOutcome};
 
 /// An account coordinator capability over an existing PostgreSQL pool.
 ///
-/// Admission, resume, and claims atomically check the live coordinator fence.
-/// Pages already in flight retain their independent work-lease fences, allowing
-/// cancellation to drain a valid page without losing its durable checkpoint.
+/// Admission and persistence check the same live coordinator fence.
+/// Already-accepted transactions retain their row locks through settlement;
+/// work queued behind a takeover cannot write using the prior coordinator.
 #[derive(Clone)]
 pub struct PgFleetStore<'a> {
     pub(super) store: &'a PgStore,
     pub(super) lease: FleetLease,
+}
+
+impl PgFleetStore<'_> {
+    /// Check that a buffered or direct item was issued by this coordinator.
+    /// The commit transaction separately locks and validates the persisted fence.
+    pub fn require_work_coordinator(&self, work: &WorkLease) -> Result<(), StoreError> {
+        super::same_account(&self.lease, work.scope().account())?;
+        if !work
+            .coordinator
+            .as_ref()
+            .is_some_and(|owner| super::state::matches(owner, &self.lease))
+        {
+            return Err(StoreError::FleetLeaseLost);
+        }
+        Ok(())
+    }
 }
 
 impl InventoryStore for PgFleetStore<'_> {
@@ -83,6 +99,7 @@ impl InventoryStore for PgFleetStore<'_> {
     }
 
     async fn commit_page(&self, page: PageCommit) -> Result<CommitResult, StoreError> {
+        self.require_work_coordinator(&page.lease)?;
         self.store.commit_page(page).await
     }
 
@@ -91,6 +108,7 @@ impl InventoryStore for PgFleetStore<'_> {
         page: PageCommit,
         lease_ms: i64,
     ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
+        self.require_work_coordinator(&page.lease)?;
         self.store.commit_page_keeping(page, lease_ms).await
     }
 
@@ -101,6 +119,7 @@ impl InventoryStore for PgFleetStore<'_> {
         observed_at_ms: i64,
         detail: Option<&str>,
     ) -> Result<ChangeStats, StoreError> {
+        self.require_work_coordinator(&lease)?;
         self.store
             .finish_scope(lease, outcome, observed_at_ms, detail)
             .await

@@ -81,7 +81,7 @@ impl InventoryStore for BufferedFleetStore<'_> {
         self.inner.claim_with_depth(sweep, now_ms, lease_ms).await
     }
     async fn commit_page(&self, page: PageCommit) -> Result<CommitResult, StoreError> {
-        self.require_account(page.lease.scope().account())?;
+        self.inner.require_work_coordinator(&page.lease)?;
         self.writer
             .commit_page_tracked(page, Arc::clone(&self.account_barrier))
             .await
@@ -91,7 +91,7 @@ impl InventoryStore for BufferedFleetStore<'_> {
         page: PageCommit,
         lease_ms: i64,
     ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
-        self.require_account(page.lease.scope().account())?;
+        self.inner.require_work_coordinator(&page.lease)?;
         self.writer
             .commit_page_keeping_tracked(page, lease_ms, Arc::clone(&self.account_barrier))
             .await
@@ -103,7 +103,7 @@ impl InventoryStore for BufferedFleetStore<'_> {
         observed_at_ms: i64,
         detail: Option<&str>,
     ) -> Result<ChangeStats, StoreError> {
-        self.require_account(lease.scope().account())?;
+        self.inner.require_work_coordinator(&lease)?;
         self.writer
             .finish_scope_tracked(
                 lease,

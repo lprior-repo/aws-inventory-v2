@@ -216,6 +216,7 @@ impl Queue {
                     context: entry.work.context.clone(),
                     lease_until_ms: until,
                     pending_work: depth,
+                    coordinator: None,
                 },
             ));
         }
