@@ -311,10 +311,13 @@ impl PgStore {
                 matches!(work, WorkCommit::Page(item)
                     if !item.page.done && item.page.children.is_empty())
             });
-            // Preserve claim and replay order. From a mixed window, only
-            // consecutive effect-free terminal pages may share a statement.
+            // Keep page persistence and advances in trace order. Populated
+            // terminal pages share lease checks and lock planning, not writes:
+            // different scopes can still update the same resource or facet.
             for group in window.chunk_by(|left, right| {
-                continuing_window || (is_empty_terminal(left) && is_empty_terminal(right))
+                continuing_window
+                    || (is_empty_terminal(left) && is_empty_terminal(right))
+                    || (is_populated_terminal(left) && is_populated_terminal(right))
             }) {
                 let prepared = batching::Prepared::work(&self.registry, group)?;
                 let mut plan = locking::Plan::new(&prepared);
@@ -369,6 +372,11 @@ fn is_empty_terminal(item: &WorkCommit) -> bool {
     as_item(item)
         .page()
         .is_some_and(batching::is_empty_terminal_page)
+}
+
+fn is_populated_terminal(work: &WorkCommit) -> bool {
+    matches!(work, WorkCommit::Page(item) if item.page.done
+        && item.page.children.is_empty() && !item.page.observations.is_empty())
 }
 
 fn as_item(item: &WorkCommit) -> batching::Item<'_> {
