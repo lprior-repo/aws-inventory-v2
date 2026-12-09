@@ -25,11 +25,12 @@ CONSTANTS
     MaxGen,         \* model cap on generation (stands in for the i64::MAX guard)
     MaxTok,         \* number of continuation tokens a scope can advance through
     SkewedWorker,   \* the one worker whose wall clock differs from the database clock
-    SkewAmt         \* how far ahead SkewedWorker's clock runs (0 = all clocks agree)
+    SkewAmt,        \* how far ahead SkewedWorker's clock runs (0 = all clocks agree)
+    UseDbClock     \* TRUE: claim and resume use the DB statement clock
 
 ASSUME /\ Lease \in Nat \ {0}
        /\ MaxTime \in Nat /\ MaxGen \in Nat /\ MaxTok \in Nat
-       /\ SkewAmt \in Nat
+       /\ SkewAmt \in Nat /\ UseDbClock \in BOOLEAN
        /\ SkewedWorker \in Workers
 
 Pending == 0
@@ -50,10 +51,11 @@ VARIABLES
 
 vars == <<st, gen, agen, until, tok, hl, clock, cgen>>
 
-\* Worker-side clock: the caller-supplied now_ms that claim uses (lease.rs:92,121).
+\* Worker time still controls observations and each local belief about the lease.
 \* It is the sweep process's SystemTime (crates/sweep/src/execution/draining/admission.rs:14
 \* via draining.rs:297-303), not a database value. Renew uses the database clock.
 ClockOf(w) == clock + (IF w = SkewedWorker THEN SkewAmt ELSE 0)
+ClaimClock(w) == IF UseDbClock THEN clock ELSE ClockOf(w)
 
 EmptyHold(i) == [on |-> FALSE, item |-> i, gen |-> 0, tok |-> 0, until |-> 0, obs |-> -1]
 
@@ -115,19 +117,20 @@ Tick ==
     /\ UNCHANGED <<st, gen, agen, until, tok, hl, cgen>>
 
 \* CLAIM (lease.rs:14, 20-21, claim_rows 151-175, decode 202-216).
-\* Eligible: state=0, or state=1 with lease_until <= now (worker clock).
+\* Eligible: state=0, or state=1 with lease_until <= now (claim clock).
 \* Effect: state=1, generation+1, authority_generation=generation,
-\* lease_until = now + lease. Token is returned unchanged.
+\* lease_until = now + lease. The DB clock represents statement_timestamp()
+\* sampled once after authorization; statement execution and waits are not modeled.
 Claim(w, i) ==
     /\ ~Held(w)
-    /\ (st[i] = Pending \/ (st[i] = Leased /\ until[i] <= ClockOf(w)))
+    /\ (st[i] = Pending \/ (st[i] = Leased /\ until[i] <= ClaimClock(w)))
     /\ gen[i] < MaxGen
     /\ st'    = [st    EXCEPT ![i] = Leased]
     /\ gen'   = [gen   EXCEPT ![i] = gen[i] + 1]
     /\ agen'  = [agen  EXCEPT ![i] = gen[i] + 1]
-    /\ until' = [until EXCEPT ![i] = ClockOf(w) + Lease]
+    /\ until' = [until EXCEPT ![i] = ClaimClock(w) + Lease]
     /\ hl'    = [hl EXCEPT ![w] = [on |-> TRUE, item |-> i, gen |-> gen[i] + 1,
-                                   tok |-> tok[i], until |-> ClockOf(w) + Lease, obs |-> -1]]
+                                   tok |-> tok[i], until |-> ClaimClock(w) + Lease, obs |-> -1]]
     /\ UNCHANGED <<tok, clock, cgen>>
 
 \* The worker reads the scope and records observed_at_ms from its own clock.
@@ -138,7 +141,7 @@ Observe(w) ==
     /\ UNCHANGED <<st, gen, agen, until, tok, clock, cgen>>
 
 \* RENEW (summary.rs:30-50): lease_until = GREATEST(lease_until, dbnow + lease).
-\* Uses the DATABASE clock, unlike claim which uses the worker clock.
+\* Uses the database clock; the revised claim uses a DB statement snapshot.
 Renew(w) ==
     /\ RenewOK(w)
     /\ until' = [until EXCEPT ![hl[w].item] =
@@ -221,11 +224,9 @@ Abandon(w) ==
     /\ UNCHANGED <<st, gen, agen, until, tok, clock, cgen>>
 
 \* RESUME (work/resume.rs:15-39, check_leases 42-66). Allowed only when no
-\* state=1 row has lease_until > r, where r is the resumer's clock: resume.rs:33
-\* passes now()?, the resumer host's SystemTime (work.rs:82-88), not the database
-\* clock. The resumer may run on any host, so r is either the database clock or
-\* the skewed clock. Then each state=1 row becomes state=0, generation+1,
-\* lease_until=0.
+\* state=1 row has lease_until > r. Current Rust uses one DB statement clock
+\* for the locking validation query; the historical config retains the
+\* caller-clock approximation. Expired leases reset to Pending at gen + 1.
 ResumeAt(r) ==
     /\ \A i \in Items : (st[i] = Leased => (until[i] <= r /\ gen[i] < MaxGen))
     /\ \E i \in Items : st[i] \in {Pending, Leased}
@@ -234,7 +235,9 @@ ResumeAt(r) ==
     /\ until' = [i \in Items |-> IF st[i] = Leased THEN 0 ELSE until[i]]
     /\ UNCHANGED <<agen, tok, hl, clock, cgen>>
 
-ResumeAll == \E r \in {clock, clock + SkewAmt} : ResumeAt(r)
+ResumeAll ==
+    IF UseDbClock THEN ResumeAt(clock)
+    ELSE \E r \in {clock, clock + SkewAmt} : ResumeAt(r)
 
 WorkerCommit(w) == PageContinue(w) \/ PageRequeue(w) \/ PageDone(w) \/ Finish(w)
 
@@ -300,6 +303,18 @@ TerminalAbsorbing ==
 
 \* Generations never decrease.
 GenerationMonotone == [][\A i \in Items : gen'[i] >= gen[i]]_vars
+
+\* A new Leased generation cannot replace a row still live on the server clock.
+\* Release and Resume move to Pending, not to a new Leased generation.
+ServerLiveLeaseNotReplaced ==
+    [][\A i \in Items :
+        (st[i] = Leased /\ until[i] > clock /\ st'[i] = Leased)
+        => gen'[i] = gen[i]]_vars
+
+\* Resume cannot reset an unexpired server lease. Release is a different action.
+ServerLiveLeaseNotResumed ==
+    [][ResumeAll => (\A i \in Items :
+        (st[i] = Leased /\ until[i] > clock) => st'[i] = Leased)]_vars
 
 \* Liveness: every scope eventually reaches a terminal state under fairness.
 EventuallyAllDone == <>(\A i \in Items : st[i] = Done)
