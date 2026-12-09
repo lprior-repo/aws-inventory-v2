@@ -280,6 +280,7 @@ processing them (mirroring the over-reserve handling at `draining.rs:210-215`).
 | D12 | Resource deletion | Deletion does not check `sweeps.completed`; the drain deletes in incomplete sweeps when the scope's authority is complete. `sweeps.completed` (`success.rs:4`) ignores unobserved scopes and is vacuously true with no work. | `completion/success.rs:4` |
 | D13 | Credentials cache | Expiry safety assumes local wall clock is within `refresh_before_expiry` of the provider clock (refresh deadline is wall-derived). Lag beyond the margin serves expired credentials (TLC counterexample, depth 7, `credentials_cache/run_B_skewlag.log`). `validate()` only caps the margin at 900 s, so `0` is accepted and then any lag breaks it. Default 60 s. Suggest a non-zero minimum. | `crates/aws/src/model_credentials/cache.rs:36-56`, `options.rs:32` |
 | D14 | Credentials cache | `resolve()` re-reads the cache after a successful `refresh()`; if the fresh entry ages out in between, the caller gets a spurious `Expired` error (no safety violation). | `crates/aws/src/model_credentials.rs:117-122` |
+| D15 | Tag accumulation | A "Complete" tag observation is the union of all pages (including across a crash and resume), not a point-in-time snapshot, so a tag removed between pages is kept. A conflicting value for one key across pages fails the whole sweep (`settlement.rs:9-44`). Acceptable if AWS tag endpoints return a stable view; unverified. | `crates/sweep/src/execution/page/tag_endpoint/accumulation.rs` |
 | D10 | Sweep pages | `ResumeMode::Fresh` skips discovery and creates a new sweep. In-memory store returns `ActiveSweepConflict` (`memory_sweep/store.rs:178-184`); Postgres accepts it, so the old sweep keeps state-0/1 rows and later `IfPresent`/`Required` resumes fail with `MultipleActiveSweeps` (`accounts.rs:37-39`, `fleet.rs:62`) while both have pending work. Backends behave differently. *(Review: corrected; static reading only.)* | `crates/sweep/.../fleet.rs:59-62` |
 
 ## 3. Observations
@@ -338,6 +339,7 @@ every config.
 | `commit_lifecycle/` | Pass (safety + liveness; batch safety) | 657,212 / 50,048 | O20, O21, O22 | in progress |
 | `sweep_worker_quiescence/` | Pass (2w, 3w, 3w+cancel; safety + liveness) | 594 / 7,027 / 8,587 | O23 | pending |
 | `sweep_scheduler/` | Pass main; **Fail NoAdmitAfterError** (13-state trace) | 3,207 | Bug 1.10 | pending |
+| `sweep_tag_accumulation/` | Pass (3 pages, 2 crashes; crash-equivalence holds) | 96,569 | D15 | pending |
 
 ## 5. Coverage and limits
 
