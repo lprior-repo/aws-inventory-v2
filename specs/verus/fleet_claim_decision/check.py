@@ -13,8 +13,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 MODULE = "FleetClaimDecision"
 SOURCE = ROOT / "crates/engine/src/inventory/postgres/fleet/coordinate.rs"
-KEYS = set(product(range(4), *([range(2)] * 5)))
-COUNTS = {1: 44, 2: 12, 3: 8, 4: 24, 5: 20, 6: 20}
+KEYS = set(product(range(4), *([range(2)] * 3), range(3), range(3)))
+COUNTS = {1: 99, 2: 27, 3: 18, 4: 36, 5: 36, 6: 72}
 
 
 def require(ok, detail):
@@ -73,7 +73,7 @@ def tlc(cwd, expected=0):
     if expected:
         require("Invariant Expected is violated" in result, result)
         return None
-    require("256 states generated, 128 distinct states found" in result
+    require("576 states generated, 288 distinct states found" in result
             and "Model checking completed. No error has been found." in result, result)
     found = re.findall(r"(?m)^<<((?:\s*\d+,){8}\s*\d+)\s*>>\s*$", result)
     return rows(found, repeats=True)
@@ -106,21 +106,38 @@ def main():
         v = verus(cwd)
         require(n == v and rows(n.splitlines()) == expected, "Rust / Verus / TLA+ receipts do not match")
         require(Counter(row[0] for row in expected.values()) == COUNTS, "missing outcome coverage")
-        print("128 exact receipt pairs in both directions; six outcomes:", sorted(COUNTS.items()))
+        print("288 exact receipt pairs in both directions; six outcomes:", sorted(COUNTS.items()))
+        for key, value in {
+            (2, 1, 1, 1, 2, 2): (6, 1_000_000, 1_000_000),  # Issue both at MAX.
+            (3, 1, 1, 1, 1, 1): (3, 1_000_000, 1_000_000),  # Replay MAX.
+            (2, 1, 1, 1, 1, 2): (4, 0, 0),  # Cannot increment MAX epoch.
+            (2, 1, 1, 1, 2, 1): (5, 0, 0),  # Time overflow after valid epoch increment.
+        }.items():
+            require(expected[key] == value, f"boundary outcome drifted: {key}")
         print("Native and Verus receipt SHA-256:", sha256(n.encode()).hexdigest())
         for label, changed, n_old, n_new, t_old, t_new, v_old, v_new in (
-            ("equal deadline treated as live", 24,
+            ("equal deadline treated as live", 54,
              "current.lease_until_ms > state.now", "current.lease_until_ms >= state.now",
              "Live(i) == i.phase = 3", r"Live(i) == i.phase \in {2, 3}",
              "if present && old_until > now {", "if present && old_until >= now {"),
-            ("foreign owner busy outranks active mismatch", 4,
+            ("foreign owner busy outranks active mismatch", 9,
              "    if active\n",
              "    if state.current.as_ref().is_some_and(|row| row.lease_until_ms > state.now && &row.owner != owner) {\n        return Ok(None);\n    }\n    if active\n",
              "    IF i.active = 1", r"    IF Live(i) /\ i.sameOwner = 0 THEN Reject(2)" + "\n    ELSE IF i.active = 1",
              "    if active && !(present && same_hash) {",
              "    if present && old_until > now && !same_owner { return (2, 0, 0); }\n    if active && !(present && same_hash) {"),
+            ("reject representable maximum deadline", 36,
+             "now.checked_add(lease_ms)", "now.checked_add(lease_ms).filter(|&value| value < i64::MAX)",
+             "Now(i) > MaxI64 - Lease", "Now(i) >= MaxI64 - Lease",
+             "            Some(until) => (6, epoch, until),",
+             "            Some(until) if until < i64::MAX => (6, epoch, until),\n            Some(_) => (5, 0, 0),"),
+            ("reject representable maximum epoch", 36,
+             "        .checked_add(1)", "        .checked_add(1).filter(|&value| value < i64::MAX)",
+             "Prior(i) = MaxI64", "Prior(i) >= MaxI64 - 1",
+             "        Some(epoch) => match now.checked_add(lease_ms)",
+             "        Some(epoch) if epoch == i64::MAX => (4, 0, 0),\n        Some(epoch) => match now.checked_add(lease_ms)"),
         ):
-            variant = cwd / f"mutation-{changed}"
+            variant = cwd / f"mutation-{label.replace(' ', '-')}"
             variant.mkdir()
             install(variant, replace_once(exact,n_old,n_new), replace_once(model,t_old,t_new),
                     replace_once(proof,v_old,v_new))

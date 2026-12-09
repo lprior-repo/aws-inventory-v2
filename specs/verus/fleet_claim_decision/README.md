@@ -9,37 +9,39 @@ Keep extracting rather than committing a copy of these production functions.
 
 The projection has absent, expired, exactly-at-expiry and live row phases;
 matching/unmatched owner; matching/unmatched contract; active/inactive sweep;
-ordinary/maximum previous epoch; ordinary/near-overflow DB time.
-Absent-row cases intentionally include duplicate semantic situations but
-retain all six input labels. The bounded TLC numerical sentinel 1,000,000 represents
-`i64::MAX`; ordinary cases do not use that sentinel, and the native and Verus
-receipt adapters reject the raw numeric value 1,000,000. Native/Verus arithmetic
-actually receives the i64 edge. Both compiled adapters project success identity
+ordinary, maximum, and maximum-minus-one previous epoch; ordinary time,
+near-overflow time, and exact maximum-minus-duration DB time. Absent-row
+cases intentionally include duplicate semantic situations but retain all six
+input labels. TLC uses 1,000,000 for `i64::MAX` and preserves offsets down
+to MAX − 30,002 in the projected range 969,998–1,000,000; the native and Verus
+adapters reject ordinary output values in that reserved range before
+projection. Native and Verus arithmetic actually receives the i64 edges. Both compiled adapters project success identity
 through the canonical requested owner/account/hash; the native adapter first
 checks those exact fields returned by the production function.
 
 | Outcome | Receipt code | Count | Production mapping |
 |---|---:|---:|---|
-| Contract mismatch | 1 | 44 | Early active-sweep invariant, or same-owner live contract mismatch (105–112, 119–121) |
-| Busy under foreign owner | 2 | 12 | Live matching-active-contract or inactive, other owner (113–118) |
-| Replay prior fence | 3 | 8 | Same live owner and same contract, exact previous epoch/deadline (113–122) |
-| Epoch exhaustion | 4 | 24 | Fresh path checked epoch increment (124–127) |
-| Deadline overflow | 5 | 20 | Fresh path checked time addition after epoch increment succeeds (128–140) |
-| New or replacement fence | 6 | 20 | Accepted fresh path; exact new epoch/deadline (124–134) |
+| Contract mismatch | 1 | 99 | Early active-sweep invariant, or same-owner live contract mismatch (105–112, 119–121) |
+| Busy under foreign owner | 2 | 27 | Live matching-active-contract or inactive, other owner (113–118) |
+| Replay prior fence | 3 | 18 | Same live owner and same contract, exact previous epoch/deadline (113–122) |
+| Epoch exhaustion | 4 | 36 | Fresh path checked epoch increment (124–127) |
+| Deadline overflow | 5 | 36 | Fresh path checked time addition after epoch increment succeeds (128–140) |
+| New or replacement fence | 6 | 72 | Accepted fresh path; exact new epoch/deadline (124–134) |
 
-Official TLC 1.8.0: 256 generated, 128 distinct, depth 1. Executable Rust
+Official TLC 1.8.0: 576 generated, 288 distinct, depth 1. Executable Rust
 1.100.0 includes the exact source with thin account/owner/error/state identity
 types. Official Verus `0.2026.12.06.d8ac11a` on toolchain 1.100.1 proves an
 independently specified case relation over its executable **scalar** classifier
 with input guards `now >= 0`, `lease_ms > 0`, and `old_epoch >= 0`;
 one verified, zero errors. The compiled Verus and exact-source native receipts
-match byte-for-byte and compare both directions with TLC on all 128 keys.
+match byte-for-byte and compare both directions with TLC on all 288 keys.
 Identical TSV-like comma-delimited receipt SHA-256:
-`d5fba790d7f32ecfe2570355ad31f3b9ddb00111d65400a71ad9ea20dc1fb0f3`.
+`b1d9dc69f361c140903ef55f7b86d127fb208267e0239e1829c0ed7cbf17579d`.
 
-Native mutations distinguish exact expiry (`>=` yields 24 receipt changes)
-and precedence (foreign-owner Busy before active contract mismatch yields 4).
-Each also fails the independently written Verus postcondition and TLC
+Native mutations distinguish exact expiry (`>=` yields 54 receipt changes)
+and precedence (foreign-owner Busy before active contract mismatch yields 9). Separate mutants reject a representable MAX deadline
+or MAX epoch instead of issuing that fence (36 receipt changes each).
+All four also fail the independently written Verus postcondition and TLC
 invariant on the intended witness. TLC invariant guards independent of Decision
 reject a replay at exact expiry and require contract rejection for active absent
 or mismatched retained rows. A matching live prior fence may retain a maximum epoch
@@ -65,6 +67,6 @@ Run `moon run :formal-fleet-claim-decision` with `TLA2TOOLS_JAR` and
 The runner pins the reviewed Rust source fragment, checks the entire input
 domain and outcome frequencies, and checks specific failures for each checker.
 The independent review confirmed the boundary mapping for the modeled inputs.
-The executed cases cover rejecting overflow, not a new deadline landing exactly
-at `i64::MAX` or incrementing `i64::MAX - 1` to `i64::MAX`; those native
-receipt edges are separate follow-ups.
+The explicit witness keys distinguish fresh issuance at MAX for both fields,
+replay of an existing MAX fence without touching either arithmetic operation,
+epoch exhaustion, and deadline overflow after a valid epoch increment.

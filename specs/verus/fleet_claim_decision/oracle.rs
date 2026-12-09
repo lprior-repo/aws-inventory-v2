@@ -31,9 +31,13 @@ fn main() -> Result<(), &'static str> {
         for so in 0..2 {
             for sh in 0..2 {
                 for active in 0..2 {
-                    for em in 0..2 {
-                        for tm in 0..2 {
-                            let now = if tm == 1 { i64::MAX - 1 } else { 5 };
+                    for em in 0..3 {
+                        for tm in 0..3 {
+                            let now = match tm {
+                                1 => i64::MAX - 1,
+                                2 => i64::MAX - 30_000,
+                                _ => 5,
+                            };
                             let current = (phase != 0).then(|| FleetLease {
                                 account: account.clone(),
                                 owner: if so == 1 {
@@ -41,7 +45,11 @@ fn main() -> Result<(), &'static str> {
                                 } else {
                                     FleetOwner("b")
                                 },
-                                epoch: if em == 1 { i64::MAX } else { 7 },
+                                epoch: match em {
+                                    1 => i64::MAX,
+                                    2 => i64::MAX - 1,
+                                    _ => 7,
+                                },
                                 contract_hash: if sh == 1 { hash } else { [2; 32] },
                                 lease_until_ms: now - 2 + phase,
                             });
@@ -81,11 +89,21 @@ fn main() -> Result<(), &'static str> {
                                     )
                                 }
                             };
-                            if epoch == 1_000_000 || until == 1_000_000 {
+                            if (969_998..=1_000_000).contains(&epoch)
+                                || (969_998..=1_000_000).contains(&until)
+                            {
                                 return Err("ambiguous number projection");
                             }
-                            let epoch = if epoch == i64::MAX { 1_000_000 } else { epoch };
-                            let until = if until == i64::MAX { 1_000_000 } else { until };
+                            let epoch = if epoch >= i64::MAX - 30_002 {
+                                1_000_000 - (i64::MAX - epoch)
+                            } else {
+                                epoch
+                            };
+                            let until = if until >= i64::MAX - 30_002 {
+                                1_000_000 - (i64::MAX - until)
+                            } else {
+                                until
+                            };
                             println!("{phase},{so},{sh},{active},{em},{tm},{tag},{epoch},{until}");
                         }
                     }
