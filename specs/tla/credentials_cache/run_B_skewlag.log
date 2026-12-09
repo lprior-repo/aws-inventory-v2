@@ -1,0 +1,151 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 62 and seed 3250244761569293116 with 24 workers on 24 cores with 7154MB heap and 64MB offheap memory [pid: 19716] (Windows 11 10.0 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\Users\prior\Desktop\src\aws-inventory-v2\specs\tla\credentials_cache\CredentialsCache.tla
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-5197017784614740572\Integers.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-5197017784614740572\FiniteSets.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-5197017784614740572\_TLCTrace.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-5197017784614740572\Naturals.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-5197017784614740572\Sequences.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-5197017784614740572\TLC.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-5197017784614740572\TLCExt.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module CredentialsCache
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module CredentialsCache
+Starting... (2026-12-08 20:31:09)
+Implied-temporal checking--satisfiability problem has 2 branches.
+Computing initial states...
+Computed 2 initial states...
+Finished computing initial states: 4 distinct states generated at 2026-12-08 20:31:09.
+Error: Invariant NoExpiredServe is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ holder = 0
+/\ jumps = 0
+/\ ops = <<0, 0>>
+/\ servedExpired = FALSE
+/\ skew = 0
+/\ m = 0
+/\ res = <<"none", "none">>
+/\ cache = [ st |-> "Empty",
+  exp |-> 0,
+  refM |-> 0,
+  wallRef |-> 0,
+  retryAt |-> 0,
+  fkind |-> "none" ]
+/\ pc = <<"Idle", "Idle">>
+/\ dl = <<0, 0>>
+
+State 2: <Tick line 228, col 3 to line 230, col 78 of module CredentialsCache>
+/\ holder = 0
+/\ jumps = 0
+/\ ops = <<0, 0>>
+/\ servedExpired = FALSE
+/\ skew = 0
+/\ m = 1
+/\ res = <<"none", "none">>
+/\ cache = [ st |-> "Empty",
+  exp |-> 0,
+  refM |-> 0,
+  wallRef |-> 0,
+  retryAt |-> 0,
+  fkind |-> "none" ]
+/\ pc = <<"Idle", "Idle">>
+/\ dl = <<0, 0>>
+
+State 3: <Tick line 228, col 3 to line 230, col 78 of module CredentialsCache>
+/\ holder = 0
+/\ jumps = 0
+/\ ops = <<0, 0>>
+/\ servedExpired = FALSE
+/\ skew = 0
+/\ m = 2
+/\ res = <<"none", "none">>
+/\ cache = [ st |-> "Empty",
+  exp |-> 0,
+  refM |-> 0,
+  wallRef |-> 0,
+  retryAt |-> 0,
+  fkind |-> "none" ]
+/\ pc = <<"Idle", "Idle">>
+/\ dl = <<0, 0>>
+
+State 4: <Start(1) line 113, col 3 to line 134, col 48 of module CredentialsCache>
+/\ holder = 0
+/\ jumps = 0
+/\ ops = <<1, 0>>
+/\ servedExpired = FALSE
+/\ skew = 0
+/\ m = 2
+/\ res = <<"none", "none">>
+/\ cache = [ st |-> "Empty",
+  exp |-> 0,
+  refM |-> 0,
+  wallRef |-> 0,
+  retryAt |-> 0,
+  fkind |-> "none" ]
+/\ pc = <<"Waiting", "Idle">>
+/\ dl = <<4, 0>>
+
+State 5: <Acquire(1) line 140, col 3 to line 154, col 35 of module CredentialsCache>
+/\ holder = 1
+/\ jumps = 0
+/\ ops = <<1, 0>>
+/\ servedExpired = FALSE
+/\ skew = 0
+/\ m = 2
+/\ res = <<"none", "none">>
+/\ cache = [ st |-> "Empty",
+  exp |-> 0,
+  refM |-> 0,
+  wallRef |-> 0,
+  retryAt |-> 0,
+  fkind |-> "none" ]
+/\ pc = <<"Fetching", "Idle">>
+/\ dl = <<4, 0>>
+
+State 6: <ProviderReturn(1) line 167, col 3 to line 183, col 54 of module CredentialsCache>
+/\ holder = 0
+/\ jumps = 0
+/\ ops = <<1, 0>>
+/\ servedExpired = FALSE
+/\ skew = 0
+/\ m = 2
+/\ res = <<"none", "none">>
+/\ cache = [ st |-> "Ready",
+  exp |-> 2,
+  refM |-> 3,
+  wallRef |-> 1,
+  retryAt |-> 0,
+  fkind |-> "none" ]
+/\ pc = <<"Finishing", "Idle">>
+/\ dl = <<4, 0>>
+
+State 7: <Finish(1) line 197, col 3 to line 210, col 34 of module CredentialsCache>
+/\ holder = 0
+/\ jumps = 0
+/\ ops = <<1, 0>>
+/\ servedExpired = TRUE
+/\ skew = 0
+/\ m = 2
+/\ res = <<"Served", "none">>
+/\ cache = [ st |-> "Ready",
+  exp |-> 2,
+  refM |-> 3,
+  wallRef |-> 1,
+  retryAt |-> 0,
+  fkind |-> "none" ]
+/\ pc = <<"Idle", "Idle">>
+/\ dl = <<4, 0>>
+
+3190 states generated, 1838 distinct states found, 1310 states left on queue.
+The depth of the complete state graph search is 8.
+Finished in 01s at (2026-12-08 20:31:10)
+Trace exploration spec path: .\CredentialsCache_TTrace_1796783469.tla

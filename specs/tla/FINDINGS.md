@@ -130,6 +130,8 @@ or racing AWS sources. Fixed by the same guard as 1.4.
 | D9 | Sweep pages | Mid-pagination Absent with a prefix → Partial, but EndpointAbsent → Unobserved. Inconsistent rules (both non-Complete). | `crates/sweep/src/execution/page/settlement.rs:24-26,50-57` |
 | D11 | Resource deletion | Parent-cascade (`TREE`) deletes a child whose only live row is in a partial/failed/unworked scope, ignoring the child's own scope outcome. Still fails under the 1.4 guard. Intended? | `completion/deletion.rs:15-20` |
 | D12 | Resource deletion | Deletion does not check `sweeps.completed`; the drain deletes in incomplete sweeps when the scope's authority is complete. `sweeps.completed` (`success.rs:4`) ignores unobserved scopes and is vacuously true with no work. | `completion/success.rs:4` |
+| D13 | Credentials cache | Expiry safety assumes local wall clock is within `refresh_before_expiry` of the provider clock (refresh deadline is wall-derived). Lag beyond the margin serves expired credentials (TLC counterexample, depth 7, `credentials_cache/run_B_skewlag.log`). `validate()` only caps the margin at 900 s, so `0` is accepted and then any lag breaks it. Default 60 s. Suggest a non-zero minimum. | `crates/aws/src/model_credentials/cache.rs:36-56`, `options.rs:32` |
+| D14 | Credentials cache | `resolve()` re-reads the cache after a successful `refresh()`; if the fresh entry ages out in between, the caller gets a spurious `Expired` error (no safety violation). | `crates/aws/src/model_credentials.rs:117-122` |
 | D10 | Sweep pages | `ResumeMode::Fresh` creates a new manifest without touching a pending sweep; orphan handling in Postgres unverified. | `crates/engine/.../fleet.rs:59-60` |
 
 ## 3. Observations
@@ -167,7 +169,8 @@ or racing AWS sources. Fixed by the same guard as 1.4.
 | `fleet_lease/` | Pass fenced; **Fail overlap & retained** | 18,781 | Bugs 1.2, 1.3 |
 | `resource_observation/` | Safe core pass; **3 bug properties fail**; pass with guard | 1,836 / 1,821 | Bugs 1.4, 1.5; D11, D12 |
 
+| `credentials_cache/` | Pass (safety + liveness); **Fail under clock lag** | 1,362,983 | D13, D14 |
+
 ## Pending
 
-`commit_lifecycle/`, `sql_policy_lexer/`, `credentials_cache/`, `proxy_owner/`,
-`cmdb_ui_states/`
+`commit_lifecycle/`, `sql_policy_lexer/`, `proxy_owner/`, `cmdb_ui_states/`
