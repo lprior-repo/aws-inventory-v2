@@ -11,6 +11,8 @@ tasks:
     command: [cargo, run, --locked, --release, -p, cmdb-bench, --no-default-features, --, suite, list, --profile, full, --family, all]
   perf-smoke:
     command: [cargo, run, --locked, --release, -p, cmdb-bench, --no-default-features, --, suite, run, --profile, smoke, --family, 'cpu,network', --out, target/perf-smoke]
+  formal-catalog-selection-closure:
+    command: [python3, specs/verus/catalog_selection_closure/check.py]
   catalog-bootstrap:
     command: [cargo, run, --locked, --release, -p, inventory-harness, --no-default-features, --bin, inventory-catalog-bootstrap, --, --root, '.']
   check:
