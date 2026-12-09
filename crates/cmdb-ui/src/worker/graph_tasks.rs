@@ -208,9 +208,9 @@ impl GraphAccess {
     }
 }
 
-const POSTGRES_MAX_DEPTH: u8 = 3;
-const POSTGRES_MAX_NODES: usize = 500;
-const POSTGRES_MAX_EDGES: usize = 2_000;
+pub(super) const POSTGRES_MAX_DEPTH: u8 = 3;
+pub(super) const POSTGRES_MAX_NODES: usize = 500;
+pub(super) const POSTGRES_MAX_EDGES: usize = 2_000;
 const POSTGRES_MAX_EDGE_SCAN_FACTOR: usize = 2;
 
 async fn postgres_neighborhood(

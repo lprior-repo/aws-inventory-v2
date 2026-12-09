@@ -583,6 +583,52 @@ fn given_lod_with_wrong_field_count_when_parsing_then_error_is_returned() {
 }
 
 #[test]
+fn given_lod_at_the_largest_allowed_values_when_parsing_then_limits_are_returned() -> TestResult {
+    let limits = parse_lod_config("3:500:2000")?;
+    assert_eq!(limits.depth, 3);
+    assert_eq!(limits.nodes, 500);
+    assert_eq!(limits.edges, 2000);
+    Ok(())
+}
+
+#[test]
+fn given_lod_above_a_limit_when_parsing_then_that_field_is_named() -> TestResult {
+    for (config, field, value, max) in [
+        ("4:200:500", "depth", "4", "3"),
+        ("2:501:500", "nodes", "501", "500"),
+        ("2:200:2001", "edges", "2001", "2000"),
+    ] {
+        let Err(error) = parse_lod_config(config) else {
+            return Err(format!("{field} above its limit must fail").into());
+        };
+        assert_eq!(
+            error,
+            format!("CMDB_UI_LOD {field} must be between 1 and {max}, got: {value}")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn given_lod_with_a_zero_field_when_parsing_then_that_field_is_named() -> TestResult {
+    for (config, field) in [
+        ("0:200:500", "depth"),
+        ("2:0:500", "nodes"),
+        ("2:200:0", "edges"),
+    ] {
+        let Err(error) = parse_lod_config(config) else {
+            return Err(format!("{field} of zero must fail").into());
+        };
+        assert!(
+            error.starts_with(&format!("CMDB_UI_LOD {field} must be between 1 and")),
+            "{error}"
+        );
+        assert!(error.ends_with("got: 0"), "{error}");
+    }
+    Ok(())
+}
+
+#[test]
 fn postgres_given_database_password_when_debugging_config_then_url_is_never_printed() -> TestResult
 {
     for scheme in ["postgres", "postgresql", "POSTGRES", "PoStGrEsQl"] {

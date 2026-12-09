@@ -54,11 +54,32 @@ pub fn parse_lod_config(config: &str) -> Result<GraphLimits, String> {
     let edges: usize = edges_part
         .parse()
         .map_err(|_| format!("invalid edges: {edges_part}"))?;
-    Ok(GraphLimits {
+    let limits = GraphLimits {
         depth,
         nodes,
         edges,
-    })
+    };
+    // Refuse a value the graph query would reject on every expansion, while
+    // the mistake can still be fixed with a restart.
+    if depth == 0 || depth > graph_tasks::POSTGRES_MAX_DEPTH {
+        return Err(format!(
+            "CMDB_UI_LOD depth must be between 1 and {}, got: {depth}",
+            graph_tasks::POSTGRES_MAX_DEPTH
+        ));
+    }
+    if nodes == 0 || nodes > graph_tasks::POSTGRES_MAX_NODES {
+        return Err(format!(
+            "CMDB_UI_LOD nodes must be between 1 and {}, got: {nodes}",
+            graph_tasks::POSTGRES_MAX_NODES
+        ));
+    }
+    if edges == 0 || edges > graph_tasks::POSTGRES_MAX_EDGES {
+        return Err(format!(
+            "CMDB_UI_LOD edges must be between 1 and {}, got: {edges}",
+            graph_tasks::POSTGRES_MAX_EDGES
+        ));
+    }
+    Ok(limits)
 }
 
 #[derive(Clone)]
