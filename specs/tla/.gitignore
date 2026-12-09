@@ -1,0 +1,5 @@
+# TLC counterexample dumps and model-checker state
+*_TTrace_*.tla
+*_TTrace_*.bin
+states/
+*.st
