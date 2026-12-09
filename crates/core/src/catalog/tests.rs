@@ -31,7 +31,7 @@ fn shape_offsets(shapes: &[Value]) -> Result<Value, RecordError> {
             .collect(),
     ))
 }
-fn service() -> Result<Value, RecordError> {
+pub(super) fn service() -> Result<Value, RecordError> {
     let shapes = vec![shape()?];
     let offsets = shape_offsets(&shapes)?;
     map([
@@ -60,7 +60,7 @@ fn shape() -> Result<Value, RecordError> {
         (CatalogKey::Members, Value::List(vec![member])),
     ])
 }
-fn operation() -> Result<Value, RecordError> {
+pub(super) fn operation() -> Result<Value, RecordError> {
     map([
         (CatalogKey::Name, Value::Text("ListThings".into())),
         (CatalogKey::Flags, Value::Int(31)),
@@ -68,7 +68,7 @@ fn operation() -> Result<Value, RecordError> {
         (CatalogKey::Output, Value::Int(-14)),
     ])
 }
-fn root(service: Value, version: i64) -> Result<Vec<u8>, RecordError> {
+pub(super) fn root(service: Value, version: i64) -> Result<Vec<u8>, RecordError> {
     let bytes = Record::encode(&service)?.into_bytes();
     let (field_names, field_offsets) = field_registry_values();
     Ok(Record::encode(&map([

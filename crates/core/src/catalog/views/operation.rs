@@ -119,8 +119,8 @@ impl<'a> Operation<'a> {
                 super::shape::target(super::super::number(value?)?, self.shape_count)
             }))
     }
-    pub(super) fn validate(self) -> Result<(), CatalogError> {
-        self.name()?;
+    pub(super) fn validate(self) -> Result<&'a str, CatalogError> {
+        let name = self.name()?;
         self.flags()?;
         self.input()?;
         self.output()?;
@@ -131,7 +131,7 @@ impl<'a> Operation<'a> {
         self.paginator()?;
         self.errors()?.try_for_each(|item| item.map(|_| ()))?;
         self.request_compression()?;
-        Ok(())
+        Ok(name)
     }
 }
 

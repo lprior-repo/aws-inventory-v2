@@ -89,9 +89,17 @@ impl<'a> Catalog<'a> {
     pub fn services(
         self,
     ) -> Result<impl Iterator<Item = Result<Service<'a>, CatalogError>>, CatalogError> {
-        Ok(self.services.iter()?.map(move |value| {
-            Service::open(bytes_value(value?)?, self.field_names, self.field_offsets)
-        }))
+        self.map_services(Service::open)
+    }
+
+    fn map_services<T>(
+        self,
+        mut visit: impl FnMut(&'a [u8], &'a [u8], &'a [u8]) -> Result<T, CatalogError>,
+    ) -> Result<impl Iterator<Item = Result<T, CatalogError>>, CatalogError> {
+        Ok(self
+            .services
+            .iter()?
+            .map(move |value| visit(bytes_value(value?)?, self.field_names, self.field_offsets)))
     }
 
     pub fn service(self, name: &str) -> Result<Option<Service<'a>>, CatalogError> {
