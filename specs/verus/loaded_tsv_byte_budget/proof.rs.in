@@ -1,0 +1,24 @@
+use vstd::prelude::*;
+
+verus! {
+struct Bytes {
+    count: usize,
+}
+
+impl Bytes {
+    fn len(&self) -> (len: usize)
+        ensures len == self.count
+    {
+        self.count
+    }
+}
+
+fn reject(s: Bytes, line: Bytes, max_bytes: usize) -> (answer: bool)
+    requires s.count <= max_bytes, max_bytes < usize::MAX
+    ensures answer == (line.count as int > max_bytes as int - s.count as int)
+{
+    /* RUST_GUARD */
+}
+
+fn main() {}
+}

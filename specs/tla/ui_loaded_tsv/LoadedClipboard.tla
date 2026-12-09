@@ -1,21 +1,27 @@
 ---- MODULE LoadedClipboard ----
-EXTENDS Naturals, Sequences
-CONSTANT SkipOversize, CopyEmpty, CountBeforeBytes, StopEarly
+EXTENDS Naturals, Sequences, TLC
+CONSTANT SkipOversize, CopyEmpty, CountBeforeBytes, StopEarly, ByteCap, TraceByteGuard
 VARIABLES requested, loaded, rows, refreshing, sampled, copied, count, clipboard, status, copiedOld
 vars == <<requested, loaded, rows, refreshing, sampled, copied, count, clipboard, status, copiedOld>>
 Filters == {"a", "b"}
 PossibleRows == {<<>>, <<1>>, <<2>>, <<1,2>>, <<2,1>>, <<1,2,3>>, <<1,3>>, <<3,1>>, <<1,3,4>>}
 RowCap == 2
-ByteCap == 6
 HeaderBytes == 1
 Bytes(r) == IF r = 2 THEN 6 ELSE 2
 RECURSIVE Size(_), Prefix(_, _, _)
 Size(s) == IF s = <<>> THEN 0 ELSE Bytes(Head(s)) + Size(Tail(s))
+RejectLine(left, lineBytes) == lineBytes > left
 Prefix(s, left, skip) ==
     IF s = <<>> THEN <<>>
-    ELSE IF Bytes(Head(s)) <= left THEN <<Head(s)>> \o Prefix(Tail(s), left - Bytes(Head(s)), skip)
-    ELSE IF skip THEN Prefix(Tail(s), left, skip)
-    ELSE <<>>
+    ELSE LET lineBytes == Bytes(Head(s))
+             stop == RejectLine(left, lineBytes)
+             observe == IF TraceByteGuard
+                        THEN PrintT(<<"TSV_BYTE_GUARD", ByteCap-left, lineBytes, ByteCap, stop>>)
+                        ELSE TRUE
+         IN IF observe /\ ~stop
+            THEN <<Head(s)>> \o Prefix(Tail(s), left - lineBytes, skip)
+            ELSE IF skip THEN Prefix(Tail(s), left, skip)
+            ELSE <<>>
 Limit(s) == IF Len(s) <= RowCap THEN s ELSE SubSeq(s, 1, RowCap)
 Init ==
     /\ requested = "a" /\ loaded = "a" /\ rows \in PossibleRows /\ refreshing = FALSE
