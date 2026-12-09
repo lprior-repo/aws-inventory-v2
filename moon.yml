@@ -27,3 +27,5 @@ tasks:
     command: [python3, specs/verus/fleet_lease_live_bridge/run_moon.py]
   formal-control-recovery:
     command: [python3, specs/verus/control_recovery_bridge/check.py]
+  formal-sweep-release:
+    command: [python3, specs/verus/sweep_release_bridge/check.py]
