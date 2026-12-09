@@ -9,12 +9,6 @@ use crate::worker::tests::real::fixtures::{
 };
 use inventory_core::record::RecordError;
 use inventory_read::model::{ResourceTag, TagFilter};
-use crate::worker::tests::isolation::supervised_async;
-use crate::worker::tests::real::fixtures::node as fixture_node;
-use crate::worker::tests::real::fixtures::{
-    ACCOUNT, Fixture, KIND, REGION, TestResult, edge, everything_deployed, root,
-};
-use inventory_core::record::RecordError;
 
 fn row(account: &str, region: &str, kind: &str, id: &str, name: &str) -> Row {
     Row {

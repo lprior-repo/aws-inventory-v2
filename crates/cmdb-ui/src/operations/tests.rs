@@ -634,7 +634,7 @@ mod native_frame {
             panel.sync(&mut ui.cx);
         }
         ui.draw();
-        let mut panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
+        let panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
         for id in OUTCOME_COUNTS {
             assert_eq!(panel.view.label(&mut ui.cx, id).text(), NO_FIGURE);
         }
@@ -901,16 +901,17 @@ fn empty_queue_suggests_clearing_search_or_filter_when_searching() {
 }
 
 #[test]
-fn given_a_stack_size_the_system_refuses_when_starting_then_the_refusal_is_returned()
--> Result<(), Box<dyn std::error::Error>> {
-    // 256 TiB is far past what the operating system will reserve for a thread,
-    // so this is a real refusal and not a modelled one.
-    let Err(error) = OperationsWorker::start_with_stack(SignalToUI::default(), 1 << 48) else {
+fn given_a_stack_size_the_system_refuses_when_starting_then_the_refusal_is_returned() -> TestResult
+{
+    // 1 EiB is beyond any address space the operating system can reserve for a
+    // thread, so this is a real refusal and not a modelled one.
+    let Err(error) = OperationsWorker::start_with_stack(SignalToUI::default(), 1 << 60) else {
         return Err("a refused thread must not start a worker".into());
     };
+    let reason = error.strip_prefix("Operations worker could not start · ");
     assert!(
-        error.starts_with("Operations worker could not start · "),
-        "{error}"
+        reason.is_some_and(|reason| !reason.is_empty()),
+        "the refusal must keep the operating system's reason: {error}"
     );
     Ok(())
 }
