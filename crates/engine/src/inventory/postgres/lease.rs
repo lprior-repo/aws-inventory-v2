@@ -8,10 +8,12 @@ use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
 // queue when it plans a small parameterized claim as a hash join. Larger
 // batches retain the existing plan because they can touch many queue pages.
 const INDEXED_CLAIM_LIMIT: i64 = 256;
+// The same server statement clock controls eligibility and the new deadline.
+// Row locks use SKIP LOCKED, so this snapshot cannot go stale waiting for a claimant.
 macro_rules! claim_query {
     ($filter:literal) => {
         concat!(
-            "WITH candidate AS (SELECT scope_key,generation FROM work_queue WHERE sweep_id=$1 AND (state=0 OR (state=1 AND lease_until<=$2)) ORDER BY last_complete,md5(scope_key)::uuid,scope_key LIMIT $4 FOR UPDATE SKIP LOCKED) UPDATE work_queue w SET state=1,generation=w.generation+CASE WHEN w.generation=9223372036854775807 THEN 0 ELSE 1 END,authority_generation=w.generation+CASE WHEN w.generation=9223372036854775807 THEN 0 ELSE 1 END,lease_until=$3,authority_complete=CASE WHEN w.token IS NULL OR w.authority_complete=1 THEN 1 ELSE 0 END FROM candidate c WHERE w.sweep_id=$1 AND w.scope_key=c.scope_key",
+            "WITH candidate AS (SELECT scope_key,generation FROM work_queue WHERE sweep_id=$1 AND (state=0 OR (state=1 AND lease_until<=(EXTRACT(EPOCH FROM statement_timestamp()) * 1000)::bigint)) ORDER BY last_complete,md5(scope_key)::uuid,scope_key LIMIT $3 FOR UPDATE SKIP LOCKED) UPDATE work_queue w SET state=1,generation=w.generation+CASE WHEN w.generation=9223372036854775807 THEN 0 ELSE 1 END,authority_generation=w.generation+CASE WHEN w.generation=9223372036854775807 THEN 0 ELSE 1 END,lease_until=(EXTRACT(EPOCH FROM statement_timestamp()) * 1000)::bigint + $2,authority_complete=CASE WHEN w.token IS NULL OR w.authority_complete=1 THEN 1 ELSE 0 END FROM candidate c WHERE w.sweep_id=$1 AND w.scope_key=c.scope_key",
             $filter,
             " RETURNING w.scope_key,w.generation,w.token,w.bindings,w.context,w.lease_until,c.generation AS previous_generation"
         )
@@ -89,10 +91,10 @@ impl PgStore {
         if limit == 0 {
             return Err(StoreError::Invalid("claim batch limit is zero"));
         }
-        let until = deadline(now_ms, lease_ms)?;
+        validate_interval(now_ms, lease_ms)?;
         let mut tx = self.pool.begin().await?;
         authorize(&mut tx, sweep, guard).await?;
-        let mut leases = claim_rows(&mut tx, sweep, now_ms, until, i64::from(limit)).await?;
+        let mut leases = claim_rows(&mut tx, sweep, lease_ms, i64::from(limit)).await?;
         leases.sort_unstable_by(|left, right| left.scope().cmp(right.scope()));
         if with_depth {
             populate_depth(&mut tx, leases.first_mut()).await?;
@@ -118,10 +120,10 @@ impl PgStore {
         lease_ms: i64,
         guard: Option<&fleet::FleetLease>,
     ) -> Result<Option<WorkLease>, StoreError> {
-        let until = deadline(now_ms, lease_ms)?;
+        validate_interval(now_ms, lease_ms)?;
         let mut tx = self.pool.begin().await?;
         authorize(&mut tx, sweep, guard).await?;
-        let rows = claim_rows(&mut tx, sweep, now_ms, until, 1).await?;
+        let rows = claim_rows(&mut tx, sweep, lease_ms, 1).await?;
         let mut lease = rows.into_iter().next();
         populate_depth(&mut tx, lease.as_mut()).await?;
         tx.commit().await?;
@@ -151,8 +153,7 @@ async fn authorize(
 async fn claim_rows(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
-    now: i64,
-    until: i64,
+    lease_ms: i64,
     limit: i64,
 ) -> Result<Vec<WorkLease>, StoreError> {
     let statement = if limit <= INDEXED_CLAIM_LIMIT {
@@ -162,8 +163,7 @@ async fn claim_rows(
     };
     let rows = sqlx::query(statement)
         .bind(sweep.as_str())
-        .bind(now)
-        .bind(until)
+        .bind(lease_ms)
         .bind(limit)
         .fetch_all(&mut **tx)
         .await?;
@@ -191,11 +191,13 @@ async fn populate_depth(
     Ok(())
 }
 
-fn deadline(now: i64, duration: i64) -> Result<i64, StoreError> {
+// Keep validation of the legacy clock argument without using it for eligibility.
+fn validate_interval(now: i64, duration: i64) -> Result<(), StoreError> {
     if now < 0 || duration < 1 {
         return Err(StoreError::Invalid("invalid lease interval"));
     }
     now.checked_add(duration)
+        .map(|_| ())
         .ok_or(StoreError::Invalid("lease interval overflow"))
 }
 

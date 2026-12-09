@@ -195,6 +195,9 @@ async fn given_expired_generation_when_page_commits_then_stale_writer_cannot_mut
 
 async fn stale(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let expired = pages::seed(store, "stale").await?;
+    sqlx::query("UPDATE inventory.work_queue SET lease_until=0 WHERE sweep_id='stale'")
+        .execute(pool)
+        .await?;
     let current = pages::claim(store, "stale", 10_002).await?;
     let observation = pages::observation("stale", [], Exclusions::none())?;
     assert!(matches!(
