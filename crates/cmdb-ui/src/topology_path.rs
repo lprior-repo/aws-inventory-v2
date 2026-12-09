@@ -804,7 +804,7 @@ mod tests {
                     &[("a", "A"), ("b", "B")],
                     &[
                         fixtures::edge(&a.node, &b.node, "references", "model"),
-                        fixtures::edge(&b.node, &a.node, "back", "model"),
+                        fixtures::edge(&b.node, &a.node, "references", "model"),
                     ],
                     1,
                 )
@@ -812,7 +812,7 @@ mod tests {
             let mut path = TopologyPath::default();
             both(&mut path, b, a);
             assert_eq!(finished(&mut path, fixture.url()), "Directed path found · 1 hop");
-            assert_eq!(path.chain(), "b  — back →  a");
+            assert_eq!(path.chain(), "b  — references →  a");
             fixture.finish().await
         })
     }

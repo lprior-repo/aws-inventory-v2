@@ -592,38 +592,62 @@ fn given_lod_at_the_largest_allowed_values_when_parsing_then_limits_are_returned
 }
 
 #[test]
-fn given_lod_above_a_limit_when_parsing_then_that_field_is_named() -> TestResult {
-    for (config, field, value, max) in [
-        ("4:200:500", "depth", "4", "3"),
-        ("2:501:500", "nodes", "501", "500"),
-        ("2:200:2001", "edges", "2001", "2000"),
-    ] {
-        let Err(error) = parse_lod_config(config) else {
-            return Err(format!("{field} above its limit must fail").into());
-        };
-        assert_eq!(
-            error,
-            format!("CMDB_UI_LOD {field} must be between 1 and {max}, got: {value}")
-        );
-    }
+fn given_lod_at_the_smallest_allowed_values_when_parsing_then_limits_are_returned() -> TestResult {
+    let limits = parse_lod_config("1:1:1")?;
+    assert_eq!((limits.depth, limits.nodes, limits.edges), (1, 1, 1));
     Ok(())
 }
 
 #[test]
-fn given_lod_with_a_zero_field_when_parsing_then_that_field_is_named() -> TestResult {
-    for (config, field) in [
-        ("0:200:500", "depth"),
-        ("2:0:500", "nodes"),
-        ("2:200:0", "edges"),
+fn given_lod_outside_the_allowed_range_when_parsing_then_the_whole_message_is_returned()
+-> TestResult {
+    // Each row is (input, exact error). Rows that fail while reading a number
+    // pin the parse message; the others pin the range check and which field is
+    // reported first when several are wrong.
+    for (config, expected) in [
+        (
+            "4:200:500",
+            "CMDB_UI_LOD depth must be between 1 and 3, got: 4",
+        ),
+        (
+            "2:501:500",
+            "CMDB_UI_LOD nodes must be between 1 and 500, got: 501",
+        ),
+        (
+            "2:200:2001",
+            "CMDB_UI_LOD edges must be between 1 and 2000, got: 2001",
+        ),
+        (
+            "0:200:500",
+            "CMDB_UI_LOD depth must be between 1 and 3, got: 0",
+        ),
+        (
+            "2:0:500",
+            "CMDB_UI_LOD nodes must be between 1 and 500, got: 0",
+        ),
+        (
+            "2:200:0",
+            "CMDB_UI_LOD edges must be between 1 and 2000, got: 0",
+        ),
+        ("9:0:0", "CMDB_UI_LOD depth must be between 1 and 3, got: 9"),
+        (
+            "2:501:0",
+            "CMDB_UI_LOD nodes must be between 1 and 500, got: 501",
+        ),
+        ("256:200:500", "invalid depth: 256"),
+        (
+            "2:200:99999999999999999999",
+            "invalid edges: 99999999999999999999",
+        ),
+        ("-1:200:500", "invalid depth: -1"),
+        ("2: 200:500", "invalid nodes:  200"),
+        (":200:500", "invalid depth: "),
+        ("2::500", "invalid nodes: "),
     ] {
         let Err(error) = parse_lod_config(config) else {
-            return Err(format!("{field} of zero must fail").into());
+            return Err(format!("{config:?} must be refused").into());
         };
-        assert!(
-            error.starts_with(&format!("CMDB_UI_LOD {field} must be between 1 and")),
-            "{error}"
-        );
-        assert!(error.ends_with("got: 0"), "{error}");
+        assert_eq!(error, expected, "input {config:?}");
     }
     Ok(())
 }

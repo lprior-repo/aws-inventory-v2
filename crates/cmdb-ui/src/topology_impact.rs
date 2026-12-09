@@ -557,7 +557,7 @@ mod tests {
                     &[("root", "Root"), ("peer", "Peer")],
                     &[
                         fixtures::edge(&peer.node, &root.node, "references", "model"),
-                        fixtures::edge(&root.node, &peer.node, "back", "model"),
+                        fixtures::edge(&root.node, &peer.node, "references", "model"),
                     ],
                     1,
                 )

@@ -325,9 +325,13 @@ mod lod_tests {
     use super::*;
 
     #[test]
-    fn given_invalid_lod_when_applied_then_startup_fails() {
-        let run = Command::Run(WorkerConfig::default());
-        assert!(with_lod(run, Some("2:abc:5")).is_err());
+    fn given_lod_outside_the_allowed_range_when_applied_at_startup_then_the_range_is_named()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let Err(error) = with_lod(Command::Run(WorkerConfig::default()), Some("4:200:500")) else {
+            return Err("an out-of-range depth must be refused at startup".into());
+        };
+        assert_eq!(error, "CMDB_UI_LOD depth must be between 1 and 3, got: 4");
+        Ok(())
     }
 
     #[test]

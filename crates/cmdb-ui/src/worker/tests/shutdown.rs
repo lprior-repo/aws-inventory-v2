@@ -6,18 +6,32 @@ use crate::worker::tests::real::fixtures::everything_deployed;
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use sqlx::{Connection, PgConnection};
 
-async fn no_open_reader(fixture: &Fixture) -> TestResult {
+/// The worker must not hold a transaction open while it waits. The fixture's
+/// own pooled connection can still be idle in a transaction just after a
+/// commit, so give it time to be released before blaming the worker.
+async fn no_open_reader(fixture: &Fixture, stage: &str) -> TestResult {
     let mut observer = PgConnection::connect(fixture.url()).await?;
-    let no_open_reader: bool = sqlx::query_scalar(
-        "SELECT NOT EXISTS(SELECT 1 FROM pg_catalog.pg_stat_activity \
-         WHERE datname=current_database() AND pid<>pg_backend_pid() AND xact_start IS NOT NULL)",
-    )
-    .fetch_one(&mut observer)
-    .await?;
+    let started = std::time::Instant::now();
+    let no_open_reader = loop {
+        let clear: bool = sqlx::query_scalar(
+            "SELECT NOT EXISTS(SELECT 1 FROM pg_catalog.pg_stat_activity \
+             WHERE datname=current_database() AND pid<>pg_backend_pid() \
+             AND xact_start IS NOT NULL)",
+        )
+        .fetch_one(&mut observer)
+        .await?;
+        if clear {
+            break true;
+        }
+        if started.elapsed() >= Duration::from_secs(2) {
+            break false;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
     observer.close().await?;
     assert!(
         no_open_reader,
-        "worker must not retain an open PostgreSQL snapshot"
+        "worker must not retain an open PostgreSQL snapshot {stage}"
     );
     Ok(())
 }
@@ -60,9 +74,9 @@ fn given_idle_real_worker_with_short_lived_snapshot_when_closed_then_no_reader_s
         let expected = fixture
             .commit("later", ACCOUNT, REGION, &[("shared", "after")], &[], 2)
             .await?;
-        no_open_reader(&fixture).await?;
+        no_open_reader(&fixture, "while idle after a refresh").await?;
         close_worker(worker)?;
-        no_open_reader(&fixture).await?;
+        no_open_reader(&fixture, "after the worker closed").await?;
         let fresh = fixture.worker(None);
         assert_eq!(snapshot(&fresh).await?.1, expected);
         close_worker(fresh)?;
@@ -91,7 +105,7 @@ fn given_real_runner_blocked_on_output_when_closed_then_join_and_no_retained_rea
         )
         .release()?;
         receive_startup_graph(&worker)?;
-        no_open_reader(&fixture).await?;
+        no_open_reader(&fixture, "while idle with the startup page undelivered").await?;
         assert!(
             !worker
                 .thread
@@ -101,7 +115,7 @@ fn given_real_runner_blocked_on_output_when_closed_then_join_and_no_retained_rea
             "worker must remain alive with no receiver for the startup snapshot"
         );
         close_worker(worker)?;
-        no_open_reader(&fixture).await?;
+        no_open_reader(&fixture, "after the worker closed").await?;
         fixture.finish().await
     })
 }
