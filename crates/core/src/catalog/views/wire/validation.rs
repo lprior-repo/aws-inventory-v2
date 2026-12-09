@@ -103,7 +103,7 @@ fn timestamp(fields: &Fields<'_>, role: WireRole) -> Result<(), CatalogError> {
 }
 
 fn binding(fields: &Fields<'_>) -> Result<(), CatalogError> {
-    let found = [
+    let keys = [
         CatalogKey::HttpLabel,
         CatalogKey::HttpQuery,
         CatalogKey::HttpQueryParams,
@@ -111,14 +111,18 @@ fn binding(fields: &Fields<'_>) -> Result<(), CatalogError> {
         CatalogKey::HttpPrefixHeaders,
         CatalogKey::HttpPayload,
         CatalogKey::HttpResponseCode,
-    ]
-    .into_iter()
-    .try_fold(None, |found, key| match (found, fields.get(key)?) {
-        (Some(_), Some(_)) => Err(CatalogError::Reference),
-        (Some(existing), None) => Ok(Some(existing)),
-        (None, Some(value)) => Ok(Some((key, value))),
-        (None, None) => Ok(None),
-    })?;
+    ];
+    if fields.lacks_all(&keys) {
+        return Ok(());
+    }
+    let found = keys
+        .into_iter()
+        .try_fold(None, |found, key| match (found, fields.get(key)?) {
+            (Some(_), Some(_)) => Err(CatalogError::Reference),
+            (Some(existing), None) => Ok(Some(existing)),
+            (None, Some(value)) => Ok(Some((key, value))),
+            (None, None) => Ok(None),
+        })?;
     match found {
         None
         | Some((

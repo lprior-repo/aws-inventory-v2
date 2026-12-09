@@ -53,6 +53,16 @@ impl<'a> Fields<'a> {
             .map_err(Into::into)
     }
 
+    pub(super) fn lacks_all(&self, keys: &[CatalogKey]) -> bool {
+        keys.iter().all(|key| {
+            key.field()
+                .ok()
+                .and_then(|field| usize::try_from(field.value()).ok())
+                .and_then(|index| self.positions.get(index))
+                .is_some_and(|position| *position == 0)
+        })
+    }
+
     pub(super) fn required(&self, key: CatalogKey) -> Result<ValueRef<'a>, CatalogError> {
         self.get(key)?.ok_or(CatalogError::Field(key))
     }
