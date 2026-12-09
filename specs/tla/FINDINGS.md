@@ -1,0 +1,173 @@
+# TLA+ model-checking findings: aws-inventory-v2
+
+Consolidated write-up of every issue surfaced while modelling the repo's state
+machines in TLA+ and checking them with TLC. Per-model details (state tables,
+source `file:line` per transition, counterexample traces) live in each
+subdirectory's `README.md`.
+
+Severity key:
+- **Bug (confirmed)**: TLC counterexample, and the cited Rust code was re-read
+  to confirm the behaviour the model represents.
+- **Bug (likely)**: TLC counterexample or code reading, not yet confirmed
+  end-to-end.
+- **Design question**: behaviour is consistent but may not match intent; needs
+  an owner decision.
+- **Observation**: minor or cosmetic, recorded for review.
+
+> Status: in progress. Models still running are listed at the bottom.
+
+---
+
+## 1. Bugs
+
+### 1.1 Work-queue lease deadlines use two different clocks — Bug (confirmed)
+Model: `work_queue_lease/` (`WorkQueueLease_skew.cfg`)
+
+- Claim eligibility and the new deadline use the **caller's** `now_ms`:
+  `crates/engine/src/inventory/postgres/lease.rs:14` (`lease_until<=$2`, `lease_until=$3`).
+- Renew uses **Postgres** `clock_timestamp()`:
+  `crates/engine/src/inventory/postgres/summary.rs:33-37`.
+- Commit validation compares against the caller's `observed_at_ms`:
+  `crates/engine/src/inventory/postgres/commit/validation.rs:7`.
+- Resume uses the resumer's `now()`: `work/resume.rs:33`.
+
+**Failure:** a worker whose clock runs ahead reclaims a row whose lease is still
+live by DB time (TLC: `NoTwoBelievedLiveLeases` violated at depth 9, one worker
+clock +1). The generation fence still rejects the superseded holder's
+renew/release/commit/finish, so DB state stays consistent (`AtMostOneFencedHolder`
+holds), but **two workers do the same AWS work concurrently** during the overlap.
+
+**Fix (suggested, untested):** take claim timestamps from a single clock source,
+e.g. compute `now` with `clock_timestamp()` inside the claim CTE, matching renew.
+
+### 1.2 Retained fleet lease can be re-claimed by the same warm service — Bug (confirmed)
+Model: `fleet_lease/` (`FleetLease_retained.cfg`)
+
+- On a shutdown-deadline timeout the runner deliberately keeps the lease until
+  expiry: `crates/fleet/src/runner/lease.rs:42-48` ("Retain ownership until
+  expiry while admitted effects may still be settling").
+- The owner UUID is generated once per `PgRunner`: `crates/fleet/src/runner.rs:113`.
+- The warm service builds one `PgRunner` for its whole lifetime and reuses it
+  across jobs: `crates/fleet/src/service.rs:74`.
+- `decide()` returns the live fence unchanged when the owner matches:
+  `crates/engine/src/inventory/postgres/fleet/coordinate.rs:113-123`.
+- `FleetOwner` docs say a new independent run should use a new UUID:
+  `crates/engine/src/inventory/postgres/fleet/types.rs:4-5`.
+
+**Failure:** the next job for the same account immediately re-claims the lease
+with the **same epoch** while effects from the timed-out job may still be
+settling — exactly what the retention was meant to prevent (TLC:
+`RetainedRespected` violated at depth 15).
+
+**Fix (suggested):** generate a fresh `FleetOwner` per job/run rather than per
+`PgRunner`, or refuse same-owner re-claim after a `shutdown_deadline_leases_may_remain` exit.
+
+### 1.3 Draining host can keep writing after its coordinator lease expired — Bug (likely)
+Model: `fleet_lease/` (`FleetLease_overlap.cfg`)
+
+- After a renewal failure the runner cancels and waits up to `shutdown_grace`
+  for in-flight work: `crates/fleet/src/runner/lease.rs:38-48`.
+- Drain-phase page commits carry no coordinator fence: `crates/engine/src/inventory/postgres/fleet/wrapper.rs:85` (`commit_page`).
+- Validation does not require `shutdown_grace < lease − cadence`:
+  `crates/fleet-core/src/budget.rs:162-166`.
+
+**Failure:** overlap window = `max(0, grace − cadence)`. With defaults (lease
+120 s, cadence 40 s, grace 60 s) that is ~20 s where host A (stale epoch) is still
+committing pages while host B holds the new epoch (TLC: `AtMostOneWriter`
+violated at depth 15). The per-item `work_queue` token/lease check
+(`commit/validation.rs:7`) probably prevents double-processing the *same item*,
+but does not bound the coordinator-level window. Not confirmed against a live system.
+
+**Fix (suggested):** validate `shutdown_grace + cadence < lease`, or fence drain commits on the coordinator epoch.
+
+### 1.4 Retiring a parent forces `missing_complete=2` onto child rows with no observed/authority check — Bug (code confirmed; impact depends on data flow)
+Model: `resource_observation/` (`Cfg_ObservedZeroMissing.cfg`, `Cfg_MissOnlyOnComplete.cfg`; fix in `Fixed_Bugs.cfg`)
+
+- `SOURCES` arm 2 stages every child row whose parent is in `inventory_retire_keys`:
+  `crates/engine/src/inventory/postgres/completion/deletion.rs:23`.
+- Then `UPDATE resource_scopes ... SET missing_complete=greatest(missing_complete,2)`
+  over all staged rows: `deletion.rs:65`. There is no check that the row was
+  observed this sweep and no check that the child's own scope had complete authority.
+- `completion/facets.rs:191-192` then retires that scope's facets.
+
+**Failure:** a child row observed this sweep (missing 0), or living in a partial/failed
+scope, is forced to "missing twice" and its facet data retired. Breaks
+`ObservedKeepsZeroMissing` and `MissOnlyOnComplete`. The normal miss path is sound
+(each increment needs complete, prefix-complete authority, `authorities.rs:15`); only
+this parent-retirement arm bypasses it.
+
+**Fix (validated in model with `Guarded=TRUE`):** exclude from arm 2 rows observed in
+the current sweep and rows whose own scope outcome is not complete.
+
+### 1.5 Observed child can be deleted along with its retired parent — Bug (likely)
+Model: `resource_observation/` (`Cfg_ObservedNotDeleted.cfg`)
+
+- `TREE` adds children of candidates recursively, and `survivors` only rescues a child
+  under specific parent-link conditions: `deletion.rs:15-20`. A child observed this
+  sweep under a parent link written in that same sweep (`commit/resource_write.rs:156-158`)
+  is not a survivor if its parent is a root.
+
+**Failure (trace):** r1 observed in sweep 1, then missed by complete scope s2 in
+sweeps 2 and 3, so it becomes a root in sweep 3. r2 is observed in sweep 3 under s1,
+whose parent is r1. Both are deleted. This needs a child scope to list a member
+under a parent that its own scope reports missing twice, so it requires inconsistent
+or racing AWS sources. Fixed by the same guard as 1.4.
+
+---
+
+## 2. Design questions
+
+| # | Area | Behaviour | Source |
+|---|---|---|---|
+| D1 | Cadence scheduler | Pass spacing measured from pass **start**, not completion: a profile completed late in a long pass can re-run < `interval` after it completed. TLC counterexample in `cadence_scheduler/tlc_candidate_spacing.log`. | `crates/engine/src/cadence/scheduler.rs:177,190` |
+| D2 | Cadence scheduler | Deferred work is dropped in a round that makes no progress. | `scheduler.rs:72` |
+| D3 | Projection outbox | Rebuild ack unconditionally writes `projection_rebuild=0x00`; a `mark_rebuild` issued during an in-flight rebuild could be cleared by that ack if it doesn't take the same `pg_advisory_xact_lock(14,1)`. Not modelled. | `crates/engine/src/inventory/postgres/outbox.rs:112-115`, `projection_state.rs` `mark_rebuild` |
+| D4 | Control jobs | `acquire` sets `accepting=true` unconditionally, so a drain does not survive a lease handover. | `crates/control/src/store/lease.rs:25` |
+| D5 | Control jobs | `release()` does not recover a Running job: until next acquire, status shows running=1 with no live owner (safe via fencing, but visible). | `crates/control/src/store/lease.rs:58-65` |
+| D6 | Control jobs | Lowering retention across restart leaves `admit` returning QueueFull until prune. | `crates/control/src/store/jobs.rs:76-84` |
+| D7 | Memory queue | Unobserved finish with `REGION_UNAVAILABLE_DETAIL` parks the scope: no outcome, not counted in `summary()`; for a scope not marked region-unavailable it silently disappears from counts. | `crates/engine/src/inventory/memory_queue.rs:331-335,398-419` |
+| D8 | Sweep pages | Repeated-token digest covers the whole merged request, so a multi-token tuple where one token cycles runs to `max_pages` instead of stopping early (bounded). | `crates/sweep/src/execution/page/cursor.rs` |
+| D9 | Sweep pages | Mid-pagination Absent with a prefix → Partial, but EndpointAbsent → Unobserved. Inconsistent rules (both non-Complete). | `crates/sweep/src/execution/page/settlement.rs:24-26,50-57` |
+| D11 | Resource deletion | Parent-cascade (`TREE`) deletes a child whose only live row is in a partial/failed/unworked scope, ignoring the child's own scope outcome. Still fails under the 1.4 guard. Intended? | `completion/deletion.rs:15-20` |
+| D12 | Resource deletion | Deletion does not check `sweeps.completed`; the drain deletes in incomplete sweeps when the scope's authority is complete. `sweeps.completed` (`success.rs:4`) ignores unobserved scopes and is vacuously true with no work. | `completion/success.rs:4` |
+| D10 | Sweep pages | `ResumeMode::Fresh` creates a new manifest without touching a pending sweep; orphan handling in Postgres unverified. | `crates/engine/.../fleet.rs:59-60` |
+
+## 3. Observations
+
+| # | Area | Note | Source |
+|---|---|---|---|
+| O1 | Schema install | `create_fresh` reports Incomplete as "already exists" rather than resuming — safe, misleading message. | `crates/engine/src/inventory/postgres/schema.rs:94-100` |
+| O2 | Schema install | `ensure_tag_source` runs `ADD COLUMN IF NOT EXISTS` without the advisory lock the other ensure-steps take (likely safe via ALTER TABLE lock). | `schema/extensions.rs:226-231` |
+| O3 | Endpoint templates | `template.rs` has no unit tests (only integration coverage). | `crates/catalog-tool/src/endpoints/template.rs` |
+| O4 | Endpoint templates | `expanded_matches` is a second, partial template implementation (only `{region}`, no `{{` escapes). Consistent today only because `derive.rs:174` emits just that placeholder. | `crates/catalog-tool/src/endpoints/exceptions.rs:248-261` |
+| O5 | Memory queue | Under a regressed clock an expired lease stays unclaimable until the clock passes the deadline again (delay only). | `memory_queue.rs:173-183` |
+| O6 | Memory queue | `advance keep` computes the deadline from the worker's `observed_at_ms`; a stale observation gives almost no extension. | `crates/engine/src/inventory/work.rs:255-267` |
+| O7 | Bench process | If `start_kill()` errors, no kill is sent from this function; relies on `kill_on_drop(true)`. | `crates/cmdb-bench/src/suite/process.rs:291` |
+| O8 | Bench process | Unconfirmed kill on a DB workload leaves the database registered (intentional per comment). | `process.rs:215-230` |
+| O9 | Harness e2e | On timeout, `child.kill().await?` can replace the "exceeded" error with the kill error. | `crates/harness/src/e2e/collector.rs:138-143` |
+| O10 | Harness e2e | Baseline/Sweep soft failures don't stop the run; rejection only at Counts (costs a full seed). | `crates/harness/src/e2e/` |
+| O11 | Bench DB | Autovacuum disabled only for resources, tags, resource_scopes and the DynamoDB table; other seeded tables keep it. | `crates/cmdb-bench/.../fixture.rs:129` |
+| O12 | Sweep pages | `work_available=true` after a repeated-token terminal commit wakes idle siblings once (benign). | `crates/sweep/src/execution/page.rs:38` |
+
+---
+
+## 4. Model results
+
+| Model | Result | Distinct states | Notes |
+|---|---|---|---|
+| `schema_state/` | Pass | 480 / 592 | 2 mutants caught |
+| `endpoint_template/` | Pass | 308,533 | checked vs independent reference parser |
+| `cadence_scheduler/` | Pass (+1 expected-fail probe) | 174,634 | D1 |
+| `memory_queue/` | Pass (safety + liveness) | 5,266,676 | fence mutant caught |
+| `pipeline_stages/` | Pass (3 specs) | 59 / 252 / 146 | 2 mutants caught |
+| `projection_outbox/` | Pass (safety + liveness) | 39,505 (1.18M larger) | ack-guard mutant caught |
+| `control_job_lifecycle/` | Pass (safety + liveness) | 81,843 / 42,711 | 2 mutants caught |
+| `work_queue_lease/` | Pass synced clocks; **Fail under skew** | 237,804 (9.7M larger) | Bug 1.1 |
+| `sweep_page/` | Pass | 6,721 / 9,389 | |
+| `fleet_lease/` | Pass fenced; **Fail overlap & retained** | 18,781 | Bugs 1.2, 1.3 |
+| `resource_observation/` | Safe core pass; **3 bug properties fail**; pass with guard | 1,836 / 1,821 | Bugs 1.4, 1.5; D11, D12 |
+
+## Pending
+
+`commit_lifecycle/`, `sql_policy_lexer/`, `credentials_cache/`, `proxy_owner/`,
+`cmdb_ui_states/`
