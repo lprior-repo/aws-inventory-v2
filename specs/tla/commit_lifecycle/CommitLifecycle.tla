@@ -24,7 +24,9 @@ committed state plus the transaction's own buffered effects.
 *)
 EXTENDS Naturals, FiniteSets, TLC
 
-CONSTANT MaxGen            \* bound on lease generations per item (claim budget)
+CONSTANT MaxGen            \* bound on lease generations per item (claim budget; NOT in the code,
+                           \* a finiteness abstraction: once a row has MaxGen generations it is
+                           \* never claimed again, so liveness results are conditional on it)
 \* Topo = 1: race + reclaim. c1 and c2 each commit one item (the Deferred/settle race);
 \*          c3 also wants i1, so it can reclaim c1's lease after expiry (generation fencing).
 \* Topo = 2: batch. c1 holds a batch lease over both items and commits them in one transaction.
@@ -34,15 +36,23 @@ Items      == {"i1", "i2"}
 Committers == IF Topo = 1 THEN {"c1", "c2", "c3"} ELSE {"c1", "c2"}
 Digests    == {"d1", "d2"}
 Holders    == Committers \cup {"none"}
-\* D = done page, C1 = continuation with digest d1 released to pending,
-\* K1 = continuation with digest d1 and the lease kept (batching lease).
-\* Abstracted away to keep the state space tractable: ScopeFinish (F), which has the
-\* same queue effect as D (state 2, lease_until 0), and the digest d2 (symmetric to d1).
-Intents    == {"D", "C1", "K1"}
+\* D = done page. C1/K1 = continuation with digest d1 released to pending / lease kept
+\* (batching lease). C2 = continuation with digest d2 released to pending. The continuation
+\* digest is SHA-256(next_token) (page_admission.rs requires digest and next_token to be
+\* present together), so each distinct token has its own digest. A continuation is
+\* "repeated" only when it reuses a recorded digest; C1/K1 (d1) and C2 (d2) reach both the
+\* fresh and the repeated path. K2 (keep with d2) is omitted for state-space size: keep and
+\* release differ only in the lease, which K1 already exercises on a fresh digest
+\* (measured: adding K2 raised the batch config from 114K to 1.46M states).
+\* Abstracted away: ScopeFinish (F), which has the same state and lease effect as D
+\* (state 2, lease_until 0) but keeps the token (work.rs:76, terminal.rs:20).
+Intents    == {"D", "C1", "K1", "C2"}
 Phases     == {"Unclaimed", "Idle", "Gate", "Pre", "LifeWait", "LifeDecide",
                "Validate", "Persist", "Settle", "Commit", "Finished", "Stale"}
 
-\* Leases each committer claims (lease.rs claim / claim_batch).
+\* Leases each committer claims (lease.rs claim / claim_batch). Fixed workloads: the SQL
+\* takes any eligible subset up to LIMIT (FOR UPDATE SKIP LOCKED); the model enumerates
+\* the workloads in Topo instead.
 WantOf(c) ==
     IF c = "c1" THEN (IF Topo = 1 THEN {"i1"} ELSE Items)
     ELSE IF c = "c2" THEN {"i2"}
@@ -139,8 +149,9 @@ Init ==
     /\ drainNow = [c \in Committers |-> FALSE]
     /\ tflag = [c \in Committers |-> {}]
 
-\* lease.rs claim: all-or-nothing batch claim. From pending (0) or an expired lease (1, not live).
-\* Generation bumps on every claim. Claim waits on row locks (UPDATE).
+\* lease.rs claim: from pending (0) or an expired lease (1, not live). Generation bumps on
+\* every claim. Modelled as enabled only when every wanted row is unlocked (the real query
+\* skips locked rows instead of waiting; see the comment on Want above).
 Claim(c) ==
     /\ ph[c] = "Unclaimed"
     /\ \A i \in Want[c] :
@@ -376,7 +387,9 @@ NoPrematureDrain == swDone => \A i \in Items : qst[i] = 2
 \* An item is committed terminal at most once.
 TermOnce == \A i \in Items : termCnt[i] <= 1
 
-\* No commit passed validation with a dead (expired) lease.
+\* No commit passed validation with a lease that is not live on the model clock. This is
+\* stricter than the code, which accepts lease_until > observed_at (a commit can pass after
+\* wall-clock expiry if the row is not yet reclaimed; generation and token still fence).
 NoDeadLeaseWrite == ~zombie
 
 \* Terminal rows are never live (no lease can be validated against them again).

@@ -241,6 +241,26 @@ Model: `cmdb_ui_states/` (`InvestigationPanel_gen0.cfg`, `InvestigationPanel_sil
 both configs; safety holds). **Fix:** publish the failure with the current generation and
 let `ensure_reader` restart a dead reader.
 
+### 1.10 Sweep scheduler admits pages after the first error — Bug (code confirmed; low to moderate)
+Model: `sweep_scheduler/` (`SweepScheduler_admit_after_error.cfg`)
+
+- The refill loop checks `first_error` only in the `while` guard
+  (`crates/sweep/src/execution/scheduler.rs:56`).
+- While the claim is awaited, the biased `select!` keeps draining completed pages, and
+  `record_page` can set `first_error` (`:69-75`).
+- The `Ok(leases)` arm then pushes every returned lease into `in_flight` with no
+  `first_error` check (`:84-88`).
+
+**Failure (TLC, 13 states):** page 1 commits; a claim is pending; page 2 fails and records
+the error; the claim returns lease 3, which is admitted and processed. Up to
+`concurrency - before` extra pages run after the first error. That means wasted AWS calls
+and writes after the sweep has already failed. Related: the concurrency bound relies on
+the claim contract `leases ≤ limit`, which `draining.rs:210-215` enforces but the scheduler
+does not.
+
+**Fix:** in the `Ok` arm, if `first_error` is set, release the leases instead of
+processing them (mirroring the over-reserve handling at `draining.rs:210-215`).
+
 ---
 
 ## 2. Design questions
@@ -260,6 +280,7 @@ let `ensure_reader` restart a dead reader.
 | D12 | Resource deletion | Deletion does not check `sweeps.completed`; the drain deletes in incomplete sweeps when the scope's authority is complete. `sweeps.completed` (`success.rs:4`) ignores unobserved scopes and is vacuously true with no work. | `completion/success.rs:4` |
 | D13 | Credentials cache | Clock assumption, not a general expiry guarantee: the local wall-clock sample determines both refresh cutoffs. TLC can serve provider-expired credentials when local lag exceeds the configured margin (depth 7, `credentials_cache/run_B_skewlag.log`); this does not establish that AWS accepts them. Default margin is 60 s; zero is allowed. A nonzero margin alone is insufficient unless it covers the expected clock error. | `crates/aws/src/model_credentials/cache.rs:36-65`, `options.rs:15-35` |
 | D14 | Credentials cache | Availability trade-off, not a safety violation: after `refresh()` succeeds, `resolve()` rechecks the cache before returning. If the entry has reached its refresh cutoff, an otherwise valid credential can yield `Expired`. The result does not by itself mean the provider expiry passed; do not remove the freshness check merely to suppress it. | `crates/aws/src/model_credentials.rs:117-122`, `model_credentials/cache.rs:36-65,100-116` |
+| D15 | Tag accumulation | A "Complete" tag observation is the union of all pages (including across a crash and resume), not a point-in-time snapshot, so a tag removed between pages is kept. A conflicting value for one key across pages fails the whole sweep (`settlement.rs:9-44`). Acceptable if AWS tag endpoints return a stable view; unverified. | `crates/sweep/src/execution/page/tag_endpoint/accumulation.rs` |
 | D10 | Sweep pages | With one older sweep that has pending work, `Fresh` skips discovery and allocates a new ID; neither backend makes it a second active sweep. In memory, manifest creation returns `ActiveSweepConflict`. PostgreSQL can commit a manifest with no work, but nonempty seeding rejects the conflicting sweep ID before inserting work. Discovery still sees the older pending sweep; `MultipleActiveSweeps` requires multiple active queue IDs, not multiple manifests. The backends reject at different stages. | `crates/sweep/src/execution/collection/fleet.rs:59-75`; `crates/engine/src/inventory/memory_sweep/store.rs:178-184`; `crates/engine/src/inventory/postgres/work/manifest.rs:22-31`, `work.rs:23-35`, `accounts.rs:16-47` |
 
 ## 3. Observations
@@ -287,6 +308,7 @@ let `ensure_reader` restart a dead reader.
 | O15 | SQL policy | Trailing backslash in an E-string sets `skip=1` with no following byte; result is still "unterminated" (harmless). | `crates/engine/src/sql/policy.rs:61` |
 | O16 | SQL policy | Prefix check admits `WITH`/`EXPLAIN` statements that may contain DML; only `BEGIN TRANSACTION READ ONLY` limits them. | `crates/engine/src/sql/run.rs:80` |
 | O17 | cmdb-ui estate | `estate_error` (connections or catalog-unavailable error) is not gated by loading, unlike `inventory_error`, so a reload with zero nodes keeps showing Failed and never shows Loading (cosmetic). | `crates/cmdb-ui/src/app/workspace.rs:335-339` |
+| O23 | Sweep quiescence | Waiter registration before the final queue lookup (`activity.rs:37-39`) only prevents a *missed notification* (a parked sibling not helping), not a hang: producers re-claim their own children (`scheduler.rs:109-130`). `work.await?` (`activity.rs:42`) skips `leave()` and relies on every error path cancelling the executor (`draining.rs:154-156`, `parallel.rs:91-93,168-170`). |  `crates/sweep/src/execution/draining/parallel/activity.rs` |
 | O12 | Sweep pages | `work_available=true` after a repeated-token terminal commit wakes idle siblings once (benign). | `crates/sweep/src/execution/page.rs:38` |
 
 ---
@@ -310,11 +332,14 @@ every config.
 | `sweep_page/` | Pass | 7,009 / 7,009 | D8, D9, D10, O12 | yes |
 | `fleet_lease/` | Hypothetical fenced + as-built G=C pass; **Fail overlap, reclaim, retained** | 769,159 / 79,897 | Bugs 1.2, 1.3 | yes |
 | `resource_observation/` | Safe core pass; **3 bug properties fail**; pass with guard (D11 still fails) | 1,207 / 1,216 | Bugs 1.4, 1.5; D11, D12 | yes |
-| `credentials_cache/` | Pass (safety + liveness); **Fail under clock lag** | 1,362,983 | D13, D14 | in progress |
+| `credentials_cache/` | Pass (safety + liveness; MaxWaiters 1 and 2); **Fail under clock lag** | 1,362,983 / 2,015,501 | D13, D14 | yes |
 | `proxy_owner/` | Pass (safety + liveness); **Fail with bind/accept faults** | 204,978 / 1,117,707 | Bug 1.6; O13, O14 | yes |
 | `sql_policy_lexer/` | Pass exhaustive (len ≤ 4) + 96 Rust test oracles; witness fails (expected) | 320,759 / 943 | 1.7 (not exploitable on PG 18); O15, O16 | yes |
 | `cmdb_ui_states/` | Estate pass; Operations **fails NoRefusal**, passes with fix; Investigation **fails LiveLoading** | 7,148 / 5,368 / 201 / 167 | Bugs 1.8, 1.9; O17 | yes |
 | `commit_lifecycle/` | Pass (safety + liveness; batch safety) | 657,212 / 50,048 | O20, O21, O22 | in progress |
+| `sweep_worker_quiescence/` | Pass (2w, 3w, 3w+cancel; safety + liveness) | 594 / 7,027 / 8,587 | O23 | pending |
+| `sweep_scheduler/` | Pass main; **Fail NoAdmitAfterError** (13-state trace) | 3,207 | Bug 1.10 | pending |
+| `sweep_tag_accumulation/` | Pass (3 pages, 2 crashes; crash-equivalence holds) | 96,569 | D15 | pending |
 
 ## 5. Coverage and limits
 
