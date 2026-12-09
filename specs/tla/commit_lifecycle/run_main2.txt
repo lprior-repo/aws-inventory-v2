@@ -1,0 +1,44 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 126 and seed -4958520691700407283 with 24 workers on 24 cores with 7154MB heap and 64MB offheap memory [pid: 16580] (Windows 11 10.0 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\Users\prior\Desktop\src\aws-inventory-v2\specs\tla\commit_lifecycle\CommitLifecycle.tla
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-15363509169420996282\Naturals.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-15363509169420996282\FiniteSets.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-15363509169420996282\TLC.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-15363509169420996282\_TLCTrace.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-15363509169420996282\Sequences.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-15363509169420996282\TLCExt.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-15363509169420996282\Integers.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module CommitLifecycle
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module CommitLifecycle
+Starting... (2026-12-08 20:53:22)
+Implied-temporal checking--satisfiability problem has 4 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-08 20:53:22.
+Checking 4 branches of temporal properties for the current state space with 32204 total distinct states at (2026-12-08 20:53:25)
+Finished checking temporal properties in 00s at 2026-12-08 20:53:26
+Progress(13) at 2026-12-08 20:53:26: 23,564 states generated (23,564 s/min), 8,051 distinct states found (8,051 ds/min), 3,162 states left on queue.
+Checking 4 branches of temporal properties for the current state space with 1741724 total distinct states at (2026-12-08 20:54:26)
+Finished checking temporal properties in 01min 35s at 2026-12-08 20:56:02
+Progress(31) at 2026-12-08 20:56:02: 1,545,691 states generated (1,522,127 s/min), 435,464 distinct states found (427,413 ds/min), 37,254 states left on queue.
+Progress(48) at 2026-12-08 20:56:37: 2,320,090 states generated, 657,212 distinct states found, 0 states left on queue.
+Checking 4 branches of temporal properties for the complete state space with 2628848 total distinct states at (2026-12-08 20:56:37)
+Finished checking temporal properties in 01min 55s at 2026-12-08 20:58:32
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 5.9E-8
+  based on the actual fingerprints:  val = 1.2E-8
+2320090 states generated, 657212 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 48.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 8 and the 95th percentile is 3).
+Finished in 05min 13s at (2026-12-08 20:58:35)
+EXIT=0

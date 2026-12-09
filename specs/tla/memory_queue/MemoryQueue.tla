@@ -64,7 +64,7 @@ Init ==
     /\ ht = [w \in Workers |-> 0]
 
 \* Environment: wall clock advances or regresses (claim takes `now` from caller;
-\* memory_queue.rs:155 clock_regressed, tests.rs:262-290).
+\* memory_queue.rs:155 clock_regressed, memory_queue/tests.rs:255-285).
 Tick ==
     /\ clock < MaxTime
     /\ clock' = clock + 1
@@ -79,9 +79,11 @@ Regress ==
 
 \* memory_queue.rs:136-240 claim (limit 1), store.rs:31-44 claim.
 \*   156-171: promote leased entries with deadline <= now into `expired`
-\*   157-192: candidates = ready, plus expired; when clock regressed
+\*   157-186: candidates = ready, plus expired; when clock regressed
 \*            (now < high water, line 155) only expired entries with
-\*            deadline <= now are eligible (line 173-183).
+\*            deadline <= now are eligible (lines 173-186).
+\*   Claim calls that find no candidate also advance high water (155-156);
+\*   that case is the separate `Poll` action below.
 \*   Priority order (MD5) is abstracted to nondeterministic choice (superset).
 \*   204-236: generation+1, lease deadline now+LEASE, holder gets copy.
 Claim(w) ==
@@ -114,12 +116,14 @@ Renew(w) ==
          /\ expiredSet' = expiredSet \ {s}
     /\ UNCHANGED <<clock, highWater, state, gen, tok, outcome, hs, hg, ht>>
 
-\* memory_queue.rs:242-319 advance, memory_sweep.rs:175-186 (page commit).
+\* memory_queue.rs:242-319 advance; memory_sweep.rs:170-186 and store.rs:73-83
+\* (page commit, keep or no keep).
 \*   d = page.done, r = continuation digest already in history (repeated),
 \*   k = keep (lease_ms = Some).
 \*   247-254: validation -> guard (done <=> no continuation; non-done needs a next token)
 \*   263-265: repeated digest -> terminal, outcome Partial (296-300)
-\*   295-301: terminal -> Done, lease cleared
+\*   295-301: terminal -> Done, lease cleared (Rust also sets token = None;
+\*            the model leaves tok alone, which no guard reads: Done is never Live)
 \*   303-305: keep -> deadline = max(observed+LEASE, current+1) (work.rs:255-267),
 \*            token advances, generation unchanged, holder keeps copy (305)
 \*   307-313: no keep -> lease cleared, entry back in ready with new token
@@ -148,6 +152,8 @@ Advance(w, d, r, k) ==
                  /\ UNCHANGED <<clock, highWater, gen, deadline, outcome, hg, ht>>
 
 \* memory_queue.rs:321-338 finish. Live check at observed time (line 329).
+\*   store.rs:92-94 also runs a permissions check for Complete; modelled as
+\*   always passing (superset: a rejected finish is a disabled action).
 \*   331-335: Unobserved + REGION_UNAVAILABLE leaves outcome unset -> Parked.
 Finish(w, oc) ==
     /\ LiveAt(w)
@@ -187,6 +193,15 @@ Abandon(w) ==
     /\ UNCHANGED <<clock, highWater, state, gen, tok, deadline, expiredSet,
                    outcome, hg, ht>>
 
+\* memory_queue.rs:155-156: every claim call raises the high-water mark, even one
+\* that finds no candidate (the mark is set before selection). Claim(w) above
+\* only fires with a candidate, so this step is needed to keep `highWater`
+\* exact. It is a no-op for the lease state.
+Poll ==
+    /\ highWater' = Max(highWater, clock)
+    /\ UNCHANGED <<clock, state, gen, tok, deadline, expiredSet, outcome,
+                   hs, hg, ht>>
+
 \* ---------------------------------------------------------------------------
 Next ==
     \/ Tick
@@ -199,12 +214,14 @@ Next ==
          \/ Abandon(w)
          \/ \E d, r, k \in BOOLEAN : Advance(w, d, r, k)
          \/ \E o \in FinishOps : Finish(w, o)
+    \/ Poll
 
 Spec == Init /\ [][Next]_vars
 
 \* Liveness spec: no clock movement, no release, no abandon. Clock-driven expiry
 \* and voluntary release are excluded because each cycle bumps generation and
-\* the generation cap would produce spurious stalls (see README).
+\* the generation cap would produce spurious stalls (see README). Poll is also
+\* excluded: with the clock fixed at 0 it cannot change any state.
 NextLive ==
     \/ \E w \in Workers :
          \/ Claim(w)
