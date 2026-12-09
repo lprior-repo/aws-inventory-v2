@@ -8,10 +8,13 @@ Sources (aws-inventory-v2):
   process.rs:215-230                              DB cleanup only when outcome is Ok; deferred if outcome is Err
   process.rs:231-241                              cleanup Err turns any result into Failed
   process.rs:242-244                              validate_worker_result mismatch turns result into Failed
+  process.rs:206-213                              pre-spawn errors (scratch dir, request write, spawn, PID): execute()
+                                                   returns Err and execute_all records Failed (SpawnErr)
   process.rs:250-273                              spawn(): kill_on_drop(true), stdin null, log files
   process.rs:275-279                              enum ChildOutcome {Exited, TimedOut, Cancelled}
   process.rs:281-296                              wait(): select{child exit | deadline | cancel}; then start_kill()?
                                                    and wait with 15s bound (Err => "did not exit after kill")
+                                                   child.wait() Err at :287 (ExitErr) and :292-294 (KillTimeout)
   process.rs:298-329                              child_result(): TimedOut / Cancelled ignore response;
                                                    Exited + response: status override Passed->Failed when exit
                                                    not success; Exited without response -> Failed; Err -> Failed
@@ -68,6 +71,14 @@ Spawn ==
     /\ child' = "alive"
     /\ UNCHANGED <<pending, killSent, outcome, exitSuccess, response, workerPassed, result, cleanup, dbWorkload>>
 
+\* Pre-spawn error (process.rs:194-213 `?`): no child exists, execute() returns Err, and
+\* execute_all records Failed. No database cleanup runs because none was registered by the supervisor.
+SpawnErr ==
+    /\ phase = "idle"
+    /\ phase' = "done"
+    /\ result' = "Failed"
+    /\ UNCHANGED <<child, pending, killSent, outcome, exitSuccess, response, workerPassed, cleanup, dbWorkload>>
+
 \* wait(): child.wait() arm (process.rs:287). The child exits on its own; wait() reaps it.
 ExitOwn ==
     /\ phase = "waiting"
@@ -80,6 +91,15 @@ ExitOwn ==
         /\ response' = resp
         /\ phase' = "classify"
     /\ UNCHANGED <<pending, killSent, result, cleanup, dbWorkload>>
+
+\* process.rs:287: child.wait() returns Err (`status?`). wait() returns Err with no kill sent;
+\* the child is not reaped by this path.
+ExitErr ==
+    /\ phase = "waiting"
+    /\ child = "alive"
+    /\ outcome' = "Unconfirmed"
+    /\ phase' = "classify"
+    /\ UNCHANGED <<child, pending, killSent, exitSuccess, response, workerPassed, result, cleanup, dbWorkload>>
 
 \* wait(): deadline arm (process.rs:288) or cancel arm (process.rs:289).
 Trigger ==
@@ -116,7 +136,8 @@ KillReaped ==
     /\ phase' = "classify"
     /\ UNCHANGED <<pending, killSent, exitSuccess, response, workerPassed, result, cleanup, dbWorkload>>
 
-\* process.rs:292-294: 15s bound elapses; the `?` returns Err("did not exit after kill"); child not reaped.
+\* process.rs:292-294: 15s bound elapses (map_err) or child.wait() itself returns Err (`??`); either way
+\* wait() returns Err and the child is not reaped.
 KillTimeout ==
     /\ phase = "killing"
     /\ killSent
@@ -165,7 +186,7 @@ Validate ==
 Terminated == phase = "done" /\ UNCHANGED vars2
 
 Next ==
-    \/ Spawn \/ ExitOwn \/ Trigger
+    \/ Spawn \/ SpawnErr \/ ExitOwn \/ ExitErr \/ Trigger
     \/ KillSignalErr \/ KillSignalled \/ KillReaped \/ KillTimeout
     \/ Classify \/ Cleanup \/ Validate
     \/ Terminated
@@ -196,6 +217,10 @@ TypeOK ==
 \* (process.rs:275-296: these outcomes are only produced after the bounded wait succeeds).
 KilledAndReapedOnTimeout ==
     outcome \in {"TimedOut", "Cancelled"} => (killSent /\ child = "reaped")
+
+\* After a successful kill-and-reap, the outcome is the trigger (process.rs:292-295 returns `outcome`).
+KillReapedReportsTrigger ==
+    (killSent /\ child = "reaped") => outcome = pending
 
 \* Every outcome other than Unconfirmed means the child was reaped.
 ReapedUnlessUnconfirmed ==

@@ -5,11 +5,11 @@ Model of the harness E2E stage workflow.
 Sources (aws-inventory-v2):
   crates/harness/src/e2e/workflow.rs:55-73  stages(): Baseline, Seed, Sweep, Counts, Resweep via try_fold;
                                              first Err stops the fold (no later stage runs).
-  crates/harness/src/e2e/workflow.rs:31-53  drive_until(): finish(interrupted) ALWAYS runs after the
+  crates/harness/src/e2e/workflow.rs:31-33  drive() (ctrl-c source); :35-53 drive_until(): finish(interrupted) ALWAYS runs after the
                                              stage fold returns Ok, Err, or the ctrl-c arm wins the select.
   crates/harness/src/e2e/workflow.rs:35-42  tokio::select! between stages and interrupt; interrupt
                                              drops the in-flight stage future.
-  crates/harness/src/e2e/e2e.rs:61-69       Run::stage dispatch.
+  crates/harness/src/e2e.rs:61-69           Run::stage dispatch (e2e.rs is a sibling of e2e/, not inside it).
   crates/harness/src/e2e.rs:91-98           Run::baseline = sweep(Baseline) then capture_baseline.
   crates/harness/src/e2e.rs:100-123         Run::verify_counts: needs baseline (ok_or), then
                                              reject_recorded_failure(self.failed).

@@ -3,31 +3,39 @@
 Model of one cmdb-bench PostgreSQL database case (one sample owning one disposable database).
 
 Sources (aws-inventory-v2):
-  crates/cmdb-bench/src/suite/database/types.rs:57-78    Phase {Insert, TagUpdate, Replay} -> pipeline::Phase
-  crates/cmdb-bench/src/suite/database/types.rs:161-165  State {Loaded, Analyzed, Vacuumed}
+  crates/cmdb-bench/src/suite/database/types.rs:57-78    Phase {Insert, TagUpdate, Replay}
+  crates/cmdb-bench/src/suite/database/types.rs:71-77    Phase::pipeline(): maps onto pipeline::Phase
+  crates/cmdb-bench/src/suite/database/types.rs:160-165  State {Loaded, Analyzed, Vacuumed}
   crates/cmdb-bench/src/suite/database/types.rs:330-334  update/replay needs initial resources
-  crates/cmdb-bench/src/pipeline.rs:129-134              pipeline Phase {Initial, TagUpdate, Replay}
-  crates/cmdb-bench/src/pipeline.rs:228-233              run(): Initial -> TagUpdate -> Replay; try_fold stops at first Err
-  crates/cmdb-bench/src/pipeline.rs:275-300              run_phase(): seed works, run pages, validate totals, oracle
+  crates/cmdb-bench/src/pipeline.rs:129-134              pipeline Phase {Initial, TagUpdate, Replay} (shared enum only)
+  crates/cmdb-bench/src/pipeline.rs:228-233, 275-300     the separate `pipeline` command (main.rs:223). NOT the
+                                                          database case path; the database case does not call
+                                                          pipeline::run or run_phase.
   crates/cmdb-bench/src/suite/database/write.rs:64-80    write::run: non-Insert seeds Insert first;
-                                                          Replay runs TagUpdate then Replay
+                                                          Replay runs TagUpdate then Replay; each `?` stops the case
   crates/cmdb-bench/src/suite/database/write.rs:83-100   write::seed = Insert phase
+  crates/cmdb-bench/src/suite/database/write.rs:144-162  phase(): seed_works, prepared, oracle::check
+  crates/cmdb-bench/src/suite/database/write.rs:419-436  validate_totals: changed == 0 and deleted == 0 for every phase
   crates/cmdb-bench/src/suite/database/read.rs:19-20     read::run: seed, then fixture.state(case.state)
   crates/cmdb-bench/src/suite/database/read.rs:249-250   export: seed, then fixture.state
   crates/cmdb-bench/src/suite/database/read.rs:330-331   ready: seed_ready (Insert), then state(Analyzed), then first page
   crates/cmdb-bench/src/suite/database/fixture.rs:65-81  validate(): disables autovacuum for Read/Export before any state change
+  crates/cmdb-bench/src/suite/database/fixture.rs:77-79  the autovacuum-disable call (read/export only)
   crates/cmdb-bench/src/suite/database/fixture.rs:107-118 state(): Loaded = no-op, Analyzed = ANALYZE, Vacuumed = VACUUM (ANALYZE)
-  crates/cmdb-bench/src/suite/database.rs:20-52         run(): TestDatabase created; cleanup (database.finish) runs on every outcome
-  crates/cmdb-bench/src/suite/database.rs:54-72         run_owned(): fixture.close runs on every outcome
+  crates/cmdb-bench/src/suite/database.rs:20-52          run(): TestDatabase created; database.finish runs on every outcome
+  crates/cmdb-bench/src/suite/database.rs:43-51          cleanup Err turns an Ok result into Err
+  crates/cmdb-bench/src/suite/database.rs:54-72          run_owned(): fixture.close runs on every outcome (Err at :66-67)
 
 Simplifications:
   - Each case kind is fixed at Init (nondeterministic choice over all kinds and states).
   - Shape is assumed non-empty (types.rs:330 rejects empty shapes for non-Insert phases).
   - Oracle and totals checks are collapsed into the step's nondeterministic ok/err outcome.
   - Autovacuum is modelled as a single nondeterministic ANALYZE-like action that is enabled only
-    while autovacuum is enabled. Fixture::create disables it for Read/Export before any state step,
-    so the model starts with autovacOn = FALSE for those kinds.
-  - Store/pool close ordering (fixture.rs:83-89) is not modelled.
+    while autovacuum is enabled. Fixture::validate disables it for Read/Export before any state step
+    (fixture.rs:77-79), but only on the four tables listed at fixture.rs:129. The single flag stands
+    for that set; it does not cover other tables the read path touches (see README).
+  - Store/pool close ordering (fixture.rs:83-89) is not modelled. Cleanup failure (fixture.close or
+    database.finish) is one nondeterministic bit, cleanupErr.
 *)
 EXTENDS Naturals, Sequences
 
@@ -35,9 +43,10 @@ Kinds == {"insert", "tagupdate", "replay", "read", "export", "ready"}
 RStates == {"loaded", "analyzed", "vacuumed"}
 Stats == {"none", "analyzed", "vacuumed"}
 Statuses == {"running", "ok", "failed", "closed"}
+Verdicts == {"none", "pass", "fail"}
 
 \* Step names. Each step is an action on the database.
-\*   Insert     : pipeline Phase::Initial / write::seed        (pipeline.rs:129-134)
+\*   Insert     : pipeline Phase::Initial / write::seed        (types.rs:71-77, pipeline.rs:129-134)
 \*   TagUpdate  : pipeline Phase::TagUpdate                     (pipeline.rs:131-132)
 \*   Replay     : pipeline Phase::Replay                        (pipeline.rs:133)
 \*   State      : fixture.state(...)  (ANALYZE / VACUUM ANALYZE or no-op)
@@ -60,9 +69,10 @@ VARIABLES
     stats,       \* planner statistics state: none | analyzed | vacuumed
     inserted,    \* initial resources exist
     tagged,      \* TagUpdate has completed
-    replayed     \* Replay has completed
+    replayed,    \* Replay has completed
+    verdict      \* value returned by run() after cleanup: none | pass | fail
 
-vars == <<kind, rstate, pc, status, dbOpen, autovacOn, stats, inserted, tagged, replayed>>
+vars == <<kind, rstate, pc, status, dbOpen, autovacOn, stats, inserted, tagged, replayed, verdict>>
 
 IsRead(k) == k \in {"read", "export"}
 
@@ -75,14 +85,15 @@ Init ==
     /\ pc = 1
     /\ status = "running"
     /\ dbOpen = TRUE
-    \* fixture.rs:77-79: Read/Export disable autovacuum at fixture creation.
+    \* fixture.rs:77-79: Read/Export disable autovacuum at fixture creation (on the fixture tables).
     /\ autovacOn = ~IsRead(kind)
     /\ stats = "none"
     /\ inserted = FALSE
     /\ tagged = FALSE
     /\ replayed = FALSE
+    /\ verdict = "none"
 
-\* Runs one step of the plan if all prior steps succeeded (pipeline.rs:228 try_fold / write.rs:73-80).
+\* Runs one step of the plan if all prior steps succeeded (write.rs:64-80: each `?` stops the case).
 \* A step may nondeterministically fail, which stops the plan (see StepFail).
 StepOk ==
     LET step == Plan(kind)[pc] IN
@@ -115,21 +126,21 @@ StepOk ==
                  \* fixture.rs:77-79: read/export run only with autovacuum disabled
           /\ pc' = pc + 1
           /\ UNCHANGED <<inserted, tagged, replayed, stats, autovacOn>>
-    /\ UNCHANGED <<kind, rstate, status, dbOpen>>
+    /\ UNCHANGED <<kind, rstate, status, dbOpen, verdict>>
 
-\* pipeline.rs:228-233: a failing step stops the fold; no later step runs.
+\* write.rs:64-80: a failing step stops the fold; no later step runs.
 StepFail ==
     /\ status = "running"
     /\ dbOpen
     /\ pc <= Len(Plan(kind))
     /\ status' = "failed"
-    /\ UNCHANGED <<kind, rstate, pc, dbOpen, autovacOn, stats, inserted, tagged, replayed>>
+    /\ UNCHANGED <<kind, rstate, pc, dbOpen, autovacOn, stats, inserted, tagged, replayed, verdict>>
 
 PlanDone ==
     /\ status = "running"
     /\ pc > Len(Plan(kind))
     /\ status' = "ok"
-    /\ UNCHANGED <<kind, rstate, pc, dbOpen, autovacOn, stats, inserted, tagged, replayed>>
+    /\ UNCHANGED <<kind, rstate, pc, dbOpen, autovacOn, stats, inserted, tagged, replayed, verdict>>
 
 \* Autovacuum can only analyze while enabled; disabled for read/export (fixture.rs:77-79).
 AutoAnalyze ==
@@ -137,13 +148,16 @@ AutoAnalyze ==
     /\ autovacOn
     /\ inserted
     /\ stats' = "analyzed"
-    /\ UNCHANGED <<kind, rstate, pc, status, dbOpen, autovacOn, inserted, tagged, replayed>>
+    /\ UNCHANGED <<kind, rstate, pc, status, dbOpen, autovacOn, inserted, tagged, replayed, verdict>>
 
-\* run() cleanup (database.rs:43, 54-72): always runs once the plan is finished.
+\* Cleanup (database.rs:43, 54-72): always runs once the case is ok or failed. A cleanup Err
+\* turns an Ok result into a failure (database.rs:43-51, 66-67).
 Close ==
     /\ status \in {"ok", "failed"}
     /\ dbOpen' = FALSE
     /\ status' = "closed"
+    /\ \E cleanupErr \in BOOLEAN :
+        verdict' = IF status = "ok" /\ ~cleanupErr THEN "pass" ELSE "fail"
     /\ UNCHANGED <<kind, rstate, pc, autovacOn, stats, inserted, tagged, replayed>>
 
 Terminated == status = "closed" /\ UNCHANGED vars
@@ -169,10 +183,12 @@ TypeOK ==
     /\ inserted \in BOOLEAN
     /\ tagged \in BOOLEAN
     /\ replayed \in BOOLEAN
+    /\ verdict \in Verdicts
 
 \* ---------------------------------------------------------------- safety
 
-\* Phase ordering: TagUpdate needs Insert; Replay needs TagUpdate (write.rs:64-80, pipeline.rs:228).
+\* Phase ordering: TagUpdate needs Insert; Replay needs TagUpdate (write.rs:64-80, write.rs:73-80).
+\* Enforced both by the plan order and by the StepOk guards on inserted/tagged.
 PhaseOrder == (tagged => inserted) /\ (replayed => tagged)
 
 \* Every case kind's executed prefix matches its plan: no step runs out of plan order.
@@ -183,6 +199,7 @@ PlanOrder ==
     \/ kind \in {"read", "export", "ready"} => pc <= 4
 
 \* Read/export queries never observe autovacuum (fixture.rs:77-79). Checked while the DB is live.
+\* autovacOn is assigned only in Init, so this is an Init-level fact about the modelled tables.
 ReadsSeeNoAutovacuum ==
     (dbOpen /\ IsRead(kind)) => (~autovacOn)
 
@@ -193,7 +210,13 @@ StatsPinned ==
 \* The database is torn down exactly when the run is closed; no step touches it after close.
 DbLifecycle == (status = "closed") <=> (~dbOpen)
 
-\* A Replay or TagUpdate phase never reports success without its predecessor in the plan.
+\* A verdict exists exactly when the run is closed (run() returns only after cleanup).
+VerdictIffClosed == (status = "closed") <=> (verdict # "none")
+
+\* A passing verdict requires the whole plan to have completed.
+PassNeedsPlan == verdict = "pass" => pc > Len(Plan(kind))
+
+\* A successful status implies the plan is complete.
 NoSuccessWithoutPlan == status = "ok" => pc > Len(Plan(kind))
 
 \* Action property: once a case failed, the only remaining transition is cleanup.

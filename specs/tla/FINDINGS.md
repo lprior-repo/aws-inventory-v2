@@ -218,7 +218,7 @@ let `ensure_reader` restart a dead reader.
 | O8 | Bench process | Unconfirmed kill on a DB workload leaves the database registered (intentional per comment). | `process.rs:215-230` |
 | O9 | Harness e2e | On timeout, `child.kill().await?` can replace the "exceeded" error with the kill error. | `crates/harness/src/e2e/collector.rs:138-143` |
 | O10 | Harness e2e | Baseline/Sweep soft failures don't stop the run; rejection only at Counts (costs a full seed). | `crates/harness/src/e2e/` |
-| O11 | Bench DB | Autovacuum disabled only for resources, tags, resource_scopes and the DynamoDB table; other seeded tables keep it. | `crates/cmdb-bench/.../fixture.rs:129` |
+| O11 | Bench DB | Autovacuum disabled only for resources, tags, resource_scopes and the DynamoDB table. `inventory.tag_observations` is written by the seed (`engine/.../commit/tags.rs:15,65`) and joined by the read path (`inventory-read/src/pg/queries.rs:10,95-163`) but keeps autovacuum, so read benchmarks can be perturbed. *(Review: confirmed and made specific.)* | `crates/cmdb-bench/.../fixture.rs:129` |
 | O13 | Harness proxy | Drain-timeout abort branch is effectively unreachable: `session::run`'s cancel select covers every await. `Counters.finished` excludes aborted tasks. | `crates/harness/src/proxy/session.rs:55-64` |
 | O14 | Harness proxy | `body_framing` runs before status checks, so a header conflict on 1xx/204/304 is reported as a Framing error (defensible). | `crates/harness/src/proxy/message.rs:65` |
 | O15 | SQL policy | Trailing backslash in an E-string sets `skip=1` with no following byte; result is still "unterminated" (harmless). | `crates/engine/src/sql/policy.rs:61` |
