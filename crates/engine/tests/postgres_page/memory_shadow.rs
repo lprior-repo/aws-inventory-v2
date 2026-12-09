@@ -210,3 +210,6 @@ async fn wait_on_original_fence(
     }
     Err("publication never waited on its original transaction lock".into())
 }
+
+#[path = "memory_shadow/cancellation.rs"]
+mod cancellation;
