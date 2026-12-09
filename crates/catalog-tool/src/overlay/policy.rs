@@ -1,3 +1,4 @@
+use super::stage::{branches, stage_bindings};
 use super::{
     Binding, FixedValue, Identity, NameError, OperationName, OperationOverlay, OverlayClass,
     Paginator,
@@ -58,28 +59,6 @@ pub(in crate::overlay) fn effective_bindings(
     plan: &OperationOverlay,
 ) -> impl Iterator<Item = &Binding> {
     branches(plan).flat_map(move |branch| stage_bindings(plan, branch))
-}
-
-fn branches(plan: &OperationOverlay) -> impl Iterator<Item = Option<&super::ExecutionBranch>> {
-    plan.branches
-        .iter()
-        .map(Some)
-        .chain(std::iter::once(None).filter(|_| plan.branches.is_empty()))
-}
-
-fn stage_bindings<'a>(
-    plan: &'a OperationOverlay,
-    branch: Option<&'a super::ExecutionBranch>,
-) -> impl Iterator<Item = &'a Binding> {
-    plan.bind
-        .iter()
-        .filter(move |(path, _)| {
-            !branch.is_some_and(|branch| {
-                branch.fixed.contains_key(*path) || branch.bind.contains_key(*path)
-            })
-        })
-        .map(|(_, binding)| binding)
-        .chain(branch.into_iter().flat_map(|branch| branch.bind.values()))
 }
 
 type Stage<'a> = (&'a OperationName, Option<&'a str>);

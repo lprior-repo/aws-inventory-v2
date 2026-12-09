@@ -23,6 +23,7 @@ pub(crate) use generate::selection::deny_text;
 mod emission;
 mod error;
 mod policy;
+mod stage;
 pub use emission::{MAX_RESOURCE_EMISSIONS, ResourceEmission};
 mod capabilities;
 mod fixed_input;
