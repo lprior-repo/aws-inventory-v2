@@ -56,10 +56,11 @@ CONSTANTS
     Keys,        \* resource keys (model values), 2 in the cfg
     MaxWrites,   \* budget: writer commits
     MaxResets,   \* budget: request_rebuild calls
+    AtomicRebuildAck, \* FALSE retains the historical split-commit counterexample
     MaxCrashes,  \* budget: deliverer crashes
     MaxDests     \* budget: destination (endpoint/graph name) changes, 0 = none
 
-ASSUME Keys # {} /\ MaxWrites \in Nat /\ MaxResets \in Nat /\ MaxCrashes \in Nat
+ASSUME AtomicRebuildAck \in BOOLEAN /\ Keys # {} /\ MaxWrites \in Nat /\ MaxResets \in Nat /\ MaxCrashes \in Nat
        /\ MaxDests \in Nat
 
 RB == "RB"                      \* full_rebuild sentinel row (resource_key = 0x00 in Rust)
@@ -206,10 +207,9 @@ DeliverHead ==
 
 \* ack_projection (postgres/outbox.rs:98-118). DELETE ... WHERE resource_key=$1 AND
 \* revision=$2 (:106): a row rewritten by a newer commit is not removed.
-\* RB ack: if the DELETE removed the row (affected = 1), the metadata marker is
-\* set to 0 in the same transaction (:112-115). The identity write that follows
-\* (runner.rs:95) is split out as PersistIdent; pendingPersist is raised only
-\* when it would change the stored identity (writing the same value is a no-op).
+\* A matching RB acknowledgement clears the marker and writes the destination
+\* identity in the same PostgreSQL transaction. The split-ack mutant leaves
+\* an extra PersistIdent transition to witness the old crash window.
 AckHead ==
     /\ batch # <<>>
     /\ stage = "ack"
@@ -223,15 +223,17 @@ AckHead ==
                                     THEN [ackedDel EXCEPT ![e.key] = e.rev]
                                     ELSE ackedDel
                 /\ marker' = IF e.key = RB THEN 0 ELSE marker
-                /\ pendingPersist' = IF e.key = RB THEN ident # dest ELSE pendingPersist
+                /\ ident' = IF e.key = RB /\ AtomicRebuildAck THEN dest ELSE ident
+                /\ pendingPersist' = IF e.key = RB THEN ~AtomicRebuildAck /\ ident # dest ELSE pendingPersist
            ELSE /\ ob' = ob
                 /\ acked' = acked
                 /\ ackedDel' = ackedDel
                 /\ marker' = marker
+                /\ ident' = ident
                 /\ pendingPersist' = pendingPersist
     /\ batch' = Tail(batch)
     /\ stage' = "send"
-    /\ UNCHANGED <<db, rs, graph, writes, resets, crashes, dest, ident, staleDelta>>
+    /\ UNCHANGED <<db, rs, graph, writes, resets, crashes, dest, staleDelta>>
 
 \* mark_projection_rebuild_required (runner.rs:83-85 -> projection_state.rs:35-39).
 \* Runs at the start of a run, before any batch exists, and only when no RB row

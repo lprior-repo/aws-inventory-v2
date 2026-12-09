@@ -36,7 +36,14 @@ impl ProjectionStore for PgStore {
         outbox::drain(self, limit).await
     }
     async fn ack_projection(&self, ack: ProjectionAck) -> Result<u64, StoreError> {
-        outbox::ack(self, ack).await
+        outbox::ack(self, ack, None).await
+    }
+    async fn ack_projection_rebuild(
+        &self,
+        revision: i64,
+        identity: &ProjectionIdentity,
+    ) -> Result<u64, StoreError> {
+        outbox::ack(self, ProjectionAck::full_rebuild(revision)?, Some(identity)).await
     }
     async fn begin_projection_snapshot(&self) -> Result<Self::Snapshot, StoreError> {
         projection_read::begin(self).await

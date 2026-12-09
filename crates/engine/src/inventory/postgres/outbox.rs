@@ -95,7 +95,11 @@ fn decode(row: PgRow) -> Result<PendingProjection, StoreError> {
     })
 }
 
-pub(super) async fn ack(store: &PgStore, ack: ProjectionAck) -> Result<u64, StoreError> {
+pub(super) async fn ack(
+    store: &PgStore,
+    ack: ProjectionAck,
+    identity: Option<&crate::inventory::ProjectionIdentity>,
+) -> Result<u64, StoreError> {
     let key = match ack.key.as_ref() {
         Some(key) => resource_bytes(key)?,
         None => vec![0],
@@ -112,6 +116,10 @@ pub(super) async fn ack(store: &PgStore, ack: ProjectionAck) -> Result<u64, Stor
     if affected == 1 && ack.key.is_none() {
         sqlx::query("INSERT INTO metadata(key,value) VALUES('projection_rebuild',$1) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value")
             .bind(b"\x00".as_slice()).execute(&mut *tx).await?;
+        if let Some(identity) = identity {
+            sqlx::query("INSERT INTO metadata(key,value) VALUES('projection_identity',$1) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value")
+                .bind(identity.encode()?).execute(&mut *tx).await?;
+        }
     }
     tx.commit().await?;
     Ok(affected)

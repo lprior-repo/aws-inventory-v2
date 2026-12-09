@@ -90,17 +90,13 @@ async fn run_owned_projection<S: ProjectionStore, G: GraphBackend>(
     if let Err(error) = graph.claim_projection(generation).await {
         return failed_delivery(store, error, 0).await;
     }
-    let report = deliver_batch(store, graph, batch_limit).await?;
-    if report.acknowledged > 0 {
-        persist_identity(store, graph).await?;
-    }
-    Ok(report)
+    deliver_batch(store, graph, batch_limit).await
 }
 
 /// A changed destination may only be fed by a full rebuild: deltas computed for
 /// the previous destination would leave the new graph incomplete. The check runs
 /// before any delivery regardless of the pending count, and the new identity is
-/// only recorded (by `persist_identity`) after a queued rebuild was delivered.
+/// only recorded alongside acknowledgement after a queued rebuild was delivered.
 async fn destination_needs_rebuild<S: ProjectionStore, G: GraphBackend>(
     store: &S,
     backend: &G,
@@ -127,6 +123,7 @@ async fn deliver_batch<S: ProjectionStore, G: GraphBackend>(
         return pending_report(store, 0, false, false).await;
     }
     let rebuild = pending.iter().find(|entry| entry.full_rebuild);
+    let has_rebuild = rebuild.is_some();
     let acknowledged = if let Some(entry) = rebuild {
         match rebuild_graph(store, client, entry, batch_limit).await {
             Ok(Some(acknowledged)) => acknowledged,
@@ -138,7 +135,11 @@ async fn deliver_batch<S: ProjectionStore, G: GraphBackend>(
     } else {
         0
     };
-    deliver_entries(store, client, pending, batch_limit, acknowledged).await
+    let report = deliver_entries(store, client, pending, batch_limit, acknowledged).await?;
+    if !has_rebuild && report.acknowledged > 0 {
+        persist_identity(store, client).await?;
+    }
+    Ok(report)
 }
 
 async fn deliver_entries<S: ProjectionStore, G: GraphBackend>(
