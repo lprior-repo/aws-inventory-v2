@@ -9,6 +9,12 @@ use crate::worker::tests::real::fixtures::{
 };
 use inventory_core::record::RecordError;
 use inventory_read::model::{ResourceTag, TagFilter};
+use crate::worker::tests::isolation::supervised_async;
+use crate::worker::tests::real::fixtures::node as fixture_node;
+use crate::worker::tests::real::fixtures::{
+    ACCOUNT, Fixture, KIND, REGION, TestResult, edge, everything_deployed, root,
+};
+use inventory_core::record::RecordError;
 
 fn row(account: &str, region: &str, kind: &str, id: &str, name: &str) -> Row {
     Row {
@@ -507,6 +513,8 @@ fn given_an_unavailable_classification_when_building_the_estate_then_nothing_is_
         let mut snapshot = snapshot_of(&fixture).await?;
         let revision = snapshot.cache_generation().await?;
         let mut pass = Deployed::classify(&mut snapshot, everything_deployed, revision).await?;
+        // Stand in for a pass whose catalog was missing: the rule's verdict is
+        // unavailable, so rows read from the database must still not be shown.
         pass.unavailable = Some(NO_CATALOG);
         pass.replace_rows(vec![row(ACCOUNT, REGION, KIND, "shared", "root")]);
         let (estate, error) = pass.estate(&mut snapshot).await;
