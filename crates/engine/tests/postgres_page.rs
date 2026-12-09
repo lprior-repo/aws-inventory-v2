@@ -12,6 +12,8 @@ mod exclusions;
 mod facet_load;
 #[path = "postgres_page/facets.rs"]
 mod facets;
+#[path = "postgres_page/retirement.rs"]
+mod retirement;
 #[path = "postgres_page/scalars.rs"]
 mod scalars;
 #[path = "postgres_page/scale.rs"]
