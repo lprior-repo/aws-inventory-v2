@@ -23,6 +23,7 @@ java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC -workers auto -config Spec.cf
 | `control_job_lifecycle/` | Fleet control job lifecycle + service lease fencing | `crates/control/src/store/` |
 | `work_queue_lease/` | Postgres work_queue claim / lease / resume | `crates/engine/src/inventory/postgres/lease.rs`, `work/` |
 | `commit_lifecycle/` | Group-commit writer lifecycle (Decided/Deferred/Contended) | `crates/engine/src/inventory/postgres/commit/` |
+| `writer_owner/` | In-process writer task ownership and shutdown | `crates/inventory-writer/src/owner.rs` |
 | `memory_queue/` | In-memory work queue backend | `crates/engine/src/inventory/memory_queue.rs` |
 | `cadence_scheduler/` | Cadence scheduler (Idle/Pass/Stopped) | `crates/engine/src/cadence/scheduler.rs` |
 | `schema_state/` | Schema install (Absent/Incomplete/Ready) | `crates/engine/src/inventory/postgres/schema.rs` |

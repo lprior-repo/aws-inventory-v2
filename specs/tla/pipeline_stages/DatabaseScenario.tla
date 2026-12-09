@@ -191,12 +191,8 @@ TypeOK ==
 \* Enforced both by the plan order and by the StepOk guards on inserted/tagged.
 PhaseOrder == (tagged => inserted) /\ (replayed => tagged)
 
-\* Every case kind's executed prefix matches its plan: no step runs out of plan order.
-PlanOrder ==
-    \/ kind = "insert"    => pc <= 2
-    \/ kind = "tagupdate" => pc <= 3
-    \/ kind = "replay"    => pc <= 4
-    \/ kind \in {"read", "export", "ready"} => pc <= 4
+\* The program counter points to a pending step or the one terminal slot.
+PlanOrder == pc \in 1..(Len(Plan(kind)) + 1)
 
 \* Read/export queries never observe autovacuum (fixture.rs:77-79). Checked while the DB is live.
 \* autovacOn is assigned only in Init, so this is an Init-level fact about the modelled tables.
