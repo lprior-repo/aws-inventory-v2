@@ -9,6 +9,8 @@ tasks:
     command: [cargo, test, --locked, -p, cmdb-bench, --no-default-features]
   perf-list:
     command: [cargo, run, --locked, --release, -p, cmdb-bench, --no-default-features, --, suite, list, --profile, full, --family, all]
+  formal-sweep-claim-order:
+    command: [python3, specs/verus/sweep_claim_order/verify.py]
   perf-smoke:
     command: [cargo, run, --locked, --release, -p, cmdb-bench, --no-default-features, --, suite, run, --profile, smoke, --family, 'cpu,network', --out, target/perf-smoke]
   catalog-bootstrap:
