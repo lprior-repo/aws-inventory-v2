@@ -37,6 +37,13 @@ async fn remove_last(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
             1
         );
     }
+
+    // NULL authority: inert historical evidence; no capability is granted.
+    let seeded = sqlx::query(
+        "INSERT INTO inventory.reviewed_reference_evidence(proof,from_account,from_region,from_kind,from_id)
+         SELECT decode(repeat('11',32),'hex'),account,region,kind,id FROM inventory.resources",
+    ).execute(pool).await?.rows_affected();
+    assert_eq!(seeded, 2);
     let update = PageCommit {
         lease: kept.ok_or("missing source continuation")?,
         observations: vec![observation(A, "source", "after")?],
@@ -59,6 +66,17 @@ async fn remove_last(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     .fetch_one(pool)
     .await?;
     assert_eq!(counts, (0, 0));
+    let evidence: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT from_account,from_region,from_id FROM inventory.reviewed_reference_evidence
+         ORDER BY from_account,from_region,from_id",
+    )
+    .fetch_all(pool)
+    .await?;
+    assert_eq!(
+        evidence,
+        [(B.to_owned(), "us-east-1".to_owned(), "target".to_owned())]
+    );
+
     let mut published = BTreeSet::new();
     for pending in store.drain_projection(10).await? {
         assert!(!pending.deleted && !pending.full_rebuild);
