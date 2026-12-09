@@ -1,5 +1,6 @@
 use super::{Binding, CallableOperation, ServiceOverlay, Violation, ViolationRule};
-use crate::overlay::{ExecutionBranch, OperationOverlay};
+use crate::overlay::OperationOverlay;
+use crate::overlay::stage::{branches, stage_bindings};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Stage<'a> = (&'a str, Option<&'a str>);
@@ -19,26 +20,6 @@ fn plans<'a>(
         )
         .collect()
 }
-fn branches(plan: &OperationOverlay) -> impl Iterator<Item = Option<&ExecutionBranch>> {
-    plan.branches
-        .iter()
-        .map(Some)
-        .chain(std::iter::once(None).filter(|_| plan.branches.is_empty()))
-}
-fn effective<'a>(
-    plan: &'a OperationOverlay,
-    branch: Option<&'a ExecutionBranch>,
-) -> impl Iterator<Item = &'a Binding> {
-    plan.bind
-        .iter()
-        .filter(move |(path, _)| {
-            !branch.is_some_and(|branch| {
-                branch.bind.contains_key(*path) || branch.fixed.contains_key(*path)
-            })
-        })
-        .map(|(_, binding)| binding)
-        .chain(branch.into_iter().flat_map(|branch| branch.bind.values()))
-}
 fn source(binding: &Binding) -> &Binding {
     match binding {
         Binding::Transformed { binding, .. } => binding,
@@ -54,7 +35,7 @@ pub(super) fn references(
     let plans = plans(overlay, callable);
     for (operation, plan) in &plans {
         for branch in branches(plan) {
-            for binding in effective(plan, branch) {
+            for binding in stage_bindings(plan, branch) {
                 if let Binding::FromBranch {
                     operation: producer,
                     branch,
@@ -94,7 +75,7 @@ pub(super) fn cycles(overlay: &ServiceOverlay, callable: &[CallableOperation]) -
                 branch.map(|branch| branch.discriminator.as_str()),
             );
             let mut parents = Vec::new();
-            for binding in effective(plan, branch) {
+            for binding in stage_bindings(plan, branch) {
                 match source(binding) {
                     Binding::FromBranch {
                         operation, branch, ..
