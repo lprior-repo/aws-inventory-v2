@@ -22,10 +22,15 @@ struct ImpactReport {
     evidence: String,
 }
 
+struct PendingImpact {
+    receiver: Receiver<Result<ImpactReport, String>>,
+    valid: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct TopologyImpact {
     root: Option<Endpoint>,
-    pending: Option<Receiver<Result<ImpactReport, String>>>,
+    pending: Option<PendingImpact>,
     report: Option<Result<ImpactReport, String>>,
 }
 
@@ -57,7 +62,12 @@ impl TopologyImpact {
                     wake.set();
                 }
             }) {
-            Ok(_) => self.pending = Some(receive),
+            Ok(_) => {
+                self.pending = Some(PendingImpact {
+                    receiver: receive,
+                    valid: true,
+                });
+            }
             Err(error) => {
                 self.report = Some(Err(format!("Could not start impact search · {error}")))
             }
@@ -66,13 +76,16 @@ impl TopologyImpact {
 
     pub fn clear(&mut self) {
         self.root = None;
-        self.report = None;
+        self.invalidate_result();
     }
 
     /// Hide completed evidence while retaining the selected root so the trace
     /// can be run again after deliberately returning to neighborhood view.
     pub fn invalidate_result(&mut self) {
         self.report = None;
+        if let Some(pending) = &mut self.pending {
+            pending.valid = false;
+        }
     }
 
     pub fn available(&self) -> bool {
@@ -84,20 +97,20 @@ impl TopologyImpact {
     }
 
     pub fn poll(&mut self) -> bool {
-        let Some(result) = self.pending.as_ref().map(Receiver::try_recv) else {
+        let Some(pending) = &self.pending else {
             return false;
         };
-        let result = match result {
+        let result = match pending.receiver.try_recv() {
             Ok(result) => result,
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => {
                 Err("Impact search stopped before returning".to_owned())
             }
         };
-        self.pending = None;
-        if self.active() {
+        if pending.valid && self.active() {
             self.report = Some(result);
         }
+        self.pending = None;
         true
     }
 
@@ -123,7 +136,10 @@ impl TopologyImpact {
         let status = match &self.report {
             Some(Ok(report)) => report.status.as_str(),
             Some(Err(error)) => error.as_str(),
-            None => "Tracing incoming relationships…",
+            None if self.pending.as_ref().is_some_and(|pending| pending.valid) => {
+                "Tracing incoming relationships…"
+            }
+            None => "Ready to trace incoming relationships.",
         };
         format!("{} · {status}", root.node.id)
     }
@@ -230,4 +246,93 @@ async fn trace(database: &str, root: &GraphNode) -> Result<ImpactReport, String>
         status,
         evidence,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ready() -> TopologyImpact {
+        TopologyImpact {
+            root: Some(Endpoint {
+                node: GraphNode {
+                    account: "123456789012".to_owned(),
+                    region: "us-west-2".to_owned(),
+                    kind: "AWS::EC2::VPC".to_owned(),
+                    id: "vpc-example".to_owned(),
+                },
+                title: "Fixture".to_owned(),
+            }),
+            ..TopologyImpact::default()
+        }
+    }
+
+    fn pending(impact: &mut TopologyImpact) -> mpsc::SyncSender<Result<ImpactReport, String>> {
+        let (send, receiver) = mpsc::sync_channel(1);
+        impact.pending = Some(PendingImpact {
+            receiver,
+            valid: true,
+        });
+        send
+    }
+
+    #[test]
+    fn invalidation_discards_queued_report_but_allows_deliberate_rerun()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut impact = ready();
+        pending(&mut impact).send(Ok(ImpactReport {
+            graph: Graph::default(),
+            status: "old status".to_owned(),
+            evidence: "old evidence".to_owned(),
+        }))?;
+        assert!(impact.status().contains("Tracing"));
+        impact.invalidate_result();
+        assert!(impact.active());
+        assert!(!impact.available());
+        assert!(impact.status().contains("Ready"));
+        assert!(impact.poll());
+        assert!(impact.available());
+        assert!(impact.graph().is_none());
+        assert!(impact.evidence().is_empty());
+        assert!(!impact.status().contains("old status"));
+
+        let send = pending(&mut impact);
+        assert!(!impact.poll());
+        assert!(!impact.available());
+        send.send(Ok(ImpactReport {
+            graph: Graph::default(),
+            status: "fresh status".to_owned(),
+            evidence: "fresh evidence".to_owned(),
+        }))?;
+        assert!(impact.poll());
+        assert!(impact.available());
+        assert!(impact.graph().is_some());
+        assert_eq!(impact.evidence(), "fresh evidence");
+        assert!(impact.status().contains("fresh status"));
+        Ok(())
+    }
+
+    #[test]
+    fn disconnect_is_visible_only_for_the_current_trace() {
+        let mut impact = ready();
+        let send = pending(&mut impact);
+        impact.invalidate_result();
+        drop(send);
+        assert!(impact.poll());
+        assert!(impact.available());
+        assert!(impact.status().contains("Ready"));
+
+        drop(pending(&mut impact));
+        assert!(impact.poll());
+        assert!(impact.status().contains("stopped before returning"));
+
+        let send = pending(&mut impact);
+        impact.clear();
+        assert!(!impact.active());
+        assert!(!impact.available());
+        drop(send);
+        assert!(impact.poll());
+        assert!(impact.available());
+        assert!(impact.report.is_none());
+    }
 }
