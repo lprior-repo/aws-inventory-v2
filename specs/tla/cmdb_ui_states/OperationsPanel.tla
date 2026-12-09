@@ -2,19 +2,11 @@
 (***************************************************************************
 Model of the Operations panel in crates/cmdb-ui/src/operations.rs.
 
-  OperationsState enum                     operations.rs:404-410
-  Command / ResultEvent                    operations.rs:412-424
-  worker thread, sync_channel(1) x2        operations.rs:433-470 (start)
-  worker.refresh (try_send, Full -> Err)   operations.rs:472-483
-  try_result / Drop (Stop)                 operations.rs:485-491, 498-508
-  panel fields                             operations.rs:510-536
-  set_database                             operations.rs:539-558
-  activate                                 operations.rs:560-565
-  refresh (coalescing, ids)                operations.rs:570-612
-  set_view                                 operations.rs:662-668
-  drain_worker                             operations.rs:670-687
-  apply_result (stale-id check)            operations.rs:689-709
-  status_text / sync                       operations.rs:711-748
+  Bounded channel and normal worker-completion model for PR #259 (cdc4e05).
+  Fixed = FALSE keeps the historical queue-full refusal.
+  Fixed = TRUE models deferral and retry without rewriting the command slot.
+  RetryDeferred = FALSE is a negative control that drops completion-triggered retry.
+  Worker disconnect/panic and spawn/send failures are outside this model.
 
 Both channels are sync_channel(1) (operations.rs:434-435). The command channel
 has one buffer slot, modelled as `buf`. The results channel has one slot,
@@ -27,9 +19,10 @@ EXTENDS Naturals, FiniteSets
 CONSTANTS
   MaxReq,   \* request ids are 1..MaxReq; Rust's checked_add saturation is modelled at MaxReq
   MaxUser,  \* bound on user-initiated events (keeps the state space finite)
-  Fixed     \* FALSE = the Rust code as written. TRUE = queue-full replaces the buffered command.
+  Fixed,    \* FALSE = historical refusal; TRUE = PR #259 deferral
+  RetryDeferred \* FALSE suppresses retry on completion (negative control)
 
-ASSUME MaxReq \in Nat /\ MaxReq >= 1 /\ MaxUser \in Nat /\ Fixed \in BOOLEAN
+ASSUME MaxReq \in Nat /\ MaxReq >= 1 /\ MaxUser \in Nat /\ Fixed \in BOOLEAN /\ RetryDeferred \in BOOLEAN
 
 Targets == {"none", "A", "B"}   \* "none" = database_target None; A/B = two configured URLs
 Views   == {"V1", "V2"}         \* V1 = default QueueView (FailedOrPartial), V2 = another filter
@@ -50,6 +43,7 @@ VARIABLES
   loading,      \* self.loading
   nextReq,      \* self.next_request (last id issued)
   inFlight,     \* self.in_flight (0 = None)
+  deferred,     \* self.refresh_deferred (no request id yet)
   refreshAfter, \* self.refresh_after_current
   qv,           \* self.queue_view
   rpt,          \* self.report (req = 0 means None)
@@ -60,7 +54,7 @@ VARIABLES
   running,      \* command the worker thread is executing (req = 0 means idle)
   results       \* results delivered to the panel and not yet drained
 
-panel == <<st, tgt, active, loaded, loading, nextReq, inFlight, refreshAfter,
+panel == <<st, tgt, active, loaded, loading, nextReq, inFlight, refreshAfter, deferred,
            qv, rpt, stopped, users, refused>>
 vars  == <<panel, buf, running, results>>
 
@@ -69,37 +63,36 @@ vars  == <<panel, buf, running, results>>
    sometimes update those first (apply_result, set_database). It assigns every
    variable it may touch. *)
 Refresh(t, v, ld, lo, ifl, ra) ==
-  IF t = "none" THEN
-    \* 574-576: no target -> Error, loading=false, loaded=true
-    /\ st' = "Error" /\ loading' = FALSE /\ loaded' = TRUE
-    /\ inFlight' = ifl /\ refreshAfter' = ra
-    /\ nextReq' = nextReq /\ buf' = buf /\ refused' = refused
-  ELSE IF ld THEN
-    \* 578-582: coalesce: discard the running result, reload when it lands
-    /\ st' = "Loading" /\ loading' = ld /\ loaded' = lo
-    /\ inFlight' = ifl /\ refreshAfter' = TRUE
-    /\ nextReq' = nextReq /\ buf' = buf /\ refused' = refused
-  ELSE IF nextReq = MaxReq THEN
-    \* 584-588: checked_add saturated -> Error
-    /\ st' = "Error" /\ loading' = ld /\ loaded' = lo
-    /\ inFlight' = ifl /\ refreshAfter' = ra
-    /\ nextReq' = nextReq /\ buf' = buf /\ refused' = refused
-  ELSE LET r == nextReq + 1
-           c == [req |-> r, tgt |-> t, view |-> v]
-       IN
-       /\ nextReq' = r
-       /\ IF buf.req # 0 /\ ~Fixed
-          THEN
-            \* 606-609: worker.refresh -> TrySendError::Full -> Error, loaded=true
-            /\ st' = "Error" /\ loading' = ld /\ loaded' = TRUE
-            /\ inFlight' = ifl /\ refreshAfter' = ra
-            /\ buf' = buf /\ refused' = TRUE
-          ELSE
-            \* 597-605: request sent. (Fixed: a queued command is replaced by this one.)
-            /\ st' = "Loading" /\ loading' = TRUE /\ loaded' = lo
-            /\ inFlight' = r /\ refreshAfter' = ra
-            /\ buf' = c
-            /\ refused' = refused
+  /\ IF t = "none" THEN
+      \* 574-576: no target -> Error, loading=false, loaded=true
+      /\ st' = "Error" /\ loading' = FALSE /\ loaded' = TRUE
+      /\ inFlight' = ifl /\ refreshAfter' = ra
+      /\ nextReq' = nextReq /\ buf' = buf /\ refused' = refused
+    ELSE IF ld THEN
+      \* 578-582: coalesce: discard the running result, reload when it lands
+      /\ st' = "Loading" /\ loading' = ld /\ loaded' = lo
+      /\ inFlight' = ifl /\ refreshAfter' = TRUE
+      /\ nextReq' = nextReq /\ buf' = buf /\ refused' = refused
+    ELSE IF nextReq = MaxReq THEN
+      \* 584-588: checked_add saturated -> Error
+      /\ st' = "Error" /\ loading' = ld /\ loaded' = lo
+      /\ inFlight' = ifl /\ refreshAfter' = ra
+      /\ nextReq' = nextReq /\ buf' = buf /\ refused' = refused
+    ELSE LET r == nextReq + 1
+             c == [req |-> r, tgt |-> t, view |-> v]
+         IN
+         IF buf.req # 0
+            THEN
+              /\ st' = IF Fixed THEN "Loading" ELSE "Error"
+              /\ loading' = ld /\ loaded' = IF Fixed THEN lo ELSE TRUE
+              /\ inFlight' = ifl /\ refreshAfter' = ra
+              /\ nextReq' = IF Fixed THEN nextReq ELSE r
+              /\ buf' = buf /\ refused' = (refused \/ ~Fixed)
+            ELSE
+              /\ st' = "Loading" /\ loading' = TRUE /\ loaded' = lo
+              /\ inFlight' = r /\ refreshAfter' = ra
+              /\ nextReq' = r /\ buf' = c /\ refused' = refused
+  /\ deferred' = (Fixed /\ t # "none" /\ ~ld /\ nextReq # MaxReq /\ buf.req # 0)
 
 (* set_database, operations.rs:539-558 (early return if unchanged: guard t # tgt) *)
 SetDatabase(t) ==
@@ -112,7 +105,7 @@ SetDatabase(t) ==
      ELSE
        /\ st' = IF t = "none" THEN "Error" ELSE "Unconfigured"
        /\ loading' = FALSE /\ loaded' = FALSE
-       /\ inFlight' = 0 /\ refreshAfter' = FALSE
+       /\ inFlight' = 0 /\ refreshAfter' = FALSE /\ deferred' = FALSE
        /\ nextReq' = nextReq /\ buf' = buf /\ refused' = refused
   /\ UNCHANGED <<active, qv, stopped, running, results>>
 
@@ -120,9 +113,9 @@ SetDatabase(t) ==
 Activate ==
   /\ ~stopped
   /\ active' = TRUE
-  /\ IF ~loaded /\ ~loading
+  /\ IF ~loaded /\ ~loading /\ ~deferred
      THEN Refresh(tgt, qv, loading, loaded, inFlight, refreshAfter)
-     ELSE UNCHANGED <<st, loading, loaded, inFlight, refreshAfter, nextReq, buf, refused>>
+     ELSE UNCHANGED <<st, loading, loaded, inFlight, refreshAfter, deferred, nextReq, buf, refused>>
   /\ UNCHANGED <<tgt, qv, rpt, stopped, users, running, results>>
 
 (* Refresh button, operations.rs:620-623 *)
@@ -167,7 +160,12 @@ Apply(res) ==
   /\ ~stopped
   /\ res \in results
   /\ results' = results \ {res}
-  /\ IF res.req # inFlight
+  /\ IF deferred /\ RetryDeferred
+     THEN
+       \* Drain retries latest target/view even when this outcome is stale.
+       /\ Refresh(tgt, qv, loading, loaded, inFlight, refreshAfter)
+       /\ UNCHANGED <<tgt, active, qv, rpt, stopped, users, running>>
+     ELSE IF res.req # inFlight
      THEN
        \* 690-692: stale id -> ignored entirely
        /\ UNCHANGED <<panel, buf, running>>
@@ -183,20 +181,21 @@ Apply(res) ==
        /\ rpt' = IF res.ok THEN [req |-> res.req, tgt |-> res.tgt, view |-> res.view]
                  ELSE rpt
        /\ UNCHANGED <<tgt, active, qv, stopped, users, refused, nextReq,
-                      refreshAfter, buf, running>>
+                      refreshAfter, deferred, buf, running>>
 
 (* Drop for OperationsWorker, operations.rs:498-508. After this, the panel never
    changes again (every panel action is guarded by ~stopped). *)
 Stop ==
   /\ ~stopped
   /\ stopped' = TRUE
-  /\ UNCHANGED <<st, tgt, active, loaded, loading, nextReq, inFlight, refreshAfter,
+  /\ UNCHANGED <<st, tgt, active, loaded, loading, nextReq, inFlight, refreshAfter, deferred,
                  qv, rpt, users, refused, buf, running, results>>
 
 Init ==
   /\ st = "Unconfigured" /\ tgt = "none" /\ active = FALSE
   /\ loaded = FALSE /\ loading = FALSE
   /\ nextReq = 0 /\ inFlight = 0 /\ refreshAfter = FALSE
+  /\ deferred = FALSE
   /\ qv = "V1" /\ rpt = NoRpt
   /\ stopped = FALSE /\ users = 0 /\ refused = FALSE
   /\ buf = NoCmd /\ running = NoCmd /\ results = {}
@@ -223,6 +222,7 @@ TypeOK ==
   /\ st \in {"Unconfigured", "Loading", "Ready", "Error"}
   /\ tgt \in Targets /\ active \in BOOLEAN /\ loaded \in BOOLEAN /\ loading \in BOOLEAN
   /\ nextReq \in 0..MaxReq /\ inFlight \in 0..MaxReq /\ refreshAfter \in BOOLEAN
+  /\ deferred \in BOOLEAN
   /\ qv \in Views /\ rpt \in Rpt
   /\ stopped \in BOOLEAN /\ users \in 0..MaxUser /\ refused \in BOOLEAN
   /\ buf \in Cmd
@@ -231,7 +231,9 @@ TypeOK ==
 
 \* "Loading always corresponds to an outstanding request"
 LoadingTracksRequest == loading <=> (inFlight # 0)
-LoadingState == (st = "Loading") => loading
+LoadingState == (st = "Loading") <=> (loading \/ deferred)
+DeferredHasNoId == deferred => (~loading /\ inFlight = 0)
+PreserveQueued == [][buf.req # 0 /\ buf'.req # 0 => buf' = buf]_vars
 
 \* Every in-flight id of a live panel is somewhere in the pipeline (not lost, not
 \* orphaned). After Drop the receiver is gone and the result is discarded on purpose.

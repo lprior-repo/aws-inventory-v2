@@ -20,24 +20,30 @@ Source: crates/cmdb-ui/src/investigate/worker.rs
                                                worker.rs:150-303 (failure 155-164)
   publish                                      worker.rs:305-309
 
-DeathMode models two ways the reader can stop working before answering:
+DeathMode "startup" models PR #259 (cdc4e05): each fresh reader can
+start, fail synchronously to spawn, or publish an unversioned startup Stop
+before accepting requests. Poll consumes Stop from the current reader,
+clears that reader, and reports failure only if a node is selected.
+A later reload can try again. Later thread panic/disconnect is not modeled.
+
+Historical DeathMode values model two ways the reader can stop working before answering:
   "gen0"   : tokio runtime build fails inside the thread; it publishes
              Failed{generation: 0} and exits (worker.rs run(), first branch).
   "silent" : thread spawn fails (spawn(...).ok() -> join = None); nothing ever
              runs and nothing is published.
-  "healthy": no reader failure.
+  "healthy": no reader failure. Historical line citations above.
 ***************************************************************************)
 EXTENDS Naturals
 
 CONSTANTS
   MaxGen,     \* bound on reloads (generation values are 0..MaxGen; wrapping_add not modelled)
-  DeathMode   \* "healthy" | "gen0" | "silent"
+  DeathMode   \* "healthy" | "gen0" | "silent" | "startup"
 
-ASSUME MaxGen \in Nat /\ MaxGen >= 1 /\ DeathMode \in {"healthy", "gen0", "silent"}
+ASSUME MaxGen \in Nat /\ MaxGen >= 1 /\ DeathMode \in {"healthy", "gen0", "silent", "startup"}
 
 Nodes == {"none", "n1", "n2"}          \* node: None or two GraphNodes
 URLs  == {"none", "u1", "u2"}          \* database_url: None or two URLs
-Kinds == {"Cleared", "LoadedV", "LoadedO", "Missing", "Failed"}
+Kinds == {"Cleared", "LoadedV", "LoadedO", "Missing", "Failed", "Stopped"}
   \* LoadedV = Loaded with value Some (Ready); LoadedO = value None (Oversized)
 
 Job == [live : BOOLEAN, gen : 0..MaxGen, url : URLs, node : Nodes]
@@ -80,9 +86,14 @@ ReloadWith(n, u) ==
   /\ gen' = gen + 1
   /\ node' = n /\ url' = u
   /\ hasRec' = FALSE
-  /\ state' = IF n = "none" THEN "Empty" ELSE "Loading"      \* 422-426
-  /\ pending' = [live |-> TRUE, gen |-> gen + 1, url |-> u, node |-> n]   \* 427, send_replace
-  /\ reader' = ReaderStart(reader)                              \* 537 ensure_reader
+  /\ \E r \in IF DeathMode = "startup" /\ reader = "none"
+                 THEN {"alive", "failing", "spawn-error"}
+                 ELSE {ReaderStart(reader)} :
+       /\ state' = IF n = "none" THEN "Empty"
+                    ELSE IF r = "spawn-error" THEN "Failed" ELSE "Loading"
+       /\ pending' = IF r = "spawn-error" THEN NoJob
+                      ELSE [live |-> TRUE, gen |-> gen + 1, url |-> u, node |-> n]
+       /\ reader' = IF r = "spawn-error" THEN "none" ELSE r
   /\ UNCHANGED <<recNode, recValue, working, events>>
 
 (* set_database_url, investigate.rs:383-394: reload only on change *)
@@ -113,12 +124,22 @@ Complete ==
 RuntimeFail ==
   /\ reader = "failing"
   /\ reader' = "dead"
-  /\ events' = events \cup {[kind |-> "Failed", gen |-> 0, node |-> "none"]}
+  /\ events' = events \cup {[kind |-> IF DeathMode = "startup" THEN "Stopped" ELSE "Failed",
+                         gen |-> 0, node |-> "none"]}
   /\ UNCHANGED <<state, node, url, gen, hasRec, recNode, recValue, pending, working>>
 
 (* poll(): investigate.rs:432-486. Events whose generation is not current are ignored. *)
+PollStop(e) ==
+  /\ e \in events /\ e.kind = "Stopped"
+  /\ reader = "dead"
+  /\ events' = {}
+  /\ reader' = "none" /\ pending' = NoJob /\ working' = NoJob
+  /\ state' = IF node = "none" THEN "Empty" ELSE "Failed"
+  /\ hasRec' = FALSE
+  /\ UNCHANGED <<node, url, gen, recNode, recValue>>
+
 Poll(e) ==
-  /\ e \in events
+  /\ e \in events /\ e.kind # "Stopped"
   /\ events' = events \ {e}
   /\ IF e.gen # gen
      THEN UNCHANGED <<state, hasRec, recNode, recValue>>           \* 481: stale, ignored
@@ -151,10 +172,11 @@ Next ==
   \/ TakeLatest
   \/ Complete
   \/ RuntimeFail
-  \/ \E e \in events : Poll(e)
+  \/ \E e \in events : Poll(e) \/ PollStop(e)
 
 Spec == Init /\ [][Next]_vars
-          /\ WF_vars(TakeLatest) /\ WF_vars(Complete) /\ WF_vars(\E e \in events : Poll(e))
+          /\ WF_vars(TakeLatest) /\ WF_vars(Complete) /\ WF_vars(\E e \in events : Poll(e) \/ PollStop(e))
+          /\ (DeathMode = "startup" => WF_vars(RuntimeFail))
 
 -----------------------------------------------------------------------------
 (* Invariants *)
@@ -185,6 +207,10 @@ CurrentEventsMatchNode == \A e \in events : (e.gen = gen) => (e.node = node)
 
 \* Liveness under weak fairness: Loading always eventually resolves.
 \* Expected to FAIL when DeathMode # "healthy" (reader is dead, nothing answers).
+StoppedIsCurrentReader ==
+  \A e \in events : e.kind = "Stopped" =>
+    (reader = "dead" /\ ~working.live /\ events = {e})
+
 LiveLoading == [](state = "Loading" => <>(state /= "Loading"))
 
 =============================================================================
