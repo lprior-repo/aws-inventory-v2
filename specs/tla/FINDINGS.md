@@ -151,6 +151,32 @@ executable statement was established. Treat as a lexer mismatch to fix (e.g. tre
 The lexer otherwise matches all 76 asserted outcomes in `crates/engine/tests/sql_policy.rs`
 and is exhaustively correct (per the model) for all inputs up to length 4.
 
+### 1.8 cmdb-ui Operations panel: rapid target switches during a slow load wedge the panel in Error — Bug (code confirmed; UI)
+Model: `cmdb_ui_states/` (`OperationsPanel.cfg`; fix in `OperationsPanel_fixed.cfg`)
+
+- The worker command channel is `sync_channel(1)`; `refresh` uses `try_send`.
+- On `Err` the panel sets `state = Error(...)` **and `loaded = true`**:
+  `crates/cmdb-ui/src/operations.rs:597-611`, so `activate()` never retries.
+
+**Failure (TLC, 4 steps):** a load is slow (up to 20 s), the user switches target twice
+more, `try_send` returns `Full`, the panel shows "already queued" as an Error and stays
+there; only the manual Refresh button recovers. **Fix (validated in model,
+`Fixed=TRUE`):** replace the buffered pending command instead of refusing (latest-wins),
+or don't set `loaded=true` on a Full refusal.
+
+### 1.9 cmdb-ui Investigation panel can hang in Loading forever if the reader fails to start — Bug (likely; low likelihood)
+Model: `cmdb_ui_states/` (`InvestigationPanel_gen0.cfg`, `InvestigationPanel_silent.cfg`)
+
+- If the reader runtime fails to build it publishes `Failed{generation: 0}`
+  (`crates/cmdb-ui/src/investigate/worker.rs:50-52,155-163`); `poll()` drops it because
+  the generation is never 0 once a reader exists (`investigate.rs:472`).
+- If the thread spawn fails (`.ok()`), no event is sent at all.
+- `ensure_reader` never restarts the reader.
+
+**Failure:** panel stays in Loading until the app restarts (TLC: `LiveLoading` violated in
+both configs; safety holds). **Fix:** publish the failure with the current generation and
+let `ensure_reader` restart a dead reader.
+
 ---
 
 ## 2. Design questions
@@ -191,6 +217,7 @@ and is exhaustively correct (per the model) for all inputs up to length 4.
 | O14 | Harness proxy | `body_framing` runs before status checks, so a header conflict on 1xx/204/304 is reported as a Framing error (defensible). | `crates/harness/src/proxy/message.rs:65` |
 | O15 | SQL policy | Trailing backslash in an E-string sets `skip=1` with no following byte; result is still "unterminated" (harmless). | `crates/engine/src/sql/policy.rs:61` |
 | O16 | SQL policy | Prefix check admits `WITH`/`EXPLAIN` statements that may contain DML; only `BEGIN TRANSACTION READ ONLY` limits them. | `crates/engine/src/sql/run.rs:80` |
+| O17 | cmdb-ui estate | `estate_error` is not gated by loading, so a reload with zero nodes after a connections-only failure keeps showing Failed and never shows Loading (cosmetic). | `crates/cmdb-ui/src/workspace.rs:335-337` |
 | O12 | Sweep pages | `work_available=true` after a repeated-token terminal commit wakes idle siblings once (benign). | `crates/sweep/src/execution/page.rs:38` |
 
 ---
@@ -217,6 +244,8 @@ and is exhaustively correct (per the model) for all inputs up to length 4.
 
 | `sql_policy_lexer/` | Pass exhaustive (len ≤ 4) + 76 Rust test oracles; **witness fails** | 320,759 / 846 | Bug 1.7 |
 
+| `cmdb_ui_states/` | Estate pass; Operations **fails NoRefusal**, passes with fix; Investigation **fails LiveLoading** on reader-start failure | 11,022 / 8,588 / 201 / 59 | Bugs 1.8, 1.9; O17 |
+
 ## Pending
 
-`commit_lifecycle/`, `cmdb_ui_states/`
+`commit_lifecycle/`
