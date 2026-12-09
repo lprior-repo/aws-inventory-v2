@@ -113,6 +113,24 @@ whose parent is r1. Both are deleted. This needs a child scope to list a member
 under a parent that its own scope reports missing twice, so it requires inconsistent
 or racing AWS sources. Fixed by the same guard as 1.4.
 
+### 1.6 Harness proxy: a failed timed-resume rebind kills the whole proxy owner — Bug (code confirmed; harness-only)
+Model: `proxy_owner/` (`ProxyOwner_bindfail.cfg`)
+
+- Timed resume (`RefuseFor` deadline reached) calls `self.rebind().await?` in the main
+  loop: `crates/harness/src/proxy/owner.rs:82-84`. A bind error (`owner.rs:136`)
+  propagates and ends the owner, cancelling all live sessions.
+- The same failure via API `Control::Resume` (`owner.rs:124`) is only returned to the
+  caller and the owner keeps running.
+
+**Failure (TLC trace, 9 states):** session refused → `RefuseFor` until T → tick to T →
+bind fails (port taken by another process) → owner fatal. Inconsistent with the API
+path. **Fix:** handle the timed-resume error like the API path (record
+`last_error`, stay Refusing or retry).
+
+Related design question: `owner.rs:80` (`self.spawn(result?)`) makes any single
+`accept()` error fatal, including transient ones such as EMFILE/descriptor exhaustion
+(TLC: `ProxyOwner_acceptfail.cfg`, 3-state trace).
+
 ---
 
 ## 2. Design questions
@@ -149,6 +167,8 @@ or racing AWS sources. Fixed by the same guard as 1.4.
 | O9 | Harness e2e | On timeout, `child.kill().await?` can replace the "exceeded" error with the kill error. | `crates/harness/src/e2e/collector.rs:138-143` |
 | O10 | Harness e2e | Baseline/Sweep soft failures don't stop the run; rejection only at Counts (costs a full seed). | `crates/harness/src/e2e/` |
 | O11 | Bench DB | Autovacuum disabled only for resources, tags, resource_scopes and the DynamoDB table; other seeded tables keep it. | `crates/cmdb-bench/.../fixture.rs:129` |
+| O13 | Harness proxy | Drain-timeout abort branch is effectively unreachable: `session::run`'s cancel select covers every await. `Counters.finished` excludes aborted tasks. | `crates/harness/src/proxy/session.rs:55-64` |
+| O14 | Harness proxy | `body_framing` runs before status checks, so a header conflict on 1xx/204/304 is reported as a Framing error (defensible). | `crates/harness/src/proxy/message.rs:65` |
 | O12 | Sweep pages | `work_available=true` after a repeated-token terminal commit wakes idle siblings once (benign). | `crates/sweep/src/execution/page.rs:38` |
 
 ---
@@ -171,6 +191,8 @@ or racing AWS sources. Fixed by the same guard as 1.4.
 
 | `credentials_cache/` | Pass (safety + liveness); **Fail under clock lag** | 1,362,983 | D13, D14 |
 
+| `proxy_owner/` | Pass (safety + liveness, 131,781 / 740,796); **Fail with bind/accept faults** | 131,781 | Bug 1.6 |
+
 ## Pending
 
-`commit_lifecycle/`, `sql_policy_lexer/`, `proxy_owner/`, `cmdb_ui_states/`
+`commit_lifecycle/`, `sql_policy_lexer/`, `cmdb_ui_states/`
