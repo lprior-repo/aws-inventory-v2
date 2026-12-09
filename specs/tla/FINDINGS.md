@@ -131,6 +131,26 @@ Related design question: `owner.rs:80` (`self.spawn(result?)`) makes any single
 `accept()` error fatal, including transient ones such as EMFILE/descriptor exhaustion
 (TLC: `ProxyOwner_acceptfail.cfg`, 3-state trace).
 
+### 1.7 SQL policy lexer diverges from PostgreSQL on `<digit>e'...'` — Bug (likely; security-relevant, version-dependent)
+Model: `sql_policy_lexer/` (`SqlPolicyLexer_witness.cfg`)
+
+- E-string start detection is suppressed when the preceding byte is a digit:
+  `crates/engine/src/sql/policy.rs:149`, `token_start` at `:281-288`.
+- PostgreSQL ≤ 14 tokenizes `1e'...'` as integer `1` followed by an E-string, in which
+  `\'` is an escaped quote. The Rust lexer applies standard-string rules, so it thinks the
+  literal closes early and treats a following `pg_advisory_lock(...)` as *inside* a literal.
+- Witness: `SELECT 1e'\'' pg_advisory_lock(14) --'`.
+
+**Impact:** potential denylist bypass in the read-only SQL policy. The denylist is the only
+guard for advisory locks and `set_config`; `BEGIN TRANSACTION READ ONLY` (`run.rs:80`) does
+not block those. **Caveat:** the project targets PostgreSQL 16-18, where `1e` is believed to
+be rejected as trailing junk (unverified: no Postgres available), and no complete
+executable statement was established. Treat as a lexer mismatch to fix (e.g. treat
+`[0-9]e'` conservatively as an E-string, or reject it).
+
+The lexer otherwise matches all 76 asserted outcomes in `crates/engine/tests/sql_policy.rs`
+and is exhaustively correct (per the model) for all inputs up to length 4.
+
 ---
 
 ## 2. Design questions
@@ -169,6 +189,8 @@ Related design question: `owner.rs:80` (`self.spawn(result?)`) makes any single
 | O11 | Bench DB | Autovacuum disabled only for resources, tags, resource_scopes and the DynamoDB table; other seeded tables keep it. | `crates/cmdb-bench/.../fixture.rs:129` |
 | O13 | Harness proxy | Drain-timeout abort branch is effectively unreachable: `session::run`'s cancel select covers every await. `Counters.finished` excludes aborted tasks. | `crates/harness/src/proxy/session.rs:55-64` |
 | O14 | Harness proxy | `body_framing` runs before status checks, so a header conflict on 1xx/204/304 is reported as a Framing error (defensible). | `crates/harness/src/proxy/message.rs:65` |
+| O15 | SQL policy | Trailing backslash in an E-string sets `skip=1` with no following byte; result is still "unterminated" (harmless). | `crates/engine/src/sql/policy.rs:61` |
+| O16 | SQL policy | Prefix check admits `WITH`/`EXPLAIN` statements that may contain DML; only `BEGIN TRANSACTION READ ONLY` limits them. | `crates/engine/src/sql/run.rs:80` |
 | O12 | Sweep pages | `work_available=true` after a repeated-token terminal commit wakes idle siblings once (benign). | `crates/sweep/src/execution/page.rs:38` |
 
 ---
@@ -193,6 +215,8 @@ Related design question: `owner.rs:80` (`self.spawn(result?)`) makes any single
 
 | `proxy_owner/` | Pass (safety + liveness, 131,781 / 740,796); **Fail with bind/accept faults** | 131,781 | Bug 1.6 |
 
+| `sql_policy_lexer/` | Pass exhaustive (len ≤ 4) + 76 Rust test oracles; **witness fails** | 320,759 / 846 | Bug 1.7 |
+
 ## Pending
 
-`commit_lifecycle/`, `sql_policy_lexer/`, `cmdb_ui_states/`
+`commit_lifecycle/`, `cmdb_ui_states/`
