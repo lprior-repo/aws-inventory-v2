@@ -49,8 +49,6 @@ mod workspaces_plans_1;
 mod workspaces_thin_client;
 mod workspaces_thin_client_plans_1;
 mod workspaces_web;
-mod workspaces_web_plans_1;
-mod workspaces_web_plans_2;
 mod xray;
 mod xray_plans_1;
 
