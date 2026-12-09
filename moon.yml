@@ -15,6 +15,8 @@ tasks:
     command: [cargo, run, --locked, --release, -p, inventory-harness, --no-default-features, --bin, inventory-catalog-bootstrap, --, --root, '.']
   check:
     command: [cargo, check, --locked, --workspace, --all-targets, --all-features]
+  formal-graph-delete:
+    command: [python3, specs/verus/graph_delete_receipts/check.py]
   clippy:
     command: [cargo, clippy, --locked, --workspace, --lib, --bins, --examples, --all-features, --no-deps, --, -D, warnings]
   test:
