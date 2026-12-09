@@ -575,14 +575,16 @@ fn empty_queue_suggests_clearing_search_or_filter_when_searching() {
 
 #[test]
 fn a_worker_whose_thread_never_started_reports_that_it_stopped() {
-    // This is the state `OperationsWorker::start` holds when the operating
-    // system refuses its thread: no thread, and the receiving end of the
-    // command channel gone with the closure that was never started.
+    // When the operating system refuses the worker's thread, `start` drops the
+    // closure and with it the command receiver. The result receiver stays, but
+    // its sender went with the closure, so it reads as disconnected too.
     let (commands, receiver) = mpsc::sync_channel(1);
     drop(receiver);
+    let (events, results) = mpsc::sync_channel(1);
+    drop(events);
     let worker = OperationsWorker {
         commands,
-        results: None,
+        results: Some(results),
         thread: None,
     };
     assert_eq!(
@@ -590,4 +592,5 @@ fn a_worker_whose_thread_never_started_reports_that_it_stopped() {
         Err("Operations worker stopped".to_owned())
     );
     assert!(worker.is_finished());
+    assert!(worker.try_result().is_err(), "results channel still open");
 }

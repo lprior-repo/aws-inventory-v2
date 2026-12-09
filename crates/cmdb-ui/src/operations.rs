@@ -435,43 +435,47 @@ struct OperationsWorker {
     thread: Option<JoinHandle<()>>,
 }
 
+/// Serve operations refreshes until asked to stop or the panel goes away.
+fn serve(receiver: Receiver<Command>, events: SyncSender<ResultEvent>, signal: SignalToUI) {
+    let runtime = Builder::new_current_thread().enable_all().build();
+    while let Ok(command) = receiver.recv() {
+        let Command::Refresh {
+            target,
+            request,
+            view,
+        } = command
+        else {
+            break;
+        };
+        let result = match &runtime {
+            Ok(runtime) => runtime
+                .block_on(async {
+                    tokio::time::timeout(REPORT_TIMEOUT, load_report(&target, view)).await
+                })
+                .map_err(|_| "Operations report timed out after 20 seconds".to_owned())
+                .and_then(|result| result),
+            Err(error) => {
+                tracing::error!(error = %error, "operations worker runtime unavailable");
+                Err("Operations worker runtime unavailable".to_owned())
+            }
+        };
+        if events.send(ResultEvent { request, result }).is_err() {
+            break;
+        }
+        signal.set();
+    }
+}
+
 impl OperationsWorker {
     fn start(signal: SignalToUI) -> Self {
         let (commands, receiver) = mpsc::sync_channel(1);
         let (events, results) = mpsc::sync_channel(1);
-        // A thread the OS refuses to start must not panic the UI thread: with no
-        // thread, `refresh` and `is_finished` already report a stopped worker.
+        // A thread the operating system refuses to start must not panic the UI
+        // thread. The closure takes the command receiver with it, so a refused
+        // start leaves a worker whose `refresh` reports that it has stopped.
         let thread = thread::Builder::new()
             .name("cmdb-operations-worker".to_owned())
-            .spawn(move || {
-            let runtime = Builder::new_current_thread().enable_all().build();
-            while let Ok(command) = receiver.recv() {
-                let Command::Refresh {
-                    target,
-                    request,
-                    view,
-                } = command
-                else {
-                    break;
-                };
-                let result = match &runtime {
-                    Ok(runtime) => runtime
-                        .block_on(async {
-                            tokio::time::timeout(REPORT_TIMEOUT, load_report(&target, view)).await
-                        })
-                        .map_err(|_| "Operations report timed out after 20 seconds".to_owned())
-                        .and_then(|result| result),
-                    Err(error) => {
-                        tracing::error!(error = %error, "operations worker runtime unavailable");
-                        Err("Operations worker runtime unavailable".to_owned())
-                    }
-                };
-                if events.send(ResultEvent { request, result }).is_err() {
-                    break;
-                }
-                signal.set();
-            }
-            })
+            .spawn(move || serve(receiver, events, signal))
             .ok();
         Self {
             commands,
