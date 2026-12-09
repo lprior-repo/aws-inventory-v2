@@ -82,6 +82,7 @@ async fn try_claim<L, ClaimFut, PageFut>(
                     state.first_error = Some(error);
                 }
             }
+            Ok(_) if state.first_error.is_some() => break,
             Ok(leases) => {
                 state.queue_empty = leases.is_empty() && in_flight.len() == before;
                 for lease in leases {
