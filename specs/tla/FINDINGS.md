@@ -287,6 +287,7 @@ let `ensure_reader` restart a dead reader.
 | O15 | SQL policy | Trailing backslash in an E-string sets `skip=1` with no following byte; result is still "unterminated" (harmless). | `crates/engine/src/sql/policy.rs:61` |
 | O16 | SQL policy | Prefix check admits `WITH`/`EXPLAIN` statements that may contain DML; only `BEGIN TRANSACTION READ ONLY` limits them. | `crates/engine/src/sql/run.rs:80` |
 | O17 | cmdb-ui estate | `estate_error` (connections or catalog-unavailable error) is not gated by loading, unlike `inventory_error`, so a reload with zero nodes keeps showing Failed and never shows Loading (cosmetic). | `crates/cmdb-ui/src/app/workspace.rs:335-339` |
+| O23 | Sweep quiescence | Waiter registration before the final queue lookup (`activity.rs:37-39`) only prevents a *missed notification* (a parked sibling not helping), not a hang: producers re-claim their own children (`scheduler.rs:109-130`). `work.await?` (`activity.rs:42`) skips `leave()` and relies on every error path cancelling the executor (`draining.rs:154-156`, `parallel.rs:91-93,168-170`). |  `crates/sweep/src/execution/draining/parallel/activity.rs` |
 | O12 | Sweep pages | `work_available=true` after a repeated-token terminal commit wakes idle siblings once (benign). | `crates/sweep/src/execution/page.rs:38` |
 
 ---
@@ -315,6 +316,7 @@ every config.
 | `sql_policy_lexer/` | Pass exhaustive (len ≤ 4) + 96 Rust test oracles; witness fails (expected) | 320,759 / 943 | 1.7 (not exploitable on PG 18); O15, O16 | yes |
 | `cmdb_ui_states/` | Estate pass; Operations **fails NoRefusal**, passes with fix; Investigation **fails LiveLoading** | 7,148 / 5,368 / 201 / 167 | Bugs 1.8, 1.9; O17 | yes |
 | `commit_lifecycle/` | Pass (safety + liveness; batch safety) | 657,212 / 50,048 | O20, O21, O22 | in progress |
+| `sweep_worker_quiescence/` | Pass (2w, 3w, 3w+cancel; safety + liveness) | 594 / 7,027 / 8,587 | O23 | pending |
 
 ## 5. Coverage and limits
 

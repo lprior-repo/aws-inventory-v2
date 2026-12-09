@@ -4,15 +4,23 @@ Model of the AWS model-credentials cache:
   crates/aws/src/model_credentials/cache.rs        (Cache, Cached, read/publish)
   crates/aws/src/model_credentials.rs               (resolve/refresh/fetch, semaphores)
 
-Time: m is true monotonic time in ticks, 0..MaxT. The local wall clock is
-Wall == m + skew, where skew is changed by bounded Jump actions (wall-clock
-jumps). Provider expiries are absolute wall-clock ticks; AWS validity is
-modelled as "true time m < expiry".
+Time: m is true monotonic time in ticks, 0..MaxT, and is also the AWS clock:
+AWS validity is modelled as "true time m < expiry", and provider expiries
+(Exps) are on that same tick scale. The local wall clock is
+Wall == m + skew - SkewBase, where skew is changed by bounded Jump actions
+(wall-clock jumps). Local clock lag relative to AWS is -(skew - SkewBase).
 
 Concurrency: Callers resolve concurrently. Refresh admission is a counting
 semaphore (MaxWaiters, try_acquire -> Busy). Refresh is a 1-permit lock
 (holder). Provider calls are asynchronous and may stall until the deadline.
 Callers can be cancelled while waiting or while fetching.
+
+Modelling notes: Rust runs try_acquire and the first poll of refresh.acquire()
+without an await in between; the model splits them into Start and Acquire, so
+it also allows Tick interleavings there (a superset). With MaxWaiters = 1 a
+Waiting caller excludes any Fetching caller (both are admitted), so the refresh
+lock is never contended in CredentialsCache.cfg; CredentialsCache_Waiters2.cfg
+exercises contention.
 ***************************************************************************)
 EXTENDS Integers, FiniteSets
 
@@ -28,7 +36,7 @@ CONSTANTS
   Skews,         \* allowed values of skew; actual (wall - monotonic) = skew - SkewBase
   SkewBase,      \* offset so that cfg files need no negative literals
   MaxJumps,      \* wall-clock jump budget
-  Exps,          \* provider expiry choices (wall ticks); may contain NOEXP
+  Exps,          \* provider expiry choices (AWS-clock ticks, same scale as m); may contain NOEXP
   NOEXP          \* sentinel integer meaning "credentials never expire"
 
 VARIABLES
@@ -209,7 +217,8 @@ Finish(c) ==
         /\ res' = [res EXCEPT ![c] = "Expired"]
         /\ UNCHANGED servedExpired
 
-\* Future dropped while waiting for admission/lock: no state change.
+\* Future dropped while waiting for the refresh lock: no state change.
+\* No direct test in tests.rs (tests.rs:80-100 cancels during the provider call).
 CancelWaiting(c) ==
   /\ pc[c] = "Waiting"
   /\ pc' = [pc EXCEPT ![c] = "Idle"]

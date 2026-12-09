@@ -1,13 +1,13 @@
 TLC2 Version 2026.12.06.053005 (rev: ee917f6)
-Running breadth-first search Model-Checking with fp 71 and seed -3034708102337442222 with 24 workers on 24 cores with 7154MB heap and 64MB offheap memory [pid: 14560] (Windows 11 10.0 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Running breadth-first search Model-Checking with fp 108 and seed -8051532890748511136 with 2 workers on 24 cores with 7154MB heap and 64MB offheap memory [pid: 27888] (Windows 11 10.0 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
 Parsing file C:\Users\prior\Desktop\src\aws-inventory-v2\specs\tla\credentials_cache\CredentialsCache.tla
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-15880621455379096732\Integers.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-15880621455379096732\FiniteSets.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-15880621455379096732\_TLCTrace.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-15880621455379096732\Naturals.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-15880621455379096732\Sequences.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-15880621455379096732\TLC.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-15880621455379096732\TLCExt.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-18185072011991559505\Integers.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-18185072011991559505\FiniteSets.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-18185072011991559505\_TLCTrace.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-18185072011991559505\Naturals.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-18185072011991559505\Sequences.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-18185072011991559505\TLC.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-18185072011991559505\TLCExt.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
 Semantic processing of module Naturals
 Semantic processing of module Integers
 Semantic processing of module Sequences
@@ -19,23 +19,24 @@ Semantic processing of module CredentialsCache
 Linting of module TLCExt
 Linting of module _TLCTrace
 Linting of module CredentialsCache
-Starting... (2026-12-08 20:29:02)
+Starting... (2026-12-08 21:07:55)
 Implied-temporal checking--satisfiability problem has 2 branches.
 Computing initial states...
 Computed 2 initial states...
-Finished computing initial states: 3 distinct states generated at 2026-12-08 20:29:02.
-Checking 2 branches of temporal properties for the current state space with 291868 total distinct states at (2026-12-08 20:29:05)
-Finished checking temporal properties in 02s at 2026-12-08 20:29:08
-Progress(15) at 2026-12-08 20:29:08: 302,158 states generated (302,158 s/min), 145,938 distinct states found (145,938 ds/min), 73,414 states left on queue.
-Progress(21) at 2026-12-08 20:29:46: 5,221,980 states generated, 1,362,983 distinct states found, 0 states left on queue.
-Checking 2 branches of temporal properties for the complete state space with 2725966 total distinct states at (2026-12-08 20:29:46)
-Finished checking temporal properties in 01min 15s at 2026-12-08 20:31:02
+Finished computing initial states: 3 distinct states generated at 2026-12-08 21:07:56.
+Checking 2 branches of temporal properties for the current state space with 90160 total distinct states at (2026-12-08 21:07:59)
+Finished checking temporal properties in 02s at 2026-12-08 21:08:01
+Progress(10) at 2026-12-08 21:08:01: 88,168 states generated (88,168 s/min), 45,080 distinct states found (45,080 ds/min), 25,535 states left on queue.
+Progress(15) at 2026-12-08 21:09:01: 2,705,765 states generated (2,617,597 s/min), 921,449 distinct states found (876,369 ds/min), 255,367 states left on queue.
+Progress(21) at 2026-12-08 21:09:46: 5,221,980 states generated, 1,362,983 distinct states found, 0 states left on queue.
+Checking 2 branches of temporal properties for the complete state space with 2725966 total distinct states at (2026-12-08 21:09:46)
+Finished checking temporal properties in 01min 50s at 2026-12-08 21:11:37
 Model checking completed. No error has been found.
   Estimates of the probability that TLC did not check all reachable states
   because two distinct states had the same fingerprint:
   calculated (optimistic):  val = 2.9E-7
-  based on the actual fingerprints:  val = 2.1E-8
+  based on the actual fingerprints:  val = 4.3E-8
 5221980 states generated, 1362983 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 21.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 7 and the 95th percentile is 3).
-Finished in 02min 00s at (2026-12-08 20:31:02)
+Finished in 03min 42s at (2026-12-08 21:11:37)

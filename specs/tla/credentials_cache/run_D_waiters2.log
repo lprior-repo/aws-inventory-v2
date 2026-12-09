@@ -1,0 +1,35 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Running breadth-first search Model-Checking with fp 85 and seed 6697020789963623270 with 2 workers on 24 cores with 7154MB heap and 64MB offheap memory [pid: 28216] (Windows 11 10.0 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\Users\prior\Desktop\src\aws-inventory-v2\specs\tla\credentials_cache\CredentialsCache.tla
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-5407092332091129043\Integers.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-5407092332091129043\FiniteSets.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-5407092332091129043\_TLCTrace.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-5407092332091129043\Naturals.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-5407092332091129043\Sequences.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-5407092332091129043\TLC.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-5407092332091129043\TLCExt.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module CredentialsCache
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module CredentialsCache
+Starting... (2026-12-08 21:11:41)
+Implied-temporal checking--satisfiability problem has 2 branches.
+Computing initial states...
+Computed 2 initial states...
+Finished computing initial states: 3 distinct states generated at 2026-12-08 21:11:42.
+Checking 2 branches of temporal properties for the current state space with 104618 total distinct states at (2026-12-08 21:11:45)
+Finished checking temporal properties in 01s at 2026-12-08 21:11:46
+Progress(10) at 2026-12-08 21:11:46: 107,600 states generated (107,600 s/min), 52,311 distinct states found (52,311 ds/min), 30,695 states left on queue.
+Progress(14) at 2026-12-08 21:12:46: 2,802,550 states generated (2,694,950 s/min), 948,615 distinct states found (896,304 ds/min), 345,008 states left on queue.
+Checking 2 branches of temporal properties for the current state space with 3265998 total distinct states at (2026-12-08 21:13:46)
+Finished checking temporal properties in 01min 58s at 2026-12-08 21:15:44
+Progress(16) at 2026-12-08 21:15:44: 5,714,309 states generated (2,911,759 s/min), 1,633,004 distinct states found (684,389 ds/min), 340,325 states left on queue.
+Progress(21) at 2026-12-08 21:16:42: 8,567,350 states generated, 2,015,501 distinct states found, 0 states left on queue.
+Checking 2 branches of temporal properties for the complete state space with 4031002 total distinct states at (2026-12-08 21:16:42)

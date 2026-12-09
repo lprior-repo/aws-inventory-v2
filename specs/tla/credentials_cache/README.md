@@ -12,10 +12,11 @@ Files:
 | File | Purpose |
 |---|---|
 | `CredentialsCache.tla` | Spec (module `CredentialsCache`) |
-| `CredentialsCache.cfg` | Main config: 2 callers, safety + liveness. **Passes.** |
+| `CredentialsCache.cfg` | Main config: 2 callers, MaxWaiters 1 (refresh lock never contended, see Coverage), safety + liveness. **Passes.** |
+| `CredentialsCache_Waiters2.cfg` | Same as main with MaxWaiters 2: real lock contention, coalesced hits. Safety + liveness. **Passes.** |
 | `CredentialsCache_SkewLag.cfg` | Local wall clock may lag provider clock by 2 ticks, `refresh_before_expiry` = 1 tick. **Violates `NoExpiredServe`.** |
 | `CredentialsCache_FinishWindow.cfg` | Diagnostic invariant `FinishWindow`. **Violates, as expected.** |
-| `run_A.log`, `run_B_skewlag.log`, `run_C_finishwindow.log` | Raw TLC output |
+| `run_A.log`, `run_D_waiters2.log`, `run_B_skewlag.log`, `run_C_finishwindow.log` | Raw TLC output |
 
 Run: `tlc CredentialsCache.tla CredentialsCache.cfg` (or pass one of the other cfgs as the second argument).
 
@@ -23,7 +24,7 @@ Run: `tlc CredentialsCache.tla CredentialsCache.cfg` (or pass one of the other c
 
 - `m` is true monotonic time, ticks `0..MaxT`. `Tick` advances it.
 - Local wall clock is `Wall == m + skew - SkewBase`. `Jump` changes `skew` (budget `MaxJumps`). This covers both forward and backward wall-clock jumps, before or after a fetch.
-- Provider expiries (`Exps`) are wall-clock ticks. AWS-side validity is "true time `m` < expiry", which is what `NoExpiredServe` checks.
+- `m` is also the AWS clock. Provider expiries (`Exps`) are on that same tick scale, and AWS-side validity is "true time `m` < expiry", which is what `NoExpiredServe` checks. Local lag behind AWS is `-(skew - SkewBase)`.
 
 ## States
 
@@ -49,10 +50,10 @@ Globals: `holder` (refresh permit, 0 = free), `servedExpired` (ghost: credential
 | `ProviderReturn(c)` | Fetching -> Finishing / Idle | `m < deadline`; nondeterministic outcome | Provider error -> publish `Failed(Provider)`; BadCreds -> `Failed(InvalidCreds)`; expiry `e` with `e - RB > wall` -> publish `Ready` (refM = m + (e - RB - wall)); otherwise -> publish `Failed(Expired)`. Releases permit. | model_credentials.rs:170-177, 163-167; cache.rs:28-62 (Cached::new), 118-145 (publish), error.rs:122-150 |
 | `FetchTimeout(c)` | Fetching -> Idle | `m >= deadline` during provider call | publish `Failed(Timeout)` (timeout is stored, backoff applies). Releases permit. | model_credentials.rs:171-174, 162-167 |
 | `Finish(c)` | Finishing -> Idle | always enabled | second `try_cached`: `Hit` -> Served; `Err` -> cached error; `Miss` -> `Expired` | model_credentials.rs:117-122 |
-| `CancelWaiting(c)` | Waiting -> Idle | future dropped while awaiting permit | Permits released, no state change | async drop; tests.rs:80-100 |
+| `CancelWaiting(c)` | Waiting -> Idle | future dropped while awaiting the refresh lock | Permits released, no state change | async drop (model_credentials.rs:150). No direct test; tests.rs:80-100 covers cancellation during the provider call only |
 | `CancelFetching(c)` | Fetching -> Idle | future dropped during provider call | Permits released, nothing published | tests.rs:80-100 |
 | `Tick` | m -> m+1 | `m < MaxT` | | (model clock) |
-| `Jump` | skew -> skew' | `jumps < MaxJumps` | wall-clock jump | tests.rs:190-233 (wall-clock behaviour the tests cover) |
+| `Jump` | skew -> skew' | `jumps < MaxJumps` | wall-clock jump | tests.rs:189-233 (wall-clock test; see Finding 1 for what it does and does not isolate) |
 
 Read semantics (`Lookup`): `Hit` iff `Ready && m < refM && (wallRef = NOEXP || wall < wallRef)` (cache.rs:64-66, 110); `Err` iff `Failed && m < retryAt` (cache.rs:111-113); otherwise `Miss` (cache.rs:114).
 
@@ -78,7 +79,9 @@ Diagnostic (expected to fail): `FinishWindow` (every caller in `Finishing` still
 | `CredentialsCache_SkewLag.cfg` | **`NoExpiredServe` violated** (depth 7, 1,838 distinct) | | Same, but Skews {-2..1} (lag up to 2 > RB 1). See finding 1. |
 | `CredentialsCache_FinishWindow.cfg` | `FinishWindow` violated (depth 5) | | Expected. Shows the window in finding 2. |
 
-Model-checked with 2 callers, not 3. A 3-caller run exceeded 19.8M distinct states in about 2 minutes and was stopped. Two callers with one admission slot still cover the concurrent-waiter, coalesced-hit, `Busy`, and cancellation paths.
+Model-checked with 2 callers, not 3. A 3-caller run exceeded 19.8M distinct states in about 2 minutes and was stopped (reported by the author; the log is not in this directory and the run was not repeated in review).
+
+Coverage limit of `CredentialsCache.cfg`: with `MaxWaiters = 1`, admission (`Waiting` + `Fetching`) holds at most one caller, so no caller can be `Waiting` while another holds the refresh lock. The lock is therefore never contended, `SingleRefresh` and `LockConsistency` cannot be violated there, and the concurrent-waiter path (`Acquire` blocked by `holder`, `LockTimeout` with a holder) is unreachable. The coalesced-hit path (`Acquire` -> `Hit` because another refresher published) is also unreachable with one slot, since publishing requires `Fetching`. The only way to reach `Acquire` -> `Hit` with one slot is a backward wall jump while waiting. `CredentialsCache_Waiters2.cfg` (`MaxWaiters = 2`) exercises real contention; see Review.
 
 ## Findings
 
@@ -88,22 +91,26 @@ The refresh deadline is computed from the local wall clock at fetch time: `ttl =
 
 Counterexample (`CredentialsCache_SkewLag.cfg`): at m=2 with local clock 2 ticks behind, the provider returns `exp=2`. Wall reading is 0, `wallRef = 1`, `refM = 3`. At m=2, `Finish` serves the entry, and AWS time 2 is the expiry.
 
-Relevant bounds: `CredentialCacheOptions::validate` checks only `refresh_before_expiry <= 900s` (options.rs:32). Zero is accepted, so with `refresh_before_expiry = 0` any local lag at all produces this. The default is 60s (options.rs:20). The monotonic bound does not protect against this, because it is derived from the same skewed wall reading. Only backward wall jumps after the fetch are covered, and the `wall_clock_moves_in_either_direction` test covers that case.
+Relevant bounds: the only check on `refresh_before_expiry` is `<= 900s` (options.rs:32); there is no lower bound, so `0` is accepted. The default is 60s (options.rs:20). The monotonic bound does not protect against a lag at fetch time, because `refresh_at` is derived from the same skewed wall reading: with lag `L` and margin `RB`, `refM` lands at `expiry + L - RB`, so the entry is served past expiry whenever `L > RB`. With `RB = 0` any lag of one tick or more violates (checked with a scratch config, RB 0 and lag 1, see Review).
+
+Wall jumps after the fetch are handled as follows. A forward jump makes `wall >= wallRef`, so the entry is refetched early. A backward jump cannot extend the lifetime, because `refM` is fixed at fetch time and the monotonic check still applies. The `wall_clock_moves_in_either_direction` test (tests.rs:189-233) checks both directions, but its backward-jump case also has the monotonic deadline expired, so it does not isolate the backward case.
 
 Possible mitigations: document and enforce a minimum refresh margin relative to expected clock error; or size the refresh margin from provider-supplied expiry only after validating local clock sanity.
 
 **2. Low severity: `resolve` can return a spurious `Expired` error after a successful refresh.** (model: `FinishWindow`)
 
-After `refresh()` publishes a `Ready` entry, `resolve` re-reads the cache (model_credentials.rs:117-122). If the entry has aged out in between (e.g. the provider returned credentials with less than one tick of life left beyond `refresh_before`), the caller gets `Expired`. The entry is not marked `Failed`, so the next call refetches. No safety property is violated. The fix would be to return the just-fetched `Cached.raw` from `refresh()` rather than re-reading. Impact is likely negligible with default options (60s margin), but the window is real.
+After `refresh()` publishes a `Ready` entry, `resolve` re-reads the cache (model_credentials.rs:121-122). The entry is only admitted when its freshness window is non-empty (`ttl >= 1 tick`, cache.rs:44-49), so the re-read can miss only if that window closes before the re-read: time passes between publish and re-read, or the wall clock moves forward. In the Rust code there is no `.await` between publish and re-read, so this needs real elapsed time (e.g. preemption) and an expiry very close to `refresh_before`. When it happens the caller gets `Expired`. The entry is not marked `Failed`, so the next call refetches. No safety property is violated. The fix would be to return the just-fetched `Cached.raw` from `refresh()` rather than re-reading. Impact is negligible with default options (60s margin), but the window is real.
 
-**3. Verified (no violation):** with local clock error within `refresh_before_expiry`, `NoExpiredServe`, `SingleRefresh`, `LockConsistency`, `AdmissionBound`, and `NoFetchInBackoff` all hold, and `Progress` holds under weak fairness. This includes wall-clock jumps in either direction after the fetch, cancellation at both await points, and timeouts.
+**3. Verified (no violation):** with local clock error within `refresh_before_expiry`, `NoExpiredServe`, `SingleRefresh`, `LockConsistency`, `AdmissionBound`, and `NoFetchInBackoff` all hold in `CredentialsCache.cfg` and `CredentialsCache_Waiters2.cfg`, and `Progress` holds under weak fairness. This includes wall-clock jumps after the fetch, cancellation at both await points, and timeouts. `SingleRefresh` and `LockConsistency` are only non-trivial in `Waiters2` (see Coverage limit above).
 
 ## Simplifications
 
 - Time is in integer ticks. `Wall = m + skew - SkewBase` with no drift.
 - AWS's clock is modelled as true time `m`. Provider expiry choices are a small set.
 - `min(86400)` TTL cap and `configuration_timeout` (only applies in `load`, not the cache) are omitted.
-- Tokio `timeout_at` polls its inner future first, so a provider that completes at the exact deadline instant could succeed. The model makes the deadline strict (`m < dl` for success, `m >= dl` for timeout).
+- Deadline instant: the model makes the deadline strict (`m < dl` for success, `m >= dl` for timeout). If `timeout_at` polls its inner future before checking the timer, as I believe tokio does, then a provider or lock that becomes ready exactly at the deadline would succeed in Rust. I could not check this in the sandbox (no tokio source in the local cargo registry), so this is an unverified assumption. It is the only known strictness in the deadline handling.
+- `try_acquire` (Start) and the first poll of `refresh.acquire()` (Acquire) are separate steps in the model. Rust has no `await` between them, so the model adds Tick interleavings there. This is a superset and does not affect the safety results.
+- `fallback_on_interrupt` and `provide_credentials` (model_credentials.rs:180-204) serve from the cache under the same `Hit` guard as `Start`, so they add no states. The fleet wrapper `TargetCredentials` (crates/fleet/src/runner/credentials.rs:192-206) adds its own `credential_refresh` tracker gate before calling `resolve`. That gate is outside this model.
 - Error kinds are a finite set; the message text, `Failure::error` replay details, and `is_retryable` semantics are abstracted.
 - `publish` returning `CacheUnavailable` on checked-add overflow (cache.rs:134-137) is not modelled.
 - Roles (`roles.rs`), the sweep feature, and the `Mode` test provider are not modelled.

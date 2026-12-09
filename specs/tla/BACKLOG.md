@@ -10,7 +10,7 @@ or covered elsewhere.
 
 | # | Protocol | Source | Status |
 |---|---|---|---|
-| 1 | Sweep worker quiescence / lost-wakeup (Notify) | `crates/sweep/src/execution/draining/parallel/activity.rs` | modelling → `sweep_worker_quiescence/` |
+| 1 | Sweep worker quiescence / lost-wakeup (Notify) | `crates/sweep/src/execution/draining/parallel/activity.rs` | done → `sweep_worker_quiescence/` (pass) |
 | 2 | Sweep page admission + biased commit/stage race + permit handoff | `crates/sweep/src/execution/draining/admission.rs` | modelling → `sweep_page_admission/` |
 | 3 | Sweep page-slot reservation + claim coalescing | `crates/sweep/src/execution/shared.rs:290-380`, `draining.rs:178-224` | modelling → `sweep_page_slots/` |
 | 4 | Sweep shutdown / cancellation drain | `crates/sweep/src/execution/draining/settlement.rs`, `parallel.rs` | modelling → `sweep_shutdown/` |
