@@ -14,8 +14,8 @@ pub(super) fn operations() -> Result<Vec<Entry>, NameError> {
         transit_gateway_network_function_attachments()?,
         virtual_edge_network_gateway_allowed_advertisements()?,
         virtual_edge_network_gateway_route_table_associations()?,
-        virtual_edge_network_gateway_route_table_fib()?,
-        virtual_edge_network_gateway_route_table_rib()?,
+        virtual_edge_network_gateway_route_table("DescribeVirtualEdgeNetworkGatewayRouteTableFib")?,
+        virtual_edge_network_gateway_route_table("DescribeVirtualEdgeNetworkGatewayRouteTableRib")?,
         virtual_edge_network_gateway_route_tables()?,
         virtual_edge_network_gateway_routes()?,
         virtual_edge_network_gateways()?,
@@ -123,32 +123,9 @@ fn virtual_edge_network_gateway_route_table_associations() -> Result<Entry, Name
     ))
 }
 
-fn virtual_edge_network_gateway_route_table_fib() -> Result<Entry, NameError> {
+fn virtual_edge_network_gateway_route_table(operation: &'static str) -> Result<Entry, NameError> {
     Ok((
-        "DescribeVirtualEdgeNetworkGatewayRouteTableFib",
-        OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            scope: Some(Scope::Region),
-            items: Some(ItemSelector::parse("VirtualEdgeNetworkGatewayRoutes")?),
-            identity: Some(destination_identity()?),
-            paginator: Some(super::required_next_token()?),
-            bind: [(
-                path("VirtualEdgeNetworkGatewayRouteTableId")?,
-                Binding::From {
-                    operation: name("DescribeVirtualEdgeNetworkGatewayRouteTables")?,
-                    path: path("VirtualEdgeNetworkGatewayRouteTableId")?,
-                },
-            )]
-            .into_iter()
-            .collect(),
-            ..empty()
-        },
-    ))
-}
-
-fn virtual_edge_network_gateway_route_table_rib() -> Result<Entry, NameError> {
-    Ok((
-        "DescribeVirtualEdgeNetworkGatewayRouteTableRib",
+        operation,
         OperationOverlay {
             class: Some(OverlayClass::Expand),
             scope: Some(Scope::Region),
