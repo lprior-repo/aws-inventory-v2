@@ -29,3 +29,9 @@ Pinned TLC ee917f6:
 - NativeSnapshot_reinsert_error.cfg: returning an ordinary post-take error with restored ownership violates source-fidelity invariant PostTakeErrorExhausts at 155 distinct.
 
 Re-run with java -jar tla2tools.jar -workers 1 -config CONFIG NativeSnapshot.tla. No database, cancellation-timing harness, AWS, or native build run. Time is symbolic; completion at the deadline is nondeterministic. Does not assert driver cancellation completion, PostgreSQL cleanup timing, serialization correctness, cryptographic guarantees, frame/pool resource release timing or full-crate parity.
+
+## Separate live-page receipt boundary
+
+`LivePageDelivery` checks one public `Reader::live_page` call. The native ownership model above does not prove when an encoded page becomes a public result. `reader.rs:117–127` opens an internal snapshot, builds the page and next cursor (`reader.rs:211–230`), then awaits the consuming `native.rs:186–192` finish before returning `Ok(result)`. The biased cancellation branch in `error.rs:74–85` can withhold the page before or during finish; that does not tell the caller the database transaction outcome.
+
+The positive configuration passed TLC (8 distinct states). `LivePageDelivery_early.cfg` reports the expected `ReceiptRequiresFinish` violation for exposing the page at encode; `LivePageDelivery_reach.cfg` intentionally negates reachability and confirms the finished success path. This finite abstraction does not prove timeout bounds, release behavior, or stable data across separate calls. Cursor compatibility remains in NativeSnapshot. No Rust behavior changed.

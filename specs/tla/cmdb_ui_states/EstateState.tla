@@ -28,10 +28,15 @@ Worker event model (from apply_refresh, queries.rs:40-72):
   Err              -> Snapshot{error}; NO estate event          (queries.rs:55-58)
   Ok, Reloaded     -> Snapshot{ok}; NO estate event             (queries.rs:51-54)
   Ok, Reclassified -> Snapshot{ok} + Estate{nodes?, error?}    (queries.rs:46-50; Estate built 126-138)
-  Reloaded is only possible after a classification (Deployed::is_stale is true when
-  revision is None, worker/estate.rs:57-59), so the model guards it with `loaded`.
-  Deliveries are revision-gated (protocol.rs:53-66, runner.rs:139-141): a refresh
-  superseded by a newer one is dropped, so at most one delivery is pending (`pending`).
+  Reloaded needs worker-local classification (Deployed::is_stale, estate.rs:57-59),
+  not an estate already applied by the UI.
+  Only the Snapshot is revision-gated. After the worker accepts a reclassification,
+  it emits the Snapshot with the page revision and publishes an unversioned Estate
+  on the same database session (runner.rs:139-151, protocol.rs:53-66).
+  The two calls are separate: UI may drain the Snapshot first, or a newer refresh
+  may supersede only the Snapshot. The model tracks one latest page delivery and
+  coalesces pending Estate payloads to one representative (protocol.rs:79-106).
+  Non-goals: exact channel capacity/timing, cancellation, and worker/session changes.
 
 Enqueue failure (request_filter -> worker.refresh -> try_reserve error) does not bump
 the revision, so an earlier pending delivery stays valid (worker.rs:215-226).
@@ -54,9 +59,13 @@ VARIABLES
   users,      \* user refreshes so far
   pending,    \* the latest refresh has been enqueued and its delivery not yet applied
   morePending,\* data.more_pending: a next-page request is outstanding
-  hasMore     \* data.has_more (continuation cursor for the current filter)
+  hasMore,    \* data.has_more (continuation cursor for the current filter)
+  classified, \* worker-local classification accepted, independent of UI application
+  snapshotReady, \* the current refresh has an accepted reclassified Snapshot
+  estatePending, \* the worker owes an unversioned same-session Estate delivery
+  supersededEstate \* ghost: this pending Estate lost its paired Snapshot to a newer filter
 
-vars == <<loaded, hasNodes, estErr, invErr, loading, users, pending, morePending, hasMore>>
+vars == <<loaded, hasNodes, estErr, invErr, loading, users, pending, morePending, hasMore, classified, snapshotReady, estatePending, supersededEstate>>
 
 (* inventory_error() hides the stored error while loading or paging (data/mod.rs:232-238) *)
 Invisible == invErr /\ ~loading /\ ~morePending
@@ -78,6 +87,7 @@ Init ==
   /\ invErr = FALSE /\ loading = TRUE /\ users = 0
   /\ pending = TRUE                   \* worker start: initial_refresh (runner.rs:155-164)
   /\ morePending = FALSE /\ hasMore = FALSE
+  /\ classified = FALSE /\ snapshotReady = FALSE /\ estatePending = FALSE /\ supersededEstate = FALSE
 
 (* A user refresh (or filter change) that enqueues successfully.
    apply_filter_enqueue_result Ok: set_filter, set_error(None), set_loading(true)
@@ -87,7 +97,9 @@ UserLoadOk ==
   /\ users < MaxLoads
   /\ users' = users + 1
   /\ loading' = TRUE /\ invErr' = FALSE /\ pending' = TRUE
-  /\ UNCHANGED <<loaded, hasNodes, estErr, morePending, hasMore>>
+  /\ snapshotReady' = FALSE
+  /\ supersededEstate' = (supersededEstate \/ (snapshotReady /\ estatePending))
+  /\ UNCHANGED <<loaded, hasNodes, estErr, morePending, hasMore, classified, estatePending>>
 
 (* A user refresh whose enqueue fails (try_reserve error): set_loading(false) and
    set_error(Some) (table/state.rs:15-19). No revision bump: a pending delivery
@@ -96,13 +108,13 @@ UserLoadFail ==
   /\ users < MaxLoads
   /\ users' = users + 1
   /\ loading' = FALSE /\ invErr' = TRUE
-  /\ UNCHANGED <<loaded, hasNodes, estErr, pending, morePending, hasMore>>
+  /\ UNCHANGED <<loaded, hasNodes, estErr, pending, morePending, hasMore, classified, snapshotReady, estatePending, supersededEstate>>
 
 (* begin_more, data/mod.rs:172-178: only when not loading and a cursor exists *)
 BeginMore ==
   /\ ~loading /\ hasMore /\ ~morePending
   /\ morePending' = TRUE
-  /\ UNCHANGED <<loaded, hasNodes, estErr, invErr, loading, users, pending, hasMore>>
+  /\ UNCHANGED <<loaded, hasNodes, estErr, invErr, loading, users, pending, hasMore, classified, snapshotReady, estatePending, supersededEstate>>
 
 (* UI reserves a page via begin_more; if the worker is absent or the
    channel rejects load_more, request_more immediately applies an error with
@@ -112,36 +124,47 @@ BeginMore ==
 BeginMoreRejected ==
   /\ ~loading /\ hasMore /\ ~morePending
   /\ morePending' = FALSE /\ hasMore' = FALSE /\ invErr' = TRUE
-  /\ UNCHANGED <<loaded, hasNodes, estErr, loading, users, pending>>
+  /\ UNCHANGED <<loaded, hasNodes, estErr, loading, users, pending, classified, snapshotReady, estatePending, supersededEstate>>
 
 (* Snapshot{error}, no estate event (queries.rs:55-58; table/state.rs:37-55).
    apply_snapshot_data: set_loading(false), replace_page(.., false) (clears more_pending
    and has_more), set_error(Some). *)
 SnapshotErr ==
-  /\ pending
+  /\ pending /\ ~snapshotReady
   /\ pending' = FALSE /\ loading' = FALSE /\ invErr' = TRUE
   /\ morePending' = FALSE /\ hasMore' = FALSE
-  /\ UNCHANGED <<loaded, hasNodes, estErr, users>>
+  /\ UNCHANGED <<loaded, hasNodes, estErr, users, classified, snapshotReady, estatePending, supersededEstate>>
 
 (* Snapshot{ok}, estate unchanged (queries.rs:51-54). Needs a prior classification. *)
 SnapshotOkReloaded ==
-  /\ pending /\ loaded
+  /\ pending /\ ~snapshotReady /\ classified
   /\ pending' = FALSE /\ loading' = FALSE /\ invErr' = FALSE
   /\ morePending' = FALSE /\ hasMore' \in BOOLEAN
-  /\ UNCHANGED <<loaded, hasNodes, estErr, users>>
+  /\ UNCHANGED <<loaded, hasNodes, estErr, users, classified, snapshotReady, estatePending, supersededEstate>>
 
-(* Snapshot{ok} + Estate{nodes, error} in one batch (queries.rs:46-50, 126-138).
-   Which estate (empty or not, with or without an estate error) is free. *)
+(* Worker accepts the current reclassification (runner.rs:139-145,
+   queries.rs:46-50). The ESTATE obligation survives any later filter change. *)
+WorkerAcceptReclassified ==
+  /\ pending /\ ~snapshotReady
+  /\ classified' = TRUE /\ snapshotReady' = TRUE /\ estatePending' = TRUE
+  /\ supersededEstate' = FALSE
+  /\ UNCHANGED <<loaded, hasNodes, estErr, invErr, loading, users, pending, morePending, hasMore>>
+
+(* The current revision's Snapshot may be drained before Estate is observed. *)
 SnapshotOkReclassified ==
-  /\ pending
-  /\ \E n \in BOOLEAN : \E e \in BOOLEAN : \E m \in BOOLEAN :
-       /\ loaded' = TRUE
-       /\ hasNodes' = n
-       /\ estErr' = e
-       /\ hasMore' = m
+  /\ pending /\ snapshotReady
   /\ pending' = FALSE /\ loading' = FALSE /\ invErr' = FALSE
-  /\ morePending' = FALSE
-  /\ UNCHANGED users
+  /\ morePending' = FALSE /\ hasMore' \in BOOLEAN /\ snapshotReady' = FALSE
+  /\ UNCHANGED <<loaded, hasNodes, estErr, users, classified, estatePending, supersededEstate>>
+
+(* Estate is not filter-revision scoped. We abstract its send and eventual
+   drain. The earlier Snapshot must already have been drained or superseded.
+   A prior applied estate can remain visible while this update is pending. *)
+EstateDeliver ==
+  /\ estatePending /\ ~snapshotReady
+  /\ loaded' = TRUE /\ hasNodes' \in BOOLEAN /\ estErr' \in BOOLEAN
+  /\ estatePending' = FALSE /\ supersededEstate' = FALSE
+  /\ UNCHANGED <<invErr, loading, users, pending, morePending, hasMore, classified, snapshotReady>>
 
 (* The worker's answer to a next-page request is applied only when no newer refresh
    is pending (protocol.rs:53-66 drops stale revisions). apply_more (data/mod.rs:181-205):
@@ -154,15 +177,16 @@ PageMoreDeliver ==
        /\ invErr' = ~ok
        /\ hasMore' = m
   /\ morePending' = FALSE
-  /\ UNCHANGED <<loaded, hasNodes, estErr, loading, users, pending>>
+  /\ UNCHANGED <<loaded, hasNodes, estErr, loading, users, pending, classified, snapshotReady, estatePending, supersededEstate>>
 
 \* Worker deliveries: the outcome of the latest refresh
 WorkerDeliver == SnapshotErr \/ SnapshotOkReloaded \/ SnapshotOkReclassified
 
-Next == UserLoadOk \/ UserLoadFail \/ BeginMore \/ WorkerDeliver \/ PageMoreDeliver \/ BeginMoreRejected
+Next == UserLoadOk \/ UserLoadFail \/ BeginMore \/ WorkerDeliver \/ PageMoreDeliver
+        \/ BeginMoreRejected \/ WorkerAcceptReclassified \/ EstateDeliver
 
 Spec == Init /\ [][Next]_vars
-          /\ WF_vars(WorkerDeliver) /\ WF_vars(PageMoreDeliver)
+          /\ WF_vars(WorkerDeliver) /\ WF_vars(PageMoreDeliver) /\ WF_vars(EstateDeliver)
 
 -----------------------------------------------------------------------------
 (* Invariants *)
@@ -171,6 +195,8 @@ TypeOK ==
   /\ loaded \in BOOLEAN /\ hasNodes \in BOOLEAN /\ estErr \in BOOLEAN
   /\ invErr \in BOOLEAN /\ loading \in BOOLEAN /\ users \in 0..MaxLoads
   /\ pending \in BOOLEAN /\ morePending \in BOOLEAN /\ hasMore \in BOOLEAN
+  /\ classified \in BOOLEAN /\ snapshotReady \in BOOLEAN /\ estatePending \in BOOLEAN
+  /\ supersededEstate \in BOOLEAN
   /\ Shown \in Shows
 
 \* Nodes only come from an applied Estate event, which also sets loaded
@@ -191,8 +217,18 @@ FailedHasError == (Shown = "Failed") => AnyErr
 \* A loading flag always has a delivery to wait for (so Loading can resolve)
 LoadingImpliesPending == loading => pending
 
-\* A continuation cursor only exists after an applied estate-carrying snapshot
-HasMoreImpliesLoaded == hasMore => loaded
+\* A page cursor and the applied estate both need worker-classified data.
+HasMoreImpliesClassified == hasMore => classified
+LoadedImpliesClassified == loaded => classified
+ReclassifiedSnapshotIsCurrent == snapshotReady => pending
+PendingEstateWasClassified == (estatePending => classified) /\ (supersededEstate => estatePending)
+
+\* Diagnostic only: the old atomicity assertion excludes an ordinary split drain.
+NoCursorBeforeFirstEstate == hasMore => loaded
+\* Reachability control: an already prepared Estate can apply for the first time
+\* while its companion Snapshot was dropped and the latest refresh is pending.
+NoFirstEstateAfterSupersession ==
+  [][(EstateDeliver /\ supersededEstate /\ pending) => loaded]_vars
 
 \* Action property: loaded never reverts to false
 LoadedMonotone == [][loaded => loaded']_vars
