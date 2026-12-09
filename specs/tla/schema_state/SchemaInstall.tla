@@ -22,9 +22,13 @@ Dig(i) == IF Mode = "mismatch" /\ i = "i2" THEN "d2" ELSE "d1"
 Batches  == {{"k1", "k2"}, {"k3"}}
 Kinds    == UNION Batches
 
-\* Extension steps (extensions.rs). Each is idempotent and independently
-\* committed; a crash mid-step is modelled as the step not having happened.
-ExtSteps == {"legacy", "dispersed", "cursor"}
+\* Extension steps (extensions.rs ensure, :69-105). Each is idempotent and
+\* independently committed; a crash mid-step is modelled as the step not having
+\* happened. On a fresh install the shared DDL (shared.rs TABLES) already creates
+\* every index, so ensure is a no-op there; the steps matter for upgrades.
+\*   legacy     :189-222   dispersed :172-187   cursor, edge :112-170
+\*   tagsrc     :226-231
+ExtSteps == {"legacy", "dispersed", "cursor", "edge", "tagsrc"}
 
 Phases == {"idle", "fresh", "populate", "ext", "publish", "done", "refused"}
 
@@ -55,8 +59,11 @@ Init ==
     /\ phase = [i \in Installers |-> "idle"]
     /\ crashes = 0
 
-\* schema.rs:82-88 (state read + plan). Snapshot is taken here, without a lock,
-\* and used later: this is the TOCTOU window the model exposes.
+\* schema.rs:82-88 (state read + plan). The real snapshot is several separate
+\* autocommit statements (state(): schema.rs:55-74; digest: schema.rs:85), so it
+\* is not one atomic read. Modelled as one atomic read; the state only moves
+\* Absent -> Incomplete -> Ready and the digest never changes, so the modelled
+\* snapshot can only be stale, which is the TOCTOU window the model exposes.
 Read(i) ==
     /\ phase[i] = "idle"
     /\ phase' = [phase EXCEPT ![i] = PlanFor(i)]
@@ -97,7 +104,9 @@ PopulateDone(i) ==
 \* extensions.rs:69-105 ensure: each missing step runs (legacy: :189-222 under
 \* the kinds lock with a re-check; dispersed: :172-187 with NOWAIT SHARE lock;
 \* cursor/edge: :112-170 concurrent index under a session advisory lock with
-\* a re-check). The re-check means a step that is already done is a no-op.
+\* a re-check; tagsrc: :226-231 ADD COLUMN IF NOT EXISTS). The re-check means a
+\* step that is already done is a no-op. A NOWAIT failure is an error return
+\* from ensure, not a retry; it is not modelled here (see README).
 ExtStep(i, s) ==
     /\ phase[i] = "ext"
     /\ s \notin ext

@@ -3,7 +3,7 @@
 (* Model of crates/engine/src/cadence/scheduler.rs (Scheduler) together    *)
 (* with the serve loop in crates/engine/src/cadence/serve.rs that drives   *)
 (* it. Each Rust step is one TLA+ action; the environment clock            *)
-(* (serve.rs:19 Environment::now, serve.rs:22 sleep_until) is modelled by  *)
+(* (serve.rs:12 Environment::now, serve.rs:15 sleep_until) is modelled by  *)
 (* Tick and SleepUntilDue. Profile run outcomes are nondeterministic.      *)
 (***************************************************************************)
 EXTENDS Naturals, Integers, Sequences, FiniteSets, TLC
@@ -15,7 +15,9 @@ CONSTANTS
   MaxPasses   \* bound on passes started (model-checking only; CONSTRAINT)
 
 ASSUME Interval \in Nat \ {0}                  \* interval_millis rejects 0 (scheduler.rs:206)
-ASSUME Profiles # {} /\ Profiles \subseteq 1..9 \* check_profiles (scheduler.rs:212)
+\* Model-only restriction: KeyOf encodes the profile as one digit. Rust profiles
+\* are 0-based indices 0..n-1 with 1 <= n <= 64 (check_profiles, scheduler.rs:212-217).
+ASSUME Profiles # {} /\ Profiles \subseteq 1..9
 
 VARIABLES
   now,         \* environment clock (Millis)
@@ -74,7 +76,7 @@ Init ==
 
 (* ---- clock (environment) ------------------------------------------------ *)
 
-Tick ==                                  \* Environment::now advancing (serve.rs:19)
+Tick ==                                  \* Environment::now advancing (serve.rs:12; read at serve.rs:51,57,70)
   /\ now < MaxNow
   /\ now' = now + 1
   /\ UNCHANGED <<phase, idleDue, nextDue, passes, order, cursor, deferred,
@@ -96,7 +98,7 @@ StartPass ==
   /\ progressed' = FALSE
   /\ UNCHANGED <<now, idleDue, last>>
 
-\* scheduler.rs:168 (Idle, now < due) -> Action::Sleep{until}; serve.rs:69-73
+\* scheduler.rs:168 (Idle, now < due) -> Action::Sleep{until}; serve.rs:62-66
 \* sleeps and, on Wake::Elapsed, the clock reaches `until`.
 SleepUntilDue ==
   /\ phase = "Idle"
@@ -106,7 +108,7 @@ SleepUntilDue ==
                  progressed, last>>
 
 \* scheduler.rs:174 (Pass, cursor has a profile) -> Action::Run{profile};
-\* serve.rs:74-77 runs it and calls record. The four record() arms follow.
+\* serve.rs:67-70 runs it and calls record. The four record() arms follow.
 RunGuard == phase = "Pass" /\ cursor <= Len(order)
 
 \* scheduler.rs:140-145: Completed sets progressed and last_completed[p] = now.
@@ -165,15 +167,15 @@ EndPass ==
   /\ idleDue' = nextDue
   /\ UNCHANGED <<now, nextDue, passes, order, cursor, deferred, progressed, last>>
 
-\* scheduler.rs:153-155 request_stop, called from serve.rs:61-63 (stop flag)
-\* and serve.rs:70-72 (sleep woke with Wake::Stop). Any non-Stopped phase.
+\* scheduler.rs:153-155 request_stop, called from serve.rs:54-56 (stop flag)
+\* and serve.rs:63-65 (sleep woke with Wake::Stop). Any non-Stopped phase.
 RequestStop ==
   /\ phase # "Stopped"
   /\ phase' = "Stopped"
   /\ UNCHANGED <<now, idleDue, nextDue, passes, order, cursor, deferred,
                  progressed, last>>
 
-\* scheduler.rs:167 (Stopped => Action::Stop) and serve.rs:64-68 return.
+\* scheduler.rs:167 (Stopped => Action::Stop) and serve.rs:58-61 return.
 Done ==
   /\ phase = "Stopped"
   /\ UNCHANGED vars
@@ -237,14 +239,21 @@ PassBound == passes <= MaxPasses
 \* ---- Candidate property (not part of the main cfg) -----------------------
 \* Intended-spacing reading: after the scheduler goes Idle, every profile
 \* completed in this run should be at least Interval after its completion.
-\* The code instead measures Interval from pass START (scheduler.rs:190).
+\* The code instead measures Interval from pass START (scheduler.rs:190), and
+\* cadence.rs:153-240 pins that pass-start cadence (starts at 0,100,200; overrun
+\* starts at once; missed intervals not replayed). So this is a stricter contract
+\* than the code's, not a defect the tests contradict.
 NextDueNotBeforeCompletion ==
   (phase = "Idle") =>
     \A p \in Profiles : (last[p] >= 0) => (idleDue >= last[p] + Interval)
 
 \* ---- Reachability probes (cfg expects these VIOLATED; proves non-vacuity) -
 ProbeStopped == phase # "Stopped"
-ProbeRequeued == ~(phase = "Pass" /\ cursor = 1 /\ passes >= 2 /\ Len(order) >= 1 /\ progressed = FALSE /\ deferred = <<>>)
+\* A round that was requeued has fewer than |Profiles| entries (deferred is a
+\* strict subset of the processed round, since at least one entry progressed).
+\* A fresh pass always has all of them. (The earlier probe matched a fresh pass
+\* start and so did not prove the requeue path reachable.)
+ProbeRequeued == ~(phase = "Pass" /\ Len(order) < Cardinality(Profiles))
 ProbeDeferredPending == ~(phase = "Pass" /\ progressed /\ deferred # <<>>)
 
 =============================================================================

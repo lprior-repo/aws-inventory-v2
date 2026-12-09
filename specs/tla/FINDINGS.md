@@ -183,7 +183,7 @@ let `ensure_reader` restart a dead reader.
 
 | # | Area | Behaviour | Source |
 |---|---|---|---|
-| D1 | Cadence scheduler | Pass spacing measured from pass **start**, not completion: a profile completed late in a long pass can re-run < `interval` after it completed. TLC counterexample in `cadence_scheduler/tlc_candidate_spacing.log`. | `crates/engine/src/cadence/scheduler.rs:177,190` |
+| D1 | Cadence scheduler | Cadence is pass-**start** based (`next_due = start + interval`); there is no per-profile gate on `last_completed`, so a profile finishing late in a pass can be swept again sooner than `interval` after its completion. This matches the tested contract (`cadence.rs:153-240`: starts 0,100,200; overruns start immediately), so it is a design note, not a defect. TLC counterexample to the stricter contract in `cadence_scheduler/tlc_candidate_spacing.log` (depth 7). | `crates/engine/src/cadence/scheduler.rs:177,190` |
 | D2 | Cadence scheduler | Deferred work is dropped in a round that makes no progress. | `scheduler.rs:72` |
 | D3 | Projection outbox | Rebuild ack unconditionally writes `projection_rebuild=0x00`; a `mark_rebuild` issued during an in-flight rebuild could be cleared by that ack if it doesn't take the same `pg_advisory_xact_lock(14,1)`. Not modelled. | `crates/engine/src/inventory/postgres/outbox.rs:112-115`, `projection_state.rs` `mark_rebuild` |
 | D4 | Control jobs | `acquire` sets `accepting=true` unconditionally, so a drain does not survive a lease handover. | `crates/control/src/store/lease.rs:25` |
@@ -204,6 +204,8 @@ let `ensure_reader` restart a dead reader.
 |---|---|---|---|
 | O1 | Schema install | `create_fresh` reports Incomplete as "already exists" rather than resuming — safe, misleading message. | `crates/engine/src/inventory/postgres/schema.rs:94-100` |
 | O2 | Schema install | `ensure_tag_source` runs `ADD COLUMN IF NOT EXISTS` without the advisory lock the other ensure-steps take (likely safe via ALTER TABLE lock). | `schema/extensions.rs:226-231` |
+| O18 | Schema install | Production open-or-create (`is_ready` then `create`) can return a spurious "inventory schema already exists" if another installer publishes between the two calls. Safe (refuses), not corruption. *(Found in review.)* | `src/serve_command/store.rs:13-18`, `schema.rs:43` |
+| O19 | Schema install | A `NOWAIT` lock failure during an ensure-step propagates as an install error (not a silent retry). | `schema/extensions.rs:83-85,180-182` |
 | O3 | Endpoint templates | `template.rs` has no unit tests (only integration coverage). | `crates/catalog-tool/src/endpoints/template.rs` |
 | O4 | Endpoint templates | Two further partial `{region}`-only substitutions exist besides `template.rs`: `expanded_matches` (no `{{` escapes) and the runtime `substitute_region` (literal `str::replace`; rejects leftover braces, so no silent divergence) plus `sweep/.../discovery.rs:199`. Consistent today only because `derive.rs:173-175` emits just that placeholder. *(Review: refined; the earlier "lowercase `{region}` vs `Region` unbound fault" concern is retracted, since the runtime does not use `template.rs` for derived URLs.)* | `crates/catalog-tool/src/endpoints/exceptions.rs:248-261`, `crates/core/src/catalog/runtime/types/plan.rs:79-89` |
 | O5 | Memory queue | Under a regressed clock an expired lease stays unclaimable until the clock passes the deadline again (delay only). | `memory_queue.rs:173-183` |

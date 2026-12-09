@@ -1,13 +1,13 @@
 TLC2 Version 2026.12.06.053005 (rev: ee917f6)
-Running breadth-first search Model-Checking with fp 92 and seed 6224657845641671555 with 24 workers on 24 cores with 7154MB heap and 64MB offheap memory [pid: 3276] (Windows 11 10.0 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Running breadth-first search Model-Checking with fp 30 and seed -5455421022139941891 with 2 workers on 24 cores with 7154MB heap and 64MB offheap memory [pid: 10088] (Windows 11 10.0 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
 Parsing file C:\Users\prior\Desktop\src\aws-inventory-v2\specs\tla\cadence_scheduler\Scheduler.tla
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-705394647909103078\Naturals.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-705394647909103078\Integers.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-705394647909103078\Sequences.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-705394647909103078\FiniteSets.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-705394647909103078\TLC.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-705394647909103078\_TLCTrace.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-705394647909103078\TLCExt.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-8924183941655572701\Naturals.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-8924183941655572701\Integers.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-8924183941655572701\Sequences.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-8924183941655572701\FiniteSets.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-8924183941655572701\TLC.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-8924183941655572701\_TLCTrace.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-8924183941655572701\TLCExt.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
 Semantic processing of module Naturals
 Semantic processing of module Integers
 Semantic processing of module Sequences
@@ -19,9 +19,9 @@ Semantic processing of module Scheduler
 Linting of module TLCExt
 Linting of module _TLCTrace
 Linting of module Scheduler
-Starting... (2026-12-08 20:25:06)
+Starting... (2026-12-08 20:46:12)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-12-08 20:25:07.
+Finished computing initial states: 1 distinct state generated at 2026-12-08 20:46:13.
 Error: Invariant NextDueNotBeforeCompletion is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -36,35 +36,23 @@ State 1: <Initial predicate>
 /\ progressed = FALSE
 /\ order = <<>>
 
-State 2: <Tick line 78, col 3 to line 81, col 35 of module Scheduler>
-/\ phase = "Idle"
+State 2: <StartPass line 90, col 3 to line 99, col 37 of module Scheduler>
+/\ phase = "Pass"
+/\ deferred = <<>>
+/\ now = 0
+/\ nextDue = 2
+/\ idleDue = 0
+/\ last = <<-1, -1, -1>>
+/\ passes = 1
+/\ cursor = 1
+/\ progressed = FALSE
+/\ order = <<1, 2, 3>>
+
+State 3: <Tick line 80, col 3 to line 83, col 35 of module Scheduler>
+/\ phase = "Pass"
 /\ deferred = <<>>
 /\ now = 1
-/\ nextDue = 0
-/\ idleDue = 0
-/\ last = <<-1, -1, -1>>
-/\ passes = 0
-/\ cursor = 1
-/\ progressed = FALSE
-/\ order = <<>>
-
-State 3: <Tick line 78, col 3 to line 81, col 35 of module Scheduler>
-/\ phase = "Idle"
-/\ deferred = <<>>
-/\ now = 2
-/\ nextDue = 0
-/\ idleDue = 0
-/\ last = <<-1, -1, -1>>
-/\ passes = 0
-/\ cursor = 1
-/\ progressed = FALSE
-/\ order = <<>>
-
-State 4: <StartPass line 88, col 3 to line 97, col 37 of module Scheduler>
-/\ phase = "Pass"
-/\ deferred = <<>>
-/\ now = 2
-/\ nextDue = 4
+/\ nextDue = 2
 /\ idleDue = 0
 /\ last = <<-1, -1, -1>>
 /\ passes = 1
@@ -72,67 +60,55 @@ State 4: <StartPass line 88, col 3 to line 97, col 37 of module Scheduler>
 /\ progressed = FALSE
 /\ order = <<1, 2, 3>>
 
-State 5: <Tick line 78, col 3 to line 81, col 35 of module Scheduler>
+State 4: <CompleteRun line 116, col 3 to line 121, col 75 of module Scheduler>
 /\ phase = "Pass"
 /\ deferred = <<>>
-/\ now = 3
-/\ nextDue = 4
+/\ now = 1
+/\ nextDue = 2
 /\ idleDue = 0
-/\ last = <<-1, -1, -1>>
-/\ passes = 1
-/\ cursor = 1
-/\ progressed = FALSE
-/\ order = <<1, 2, 3>>
-
-State 6: <FailRun line 123, col 3 to line 126, col 78 of module Scheduler>
-/\ phase = "Pass"
-/\ deferred = <<>>
-/\ now = 3
-/\ nextDue = 4
-/\ idleDue = 0
-/\ last = <<-1, -1, -1>>
+/\ last = <<1, -1, -1>>
 /\ passes = 1
 /\ cursor = 2
 /\ progressed = TRUE
 /\ order = <<1, 2, 3>>
 
-State 7: <CompleteRun line 114, col 3 to line 119, col 75 of module Scheduler>
+State 5: <CompleteRun line 116, col 3 to line 121, col 75 of module Scheduler>
 /\ phase = "Pass"
 /\ deferred = <<>>
-/\ now = 3
-/\ nextDue = 4
+/\ now = 1
+/\ nextDue = 2
 /\ idleDue = 0
-/\ last = <<-1, 3, -1>>
+/\ last = <<1, 1, -1>>
 /\ passes = 1
 /\ cursor = 3
 /\ progressed = TRUE
 /\ order = <<1, 2, 3>>
 
-State 8: <CompleteRun line 114, col 3 to line 119, col 75 of module Scheduler>
+State 6: <CompleteRun line 116, col 3 to line 121, col 75 of module Scheduler>
 /\ phase = "Pass"
 /\ deferred = <<>>
-/\ now = 3
-/\ nextDue = 4
+/\ now = 1
+/\ nextDue = 2
 /\ idleDue = 0
-/\ last = <<-1, 3, 3>>
+/\ last = <<1, 1, 1>>
 /\ passes = 1
 /\ cursor = 4
 /\ progressed = TRUE
 /\ order = <<1, 2, 3>>
 
-State 9: <EndPass line 161, col 3 to line 166, col 82 of module Scheduler>
+State 7: <EndPass line 163, col 3 to line 168, col 82 of module Scheduler>
 /\ phase = "Idle"
 /\ deferred = <<>>
-/\ now = 3
-/\ nextDue = 4
-/\ idleDue = 4
-/\ last = <<-1, 3, 3>>
+/\ now = 1
+/\ nextDue = 2
+/\ idleDue = 2
+/\ last = <<1, 1, 1>>
 /\ passes = 1
 /\ cursor = 4
 /\ progressed = TRUE
 /\ order = <<1, 2, 3>>
 
-1104 states generated, 786 distinct states found, 386 states left on queue.
-The depth of the complete state graph search is 10.
-Finished in 00s at (2026-12-08 20:25:07)
-Trace exploration spec path: .\Scheduler_TTrace_1796783106.tla
+707 states generated, 509 distinct states found, 329 states left on queue.
+The depth of the complete state graph search is 7.
+Finished in 01s at (2026-12-08 20:46:13)
+Trace exploration spec path: .\Scheduler_TTrace_1796784372.tla
