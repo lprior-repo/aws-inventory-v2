@@ -88,8 +88,7 @@ async fn explain(url: &str, eligible_state: i64) -> TestResult<Value> {
         "EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) {CLAIM}"
     )))
     .bind("sweep")
-    .bind(1000_i64)
-    .bind(2000_i64)
+    .bind(60_000_i64)
     .bind(10_i64)
     .fetch_one(&mut *tx)
     .await?;

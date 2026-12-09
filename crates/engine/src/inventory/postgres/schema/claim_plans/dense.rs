@@ -103,7 +103,7 @@ async fn explain(url: &str, count: i64, mixed: bool) -> TestResult<Value> {
         "INSERT INTO work_queue(sweep_id,scope_key,bindings,state,generation,lease_until,last_complete) \
          SELECT 'dense-claim',convert_to(lpad(i::text,8,'0'),'UTF8'),''::bytea,\
          CASE WHEN NOT $2::bool THEN 0 WHEN i%4=0 THEN 2 WHEN i%4=1 THEN 0 ELSE 1 END,0,\
-         CASE WHEN NOT $2::bool THEN 0 WHEN i%4=3 THEN 50000 WHEN i%4=2 THEN 10 ELSE 0 END,\
+         CASE WHEN NOT $2::bool THEN 0 WHEN i%4=3 THEN 9223372036854775807 WHEN i%4=2 THEN 10 ELSE 0 END,\
          i%17 FROM generate_series(1,$1::bigint) g(i)",
     )
     .bind(count).bind(mixed).execute(&mut *tx).await?;
@@ -116,13 +116,12 @@ async fn explain(url: &str, count: i64, mixed: bool) -> TestResult<Value> {
         "EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) {CLAIM}"
     )))
     .bind("dense-claim")
-    .bind(1_000_i64)
-    .bind(2_000_i64)
+    .bind(60_000_i64)
     .bind(LIMIT)
     .fetch_one(&mut *tx)
     .await?;
     let actual: Vec<Vec<u8>> = sqlx::query_scalar(
-        "SELECT scope_key FROM work_queue WHERE generation=1 AND state=1 AND lease_until=2000 ORDER BY scope_key",
+        "SELECT scope_key FROM work_queue WHERE generation=1 AND state=1 AND lease_until>1000 ORDER BY scope_key",
     ).fetch_all(&mut *tx).await?;
     expected.sort_unstable();
     assert_eq!(

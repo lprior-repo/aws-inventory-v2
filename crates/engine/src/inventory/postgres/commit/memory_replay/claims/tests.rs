@@ -30,6 +30,7 @@ fn lease(index: usize, token: Option<Vec<u8>>) -> TestResult<WorkLease> {
         context: Vec::new(),
         lease_until_ms: 999,
         pending_work: None,
+        coordinator: None,
     })
 }
 

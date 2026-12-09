@@ -243,7 +243,7 @@ async fn seed(url: &str, pool: &PgPool) -> TestResult {
         "WITH ordered AS (SELECT scope_key,row_number() OVER(ORDER BY scope_key) AS n \
          FROM inventory.work_queue) UPDATE inventory.work_queue w SET \
          state=CASE o.n WHEN 1 THEN 0 WHEN 2 THEN 1 WHEN 3 THEN 1 WHEN 4 THEN 2 ELSE 3 END,\
-         lease_until=CASE o.n WHEN 2 THEN 10 WHEN 3 THEN 50000 ELSE 0 END,\
+         lease_until=CASE o.n WHEN 2 THEN 10 WHEN 3 THEN 9223372036854775807 ELSE 0 END,\
          last_complete=o.n%2 FROM ordered o WHERE w.scope_key=o.scope_key",
     )
     .execute(pool)

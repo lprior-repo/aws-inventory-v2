@@ -65,8 +65,7 @@ async fn terminal_outcomes_group_without_barriers_and_preserve_exact_details() -
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL; isolated PostgreSQL database"]
-async fn guarded_page_and_finish_share_a_batch_and_drain_after_coordinator_takeover() -> TestResult
-{
+async fn guarded_page_and_finish_share_a_batch_with_live_coordinator() -> TestResult {
     run(async |fixture| {
         let old = fixture.fleet(1).await?;
         let writer = fixture.writer(2)?;
@@ -79,13 +78,6 @@ async fn guarded_page_and_finish_share_a_batch_and_drain_after_coordinator_takeo
             .await?
             .try_into()
             .map_err(|_| "two leases absent")?;
-        fixture.store.release_fleet(&old).await?;
-        let current = fixture.fleet(2).await?;
-        assert!(current.epoch() > old.epoch());
-        assert!(matches!(
-            guarded.claim(one.sweep(), 100, 60_000).await,
-            Err(StoreError::FleetLeaseLost)
-        ));
         let (page, terminal) = tokio::join!(
             guarded.commit_page(page(one, 0)?.page),
             guarded.finish_scope(two, ScopeOutcome::Inaccessible, 101, Some("AccessDenied"))

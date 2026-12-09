@@ -4,11 +4,14 @@ mod leases;
 pub(super) use input::Item;
 
 use super::validation;
+use crate::inventory::postgres::fleet;
 use crate::inventory::{
-    BatchCommit, ChangeStats, CommitResult, PageCommit, SchemaRegistry, StoreError, WorkCommit,
-    WorkCommitResult, WorkLease,
+    BatchCommit, ChangeStats, CommitResult, FleetLease, PageCommit, SchemaRegistry, StoreError,
+    WorkCommit, WorkCommitResult, WorkLease,
 };
-use inventory_core::inventory::{ResourceId, ResourceKey, TagCoverage, UnresolvedReference};
+use inventory_core::inventory::{
+    AccountId, ResourceId, ResourceKey, TagCoverage, UnresolvedReference,
+};
 use sqlx::{Postgres, Transaction};
 use std::collections::BTreeMap;
 
@@ -22,6 +25,7 @@ pub(super) struct Input<'a> {
 pub(super) struct Prepared<'a> {
     pub inputs: Vec<Input<'a>>,
     order: Vec<usize>,
+    coordinators: BTreeMap<&'a AccountId, &'a FleetLease>,
 }
 
 impl<'a> Prepared<'a> {
@@ -48,8 +52,12 @@ impl<'a> Prepared<'a> {
             .collect::<Result<Vec<_>, _>>()?;
         let mut identities = BTreeMap::new();
         let mut accounts = BTreeMap::new();
+        let mut coordinators = BTreeMap::new();
         for (index, input) in inputs.iter().enumerate() {
             let lease = input.item.lease();
+            if let Some(coordinator) = lease.coordinator.as_deref() {
+                register(&mut coordinators, lease.scope().account(), coordinator)?;
+            }
             if identities
                 .insert((lease.sweep().as_str(), input.scope.as_slice()), index)
                 .is_some()
@@ -66,7 +74,22 @@ impl<'a> Prepared<'a> {
             }
         }
         let order = identities.into_values().collect();
-        Ok(Self { inputs, order })
+        Ok(Self {
+            inputs,
+            order,
+            coordinators,
+        })
+    }
+
+    /// Fleet rows are locked in account order, held through COMMIT.
+    pub async fn validate_coordinators(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<(), StoreError> {
+        for coordinator in self.coordinators.values() {
+            fleet::validate_shared(tx, coordinator).await?;
+        }
+        Ok(())
     }
 
     /// Match resume's canonical work-row order before any page data is changed.
@@ -110,6 +133,25 @@ impl<'a> Prepared<'a> {
                     && page.children.is_empty()
             })
     }
+}
+
+fn register<'a>(
+    coordinators: &mut BTreeMap<&'a AccountId, &'a FleetLease>,
+    account: &'a AccountId,
+    coordinator: &'a FleetLease,
+) -> Result<(), StoreError> {
+    if coordinator.account() != account
+        || coordinators
+            .insert(account, coordinator)
+            .is_some_and(|old| {
+                old.epoch() != coordinator.epoch()
+                    || old.owner() != coordinator.owner()
+                    || old.contract_hash() != coordinator.contract_hash()
+            })
+    {
+        return Err(StoreError::FleetLeaseLost);
+    }
+    Ok(())
 }
 
 pub(super) struct Outcome {

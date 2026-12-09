@@ -83,10 +83,19 @@ async fn cancelled_caller_page_still_commits_before_scoped_summary() -> TestResu
 async fn scope_cleanup_cannot_overtake_queued_continuation() -> TestResult {
     run(async |fixture| {
         let fleet = fixture.fleet(1).await?;
-        let pages = fixture.pages(ACCOUNT, 2).await?;
         let writer = fixture.writer(1)?;
         let handle = writer.handle();
         let guarded = handle.fleet_store(&fleet);
+        let works = [support::work(ACCOUNT, 0)?, support::work(ACCOUNT, 1)?];
+        guarded.seed_works(&works).await?;
+        let pages = guarded
+            .claim_batch(works.first().ok_or("work absent")?.sweep(), 100, 60_000, 2)
+            .await?
+            .into_iter()
+            .enumerate()
+            .map(|(index, lease)| page(lease, index))
+            .collect::<TestResult<Vec<_>>>()?;
+        assert_eq!(pages.len(), 2);
         for (mut item, finish) in pages.into_iter().zip([false, true]) {
             continuation(&mut item, b"next");
             let lease = item.page.lease.clone();

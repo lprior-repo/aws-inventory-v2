@@ -170,6 +170,7 @@ pub(super) async fn acquire(
                 context: expected.context.clone(),
                 lease_until_ms: row.try_get("lease_until")?,
                 pending_work: None,
+                coordinator: None,
             })
         })
         .collect()
