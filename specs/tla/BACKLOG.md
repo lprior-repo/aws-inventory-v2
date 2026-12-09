@@ -15,7 +15,7 @@ or covered elsewhere.
 | 3 | Sweep page-slot reservation + claim coalescing | `crates/sweep/src/execution/shared.rs:290-380`, `draining.rs:178-224` | modelling → `sweep_page_slots/` |
 | 4 | Sweep shutdown / cancellation drain | `crates/sweep/src/execution/draining/settlement.rs`, `parallel.rs` | modelling → `sweep_shutdown/` |
 | 5 | Tag-endpoint multi-page accumulation (crash-resumable) | `crates/sweep/src/execution/page/tag_endpoint*` | modelling → `sweep_tag_accumulation/` |
-| 6 | Sweep scheduler refill loop | `crates/sweep/src/execution/scheduler.rs` | modelling → `sweep_scheduler/` |
+| 6 | Sweep scheduler refill loop | `crates/sweep/src/execution/scheduler.rs` | done → `sweep_scheduler/` (Bug 1.10) |
 | 7 | Graph projection fence + multi-query write + timeout ambiguity | `crates/graph-store/src/fence.rs`, `falkor.rs` | modelling → `graph_fence/` |
 | 8 | Inventory-writer group-commit lifecycle, poisoning, AccountBarrier | `crates/inventory-writer/src/{owner,lane,producer,commit}.rs` | modelling → `writer_group_commit/` |
 | 9 | Adaptive concurrency (AIMD) limiter | `crates/engine/src/limiter/{adaptive,bucket,admission,execution}.rs` | modelling → `adaptive_limiter/` |

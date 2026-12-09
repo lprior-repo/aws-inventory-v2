@@ -241,6 +241,26 @@ Model: `cmdb_ui_states/` (`InvestigationPanel_gen0.cfg`, `InvestigationPanel_sil
 both configs; safety holds). **Fix:** publish the failure with the current generation and
 let `ensure_reader` restart a dead reader.
 
+### 1.10 Sweep scheduler admits pages after the first error — Bug (code confirmed; low to moderate)
+Model: `sweep_scheduler/` (`SweepScheduler_admit_after_error.cfg`)
+
+- The refill loop checks `first_error` only in the `while` guard
+  (`crates/sweep/src/execution/scheduler.rs:56`).
+- While the claim is awaited, the biased `select!` keeps draining completed pages, and
+  `record_page` can set `first_error` (`:69-75`).
+- The `Ok(leases)` arm then pushes every returned lease into `in_flight` with no
+  `first_error` check (`:84-88`).
+
+**Failure (TLC, 13 states):** page 1 commits; a claim is pending; page 2 fails and records
+the error; the claim returns lease 3, which is admitted and processed. Up to
+`concurrency - before` extra pages run after the first error. That means wasted AWS calls
+and writes after the sweep has already failed. Related: the concurrency bound relies on
+the claim contract `leases ≤ limit`, which `draining.rs:210-215` enforces but the scheduler
+does not.
+
+**Fix:** in the `Ok` arm, if `first_error` is set, release the leases instead of
+processing them (mirroring the over-reserve handling at `draining.rs:210-215`).
+
 ---
 
 ## 2. Design questions
@@ -317,6 +337,7 @@ every config.
 | `cmdb_ui_states/` | Estate pass; Operations **fails NoRefusal**, passes with fix; Investigation **fails LiveLoading** | 7,148 / 5,368 / 201 / 167 | Bugs 1.8, 1.9; O17 | yes |
 | `commit_lifecycle/` | Pass (safety + liveness; batch safety) | 657,212 / 50,048 | O20, O21, O22 | in progress |
 | `sweep_worker_quiescence/` | Pass (2w, 3w, 3w+cancel; safety + liveness) | 594 / 7,027 / 8,587 | O23 | pending |
+| `sweep_scheduler/` | Pass main; **Fail NoAdmitAfterError** (13-state trace) | 3,207 | Bug 1.10 | pending |
 
 ## 5. Coverage and limits
 
