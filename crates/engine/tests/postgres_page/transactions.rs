@@ -1,7 +1,7 @@
 use super::{TestResult, pages};
 use inventory_core::inventory::{ScopeOutcome, Tag, TagCoverage, TagObservation};
 use inventory_core::record::Exclusions;
-use inventory_engine::inventory::{PageCommit, PgStore, StoreError, WorkLease};
+use inventory_engine::inventory::{PageCommit, PgStore, StoreError, SweepId, WorkLease};
 use sqlx::PgPool;
 
 #[tokio::test]
@@ -151,6 +151,159 @@ async fn list_members(
         page.children.push(child);
     }
     store.commit_page(page).await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn independent_partial_member_and_same_sweep_observation_protect_child() -> TestResult {
+    pages::run(async |store, pool, _| {
+        member_round(
+            store,
+            "member-initial",
+            10,
+            true,
+            false,
+            &["kept", "unseen"],
+        )
+        .await?;
+        member_round(store, "member-first-miss", 20, false, false, &[]).await?;
+        let first = member_state(pool).await?;
+        assert_eq!(first.len(), 4);
+        assert!(
+            first
+                .iter()
+                .all(|(_, streak, sweep)| *streak == 1 && sweep == "member-first-miss")
+        );
+
+        // The original reaches two misses; the different alternate source is
+        // partial, so its already-one-miss membership still protects the child.
+        member_round(store, "member-partial", 30, false, true, &[]).await?;
+        assert_eq!(
+            member_state(pool).await?,
+            [
+                ("alternate-kept".into(), 1, "member-first-miss".into()),
+                ("alternate-unseen".into(), 1, "member-first-miss".into()),
+            ]
+        );
+        assert_eq!(
+            child_state(pool).await?,
+            [
+                ("child-kept".into(), 0, "member-initial".into()),
+                ("child-unseen".into(), 0, "member-initial".into()),
+            ]
+        );
+
+        // Both final memberships vanish. Seed just one child directly so its
+        // new observation is independent of either source's omitted membership.
+        member_round(store, "member-last-miss", 40, false, false, &["kept"]).await?;
+        assert!(member_state(pool).await?.is_empty());
+        assert_eq!(
+            child_state(pool).await?,
+            [("child-kept".into(), 0, "member-last-miss".into())]
+        );
+        Ok(())
+    })
+    .await
+}
+
+async fn member_state(pool: &PgPool) -> TestResult<Vec<(String, i64, String)>> {
+    Ok(sqlx::query_as(
+        "SELECT member_id,missing_complete,completed_sweep FROM inventory.scope_members ORDER BY member_id",
+    )
+    .fetch_all(pool)
+    .await?)
+}
+
+async fn child_state(pool: &PgPool) -> TestResult<Vec<(String, i64, String)>> {
+    Ok(sqlx::query_as(
+        "SELECT r.id,s.missing_complete,s.observed_sweep FROM inventory.resources r          JOIN inventory.resource_scopes s USING (account,region,kind,id)          WHERE r.id LIKE 'child-%' ORDER BY r.id",
+    )
+    .fetch_all(pool)
+    .await?)
+}
+
+async fn member_round(
+    store: &PgStore,
+    sweep: &str,
+    at: i64,
+    emit_members: bool,
+    alternate_partial: bool,
+    children: &[&str],
+) -> TestResult {
+    let roots = [
+        pages::work(sweep, None)?,
+        pages::work(sweep, Some(pages::key("source-original")?))?,
+        pages::work(sweep, Some(pages::key("source-alternate")?))?,
+    ];
+    let mut work = roots.into_iter().collect::<Vec<_>>();
+    for &child in children {
+        work.push(pages::work(
+            sweep,
+            Some(pages::key(&format!("owner-{child}"))?),
+        )?);
+    }
+    store.seed_works(&work).await?;
+    let count = u16::try_from(work.len())?;
+    let mut leases = store
+        .claim_batch(&SweepId::new(sweep.to_owned())?, at, 10_000, count)
+        .await?;
+    assert_eq!(leases.len(), work.len());
+    // Commit the plain root first to establish and retain all parent FKs.
+    leases.sort_by_key(|lease| lease.scope().parent().is_some());
+    for lease in leases {
+        let parent = lease.scope().parent().map(|key| key.id.as_str());
+        match parent {
+            None => {
+                let rows = [
+                    "source-original",
+                    "source-alternate",
+                    "owner-kept",
+                    "owner-unseen",
+                ]
+                .into_iter()
+                .map(|id| pages::observation(id, [], Exclusions::none()))
+                .collect::<TestResult<Vec<_>>>()?;
+                store
+                    .commit_page(pages::terminal_page(lease, rows, at + 1))
+                    .await?;
+            }
+            Some("source-alternate") if alternate_partial => {
+                store
+                    .finish_scope(lease, ScopeOutcome::Partial, at + 1, None)
+                    .await?;
+            }
+            Some("source-original" | "source-alternate") => {
+                let label = if parent == Some("source-original") {
+                    "original"
+                } else {
+                    "alternate"
+                };
+                let mut page = pages::terminal_page(lease, Vec::new(), at + 1);
+                if emit_members {
+                    for child in ["kept", "unseen"] {
+                        let owner = pages::key(&format!("owner-{child}"))?;
+                        let mut next = pages::work(sweep, Some(owner))?;
+                        next.mark_scope_member(pages::key(&format!("{label}-{child}"))?.id);
+                        page.children.push(next);
+                    }
+                }
+                store.commit_page(page).await?;
+            }
+            Some("owner-kept" | "owner-unseen") => {
+                let slot = if parent == Some("owner-kept") {
+                    "kept"
+                } else {
+                    "unseen"
+                };
+                let row = pages::observation(&format!("child-{slot}"), [], Exclusions::none())?;
+                store
+                    .commit_page(pages::terminal_page(lease, vec![row], at + 1))
+                    .await?;
+            }
+            _ => return Err("unexpected scope in membership fixture".into()),
+        }
+    }
     Ok(())
 }
 
