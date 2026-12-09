@@ -298,6 +298,11 @@ impl ResourceTable {
         self.facet_rank.rank(facet, self.data.options(facet))
     }
 
+    /// Loaded rows that carry `value` under `facet`; `None` if never observed.
+    pub fn facet_count(&self, facet: crate::data::Facet, value: &str) -> Option<u64> {
+        self.data.facet_count(facet, value)
+    }
+
     /// Re-learns the facet order only from the unfiltered inventory.
     fn learn_facet_rank(&mut self) {
         if *self.data.filter() == Filter::default() {
