@@ -21,3 +21,5 @@ tasks:
     command: [cargo, run, --locked, -p, inventory-harness, --bin, inventory-harness, --, postgres, fixture, --, cargo, test, --locked, --workspace]
   test-fleet-e2e:
     command: [cargo, run, --locked, -p, inventory-harness, --bin, inventory-harness, --, postgres, fixture, --, cargo, test, --locked, --features, fleet, --test, integration, 'fleet_e2e::', --, --ignored, --test-threads=1]
+  formal-postgres-completion-receipts:
+    command: [bash, specs/verus/postgres_completion_receipts/check.sh]
