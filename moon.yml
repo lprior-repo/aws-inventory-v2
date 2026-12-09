@@ -3,6 +3,8 @@ taskOptions:
   shell: false
 
 tasks:
+  formal-fleet-claim-decision:
+    command: [python3, specs/verus/fleet_claim_decision/check.py]
   perf-check:
     command: [cargo, clippy, --locked, -p, cmdb-bench, --no-default-features, --bin, cmdb-bench, --, -D, warnings]
   perf-test:
