@@ -113,3 +113,66 @@ async fn ready_error_stops_refill_and_all_admitted_pages_drain() {
     assert_eq!(finished.get(), 8);
     assert_eq!(claims.get(), 1);
 }
+
+#[tokio::test(start_paused = true)]
+async fn claim_resolving_after_page_error_does_not_admit_more_work() -> Result<(), SweepError> {
+    let claiming = &tokio::sync::Notify::new();
+    let recorded = &tokio::sync::Notify::new();
+    let claims = &Cell::new(0_usize);
+    let completed = &Cell::new(0_usize);
+    let admitted = &RefCell::new(Vec::new());
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        run(
+            2,
+            || true,
+            |limit| {
+                let call = claims.get();
+                claims.set(call + 1);
+                async move {
+                    match call {
+                        0 => {
+                            assert_eq!(limit, 2);
+                            Ok(vec![0_u8, 1])
+                        }
+                        1 => {
+                            assert_eq!(limit, 1);
+                            claiming.notify_one();
+                            recorded.notified().await;
+                            Ok(vec![2_u8])
+                        }
+                        _ => Err(SweepError::Operation("unexpected extra claim")),
+                    }
+                }
+            },
+            |lease| {
+                admitted.borrow_mut().push(lease);
+                async move {
+                    if lease == 1 {
+                        claiming.notified().await;
+                        Err(SweepError::Operation("first page error"))
+                    } else {
+                        Ok(SweepSummary::default())
+                    }
+                }
+            },
+            |_| {
+                let count = completed.get() + 1;
+                completed.set(count);
+                if count == 2 {
+                    recorded.notify_one();
+                }
+            },
+        ),
+    )
+    .await
+    .map_err(|_| SweepError::Operation("scheduler did not settle outstanding claim"))?;
+    assert!(matches!(
+        result,
+        Err(SweepError::Operation("first page error"))
+    ));
+    assert_eq!(claims.get(), 2);
+    assert_eq!(completed.get(), 2);
+    assert_eq!(*admitted.borrow(), vec![0, 1]);
+    Ok(())
+}

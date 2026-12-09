@@ -1,5 +1,9 @@
 # Sweep scheduler refill loop: TLA+ model
 
+**Finding 1.10 follow-up.** The scheduler now checks the first recorded error again when a pending claim returns. It does not start pages from that batch; pre-existing in-flight pages still drain. The production claim path has already recorded ownership, so dropped admission permits and the caller's existing settlement release are distinct. The model abstracts eventual release; it does not verify store release timing or failure. Historical behavior and counterexample descriptions below refer to the disabled guard.
+
+TLC: guarded configuration passed 3,097 distinct states; the historical unguarded configuration still violates `NoAdmitAfterError` (277 distinct before stop). A focused Rust run of the actual scheduler and ready tests found the extra completion on the baseline and passed all four tests after the change.
+
 Model of the refill loop in `crates/sweep/src/execution/scheduler.rs`: the
 `queue_empty` flag, the sticky `first_error`, the `in_flight` FuturesUnordered,
 and the interaction with a page that holds the writer mutex.

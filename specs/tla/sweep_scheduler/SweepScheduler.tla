@@ -22,9 +22,10 @@ EXTENDS Naturals, FiniteSets, TLC
 CONSTANTS
   C,      \* concurrency (scheduler.rs:95 `concurrency`); model: 2
   Q0,     \* leases initially available in the store; model: 3
+  RejectAfterError, \* reject a returned claim after the first recorded error
   MaxEnq  \* max new work items any page may enqueue in total (bounds the state space); model: 2
 
-ASSUME C \in Nat \ {0} /\ Q0 \in Nat /\ MaxEnq \in Nat
+ASSUME C \in Nat \ {0} /\ Q0 \in Nat /\ MaxEnq \in Nat /\ RejectAfterError \in BOOLEAN
 
 MaxPages == Q0 + MaxEnq
 Pages    == 1..MaxPages
@@ -119,6 +120,7 @@ DrainEnd ==
 ClaimOk ==
   /\ pc = "claiming"
   /\ writer = 0
+  /\ ~(RejectAfterError /\ errSet)
   /\ LET k == Min(want, Q)
          newIds == {p \in Pages : p > n /\ p <= n + k}
      IN
@@ -126,10 +128,20 @@ ClaimOk ==
      /\ phase' = [p \in Pages |-> IF p \in newIds THEN "run" ELSE phase[p]]
      \* scheduler.rs:86: queue_empty = leases.is_empty() && in_flight.len() == before
      /\ qEmpty' = (k = 0 /\ InflightCnt = before)
-     \* scheduler.rs:87-89: every returned lease is pushed, with NO errSet re-check
+     \* scheduler.rs:87-89: push returned leases only in this accepted branch
      /\ admitAfterErr' = (admitAfterErr \/ (k > 0 /\ errSet))
      /\ pc' = "top"
      /\ UNCHANGED <<enq, writer, before, want, errSet, budgetOK>>
+
+\* The scheduler drops returned admission permits; production settlement later
+\* releases the claimed work from its ownership ledger.
+ClaimReleased ==
+  /\ pc = "claiming"
+  /\ writer = 0
+  /\ RejectAfterError
+  /\ errSet
+  /\ pc' = "after_try"
+  /\ UNCHANGED <<phase, n, enq, writer, before, want, qEmpty, errSet, budgetOK, admitAfterErr>>
 
 \* Claim returns Err (scheduler.rs:79-84).
 ClaimErr ==
@@ -227,6 +239,7 @@ Next ==
   \/ AfterTryAwait
   \/ DrainEnd
   \/ ClaimOk
+  \/ ClaimReleased
   \/ ClaimErr
   \/ \E p \in Pages :
         \/ SelectComplete(p)
