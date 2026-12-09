@@ -35,7 +35,9 @@ ASSUME /\ Permits \in Nat \ {0}
 Sess      == 1..Clients                          \* one session id per possible accepted connection
 Kinds     == {"Refuse", "RefuseFor", "Resume"}
 Cmd       == [kind : Kinds, from : 0..Clients]   \* from = 0: API caller, else session id
-SessSt    == {"Unused", "Running", "AwaitReply", "Finished", "Joined"}
+\* Running: task in serve(); AwaitReply: RefuseFor queued, reply pending; Replied: owner sent the
+\* reply (owner.rs:127) but the task has not been polled yet, so cancel still wins its biased select.
+SessSt    == {"Unused", "Running", "AwaitReply", "Replied", "Finished", "Joined"}
 Outcomes  == {"None", "Completed", "Failed", "Cancelled", "Panicked", "Aborted"}
 
 VARIABLES
@@ -71,8 +73,8 @@ vars     == <<envVars, ownVars, sessVars, ctrVars>>
 
 (* ---------- derived sets and select-priority helpers (owner.rs:89-98) ---------- *)
 Fin        == {s \in Sess : sess[s] = "Finished"}
-Live       == {s \in Sess : sess[s] \in {"Running", "AwaitReply"}}          \* holds a permit
-Unjoined   == {s \in Sess : sess[s] \in {"Running", "AwaitReply", "Finished"}} \* in the JoinSet
+Live       == {s \in Sess : sess[s] \in {"Running", "AwaitReply", "Replied"}}  \* holds a permit
+Unjoined   == {s \in Sess : sess[s] \in {"Running", "AwaitReply", "Replied", "Finished"}} \* in the JoinSet
 Ended      == {s \in Sess : sess[s] \in {"Finished", "Joined"}}
 CmdReady   == Len(cmds) > 0
 ResumeDue  == intake = "RefUntil" /\ clock >= deadline
@@ -191,12 +193,26 @@ SessPanic(s) ==
 
 \* session.rs:55-59: biased select; the cancel branch yields Outcome::Cancelled (session.rs:59),
 \* then finished() runs (session.rs:65). Only sessions that observe cancellation (not stuck).
+\* Includes Replied: a reply delivered before cancel is still lost to the cancel branch if the
+\* task is polled after cancel is set.
 SessCancelled(s) ==
     /\ ctxCancel
-    /\ sess[s] \in {"Running", "AwaitReply"}
+    /\ sess[s] \in {"Running", "AwaitReply", "Replied"}
     /\ ~stuck[s]
     /\ sess' = [sess EXCEPT ![s] = "Finished"]
     /\ outc' = [outc EXCEPT ![s] = "Cancelled"]
+    /\ permits' = permits + 1
+    /\ finishedCtr' = finishedCtr + 1
+    /\ UNCHANGED <<envVars, ownVars, stuck, rAccepted, rCompleted, rFailed, rCancelled, rAborted, rPanicked>>
+
+\* session.rs:118-119 (Handled -> Close), serve() returns Ok (session.rs:80-81), run() maps it to
+\* Completed (session.rs:61) and finished() runs (session.rs:65). Reached after the owner has
+\* replied (CmdRefuseFor). Guard omits ctxCancel: the task may have passed its cancel check in
+\* the same poll in which the reply was consumed (over-approximation, safe for the invariants).
+SessReplyDone(s) ==
+    /\ sess[s] = "Replied"
+    /\ sess' = [sess EXCEPT ![s] = "Finished"]
+    /\ outc' = [outc EXCEPT ![s] = "Completed"]
     /\ permits' = permits + 1
     /\ finishedCtr' = finishedCtr + 1
     /\ UNCHANGED <<envVars, ownVars, stuck, rAccepted, rCompleted, rFailed, rCancelled, rAborted, rPanicked>>
@@ -225,8 +241,8 @@ OwnerJoin(s) ==
     /\ rPanicked' = rPanicked + (IF outc[s] = "Panicked" THEN 1 ELSE 0)
     /\ UNCHANGED <<envVars, phase, fatal, intake, deadline, ctxCancel, cmds, outc, stuck, permits, rAccepted, finishedCtr>>
 
-\* owner.rs:111-116 (Control::Refuse) with the select guard of owner.rs:81 (command branch is
-\* ready only when no Joined branch is ready).
+\* owner.rs:113-116 (Control::Refuse). The command branch (owner.rs:94) is only chosen when
+\* no higher-priority branch is ready: no Finished task (join branch, owner.rs:93) and no cancel.
 CmdRefuse ==
     /\ phase = "Driving" /\ ctxCancel = FALSE /\ Fin = {} /\ CmdReady
     /\ Head(cmds).kind = "Refuse"
@@ -234,9 +250,11 @@ CmdRefuse ==
     /\ DropListener("RefMan")
     /\ UNCHANGED <<clock, clientsLeft, apiBudget, phase, fatal, deadline, ctxCancel, sessVars, ctrVars>>
 
-\* owner.rs:117-123 (Control::RefuseFor, checked_add). The requesting session gets its reply
-\* (owner.rs:127; session.rs:145) and then returns Handled -> Connection::Close -> Ok
-\* (session.rs:118-119), i.e. Completed (session.rs:61) with finished() (session.rs:65).
+\* owner.rs:117-123 (Control::RefuseFor, checked_add). The reply is sent (owner.rs:127; the
+\* session's control() returns, session.rs:145) and the session moves to Replied. The task only
+\* finishes later (SessReplyDone): Handled -> Connection::Close -> Ok (session.rs:118-119).
+\* Splitting these steps is what lets a Cancel observed before the task's next poll yield
+\* Cancelled (SessCancelled from Replied) instead of Completed.
 CmdRefuseFor ==
     /\ phase = "Driving" /\ ctxCancel = FALSE /\ Fin = {} /\ CmdReady
     /\ Head(cmds).kind = "RefuseFor"
@@ -249,10 +267,10 @@ CmdRefuseFor ==
                    /\ outc' = outc
                    /\ permits' = permits
                    /\ finishedCtr' = finishedCtr
-              ELSE /\ sess' = [sess EXCEPT ![from] = "Finished"]
-                   /\ outc' = [outc EXCEPT ![from] = "Completed"]
-                   /\ permits' = permits + 1
-                   /\ finishedCtr' = finishedCtr + 1
+              ELSE /\ sess' = [sess EXCEPT ![from] = "Replied"]
+                   /\ outc' = outc
+                   /\ permits' = permits
+                   /\ finishedCtr' = finishedCtr
     /\ UNCHANGED <<clock, clientsLeft, apiBudget, phase, fatal, ctxCancel, stuck,
                    rAccepted, rCompleted, rFailed, rCancelled, rAborted, rPanicked>>
 
@@ -271,6 +289,8 @@ CmdResume ==
 \* owner.rs:95 and owner.rs:82-84: timer-driven resume. The rebind error is propagated with `?`
 \* (owner.rs:83), so a failed rebind here ends drive() with Err, i.e. the whole owner is FATAL
 \* (stop() then runs; shutdown returns Err). Property NoOwnerError is violated when BindFail.
+\* ctxCancel models the owner's child token (owner.rs:65 in stop()), not the Proxy root, which
+\* stays uncancelled; the model only needs it for session cancellation and the Shutdown guard.
 ResumeTimerOK ==
     /\ phase = "Driving" /\ ctxCancel = FALSE /\ NoHigherReady /\ ResumeDue
     /\ intake' = "Acc"
@@ -306,8 +326,8 @@ OwnerAcceptFail ==
     /\ DropListener("RefMan")
     /\ UNCHANGED <<clock, clientsLeft, apiBudget, deadline, cmds, sessVars, ctrVars>>
 
-\* owner.rs:66-72 and owner.rs:146-148: after DRAIN_TIMEOUT (proxy.rs:58) abort_all() drops the
-\* remaining tasks. Dropping a task future releases its permit (owner.rs:106); finished() is
+\* owner.rs:66-72 (timeout at :66, abort_all at :70, second drain at :71): after DRAIN_TIMEOUT
+\* (proxy.rs:58) abort_all() drops the remaining tasks, Replied ones included. Dropping a task future releases its permit (owner.rs:106); finished() is
 \* never reached for an aborted task (session.rs:65 skipped), so finishedCtr is unchanged.
 \* Modelled as enabled only when some remaining task ignores cancellation (timeout is abstract).
 DrainAbort ==
@@ -350,6 +370,7 @@ Next ==
          \/ SessNaturalDone(s)
          \/ SessPanic(s)
          \/ SessCancelled(s)
+         \/ SessReplyDone(s)
     \/ Stutter
 
 Spec ==
@@ -358,7 +379,7 @@ Spec ==
     /\ WF_vars(OwnerCancel)
     /\ WF_vars(DrainComplete)
     /\ WF_vars(DrainAbort)
-    /\ \A s \in Sess : WF_vars(OwnerJoin(s)) /\ WF_vars(SessCancelled(s))
+    /\ \A s \in Sess : WF_vars(OwnerJoin(s)) /\ WF_vars(SessCancelled(s)) /\ WF_vars(SessReplyDone(s))
 
 (* ------------------------------ invariants ----------------------------- *)
 

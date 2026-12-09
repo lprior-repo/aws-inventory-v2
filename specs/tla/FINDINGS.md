@@ -273,7 +273,7 @@ let `ensure_reader` restart a dead reader.
 
 | `credentials_cache/` | Pass (safety + liveness); **Fail under clock lag** | 1,362,983 | D13, D14 |
 
-| `proxy_owner/` | Pass (safety + liveness, 131,781 / 740,796); **Fail with bind/accept faults** | 131,781 | Bug 1.6 |
+| `proxy_owner/` | Pass (safety + liveness, 204,978 / 1,117,707); **Fail with bind/accept faults** | 204,978 | Bug 1.6 (confirmed) |
 
 | `sql_policy_lexer/` | Pass exhaustive (len ≤ 4) + 96 Rust test oracles; witness fails (expected) | 320,759 / 943 | 1.7 (not exploitable on PG 18) |
 
