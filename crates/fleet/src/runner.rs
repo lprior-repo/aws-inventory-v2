@@ -14,7 +14,7 @@ use inventory_core::{
     inventory::{AccountId, RegionId},
 };
 use inventory_engine::inventory::{
-    FleetOwner, InventoryStore, PgStore, ProjectionStore, StoreError,
+    FleetLease, FleetOwner, InventoryStore, PgStore, ProjectionStore, StoreError,
 };
 use inventory_fleet_core::{AccountReport, FleetPlan, Outcome, Shard, Target};
 use inventory_sweep::{
@@ -66,7 +66,6 @@ pub struct PgRunner<'a, 'catalog> {
     store: &'a PgStore,
     shared: SharedSweep<'a, 'catalog>,
     options: RunnerOptions,
-    owner: FleetOwner,
     catalog_hash: [u8; 32],
     credentials: credentials::Sources,
     credential_refresh: std::sync::Arc<CredentialRefreshTracker>,
@@ -110,7 +109,6 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
             RunFailure::failed("fleet_initialization")
         })?;
         let credential_refresh = std::sync::Arc::new(CredentialRefreshTracker::new());
-        let owner = FleetOwner::parse(&uuid::Uuid::new_v4().to_string()).map_err(store_failure)?;
         let catalog_hash = *catalog.source_digest();
         let credentials = credentials::Sources::new(
             usize::from(spec.active_accounts),
@@ -123,7 +121,6 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
             store,
             shared,
             options,
-            owner,
             catalog_hash,
             credentials,
             credential_refresh,
@@ -337,15 +334,7 @@ impl PgRunner<'_, '_> {
         let lease_ms = i64::from(self.plan.budget().spec().lease_seconds)
             .checked_mul(1000)
             .ok_or(RunFailure::failed("lease_duration"))?;
-        let lease = self
-            .store
-            .claim_fleet(&account, &self.owner, &contract, lease_ms)
-            .await
-            .map_err(store_failure)?
-            .ok_or(RunFailure {
-                outcome: Outcome::Busy,
-                code: "account_owned_by_another_worker",
-            })?;
+        let lease = claim_account_run(self.store, &account, &contract, lease_ms).await?;
         let grace =
             Duration::from_secs(u64::from(self.plan.budget().spec().shutdown_grace_seconds));
         let control = SweepControl {
@@ -388,6 +377,25 @@ impl PgRunner<'_, '_> {
             .await
         }
     }
+}
+
+async fn claim_account_run(
+    store: &PgStore,
+    account: &AccountId,
+    contract: &[u8; 32],
+    lease_ms: i64,
+) -> Result<FleetLease, RunFailure> {
+    // A warm runner serves independent jobs. Keep the owner on this attempt's
+    // lease, so a later job cannot take over an earlier run that is still draining.
+    let owner = FleetOwner::parse(&uuid::Uuid::new_v4().to_string()).map_err(store_failure)?;
+    store
+        .claim_fleet(account, &owner, contract, lease_ms)
+        .await
+        .map_err(store_failure)?
+        .ok_or(RunFailure {
+            outcome: Outcome::Busy,
+            code: "account_owned_by_another_worker",
+        })
 }
 
 fn store_failure(error: StoreError) -> RunFailure {

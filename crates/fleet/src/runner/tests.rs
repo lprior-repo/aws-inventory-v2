@@ -128,3 +128,67 @@ const HOST: inventory_fleet_core::Host = inventory_fleet_core::Host {
     },
     parallelism: inventory_fleet_core::Parallelism::Unavailable,
 };
+
+#[tokio::test]
+#[ignore = "requires a disposable empty PostgreSQL 18 database and a reviewed catalog"]
+async fn independent_account_runs_wait_for_retained_lease() -> TestResult {
+    use super::claim_account_run;
+    use inventory_core::inventory::AccountId;
+    use inventory_engine::inventory::{
+        CompleteCatalog, DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry,
+    };
+
+    let url = DatabaseUrl::parse(&std::env::var("INVENTORY_FLEET_LEASE_TEST_URL")?)?;
+    let bytes = std::fs::read(
+        std::env::var_os("INVENTORY_FLEET_LEASE_TEST_CATALOG")
+            .ok_or("missing INVENTORY_FLEET_LEASE_TEST_CATALOG")?,
+    )?;
+    let catalog = CompleteCatalog::from_bytes(&bytes)?;
+    let registry = SchemaRegistry::from_complete(&catalog)?;
+    let store = PgStore::create_fresh(&url, registry, PgWriteConfig::default()).await?;
+    let a = AccountId::parse("123456789012")?;
+    let b = AccountId::parse("987654321098")?;
+    let contract = [7; 32];
+    let lease_ms = 120_000;
+
+    // Leave the old lease live, as the runner does on incomplete shutdown.
+    let first = claim_account_run(&store, &a, &contract, lease_ms)
+        .await
+        .map_err(|failure| failure.code)?;
+    let retry = store
+        .claim_fleet(&a, first.owner(), &contract, lease_ms)
+        .await?;
+    assert_eq!(retry.as_ref(), Some(&first));
+    let second_account = claim_account_run(&store, &b, &contract, lease_ms)
+        .await
+        .map_err(|failure| failure.code)?;
+    let competing = claim_account_run(&store, &a, &contract, lease_ms)
+        .await
+        .err()
+        .ok_or("independent invocation reclaimed retained lease")?;
+    assert_eq!(competing.outcome, Outcome::Busy);
+    assert_eq!(competing.code, "account_owned_by_another_worker");
+    assert_eq!(
+        store
+            .claim_fleet(&b, second_account.owner(), &contract, lease_ms)
+            .await?,
+        Some(second_account.clone())
+    );
+    assert_eq!(
+        store
+            .claim_fleet(&a, first.owner(), &contract, lease_ms)
+            .await?,
+        Some(first.clone())
+    );
+
+    store.release_fleet(&first).await?;
+    let next = claim_account_run(&store, &a, &contract, lease_ms)
+        .await
+        .map_err(|failure| failure.code)?;
+    assert_ne!(next.owner(), first.owner());
+    assert_eq!(Some(next.epoch()), first.epoch().checked_add(1));
+    store.release_fleet(&next).await?;
+    store.release_fleet(&second_account).await?;
+    store.close().await;
+    Ok(())
+}
