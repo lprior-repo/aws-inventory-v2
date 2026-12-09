@@ -29,6 +29,25 @@ pub(super) struct Held<'a> {
     pub deferred: Option<lifecycle::Deferred<'a>>,
 }
 
+/// The sole constructor takes both existing transaction-level fences in order.
+#[cfg(feature = "memory-shadow")]
+pub(super) struct ShadowFences<'t, 'c> {
+    tx: &'t mut Transaction<'c, Postgres>,
+}
+
+#[cfg(feature = "memory-shadow")]
+impl<'t, 'c> ShadowFences<'t, 'c> {
+    pub(super) async fn acquire(tx: &'t mut Transaction<'c, Postgres>) -> Result<Self, StoreError> {
+        lease::references(tx, true).await?;
+        lease::lock(tx).await?;
+        Ok(Self { tx })
+    }
+
+    pub(super) fn tx(&mut self) -> &mut Transaction<'c, Postgres> {
+        self.tx
+    }
+}
+
 impl Plan {
     pub(super) fn new(prepared: &Prepared<'_>) -> Self {
         let base: BTreeSet<_> = prepared
@@ -101,7 +120,28 @@ impl Plan {
     ) -> Result<Option<Held<'a>>, StoreError> {
         self.gate(tx).await?;
         let fenced = self.mode == Mode::Exclusive;
-        let (drains, deferred) = match lifecycle::acquire(tx, prepared, fenced).await? {
+        let lifecycle = lifecycle::acquire(tx, prepared, fenced).await?;
+        self.acquire_groups(tx, prepared, lifecycle).await
+    }
+
+    #[cfg(feature = "memory-shadow")]
+    pub(super) async fn acquire_shadow<'a>(
+        &mut self,
+        fences: &mut ShadowFences<'_, '_>,
+        prepared: &'a Prepared<'_>,
+    ) -> Result<Option<Held<'a>>, StoreError> {
+        self.fallback();
+        let lifecycle = lifecycle::acquire_shadow(fences, prepared).await?;
+        self.acquire_groups(fences.tx(), prepared, lifecycle).await
+    }
+
+    async fn acquire_groups<'a>(
+        &mut self,
+        tx: &mut Transaction<'_, Postgres>,
+        prepared: &'a Prepared<'_>,
+        lifecycle: lifecycle::Lifecycle<'a>,
+    ) -> Result<Option<Held<'a>>, StoreError> {
+        let (drains, deferred) = match lifecycle {
             lifecycle::Lifecycle::Decided(drains) => (drains, None),
             lifecycle::Lifecycle::Deferred(deferred) => (Vec::new(), Some(deferred)),
             lifecycle::Lifecycle::Contended => {
