@@ -33,15 +33,16 @@ VARIABLES
     held,        \* owner/lease_until non-NULL                   schema.sql:9
     accepting,   \* services.accepting                          schema.sql:8
     st,          \* jobs.state, or absent (no row yet) / gone (deleted)
+    fin,         \* jobs.finished_ms non-NULL                   schema.sql:24,32
     key,         \* jobs.idempotency_key                         schema.sql:15
     att,         \* jobs.attempt                                 schema.sql:18
     creq,        \* jobs.cancellation_requested                  schema.sql:21
     jep,         \* jobs.owner_epoch (0 = NULL)                  schema.sql:20
     nextSeq,     \* next jobs.sequence identity value            schema.sql:12
-    lease,       \* per-process Lease.epoch (0 = none)          lease.rs:30-34
+    lease,       \* per-process Lease.epoch (0 = none)          store.rs:24-28, built at lease.rs:30-34
     cl           \* per-process Claim {seq, att, ep}            jobs.rs:127-131
 
-vars == <<epoch, live, held, accepting, st, key, att, creq, jep, nextSeq, lease, cl>>
+vars == <<epoch, live, held, accepting, st, fin, key, att, creq, jep, nextSeq, lease, cl>>
 
 \* ---------- derived sets ----------
 Retained  == {s \in Seqs : st[s] \notin {"absent", "gone"}}  \* row present (jobs.rs:71 count)
@@ -66,6 +67,7 @@ Init ==
     /\ held = FALSE
     /\ accepting = FALSE                 \* schema.sql:8 DEFAULT false
     /\ st = [s \in Seqs |-> "absent"]
+    /\ fin = [s \in Seqs |-> FALSE]
     /\ key = [s \in Seqs |-> NoKey]
     /\ att = [s \in Seqs |-> 0]
     /\ creq = [s \in Seqs |-> FALSE]
@@ -79,7 +81,8 @@ Init ==
 \* lease.rs:9-35 acquire(). Busy if still live (lines 17-19). Mints a new epoch
 \* and owner, sets accepting=true (line 25), and runs recover() in the same
 \* transaction (line 28). recover() (lease.rs:92-119): running + cancel requested
-\* -> cancelled; running + attempt>=max -> failed; otherwise -> queued.
+\* -> cancelled; running + attempt>=max -> failed; otherwise -> queued (the
+\* finished_ms CASE at lease.rs:116 clears finished for queued rows).
 Acquire(p) ==
     /\ ~live
     /\ epoch < MaxEpoch
@@ -93,6 +96,7 @@ Acquire(p) ==
                 THEN IF creq[s] THEN "cancelled"
                      ELSE IF att[s] >= MaxAttempt THEN "failed" ELSE "queued"
                 ELSE st[s]]
+    /\ fin' = [s \in Seqs |-> IF st[s] = "running" THEN (st'[s] \in Terminal) ELSE fin[s]]
     /\ jep' = [s \in Seqs |-> IF st[s] = "running" THEN 0 ELSE jep[s]]
     /\ UNCHANGED <<key, att, creq, nextSeq, cl>>
 
@@ -103,7 +107,7 @@ Expire ==
     /\ live
     /\ epoch < MaxEpoch
     /\ live' = FALSE
-    /\ UNCHANGED <<epoch, held, accepting, st, key, att, creq, jep, nextSeq, lease, cl>>
+    /\ UNCHANGED <<epoch, held, accepting, st, fin, key, att, creq, jep, nextSeq, lease, cl>>
 
 \* lease.rs:58-65 release(). Checks owner+epoch only, NOT liveness, and runs
 \* outside the fence transaction. Sets owner and lease NULL and accepting=false.
@@ -116,15 +120,18 @@ Release(p) ==
     /\ held' = FALSE
     /\ live' = FALSE
     /\ accepting' = FALSE
-    /\ UNCHANGED <<epoch, st, key, att, creq, jep, nextSeq, lease, cl>>
+    /\ UNCHANGED <<epoch, st, fin, key, att, creq, jep, nextSeq, lease, cl>>
 
-\* lease.rs:47-56 drain() (server.rs:201-206 dispatch). Fenced; accepting=false.
+\* lease.rs:47-56 drain() (server.rs:201-206 dispatch). Fenced; sets accepting=false.
+\* The SQL has no accepting guard. The guard here only removes the self-loop
+\* when already draining, which changes no reachable state. It is kept so that
+\* TLC's deadlock check still sees the idle states (see README).
 Drain(p) ==
     /\ AllowDrain
     /\ Fence(p)
     /\ accepting
     /\ accepting' = FALSE
-    /\ UNCHANGED <<epoch, live, held, st, key, att, creq, jep, nextSeq, lease, cl>>
+    /\ UNCHANGED <<epoch, live, held, st, fin, key, att, creq, jep, nextSeq, lease, cl>>
 
 \* ---------- submit (jobs.rs:9-49, admit jobs.rs:51-86) ----------
 
@@ -143,7 +150,7 @@ SubmitNoEvict(p, k) ==
     /\ st' = [st EXCEPT ![nextSeq] = "queued"]
     /\ key' = [key EXCEPT ![nextSeq] = k]
     /\ nextSeq' = nextSeq + 1
-    /\ UNCHANGED <<epoch, live, held, accepting, att, creq, jep, lease, cl>>
+    /\ UNCHANGED <<epoch, live, held, accepting, fin, att, creq, jep, lease, cl>>
 
 \* jobs.rs:76-84 retained >= bound: delete the oldest terminal row (exactly one,
 \* else QueueFull at jobs.rs:81), then insert. Only reachable when retained == bound.
@@ -155,7 +162,7 @@ SubmitEvict(p, k) ==
          /\ st' = [st EXCEPT ![e] = "gone", ![nextSeq] = "queued"]
          /\ key' = [key EXCEPT ![nextSeq] = k]
     /\ nextSeq' = nextSeq + 1
-    /\ UNCHANGED <<epoch, live, held, accepting, att, creq, jep, lease, cl>>
+    /\ UNCHANGED <<epoch, live, held, accepting, fin, att, creq, jep, lease, cl>>
 
 \* ---------- claim (jobs.rs:88-150) ----------
 
@@ -171,6 +178,7 @@ ClaimRetire(p) ==
     /\ ClaimGuard(p)
     /\ Exhausted /= {}
     /\ st' = [st EXCEPT ![Min(Exhausted)] = "failed"]
+    /\ fin' = [fin EXCEPT ![Min(Exhausted)] = TRUE]     \* jobs.rs:137 finished_ms set
     /\ UNCHANGED <<epoch, live, held, accepting, key, att, creq, jep, nextSeq, lease, cl>>
 
 \* jobs.rs:109-131: lowest-sequence queued job (FIFO) -> running, attempt+1,
@@ -184,7 +192,7 @@ ClaimNext(p) ==
          /\ att' = [att EXCEPT ![s] = att[s] + 1]
          /\ jep' = [jep EXCEPT ![s] = epoch]
          /\ cl' = [cl EXCEPT ![p] = [seq |-> s, att |-> att[s] + 1, ep |-> epoch]]
-    /\ UNCHANGED <<epoch, live, held, accepting, key, creq, nextSeq, lease>>
+    /\ UNCHANGED <<epoch, live, held, accepting, fin, key, creq, nextSeq, lease>>
 
 \* ---------- finish (jobs.rs:154-208) ----------
 
@@ -200,6 +208,7 @@ Finish(p, o) ==
     /\ jep[c.seq] = c.ep
     /\ att[c.seq] = c.att
     /\ st' = [st EXCEPT ![c.seq] = IF creq[c.seq] THEN "cancelled" ELSE o]
+    /\ fin' = [fin EXCEPT ![c.seq] = TRUE]              \* jobs.rs:181 finished_ms set
     /\ jep' = [jep EXCEPT ![c.seq] = 0]
     /\ UNCHANGED <<epoch, live, held, accepting, key, att, creq, nextSeq, lease, cl>>
 
@@ -214,6 +223,7 @@ Cancel(p, s) ==
     /\ ~creq[s]
     /\ creq' = [creq EXCEPT ![s] = TRUE]
     /\ st' = IF st[s] = "queued" THEN [st EXCEPT ![s] = "cancelled"] ELSE st
+    /\ fin' = IF st[s] = "queued" THEN [fin EXCEPT ![s] = TRUE] ELSE fin   \* jobs.rs:229 finished_ms CASE
     /\ UNCHANGED <<epoch, live, held, accepting, key, att, jep, nextSeq, lease, cl>>
 
 \* ---------- prune (jobs.rs:257-265) ----------
@@ -225,7 +235,7 @@ Prune(p) ==
     /\ Fence(p)
     /\ Evictable /= {}
     /\ st' = [st EXCEPT ![Min(Evictable)] = "gone"]
-    /\ UNCHANGED <<epoch, live, held, accepting, key, att, creq, jep, nextSeq, lease, cl>>
+    /\ UNCHANGED <<epoch, live, held, accepting, fin, key, att, creq, jep, nextSeq, lease, cl>>
 
 \* ---------- next state relation ----------
 Next ==
@@ -257,6 +267,7 @@ TypeOK ==
     /\ epoch \in 0..MaxEpoch
     /\ live \in BOOLEAN /\ held \in BOOLEAN /\ accepting \in BOOLEAN
     /\ st \in [Seqs -> States]
+    /\ fin \in [Seqs -> BOOLEAN]
     /\ key \in [Seqs -> Keys \cup {NoKey}]
     /\ att \in [Seqs -> 0..MaxAttempt]
     /\ creq \in [Seqs -> BOOLEAN]
@@ -274,14 +285,14 @@ AtMostOneRunning == Cardinality(RunSet) <= 1
 RunningOwnerSchema == \A s \in Seqs : (st[s] = "running") <=> (jep[s] >= 1)
 RunningIsCurrentEpoch == \A s \in RunSet : jep[s] = epoch
 
-\* schema.sql:9: owner NULL iff lease_until NULL; a live lease is always held.
+\* schema.sql:9: owner NULL iff lease_until NULL. The model has one flag (held)
+\* for both columns, so the iff holds by construction; this checks the live
+\* lease direction, which acquire/release/expire must keep consistent.
 LeaseSchema == live => held
 
-\* schema.sql:32 state>=2 iff finished_ms set. Finished in the model = terminal.
-\* Non-terminal rows never carry a finished_ms: enforced by the Recover/Finish
-\* transitions above (recover clears finished, finish sets it).
-\* (Expressed as: no row is terminal while also running or queued.)
-TerminalExclusive == \A s \in Seqs : st[s] \in Terminal => st[s] \notin {"queued", "running"}
+\* schema.sql:32 CHECK ((state >= 2) = (finished_ms IS NOT NULL)), with fin as
+\* finished_ms. Applies to retained rows (deleted rows no longer exist).
+FinishedIffTerminal == \A s \in Retained : (st[s] \in Terminal) <=> fin[s]
 
 \* schema.sql:18 attempt BETWEEN 0 AND 10 (plus options bound).
 AttemptBounded == \A s \in Seqs : att[s] <= MaxAttempt
@@ -303,6 +314,7 @@ KeyUniqueRetained == \A s, t \in Retained : (s /= t) => key[s] /= key[t]
 
 \* Eviction never leaves admission unable to proceed: with retained == bound and
 \* pending < bound (options.rs:48), a terminal row always exists (jobs.rs:79).
+\* Implied by PendingBounded and the ASSUME; kept as a direct check of jobs.rs:81.
 EvictionAlwaysPossible == Cardinality(Retained) = RetainBound => Evictable /= {}
 
 \* ---------- action (temporal) properties ----------

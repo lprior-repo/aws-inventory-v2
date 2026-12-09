@@ -27,7 +27,8 @@ Constants used: `Procs = {p1,p2}`, `Keys = {k1,k2}`, `MaxSeq = 3`,
 `RetainBound > QueueCap` is asserted in the spec, matching `options.rs:48`.
 
 Deadlock checking is disabled (`CHECK_DEADLOCK FALSE`). See "Simplifications"
-for why. Fingerprint-collision estimate from TLC: about 8e-10.
+for why. Fingerprint-collision estimates from TLC: Safety 1.5e-10 to 5.1e-10,
+Liveness 7.4e-11 to 1.0e-10 (optimistic and actual values).
 
 Liveness is not vacuous: with `AllowDrain = TRUE` TLC reports `LiveJobs`
 violated. The counterexample is a drained owner that keeps its lease while a
@@ -36,10 +37,14 @@ job sits queued. The Rust code documents this as intended (`lease.rs:46`:
 is a property of the design, not a defect, and `LiveJobs` is therefore checked
 with Drain disabled.
 
-Mutation checks (to confirm the properties have teeth, run on scratch copies):
+Mutation checks (to confirm the properties have teeth; run on scratch copies,
+deleted after the review):
 
 - Removing the fence from `Finish` makes `FencedFinish` fail.
-- Making `Acquire` skip the recovery of the Running job makes `RunningOwnerSchema` fail.
+- Making `Acquire` skip the recovery of the Running job makes `RunningIsCurrentEpoch`
+  and `EpochChangeRecovers` fail. `RunningOwnerSchema` still holds in that mutant
+  (the row keeps a non-NULL owner_epoch), so the earlier claim that it fails was wrong.
+- Not setting `fin` in `Cancel` (queued case) makes `FinishedIffTerminal` fail.
 
 ## States
 
@@ -86,7 +91,8 @@ checked inside the row lock, `FOR UPDATE` at `:76`).
 Call sites: `server.rs:168-209` (dispatch) forwards Submit (`:176`), Cancel
 (`:189`), Prune (`:198`), and Drain (`:201`) with the server's own lease. Claim,
 Finish, and Acquire are called from the worker side, not from `server.rs`.
-Acquire is also called from `tests/postgres/*.rs` (for example `recovery.rs`).
+Acquire is also called from `crates/control/tests/postgres/` (`admission.rs`,
+`lifecycle.rs`, `recovery.rs`, `schema.rs`, `socket.rs`).
 
 ## Actors and concurrency
 
@@ -107,13 +113,13 @@ State invariants:
 - `RunningIsCurrentEpoch`: a running job carries the current epoch, because
   acquire recovers all running jobs in the same transaction (`lease.rs:28`).
 - `LeaseSchema`: `live => held` (`schema.sql:9`).
-- `TerminalExclusive`: terminal rows are never also queued or running (`schema.sql:32`).
+- `FinishedIffTerminal`: for every retained row, `state >= 2` iff `finished_ms` is set (`schema.sql:32`). The model keeps `fin` (finished_ms non-NULL) as its own variable, set by Finish, ClaimRetire, Cancel-on-queued and Acquire recovery (`lease.rs:116`), so the check is not a tautology. (The earlier `TerminalExclusive` was always true, because `st` is a single function value.)
 - `AttemptBounded`: `attempt <= max_attempts`, which is `<= 10` (`schema.sql:18`, `options.rs:49`).
 - `RetainedBounded`: rows never exceed `retained_jobs` (`jobs.rs:76`).
 - `PendingBounded`: pending never exceeds `queue_capacity` (`jobs.rs:67`).
 - `RunningHasClaimant`: every running row is matched by a process claim with the same attempt and epoch (`jobs.rs:127-131`).
 - `KeyUniqueRetained`: no two retained rows share an idempotency key (`schema.sql:30`).
-- `EvictionAlwaysPossible`: when retained == bound, a terminal row exists (follows from `options.rs:48`), so `QueueFull` at `jobs.rs:81` cannot occur spuriously.
+- `EvictionAlwaysPossible`: when retained == bound, a terminal row exists (follows from `options.rs:48` and `PendingBounded`), so `QueueFull` at `jobs.rs:81` cannot occur spuriously. It is implied by the other invariants; it is kept as a direct check of that path.
 
 Action properties:
 
@@ -125,6 +131,24 @@ Action properties:
 Liveness (Liveness.cfg, weak fairness on Acquire, ClaimRetire, ClaimNext and Finish per process):
 
 - `LiveJobs`: every queued or running job eventually leaves those states. Drain is disabled here. The design stall with Drain is described above.
+
+## Schema CHECK coverage (`store/schema.sql`)
+
+| schema.sql | Constraint | Where checked |
+|---|---|---|
+| :6 | `epoch >= 0` | `TypeOK` (epoch in 0..MaxEpoch) |
+| :8 | `accepting` default false | `Init` |
+| :9 | `(owner IS NULL) = (lease_until IS NULL)` | `held` is one flag for both columns, so the iff holds by construction; `LeaseSchema` checks `live => held` |
+| :17 | `state BETWEEN 0 AND 5` | `TypeOK` (`st` in `States`) |
+| :18 | `attempt BETWEEN 0 AND 10` | `AttemptBounded`, `TypeOK`, `MaxAttempt` in 1..10 (ASSUME) |
+| :31 | `(state = 1) = (owner IS NOT NULL AND owner_epoch IS NOT NULL)` | `RunningOwnerSchema` (`jep >= 1` stands for owner_epoch; owner == epoch) |
+| :32 | `(state >= 2) = (finished_ms IS NOT NULL)` | `FinishedIffTerminal` (`fin`) |
+| :30 | `UNIQUE(service, idempotency_key)` | `KeyUniqueRetained` |
+| :37 | unique index `one_running` | `AtMostOneRunning` |
+| :3, :4, :14, :15, :16, :25 | name, contract, id, key, label, error_code lengths | not modelled (identifiers and strings are abstracted) |
+| :12, :13, :29, :46 | sequence identity, FK to services, `UNIQUE(service,id)`, FK events to jobs (cascade) | not modelled (rows are identified by sequence; events are omitted) |
+| :27, :28, :33-34 | report hash length, report_bytes range, report/report_hash/report_bytes consistency | not modelled (reports are omitted) |
+| :44, :45 | events `kind` length, `attempt BETWEEN 0 AND 10` | not modelled (events are omitted) |
 
 ## Findings
 
@@ -140,10 +164,13 @@ reading the code, for reviewers. None is a confirmed bug.
    does not recover the job. Until the next `acquire`, `status` shows
    `running = 1`, `accepting = false`, and no live owner, and the stale owner
    cannot finish the job (fence). This is safe but visible to operators.
-3. **Queued jobs depend on takeover after a drain.** Under the design, with a
-   drained owner that keeps renewing, queued jobs wait indefinitely. The
-   liveness counterexample with Drain enabled shows exactly this. Operations
-   should release or let the lease expire after a drain.
+3. **Queued jobs depend on takeover after a drain.** Under the design, a
+   drained owner whose lease stays live (renewed, or never expired) blocks
+   claims, because Claim requires `accepting` (`jobs.rs:97`). Queued jobs then
+   wait indefinitely. The liveness counterexample with Drain enabled shows
+   exactly this: a drained holder with a live lease, one queued job, and
+   `accepting = FALSE`. Operations should release or let the lease expire after
+   a drain.
 4. **Retention lowered across restart is not in the model.** `admit` returns
    `QueueFull` while `retained > retained_jobs` and only prune removes rows
    (`jobs.rs:76-84`, the comment at `:77-78`). The model keeps the bound
@@ -161,9 +188,13 @@ reading the code, for reviewers. None is a confirmed bug.
   depends on this bound.
 - **Bounded sequences.** `MaxSeq` bounds total submissions. Sequence gaps
   (from deletions) are modelled.
-- **Deadlock checking off.** Once `MaxEpoch` is reached (or after Drain),
-  there can be states with no enabled action. The real server is idle in those
-  states (accept loop waiting), so they are not errors.
+- **Deadlock checking off.** With `CHECK_DEADLOCK TRUE`, TLC reports
+  `Deadlock reached` (checked in a scratch cfg): a state with `epoch = MaxEpoch`,
+  a live and held lease, `accepting = FALSE` (drained), and no rows. No action is
+  enabled there: Expire, Release and Acquire are disabled at MaxEpoch, Submit and
+  Claim need `accepting`, and Drain is a no-op. This state exists because of the
+  MaxEpoch bound (a real lease would expire), so it is not a defect. The real
+  server is idle in such states (accept loop waiting).
 - **Prune** deletes one lowest-sequence terminal row per step. The SQL deletes
   a sequence-ordered prefix up to LIMIT, which is the same as repeated
   single-row deletes. The `through` bound is not modelled.
@@ -174,6 +205,8 @@ reading the code, for reviewers. None is a confirmed bug.
 - **Worker outcome.** The worker's chosen outcome is nondeterministic. The
   cancellation flag is read (`jobs.rs:249-253`) but not modelled as a separate
   step: `finish` forces `cancelled` whenever the flag is set (`jobs.rs:181`).
+- **Finished time.** `finished_ms` is kept only as the boolean `fin` (set on
+  terminal transitions, cleared on recovery to queued). Its value is not modelled.
 - **Omitted:** reports and their hashes, report size limits, events (log),
   timestamps, error codes beyond the state, read-only operations (`status`,
   `job`, `list`, `events`, report streaming), protocol and auth, and the
@@ -183,3 +216,73 @@ reading the code, for reviewers. None is a confirmed bug.
 - **Constants.** Small values only: 2 processes, 2 keys, 3 sequence numbers,
   queue capacity 1, retention 2, max attempts 2, 2 epochs. Other
   configurations (for example queue capacity 2 with retention 3) were not run.
+
+## Review
+
+Reviewed 2026-12-08 by an independent reviewer. The README claims were checked
+against the code, not taken as given.
+
+**What was verified**
+
+- Every action (Acquire, Expire, Release, Drain, SubmitNoEvict, SubmitEvict,
+  ClaimGuard, ClaimRetire, ClaimNext, Finish, Cancel, Prune) against the cited
+  Rust function and SQL: citations, guards, and effects. No drift in
+  `jobs.rs`, `lease.rs`, `server.rs`, `schema.sql`, or `options.rs`. The `Lease`
+  struct is at `store.rs:24-28`; `lease.rs:30-34` is where it is constructed.
+- The observations: `lease.rs:25` sets `accepting = true` on acquire (true).
+  `lease.rs:58-65` release updates only the services row and does not recover
+  a Running job (true). `jobs.rs:76-84` admit evicts at most one terminal row;
+  when it returns QueueFull the DELETE is rolled back with the transaction, so
+  Finding 4 stands.
+- Every CHECK in `schema.sql` (table above).
+- The Liveness counterexample with Drain enabled: a drained holder keeps a live
+  lease, one job is queued, `accepting = FALSE`. Matches Finding 3.
+
+**What was changed**
+
+- `ControlJobLifecycle.tla`:
+  - `TerminalExclusive` was a tautology (`st` is one value per row) and was cited
+    to `schema.sql:32`, which is a constraint on `finished_ms`. It is replaced by
+    `FinishedIffTerminal`, backed by a new variable `fin` (finished_ms non-NULL),
+    set by Finish, ClaimRetire, Cancel-on-queued and Acquire recovery.
+  - Drain keeps its `accepting` guard. The SQL has no guard, but without it a
+    Drain on a draining service is a self-loop that masks the deadlock states.
+    The comment now says so.
+  - Comments that named a non-existent "Recover" action now refer to Acquire.
+  - Cited `Lease` location corrected (`store.rs:24-28`).
+- `Safety.cfg`: `TerminalExclusive` replaced by `FinishedIffTerminal`.
+- `README.md`: the mutation claim, fingerprint estimates, deadlock rationale,
+  Finding 3 wording, Acquire caller list, and the new CHECK table were corrected.
+
+**Claims retracted or corrected**
+
+- Mutation "skip Acquire recovery makes RunningOwnerSchema fail": retracted.
+  The correct failures are RunningIsCurrentEpoch and EpochChangeRecovers.
+- "Deadlock checking off, idle states exist": confirmed. With CHECK_DEADLOCK TRUE
+  TLC reports a deadlock: drained, live lease at MaxEpoch, no rows.
+
+**Final TLC results (after fixes)**
+
+- `sany ControlJobLifecycle.tla`: parses and lints with no errors.
+- `Safety.cfg`: `Model checking completed. No error has been found.`
+  197,741 generated, 81,843 distinct, depth 21 (unchanged). Fingerprint 5.1E-10
+  optimistic, 1.5E-10 actual.
+- `Liveness.cfg`: `Model checking completed. No error has been found.`
+  87,665 generated, 42,711 distinct, depth 20 (unchanged). Fingerprint 1.0E-10
+  optimistic, 7.4E-11 actual.
+
+**Probes (scratch copies, deleted)**
+
+- AllowDrain = TRUE with LiveSpec: `LiveJobs` violated (as claimed).
+- Finish without the fence: `FencedFinish` violated (as claimed).
+- Acquire without recovery: `RunningIsCurrentEpoch` violated;
+  `RunningOwnerSchema` holds on its own (retracted claim above).
+- Cancel on queued not setting `fin`: `FinishedIffTerminal` violated, so that
+  invariant is not vacuous.
+- CHECK_DEADLOCK TRUE on the real model: `Deadlock reached` (as claimed).
+
+**Confidence: high for the action-level correspondence and the TLC numbers,
+medium for the liveness scope.** Every cited line was opened and the TLC runs
+were reproduced. The model is still small (2 procs, 2 keys, 3 sequences, 2
+epochs, queue 1, retention 2, attempts 2). The liveness result covers that
+configuration only, and it assumes the MaxEpoch bound.
