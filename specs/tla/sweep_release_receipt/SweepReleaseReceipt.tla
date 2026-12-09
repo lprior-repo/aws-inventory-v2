@@ -1,6 +1,6 @@
 ---- MODULE SweepReleaseReceipt ----
 EXTENDS Naturals
-CONSTANT Fault
+CONSTANTS Fault, ProductionCaller
 Errors == {"Error1", "Error2"}
 ReleaseResult == {"Ok", "Stale"} \cup Errors
 WorkResult == {"Ok", "Cancelled", "WorkError", "DrainTimeout"}
@@ -12,6 +12,7 @@ Init == /\ phase = "Draining" /\ cancelled = FALSE /\ work = "Ok"
 Drain == /\ phase = "Draining"
          /\ \E c \in BOOLEAN, r \in WorkResult:
             /\ r = "DrainTimeout" => c
+            /\ (ProductionCaller /\ Fault # "DroppedCallerCancel" /\ r # "Ok") => c
             /\ cancelled' = c /\ work' = r
             /\ phase' = IF c THEN "Releasing" ELSE "Done"
             /\ output' = IF c THEN "None" ELSE r
@@ -23,7 +24,9 @@ Release == /\ phase = "Releasing" /\ attempts < 2
                 THEN r ELSE first
            /\ UNCHANGED <<phase, cancelled, work, oracle, output>>
 Timeout == /\ phase = "Releasing" /\ attempts < 2
-           /\ phase' = "Done" /\ output' = "ReleaseTimeout"
+           /\ phase' = "Done"
+           /\ output' = IF Fault = "PriorErrorBeatsTimeout" /\ first \in Errors
+                          THEN first ELSE "ReleaseTimeout"
            /\ UNCHANGED <<cancelled, work, oracle, attempts, first>>
 AfterWork == IF work \in {"Ok", "Cancelled"} THEN "Cancelled" ELSE work
 Finish == /\ phase = "Releasing"
@@ -44,6 +47,7 @@ ReceiptExact == phase = "Done" =>
        ELSE /\ attempts = 2
             /\ output = IF oracle[1] \in Errors THEN oracle[1]
                          ELSE IF oracle[2] \in Errors THEN oracle[2] ELSE AfterWork
+CallerCancelsOnError == (ProductionCaller /\ phase # "Draining" /\ work # "Ok") => cancelled
 NoLaterAfterError == ~(phase = "Done" /\ cancelled /\ attempts = 2
                       /\ oracle[1] = "Error1" /\ oracle[2] = "Ok" /\ output = "Error1")
 ====

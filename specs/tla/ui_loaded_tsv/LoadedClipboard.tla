@@ -1,6 +1,6 @@
 ---- MODULE LoadedClipboard ----
 EXTENDS Naturals, Sequences
-CONSTANT SkipOversize, CopyEmpty, CountBeforeBytes
+CONSTANT SkipOversize, CopyEmpty, CountBeforeBytes, StopEarly
 VARIABLES requested, loaded, rows, refreshing, sampled, copied, count, clipboard, status, copiedOld
 vars == <<requested, loaded, rows, refreshing, sampled, copied, count, clipboard, status, copiedOld>>
 Filters == {"a", "b"}
@@ -33,7 +33,7 @@ AppendPage ==
     /\ rows' = <<1,2,3>>
     /\ UNCHANGED <<requested, loaded, refreshing, sampled, copied, count, clipboard, status, copiedOld>>
 Copy ==
-    LET result == Prefix(Limit(rows), ByteCap - HeaderBytes, SkipOversize)
+    LET result == IF StopEarly THEN <<>> ELSE Prefix(Limit(rows), ByteCap - HeaderBytes, SkipOversize)
         n == IF CountBeforeBytes THEN Len(Limit(rows)) ELSE Len(result)
     IN /\ sampled' = rows /\ copied' = result /\ count' = n
        /\ clipboard' = IF n > 0 \/ CopyEmpty THEN "write" ELSE "unchanged"
@@ -52,8 +52,11 @@ ByteBudget == HeaderBytes + Size(copied) <= ByteCap
 ReceiptMatches ==
     /\ count = Len(copied)
     /\ (clipboard = "write") = (count > 0)
-    /\ (status = "allLoaded") => (count = Len(sampled))
-    /\ (status = "prefix") => (count > 0 /\ count < Len(sampled))
+    /\ status # "none" => status = (IF count = 0 THEN "empty"
+        ELSE IF count = Len(sampled) THEN "allLoaded" ELSE "prefix")
+LongestPrefix ==
+    (status # "none" /\ Len(copied) < Len(Limit(sampled))) =>
+        HeaderBytes + Size(copied) + Bytes(sampled[Len(copied)+1]) > ByteCap
 NoByteTruncation == ~(status = "prefix" /\ count < Len(Limit(sampled)))
 NoPendingOldCopy == ~copiedOld
 NoNonemptyPageWithoutCopy == ~(status = "empty" /\ sampled # <<>>)

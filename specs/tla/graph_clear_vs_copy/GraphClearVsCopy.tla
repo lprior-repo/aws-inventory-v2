@@ -22,11 +22,13 @@ EmptyProbe == /\ phase = "Clear" /\ vertices = 0
               /\ UNCHANGED <<vertices,remaining,initialThisClear,history,copied>>
 
 ClearLimit == /\ phase = "Clear" /\ remaining = 0 /\ vertices > 0
-              /\ IF Mode = "DirtyCopy"
+              /\ IF Mode \in {"DirtyCopy", "FalseEmptyProbe"}
                     THEN /\ phase' = "Copy" /\ UNCHANGED <<vertices,history>>
+                         /\ cleared' = (Mode = "FalseEmptyProbe")
                     ELSE /\ phase' = "Retry" /\ history' = history \cup {"ClearLimit"}
                          /\ vertices' = IF Mode = "RollbackDeletes" THEN initialThisClear ELSE vertices
-              /\ UNCHANGED <<remaining,initialThisClear,cleared,copied>>
+                         /\ UNCHANGED cleared
+              /\ UNCHANGED <<remaining,initialThisClear,copied>>
 
 Copy == /\ phase = "Copy"
         /\ IF SourcePages <= CopyBudget
@@ -46,7 +48,8 @@ MaxPages == IF InitialGraph > SourcePages THEN InitialGraph ELSE SourcePages
 TypeOK == /\ vertices \in 0..MaxPages /\ initialThisClear \in 0..MaxPages
           /\ remaining \in 0..ClearBudget /\ phase \in {"Retry","Clear","Copy","Finish","Ack"}
           /\ history \subseteq {"ClearLimit","CopyIncomplete"} /\ cleared \in BOOLEAN /\ copied \in BOOLEAN
-NoCopyBeforeEmpty == phase \in {"Copy","Finish","Ack"} => cleared
+NoCopyBeforeEmpty == /\ phase \in {"Copy","Finish","Ack"} => cleared
+                     /\ phase = "Copy" => vertices = 0
 AckNeedsCopy == phase = "Ack" => copied /\ vertices = SourcePages
 EventuallyAcknowledged == <>(phase = "Ack")
 NoObservedClearLimit == "ClearLimit" \notin history
