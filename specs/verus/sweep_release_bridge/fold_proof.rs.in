@@ -1,0 +1,30 @@
+use vstd::prelude::*;
+
+verus! {
+enum StoreError { StaleLease, Other(u32) }
+enum SweepError { Store(StoreError) }
+
+// Checked substitute for std::Result::and, which native parity calls directly.
+enum FoldResult { Ok, Err(SweepError) }
+impl FoldResult {
+    fn and(self, next: Self) -> (out: Self)
+        ensures match self { Self::Ok => out == next, Self::Err(_) => out == self },
+    {
+        match self { Self::Ok => next, Self::Err(error) => Self::Err(error) }
+    }
+}
+
+fn fold(prior: FoldResult, reply: Result<(), StoreError>) -> (out: FoldResult)
+    ensures match prior {
+        FoldResult::Err(_) => out == prior,
+        FoldResult::Ok => match reply {
+            Err(StoreError::Other(code)) => out == FoldResult::Err(SweepError::Store(StoreError::Other(code))),
+            _ => out == FoldResult::Ok,
+        },
+    },
+{
+    let next: FoldResult = PRODUCTION_NORMALIZE;
+    PRODUCTION_FOLD
+}
+}
+fn main() {}

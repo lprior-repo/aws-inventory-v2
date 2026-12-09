@@ -25,3 +25,16 @@ new boundary, pin the working inputs, enumerate or justify the projection
 domain, run an independent exact executable check, and demonstrate that a
 small plausible wrong implementation fails in both tools. Track asynchronous
 and durable external effects as separate obligations.
+
+### Sweep release reply accumulation
+
+`execution/draining/settlement.rs::settle_owned` normalizes raw successful and
+stale release replies to success, wraps other store errors, then retains the
+first hard error with `prior.and(next)`. The production model's
+`SweepReleaseReceipt!Release` projects the prior error, raw reply, and next
+error; the initial and second attempted releases exercise all 12 scoped
+triples. `moon run :formal-sweep-release-fold` checks set equality with native
+Rust and proves the exact match and composed precedence using a Verus adapter
+with an explicit `and` contract. Stale-as-hard and last-hard-wins are negative
+controls in both checks. This does not prove the stream, lease I/O, or the
+separate timeout action. See [the bridge](sweep_release_bridge/README.md).

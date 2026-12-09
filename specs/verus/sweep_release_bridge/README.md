@@ -28,3 +28,23 @@ Run on Linux with Moon 2.6.6, rustc, official TLC 1.8.0 and Verus
 TLA2TOOLS_JAR=/abs/tla2tools.jar VERUS_BIN=/abs/verus \
   moon run aws-inventory:formal-sweep-release
 ```
+
+## Release replies: preserve the first hard error
+
+Run `moon run :formal-sweep-release-fold` with the same explicit tool paths.
+The checker extracts the actual reply-normalization match and the
+`Result::and` expression from `settle_owned`. It instruments a temporary
+copy of the production TLA+ `Release` action after calculating `first'`, then
+compares the complete set of reached `(prior outcome, raw reply, next outcome)`
+triples to native Rust in both directions. Both success and stale are modeled
+as separate inputs; two different hard replies make error priority observable.
+
+Native Rust uses standard `Result::and`. Verus verifies the extracted branches
+with a small separately verified adapter implementing the `and` contract, and
+preservation of the exact modeled hard-error value for arbitrary payloads in the
+adapter. The adapter is not a proof of the standard library. Both the native/TLC
+comparison and the proof reject treating stale as hard and replacing the first
+hard error with a later one. The production model and application source are
+unchanged. This establishes one local transition relation, not order of future
+polls, cancellation timing, lease ownership, or whether a database release
+committed when its reply did not arrive.

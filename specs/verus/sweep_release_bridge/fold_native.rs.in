@@ -1,0 +1,28 @@
+#[derive(Clone, Copy, Debug)]
+enum StoreError { StaleLease, Other(u32) }
+
+enum SweepError { Store(StoreError) }
+
+fn fold(prior: Result<(), SweepError>, reply: Result<(), StoreError>) -> Result<(), SweepError> {
+    let next = PRODUCTION_NORMALIZE;
+    PRODUCTION_FOLD
+}
+
+fn main() {
+    for (name, prior) in [("Ok", None), ("Error1", Some(1)), ("Error2", Some(2))] {
+        for (reply_name, reply) in [
+            ("Ok", Ok(())), ("Stale", Err(StoreError::StaleLease)),
+            ("Error1", Err(StoreError::Other(1))), ("Error2", Err(StoreError::Other(2))),
+        ] {
+            let prior = prior.map_or(Ok(()), |code| Err(SweepError::Store(StoreError::Other(code))));
+            let out = match fold(prior, reply) {
+                Ok(()) => "Ok",
+                Err(SweepError::Store(StoreError::Other(1))) => "Error1",
+                Err(SweepError::Store(StoreError::Other(2))) => "Error2",
+                Err(SweepError::Store(StoreError::StaleLease)) => "Stale",
+                Err(SweepError::Store(StoreError::Other(_))) => "UnknownError",
+            };
+            println!("{name},{reply_name},{out}");
+        }
+    }
+}
