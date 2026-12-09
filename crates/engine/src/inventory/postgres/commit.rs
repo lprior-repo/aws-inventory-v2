@@ -338,12 +338,13 @@ async fn advance(
     let bound = deadline
         .as_ref()
         .and_then(|until| until.as_ref().ok().copied());
-    let repeated = queue::advance(tx, page, bound).await?;
-    let keep_until = match deadline {
-        Some(until) if !repeated => Some(until?),
-        _ => None,
-    };
-    Ok((repeated, keep_until))
+    let (repeated, persisted_until) = queue::advance(tx, page, bound).await?;
+    // An overflowing bound still rejects a new continuation, but does not
+    // prevent a repeated cursor from settling terminally.
+    if !repeated {
+        deadline.transpose()?;
+    }
+    Ok((repeated, persisted_until))
 }
 
 async fn persist(

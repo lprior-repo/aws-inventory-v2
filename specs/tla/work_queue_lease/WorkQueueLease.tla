@@ -150,22 +150,26 @@ Renew(w) ==
 \* a keep bound; queue.rs:10 ADVANCE with $8 keep_until). The bound is
 \* kept_until = max(obs + lease, W + 1) (inventory/work.rs:251-268), where W is the
 \* WORKER's copy of lease_until (page.lease.lease_until_ms), not the database
-\* value: renew does not update the copy. The stored value OVERWRITES lease_until
-\* (queue.rs:10 SET lease_until = $8), so it can be lower than a renewed DB deadline.
+\* value: renew does not update the copy. Persist the greater of the bound and
+\* the current DB deadline, and give the worker that exact persisted value.
 \* The scope stays Leased, the token advances, and the worker must observe again.
 KeptUntil(w) ==
     IF hl[w].obs + Lease >= hl[w].until + 1
     THEN hl[w].obs + Lease ELSE hl[w].until + 1
+
+PersistedUntil(w) ==
+    IF until[hl[w].item] >= KeptUntil(w)
+    THEN until[hl[w].item] ELSE KeptUntil(w)
 
 PageContinue(w) ==
     /\ CommitOK(w)
     /\ tok[hl[w].item] < MaxTok
     /\ st'    = st
     /\ tok'   = [tok   EXCEPT ![hl[w].item] = tok[hl[w].item] + 1]
-    /\ until' = [until EXCEPT ![hl[w].item] = KeptUntil(w)]
+    /\ until' = [until EXCEPT ![hl[w].item] = PersistedUntil(w)]
     /\ hl'    = [hl EXCEPT ![w] = [on |-> TRUE, item |-> hl[w].item, gen |-> hl[w].gen,
                                    tok |-> tok[hl[w].item] + 1,
-                                   until |-> KeptUntil(w),
+                                   until |-> PersistedUntil(w),
                                    obs |-> -1]]
     /\ UNCHANGED <<gen, agen, clock, cgen>>
 
@@ -302,6 +306,11 @@ TerminalAbsorbing ==
 GenerationMonotone == [][\A i \in Items : gen'[i] >= gen[i]]_vars
 
 \* Liveness: every scope eventually reaches a terminal state under fairness.
+KeptDeadlineAgrees ==
+    [][\A w \in Workers : PageContinue(w) =>
+        /\ until'[hl[w].item] >= until[hl[w].item]
+        /\ hl'[w].until = until'[hl[w].item]]_vars
+
 EventuallyAllDone == <>(\A i \in Items : st[i] = Done)
 
 =============================================================================

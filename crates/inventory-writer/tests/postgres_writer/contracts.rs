@@ -170,3 +170,52 @@ async fn kept_cursor_continues_through_next_buffered_page() -> TestResult {
     })
     .await
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL; isolated PostgreSQL database"]
+async fn renewed_deadline_survives_keep_and_is_returned_to_next_page() -> TestResult {
+    run(async |fixture| {
+        let work = support::work(ACCOUNT, 0)?;
+        fixture.store.seed_works(&[work.clone()]).await?;
+        let now: i64 =
+            sqlx::query_scalar("SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint")
+                .fetch_one(&fixture.pool)
+                .await?;
+        let lease = fixture
+            .store
+            .claim(work.sweep(), now, 60_000)
+            .await?
+            .ok_or("work absent")?;
+        let persisted = async || -> Result<i64, sqlx::Error> {
+            sqlx::query_scalar("SELECT lease_until FROM inventory.work_queue")
+                .fetch_one(&fixture.pool)
+                .await
+        };
+        fixture.store.renew_lease(&lease, 120_000).await?;
+        let renewed = persisted().await?;
+        assert!(renewed > now + 60_001);
+
+        let mut first = page(lease, 0)?;
+        first.page.observed_at_ms = now;
+        continuation(&mut first, b"first-continued");
+        let (_, first_kept) = fixture.store.commit_page_keeping(first.page, 100).await?;
+        assert_eq!(persisted().await?, renewed);
+
+        // With no public deadline getter, the following page's small keep
+        // interval proves it received precisely the persisted deadline.
+        let mut second = page(first_kept.ok_or("first kept lease absent")?, 1)?;
+        second.page.observed_at_ms = now;
+        continuation(&mut second, b"second-continued");
+        let writer = fixture.writer(1)?;
+        let handle = writer.handle();
+        let (_, second_kept) = handle.commit_page_keeping(second.page, 100).await?;
+        assert_eq!(persisted().await?, renewed + 1);
+        assert_eq!(
+            second_kept.ok_or("second kept lease absent")?.token(),
+            Some(b"second-continued".as_slice())
+        );
+        assert_eq!(writer.drain(GRACE).await?.committed_pages, 1);
+        Ok(())
+    })
+    .await
+}
