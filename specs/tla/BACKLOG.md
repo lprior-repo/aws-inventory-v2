@@ -16,14 +16,14 @@ or covered elsewhere.
 | 4 | Sweep shutdown / cancellation drain | `crates/sweep/src/execution/draining/settlement.rs`, `parallel.rs` | modelling → `sweep_shutdown/` |
 | 5 | Tag-endpoint multi-page accumulation (crash-resumable) | `crates/sweep/src/execution/page/tag_endpoint*` | modelling → `sweep_tag_accumulation/` |
 | 6 | Sweep scheduler refill loop | `crates/sweep/src/execution/scheduler.rs` | modelling → `sweep_scheduler/` |
-| 7 | Graph projection fence + multi-query write + timeout ambiguity | `crates/graph-store/src/fence.rs`, `falkor.rs` | queued |
-| 8 | Inventory-writer group-commit lifecycle, poisoning, AccountBarrier | `crates/inventory-writer/src/{owner,lane,producer,commit}.rs` | queued |
-| 9 | Adaptive concurrency (AIMD) limiter | `crates/engine/src/limiter/{adaptive,bucket,admission,execution}.rs` | queued |
-| 10 | Learned-quota registry across jobs (permit accounting) | `crates/engine/src/limiter/{retained,registry}*` | queued |
+| 7 | Graph projection fence + multi-query write + timeout ambiguity | `crates/graph-store/src/fence.rs`, `falkor.rs` | modelling → `graph_fence/` |
+| 8 | Inventory-writer group-commit lifecycle, poisoning, AccountBarrier | `crates/inventory-writer/src/{owner,lane,producer,commit}.rs` | modelling → `writer_group_commit/` |
+| 9 | Adaptive concurrency (AIMD) limiter | `crates/engine/src/limiter/{adaptive,bucket,admission,execution}.rs` | modelling → `adaptive_limiter/` |
+| 10 | Learned-quota registry across jobs (permit accounting) | `crates/engine/src/limiter/{retained,registry}*` | modelling → `quota_registry/` |
 | 11 | Tag observation coverage per resource (DB rows) | `crates/engine/src/inventory/postgres/commit/tags.rs` | queued |
-| 12 | Warm-service job execution/finalization + cancel notify | `crates/fleet/src/service/{execution,monitor}.rs`, `service.rs` | queued |
+| 12 | Warm-service job execution/finalization + cancel notify | `crates/fleet/src/service/{execution,monitor}.rs`, `service.rs` | modelling → `warm_service_jobs/` |
 | 13 | Account deadline / cancel / drain classification | `crates/fleet/src/orchestration.rs`, `orchestration/deadline.rs` | queued |
-| 14 | cmdb-ui worker revision gating (serial/page/graph lanes) | `crates/cmdb-ui/src/worker/{protocol,runner,lifecycle}.rs` | queued |
+| 14 | cmdb-ui worker revision gating (serial/page/graph lanes) | `crates/cmdb-ui/src/worker/{protocol,runner,lifecycle}.rs` | modelling → `cmdb_ui_worker_revisions/` |
 | 15 | Harness install: receipt publication + owned-dir claim/quarantine + lock | `crates/harness/src/install/graph/{receipt,ownership,build_cleanup}.rs` | queued |
 | 16 | cmdb-ui saved-workspace persistence (CAS, temp+rename) | `crates/cmdb-ui/src/workflows.rs:281-466` | queued |
 | 17 | sdk-runtime connection admission, pool generations, idle eviction | `crates/sdk-runtime/src/transport.rs:411-872` | queued |
@@ -44,7 +44,7 @@ or covered elsewhere.
 | 27 | Fleet credential source cache + refresh admission | `crates/fleet/src/runner/credentials.rs`, `admission.rs` | queued |
 | 28 | Graph rebuild / drain exit-code semantics | `src/graph_rebuild.rs`, `src/sweep_command/enabled.rs` | queued |
 | 29 | Reader backend watchdog / termination | `crates/engine/src/sql/{run,reader}.rs` | queued |
-| 30 | Retry FSM (attempts/throttles/timeouts) | `crates/engine/src/limiter/{execution,retry}.rs` | queued (fold into #9) |
+| 30 | Retry FSM (attempts/throttles/timeouts) | `crates/engine/src/limiter/{execution,retry}.rs` | modelling (in `adaptive_limiter/`) |
 | 31 | Sweep session lifecycle / resume handshake | `crates/sweep/src/execution/collection*` | queued |
 | 32 | Child probe wave fixpoint (possible dropped frontier) | `crates/sweep/src/probe/children.rs` | queued |
 | 33 | Endpoint lease cache + known-absent memo | `crates/sweep/src/execution/{discovery,availability}.rs` | queued |
