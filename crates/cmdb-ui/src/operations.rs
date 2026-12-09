@@ -439,7 +439,11 @@ impl OperationsWorker {
     fn start(signal: SignalToUI) -> Self {
         let (commands, receiver) = mpsc::sync_channel(1);
         let (events, results) = mpsc::sync_channel(1);
-        let thread = thread::spawn(move || {
+        // A thread the OS refuses to start must not panic the UI thread: with no
+        // thread, `refresh` and `is_finished` already report a stopped worker.
+        let thread = thread::Builder::new()
+            .name("cmdb-operations-worker".to_owned())
+            .spawn(move || {
             let runtime = Builder::new_current_thread().enable_all().build();
             while let Ok(command) = receiver.recv() {
                 let Command::Refresh {
@@ -467,11 +471,12 @@ impl OperationsWorker {
                 }
                 signal.set();
             }
-        });
+            })
+            .ok();
         Self {
             commands,
             results: Some(results),
-            thread: Some(thread),
+            thread,
         }
     }
 

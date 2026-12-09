@@ -572,3 +572,22 @@ fn empty_queue_suggests_clearing_search_or_filter_when_searching() {
         "No complete checks matching “vpc” · clear the search or pick another outcome"
     );
 }
+
+#[test]
+fn a_worker_whose_thread_never_started_reports_that_it_stopped() {
+    // This is the state `OperationsWorker::start` holds when the operating
+    // system refuses its thread: no thread, and the receiving end of the
+    // command channel gone with the closure that was never started.
+    let (commands, receiver) = mpsc::sync_channel(1);
+    drop(receiver);
+    let worker = OperationsWorker {
+        commands,
+        results: None,
+        thread: None,
+    };
+    assert_eq!(
+        worker.refresh("sweep-1".to_owned(), 1, view(OutcomeFilter::All, "")),
+        Err("Operations worker stopped".to_owned())
+    );
+    assert!(worker.is_finished());
+}
