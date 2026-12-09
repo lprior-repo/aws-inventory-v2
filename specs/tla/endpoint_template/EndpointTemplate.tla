@@ -65,6 +65,15 @@ Lookup(nm) ==
 (***************************************************************************)
 RFail == [ok |-> FALSE, out |-> <<>>]
 
+\* Oracle lookup, written as an explicit table of the intended environment semantics
+\* and NOT shared with Lookup (so a defect in Lookup is not hidden by the oracle):
+\*   "a"   -> "x";   "o#k" -> "y";   every other name (unbound, non-string, or an
+\*   attribute path on a string value) -> failure.
+RefLookup(nm) ==
+    IF nm = <<"a">> THEN Ok(<<"x">>)
+    ELSE IF nm = <<"o", "#", "k">> THEN Ok(<<"y">>)
+    ELSE Bad
+
 RECURSIVE Ref(_, _, _, _)
 Ref(s, i, ns, o) ==
     IF ns = 0
@@ -79,14 +88,16 @@ Ref(s, i, ns, o) ==
                              THEN RFail                        \* "{}" empty name
                              ELSE Ref(s, i + 2, i + 1, o)     \* name starts at i+1
               ELSE IF s[i] = "}"
-                   THEN IF i < Len(s) /\ s[i + 1] = "}"
-                        THEN Ref(s, i + 2, 0, o \o <<"}">>)   \* "}}" escape
-                        ELSE RFail                            \* lone "}"
+                   THEN IF i < Len(s)
+                        THEN IF s[i + 1] = "}"
+                             THEN Ref(s, i + 2, 0, o \o <<"}">>)   \* "}}" escape
+                             ELSE RFail                        \* "}" then non-"}"
+                        ELSE RFail                            \* lone "}" at end
                    ELSE Ref(s, i + 1, 0, o \o <<s[i]>>)
     ELSE IF i > Len(s)
          THEN RFail                                           \* unterminated name
          ELSE IF s[i] = "}"
-              THEN LET r == Lookup(SubSeq(s, ns, i - 1)) IN
+              THEN LET r == RefLookup(SubSeq(s, ns, i - 1)) IN
                    IF r.ok THEN Ref(s, i + 1, 0, o \o r.v) ELSE RFail
               ELSE IF s[i] = "{"
                    THEN RFail                                 \* nested brace
