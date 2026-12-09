@@ -137,25 +137,21 @@ script_mod! {
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
                                 ec2_mark := RailMark{}
                                 ec2_button := FilterChip{text: "ec2"}
-                                ec2_count := Label{width: 16 height: Fit text: "" draw_text.color: theme.color_text_meta draw_text.text_style: theme.font_code}
                             }
                             kind_option_1_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
                                 s3_mark := RailMark{}
                                 s3_button := FilterChip{text: "s3"}
-                                s3_count := Label{width: 16 height: Fit text: "" draw_text.color: theme.color_text_meta draw_text.text_style: theme.font_code}
                             }
                             kind_option_2_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
                                 rds_mark := RailMark{}
                                 rds_button := FilterChip{text: "rds"}
-                                rds_count := Label{width: 16 height: Fit text: "" draw_text.color: theme.color_text_meta draw_text.text_style: theme.font_code}
                             }
                             kind_option_3_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
                                 lambda_mark := RailMark{}
                                 lambda_button := FilterChip{text: "lambda"}
-                                lambda_count := Label{width: 16 height: Fit text: "" draw_text.color: theme.color_text_meta draw_text.text_style: theme.font_code}
                             }
                             View{width: Fill height: theme.space_3}
                             SectionLabel{text: "EXACT FILTERS"}

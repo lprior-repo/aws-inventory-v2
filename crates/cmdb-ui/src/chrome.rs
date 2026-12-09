@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use makepad_widgets::*;
 
 use crate::data::{Counts, Facet, Filter, Row};
@@ -95,6 +97,9 @@ struct ChromeState {
     filter: Filter,
     selected: Option<Row>,
     options: [Vec<String>; FACET_CONTROLS.len()],
+    /// Loaded-row count per option value; empty while a facet filter is
+    /// active, when the loaded rows are a filtered subset.
+    chip_counts: [HashMap<String, u64>; FACET_CONTROLS.len()],
 }
 
 fn read_state(ui: &WidgetRef, cx: &mut Cx) -> Option<ChromeState> {
@@ -108,6 +113,24 @@ fn read_state(ui: &WidgetRef, cx: &mut Cx) -> Option<ChromeState> {
         filter: table.filter(),
         selected: table.selected_row(),
         options: FACET_CONTROLS.map(|controls| table.options(controls.facet)),
+        chip_counts: FACET_CONTROLS.map(|controls| {
+            let filter = table.filter();
+            let unfiltered =
+                filter.account.is_none() && filter.region.is_none() && filter.kind.is_none();
+            if unfiltered {
+                table
+                    .options(controls.facet)
+                    .into_iter()
+                    .filter_map(|value| {
+                        table
+                            .facet_count(controls.facet, &value)
+                            .map(|count| (value, count))
+                    })
+                    .collect()
+            } else {
+                HashMap::new()
+            }
+        }),
     })
 }
 
@@ -116,7 +139,11 @@ pub(crate) fn sync_chrome(ui: &WidgetRef, cx: &mut Cx, expanded_tags: Option<&st
         return;
     };
     write_summary(ui, cx, &state);
-    for (controls, options) in FACET_CONTROLS.iter().zip(state.options) {
+    for ((controls, options), chip_counts) in FACET_CONTROLS
+        .iter()
+        .zip(state.options)
+        .zip(&state.chip_counts)
+    {
         let active = controls.value(&state.filter);
         let total = options.len();
         let shown = displayed_options(options, controls.chips.len(), active);
@@ -129,6 +156,7 @@ pub(crate) fn sync_chrome(ui: &WidgetRef, cx: &mut Cx, expanded_tags: Option<&st
         ui.label(cx, heading).set_text(cx, &heading_text);
         for (index, &(button, mark, row)) in controls.chips.iter().enumerate() {
             let option = shown.get(index);
+            let count = option.and_then(|value| chip_counts.get(value).copied());
             ui.widget(cx, row).set_visible(cx, option.is_some());
             write_chip(
                 ui.widget(cx, button),
@@ -136,6 +164,7 @@ pub(crate) fn sync_chrome(ui: &WidgetRef, cx: &mut Cx, expanded_tags: Option<&st
                 cx,
                 option.map(|value| (value, controls.facet)),
                 active,
+                count,
             );
         }
     }
@@ -171,14 +200,6 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
         .set_visible(cx, state.counts.accounts > 1);
     ui.label(cx, ids!(all_mark))
         .set_visible(cx, state.filter == Filter::default());
-    [
-        ids!(ec2_count),
-        ids!(s3_count),
-        ids!(rds_count),
-        ids!(lambda_count),
-    ]
-    .iter()
-    .for_each(|id| ui.label(cx, *id).set_visible(cx, false));
 }
 
 /// The filter value behind chip `index` of `controls`; kind chips show the
@@ -198,25 +219,34 @@ pub(crate) fn chip_value(
     .nth(index)
 }
 
+/// The chip label: the readable value, then its loaded-row count (`ec2 · 12`)
+/// when the count is known.
+fn chip_text(value: &str, facet: Facet, count: Option<u64>) -> String {
+    let mut text = String::new();
+    match facet {
+        Facet::Kind => cmdb_ui::naming::write_friendly_kind(value, &mut text),
+        Facet::Account | Facet::Region => text.push_str(value),
+    }
+    if let Some(count) = count {
+        text.push_str(" · ");
+        text.push_str(&cmdb_ui::naming::grouped(count));
+    }
+    text
+}
+
 fn write_chip(
     button: WidgetRef,
     mark: WidgetRef,
     cx: &mut Cx,
     value: Option<(&String, Facet)>,
     active: Option<&str>,
+    count: Option<u64>,
 ) {
     match value {
-        Some((value, Facet::Kind)) => {
-            let mut text = String::new();
-            cmdb_ui::naming::write_friendly_kind(value, &mut text);
-            button.set_text(cx, &text);
+        Some((value, facet)) => {
+            button.set_text(cx, &chip_text(value, facet, count));
             button.set_visible(cx, true);
-            mark.set_visible(cx, active == Some(value));
-        }
-        Some((value, _)) => {
-            button.set_text(cx, value);
-            button.set_visible(cx, true);
-            mark.set_visible(cx, active == Some(value));
+            mark.set_visible(cx, active == Some(value.as_str()));
         }
         None => {
             button.set_visible(cx, false);
@@ -368,7 +398,8 @@ fn tag_observation_summary(row: &Row) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{displayed_options, format_utc_millis};
+    use super::{chip_text, displayed_options, format_utc_millis};
+    use crate::data::Facet;
 
     fn options() -> Vec<String> {
         ["a", "b", "c", "d", "e"].map(String::from).to_vec()
@@ -395,5 +426,18 @@ mod tests {
             format_utc_millis(1_709_164_800_123),
             "2024-02-29T00:00:00.123Z"
         );
+    }
+
+    #[test]
+    fn chip_labels_carry_the_count_and_friendly_kinds() {
+        assert_eq!(chip_text("prod", Facet::Account, Some(12)), "prod · 12");
+        assert_eq!(
+            chip_text("us-east-1", Facet::Region, Some(1_204)),
+            "us-east-1 · 1,204"
+        );
+        assert_eq!(chip_text("prod", Facet::Account, None), "prod");
+        let kind = chip_text("AWS::EC2::VPC", Facet::Kind, Some(3));
+        assert!(kind.ends_with(" · 3"), "{kind}");
+        assert!(!kind.contains("AWS::"), "{kind}");
     }
 }

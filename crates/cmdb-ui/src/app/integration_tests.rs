@@ -149,10 +149,12 @@ fn with_gated_worker(app: &mut App, action: impl FnOnce(&mut App)) {
 fn facet_chips_and_exact_inputs_use_the_displayed_facet() -> TestResult {
     supervised(|| {
         let (mut cx, mut app) = app()?;
-        let rows = ["a", "b"]
+        // Row "c" shares account-b/region-b but brings its own kind, so the
+        // account and region rails mix counts (2 and 1) while kinds stay at 1.
+        let rows = ["a", "b", "c"]
             .map(|id| Row {
-                account: format!("account-{id}"),
-                region: format!("region-{id}"),
+                account: format!("account-{}", if id == "c" { "b" } else { id }),
+                region: format!("region-{}", if id == "c" { "b" } else { id }),
                 kind: format!("kind-{id}"),
                 id: id.into(),
                 name: id.into(),
@@ -174,33 +176,54 @@ fn facet_chips_and_exact_inputs_use_the_displayed_facet() -> TestResult {
                 &mut cx,
                 crate::data::Counts::default(),
                 rows,
-                2,
+                3,
                 false,
                 None,
             );
         app.refresh(&mut cx);
 
-        for (button, mark, label) in [
-            (ids!(staging_button), ids!(staging_mark), "account-b"),
-            (ids!(euwest_button), ids!(euwest_mark), "region-b"),
+        let chips = [
+            (ids!(staging_button), ids!(staging_mark), "account-a"),
+            (ids!(euwest_button), ids!(euwest_mark), "region-a"),
             (ids!(s3_button), ids!(s3_mark), "kind-b"),
+        ];
+        // Unfiltered: each chip shows how many loaded rows carry its value.
+        // The rail ranks values by count, so the two-row values take the
+        // first slot and the count follows the value through that ordering.
+        for (button, label, count) in [
+            (ids!(prod_button), "account-b", 2),
+            (ids!(staging_button), "account-a", 1),
+            (ids!(useast_button), "region-b", 2),
+            (ids!(euwest_button), "region-a", 1),
+            (ids!(ec2_button), "kind-a", 1),
+            (ids!(s3_button), "kind-b", 1),
+            (ids!(rds_button), "kind-c", 1),
         ] {
-            let chip = app.ui.widget(&mut cx, button);
-            assert_eq!(chip.text(), label);
+            assert_eq!(app.ui.widget(&mut cx, button).text(), format!("{label} · {count}"));
+        }
+        for (button, mark, label) in chips {
             assert!(!app.ui.widget(&mut cx, mark).visible());
+            let chip = app.ui.widget(&mut cx, button);
             let actions = cx.capture_actions(|cx| {
                 cx.widget_action(chip.widget_uid(), ButtonAction::Clicked(Default::default()))
             });
-            with_gated_worker(&mut app, |app| {
-                app.handle_event(&mut cx, &Event::Actions(actions));
+            with_gated_worker(&mut app, {
+                let cx = &mut cx;
+                move |app| app.handle_event(cx, &Event::Actions(actions))
             });
             assert!(app.ui.widget(&mut cx, mark).visible(), "{label}");
+            // A facet filter makes the loaded rows a subset, so every rail
+            // drops its counts, not only the rail that was filtered.
+            assert_eq!(app.ui.widget(&mut cx, button).text(), label);
+            for (other, _, other_label) in chips {
+                assert_eq!(app.ui.widget(&mut cx, other).text(), other_label);
+            }
         }
         assert_eq!(
             app.filter(&mut cx),
             Filter {
-                account: Some("account-b".into()),
-                region: Some("region-b".into()),
+                account: Some("account-a".into()),
+                region: Some("region-a".into()),
                 kind: Some("kind-b".into()),
                 ..Filter::default()
             }
@@ -211,8 +234,8 @@ fn facet_chips_and_exact_inputs_use_the_displayed_facet() -> TestResult {
             text_action(app, &mut cx, ids!(region_filter_input), "  region-a ");
         });
         assert_eq!(app.filter(&mut cx).region.as_deref(), Some("region-a"));
-        assert!(!app.ui.widget(&mut cx, ids!(euwest_mark)).visible());
-        assert!(app.ui.widget(&mut cx, ids!(useast_mark)).visible());
+        assert!(!app.ui.widget(&mut cx, ids!(useast_mark)).visible());
+        assert!(app.ui.widget(&mut cx, ids!(euwest_mark)).visible());
         shutdown(&mut app, &mut cx);
         Ok(())
     })

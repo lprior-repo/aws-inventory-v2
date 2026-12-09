@@ -94,6 +94,8 @@ pub struct Data {
     accounts: Vec<String>,
     regions: Vec<String>,
     kinds: Vec<String>,
+    /// How many loaded rows carry each facet value.
+    facet_counts: std::collections::HashMap<(Facet, String), u64>,
     estate: Estate,
     estate_error: Option<String>,
     estate_loaded: bool,
@@ -124,6 +126,8 @@ impl Data {
     }
 
     pub fn replace_page(&mut self, rows: Vec<Row>, total_matching: u64, has_more: bool) {
+        // A replaced page is a fresh read: counts restart from its rows.
+        self.facet_counts.clear();
         let previous = self.selected.as_ref().map(|row| row.key.clone());
         self.observe_facets(&rows);
         self.rows = rows;
@@ -206,10 +210,40 @@ impl Data {
 
     fn observe_facets(&mut self, rows: &[Row]) {
         for row in rows {
-            add_option(&mut self.accounts, &row.account);
-            add_option(&mut self.regions, &row.region);
-            add_option(&mut self.kinds, &row.kind);
+            for (facet, value) in [
+                (Facet::Account, &row.account),
+                (Facet::Region, &row.region),
+                (Facet::Kind, &row.kind),
+            ] {
+                add_option(self.options_mut(facet), value);
+                match self.facet_counts.entry((facet, value.clone())) {
+                    std::collections::hash_map::Entry::Occupied(entry) => {
+                        let count = entry.into_mut();
+                        *count = count.saturating_add(1);
+                    }
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        entry.insert(1);
+                    }
+                }
+            }
         }
+    }
+
+    fn options_mut(&mut self, facet: Facet) -> &mut Vec<String> {
+        match facet {
+            Facet::Account => &mut self.accounts,
+            Facet::Region => &mut self.regions,
+            Facet::Kind => &mut self.kinds,
+        }
+    }
+
+    /// Loaded rows that carry `value` under `facet`. `None` when the value has
+    /// never been observed.
+    pub fn facet_count(&self, facet: Facet, value: &str) -> Option<u64> {
+        self.facet_counts
+            .iter()
+            .find(|((stored, probe), _)| *stored == facet && probe == value)
+            .map(|(_, count)| *count)
     }
 
     pub fn set_counts(&mut self, counts: Counts) {
@@ -488,10 +522,14 @@ impl Data {
     }
 
     pub fn options(&self, facet: Facet) -> Vec<String> {
+        self.options_ref(facet).to_vec()
+    }
+
+    fn options_ref(&self, facet: Facet) -> &[String] {
         match facet {
-            Facet::Account => self.accounts.clone(),
-            Facet::Region => self.regions.clone(),
-            Facet::Kind => self.kinds.clone(),
+            Facet::Account => &self.accounts,
+            Facet::Region => &self.regions,
+            Facet::Kind => &self.kinds,
         }
     }
 }
@@ -508,7 +546,7 @@ fn add_option(values: &mut Vec<String>, value: &str) {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum Facet {
     Account,
     Region,
