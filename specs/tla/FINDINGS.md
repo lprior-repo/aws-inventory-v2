@@ -234,7 +234,7 @@ let `ensure_reader` restart a dead reader.
 |---|---|---|---|
 | D1 | Cadence scheduler | Cadence is pass-**start** based (`next_due = start + interval`); there is no per-profile gate on `last_completed`, so a profile finishing late in a pass can be swept again sooner than `interval` after its completion. This matches the tested contract (`cadence.rs:153-240`: starts 0,100,200; overruns start immediately), so it is a design note, not a defect. TLC counterexample to the stricter contract in `cadence_scheduler/tlc_candidate_spacing.log` (depth 7). | `crates/engine/src/cadence/scheduler.rs:177,190` |
 | D2 | Cadence scheduler | Deferred work is dropped in a round that makes no progress. | `scheduler.rs:72` |
-| D3 | Projection outbox | Rebuild ack unconditionally writes `projection_rebuild=0x00`; a `mark_rebuild` issued during an in-flight rebuild could be cleared by that ack if it doesn't take the same `pg_advisory_xact_lock(14,1)`. Not modelled. | `crates/engine/src/inventory/postgres/outbox.rs:112-115`, `projection_state.rs` `mark_rebuild` |
+| D3 | Projection outbox | *(Review: original concern resolved.* The rebuild ack clears the marker only when the RB row's revision matched (`outbox.rs:112-115`). `mark_rebuild` and the ack both run under the single-deliverer lock 14,3 (`projection_delivery.rs:28`), and a rebuild requested mid-rebuild inserts a new RB revision that survives. No request is lost.*)* **New:** a crash between the RB-ack commit and `persist_identity` (`runner.rs:95,252-265`) leaves the RB row gone with a stale identity, so `rebuild_required` stays true until an operator rebuilds (`src/graph_rebuild.rs:28-41`). The graph itself is complete: this is a stuck over-report, not stale data. TLC: `RebuildPersisted` violated in `ProjectionOutboxDest.cfg`. | `crates/engine/src/inventory/postgres/outbox.rs:101-126`, `projection_state.rs:35-39` |
 | D4 | Control jobs | `acquire` sets `accepting=true` unconditionally, so a drain does not survive a lease handover. | `crates/control/src/store/lease.rs:25` |
 | D5 | Control jobs | `release()` does not recover a Running job: until next acquire, status shows running=1 with no live owner (safe via fencing, but visible). | `crates/control/src/store/lease.rs:58-65` |
 | D6 | Control jobs | Lowering retention across restart leaves `admit` returning QueueFull until prune. | `crates/control/src/store/jobs.rs:76-84` |
@@ -278,28 +278,34 @@ let `ensure_reader` restart a dead reader.
 
 ## 4. Model results
 
-| Model | Result | Distinct states | Notes |
-|---|---|---|---|
-| `schema_state/` | Pass | 480 / 592 | 2 mutants caught |
-| `endpoint_template/` | Pass | 308,533 | checked vs independent reference parser |
-| `cadence_scheduler/` | Pass (+1 expected-fail probe) | 174,634 | D1 |
-| `memory_queue/` | Pass (safety + liveness) | 5,266,676 | fence mutant caught |
-| `pipeline_stages/` | Pass (3 specs) | 59 / 252 / 146 | 2 mutants caught |
-| `projection_outbox/` | Pass (safety + liveness) | 39,505 (1.18M larger) | ack-guard mutant caught |
-| `control_job_lifecycle/` | Pass (safety + liveness) | 81,843 / 42,711 | 2 mutants caught |
-| `work_queue_lease/` | Pass synced clocks; **Fail under skew** | 237,804 (9.7M larger) | Bug 1.1 |
-| `sweep_page/` | Pass | 6,721 / 9,389 | |
-| `fleet_lease/` | Hypothetical fenced + as-built G=C pass; **Fail overlap, reclaim, retained** | 769,159 / 79,897 | Bugs 1.2, 1.3 |
-| `resource_observation/` | Safe core pass; **3 bug properties fail**; pass with guard (D11 still fails) | 1,207 / 1,216 | Bugs 1.4, 1.5; D11, D12 |
+Results after the independent review pass (2026-12-08). "Reviewed" means a second agent
+re-checked every action against the Rust, fixed the model where needed, and re-ran
+every config.
 
-| `credentials_cache/` | Pass (safety + liveness); **Fail under clock lag** | 1,362,983 | D13, D14 |
+| Model | Result | Distinct states | Findings | Reviewed |
+|---|---|---|---|---|
+| `schema_state/` | Pass | 1,488 / 1,816 | O1, O2, O18, O19 | yes |
+| `endpoint_template/` | Pass (MaxLen 6 and 7, independent oracle) | 308,533 / 1,881,501 | O3, O4 | yes |
+| `cadence_scheduler/` | Pass (+1 expected-fail stricter contract) | 174,634 | D1, D2 | yes |
+| `memory_queue/` | Pass (safety + liveness) | 5,397,024 / 2,171 | D7, O5, O6 | yes |
+| `pipeline_stages/` | Pass (3 specs) | 59 / 279 / 156 | O7–O11 | yes |
+| `projection_outbox/` | Pass (safety + liveness); dest-change config **fails RebuildPersisted** | 39,505 / 10,749 (1.18M larger) | D3 | yes |
+| `control_job_lifecycle/` | Pass (safety + liveness) | 81,843 / 42,711 | D4, D5, D6 | yes |
+| `work_queue_lease/` | Pass synced clocks; **Fail under skew** | 237,804 (9.7M larger) | Bug 1.1 | in progress |
+| `sweep_page/` | Pass | 7,009 / 7,009 | D8, D9, D10, O12 | yes |
+| `fleet_lease/` | Hypothetical fenced + as-built G=C pass; **Fail overlap, reclaim, retained** | 769,159 / 79,897 | Bugs 1.2, 1.3 | yes |
+| `resource_observation/` | Safe core pass; **3 bug properties fail**; pass with guard (D11 still fails) | 1,207 / 1,216 | Bugs 1.4, 1.5; D11, D12 | yes |
+| `credentials_cache/` | Pass (safety + liveness); **Fail under clock lag** | 1,362,983 | D13, D14 | in progress |
+| `proxy_owner/` | Pass (safety + liveness); **Fail with bind/accept faults** | 204,978 / 1,117,707 | Bug 1.6; O13, O14 | yes |
+| `sql_policy_lexer/` | Pass exhaustive (len ≤ 4) + 96 Rust test oracles; witness fails (expected) | 320,759 / 943 | 1.7 (not exploitable on PG 18); O15, O16 | yes |
+| `cmdb_ui_states/` | Estate pass; Operations **fails NoRefusal**, passes with fix; Investigation **fails LiveLoading** | 7,148 / 5,368 / 201 / 167 | Bugs 1.8, 1.9; O17 | yes |
+| `commit_lifecycle/` | Pass (safety + liveness; batch safety) | 657,212 / 50,048 | O20, O21, O22 | in progress |
 
-| `proxy_owner/` | Pass (safety + liveness, 204,978 / 1,117,707); **Fail with bind/accept faults** | 204,978 | Bug 1.6 (confirmed) |
+## 5. Coverage and limits
 
-| `sql_policy_lexer/` | Pass exhaustive (len ≤ 4) + 96 Rust test oracles; witness fails (expected) | 320,759 / 943 | 1.7 (not exploitable on PG 18) |
-
-| `cmdb_ui_states/` | Estate pass; Operations **fails NoRefusal**, passes with fix; Investigation **fails LiveLoading** on reader-start failure | 11,022 / 8,588 / 201 / 59 | Bugs 1.8, 1.9; O17 |
-
-## Pending
-
-`commit_lifecycle/`
+These models cover the 16 stateful or concurrent protocols identified in the hand-written
+crates (~60-80 files), not every line of the codebase. Out of scope: the generated SDK
+dispatch crates, catalog overlays and kind maps, decoders, readers and exporters, the
+graph-store Cypher layer, and CLI parsing. Each model is a bounded abstraction (small
+numbers of workers, items and clock ticks), and TLC proves properties for those bounds
+only. Each model's README lists its simplifications.
