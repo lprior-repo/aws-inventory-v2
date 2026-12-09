@@ -1,13 +1,13 @@
 TLC2 Version 2026.12.06.053005 (rev: ee917f6)
-Running breadth-first search Model-Checking with fp 58 and seed -4964020436169523061 with 24 workers on 24 cores with 7154MB heap and 64MB offheap memory [pid: 2388] (Windows 11 10.0 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Running breadth-first search Model-Checking with fp 6 and seed -4542980730311539304 with 2 workers on 24 cores with 7154MB heap and 64MB offheap memory [pid: 1120] (Windows 11 10.0 amd64, Eclipse Adoptium 21.0.13.1 64bit, MSBDiskFPSet, DiskStateQueue).
 Parsing file C:\Users\prior\Desktop\src\aws-inventory-v2\specs\tla\fleet_lease\FleetLease.tla
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-13780110449869064862\Integers.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-13780110449869064862\_TLCTrace.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-13780110449869064862\Naturals.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-13780110449869064862\TLC.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-13780110449869064862\TLCExt.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-13780110449869064862\Sequences.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
-Parsing file C:\Users\prior\AppData\Local\Temp\tlc-13780110449869064862\FiniteSets.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-3071390677419545337\Integers.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-3071390677419545337\_TLCTrace.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-3071390677419545337\Naturals.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-3071390677419545337\TLC.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-3071390677419545337\TLCExt.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-3071390677419545337\Sequences.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file C:\Users\prior\AppData\Local\Temp\tlc-3071390677419545337\FiniteSets.tla (jar:file:/C:/Users/prior/tools/tla/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
 Semantic processing of module Naturals
 Semantic processing of module Integers
 Semantic processing of module Sequences
@@ -19,9 +19,9 @@ Semantic processing of module FleetLease
 Linting of module TLCExt
 Linting of module _TLCTrace
 Linting of module FleetLease
-Starting... (2026-12-08 20:28:26)
+Starting... (2026-12-08 20:52:21)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-12-08 20:28:27.
+Finished computing initial states: 1 distinct state generated at 2026-12-08 20:52:22.
 Error: Invariant AtMostOneWriter is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -37,7 +37,7 @@ State 1: <Initial predicate>
 /\ hDue = <<0, 0>>
 /\ pDL = <<0, 0>>
 
-State 2: <Tick line 217, col 5 to line 223, col 87 of module FleetLease>
+State 2: <Tick line 261, col 5 to line 267, col 87 of module FleetLease>
 /\ now = 1
 /\ retEp = <<-1, -1>>
 /\ he = <<0, 0>>
@@ -50,7 +50,7 @@ State 2: <Tick line 217, col 5 to line 223, col 87 of module FleetLease>
 /\ hDue = <<0, 0>>
 /\ pDL = <<0, 0>>
 
-State 3: <ClaimFresh(1) line 104, col 5 to line 113, col 47 of module FleetLease>
+State 3: <ClaimFresh(1) line 110, col 5 to line 119, col 47 of module FleetLease>
 /\ now = 1
 /\ retEp = <<-1, -1>>
 /\ he = <<1, 0>>
@@ -63,7 +63,7 @@ State 3: <ClaimFresh(1) line 104, col 5 to line 113, col 47 of module FleetLease
 /\ hDue = <<3, 0>>
 /\ pDL = <<0, 0>>
 
-State 4: <Tick line 217, col 5 to line 223, col 87 of module FleetLease>
+State 4: <Tick line 261, col 5 to line 267, col 87 of module FleetLease>
 /\ now = 2
 /\ retEp = <<-1, -1>>
 /\ he = <<1, 0>>
@@ -76,7 +76,7 @@ State 4: <Tick line 217, col 5 to line 223, col 87 of module FleetLease>
 /\ hDue = <<3, 0>>
 /\ pDL = <<0, 0>>
 
-State 5: <Tick line 217, col 5 to line 223, col 87 of module FleetLease>
+State 5: <Tick line 261, col 5 to line 267, col 87 of module FleetLease>
 /\ now = 3
 /\ retEp = <<-1, -1>>
 /\ he = <<1, 0>>
@@ -89,7 +89,7 @@ State 5: <Tick line 217, col 5 to line 223, col 87 of module FleetLease>
 /\ hDue = <<3, 0>>
 /\ pDL = <<0, 0>>
 
-State 6: <RenewStart(1) line 137, col 5 to line 142, col 81 of module FleetLease>
+State 6: <RenewStart(1) line 143, col 5 to line 148, col 81 of module FleetLease>
 /\ now = 3
 /\ retEp = <<-1, -1>>
 /\ he = <<1, 0>>
@@ -102,7 +102,7 @@ State 6: <RenewStart(1) line 137, col 5 to line 142, col 81 of module FleetLease
 /\ hDue = <<3, 0>>
 /\ pDL = <<5, 0>>
 
-State 7: <Tick line 217, col 5 to line 223, col 87 of module FleetLease>
+State 7: <Tick line 261, col 5 to line 267, col 87 of module FleetLease>
 /\ now = 4
 /\ retEp = <<-1, -1>>
 /\ he = <<1, 0>>
@@ -115,7 +115,7 @@ State 7: <Tick line 217, col 5 to line 223, col 87 of module FleetLease>
 /\ hDue = <<3, 0>>
 /\ pDL = <<5, 0>>
 
-State 8: <Tick line 217, col 5 to line 223, col 87 of module FleetLease>
+State 8: <Tick line 261, col 5 to line 267, col 87 of module FleetLease>
 /\ now = 5
 /\ retEp = <<-1, -1>>
 /\ he = <<1, 0>>
@@ -128,7 +128,7 @@ State 8: <Tick line 217, col 5 to line 223, col 87 of module FleetLease>
 /\ hDue = <<3, 0>>
 /\ pDL = <<5, 0>>
 
-State 9: <RenewTimeout(1) line 175, col 5 to line 179, col 73 of module FleetLease>
+State 9: <RenewTimeout(1) line 181, col 5 to line 185, col 73 of module FleetLease>
 /\ now = 5
 /\ retEp = <<-1, -1>>
 /\ he = <<1, 0>>
@@ -141,7 +141,7 @@ State 9: <RenewTimeout(1) line 175, col 5 to line 179, col 73 of module FleetLea
 /\ hDue = <<3, 0>>
 /\ pDL = <<5, 0>>
 
-State 10: <Tick line 217, col 5 to line 223, col 87 of module FleetLease>
+State 10: <Tick line 261, col 5 to line 267, col 87 of module FleetLease>
 /\ now = 6
 /\ retEp = <<-1, -1>>
 /\ he = <<1, 0>>
@@ -154,7 +154,7 @@ State 10: <Tick line 217, col 5 to line 223, col 87 of module FleetLease>
 /\ hDue = <<3, 0>>
 /\ pDL = <<5, 0>>
 
-State 11: <Tick line 217, col 5 to line 223, col 87 of module FleetLease>
+State 11: <Tick line 261, col 5 to line 267, col 87 of module FleetLease>
 /\ now = 7
 /\ retEp = <<-1, -1>>
 /\ he = <<1, 0>>
@@ -167,7 +167,7 @@ State 11: <Tick line 217, col 5 to line 223, col 87 of module FleetLease>
 /\ hDue = <<3, 0>>
 /\ pDL = <<5, 0>>
 
-State 12: <ClaimFresh(2) line 104, col 5 to line 113, col 47 of module FleetLease>
+State 12: <ClaimFresh(2) line 110, col 5 to line 119, col 47 of module FleetLease>
 /\ now = 7
 /\ retEp = <<-1, -1>>
 /\ he = <<1, 2>>
@@ -180,7 +180,7 @@ State 12: <ClaimFresh(2) line 104, col 5 to line 113, col 47 of module FleetLeas
 /\ hDue = <<3, 9>>
 /\ pDL = <<5, 0>>
 
-3806 states generated, 2481 distinct states found, 926 states left on queue.
-The depth of the complete state graph search is 15.
-Finished in 00s at (2026-12-08 20:28:27)
-Trace exploration spec path: .\FleetLease_TTrace_1796783306.tla
+6208 states generated, 4321 distinct states found, 1953 states left on queue.
+The depth of the complete state graph search is 12.
+Finished in 01s at (2026-12-08 20:52:23)
+Trace exploration spec path: .\FleetLease_TTrace_1796784741.tla

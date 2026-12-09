@@ -6,7 +6,8 @@
  * Source (aws-inventory-v2):
  *   engine  crates/engine/src/inventory/postgres/fleet/coordinate.rs  (claim/renew/release, decide)
  *   engine  crates/engine/src/inventory/postgres/fleet/state.rs       (locked read, live check, write)
- *   engine  crates/engine/src/inventory/postgres/fleet/wrapper.rs     (fenced claim/resume; commit_page is NOT coordinator-fenced)
+ *   engine  crates/engine/src/inventory/postgres/fleet/wrapper.rs     (fenced claim/resume/manifest; commit_page, commit_page_keeping,
+ *                                                                    finish_scope, renew_lease are NOT coordinator-fenced)
  *   fleet   crates/fleet/src/runner/lease.rs                         (non-scoped maintain/finish)
  *   fleet   crates/fleet/src/runner/lease/renewal.rs                 (independent heartbeat task)
  *   fleet   crates/fleet/src/runner/lease/independent.rs             (scoped supervise)
@@ -19,15 +20,16 @@ EXTENDS Integers
 
 CONSTANTS
     L,            \* lease duration in ticks (lease_ms)
-    C,            \* renewal cadence in ticks; lease.rs:59-60 cadence() = lease_ms / 3
+    C,            \* renewal cadence in ticks; runner/lease.rs:59-65 cadence() = lease_ms / 3
     G,            \* shutdown grace in ticks (runner.rs:350, budget shutdown_grace_seconds)
     MaxT,         \* clock bound (state-space bound; Terminal stutters here)
     MaxEpoch,     \* epoch bound (state-space bound; ClaimFresh disabled at the bound)
     SameOwnerReclaim, \* TRUE: ClaimExisting enabled (one owner UUID per PgRunner, runner.rs:113,
                       \* so a later job in the same process re-claims a retained live lease)
-    DrainFenced   \* TRUE: drain-phase page commits also require the live coordinator fence
-                  \* FALSE: drain-phase commits are fenced only by work-item leases (as in
-                  \*        wrapper.rs:85 commit_page -> commit/validation.rs:7), which this model abstracts
+    DrainFenced   \* FALSE (the Rust code): page commits in ANY host phase (Held or Draining) are
+                  \*        fenced only by work-item leases (wrapper.rs:85 commit_page ->
+                  \*        commit/validation.rs:7), which this model abstracts. Commits take no FleetLease.
+                  \* TRUE (hypothetical fix): page commits also require the live coordinator fence.
 
 ASSUME /\ L = 3 * C
        /\ C >= 1
@@ -42,7 +44,7 @@ NoHost == 0
 Max(a, b) == IF a >= b THEN a ELSE b
 
 VARIABLES
-    now,       \* DB clock (state.rs:21-24 clock_timestamp)
+    now,       \* DB clock (state.rs:11-15 clock CTE, clock_timestamp)
     dbOwner,   \* inventory.fleet_accounts.owner   (NoHost when never claimed)
     dbEpoch,   \* inventory.fleet_accounts.epoch   (fence token)
     dbUntil,   \* inventory.fleet_accounts.lease_until (0 after release)
@@ -52,7 +54,8 @@ VARIABLES
     pDL,       \* per host: tick at which the in-flight renewal times out (cadence)
     hDue,      \* per host: tick at which the next renewal must start (interval tick)
     dDL,       \* per host: tick at which the shutdown grace expires
-    retEp      \* ghost: per host, epoch of a lease retained after grace expiry (-1 = none)
+    retEp      \* ghost: per host, epoch of a live lease left unreleased by a host that stopped
+               \*        (grace expiry DrainTimeout, or an incomplete-cleanup return) (-1 = none)
 
 vars == <<now, dbOwner, dbEpoch, dbUntil, hState, he, pend, pDL, hDue, dDL, retEp>>
 
@@ -61,12 +64,15 @@ Live         == dbUntil > now
 Match(h)     == dbOwner = h /\ he[h] = dbEpoch
 FencedWriter(h) == hState[h] = "Held" /\ Match(h) /\ Live
 
-\* A host that may perform page writes right now.
+\* A host whose page commits are accepted right now. Page commits are not
+\* coordinator-fenced in the Rust code, so a Held host and a Draining host (inside
+\* grace) both qualify. With DrainFenced = FALSE the live-fence test is skipped.
+\* With DrainFenced = TRUE, CanWrite(h) = FencedWriter(h) for Held hosts.
 CanWrite(h) ==
-    \/ FencedWriter(h)
-    \/ /\ hState[h] = "Draining"
-       /\ now < dDL[h]
-       /\ (~DrainFenced \/ (Match(h) /\ Live))
+    /\ \/ hState[h] = "Held"
+       \/ /\ hState[h] = "Draining"
+          /\ now < dDL[h]
+    /\ (~DrainFenced \/ (Match(h) /\ Live))
 
 TypeOK ==
     /\ now \in 0..MaxT
@@ -160,7 +166,7 @@ RenewCommitLost(h) ==
     /\ UNCHANGED <<now, dbOwner, dbEpoch, hState, he, pend, pDL, hDue, dDL, retEp>>
 
 \* DB rejects: lease not live or owner/epoch mismatch -> FleetLeaseLost
-\* (state.rs:229-238 live(); coordinate.rs:86-91). Host fails immediately.
+\* (state.rs:89-98 live(); coordinate.rs:89 require). Host fails immediately.
 RenewRejected(h) ==
     /\ hState[h] = "Held" /\ pend[h] /\ now < pDL[h]
     /\ ~(Match(h) /\ Live)
@@ -177,6 +183,25 @@ RenewTimeout(h) ==
     /\ hState' = [hState EXCEPT ![h] = "Draining"]
     /\ dDL' = [dDL EXCEPT ![h] = now + G]
     /\ UNCHANGED <<now, dbOwner, dbEpoch, dbUntil, he, pDL, hDue, retEp>>
+
+\* Transport/store error before the cadence timeout (lease.rs:40 `!matches!(renewal,
+\* Ok(Ok(_)))` and renewal.rs:119-125 return immediately; no wait for pDL). The DB may
+\* or may not have committed the renewal first. Two sub-cases, both immediate failure.
+RenewErrorLost(h) ==
+    /\ hState[h] = "Held" /\ pend[h] /\ now < pDL[h]
+    /\ pend' = [pend EXCEPT ![h] = FALSE]
+    /\ hState' = [hState EXCEPT ![h] = "Draining"]
+    /\ dDL' = [dDL EXCEPT ![h] = now + G]
+    /\ UNCHANGED <<now, dbOwner, dbEpoch, dbUntil, he, pDL, hDue, retEp>>
+
+RenewErrorCommitted(h) ==
+    /\ hState[h] = "Held" /\ pend[h] /\ now < pDL[h]
+    /\ Match(h) /\ Live
+    /\ dbUntil' = Max(dbUntil, now + L)
+    /\ pend' = [pend EXCEPT ![h] = FALSE]
+    /\ hState' = [hState EXCEPT ![h] = "Draining"]
+    /\ dDL' = [dDL EXCEPT ![h] = now + G]
+    /\ UNCHANGED <<now, dbOwner, dbEpoch, he, pDL, hDue, retEp>>
 
 (***************************************************************************)
 (* Completion / loss: lease.rs:42-52 grace, lease.rs:74-94 finish,           *)
@@ -200,6 +225,15 @@ DrainTimeout(h) ==
     /\ retEp' = [retEp EXCEPT ![h] = IF Match(h) /\ Live THEN dbEpoch ELSE -1]
     /\ UNCHANGED <<now, dbOwner, dbEpoch, dbUntil, he, pend, pDL, hDue, dDL>>
 
+\* Work returns an incomplete-cleanup error (shutdown_deadline_leases_may_remain or
+\* lease_lost_drain_deadline) before the grace deadline: returned without release
+\* (lease.rs:43 `Ok(Err(e)) if incomplete => return Err(e)`; independent.rs:43 via finish).
+DrainIncomplete(h) ==
+    /\ hState[h] = "Draining" /\ now < dDL[h]
+    /\ hState' = [hState EXCEPT ![h] = "Idle"]
+    /\ retEp' = [retEp EXCEPT ![h] = IF Match(h) /\ Live THEN dbEpoch ELSE -1]
+    /\ UNCHANGED <<now, dbOwner, dbEpoch, dbUntil, he, pend, pDL, hDue, dDL>>
+
 \* Work completes normally while Held: renewal stopped then release_fleet
 \* (lease.rs:89-93; independent.rs:39-41 joins renewal before release).
 WorkDone(h) ==
@@ -208,6 +242,16 @@ WorkDone(h) ==
     /\ hState' = [hState EXCEPT ![h] = "Idle"]
     /\ pend' = [pend EXCEPT ![h] = FALSE]
     /\ UNCHANGED <<now, dbOwner, dbEpoch, he, pDL, hDue, dDL, retEp>>
+
+\* Work returns an incomplete-cleanup error while Held (external cancel, or a writer
+\* flush failure: runner.rs:367). finish() returns without release_fleet
+\* (lease.rs:43,79-88; independent.rs:43), so the live lease is left unreleased.
+WorkIncomplete(h) ==
+    /\ hState[h] = "Held"
+    /\ hState' = [hState EXCEPT ![h] = "Idle"]
+    /\ pend' = [pend EXCEPT ![h] = FALSE]
+    /\ retEp' = [retEp EXCEPT ![h] = IF Match(h) /\ Live THEN dbEpoch ELSE -1]
+    /\ UNCHANGED <<now, dbOwner, dbEpoch, dbUntil, he, pDL, hDue, dDL>>
 
 (***************************************************************************)
 (* Time. Urgent deadlines: a host cannot let time pass its renewal start,   *)
@@ -234,10 +278,14 @@ Next ==
          \/ RenewOK(h)
          \/ RenewCommitLost(h)
          \/ RenewRejected(h)
+         \/ RenewErrorLost(h)
+         \/ RenewErrorCommitted(h)
          \/ RenewTimeout(h)
          \/ DrainComplete(h)
          \/ DrainTimeout(h)
+         \/ DrainIncomplete(h)
          \/ WorkDone(h)
+         \/ WorkIncomplete(h)
 
 Spec == Init /\ [][Next]_vars
 
@@ -245,13 +293,14 @@ Spec == Init /\ [][Next]_vars
 (* Properties                                                              *)
 (***************************************************************************)
 
-\* Fenced writes (coordinator-guarded: claim/resume/claim_batch, wrapper.rs:108-131,
-\* state.rs:229-238) can come from at most one host.
+\* Coordinator-guarded operations (claim/resume/claim_batch/manifest/seed:
+\* wrapper.rs:38-72 and 130-144, state.rs:89-98) can come from at most one host
+\* while the fence is live. Page commits are not in this set (see CanWrite).
 SingleFencedWriter ==
     \A a, b \in Hosts: (FencedWriter(a) /\ FencedWriter(b)) => a = b
 
-\* Mutual exclusion over everything that may write: fenced writers plus hosts still
-\* draining within grace (see DrainFenced).
+\* Mutual exclusion over everything that may write (page commits): Held hosts plus
+\* Draining hosts within grace. Under DrainFenced = FALSE this is NOT coordinator-enforced.
 AtMostOneWriter ==
     \A a, b \in Hosts: (CanWrite(a) /\ CanWrite(b)) => a = b
 
@@ -259,9 +308,9 @@ AtMostOneWriter ==
 NoStaleWrite ==
     \A h \in Hosts: CanWrite(h) => he[h] = dbEpoch
 
-\* Intended semantics (lease.rs:45-46, coordinate.rs:42-43): a lease retained after
-\* grace expiry stays with the abandoned attempt until expiry. Violated if the same
-\* owner re-claims it while live (ClaimExisting) and runs as a new attempt.
+\* Intended semantics (lease.rs:45-48 "Retain ownership until expiry", coordinate.rs:42-43):
+\* a live lease left unreleased by a stopped host stays with that attempt until expiry.
+\* Violated if the same owner re-claims it while live (ClaimExisting) and runs as a new attempt.
 RetainedRespected ==
     \A h \in Hosts: ~(hState[h] = "Held" /\ retEp[h] = dbEpoch /\ Live)
 

@@ -57,28 +57,40 @@ Model: `fleet_lease/` (`FleetLease_retained.cfg`)
 **Failure:** the next job for the same account immediately re-claims the lease
 with the **same epoch** while effects from the timed-out job may still be
 settling — exactly what the retention was meant to prevent (TLC:
-`RetainedRespected` violated at depth 15).
+`RetainedRespected` violated, depth 5 via `WorkIncomplete` → `ClaimExisting`; also via
+the grace path). `coordinate.rs:113-123` returns the live fence **without extending it**,
+so the re-claimed lease still expires at the old deadline; another host can then claim
+it while the first host keeps committing pages (page commits are unfenced, see 1.3).
+TLC `FleetLease_reclaim.cfg`: `AtMostOneWriter` violated at depth 11 even with
+grace = cadence. *(Review: confirmed; consequence is worse than first stated.
+`service.rs:74` is the only `PgRunner::new` call site and `service/execution.rs:35-64`
+reuses it per job.)*
 
 **Fix (suggested):** generate a fresh `FleetOwner` per job/run rather than per
 `PgRunner`, or refuse same-owner re-claim after a `shutdown_deadline_leases_may_remain` exit.
 
-### 1.3 Draining host can keep writing after its coordinator lease expired — Bug (likely)
+### 1.3 Page commits are not fenced on the coordinator lease; a draining host can write after expiry — Bug (confirmed as a fence gap; harm mitigated)
 Model: `fleet_lease/` (`FleetLease_overlap.cfg`)
 
-- After a renewal failure the runner cancels and waits up to `shutdown_grace`
-  for in-flight work: `crates/fleet/src/runner/lease.rs:38-48`.
-- Drain-phase page commits carry no coordinator fence: `crates/engine/src/inventory/postgres/fleet/wrapper.rs:85` (`commit_page`).
-- Validation does not require `shutdown_grace < lease − cadence`:
-  `crates/fleet-core/src/budget.rs:162-166`.
+- Page commits (`commit_page`, `commit_page_keeping`, `finish_scope`, buffered writer)
+  take no `FleetLease`, in both Held and Draining: `crates/engine/src/inventory/postgres/fleet/wrapper.rs:85-87`
+  → `commit.rs:37-60`.
+- After a renewal failure the runner cancels and waits up to `shutdown_grace`:
+  `crates/fleet/src/runner/lease.rs:38-48`. A renewal *error* returns immediately,
+  without waiting for the cadence (`lease.rs:40`).
+- Validation bounds grace and lease separately, with no `grace < lease − cadence`
+  check: `crates/fleet-core/src/budget.rs:162-166`. Defaults: lease 120 s (`budget.rs:41`),
+  grace 60 s (`:38`), cadence 40 s (`lease.rs:59-65`).
 
-**Failure:** overlap window = `max(0, grace − cadence)`. With defaults (lease
-120 s, cadence 40 s, grace 60 s) that is ~20 s where host A (stale epoch) is still
-committing pages while host B holds the new epoch (TLC: `AtMostOneWriter`
-violated at depth 15). The per-item `work_queue` token/lease check
-(`commit/validation.rs:7`) probably prevents double-processing the *same item*,
-but does not bound the coordinator-level window. Not confirmed against a live system.
+**Failure:** host A (stale epoch) still commits pages while host B holds the new epoch.
+Overlap is up to `grace − cadence` (20 s with defaults) on timer paths and up to `grace`
+on the rejection path (TLC: `AtMostOneWriter` violated, depth 12).
+**Mitigation:** `commit/validation.rs:7` checks the per-scope work token and
+`lease_until`, and B cannot claim a scope whose work lease is still live
+(`postgres/lease.rs:14`), so same-scope double writes are blocked. No concrete
+corruption path was found for account-wide state. Severity is lower than first stated.
 
-**Fix (suggested):** validate `shutdown_grace + cadence < lease`, or fence drain commits on the coordinator epoch.
+**Fix (suggested):** validate `shutdown_grace + cadence < lease`, and/or fence page commits on the coordinator epoch.
 
 ### 1.4 Retiring a parent forces `missing_complete=2` onto child rows with no observed/authority check — Bug (code confirmed; impact depends on data flow)
 Model: `resource_observation/` (`Cfg_ObservedZeroMissing.cfg`, `Cfg_MissOnlyOnComplete.cfg`; fix in `Fixed_Bugs.cfg`)
@@ -131,7 +143,15 @@ Related design question: `owner.rs:80` (`self.spawn(result?)`) makes any single
 `accept()` error fatal, including transient ones such as EMFILE/descriptor exhaustion
 (TLC: `ProxyOwner_acceptfail.cfg`, 3-state trace).
 
-### 1.7 SQL policy lexer diverges from PostgreSQL on `<digit>e'...'` — Bug (likely; security-relevant, version-dependent)
+### 1.7 SQL policy lexer diverges from PostgreSQL on `<digit>e'...'` — Tokenizer disagreement (downgraded in review: no executable path shown)
+
+*(Review: the Rust behaviour is confirmed by hand trace and TLC: the witness lexes as
+"ok". Downgraded because no PostgreSQL grammar production accepts an integer followed
+directly by a string constant, so PG ≤ 14 most likely raises a syntax error before
+anything runs, and PG 15+ is believed to reject `1e` at the scanner. The PG claims are
+from memory; no server was available. Related shapes such as `1pg_advisory_lock(14)` and
+`$$x$$pg_advisory_lock(14)` share the "name not checked after digit/dollar-close"
+property. Fixing the lexer to match PG is still recommended as defence in depth.)*
 Model: `sql_policy_lexer/` (`SqlPolicyLexer_witness.cfg`)
 
 - E-string start detection is suppressed when the preceding byte is a digit:
@@ -241,14 +261,14 @@ let `ensure_reader` restart a dead reader.
 | `control_job_lifecycle/` | Pass (safety + liveness) | 81,843 / 42,711 | 2 mutants caught |
 | `work_queue_lease/` | Pass synced clocks; **Fail under skew** | 237,804 (9.7M larger) | Bug 1.1 |
 | `sweep_page/` | Pass | 6,721 / 9,389 | |
-| `fleet_lease/` | Pass fenced; **Fail overlap & retained** | 18,781 | Bugs 1.2, 1.3 |
+| `fleet_lease/` | Hypothetical fenced + as-built G=C pass; **Fail overlap, reclaim, retained** | 769,159 / 79,897 | Bugs 1.2, 1.3 |
 | `resource_observation/` | Safe core pass; **3 bug properties fail**; pass with guard | 1,836 / 1,821 | Bugs 1.4, 1.5; D11, D12 |
 
 | `credentials_cache/` | Pass (safety + liveness); **Fail under clock lag** | 1,362,983 | D13, D14 |
 
 | `proxy_owner/` | Pass (safety + liveness, 131,781 / 740,796); **Fail with bind/accept faults** | 131,781 | Bug 1.6 |
 
-| `sql_policy_lexer/` | Pass exhaustive (len ≤ 4) + 76 Rust test oracles; **witness fails** | 320,759 / 846 | Bug 1.7 |
+| `sql_policy_lexer/` | Pass exhaustive (len ≤ 4) + 96 Rust test oracles; witness fails (expected) | 320,759 / 943 | 1.7 (downgraded) |
 
 | `cmdb_ui_states/` | Estate pass; Operations **fails NoRefusal**, passes with fix; Investigation **fails LiveLoading** on reader-start failure | 11,022 / 8,588 / 201 / 59 | Bugs 1.8, 1.9; O17 |
 

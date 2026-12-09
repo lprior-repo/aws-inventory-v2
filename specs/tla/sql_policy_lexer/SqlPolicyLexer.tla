@@ -23,8 +23,9 @@ MaxLen == 4
 
 \* sq ' | dq " | bs \ | dol $ | dash - | slash / | star * | nl newline
 \* semi ; | sp space | amp & | dig digit | oth any other punctuation
-\* a / b plain letters (b only used as a dollar tag) | e e or E
-\* q the one allowed first keyword (SELECT) | U the letter U
+\* a / b plain letters (b is the tag name used in Mode 2; see README on tags)
+\* e e or E | q any allowed first keyword (SELECT, WITH, VALUES, EXPLAIN,
+\* TABLE, SHOW); KeywordOK accepts only q | U u or U (lexer treats both alike)
 \* K a denylisted identifier (e.g. pg_advisory_lock), any case
 Alphabet == {"sq", "dq", "bs", "dol", "dash", "slash", "star", "nl", "semi",
              "sp", "amp", "dig", "oth", "a", "b", "e", "q", "U", "K"}
@@ -167,7 +168,7 @@ Step(lx, s, i) ==
 
 NextIs(s, i, c) == IF i + 1 > Len(s) THEN FALSE ELSE s[i + 1] = c
 
-\* validate_query_prefix find_map predicate (policy.rs:310-318)
+\* validate_query_prefix find_map predicate (policy.rs:310-323)
 PrefixCand(l, s, i) ==
   IF l.sk # 0 THEN FALSE
   ELSE IF l.st # "Normal" THEN FALSE
@@ -228,7 +229,7 @@ OracleCases == {
   [word |-> <<"q","sp","K","oth","dig","dig","oth">>, want |-> "control"],   \* pg_advisory_xact_lock(14)
   [word |-> <<"q","sp","a","oth","K","oth","dig","dig","oth">>, want |-> "control"], \* pg_catalog.PG_ADVISORY_LOCK_SHARED(14)
   [word |-> <<"q","sp","K","oth","oth">>, want |-> "control"],               \* pg_advisory_unlock_all()
-  [word |-> <<"q","sp","K","oth","a","oth","oth">>, want |-> "control"],     \* pg_terminate_backend(pg_backend_pid())
+  [word |-> <<"q","sp","K","oth","a","oth","oth","oth">>, want |-> "control"],     \* pg_terminate_backend(pg_backend_pid())
   [word |-> <<"q","sp","K","oth","dig","dig","oth">>, want |-> "control"],   \* Pg_Cancel_Backend(42)
   [word |-> <<"q","sp","a","sp","a","sp","oth","q","sp","K","oth","dig","dig","oth","oth","sp","q","sp","oth","sp","a","sp","a">>, want |-> "control"], \* WITH x AS (SELECT pg_cancel_backend(42)) SELECT * FROM x
   [word |-> <<"q","sp","sq","K","oth","dig","dig","oth","sq">>, want |-> "ok"],          \* 'pg_advisory_lock(14)' (string)
@@ -238,11 +239,11 @@ OracleCases == {
   [word |-> <<"q","sp","dig","sp","a","sp","dq","a","dq">>, want |-> "ok"],          \* AS "harmless_alias"
   [word |-> <<"q","sp","dig","sp","dash","dash","sp","K","oth","dig","dig","oth">>, want |-> "ok"], \* -- pg_advisory_lock(14)
   [word |-> <<"q","sp","slash","star","sp","K","oth","dig","dig","oth","sp","star","slash","sp","dig">>, want |-> "ok"], \* /* pg_terminate_backend(42) */ 1
-  [word |-> <<"q","sp","a","oth","sp","a","sp","a","sp","a">>, want |-> "ok"],  \* my_pg_cancel_backend, pg_cancel_backend_suffix FROM resources
+  [word |-> <<"q","sp","a","oth","sp","a","oth","sp","a","K","sp","a","sp","a">>, want |-> "ok"], \* my_pg_cancel_backend, pg_cancel_backend_suffix, cafepg_advisory_lock FROM resources (the non-ASCII byte is an identifier char, so K is not at token start)
   \* given_quoted_control_names (l.280-309)
   [word |-> <<"q","sp","dq","K","dq","oth","dig","dig","oth">>, want |-> "control"],          \* "pg_advisory_xact_lock"(14)
   [word |-> <<"q","sp","a","oth","dq","K","dq","oth","dig","dig","oth">>, want |-> "control"], \* pg_catalog."pg_advisory_xact_lock"(14)
-  [word |-> <<"q","sp","dq","K","dq","oth","a","oth","oth">>, want |-> "control"],            \* "pg_terminate_backend"(pg_backend_pid())
+  [word |-> <<"q","sp","dq","K","dq","oth","a","oth","oth","oth">>, want |-> "control"],            \* "pg_terminate_backend"(pg_backend_pid())
   [word |-> <<"q","sp","dig","sp","a","sp","dq","K","dq">>, want |-> "control"],              \* AS "pg_cancel_backend"
   [word |-> <<"q","sp","dig","sp","a","sp","dq","a","dq">>, want |-> "ok"],                   \* AS "pg_advisory_alias"
   [word |-> <<"q","sp","dig","sp","a","sp","dq","a","dq","dq","a","dq">>, want |-> "ok"],     \* AS "pg_advisory""suffix"
@@ -252,8 +253,9 @@ OracleCases == {
   [word |-> <<"q","sp","a","sp","a","sp","a">>, want |-> "ok"],                             \* pg_advisory_note FROM resources
   [word |-> <<"q","sp","dq","a","dq","sp","a","sp","a">>, want |-> "ok"],                    \* "pg_advisory_note" FROM resources
   \* given_unicode_identifiers (l.311-331) and given_unicode_strings (l.333-338)
-  [word |-> <<"q","sp","U","amp","dq","a","bs","dig","a","dq","oth","dig","dig","oth">>, want |-> "unicode"],
-  [word |-> <<"q","sp","U","amp","dq","a","bs","dig","a","dq","sp","a","sp","a">>, want |-> "unicode"],
+  [word |-> <<"q","sp","U","amp","dq","a","bs","dig","dig","dig","dig","a","dq","oth","dig","dig","oth">>, want |-> "unicode"], \* U&"pg_\0061dvisory_xact_lock"(14)
+  [word |-> <<"q","sp","U","amp","dq","a","bs","dig","dig","dig","dig","a","dq","sp","a","sp","a">>, want |-> "unicode"], \* U&"d\0061ta" FROM resources
+  [word |-> <<"q","sp","U","amp","dq","a","oth","dig","dig","dig","dig","a","dq","oth","dig","dig","oth","sp","a","sp","sq","oth","sq">>, want |-> "unicode"], \* U&"pg_!0061dvisory_xact_lock"(14) UESCAPE '!'
   [word |-> <<"q","sp","U","amp","sq","K","semi","sp","bs","dig","dig","dig","dig","sq","sq","K","sq">>, want |-> "ok"],
   [word |-> <<"q","sp","U","amp","sq","K","semi","sp","bs","dig","dig","dig","dig","sq","sp","a","sp","sq","oth","sq">>, want |-> "ok"],
   \* given_spaced_unicode_prefix (l.340-345)
@@ -266,13 +268,13 @@ OracleCases == {
   \* given_advisory_named_columns (l.364-371)
   [word |-> <<"q","sp","dq","a","dq","sp","a">>, want |-> "ok"],
   \* given_sql_text_entry_points (l.374-402)
-  [word |-> <<"q","sp","K","oth","sq","q","sp","K","oth","dig","dig","oth","sp","a","oth","sp","a","oth","sp","sq","sq","oth">>, want |-> "control"], \* query_to_xml('SELECT pg_advisory_lock(14)', ...)
+  [word |-> <<"q","sp","K","oth","sq","q","sp","K","oth","dig","dig","oth","sq","oth","sp","a","oth","sp","a","oth","sp","sq","sq","oth">>, want |-> "control"], \* query_to_xml('SELECT pg_advisory_lock(14)', false, false, '')
   [word |-> <<"q","sp","a","oth","K","oth","sq","q","sp","dig","sq","oth","sp","a","oth","sp","a","oth","sp","sq","sq","oth">>, want |-> "control"], \* pg_catalog.QUERY_TO_XMLSCHEMA(...)
   [word |-> <<"q","sp","dq","K","dq","oth","sq","q","sp","dig","sq","oth","sp","a","oth","sp","a","oth","sp","sq","sq","oth">>, want |-> "control"], \* "query_to_xml_and_xmlschema"(...)
   [word |-> <<"q","sp","dq","K","dq","oth","sq","q","sp","dig","sq","oth">>, want |-> "control"],          \* "ts_stat"('SELECT 1')
-  [word |-> <<"q","sp","a","oth","K","oth","sq","a","sq","sp","sq","q","sp","dig","sq","oth">>, want |-> "control"], \* pg_catalog.ts_rewrite('a', 'SELECT 1')
+  [word |-> <<"q","sp","a","oth","K","oth","sq","a","sq","oth","sp","sq","q","sp","dig","sq","oth">>, want |-> "control"], \* pg_catalog.ts_rewrite('a', 'SELECT 1')
   [word |-> <<"q","sp","a","oth","dq","K","dq","oth","sq","q","sp","dig","sq","oth">>, want |-> "control"],          \* public."crosstab"('SELECT 1')
-  [word |-> <<"q","sp","K","oth","sq","a","sq","sp","sq","q","sp","dig","sq","oth">>, want |-> "control"],          \* dblink_send_query('connection', 'SELECT 1')
+  [word |-> <<"q","sp","K","oth","sq","a","sq","oth","sp","sq","q","sp","dig","sq","oth">>, want |-> "control"],          \* dblink_send_query('connection', 'SELECT 1')
   [word |-> <<"q","sp","sq","K","sq","oth","sp","e","sq","K","sq","oth","sp","dol","dol","K","dol","dol">>, want |-> "ok"], \* 'query_to_xml', E'ts_stat', $$dblink_exec$$
   [word |-> <<"q","sp","dig","sp","slash","star","sp","K","oth","sq","q","sp","dig","sq","oth","sp","star","slash">>, want |-> "ok"], \* /* query_to_xmlschema('SELECT 1') */
   [word |-> <<"q","sp","a","oth","sp","a","sp","a","sp","a">>, want |-> "ok"],   \* harmless_query_to_xml, query_to_xml_suffix FROM resources
@@ -281,12 +283,30 @@ OracleCases == {
   [word |-> <<"q","sp","K","oth","oth">>, want |-> "control"],                     \* set_config()
   [word |-> <<"q","sp","a","oth","dq","K","dq","oth","oth">>, want |-> "control"], \* pg_catalog."pg_notify"()
   [word |-> <<"q","sp","sq","K","sq","oth","sp","dol","dol","K","dol","dol">>, want |-> "ok"], \* 'set_config', $$pg_notify$$
-  [word |-> <<"q","sp","a","oth","sp","a","sp","a","sp","a">>, want |-> "ok"]    \* set_config_suffix, harmless_pg_notify FROM resources
+  [word |-> <<"q","sp","a","oth","sp","a","sp","a","sp","a">>, want |-> "ok"],   \* set_config_suffix, harmless_pg_notify FROM resources
+  \* added in review (2026-12-08): asserted Rust cases that were not transcribed.
+  \* Cases that collapse to an identical abstract word (e.g. SET ROLE, DROP TABLE,
+  \* LOCK TABLE, REINDEX TABLE = "a sp a sp a") are listed once.
+  [word |-> <<"q","sp","q","sp","dig">>, want |-> "ok"],                          \* EXPLAIN SELECT 1
+  [word |-> <<"a","sp","a","sp","a","sp","a","oth","dig">>, want |-> "prefix"],   \* UPDATE x SET n=1
+  [word |-> <<"a","sp","a","sp","a">>, want |-> "prefix"],                        \* DELETE FROM x (also SET ROLE writer, DROP TABLE x, LOCK TABLE x, REINDEX TABLE x)
+  [word |-> <<"a","sp","a","sp","a","oth","a","sp","a","oth">>, want |-> "prefix"], \* CREATE TABLE x(n int)
+  [word |-> <<"a","sp","a","oth","oth">>, want |-> "prefix"],                     \* CALL procedure()
+  [word |-> <<"a","sp","a","sp","a","sp","a","sp","a","sp","a">>, want |-> "prefix"], \* ALTER TABLE x ADD n int
+  [word |-> <<"a","sp","a">>, want |-> "prefix"],                                 \* VACUUM x
+  [word |-> <<"a","sp","a","sp","sq","a","sq","sp","a","sp","a">>, want |-> "prefix"], \* ATTACH DATABASE 'other' AS other
+  [word |-> <<"a","sp","q","sp","a","sp","a","sp","a","sp","a">>, want |-> "prefix"], \* GRANT SELECT ON x TO reader
+  [word |-> <<"a","sp","a","sp","a","sp","a","sp","a","sp","a","sp","a","sp","a","sp","a","sp","a","sp","a">>, want |-> "prefix"], \* MERGE INTO x USING y ON false WHEN MATCHED THEN DELETE
+  [word |-> <<"q","sp","a","oth","dq","K","dq","oth","a","oth","oth","oth">>, want |-> "control"], \* pg_catalog."pg_terminate_backend"(pg_backend_pid())
+  [word |-> <<"q","sp","a","oth","sq","a","sq","oth","sp","dig","oth","sp","a","oth","sp","a","oth","sp","sq","sq","oth">>, want |-> "ok"], \* cursor_to_xml('named_cursor', 1, false, false, '')
+  [word |-> <<"q","sp","a","oth","a","oth","sp","a","oth","sp","sq","sq","oth">>, want |-> "ok"] \* database_to_xml(false, false, '')
 }
 
 \* Witness: SELECT 1e'\'' pg_advisory_lock(14) --'  (see README, finding 1).
 \* PostgreSQL <= 14 tokenizes "1e'" as integer 1 followed by an E-string, so
-\* the K after the literal is code and must be rejected.
+\* the K after the literal is code. The expectation "control" is the policy
+\* choice if that tokenization is reachable by the grammar; README finding 1
+\* explains why no executable path has been shown (the grammar may reject it).
 WitnessCases == {[word |-> <<"q","sp","dig","e","sq","bs","sq","sq","sp",
                              "K","oth","dig","dig","oth","sp","dash","dash","sq">>,
                    want |-> "control"]}
@@ -391,8 +411,10 @@ DepthOK ==
 \* skip counter is bounded by the bytes that remain (policy.rs:47-50)
 \* exception: a backslash as the last byte of an E-string sets skip=1 with no
 \* following byte (policy.rs:61); the literal is then unterminated (rejected).
+\* The exception is limited to exactly that case (Escape, skip=1, all consumed).
 SkipOK ==
-  (phase # "done") => ((Current.sk <= Len(inp) - pos) \/ Current.st = "Escape")
+  (phase # "done") => ((Current.sk <= Len(inp) - pos)
+                       \/ (Current.st = "Escape" /\ Current.sk = 1 /\ pos = Len(inp)))
 
 \* dollar tag length: an open tag is at least "$$"; no tag longer than input
 DollarOK ==
