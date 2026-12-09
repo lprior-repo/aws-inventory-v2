@@ -239,12 +239,12 @@ Several of these follow from the definition of `Shown` and are kept as regressio
 ### Simplifications
 
 - Nodes and errors are booleans. Estate contents, edge counts, and the `edges_truncated` flag are not modelled.
-- Each worker delivery is one atomic batch (`Snapshot` then `Estate`, coalesced by `protocol.rs`). Intermediate frames are not modelled.
-- Revision-mismatch drops (`accept_refresh`, runner.rs:139-141) are modelled as a single pending delivery per refresh: a superseded refresh delivers nothing, and the newest one supplies the delivery.
+- A reclassification can publish the revisioned `Snapshot` before the separate, unversioned `Estate` (runner.rs:139–151). The UI can drain a snapshot first; superseding its revision does not discard the Estate. Pending Estate results are coalesced to one representative, mirroring the last observed estate returned by `current_events` (protocol.rs:79–106); exact channel capacity, drain-batch timing and session replacement are not modeled.
+- Revision-mismatch at `accept_refresh` (runner.rs:139–141) drops the entire unaccepted result. Later revision changes can discard only the accepted result’s snapshot (protocol.rs:53–66); its same-session Estate remains deliverable.
 - Enqueue failures do not bump the revision (worker.rs:215-226), so an earlier pending delivery remains valid. Modelled.
 - Paging is modelled: `more_pending` and `has_more` are booleans. A `PageMore` answer is applied only when no newer refresh is pending (protocol.rs:53-66 drops stale revisions). The rare interleaving where a page answer is sent after a refresh was enqueued but before it is delivered is abstracted away; it only changes transient display.
 - The filter path (table/state.rs:8-17) and its `set_filter` are reduced to the loading and error effects.
-- `Reloaded` is guarded by `loaded`. This is an assumption: `Deployed::is_stale` is true when there is no prior revision (worker/estate.rs:57-59), so the first successful load always reclassifies.
+- `Reloaded` is guarded by the worker-local `classified` flag, not UI `loaded`. `Deployed::is_stale` is true when there is no prior worker revision (worker/estate.rs:57–59); accepting a reclassification records one (worker/queries.rs:46–49). An already rendered Estate remains visible while its replacement is pending.
 
 ---
 
@@ -264,7 +264,7 @@ Reviewed 2026-12-08 by an independent reviewer, who checked every action against
 
 **Changed.**
 - `OperationsPanel.tla`: the results channel is `sync_channel(1)` in the code (operations.rs:435), but the model treated it as an unbounded set. `WorkerFinish` now blocks while the one slot is full (or fails at once after `Stop`). `InFlightTracked` is scoped to a live panel (`~stopped`), since `Drop` discards the result. Header comment updated.
-- `EstateState.tla`: added the missing transitions. Enqueue failure (`UserLoadFail`, table/state.rs:15-19). Paging (`BeginMore`, `PageMoreDeliver`, `morePending`, `hasMore`, data/mod.rs:172-205), with `Invisible` now also hidden while paging. A refresh start clears the inventory error (table/state.rs:11). Deliveries are tied to the latest refresh (`pending`) rather than to `loading`, matching revision gating. Citations corrected. `LoadedNotLoadingState` moved from PROPERTIES to INVARIANTS in `EstateState.cfg` (it is a state predicate). Added `LoadingImpliesPending` and `HasMoreImpliesLoaded`.
+- `EstateState.tla`: added the missing transitions. Enqueue failure (`UserLoadFail`, table/state.rs:15-19). Paging (`BeginMore`, `PageMoreDeliver`, `morePending`, `hasMore`, data/mod.rs:172-205), with `Invisible` now also hidden while paging. A refresh start clears the inventory error (table/state.rs:11). Deliveries are tied to the latest refresh (`pending`) rather than to `loading`, matching revision gating. Citations corrected. `LoadedNotLoadingState` moved from PROPERTIES to INVARIANTS in `EstateState.cfg` (it is a state predicate). Added `LoadingImpliesPending` and, under the then-atomic model, `HasMoreImpliesLoaded` (superseded by the split-delivery review below).
 - `InvestigationPanel.tla`: header citations only (worker.rs:45-57, 59-68, 70-72, 305-309). No logic change.
 - This README: wrong or drifted citations fixed throughout (for example, `Full` mapping at 479-482 and the Err arm at 606-609; `spawn(...).ok()` at worker.rs:50-51; `apply_snapshot` is `apply_snapshot_data` at table/state.rs:37-55; "refresh start" is the filter path at table/state.rs:9-13, while actions.rs:217 is worker start; `EstateState` enum at dag/estate/mod.rs:41-46; file `app/workspace.rs`, not `crates/cmdb-ui/src/workspace.rs`). Corrected claims: the estate error is not only a connections error (catalog-unavailable too); "only the Refresh button recovers" was wrong; the gen0 counterexample does not need `SetUrl`; the Investigation status text is "Loading the resource record from PostgreSQL…".
 
@@ -292,4 +292,24 @@ SANY parses all three specs with no errors. Ad hoc bounds re-run: Operations as 
 
 Before the review, the Operations model reported 267 (default cfg), 11,022 (norefusal) and 8,588 (fixed). The change to the results channel reduced these. The state counts in the earlier version were not wrong for the model they described, but the model did not match the code.
 
-**Confidence.** High for OperationsPanel and InvestigationPanel: every action was checked against its cited line, the traces were reproduced, and the specs now match the channel capacities. Medium for EstateState: it still abstracts the paging interleaving and assumes `Reloaded` is guarded by `loaded`, both stated above.
+**Confidence.** High for OperationsPanel and InvestigationPanel: every action was checked against its cited line, the traces were reproduced, and the specs now match the channel capacities. At that point EstateState still abstracted the paging interleaving and incorrectly assumed `Reloaded` was guarded by UI `loaded`; the follow-up below corrects the latter.
+
+### Split-delivery follow-up
+
+The previous model coupled the current page and the estate too tightly. A page
+cursor requires an accepted worker classification, not an already rendered
+estate. In a single database session, a filter switch may discard the
+classification's snapshot while retaining its estate. Neither behavior is a
+Rust defect; the worker comments document the intended scope.
+
+| Configuration | Result on this model (MaxLoads=3) |
+|---|---|
+| `EstateState.cfg` | Safety and liveness pass, 504 distinct states |
+| `EstateState_observation.cfg` | Expected `NoFailedWhileLoading` violation, 27 states seen |
+| `EstateState_split.cfg` | Expected `NoCursorBeforeFirstEstate` violation, 13 states seen |
+| `EstateState_superseded.cfg` | Expected `NoFirstEstateAfterSupersession` violation, 26 states seen |
+
+The last diagnostic requires no previously applied Estate and requires the
+paired page result to be superseded; a previously
+loaded map merely remaining visible does not satisfy it. The results are bounded
+model checks, not a proof over real queue sizes or UI frame scheduling.
