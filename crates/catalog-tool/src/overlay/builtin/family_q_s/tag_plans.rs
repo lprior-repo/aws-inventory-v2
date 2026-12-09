@@ -1,9 +1,8 @@
 #[path = "tag_parents.rs"]
 mod parents;
-use super::super::{name, path};
+use super::super::{member_tag_endpoint, name, path};
 use crate::overlay::{
-    Binding, NameError, Paginator, RequestRouting, Scope, ServiceOverlay, TagEndpoint,
-    TagEndpointParent, TagEndpointRequest, TagEndpointSelector, TokenPair,
+    Binding, NameError, Paginator, RequestRouting, Scope, ServiceOverlay, TokenPair,
 };
 
 type Parent = (&'static str, &'static str);
@@ -457,29 +456,7 @@ const TAGS: &[Tags] = &[
 
 pub(super) fn apply(mut service: ServiceOverlay) -> Result<ServiceOverlay, NameError> {
     for spec in TAGS.iter().filter(|spec| spec.service == service.service) {
-        let parents = spec
-            .parents
-            .iter()
-            .map(|(operation, field)| {
-                Ok(TagEndpointParent {
-                    operation: name(operation)?,
-                    request: TagEndpointRequest::Member {
-                        input: path(spec.input)?,
-                        parent: path(field)?,
-                    },
-                })
-            })
-            .collect::<Result<Vec<_>, NameError>>()?;
-        let selector = match spec.fields {
-            Some((key, value)) => TagEndpointSelector::List {
-                path: path(spec.output)?,
-                key: path(key)?,
-                value: path(value)?,
-            },
-            None => TagEndpointSelector::Map {
-                path: path(spec.output)?,
-            },
-        };
+        let endpoint = member_tag_endpoint(spec.input, spec.output, spec.fields, spec.parents)?;
         let paginator = match spec.token {
             Some(field) => Paginator::Token(TokenPair {
                 input: path(field)?,
@@ -488,8 +465,7 @@ pub(super) fn apply(mut service: ServiceOverlay) -> Result<ServiceOverlay, NameE
             }),
             None => Paginator::None,
         };
-        let mut operation =
-            TagEndpoint { parents, selector }.operation(Scope::Region, paginator)?;
+        let mut operation = endpoint.operation(Scope::Region, paginator)?;
         if spec.service == "s3-control" {
             operation.bind.insert(path("AccountId")?, Binding::Account);
         }
