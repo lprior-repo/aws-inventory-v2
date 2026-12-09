@@ -998,3 +998,22 @@ fn given_a_worker_mid_refresh_when_two_more_refreshes_arrive_then_the_third_is_r
     drop(held_socket);
     Ok(())
 }
+
+#[test]
+fn a_worker_whose_thread_never_started_reports_that_it_stopped() {
+    // This is the state `OperationsWorker::start` holds when the operating
+    // system refuses its thread: no thread, and the receiving end of the
+    // command channel gone with the closure that was never started.
+    let (commands, receiver) = mpsc::sync_channel(1);
+    drop(receiver);
+    let worker = OperationsWorker {
+        commands,
+        results: None,
+        thread: None,
+    };
+    assert!(matches!(
+        worker.refresh("sweep-1".to_owned(), 1, view(OutcomeFilter::All, "")),
+        Err(TrySendError::Disconnected(_))
+    ));
+    assert!(worker.is_finished());
+}
