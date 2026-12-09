@@ -9,6 +9,8 @@ pub(super) use settlement::settle_batch;
 use settlement::settle_owned;
 #[path = "draining/parallel.rs"]
 mod parallel;
+#[path = "draining/slice_latch.rs"]
+mod slice_latch;
 
 use super::*;
 
@@ -165,14 +167,11 @@ fn may_claim(
     budget: SliceBudget,
     slice_exhausted: &std::sync::atomic::AtomicBool,
 ) -> bool {
-    use std::sync::atomic::Ordering::Relaxed;
-    if slice_exhausted.load(Relaxed) || executor.is_cancelled() {
-        return false;
-    }
-    let Ok(now) = now_ms() else { return true };
-    let exhausted = budget.exhausted(now);
-    slice_exhausted.store(exhausted, Relaxed);
-    !exhausted
+    slice_latch::may_claim(
+        slice_exhausted,
+        || executor.is_cancelled(),
+        || now_ms().is_ok_and(|now| budget.exhausted(now)),
+    )
 }
 
 async fn claim(

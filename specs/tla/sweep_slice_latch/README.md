@@ -1,6 +1,6 @@
 # Sweep slice exhaustion observation
 
-Source: `9510bf0874fe4be2d7c1e8935efb0324b6e0b1c1`. This isolates the shared
+Baseline source: `9510bf0874fe4be2d7c1e8935efb0324b6e0b1c1`. This isolates the shared
 flag used by the parallel standalone sweep when a finite drain budget is set.
 It does not model scheduler or lease reclamation.
 
@@ -13,20 +13,22 @@ It does not model scheduler or lease reclamation.
 | Use final flag (after worker completion, if not cancelled) to classify pending work | `crates/sweep/src/execution/draining.rs:73–78,243–277` |
 
 Existing `specs/tla/sweep_scheduler/SweepScheduler.tla:213` assumes the slice
-predicate never flips back after exhaustion. The current source does not
+predicate never flips back after exhaustion. The baseline source did not
 guarantee monotonicity of the *shared flag*: A samples before deadline and pauses,
 B samples at/after deadline and publishes true, then A publishes false. This
 requires neither wall-clock rollback nor a read of stale memory; the witness
 exists even with a sequentially consistent ordering of the atomic operations.
 Stronger atomic ordering alone would not repair the two stores.
 
-`Sticky` is a design control, not a Rust patch: an elapsed caller stores true;
-a pre-deadline caller leaves the flag alone. It eliminates the reset, but
-cannot stop a previously sampled permission from returning later. Do not
-interpret the model as a linearizable deadline, cancellation guard, or proof of
-an actual claim/summary error. A separate implementation review must examine
-the asynchronous claim, its reservations, the settlement loop, and where any
-necessary recheck can be placed without leaking leases.
+`Sticky` models the new production helper in
+`crates/sweep/src/execution/draining/slice_latch.rs`: only an elapsed
+sample stores true; a pre-deadline sample leaves the flag alone.
+The caller retains the same cancellation check and clock-error behavior.
+The deterministic native helper test blocks a scoped thread after a
+pre-deadline sample while the other observes and publishes expiry. The
+late return remains permitted; the shared latch must stay set. This is
+not a linearizable deadline or proof that no already-sampled claim
+can complete after expiry.
 
 Two workers, one call each, monotonic two-point time, no wall-clock read errors
 or cancellation (the source has both paths), no cooperative interleaving claim,
