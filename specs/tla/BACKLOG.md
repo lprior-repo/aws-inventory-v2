@@ -20,11 +20,11 @@ or covered elsewhere.
 | 8 | Inventory-writer group-commit lifecycle, poisoning, AccountBarrier | `crates/inventory-writer/src/{owner,lane,producer,commit}.rs` | modelling → `writer_group_commit/` |
 | 9 | Adaptive concurrency (AIMD) limiter | `crates/engine/src/limiter/{adaptive,bucket,admission,execution}.rs` | modelling → `adaptive_limiter/` |
 | 10 | Learned-quota registry across jobs (permit accounting) | `crates/engine/src/limiter/{retained,registry}*` | modelling → `quota_registry/` |
-| 11 | Tag observation coverage per resource (DB rows) | `crates/engine/src/inventory/postgres/commit/tags.rs` | queued |
+| 11 | Tag observation coverage per resource (DB rows) | `crates/engine/src/inventory/postgres/commit/tags.rs` | modelling → `tag_observation_rows/` |
 | 12 | Warm-service job execution/finalization + cancel notify | `crates/fleet/src/service/{execution,monitor}.rs`, `service.rs` | modelling → `warm_service_jobs/` |
-| 13 | Account deadline / cancel / drain classification | `crates/fleet/src/orchestration.rs`, `orchestration/deadline.rs` | queued |
+| 13 | Account deadline / cancel / drain classification | `crates/fleet/src/orchestration.rs`, `orchestration/deadline.rs` | modelling → `fleet_account_deadline/` |
 | 14 | cmdb-ui worker revision gating (serial/page/graph lanes) | `crates/cmdb-ui/src/worker/{protocol,runner,lifecycle}.rs` | modelling → `cmdb_ui_worker_revisions/` |
-| 15 | Harness install: receipt publication + owned-dir claim/quarantine + lock | `crates/harness/src/install/graph/{receipt,ownership,build_cleanup}.rs` | queued |
+| 15 | Harness install: receipt publication + owned-dir claim/quarantine + lock | `crates/harness/src/install/graph/{receipt,ownership,build_cleanup}.rs` | modelling → `harness_install/` |
 | 16 | cmdb-ui saved-workspace persistence (CAS, temp+rename) | `crates/cmdb-ui/src/workflows.rs:281-466` | queued |
 | 17 | sdk-runtime connection admission, pool generations, idle eviction | `crates/sdk-runtime/src/transport.rs:411-872` | queued |
 | 18 | catalog-tool IAM multi-artifact install with rollback | `crates/catalog-tool/src/iam_policy.rs:339-434` | queued |
