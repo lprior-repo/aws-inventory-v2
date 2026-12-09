@@ -25,6 +25,11 @@ impl DagView {
         }
     }
 
+    /// Whether animations are suppressed; mirrors the inspector's motion toggle.
+    pub fn reduced_motion(&self) -> bool {
+        self.reduced_motion
+    }
+
     /// Request a frame tick. Safe to call repeatedly: only the latest request
     /// is matched, and the tick clamps its step after any gap.
     pub(super) fn kick(&mut self, cx: &mut Cx) {

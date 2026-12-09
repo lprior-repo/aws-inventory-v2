@@ -210,6 +210,11 @@ impl EstateMap {
         }
     }
 
+    /// Whether animations are suppressed; mirrors the inspector's motion toggle.
+    pub fn reduced_motion(&self) -> bool {
+        self.reduced_motion
+    }
+
     fn home_view(&self) -> ViewTransform {
         let layout = self.model.layout();
         ViewTransform::fit_within(

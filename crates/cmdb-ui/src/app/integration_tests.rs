@@ -679,3 +679,246 @@ fn given_live_app_with_blocked_output_when_shutdown_event_arrives_then_timer_and
         Ok(())
     })
 }
+
+/// A selected row with a loaded record, so the details pane shows real links.
+fn selected_row(app: &mut App, cx: &mut Cx) -> TestResult<Row> {
+    let row = Row {
+        account: "111111111111".into(),
+        region: "eu-west-1".into(),
+        kind: "AWS::S3::Bucket".into(),
+        id: "bucket-7".into(),
+        name: "bucket-7".into(),
+        key: "bucket-7-key".into(),
+        record_bytes: Some(4200),
+        content_hash: None,
+        first_seen_ms: None,
+        last_changed_ms: None,
+        tags: (0..10)
+            .map(|index| inventory_read::model::ResourceTag {
+                key: format!("key{index}"),
+                value: format!("value{index}"),
+            })
+            .collect(),
+        tags_truncated: false,
+        tag_observation: None,
+    };
+        // No worker is running in this fixture, so apply the selection to the
+        // table directly, then let the app render the details pane from it.
+        let selected = app
+            .table(cx)
+            .borrow_mut::<ResourceTable>()
+            .ok_or("missing inventory table")?
+            .apply_selection_result(cx, row.clone(), Ok(()));
+        assert!(selected);
+        app.refresh(cx);
+        assert!(app.ui.view(cx, ids!(detail_body)).visible());
+    Ok(row)
+}
+
+/// Load rows whose account, region and kinds match the selected row, so the
+/// facet rails have chips that a details link can mark as active.
+fn load_matching_rows(app: &mut App, cx: &mut Cx, row: &Row) -> TestResult {
+    let make = |id: &str, kind: &str| Row {
+        account: row.account.clone(),
+        region: row.region.clone(),
+        kind: kind.into(),
+        id: id.into(),
+        name: id.into(),
+        key: format!("{id}-key"),
+        record_bytes: None,
+        content_hash: None,
+        first_seen_ms: None,
+        last_changed_ms: None,
+        tags: Vec::new(),
+        tags_truncated: false,
+        tag_observation: None,
+    };
+    let rows = vec![
+        make("table-1", "AWS::DynamoDB::Table"),
+        make("bucket-7", "AWS::S3::Bucket"),
+        make("bucket-8", "AWS::S3::Bucket"),
+    ];
+    app.table(cx)
+        .borrow_mut::<ResourceTable>()
+        .ok_or("missing inventory table")?
+        .apply_snapshot(cx, crate::data::Counts::default(), rows, 3, false, None);
+    app.refresh(cx);
+    // The loaded page contains the selected key, so the selection survives it
+    // and the details pane still shows the same row.
+    assert_eq!(
+        selected(app, cx).map(|selected| selected.key).as_deref(),
+        Some(row.key.as_str())
+    );
+    assert!(app.ui.view(cx, ids!(detail_body)).visible());
+    Ok(())
+}
+
+fn click(app: &mut App, cx: &mut Cx, path: &[LiveId]) {
+    let button = app.ui.button(cx, path);
+    let actions = cx.capture_actions(|cx| {
+        cx.widget_action(button.widget_uid(), ButtonAction::Clicked(Default::default()))
+    });
+    with_gated_worker(app, |app| app.handle_event(cx, &Event::Actions(actions)));
+}
+
+#[test]
+fn detail_links_filter_the_rail_and_leave_other_facets_alone() -> TestResult {
+    supervised(|| {
+        let (mut cx, mut app) = app()?;
+        let selected = selected_row(&mut app, &mut cx)?;
+        load_matching_rows(&mut app, &mut cx, &selected)?;
+
+        // The kind link shows the friendly two-part name, and clicking it
+        // filters by the underlying kind while account and region stay clear.
+        assert_eq!(
+            app.ui.button(&mut cx, ids!(detail_kind)).text(),
+            "S3 · Bucket"
+        );
+        click(&mut app, &mut cx, ids!(detail_kind));
+        let filter = app.filter(&mut cx);
+        assert_eq!(filter.kind.as_deref(), Some("AWS::S3::Bucket"));
+        assert_eq!(filter.account, None);
+        assert_eq!(filter.region, None);
+        // The rail's own text input follows, so the chip and the input agree.
+        assert_eq!(
+            app.ui.text_input(&mut cx, ids!(kind_filter_input)).text(),
+            "AWS::S3::Bucket"
+        );
+        // With two buckets loaded the kind ranks into the first chip slot.
+        // The filter is now active, so the chip is marked and shows no count.
+        assert_eq!(
+            app.ui.button(&mut cx, ids!(ec2_button)).text(),
+            "S3 · Bucket"
+        );
+        assert!(app.ui.widget(&mut cx, ids!(ec2_mark)).visible());
+
+        click(&mut app, &mut cx, ids!(detail_region));
+        let filter = app.filter(&mut cx);
+        assert_eq!(filter.region.as_deref(), Some("eu-west-1"));
+        assert_eq!(filter.kind.as_deref(), Some("AWS::S3::Bucket"));
+        assert_eq!(
+            app.ui.text_input(&mut cx, ids!(region_filter_input)).text(),
+            "eu-west-1"
+        );
+        assert!(app.ui.widget(&mut cx, ids!(useast_mark)).visible());
+
+        click(&mut app, &mut cx, ids!(detail_account));
+        let filter = app.filter(&mut cx);
+        assert_eq!(filter.account.as_deref(), Some("111111111111"));
+        assert_eq!(filter.region.as_deref(), Some("eu-west-1"));
+        assert_eq!(filter.kind.as_deref(), Some("AWS::S3::Bucket"));
+        assert_eq!(
+            app.ui.text_input(&mut cx, ids!(account_filter_input)).text(),
+            "111111111111"
+        );
+        shutdown(&mut app, &mut cx);
+        Ok(())
+    })
+}
+
+#[test]
+fn copy_id_reports_copied_and_resets_when_the_selection_changes() -> TestResult {
+    supervised(|| {
+        let (mut cx, mut app) = app()?;
+        selected_row(&mut app, &mut cx)?;
+        assert_eq!(
+            app.ui.button(&mut cx, ids!(copy_resource_id)).text(),
+            "Copy ID"
+        );
+
+        click(&mut app, &mut cx, ids!(copy_resource_id));
+        assert_eq!(app.ui.button(&mut cx, ids!(copy_resource_id)).text(), "Copied");
+        assert!(!app.copy_feedback.is_empty());
+
+        // Selecting a different resource must not leave "Copied" beside an ID
+        // that was never copied.
+        let other = Row {
+            id: "bucket-8".into(),
+            name: "bucket-8".into(),
+            key: "bucket-8-key".into(),
+            ..selected(&app, &mut cx).ok_or("missing selected row")?
+        };
+        // Route the change through the app's own selection path, which is
+        // what clears the "Copied" feedback; it needs an accepting worker.
+        with_gated_worker(&mut app, |app| {
+            assert!(app.request_selection(&mut cx, other.clone()));
+        });
+        assert_eq!(
+            app.ui.button(&mut cx, ids!(copy_resource_id)).text(),
+            "Copy ID"
+        );
+        assert!(app.copy_feedback.is_empty());
+        shutdown(&mut app, &mut cx);
+        Ok(())
+    })
+}
+
+#[test]
+fn show_all_tags_expands_and_collapses_only_the_selected_row() -> TestResult {
+    supervised(|| {
+        let (mut cx, mut app) = app()?;
+        selected_row(&mut app, &mut cx)?;
+        let collapsed = app.ui.label(&mut cx, ids!(detail_tags)).text();
+        assert!(collapsed.contains("\"key7\" = \"value7\""), "{collapsed}");
+        assert!(!collapsed.contains("\"key8\""), "{collapsed}");
+        assert!(collapsed.contains("… 2 more tags"), "{collapsed}");
+        assert_eq!(
+            app.ui.button(&mut cx, ids!(detail_all_tags)).text(),
+            "Show all tags"
+        );
+
+        click(&mut app, &mut cx, ids!(detail_all_tags));
+        let expanded = app.ui.label(&mut cx, ids!(detail_tags)).text();
+        assert!(expanded.contains("\"key9\" = \"value9\""), "{expanded}");
+        assert!(!expanded.contains("more tags"), "{expanded}");
+        assert_eq!(
+            app.ui.button(&mut cx, ids!(detail_all_tags)).text(),
+            "Show fewer tags"
+        );
+
+        click(&mut app, &mut cx, ids!(detail_all_tags));
+        assert!(app.ui.label(&mut cx, ids!(detail_tags)).text().contains("… 2 more tags"));
+        assert_eq!(
+            app.ui.button(&mut cx, ids!(detail_all_tags)).text(),
+            "Show all tags"
+        );
+        shutdown(&mut app, &mut cx);
+        Ok(())
+    })
+}
+
+#[test]
+fn reduced_motion_toggle_reaches_every_animated_surface() -> TestResult {
+    supervised(|| {
+        let (mut cx, mut app) = app()?;
+        assert!(!app.reduced_motion);
+        let toggle = app.ui.check_box(&cx, ids!(motion_toggle));
+        assert!(!toggle.active(&cx));
+
+        toggle.set_active(&mut cx, true, Animate::No);
+        let actions = cx.capture_actions(|cx| {
+            cx.widget_action(toggle.widget_uid(), CheckBoxAction::Change(true))
+        });
+        app.handle_event(&mut cx, &Event::Actions(actions));
+
+        assert!(app.reduced_motion);
+        for (path, name) in [
+            (ids!(dag), "graph"),
+            (ids!(estate_canvas), "estate map"),
+        ] {
+            let state = app.ui.widget(&cx, path);
+            let reduced = if name == "graph" {
+                state
+                    .borrow::<crate::dag::widget::DagView>()
+                    .is_some_and(|dag| dag.reduced_motion())
+            } else {
+                state
+                    .borrow::<crate::dag::estate::EstateMap>()
+                    .is_some_and(|map| map.reduced_motion())
+            };
+            assert!(reduced, "{name} still animates");
+        }
+        shutdown(&mut app, &mut cx);
+        Ok(())
+    })
+}
