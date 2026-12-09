@@ -13,12 +13,12 @@ Source: crates/cmdb-ui/src/investigate.rs
   request_read (ensure_reader, Loading)        investigate.rs:536-551
 Source: crates/cmdb-ui/src/investigate/worker.rs
   ReaderEvent enum                             worker.rs:21-
-  InvestigationReader::start (spawn .ok())     worker.rs:45-56
-  request (watch::send_replace: latest wins)   worker.rs:59-67
-  drain                                        worker.rs:70-
+  InvestigationReader::start (spawn .ok())     worker.rs:45-57 (spawn 48-51)
+  request (watch::send_replace: latest wins)   worker.rs:59-68
+  drain                                        worker.rs:70-72
   run(): runtime build failure -> Failed{gen 0}, select! on receiver.changed()
-                                               worker.rs:150-
-  publish                                      worker.rs:305-310
+                                               worker.rs:150-303 (failure 155-164)
+  publish                                      worker.rs:305-309
 
 DeathMode models two ways the reader can stop working before answering:
   "gen0"   : tokio runtime build fails inside the thread; it publishes

@@ -3,24 +3,28 @@
 (* One account-region-operation scope's page sequence in the sweep executor. *)
 (*                                                                           *)
 (* Source (crates/sweep/src/execution/...):                                  *)
-(*  - page.rs:82-100   stage_page: cancel check, lookup/preflight            *)
+(*  - page.rs:82-98    stage_page: cancel check, account check               *)
+(*  - page.rs:102-115  stage_lease: preflight (lookup, decode) -> Failure    *)
 (*  - page.rs:126-131  cursor.partial or pages >= max_pages -> Finalize      *)
 (*  - page.rs:157-166  API call error -> Failure (output_shape)              *)
 (*  - page.rs:365-395  stage_response -> assembly::prepare                   *)
+(*  - assembly.rs:34-36, 49; page.rs:416  checkpoints after a response:      *)
+(*    cancelled -> Failure(Cancelled) -> release (no commit)                 *)
 (*  - page.rs:410-450  stage_parts: checkpoint cancel, done = next.is_none() *)
 (*  - page.rs:452-475  commit_stage: Commit / Finalize / Failure dispatch    *)
 (*  - page.rs:496-521  commit_page: store commit, StaleLease -> no-op        *)
 (*  - page.rs:537-560  report_commit: repeated -> Partial, done -> Complete   *)
 (*  - page/cursor.rs:62-80          Cursor::advance: pages+1, partial=limit   *)
-(*  - page/cursor/resume.rs:56-66   truncated flag (missing/non-bool -> err)  *)
+(*  - page/cursor/tokens.rs:56-66   truncated flag (missing/non-bool -> err)  *)
 (*  - page/cursor/tokens.rs:3-23    request_record: None when not continued   *)
-(*  - page/cursor/resume.rs:38-54, tokens.rs:38-54  required-token rule       *)
+(*  - page/cursor/tokens.rs:38-54   validate_tuple (required-token rule)      *)
 (*  - page/settlement.rs:3-48       finish_error mapping                      *)
 (*  - page/settlement.rs:50-57      absence_outcome                           *)
 (*  - page/settlement.rs:20-23      Cancelled -> release lease                *)
-(*  - engine/.../postgres/commit/queue.rs:12-30  ADVANCE: repeated digest =   *)
-(*    digest already in work_tokens; repeated or done -> terminal            *)
-(*  - engine/.../memory_queue.rs:245-290          advance (same semantics)    *)
+(*  - engine/.../postgres/commit/queue.rs:10 (ADVANCE SQL), 12-33 (advance):  *)
+(*    repeated digest = digest already in work_tokens; repeated or done      *)
+(*    -> terminal                                                            *)
+(*  - engine/.../memory_queue.rs:242-319          advance (same semantics)    *)
 (*  - sweep/src/execution/shared.rs:36-44          ResumeMode                *)
 (*  - sweep/src/execution/collection/fleet.rs:59-76  resume decision         *)
 (*                                                                           *)
@@ -61,7 +65,7 @@ vars == <<scope, cursor, history, stage, cancelled, outcome, cause, finishes,
 (*****************************************************************************)
 Toks       == {"A", "B", "C"}            \* continuation tokens (repeats possible)
 TokVals    == {"NONE"} \cup Toks         \* "NONE" = absent or empty string
-ErrKinds   == {"Denied", "EndpointAbsent", "Absent", "Unsupported", "Other"}
+ErrKinds   == {"Denied", "Prerequisite", "EndpointAbsent", "Absent", "Unsupported", "Other"}
 Outcomes   == {"None", "Complete", "Partial", "Failed", "Inaccessible",
                "Unsupported", "Unobserved"}
 Causes     == {"None", "Done", "Repeated", "Limit", "AbsentEmpty",
@@ -101,12 +105,14 @@ ErrStage(e) ==
     (IF cursor.pages > 0 THEN FailStage("Partial", "AbsentPrefix")
                          ELSE FailStage("Complete", "AbsentEmpty"))
   ELSE IF e = "EndpointAbsent" THEN FailStage("Unobserved", "Error")
-  ELSE IF e = "Denied"         THEN FailStage("Inaccessible", "Error")
+  ELSE IF e \in {"Denied", "Prerequisite"} THEN FailStage("Inaccessible", "Error")
   ELSE IF e = "Unsupported"    THEN FailStage("Unsupported", "Error")
   ELSE FailStage("Failed", "Error")
 
-\* Assembly / cursor decision for one response (resume.rs:56-66, tokens.rs:3-23,
-\* resume.rs:38-54 and tokens.rs:38-54 for the required-token rule).
+\* Assembly / cursor decision for one response (tokens.rs:56-66 truncated flag,
+\* tokens.rs:3-23 request_record, tokens.rs:38-54 required-token rule).
+\* A successful response passes the checkpoint at assembly.rs:49 before any
+\* parsing, so a cancel that arrived during the call wins (see CancelDuringCall).
 Respond(r) ==
   IF r.kind = "err" THEN ErrStage(r.err)
   ELSE IF r.trunc = "BAD" THEN FailStage("Failed", "Error")
@@ -116,14 +122,17 @@ Respond(r) ==
                          ELSE DoneStage(r.rows))
   ELSE ContStage(r.tok, r.rows)
 
-\* page.rs:87-92 cancel, page.rs:126-131 limit, then the API call.
+\* page.rs:87-92 cancel, then preflight (page.rs:107, cursor decode failure ->
+\* Failed, no output_shape), then page.rs:126-131 limit, then the API call.
 StageChoices ==
   IF cancelled THEN
     {MkStage("Cancel", FALSE, "NONE", cursor.pages, cursor.partial, 0, "None", "None")}
-  ELSE IF (cursor.partial) \/ (cursor.pages >= MaxPages) THEN
-    {MkStage("Finalize", FALSE, "NONE", 0, FALSE, 0, "Partial", "Limit")}
   ELSE
-    {Respond(r) : r \in Responses}
+    {FailStage("Failed", "Error")} \cup
+    (IF (cursor.partial) \/ (cursor.pages >= MaxPages) THEN
+       {MkStage("Finalize", FALSE, "NONE", 0, FALSE, 0, "Partial", "Limit")}
+     ELSE
+       {Respond(r) : r \in Responses})
 
 (*****************************************************************************)
 (* ResumeMode decision, fleet.rs:59-76                                       *)
@@ -162,11 +171,26 @@ Init ==
   /\ rowsReported = 0
   /\ pagesCommitted = 0
 
-\* Executor cancellation (any time while pending; one-shot).
+\* Executor cancellation (any time while pending; one-shot), e.g. between
+\* staging and commit. A commit already staged after its checkpoint still commits.
 Cancel ==
   /\ scope = "Pending" /\ ~cancelled
   /\ cancelled' = TRUE
   /\ UNCHANGED <<scope, cursor, history, stage, outcome, cause, finishes,
+                 rowsReported, pagesCommitted, constVars>>
+
+\* Cancellation while the API call is in flight (lease started, not cancelled
+\* at page.rs:87). A call that errors takes its error path; a call that returns
+\* a response hits the checkpoint at assembly.rs:49 (and page.rs:416) and becomes
+\* Failure(Cancelled) -> release. Only reachable on the call path (not the
+\* limit path, which makes no call).
+CancelDuringCall ==
+  /\ scope = "Pending" /\ stage.kind = "none" /\ ~cancelled
+  /\ ~((cursor.partial) \/ (cursor.pages >= MaxPages))
+  /\ cancelled' = TRUE
+  /\ stage' \in {MkStage("Cancel", FALSE, "NONE", cursor.pages, cursor.partial, 0, "None", "None")}
+                \cup {ErrStage(e) : e \in ErrKinds}
+  /\ UNCHANGED <<scope, cursor, history, outcome, cause, finishes,
                  rowsReported, pagesCommitted, constVars>>
 
 \* stage_page / stage_lease: one lease yields exactly one PageStage (page.rs:82-166).
@@ -231,7 +255,7 @@ Halted ==
   /\ scope \in {"NotStarted", "Finished", "Released"}
   /\ UNCHANGED vars
 
-Next == Progress \/ Cancel \/ Halted
+Next == Progress \/ Cancel \/ CancelDuringCall \/ Halted
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(Progress)
 

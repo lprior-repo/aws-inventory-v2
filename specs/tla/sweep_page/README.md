@@ -9,7 +9,7 @@ Files:
 
 - `SweepPage.tla`: the specification.
 - `SweepPage.cfg`: TLC model, `MaxPages = 3`, `HasTruncatedPath = TRUE`.
-- `SweepPage_NoTrunc.cfg`: second model, `MaxPages = 4`, `HasTruncatedPath = FALSE`
+- `SweepPage_NoTrunc.cfg`: second model, `MaxPages = 3`, `HasTruncatedPath = FALSE`
   (plan without a truncated flag, so a missing token always means done).
 
 ## Source
@@ -17,10 +17,10 @@ Files:
 | Area | File |
 |---|---|
 | Page state machine | `crates/sweep/src/execution/page.rs` |
-| Cursor advance, decode, limit | `crates/sweep/src/execution/page/cursor.rs` |
-| Token extraction, truncated flag, tuple rule | `page/cursor/resume.rs`, `page/cursor/tokens.rs` |
+| Cursor advance, decode, limit | `crates/sweep/src/execution/page/cursor.rs`, `page/cursor/resume.rs` (decode, checkpoint request fields) |
+| Token extraction, truncated flag, tuple rule | `page/cursor/tokens.rs` |
 | Error to outcome mapping, finalize, release | `page/settlement.rs` |
-| Store-side repeated-token detection | `crates/engine/src/inventory/postgres/commit/queue.rs` (ADVANCE), `crates/engine/src/inventory/memory_queue.rs:242` |
+| Store-side repeated-token detection | `crates/engine/src/inventory/postgres/commit/queue.rs` (ADVANCE SQL line 10, advance 12-33), `crates/engine/src/inventory/memory_queue.rs:242-319` |
 | ResumeMode | `crates/sweep/src/execution/shared.rs:36-44`, `crates/sweep/src/execution/collection/fleet.rs:59-76` |
 
 ## States
@@ -43,21 +43,26 @@ store's `work_tokens`).
 | (Init) | Pending | `Fresh`, or `IfPresent`/`Required` with pending or a new sweep | `fleet.rs:59-73`, `shared.rs:39-44` |
 | (Init) | Pending from a mid checkpoint (pages=1, digest {A}) | `IfPresent`/`Required` resumes a pending sweep | `fleet.rs:65-68` |
 | Pending, stage none | stage Cancel | executor cancelled at lease start | `page.rs:87-92` |
+| Pending, stage none | stage Failure(Failed) | preflight error (persisted cursor decode, lookup, ancestry); no API call, checked before the limit | `page.rs:107`, `page/cursor/resume.rs:3-23` |
 | Pending, stage none | stage Finalize(Partial, Limit) | `cursor.partial` or `pages >= max_pages` (no API call) | `page.rs:126-131` |
-| Pending, stage none | stage Failure | API error (Denied, EndpointAbsent, Absent, Unsupported, other) | `page.rs:157-166`, `settlement.rs:9-34` |
-| Pending, stage none | stage Failure(Failed) | truncated flag non-boolean, or truncated=true with no token | `resume.rs:56-66`, `resume.rs:38-54` |
+| Pending, stage none | stage Failure | API error (Denied, Prerequisite, EndpointAbsent, Absent, Unsupported, other) | `page.rs:157-166`, `settlement.rs:9-34` |
+| Pending, stage none | stage Failure(Failed) | truncated flag non-boolean, or truncated=true with no token | `tokens.rs:56-66`, `tokens.rs:38-54` |
 | Pending, stage none | stage Commit(done) | no continuation (token absent/empty, or truncated=false) | `tokens.rs:9-22`, `page.rs:435-444` |
 | Pending, stage none | stage Commit(continue, pages+1, partial = pages+1 >= max) | token present | `cursor.rs:62-80`, `page.rs:438-444` |
+| Pending, stage none, cancel arrives during the call | stage Cancel (ok response) or the error stage (error response), `cancelled` set | `CancelDuringCall`; a response passes the checkpoint at `assembly.rs:49` / `page.rs:416` before any parsing and becomes `Failure(Cancelled)` | `assembly.rs:34-36, 49`, `page.rs:416`, `settlement.rs:20-23` |
 | stage Commit (done) | Finished, Complete | store commit with `done` | `page.rs:537-560` (551-552), `queue.rs` ADVANCE |
-| stage Commit (digest already in history) | Finished, Partial | repeated token | `page.rs:548-550`, `queue.rs` ADVANCE, `memory_queue.rs:242-290` |
+| stage Commit (digest already in history) | Finished, Partial | repeated token | `page.rs:548-550`, `queue.rs` ADVANCE, `memory_queue.rs:242-319` |
 | stage Commit (new digest) | Pending, cursor advanced | queue next page | `page.rs:496-521`, `memory_queue.rs` advance |
 | stage Finalize | Finished | `finalize` (limit / unavailable / endpoint skip) | `page.rs:467-469`, `settlement.rs:77-88` |
-| stage Failure | Finished, outcome by error | `finish_error`: Absent with prefix -> Partial, Absent without -> Complete, EndpointAbsent -> Unobserved, Denied -> Inaccessible, Unsupported -> Unsupported, other -> Failed | `page.rs:470-473`, `settlement.rs:3-48`, `settlement.rs:50-57` |
+| stage Failure | Finished, outcome by error | `finish_error`: Absent with prefix -> Partial, Absent without -> Complete, EndpointAbsent -> Unobserved, Denied or Prerequisite -> Inaccessible, Unsupported -> Unsupported, other -> Failed | `page.rs:470-473`, `settlement.rs:3-48`, `settlement.rs:50-57` |
 | stage Cancel | Released | `ApiError::Cancelled` release | `page.rs:470-473`, `settlement.rs:20-23`, `settlement.rs:70-75` |
 | any stage | none | commit/finish consumed the stage | `page.rs:452-475` |
 
-Environment action `Cancel` (one shot, any time while Pending) models
-`executor.is_cancelled()` (`page.rs:87`, `assembly.rs:34-36`).
+Environment action `Cancel` (one shot, any time while Pending) models a cancel
+observed between steps. `CancelDuringCall` (one shot, only on the call path)
+models a cancel that lands while the API call is in flight; the checkpoints
+that observe it are `assembly.rs:34-36` (called from `assembly.rs:49` and
+`page.rs:416`) and `page.rs:87` for the start of the lease.
 
 ## Invariants and properties checked
 
@@ -68,17 +73,22 @@ Invariants:
 - `ScopeCoherent`: `Finished` implies exactly one finish and a non-None outcome;
   `Pending`, `Released`, `NotStarted` imply no finish; `NotStarted` implies no stage and no commits.
 - `CursorBounded`: `pages <= MaxPages` and `partial <=> pages >= MaxPages`.
+  The `partial <=> ` half only holds because the model omits the
+  `MAX_TOKEN_RECORD` byte partial (`cursor.rs:67`), which can set `partial` earlier.
 - `CauseMatchesOutcome`: each terminal cause maps to the outcome that the code
   assigns to it (Done->Complete, Repeated->Partial, Limit->Partial at the limit,
   AbsentEmpty->Complete, AbsentPrefix->Partial, Error->non-Complete).
 - `RowCountsConsistent`: reported rows never exceed committed pages.
 - `ResumeConsistent`: restates `fleet.rs:59-76` (Fresh always creates; resume when
   pending and not Fresh; Required without pending is an error and leaves
-  `NotStarted`).
+  `NotStarted`). It is tautological against this model: `resumeOutcome` is
+  defined by the same `ResumeOutcome` operator, so it checks the operator's
+  shape, not more of the Rust code.
 
 Temporal:
 
-- `FailureNeverCommits`: `[][stage = Failure => stage' # Commit]`.
+- `FailureNeverCommits`: `[][stage = Failure => stage' # Commit]`. Holds by
+  construction (no action turns a Failure stage into a Commit); kept as a cheap guard.
 - `FinishedAbsorbing`: a finished scope never changes scope state.
 - `Termination`: `<>(scope in {Finished, Released, NotStarted})`, under
   `WF` on the progress actions (stage, commit, finalize, failure, release).
@@ -89,25 +99,40 @@ Default model (`SweepPage.cfg`, `MaxPages = 3`, `HasTruncatedPath = TRUE`):
 
 ```
 Model checking completed. No error has been found.
-10383 states generated, 6721 distinct states found, 0 states left on queue.
+11625 states generated, 7009 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 10.
 ```
 
-Second model (`SweepPage_NoTrunc.cfg`, `MaxPages = 4`, `HasTruncatedPath = FALSE`):
+Second model (`SweepPage_NoTrunc.cfg`, `MaxPages = 3`, `HasTruncatedPath = FALSE`):
 
 ```
 Model checking completed. No error has been found.
-14779 states generated, 9389 distinct states found, 0 states left on queue.
+11625 states generated, 7009 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 10.
 ```
 
-Reachability was checked separately on a scratch copy by temporarily asserting
-that each cause is never reached. `Repeated`, `Limit`, `Error`, `AbsentPrefix`
-and `Done` each produced a counterexample, so those paths are exercised. The
-`Limit` cause was unreachable at first because the model had only two
-continuation tokens. The page limit can only be hit by a third distinct token,
-so the token set was widened to `{A, B, C}`. This was a modelling fix, not a
-code finding.
+The two models reach the same 7009 states. The truncated flag only chooses
+between transitions whose resulting stage records (Commit(done), Failure(Failed),
+Commit(continue)) are already reachable through other responses, so the
+distinction is not observable in the state space. The no-truncated model is
+kept because it is the plan shape the code also supports.
+
+Previous (pre-review) results, for comparison: default 10383 generated /
+6721 distinct; `MaxPages = 4` no-truncated model 14779 / 9389. The increase in
+the default model is the preflight-failure choice (6721 without it, verified
+by ablation). The no-truncated model was changed to `MaxPages = 3` because at
+`MaxPages = 4` the page limit is unreachable with three tokens (see below).
+
+Reachability was checked on scratch copies by temporarily asserting that each
+cause is never reached. For the default model, `Repeated`, `Limit`, `Error`,
+`AbsentPrefix`, `AbsentEmpty` and `Done` each produced a counterexample. For
+the no-truncated model at `MaxPages = 4`, `Limit` was never reached (with
+three distinct tokens and one resumed page, at most three pages can be
+committed); that is why the config was changed to `MaxPages = 3`, where
+`Limit` is reachable. The `Limit` cause was unreachable in the default model
+at first because the model had only two continuation tokens. The page limit
+can only be hit by a third distinct token, so the token set was widened to
+`{A, B, C}`. This was a modelling fix, not a code finding.
 
 ## Findings
 
@@ -116,13 +141,16 @@ no real violation of the Rust code was found. Observations, none of which is a
 correctness bug as far as the model shows:
 
 1. **Spurious work hint after a repeated-token terminal (benign).** On a
-   repeated token, the store terminates the scope, but
+   repeated token, the store terminates the scope and returns `next = None`
+   (memory store: `memory_queue.rs:265` sets `terminal = page.done || repeated`
+   and `memory_queue.rs:270-271` forces `next = None`).
    `Paged::committed(summary, next=None, done=false, children=false)` at
-   `page.rs:38` still computes `work_available = true`, because `done` is
-   false and `next` is None. The hint calls `activity.page_committed()`
-   (`draining/parallel/activity.rs:28-30`), which only notifies idle sibling
-   workers. Each woken worker re-checks the queue and finds nothing, so this is
-   one extra wake-up, not a livelock. The spec does not model the hint.
+   `page.rs:38` then computes `work_available = true`. The caller
+   `draining.rs:129-133` calls `activity.page_committed()`
+   (`draining/parallel/activity.rs:28-30`, `notify_waiters`), which wakes
+   waiting sibling workers. Those workers re-check the queue; that re-check
+   behaviour was read, not run. Expected cost is one extra wake-up, not a
+   livelock. The spec does not model the hint.
 
 2. **Repeated-token detection is over the merged request, not each token.**
    The digest is taken over the full merged request record (`tokens.rs:21-22`,
@@ -131,25 +159,43 @@ correctness bug as far as the model shows:
    `max_pages` (bounded, so it still terminates). The model uses one token, so
    this case is not checked. It is a property of the design, not a defect.
 
-3. **Fresh ignores a pending sweep without marking it (unverified).**
-   `ResumeMode::Fresh` skips `discover_active_sweep_for` (`fleet.rs:59-60`) and
-   creates a new manifest. Whatever the store does with the old pending sweep
-   is not in this page state machine. In the in-memory store there is a single
-   active sweep (`memory_sweep/store.rs:140-146`), so it is simply replaced.
-   The Postgres behaviour was not checked. Worth confirming that a Fresh run
-   cannot leave orphaned pending work that a later `IfPresent` would resume.
+3. **Fresh ignores a pending sweep: it creates a second active sweep instead
+   of replacing the first (corrected; the earlier "simply replaced" claim was
+   wrong).** `ResumeMode::Fresh` skips `discover_active_sweep_for`
+   (`fleet.rs:59-60`) and creates a new sweep id (`fleet.rs:72`). What happens
+   next depends on the store, and is not in this page state machine:
+   - In-memory store (`memory_sweep/store.rs:178-184`): `create_sweep_manifest`
+     returns `ActiveSweepConflict` whenever a different sweep is already
+     active, and the active slot is never cleared. So `Fresh` after a pending
+     sweep fails at `fleet.rs:74` with `ActiveSweepConflict`; it does not
+     replace the sweep.
+   - Postgres (`postgres/accounts.rs:33-48`, `work/manifest.rs:16-32`): the new
+     sweep is accepted (no owner conflict for a new id). The old sweep's queued
+     rows still count as active (`state IN (0,1)`), so while both have pending
+     work, `discover_active_sweep_for` returns `MultipleActiveSweeps`
+     (`accounts.rs:37-39`) and `IfPresent`/`Required` runs for that account
+     fail at `fleet.rs:62`. The old sweep is not resumed and not marked
+     finished. It is not permanently orphaned: once one of the two drains, discovery
+     succeeds again.
+   Both rows were read statically from the code. Neither store was run against
+   a Fresh-after-pending sequence, so treat the exact error behaviour as
+   medium confidence until a store-level test confirms it.
 
 4. **Two different rules for absence mid-pagination.** An `Absent` error with a
    committed prefix becomes `Partial` (`settlement.rs:50-57`), but an
    `EndpointAbsent` error becomes `Unobserved` (`settlement.rs:24-26`). Both
    are non-Complete, so neither claims false completeness. The difference is
-   stated in the code only for `Absent`. Noted, not flagged as a bug.
+   stated in the code only for `Absent` (comment at `settlement.rs:52`).
+   Noted, not flagged as a bug.
 
 ## Simplifications
 
 - Single scope, single lease at a time. Lease expiry, `StaleLease` and the
   keep-lease fast path (`commit_page_keeping`, `page.rs:528-533`) are not
-  modelled. A lost lease is treated as the commit never happening.
+  modelled. A lost lease is treated as the commit never happening. The Rust code
+  handles `StaleLease` explicitly as a no-op (`page.rs:518`, and
+  `settlement.rs:85` for finalize), but the model has no lease, so that
+  branch is not represented.
 - Rows are 0 or 1 per page. `skipped_child_requests`, child work, tag endpoints,
   and resource emissions are not modelled.
 - Tokens are abstract: `A`, `B`, `C`, plus `NONE` (absent or empty string). The
@@ -157,13 +203,81 @@ correctness bug as far as the model shows:
   all-optional rules are covered only by the `NONE` branch.
 - Responses are abstract: truncated flag in {TRUE, FALSE, BAD} (or NA when the
   plan has no truncated path), token in {NONE, A, B, C}, and one error kind
-  from {Denied, EndpointAbsent, Absent, Unsupported, Other}.
+  from {Denied, Prerequisite, EndpointAbsent, Absent, Unsupported, Other}.
+  `Prerequisite` maps to the same outcome as `Denied`, so it produces no new
+  states (it only adds generated transitions).
+- Preflight failures (persisted cursor decode, plan lookup, ancestry) are a
+  nondeterministic `Failed` choice, not a specific cause. They are checked
+  before the limit, as in the code (`page.rs:107` before `page.rs:126`).
 - `MAX_TOKEN_RECORD` byte-size partial, the cursor byte bound, and the
   `EndpointAbsent` known-absence skip (`page.rs:145-156`) are not modelled.
 - The region-unavailable finalize (`page.rs:117-124`) and the account-mismatch
-  failure (`page.rs:93-98`) are omitted.
+  failure (`page.rs:93-98`) are omitted. Store-commit errors other than
+  `StaleLease` (`page.rs:519`) are not modelled; the model always commits.
+- The truncated-flag branch that fails with "omitted continuation" and the
+  generic `Failed` stage share one stage record, so the state space cannot
+  tell them apart (see the TLC result section).
 - `ResumeMode` is chosen nondeterministically at Init, with a pending sweep
   either present or absent. Resumed scopes may start from a checkpoint with one
   committed page.
-- The keep-lease and StaleLease paths treat a stale commit as a no-op only by
-  omission.
+
+## Review (2026-12-08)
+
+Independent review of the model against the Rust source. Verified every action
+against its cited line, every invariant and property against the code, and
+every `.cfg` by running TLC.
+
+What was verified:
+
+- Every citation in the spec header and in this README, by opening the file at
+  the cited line. Several were drifted or pointed at the wrong file.
+- The per-response decision (`Respond`) against `tokens.rs` (truncated flag,
+  token extraction, required-token rule) and `cursor.rs:62-80` (advance).
+- The error mapping against `settlement.rs:3-57`, including `Prerequisite`.
+- The commit path against `page.rs:496-560` and the store ADVANCE in
+  `postgres/commit/queue.rs` and `memory_queue.rs:242-319`.
+- Finding 1 (work hint): `page.rs:38` gives `work_available = true` on a
+  repeated token, and `draining.rs:129-133` is the caller.
+- Finding 3 (Fresh): found the README was wrong (see below) and checked the
+  memory and Postgres store behaviour statically.
+- Finding 4 (absence): `settlement.rs:24-26` and `50-57` are as stated.
+- ResumeMode decisions against `fleet.rs:59-76` (matches `ResumeOutcome`).
+- Reachability of each terminal cause in both configs, by probes.
+
+What was changed:
+
+- Citations (spec header and README): `resume.rs` -> `tokens.rs` for
+  `truncated` and `validate_tuple` (spec 15, 17, 111-117; README Source and
+  transitions); `queue.rs:12-30` -> ADVANCE SQL at `queue.rs:10`, advance at
+  `12-33`; `memory_queue.rs:242-290` and `245-290` -> `242-319`; `page.rs:82-100`
+  -> `82-98` plus the preflight at `102-115`.
+- Missing transitions added to the spec: preflight failure (`StageChoices`,
+  `page.rs:107`); cancel during the call (`CancelDuringCall`, with the
+  checkpoints at `assembly.rs:49` and `page.rs:416`). The latter adds no new
+  states, because the existing `Cancel` action could already interleave after
+  staging, but it now records the call-path semantics.
+- Error mapping: `Prerequisite` added to `ErrKinds` and mapped to `Inaccessible`
+  (`settlement.rs:27-30`).
+- `SweepPage_NoTrunc.cfg`: `MaxPages` 4 -> 3. At 4 the `Limit` cause was never
+  reachable (verified by probe), so the limit path had no coverage in that model.
+- README Finding 3: the "simply replaced" claim was wrong. The memory store
+  rejects a second sweep with `ActiveSweepConflict`; Postgres leaves two
+  active sweeps. The Postgres behaviour is now described (static reading only).
+- README Finding 1: added the caller at `draining.rs:129-133` and the
+  `memory_queue.rs` `next = None` cite; the worker re-check is marked as read
+  but not run.
+- README: `CursorBounded`'s `partial <=>` half depends on omitting
+  `MAX_TOKEN_RECORD`; `ResumeConsistent` and `FailureNeverCommits` are
+  tautological against the model (kept, stated as such); the StaleLease
+  simplification now says the code handles it explicitly.
+
+Final TLC results after the fixes (sany: no errors):
+
+- `SweepPage.cfg`: `Model checking completed. No error has been found.`
+  11625 states generated, 7009 distinct states found, depth 10.
+- `SweepPage_NoTrunc.cfg`: `Model checking completed. No error has been found.`
+  11625 states generated, 7009 distinct states found, depth 10.
+
+Confidence in the fixes: high for the citation and transition corrections
+(checked line by line); medium for the Postgres half of Finding 3 (static
+reading of `accounts.rs` and the manifest path, not run).

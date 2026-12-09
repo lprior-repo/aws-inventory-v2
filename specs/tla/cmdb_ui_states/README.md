@@ -32,9 +32,9 @@ SANY parses all three specs with no errors.
 
 ### States
 
-`OperationsState` (operations.rs:404-410): `Unconfigured`, `Loading`, `Ready`, `Error`. The model also has a ghost flag `stopped` for `Drop`, and a `refused` flag set when the queue-full branch is taken.
+`OperationsState` (operations.rs:403-410): `Unconfigured`, `Loading`, `Ready`, `Error`. The model also has a ghost flag `stopped` for `Drop`, and a `refused` flag set when the queue-full branch is taken.
 
-Other panel fields that drive the logic: `database_target`, `active`, `loaded`, `loading`, `next_request`, `in_flight`, `refresh_after_current`, `queue_view`, `report`. Worker side: a command buffer slot (`sync_channel(1)`, operations.rs:434), the running command, and a result set.
+Other panel fields that drive the logic: `database_target`, `active`, `loaded`, `loading`, `next_request`, `in_flight`, `refresh_after_current`, `queue_view`, `report`. Worker side: a command buffer slot (`sync_channel(1)`, operations.rs:434), the running command, and a one-slot results channel (`sync_channel(1)`, operations.rs:435).
 
 ### Transitions
 
@@ -46,7 +46,7 @@ Other panel fields that drive the logic: `database_target`, `active`, `loaded`, 
 | Loading | Loading (no new request) | `refresh()` while loading: sets `refresh_after_current`, the running result will be discarded | operations.rs:578-582 |
 | any | Error | `refresh()` with no target | operations.rs:571-577 |
 | any | Error("sequence exhausted") | `checked_add` saturates | operations.rs:584-588 |
-| any | Error("already queued") | `try_send` returns `Full`: refresh refused, `loaded = true` | operations.rs:600-611 (`Full` at 606-608) |
+| any | Error("already queued") | `try_send` returns `Full` (mapped at 479-482): refresh refused, `loaded = true` | operations.rs:600-609 (Err arm 606-609) |
 | Loading | Ready | `apply_result`: id == `in_flight`, no pending refresh, Ok | operations.rs:689-705 |
 | Loading | Error | `apply_result`: id == `in_flight`, no pending refresh, Err | operations.rs:706 |
 | Loading | Loading (new request) | `apply_result`: id == `in_flight` but `refresh_after_current` set: result discarded, new load starts | operations.rs:696-699 |
@@ -54,12 +54,14 @@ Other panel fields that drive the logic: `database_target`, `active`, `loaded`, 
 | Loading | Error("worker stopped") | `drain_worker` sees `Disconnected` | operations.rs:675-682 |
 | any | stopped (no further transitions) | `Drop` for `OperationsWorker` sends `Stop`, drops results | operations.rs:498-508 |
 
+Worker side (not a panel transition): `WorkerTake` takes the buffered command only after the previous load has returned (the worker is inside `block_on`, operations.rs:447-453, until then). `WorkerFinish` sends the result with `events.send` (459), which blocks while the one-slot results channel is full.
+
 ### Invariants and properties
 
 - `TypeOK`.
 - `LoadingTracksRequest`: `loading <=> in_flight != None`.
 - `LoadingState`: `state = Loading` implies `loading`.
-- `InFlightTracked`: an in-flight id is somewhere in the pipeline (running, buffered, or results).
+- `InFlightTracked`: an in-flight id of a live panel is somewhere in the pipeline (running, buffered, or results). Not checked after `Stop`: `Drop` discards the result on purpose.
 - `ReadyIsNewest`: `Ready` implies the report came from the newest id issued. A stale response never overwrites a newer result.
 - `ReadyMatchesCurrent`: `Ready` implies the report matches the current target and queue view.
 - `NoRefusal` (ghost): the queue-full refusal never happens. Expected to fail as written, see Findings 1.
@@ -70,27 +72,30 @@ Other panel fields that drive the logic: `database_target`, `active`, `loaded`, 
 
 | Config | Result | Distinct states |
 |---|---|---|
-| `OperationsPanel.cfg` (as written, MaxReq=3, MaxUser=4) | **Invariant `NoRefusal` violated.** Shortest counterexample is 4 steps (see below) | 267 seen before stop (depth 9) |
-| `OperationsPanel_norefusal.cfg` (as written, same bounds, no `NoRefusal`) | No error. All other invariants, `StopFrozen`, `LiveLoading` hold | 11,022 (depth 16) |
-| `OperationsPanel_fixed.cfg` (`Fixed = TRUE`, same bounds) | **No error.** All invariants and both properties hold | 8,588 (depth 16) |
-| Ad hoc: as written minus `NoRefusal`, MaxReq=4, MaxUser=5 | No error | 61,702 |
-| Ad hoc: `Fixed = TRUE`, MaxReq=4, MaxUser=5 | No error | 41,136 |
+| `OperationsPanel.cfg` (as written, MaxReq=3, MaxUser=4) | **Invariant `NoRefusal` violated.** Shortest counterexample is 4 steps (see below) | 38 seen before stop (51 generated, depth 4) |
+| `OperationsPanel_norefusal.cfg` (as written, same bounds, no `NoRefusal`) | No error. All other invariants, `StopFrozen`, `LiveLoading` hold | 7,148 (depth 16) |
+| `OperationsPanel_fixed.cfg` (`Fixed = TRUE`, same bounds) | **No error.** All invariants and both properties hold | 5,368 (depth 16) |
+| Ad hoc: as written minus `NoRefusal`, MaxReq=4, MaxUser=5 | No error | 23,392 |
+| Ad hoc: `Fixed = TRUE`, MaxReq=4, MaxUser=5 | No error | 14,100 |
 
-Counterexample to `NoRefusal` (shortest; a realistic version needs one slow load in progress, see Findings 1):
+Counterexample to `NoRefusal` (shortest, checked in TLC):
 
 1. Init: target None.
 2. `activate()`: target None, so state becomes `Error`, `loaded = true`.
 3. `set_database(A)`: request 1 for A is sent and buffered; state `Loading`.
 4. `set_database(B)` before the worker has taken request 1 from the buffer: `try_send` returns `Full`. State becomes `Error` ("already queued"), `refused = true`.
 
+A realistic version (checked in TLC with a scratch invariant) needs a load already running: `activate()`, `set_database(A)` (request 1 sent), worker takes request 1 (`WorkerTake`), `set_database(B)` (request 2 buffered), `set_database(A)` (`try_send` returns `Full`, state `Error`, `loaded = true`).
+
 ### Findings
 
-**1. Potential bug: a refresh can be refused and the panel is left in a misleading Error.** operations.rs:597-611.
-- The command channel is `sync_channel(1)`. A command the worker is still running does not occupy the buffer, but a second command does. If a load is in progress and the user changes target twice more, `try_send` returns `Full`.
+**1. Potential bug: a refresh can be refused and the panel is left in a misleading Error.** operations.rs:600-609 (Full mapped at 479-482).
+- The command channel is `sync_channel(1)`. The worker takes a command out of the buffer only when it returns from its current load (operations.rs:438, after `block_on` at 449-453). A command the worker is still running does not occupy the buffer, but a second one does.
+- `set_database` resets `loading = false` and `in_flight = None` (operations.rs:545-548) without cancelling the running load. So a target change during a slow load is not coalesced and calls `try_send` directly. The second target change while the first is still buffered returns `Full`.
 - The refused refresh is for the current target. The buffered command is for an earlier target, so its result will be discarded by the id check (correct). Nothing else is queued.
 - The panel shows `Error("Operations data unavailable · An operations refresh is already queued")`.
-- `loaded` is set to true, so `activate()` (operations.rs:562) does not retry. Only the Refresh button recovers.
-- Realistic trigger: the worker is busy with a slow report (`REPORT_TIMEOUT` is 20 s, operations.rs:15), the user switches target to B (buffered), then back to A. The third switch is refused.
+- `loaded` is set to true, so `activate()` (operations.rs:562) does not retry when the tab is re-entered. Any later refresh path does recover (Refresh button 621-623, `set_view` 667, `set_database` 555, search change 624-631), so the user can recover without a restart, but not by re-entering the tab.
+- Realistic trigger: the worker is busy with a slow report (`REPORT_TIMEOUT` is 20 s, operations.rs:15), the user switches target to B (buffered), then back to A. The second switch (the first being the initial target) is refused.
 - Suggested fixes: on `Full`, replace the buffered command with the newest one (what `Fixed = TRUE` models), or coalesce in the UI layer and keep `loading` tied to the buffered request. Either way, do not set `loaded = true` on refusal.
 - `Fixed = TRUE` passes the same invariants.
 
@@ -99,12 +104,12 @@ Counterexample to `NoRefusal` (shortest; a realistic version needs one slow load
 ### Simplifications
 
 - Target values are abstract (`A`, `B`, `none`). Views are abstract (`V1`, `V2`); the search needle is folded into the view.
-- Results are delivered in any order (a set). The real channel is FIFO, so this is more general. The id guard is what makes the spec safe.
-- Result channel capacity is not bounded (bounded by `MaxReq` instead). Command channel capacity 1 is modelled exactly, because that is where the refusal comes from.
+- Results are delivered through a one-slot channel (the set `results` holds at most one element), as in the code (operations.rs:435). Earlier versions of this model treated the result channel as unbounded; that was wrong.
+- Command channel capacity 1 is modelled exactly, because that is where the refusal comes from.
 - Error strings are abstract; only the state tag is modelled.
 - Request ids saturate at `MaxReq` (operations.rs:584-588 `checked_add`).
 - Worker cancellation: `set_database` does not cancel the running request, it just discards its result. This matches the code.
-- The worker finishing its current job after `Drop` is modelled as a worker step the UI never observes.
+- The worker finishing its current job after `Drop` is modelled as a worker step; its result is discarded because the receiver is gone (operations.rs:500, 459).
 
 ---
 
@@ -128,8 +133,8 @@ Reader side: a watch channel (latest request wins), a worker job, and an event c
 | Loading | Failed | `Failed` for current generation | investigate.rs:472-480 |
 | Loading / any | Empty | `Cleared` for current generation (no node in the request) | investigate.rs:440-443 |
 | any | unchanged | event with a stale generation is ignored | investigate.rs:481 (guards 440, 444, 464, 472) |
-| Loading | Loading (forever) | reader fails at start with `Failed{generation: 0}`; the generation never matches, so it is ignored | worker.rs:155-163 publishes; investigate.rs:472 ignores |
-| Loading | Loading (forever) | thread spawn fails (`spawn(...).ok()`), nothing runs | worker.rs:50-52; investigate.rs:530-534 never restarts the reader |
+| Loading | Loading (forever) | reader fails at start with `Failed{generation: 0}`; the generation never matches, so it is ignored | worker.rs:155-164 publishes; investigate.rs:472 ignores |
+| Loading | Loading (forever) | thread spawn fails (`spawn(...).ok()`, worker.rs:48-51), nothing runs and no event is sent | investigate.rs:530-534 never restarts the reader |
 
 ### Invariants and properties
 
@@ -146,18 +151,18 @@ Reader side: a watch channel (latest request wins), a worker job, and an event c
 | Config | Result | Distinct states |
 |---|---|---|
 | `InvestigationPanel_healthy.cfg` (MaxGen=2) | No error. All invariants and `LiveLoading` hold | 201 (depth 8) |
-| Ad hoc: `healthy`, MaxGen=3 | No error | 2,573 (depth 12) |
-| `InvestigationPanel_gen0.cfg` | **`LiveLoading` violated.** Safety invariants hold | 40 |
-| `InvestigationPanel_silent.cfg` | **`LiveLoading` violated.** Safety invariants hold | 14 |
+| Ad hoc: `healthy`, MaxGen=3 | No error | 2,573 |
+| `InvestigationPanel_gen0.cfg` | **`LiveLoading` violated.** Safety invariants hold | 40 (depth 5) |
+| `InvestigationPanel_silent.cfg` | **`LiveLoading` violated.** Safety invariants hold | 14 (depth 3) |
 
-Counterexample for `gen0` (shortest, 5 steps): `SetResource(n2)`: generation 1, Loading, reader starts as `failing`. `SetUrl(u1)`: generation 2. Runtime fails and publishes `Failed{gen 0}`. `poll` drops it as stale. Loading forever.
+Counterexample for `gen0`: `SetResource(n)`: generation 1, Loading, reader starts as `failing`. Runtime fails and publishes `Failed{gen 0}`. `poll` drops it as stale. Loading forever. The URL is not needed for the failure. TLC's lasso trace also contains a `SetUrl` step, which is incidental.
 
 ### Findings
 
-**2. Potential bug: a reader that fails to start leaves the panel in Loading indefinitely.** investigate.rs:472 and 530-534, worker.rs:155-163 and 50-52.
-- Runtime build failure (worker.rs:155-163) publishes `Failed{generation: 0}`. The UI only accepts the current generation, and generation is at least 1 once a reader exists, so the event is dropped silently.
-- Thread spawn failure (worker.rs:50-52, `.ok()`) gives no event at all.
-- In both cases the reader is never restarted (`ensure_reader` only creates it when `None`, investigate.rs:531), and later requests go nowhere. The panel stays in `Loading` with the "Loading the resource record…" message until the app restarts.
+**2. Potential bug: a reader that fails to start leaves the panel in Loading indefinitely.** investigate.rs:472 and 530-534, worker.rs:48-51 and 155-164.
+- Runtime build failure (worker.rs:155-164) publishes `Failed{generation: 0}`. The UI only accepts the current generation, and generation is at least 1 once a reader exists (`request_read` runs only from `reload`, which bumps the generation first, investigate.rs:409, 427), so the event is dropped silently.
+- Thread spawn failure (worker.rs:50-51, `.ok()`) gives no event at all. The closure, and with it the events sender, is dropped.
+- In both cases the reader is never restarted (`ensure_reader` only creates it when `None`, investigate.rs:530-534; the field is never reset), and later requests go to a watch channel nobody reads. The panel stays in `Loading` with the status "Loading the resource record from PostgreSQL…" (investigate.rs:1028) until the app restarts.
 - Likelihood is low (tokio runtime build and OS thread creation rarely fail), but the failure is silent.
 - Suggested fixes: make reader-level failures a distinct event that sets `Failed` regardless of generation, and restart the reader when its thread is finished (`JoinHandle::is_finished`) or when `join` is `None`.
 
@@ -178,7 +183,7 @@ Counterexample for `gen0` (shortest, 5 steps): `SetResource(n2)`: generation 1, 
 
 ### States
 
-The map state (`EstateState`, dag/estate/mod.rs:40-46) is derived in `sync_estate_map` (app/workspace.rs:322-341) from `loaded` (`estate_loaded`), `hasNodes`, `estErr` (estate connections error), `invErr` (inventory error, hidden while loading), and `loading`:
+The map state (`EstateState`, dag/estate/mod.rs:41-46) is derived in `sync_estate_map` (app/workspace.rs:322-341) from `loaded` (`estate_loaded`), `hasNodes`, `estErr` (the estate error: a connection-read failure, or the catalog being unavailable, worker/estate.rs:194-196), `invErr` (inventory error, hidden while loading or paging), and `loading`:
 
 - `Failed` if an error is visible and there are no nodes (workspace.rs:337).
 - `Ready` if an error is visible and there are nodes (workspace.rs:338), or if loaded with no error (339).
@@ -190,51 +195,101 @@ Events and the derived effect. The state is a function of the variables, so thes
 
 | From | To | Trigger | Source |
 |---|---|---|---|
-| Loading | Failed | `Snapshot{error}` with no estate event (no nodes, error visible) | worker/queries.rs:43-46 (`database_error`), table/state.rs:40-46, data/mod.rs:232-238, workspace.rs:337 |
-| Loading | Ready (empty map message) | `Snapshot{ok}` + `Estate{no nodes}` | worker/queries.rs:47-49, 62-70; data/mod.rs:120-124; dag/estate/mod.rs:145-146 |
-| Loading | Ready | `Snapshot{ok}` + `Estate{nodes}` | worker/queries.rs:47-49; workspace.rs:339 |
-| Loading | Ready with a connections-error status | `Estate{nodes, connections error}` | worker/queries.rs:129-137; workspace.rs:338 |
-| Ready | Ready | refresh that reloads without a new estate (`Reloaded`) | worker/queries.rs:48-50 (no estate event) |
-| Ready / Failed | Failed | a stored connections error appears while there are no nodes | workspace.rs:335-337 |
-| any | Loading (no visible change) | refresh start: `set_loading(true)` hides the inventory error only | app/actions.rs:217; table/state.rs:12; data/mod.rs:232-238 |
+| Loading | Failed | `Snapshot{error}` with no estate event (no nodes, error visible) | worker/queries.rs:55-58 (`database_error`), table/state.rs:37-55, data/mod.rs:232-238, workspace.rs:337 |
+| Loading | Ready (empty map message) | `Snapshot{ok}` + `Estate{no nodes}` | worker/queries.rs:46-50, 60-71; data/mod.rs:120-124; dag/estate/mod.rs:145-146 |
+| Loading | Ready | `Snapshot{ok}` + `Estate{nodes}` | worker/queries.rs:46-50; workspace.rs:339 |
+| Loading | Ready with an estate-error status | `Estate{nodes, error}` (connection read failure, worker/estate.rs:209-237) | worker/queries.rs:126-138; workspace.rs:338 |
+| Ready | Ready | refresh that reloads without a new estate (`Reloaded`) | worker/queries.rs:51-54 (no estate event) |
+| Ready / Failed | Failed | a stored estate error appears while there are no nodes | workspace.rs:335-337 |
+| Loading / any | Loading (no visible change) | refresh start: `set_loading(true)`, `set_error(None)` (filter path) | table/state.rs:9-13 via app/requests.rs:32-60 |
+| Loading / any | Failed or Ready with error | refresh enqueue fails: `set_loading(false)`, `set_error(Some)` | table/state.rs:15-19 |
+| Loading | Loading (initial) | worker start: `set_loading(true)`, initial refresh pending | app/actions.rs:216-219; worker/runner.rs:155-164 |
+| Ready | Ready / Failed | paging: `begin_more` (no loading, has a cursor) sets `more_pending`; `apply_more` error sets the inventory error, success clears it | data/mod.rs:172-205 |
 
 ### Invariants and properties
 
+Several of these follow from the definition of `Shown` and are kept as regression guards. The content is in `NodesImplyLoaded`, `LoadingImpliesPending`, `HasMoreImpliesLoaded`, `LoadedMonotone` and `LiveLoading`.
+
 - `TypeOK`.
 - `NodesImplyLoaded`: nodes only come from an applied estate, which also sets `loaded`.
-- `LoadedNotLoadingState`: once loaded, the map never shows `Loading`.
-- `EmptyReadyOnlyWhenLoaded`: the "No deployed resources" message only appears when loaded with no error.
-- `FailedHasError`: a visible `Failed` always has a visible error.
+- `LoadedNotLoadingState` (invariant, definitional): once loaded, the map never shows `Loading`.
+- `EmptyReadyOnlyWhenLoaded` (invariant, definitional): the "No deployed resources" message only appears when loaded with no error.
+- `FailedHasError` (invariant, definitional): a visible `Failed` always has a visible error.
+- `LoadingImpliesPending`: a loading flag always has a delivery outstanding, so `Loading` can resolve.
+- `HasMoreImpliesLoaded`: a continuation cursor only exists after an applied snapshot.
 - `LoadedMonotone` (action property): `loaded` never goes back to false.
-- `LiveLoading` (weak fairness of worker deliveries): `Loading` eventually resolves.
+- `LiveLoading` (weak fairness of worker deliveries and of the page answer): `Loading` eventually resolves.
 
 ### TLC results
 
 | Config | Result | Distinct states |
 |---|---|---|
-| `EstateState.cfg` (MaxLoads=3) | No error. All invariants and properties hold | 59 (depth 7) |
-| `EstateState_observation.cfg` | **`NoFailedWhileLoading` violated** (expected; see Findings 3) | 54 seen before stop |
+| `EstateState.cfg` (MaxLoads=3) | No error. All invariants and properties hold | 167 (depth 6) |
+| `EstateState_observation.cfg` | **`NoFailedWhileLoading` violated** (expected; see Findings 3) | 30 before stop (43 generated; the count varies with worker scheduling) |
 
 ### Findings
 
-**3. UI observation (not a safety bug): a stored connections error keeps the map on `Failed` during a reload.** workspace.rs:335-337 and data/mod.rs:232-238.
-- `inventory_error()` hides a stored error while `loading`, but `estate_error` is not gated. With no nodes, a refresh that starts after a connections-only failure still shows `Failed` with the old error, and the `Loading estate…` message never appears.
-- Sequence (from the counterexample): `BeginLoad`, `Snapshot{ok}` + `Estate{no nodes, connections error}` (map `Failed`), `BeginLoad` (still `Failed`).
-- Impact: cosmetic, and only when there are zero nodes and a connections error. No data is shown incorrectly.
+**3. UI observation (not a safety bug): a stored estate error keeps the map on `Failed` during a reload.** workspace.rs:335-337 and data/mod.rs:232-238.
+- `inventory_error()` hides a stored error while `loading` (or paging), but `estate_error` is not gated. With no nodes, a refresh that starts after an estate failure still shows `Failed` with the old error, and the `Loading estate…` message never appears.
+- The estate error is not only a connection failure. When the catalog is missing or unreadable, the classification returns no nodes and an error (worker/estate.rs:194-196, NO_CATALOG and UNREADABLE_CATALOG, lines 34-37). That is the more common path to this state.
+- Sequence (from the counterexample): `Snapshot{ok}` + `Estate{no nodes, error}` (map `Failed`), then a refresh starts (`Failed` still shown).
+- Impact: cosmetic, and only when there are zero nodes and a stored estate error. No data is shown incorrectly.
 - If the intent is "hide errors while reloading", gate `estate_error` on `loading` as well. If the intent is "keep the last known error until the new result lands", nothing needs to change.
 
 ### Simplifications
 
 - Nodes and errors are booleans. Estate contents, edge counts, and the `edges_truncated` flag are not modelled.
 - Each worker delivery is one atomic batch (`Snapshot` then `Estate`, coalesced by `protocol.rs`). Intermediate frames are not modelled.
-- Revision-mismatch drops (`accept_refresh`, runner.rs:129-141) are not modelled. The newer refresh that caused the mismatch supplies the delivery.
-- Paging (`more_pending`) is treated as false. The filter path (table/state.rs:8-17, which clears the error on filter apply) is not modelled.
-- `Reloaded` is guarded by `loaded`. This is an assumption: `Deployed::is_stale` is true when there is no prior revision (estate.rs:57-59), so the first successful load always reclassifies.
+- Revision-mismatch drops (`accept_refresh`, runner.rs:139-141) are modelled as a single pending delivery per refresh: a superseded refresh delivers nothing, and the newest one supplies the delivery.
+- Enqueue failures do not bump the revision (worker.rs:215-226), so an earlier pending delivery remains valid. Modelled.
+- Paging is modelled: `more_pending` and `has_more` are booleans. A `PageMore` answer is applied only when no newer refresh is pending (protocol.rs:53-66 drops stale revisions). The rare interleaving where a page answer is sent after a refresh was enqueued but before it is delivered is abstracted away; it only changes transient display.
+- The filter path (table/state.rs:8-17) and its `set_filter` are reduced to the loading and error effects.
+- `Reloaded` is guarded by `loaded`. This is an assumption: `Deployed::is_stale` is true when there is no prior revision (worker/estate.rs:57-59), so the first successful load always reclassifies.
 
 ---
 
 ## Summary of potential bugs
 
-1. **Operations queue-full refusal** (operations.rs:597-611): a second target change during a slow load can refuse the current refresh, show a misleading "already queued" error, and not recover without a manual Refresh. Medium. Reproduces in TLC with a 4-step trace.
-2. **Investigation reader start failure** (investigate.rs:472, 530-534; worker.rs:50-52, 155-163): a reader that fails to start leaves the panel in Loading forever, because the generation-0 failure is dropped and the reader is never restarted. Low likelihood, silent. Reproduces with `DeathMode` gen0 or silent.
-3. **Estate map shows Failed during reload** (workspace.rs:335-337): cosmetic. Only with zero nodes and a connections error.
+1. **Operations queue-full refusal** (operations.rs:600-609): a second target change during a slow load can refuse the current refresh and show a misleading "already queued" error. It does not recover on re-entering the tab (`activate()` sees `loaded = true`), but any later refresh (button, filter, search, target change) recovers it. Medium. Reproduces in TLC with a 4-step trace.
+2. **Investigation reader start failure** (investigate.rs:472, 530-534; worker.rs:48-51, 155-164): a reader that fails to start leaves the panel in Loading forever, because the generation-0 failure is dropped and the reader is never restarted. Low likelihood, silent. Reproduces with `DeathMode` gen0 or silent.
+3. **Estate map shows Failed during reload** (workspace.rs:335-337): cosmetic. Only with zero nodes and a stored estate error.
+
+---
+
+## Review
+
+Reviewed 2026-12-08 by an independent reviewer, who checked every action against the Rust source and re-ran every config.
+
+**Checked against source.** Every citation in the three specs and this README was opened. Operations: `refresh()` (570-612), `set_database` (539-558), `activate` (560-565), `apply_result` (689-709), `Drop` (498-508), and the worker channels (434-435, 438-462). Investigation: `poll` and `reload` (408-486), `request_read` (536-551), and all of `worker.rs`. Estate: `sync_estate_map` (app/workspace.rs:322-341), `data/mod.rs` (111-124, 172-238), `worker/queries.rs`, `worker/runner.rs`, `worker/protocol.rs`, `table/state.rs`, `app/requests.rs`, `app.rs`.
+
+**Changed.**
+- `OperationsPanel.tla`: the results channel is `sync_channel(1)` in the code (operations.rs:435), but the model treated it as an unbounded set. `WorkerFinish` now blocks while the one slot is full (or fails at once after `Stop`). `InFlightTracked` is scoped to a live panel (`~stopped`), since `Drop` discards the result. Header comment updated.
+- `EstateState.tla`: added the missing transitions. Enqueue failure (`UserLoadFail`, table/state.rs:15-19). Paging (`BeginMore`, `PageMoreDeliver`, `morePending`, `hasMore`, data/mod.rs:172-205), with `Invisible` now also hidden while paging. A refresh start clears the inventory error (table/state.rs:11). Deliveries are tied to the latest refresh (`pending`) rather than to `loading`, matching revision gating. Citations corrected. `LoadedNotLoadingState` moved from PROPERTIES to INVARIANTS in `EstateState.cfg` (it is a state predicate). Added `LoadingImpliesPending` and `HasMoreImpliesLoaded`.
+- `InvestigationPanel.tla`: header citations only (worker.rs:45-57, 59-68, 70-72, 305-309). No logic change.
+- This README: wrong or drifted citations fixed throughout (for example, `Full` mapping at 479-482 and the Err arm at 606-609; `spawn(...).ok()` at worker.rs:50-51; `apply_snapshot` is `apply_snapshot_data` at table/state.rs:37-55; "refresh start" is the filter path at table/state.rs:9-13, while actions.rs:217 is worker start; `EstateState` enum at dag/estate/mod.rs:41-46; file `app/workspace.rs`, not `crates/cmdb-ui/src/workspace.rs`). Corrected claims: the estate error is not only a connections error (catalog-unavailable too); "only the Refresh button recovers" was wrong; the gen0 counterexample does not need `SetUrl`; the Investigation status text is "Loading the resource record from PostgreSQL…".
+
+**Verified and confirmed.**
+- Operations (1.8): `refresh` Err arm sets `Error` and `loaded = true` (606-609). `activate()` skips retry when `loaded` (562). The worker drains commands only after its current load returns (438, 449-453), so a second command sits in the one-slot buffer during a load. `set_database` resets `loading`/`in_flight` without cancelling the running load, so a second target change reaches `try_send` and gets `Full`. A realistic trace (activate, set A, worker takes it, set B, set A) reproduces `Error` in TLC.
+- Investigation (1.9): `run()` publishes `Failed{generation: 0}` on runtime build failure and returns (worker.rs:155-164). `poll` ignores it, since the generation is at least 1 once a reader exists (investigate.rs:409, 427, 472). `spawn(...).ok()` (worker.rs:50-51) sends nothing. `ensure_reader` (530-534) creates a reader only when `None`, and nothing resets it.
+- Workspace (O17): `app/workspace.rs:335-339`. The error is `inventory.or(connections)` (335). `Failed` when nodes are empty (337), `Ready` with an error (338), `Ready` when loaded (339). `inventory_error()` is hidden while loading (data/mod.rs:232-238), but `estate_error()` is not gated. The cosmetic Finding 3 is confirmed. The file path in the task (`crates/cmdb-ui/src/workspace.rs`) does not exist; the file is `crates/cmdb-ui/src/app/workspace.rs`.
+
+**Retracted.** The README's "only the Refresh button recovers" (Operations Finding 1). Any later refresh path recovers, and only tab re-entry (`activate()`) is blocked.
+
+**Final TLC results (after fixes).**
+
+| Config | Result | Distinct states |
+|---|---|---|
+| `OperationsPanel.cfg` | `Error: Invariant NoRefusal is violated` (depth 4) | 38 before stop (51 generated) |
+| `OperationsPanel_norefusal.cfg` | `Model checking completed. No error has been found.` | 7,148 (depth 16) |
+| `OperationsPanel_fixed.cfg` | `Model checking completed. No error has been found.` | 5,368 (depth 16) |
+| `InvestigationPanel_healthy.cfg` | `Model checking completed. No error has been found.` | 201 (depth 8) |
+| `InvestigationPanel_gen0.cfg` | `Error: Temporal property LiveLoading was violated` | 40 (depth 5) |
+| `InvestigationPanel_silent.cfg` | `Error: Temporal property LiveLoading was violated` | 14 (depth 3) |
+| `EstateState.cfg` | `Model checking completed. No error has been found.` | 167 (depth 6) |
+| `EstateState_observation.cfg` | `Error: Invariant NoFailedWhileLoading is violated` | 30 before stop (43 generated) |
+
+SANY parses all three specs with no errors. Ad hoc bounds re-run: Operations as written minus `NoRefusal` at MaxReq=4, MaxUser=5: 23,392 distinct, no error. Operations `Fixed = TRUE` at the same bounds: 14,100 distinct, no error. Investigation healthy at MaxGen=3: 2,573 distinct, no error.
+
+Before the review, the Operations model reported 267 (default cfg), 11,022 (norefusal) and 8,588 (fixed). The change to the results channel reduced these. The state counts in the earlier version were not wrong for the model they described, but the model did not match the code.
+
+**Confidence.** High for OperationsPanel and InvestigationPanel: every action was checked against its cited line, the traces were reproduced, and the specs now match the channel capacities. Medium for EstateState: it still abstracts the paging interleaving and assumes `Reloaded` is guarded by `loaded`, both stated above.

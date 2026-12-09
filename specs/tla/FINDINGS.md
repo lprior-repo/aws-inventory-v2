@@ -158,9 +158,13 @@ Model: `cmdb_ui_states/` (`OperationsPanel.cfg`; fix in `OperationsPanel_fixed.c
 - On `Err` the panel sets `state = Error(...)` **and `loaded = true`**:
   `crates/cmdb-ui/src/operations.rs:597-611`, so `activate()` never retries.
 
-**Failure (TLC, 4 steps):** a load is slow (up to 20 s), the user switches target twice
-more, `try_send` returns `Full`, the panel shows "already queued" as an Error and stays
-there; only the manual Refresh button recovers. **Fix (validated in model,
+**Failure (TLC, 4 steps; confirmed in review):** activate → set target A (worker takes it
+and is busy for up to 20 s; it drains commands only after the current load returns,
+`operations.rs:438,449-453`) → set B (fills the 1-slot buffer; `set_database` resets
+`in_flight` without cancelling, `:545-548`) → set A → `try_send` returns `Full` → Error with
+`loaded=true` (`:606-609`), so tab re-entry via `activate()` (`:562`) never retries. Any later
+explicit refresh (Refresh button, view change `:667`, database change `:555`, search change
+`:624-631`) does recover. *(Review: corrected "only the Refresh button recovers".)* **Fix (validated in model,
 `Fixed=TRUE`):** replace the buffered pending command instead of refusing (latest-wins),
 or don't set `loaded=true` on a Full refusal.
 
@@ -196,7 +200,7 @@ let `ensure_reader` restart a dead reader.
 | D12 | Resource deletion | Deletion does not check `sweeps.completed`; the drain deletes in incomplete sweeps when the scope's authority is complete. `sweeps.completed` (`success.rs:4`) ignores unobserved scopes and is vacuously true with no work. | `completion/success.rs:4` |
 | D13 | Credentials cache | Expiry safety assumes local wall clock is within `refresh_before_expiry` of the provider clock (refresh deadline is wall-derived). Lag beyond the margin serves expired credentials (TLC counterexample, depth 7, `credentials_cache/run_B_skewlag.log`). `validate()` only caps the margin at 900 s, so `0` is accepted and then any lag breaks it. Default 60 s. Suggest a non-zero minimum. | `crates/aws/src/model_credentials/cache.rs:36-56`, `options.rs:32` |
 | D14 | Credentials cache | `resolve()` re-reads the cache after a successful `refresh()`; if the fresh entry ages out in between, the caller gets a spurious `Expired` error (no safety violation). | `crates/aws/src/model_credentials.rs:117-122` |
-| D10 | Sweep pages | `ResumeMode::Fresh` creates a new manifest without touching a pending sweep; orphan handling in Postgres unverified. | `crates/engine/.../fleet.rs:59-60` |
+| D10 | Sweep pages | `ResumeMode::Fresh` skips discovery and creates a new sweep. In-memory store returns `ActiveSweepConflict` (`memory_sweep/store.rs:178-184`); Postgres accepts it, so the old sweep keeps state-0/1 rows and later `IfPresent`/`Required` resumes fail with `MultipleActiveSweeps` (`accounts.rs:37-39`, `fleet.rs:62`) while both have pending work. Backends behave differently. *(Review: corrected; static reading only.)* | `crates/sweep/.../fleet.rs:59-62` |
 
 ## 3. Observations
 
@@ -219,7 +223,7 @@ let `ensure_reader` restart a dead reader.
 | O14 | Harness proxy | `body_framing` runs before status checks, so a header conflict on 1xx/204/304 is reported as a Framing error (defensible). | `crates/harness/src/proxy/message.rs:65` |
 | O15 | SQL policy | Trailing backslash in an E-string sets `skip=1` with no following byte; result is still "unterminated" (harmless). | `crates/engine/src/sql/policy.rs:61` |
 | O16 | SQL policy | Prefix check admits `WITH`/`EXPLAIN` statements that may contain DML; only `BEGIN TRANSACTION READ ONLY` limits them. | `crates/engine/src/sql/run.rs:80` |
-| O17 | cmdb-ui estate | `estate_error` is not gated by loading, so a reload with zero nodes after a connections-only failure keeps showing Failed and never shows Loading (cosmetic). | `crates/cmdb-ui/src/workspace.rs:335-337` |
+| O17 | cmdb-ui estate | `estate_error` (connections or catalog-unavailable error) is not gated by loading, unlike `inventory_error`, so a reload with zero nodes keeps showing Failed and never shows Loading (cosmetic). | `crates/cmdb-ui/src/app/workspace.rs:335-339` |
 | O12 | Sweep pages | `work_available=true` after a repeated-token terminal commit wakes idle siblings once (benign). | `crates/sweep/src/execution/page.rs:38` |
 
 ---

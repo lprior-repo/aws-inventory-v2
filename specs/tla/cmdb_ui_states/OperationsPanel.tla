@@ -16,9 +16,11 @@ Model of the Operations panel in crates/cmdb-ui/src/operations.rs.
   apply_result (stale-id check)            operations.rs:689-709
   status_text / sync                       operations.rs:711-748
 
-Async delivery: the worker writes into the results SET (see README: any-order
-delivery is strictly more general than the real FIFO channel).
-The command channel is sync_channel(1): one buffer slot, modelled as `buf`.
+Both channels are sync_channel(1) (operations.rs:434-435). The command channel
+has one buffer slot, modelled as `buf`. The results channel has one slot,
+modelled as the set `results`, which holds at most one element. The worker
+blocks on send while that slot is full (WorkerFinish is disabled until the
+panel drains it), or drops the result if the panel has been dropped.
 ***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -146,12 +148,16 @@ WorkerTake ==
   /\ UNCHANGED <<panel, results>>
 
 (* Worker thread: finish a load (operations.rs:447-462). The outcome (Ok or Err)
-   is nondeterministic; the result is tagged with the request id it served. *)
+   is nondeterministic; the result is tagged with the request id it served.
+   events.send (operations.rs:459) blocks while the one-slot results channel is
+   full; once the panel is stopped the receiver is gone and send fails at once. *)
 WorkerFinish ==
   /\ running.req # 0
+  /\ results = {} \/ stopped
   /\ \E ok \in BOOLEAN :
-       results' = results \cup {[req |-> running.req, tgt |-> running.tgt,
-                                 view |-> running.view, ok |-> ok]}
+       results' = IF stopped THEN results
+                  ELSE {[req |-> running.req, tgt |-> running.tgt,
+                         view |-> running.view, ok |-> ok]}
   /\ running' = NoCmd
   /\ UNCHANGED <<panel, buf>>
 
@@ -227,9 +233,10 @@ TypeOK ==
 LoadingTracksRequest == loading <=> (inFlight # 0)
 LoadingState == (st = "Loading") => loading
 
-\* Every in-flight id is somewhere in the pipeline (not lost, not orphaned)
+\* Every in-flight id of a live panel is somewhere in the pipeline (not lost, not
+\* orphaned). After Drop the receiver is gone and the result is discarded on purpose.
 InFlightTracked ==
-  inFlight # 0 =>
+  (~stopped /\ inFlight # 0) =>
     ( (running.req # 0 /\ running.req = inFlight)
       \/ (buf.req # 0 /\ buf.req = inFlight)
       \/ (\E r \in results : r.req = inFlight) )
