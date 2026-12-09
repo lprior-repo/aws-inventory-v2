@@ -1,8 +1,6 @@
-use super::{name, path, token};
-use crate::overlay::{
-    NameError, Paginator, Scope, ServiceOverlay, TagEndpoint, TagEndpointParent,
-    TagEndpointRequest, TagEndpointSelector,
-};
+use super::super::member_tag_endpoint;
+use super::{name, token};
+use crate::overlay::{NameError, Paginator, Scope, ServiceOverlay};
 
 struct Tags {
     service: &'static str,
@@ -172,34 +170,12 @@ const TAGS: &[Tags] = &[
 pub(super) fn apply(mut services: Vec<ServiceOverlay>) -> Result<Vec<ServiceOverlay>, NameError> {
     for service in &mut services {
         for spec in TAGS.iter().filter(|spec| spec.service == service.service) {
-            let parents = spec
-                .parents
-                .iter()
-                .map(|(operation, field)| {
-                    Ok(TagEndpointParent {
-                        operation: name(operation)?,
-                        request: TagEndpointRequest::Member {
-                            input: path(spec.input)?,
-                            parent: path(field)?,
-                        },
-                    })
-                })
-                .collect::<Result<Vec<_>, NameError>>()?;
-            let selector = match spec.fields {
-                Some((key, value)) => TagEndpointSelector::List {
-                    path: path(spec.output)?,
-                    key: path(key)?,
-                    value: path(value)?,
-                },
-                None => TagEndpointSelector::Map {
-                    path: path(spec.output)?,
-                },
-            };
+            let endpoint = member_tag_endpoint(spec.input, spec.output, spec.fields, spec.parents)?;
             let paginator = match spec.token {
                 Some((input, output)) => token(input, output)?,
                 None => Paginator::None,
             };
-            let mut plan = TagEndpoint { parents, selector }.operation(Scope::Region, paginator)?;
+            let mut plan = endpoint.operation(Scope::Region, paginator)?;
             if matches!(spec.service, "timestream-write" | "timestream-query") {
                 plan.routing = super::endpoint_plans::timestream_route()?;
             }

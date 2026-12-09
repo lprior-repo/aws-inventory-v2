@@ -75,8 +75,42 @@ fn primary() -> Result<Vec<ServiceOverlay>, NameError> {
     ])
 }
 
-use super::{ItemSelector, MemberPath, NameError, OperationName, OperationOverlay, ServiceOverlay};
+use super::{
+    ItemSelector, MemberPath, NameError, OperationName, OperationOverlay, ServiceOverlay,
+    TagEndpoint, TagEndpointParent, TagEndpointRequest, TagEndpointSelector,
+};
 use std::collections::BTreeMap;
+
+fn member_tag_endpoint(
+    input: &str,
+    output: &str,
+    fields: Option<(&str, &str)>,
+    parents: &[(&str, &str)],
+) -> Result<TagEndpoint, NameError> {
+    let parents = parents
+        .iter()
+        .map(|(operation, field)| {
+            Ok(TagEndpointParent {
+                operation: name(operation)?,
+                request: TagEndpointRequest::Member {
+                    input: path(input)?,
+                    parent: path(field)?,
+                },
+            })
+        })
+        .collect::<Result<Vec<_>, NameError>>()?;
+    let selector = match fields {
+        Some((key, value)) => TagEndpointSelector::List {
+            path: path(output)?,
+            key: path(key)?,
+            value: path(value)?,
+        },
+        None => TagEndpointSelector::Map {
+            path: path(output)?,
+        },
+    };
+    Ok(TagEndpoint { parents, selector })
+}
 
 pub(super) fn empty() -> OperationOverlay {
     OperationOverlay::default()
