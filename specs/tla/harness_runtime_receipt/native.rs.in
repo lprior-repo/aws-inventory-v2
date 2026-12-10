@@ -1,0 +1,82 @@
+use std::io;
+
+#[derive(Debug)]
+enum HarnessError {
+    Io(io::Error),
+    Invalid(String),
+}
+impl HarnessError {
+    fn invalid(message: impl Into<String>) -> Self {
+        Self::Invalid(message.into())
+    }
+}
+impl From<io::Error> for HarnessError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+impl std::fmt::Display for HarnessError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io(e) => e.fmt(f),
+            Self::Invalid(s) => f.write_str(s),
+        }
+    }
+}
+impl std::error::Error for HarnessError {}
+const NATIVE_INSTRUCTIONS: &str = "provide INVENTORY_POSTGRES_URL";
+mod harness {
+    include!("runtime.rs");
+    pub(crate) async fn receipts() -> Result<(), Box<dyn std::error::Error>> {
+        let delay = Duration::from_secs(2);
+        for (cause, mut cmd, deadline, expected) in [
+            ("ExitZero", direct("/usr/bin/true"), delay, "Ok"),
+            (
+                "ExitNonzero",
+                direct("/usr/bin/false"),
+                delay,
+                "CommandFailed",
+            ),
+            (
+                "TimeoutRelease",
+                sleeping(),
+                Duration::from_millis(200),
+                "Deadline",
+            ),
+            ("SpawnIo", direct("/bin/sh/invalid-child"), delay, "Io"),
+        ] {
+            let result = match run(&mut cmd, deadline).await {
+                Ok(()) => "Ok",
+                Err(HarnessError::Invalid(detail))
+                    if detail == "container runtime command failed" =>
+                {
+                    "CommandFailed"
+                }
+                Err(HarnessError::Invalid(detail))
+                    if detail == "container runtime exceeded its deadline" =>
+                {
+                    "Deadline"
+                }
+                Err(HarnessError::Io(_)) => "Io",
+                Err(error) => return Err(format!("unexpected receipt: {error}").into()),
+            };
+            println!("{cause}\t{result}");
+            if result != expected {
+                return Err(format!("expected {expected} for {cause}, observed {result}").into());
+            }
+        }
+        Ok(())
+    }
+    fn direct(path: &str) -> Command {
+        Command::new(path)
+    }
+    fn sleeping() -> Command {
+        let mut cmd = Command::new("/usr/bin/sleep");
+        cmd.arg("2");
+        cmd
+    }
+}
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    harness::receipts().await
+}
