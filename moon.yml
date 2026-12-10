@@ -67,3 +67,11 @@ tasks:
     command: [python3, specs/verus/sweep_release_bridge/check.py]
   formal-sweep-release-fold:
     command: [python3, specs/verus/sweep_release_bridge/check_fold.py]
+  formal-sweep-page-cancel-receipts:
+    command: [python3, specs/verus/sweep_page_cancel_receipts/check.py]
+    options:
+      cache: false
+  formal-harness-finish-receipt:
+    command: [python3, specs/verus/harness_finish_receipt/check.py]
+    options:
+      cache: false
