@@ -39,10 +39,10 @@ sticky uncertainty as a terminal result while target work remains pending.
 It does not claim all async traces are equivalent.
 No Verus proof of atomics, notification, or the combined state machine.
 
-Run `TLA2TOOLS_JAR=/path/to/tla2tools.jar python3 specs/tla/writer_account_barrier/check.py`
-with the verified official TLC 1.8.0 jar, Java, Python 3.11+, Rust 1.100.0, and
-the locked Tokio dependencies cached, and `VERUS_BIN` plus
-`VERUS_RUSTUP_HOME` for the isolated Rust 1.100.1 verifier setup. This checks exact Rust extraction,
+Run `moon run :formal-writer-account-barrier` with the reviewed
+`VERIFICATION_POLICY_SHA256`, `TLA2TOOLS_JAR`, `VERUS_BIN`, and
+`VERUS_RUSTUP_HOME`. Use the pinned TLC 1.8.0 jar, Java, Rust 1.100.0,
+cached locked Tokio dependencies, and Rust 1.100.1 for Verus. This checks exact Rust extraction,
 reduced lock provenance, 7,490 bounded positive TLC states, four specific
 negative controls, and three explicit nonvacuous witnesses; positive native
 scenarios and three corresponding failure controls run under Tokio's paused

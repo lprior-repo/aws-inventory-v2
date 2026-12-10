@@ -1,51 +1,63 @@
 # Source-to-TLA+ bridge: loaded TSV byte cap
 
-This check binds one production decision, not the complete UI state machine.
-The production expression in `crates/cmdb-ui/src/workflows.rs`,
-`export_loaded_tsv_bounded`, is
-`s.len().saturating_add(line.len()) > max_bytes`. It breaks before appending the
-next complete serialized UTF-8 row. The model's `Prefix` calls `RejectLine` on
-the same projected condition: `lineBytes > left` with
-`left = max_bytes - current_bytes`. The model's trace mode prints this value
-from the branch that chooses whether to copy the row, not from a second formula.
+This checks one production decision, not the complete UI state machine. The
+frozen dispatch runs from the saved panel's `export_loaded` button through
+`WorkflowAction::ExportLoadedRows` to `App::copy_inventory_rows`, which calls
+`export_loaded_tsv_bounded`. The workspace test for exporting no loaded rows
+exercises the button action. The exporter calls `tsv_budget::exceeds` on the
+two UTF-8 byte lengths before appending a complete row. The guard uses the
+original saturating-add comparison, including accepting any sum at
+`usize::MAX` cap. Verus and 64-bit Flux check the same guard body with no
+precondition, trusting their standard-library `usize::saturating_add` specs.
+Both must reject the inclusive comparison mutation; exact fill must be accepted.
 
-## Verification boundaries
+The native fixture compiles the complete exporter with a small row adapter,
+checks short and exact-fit UTF-8 output, and compares the pure guard with
+eight reached decisions from the two TLC profiles. The runtime mutant must
+disagree on exactly the accepted exact fills. TLC agreement is bounded
+evidence, not proof of the UI, row acquisition, or OS clipboard delivery.
+The cap applies to row appends; the exporter always returns the header even
+if the supplied cap is smaller than the header.
 
-- The test extracts the unique guard from the **current working-tree** source
-  function and pins that function body; it fails closed if the source moves or
-  changes. It compiles the extracted expression with real Rust strings of the
-  lengths that actually reach the TLA+ branch. Exact equality of both the input
-  sets and outputs checks both directions for this finite projection.
-- Verus receives the same extracted guard, not a separately hand-copied
-  condition. Its length adapters return the two unsigned byte lengths.
-  It proves the arithmetic for all representable lengths under
-  `current_bytes <= max_bytes < usize::MAX`; the real caller uses 2,097,152.
-  Exceeding the cap, including addition that would saturate, rejects the row.
-- The normal model cap (6) does not reach equality. An exact-fill profile
-  (cap 5) reaches current 3 plus line 2. Mutating the extracted Rust guard
-  from > to >= must differ **exactly** on the reached exact-fill decision and
-  must fail the Verus postcondition. A failed build or unrelated verifier error
-  does not count.
-- This does not prove serialization, how actual rows reach the helper,
-  accepted/rejected worker replies, aliasing, optional panel feedback, OS
-  clipboard delivery, or that all Rust executions can be replayed as TLA
-  transitions. Symbolic model byte budgets are scaled checking fixtures, not
-  real arithmetical inputs to the shipping UI.
+## Diagnostics and signed handoff
 
-## Repeat locally
+`moon run :formal-tsv-byte-guard` diagnoses this slice; `moon run :verification-dag`
+diagnoses both slices. Moon builds from the candidate checkout and cannot be
+used as the source of approval evidence. The tasks require the independently
+reviewed `VERIFICATION_POLICY_SHA256`, `TLA2TOOLS_JAR`, `VERUS_BIN`, and
+`VERUS_RUSTUP_HOME` for the pinned tools. TSV also requires the Flux support
+bundle (`FLUX_SYSROOT`, default `$HOME/.flux`), Rust `nightly-2025-11-25`
+for Linux x86-64, and the pinned `fixpoint` and `z3` on `PATH`. The gate runs
+the driver with that explicit Rust sysroot and checks both bundles before and
+after the lanes; the Flux launcher is not part of the gate.
 
-Use official TLC 1.8.0, Verus 0.2026.12.06.d8ac11a with Rust 1.100.1 for
-verification, and the repository-pinned Rust toolchain for the native replay.
-Set `TLA2TOOLS_JAR` to the official JAR and `VERUS_BIN` to the official
-binary (or a local wrapper setting the Verus toolchain). Then run
-`moon run aws-inventory:formal-tsv-byte-guard`. No simulated pass or download
-silently substitutes for a missing tool.
+For signoff, build the locked gate from an independently reviewed source
+snapshot outside the candidate checkout. Install it as a protected executable
+and pin its digest, policy digest, tool environment, and signer roster in the
+runner configuration, not in candidate-controlled settings. Use three distinct
+Ed25519 public keys in an OpenSSH allowed-signers file, one per principal:
+`runner`, `reviewer`, and `maintainer`. Do not expose signing keys to the
+candidate or to verifier subprocesses. The runner attests only a successful
+check's manifest from its own protected output directory, never an uploaded
+manifest. `gate` below stands for the protected executable, not `cargo run`.
 
-| Fixture | TLC distinct states | Projected guard decisions |
-| --- | ---: | ---: |
-| Normal cap | 864 | 4 |
-| Exact-fill cap | 864 | 4 |
+```sh
+gate --root "$candidate" map
+gate --root "$candidate" check --out "$packet"
+ssh-keygen -Y sign -f "$runner_key" -n aws-inventory-verification-machine-v1 "$packet/evidence.json"
+# Independent reviewer verifies the runner signature and checks the packet.
+ssh-keygen -Y sign -f "$reviewer_key" -n aws-inventory-verification-review-v1 "$packet/review.json"
+gate --root "$candidate" review "$packet" --authorities "$roster"
+ssh-keygen -Y sign -f "$maintainer_key" -n aws-inventory-verification-signoff-v1 "$packet/approval.txt"
+gate --root "$candidate" accept "$packet" --authorities "$roster" --out "$accepted"
+```
 
-All 8 decisions agreed in both directions; Verus verified the ordinary guard
-and rejected the inclusive mutant. The output records hashes of the exact
-source, model, configs and generated proof.
+The reviewer statement names `evidence_sha256`, `production_call_path`,
+`invariant_and_negative_controls`, `trust_ledger`, and `findings` (an array of
+`{lane, diagnostic}` objects). A nonempty findings array routes the work back
+to the named lane; it does not produce an approval. Acceptance copies the
+signed packet into runner-owned scratch, checks it there, and publishes that
+snapshot in a new directory under a protected parent after rerunning all lanes.
+The acceptance rerun is transient: its logs are discarded, and the accepted
+snapshot retains the original runner-signed evidence, not a second signed run.
+Approval is scoped to the two obligations; it is not repository CI or a release.

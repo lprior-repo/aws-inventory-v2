@@ -635,7 +635,7 @@ pub fn export_loaded_tsv_bounded(rows: &[Row], max_bytes: usize) -> (String, usi
                 .collect::<Vec<_>>()
                 .join("\t")
         );
-        if s.len().saturating_add(line.len()) > max_bytes {
+        if crate::tsv_budget::exceeds(s.len(), line.len(), max_bytes) {
             break;
         }
         s.push_str(&line);
@@ -821,15 +821,20 @@ mod tests {
         let second = "222\tr2\tAWS::S3::Bucket\tid2\tid2\tkey/id2\t\t\t\n";
         let first = "111\tr1\tAWS::S3::Bucket\tid1\tid1\tkey/id1\t\t\t\n";
         // Both rows appear, in order, with the header in front.
-        assert!(text.ends_with(&format!("{first}{second}")), "both rows: {text}");
+        assert!(
+            text.ends_with(&format!("{first}{second}")),
+            "both rows: {text}"
+        );
         assert!(text.starts_with("account\tregion\tkind\tid\tname\tresource_key"));
         // The budget is the largest number of bytes that admits the first row
         // but not the second: everything before the second row, plus one byte
         // short of what the second row needs.
-        let second_row_start = text.find(second).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidData, "second row missing")
-        })?;
-        let one_row_budget = second_row_start.saturating_add(second.len()).saturating_sub(1);
+        let second_row_start = text
+            .find(second)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "second row missing"))?;
+        let one_row_budget = second_row_start
+            .saturating_add(second.len())
+            .saturating_sub(1);
         let (one_row, one) = export_loaded_tsv_bounded(&rows, one_row_budget);
         assert_eq!(one, 1);
         assert!(one_row.ends_with(first));
@@ -848,9 +853,8 @@ mod tests {
         assert!(encoded.contains("%3B"));
         assert!(encoded.contains("%3D"));
         assert!(encoded.contains("%25"));
-        let decoded = dec(&encoded).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidData, "decode failed")
-        })?;
+        let decoded = dec(&encoded)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "decode failed"))?;
         assert_eq!(decoded, original);
         Ok(())
     }

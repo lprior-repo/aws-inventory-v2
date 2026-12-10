@@ -12,20 +12,20 @@ verus! {
         if target != 0 { return 0; }
         if uncertain { 2 } else { 1 }
     }
+}
 
-    #[verifier::external_body]
-    fn main() {
-        for n in 0..=2 {
-            for u in [true, false] {
-                for unrelated in [true, false] {
-                    let label = match inspect(n, u, unrelated) {
-                        0 => "Pending",
-                        1 => "Quiet",
-                        2 => "Unknown",
-                        _ => "invalid",
-                    };
-                    println!("NATIVE_INSPECT={n},{u},{unrelated},{label}");
-                }
+// Native-only output adapter; the verified function has no calls into it.
+fn main() {
+    for n in 0..=2 {
+        for u in [true, false] {
+            for unrelated in [true, false] {
+                let label = match inspect(n, u, unrelated) {
+                    0 => "Pending",
+                    1 => "Quiet",
+                    2 => "Unknown",
+                    _ => "invalid",
+                };
+                println!("NATIVE_INSPECT={n},{u},{unrelated},{label}");
             }
         }
     }

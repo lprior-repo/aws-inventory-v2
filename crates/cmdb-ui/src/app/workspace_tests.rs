@@ -2,7 +2,7 @@ use super::super::*;
 use crate::data::{Counts, Estate, Row};
 use crate::topology_path::Endpoint;
 use crate::worker::tests::support::QueuedWorker;
-use crate::worker::tests::{support, real::fixtures::TestResult};
+use crate::worker::tests::{real::fixtures::TestResult, support};
 
 /// A database address that accepts no connections, so a launch is refused.
 const ABSENT_DB: &str = "postgres://nobody@127.0.0.1:1/absent";
@@ -17,7 +17,10 @@ fn app() -> TestResult<(Cx, App)> {
         app
     });
     let errors = cx.with_vm(|vm| vm.take_errors());
-    assert!(errors.is_empty(), "real application widget tree: {errors:?}");
+    assert!(
+        errors.is_empty(),
+        "real application widget tree: {errors:?}"
+    );
     Ok((cx, app))
 }
 
@@ -54,14 +57,7 @@ fn endpoint(id: &str) -> Endpoint {
 fn load(app: &mut App, cx: &mut Cx, rows: Vec<Row>) {
     let count = u64::try_from(rows.len()).unwrap_or(u64::MAX);
     if let Some(mut table) = app.table(cx).borrow_mut::<ResourceTable>() {
-        table.apply_snapshot(
-            cx,
-            Counts::default(),
-            rows,
-            count,
-            false,
-            None,
-        );
+        table.apply_snapshot(cx, Counts::default(), rows, count, false, None);
     }
 }
 
@@ -78,23 +74,27 @@ fn label(app: &App, cx: &mut Cx, path: &[LiveId]) -> String {
 fn click(app: &mut App, cx: &mut Cx, path: &[LiveId]) {
     let button = app.ui.button(cx, path);
     let actions = cx.capture_actions(|cx| {
-        cx.widget_action(button.widget_uid(), ButtonAction::Clicked(Default::default()))
+        cx.widget_action(
+            button.widget_uid(),
+            ButtonAction::Clicked(Default::default()),
+        )
     });
     gated(app, |app| app.handle_event(cx, &Event::Actions(actions)));
 }
 
 fn load_estate(app: &mut App, mut cx: &mut Cx, estate: Estate, error: Option<String>) {
-    gated(app, |app| app.apply_worker_event(
-        &mut cx,
-        crate::worker::WorkerEvent::Estate { estate, error },
-    ));
+    gated(app, |app| {
+        app.apply_worker_event(
+            &mut cx,
+            crate::worker::WorkerEvent::Estate { estate, error },
+        )
+    });
 }
 
 /// A path search against a database that cannot be opened completes with an
 /// error, which is the rejected-result case that needs no live database.
 fn rejected_path(app: &mut App, mut cx: &mut Cx) -> String {
-    app.topology_path
-        .launch(ABSENT_DB, app.signal.clone());
+    app.topology_path.launch(ABSENT_DB, app.signal.clone());
     let mut waited = 0_u32;
     while !app.topology_path.poll() {
         assert!(waited < 4_000, "path search never completed");
@@ -172,8 +172,7 @@ fn given_a_stale_result_after_clear_then_the_path_is_ignored() -> TestResult {
     select(&mut app, &mut cx, "a");
     app.topology_path.update(endpoint("a"), true);
     app.topology_path.update(endpoint("b"), false);
-    app.topology_path
-        .launch(ABSENT_DB, app.signal.clone());
+    app.topology_path.launch(ABSENT_DB, app.signal.clone());
     assert!(!app.topology_path.can_search());
     app.topology_path.clear();
     // The thread still replies; the reply must not resurrect the cleared path.
@@ -207,7 +206,10 @@ fn given_a_rejected_path_result_then_the_status_shows_the_error() -> TestResult 
         label(&app, &mut cx, ids!(path_from_label)),
         "Start · name-a   a"
     );
-    assert_eq!(label(&app, &mut cx, ids!(path_to_label)), "Target · name-b   b");
+    assert_eq!(
+        label(&app, &mut cx, ids!(path_to_label)),
+        "Target · name-b   b"
+    );
     assert!(app.ui.widget(&mut cx, ids!(path_controls)).visible());
     assert_eq!(
         label(&app, &mut cx, ids!(path_status)),
@@ -255,9 +257,11 @@ fn given_shutdown_while_a_search_is_pending_then_its_result_is_never_applied() -
     select(&mut app, &mut cx, "a");
     app.topology_path.update(endpoint("a"), true);
     app.topology_path.update(endpoint("b"), false);
-    app.topology_path
-        .launch(ABSENT_DB, app.signal.clone());
-    assert_eq!(app.topology_path.status(), "Searching directed relationships…");
+    app.topology_path.launch(ABSENT_DB, app.signal.clone());
+    assert_eq!(
+        app.topology_path.status(),
+        "Searching directed relationships…"
+    );
     app.handle_event(&mut cx, &Event::Shutdown);
     assert!(app.shutting_down);
     let deadline = std::time::Instant::now()
@@ -270,7 +274,10 @@ fn given_shutdown_while_a_search_is_pending_then_its_result_is_never_applied() -
         app.handle_event(&mut cx, &Event::Signal);
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    assert_eq!(app.topology_path.status(), "Searching directed relationships…");
+    assert_eq!(
+        app.topology_path.status(),
+        "Searching directed relationships…"
+    );
     assert!(app.topology_graph().is_none());
     Ok(())
 }
@@ -293,7 +300,8 @@ fn given_an_estate_read_error_with_resources_then_the_map_still_draws_and_says_s
 }
 
 #[test]
-fn given_a_cleared_path_when_the_graph_shows_a_path_then_the_neighborhood_is_requested() -> TestResult {
+fn given_a_cleared_path_when_the_graph_shows_a_path_then_the_neighborhood_is_requested()
+-> TestResult {
     let (mut cx, mut app) = app()?;
     with_database(&mut app, &mut cx);
     load(&mut app, &mut cx, vec![row("a"), row("b")]);
@@ -332,7 +340,9 @@ fn given_the_estate_tab_when_a_dot_is_double_clicked_then_it_opens_in_the_graph(
         open: true,
     };
     let actions = cx.capture_actions(|cx| cx.widget_action(canvas.widget_uid(), open));
-    gated(&mut app, |app| app.handle_workspace_actions(&mut cx, &actions));
+    gated(&mut app, |app| {
+        app.handle_workspace_actions(&mut cx, &actions)
+    });
     assert_eq!(app.view_mode, ViewMode::Graph);
     assert!(app.topology_overlay_hidden);
     assert!(!app.comparison_path_queued);
@@ -359,7 +369,9 @@ fn given_a_dot_single_click_on_the_estate_tab_then_it_only_selects() -> TestResu
         open: false,
     };
     let actions = cx.capture_actions(|cx| cx.widget_action(canvas.widget_uid(), pick));
-    gated(&mut app, |app| app.handle_workspace_actions(&mut cx, &actions));
+    gated(&mut app, |app| {
+        app.handle_workspace_actions(&mut cx, &actions)
+    });
     assert_eq!(app.view_mode, ViewMode::Estate);
     let selected = app
         .table(&mut cx)
@@ -370,7 +382,8 @@ fn given_a_dot_single_click_on_the_estate_tab_then_it_only_selects() -> TestResu
 }
 
 #[test]
-fn given_map_focus_when_it_is_toggled_then_the_rails_hide_and_the_button_offers_exit() -> TestResult {
+fn given_map_focus_when_it_is_toggled_then_the_rails_hide_and_the_button_offers_exit() -> TestResult
+{
     let (mut cx, mut app) = app()?;
     click(&mut app, &mut cx, ids!(open_resource_graph));
     assert_eq!(app.view_mode, ViewMode::Graph);
@@ -411,7 +424,8 @@ fn given_another_tab_when_the_resource_search_is_focused_then_the_inventory_open
 #[test]
 fn given_no_loaded_rows_when_they_are_exported_then_the_panel_says_so() -> TestResult {
     let (mut cx, mut app) = app()?;
-    gated(&mut app, |app| app.copy_inventory_rows(&mut cx));
+    click(&mut app, &mut cx, ids!(saved_views));
+    click(&mut app, &mut cx, ids!(export_loaded));
     let status = app
         .ui
         .widget(&mut cx, ids!(saved_panel))

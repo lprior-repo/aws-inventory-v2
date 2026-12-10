@@ -13,6 +13,7 @@ mod table;
 mod templates;
 mod topology_impact;
 mod topology_path;
+mod tsv_budget;
 mod ui;
 mod worker;
 mod workflows;
