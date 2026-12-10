@@ -109,3 +109,7 @@ tasks:
     command: [python3, specs/tla/harness_runtime_receipt/check.py]
     options:
       cache: false
+  formal-closed-sweep-seed:
+    command: [python3, specs/tla/closed_sweep_seed/check.py]
+    options:
+      cache: false

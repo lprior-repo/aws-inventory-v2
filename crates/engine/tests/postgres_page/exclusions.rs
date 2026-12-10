@@ -1,8 +1,8 @@
 use super::TestResult;
 use super::pages::{claim, key, observation, run, terminal_page, work};
-use inventory_core::inventory::{Region, ScopeKey};
+use inventory_core::inventory::{Region, ScopeKey, ScopeOutcome};
 use inventory_core::record::Exclusions;
-use inventory_engine::inventory::{PgStore, SweepId, WorkSpec};
+use inventory_engine::inventory::{PgStore, StoreError, SweepId, WorkSpec, last_completed_sweep};
 use sqlx::PgPool;
 
 #[tokio::test]
@@ -124,6 +124,159 @@ async fn exclusions_do_not_complete_a_queue_with_a_runnable_root() -> TestResult
                 .await?;
             assert_eq!(freshness(pool, &sweep).await?.0, 1);
         }
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn completed_exclusions_allow_replay_but_reject_new_roots() -> TestResult {
+    run(async |store, pool, _| completed_root_admission(store, pool, "sealed-excluded", true).await)
+        .await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn completed_collection_allows_replay_but_rejects_new_roots() -> TestResult {
+    run(async |store, pool, _| {
+        completed_root_admission(store, pool, "sealed-collected", false).await
+    })
+    .await
+}
+
+async fn completed_root_admission(
+    store: &PgStore,
+    pool: &PgPool,
+    name: &str,
+    excluded: bool,
+) -> TestResult {
+    let mut initial = work(name, None)?;
+    let sweep = initial.sweep().clone();
+    let account = initial.scope().account().clone();
+    // Use a distinct, registered root; the availability of the initial root
+    // must not influence whether that root can reopen a completed sweep ID.
+    let [_, west] = unavailable_roots(name)?;
+    let distinct = WorkSpec::new(sweep.clone(), west.scope().clone(), None, Vec::new())?;
+    assert_ne!(initial.scope(), distinct.scope());
+    if excluded {
+        initial.mark_region_unavailable();
+    }
+    store
+        .create_sweep_manifest(&sweep, account.as_str())
+        .await?;
+    store.seed_works(std::slice::from_ref(&initial)).await?;
+    if !excluded {
+        let lease = claim(store, name, 100).await?;
+        store
+            .commit_page(terminal_page(lease, Vec::new(), 101))
+            .await?;
+    }
+    let before = root_admission_rows(pool, &sweep).await?;
+    assert_eq!(before.0.0, 1);
+    assert!(before.0.1 > 0);
+    assert_eq!(store.discover_active_sweep_for(&account).await?, None);
+
+    store.seed_works(std::slice::from_ref(&initial)).await?;
+    assert_eq!(root_admission_rows(pool, &sweep).await?, before);
+
+    let rejected = store.seed_works(&[initial.clone(), distinct.clone()]).await;
+    // Snapshot before asserting the error, so the unfixed implementation
+    // reports the offending mutation as well as the unexpected success.
+    let after = root_admission_rows(pool, &sweep).await?;
+    assert!(
+        matches!(
+            &rejected,
+            Err(StoreError::Invalid("completed sweep cannot admit new work"))
+        ) && before == after,
+        "a completed sweep admitted new work: {rejected:?}; before={before:?}; after={after:?}"
+    );
+    assert_eq!(store.discover_active_sweep_for(&account).await?, None);
+
+    let mut excluded_distinct = distinct.clone();
+    excluded_distinct.mark_region_unavailable();
+    assert!(matches!(
+        store.seed_works(&[excluded_distinct]).await,
+        Err(StoreError::Invalid("completed sweep cannot admit new work"))
+    ));
+    let mut second_chunk = vec![initial.clone(); 5_000];
+    second_chunk.push(distinct.clone());
+    assert!(matches!(
+        store.seed_works(&second_chunk).await,
+        Err(StoreError::Invalid("completed sweep cannot admit new work"))
+    ));
+    assert_eq!(root_admission_rows(pool, &sweep).await?, before);
+    let fresh = SweepId::new(format!("{name}-fresh"))?;
+    let same_root = WorkSpec::new(fresh.clone(), distinct.scope().clone(), None, Vec::new())?;
+    store
+        .create_sweep_manifest(&fresh, account.as_str())
+        .await?;
+    store.seed_works(std::slice::from_ref(&same_root)).await?;
+    assert_eq!(
+        store.discover_active_sweep_for(&account).await?,
+        Some(fresh.clone())
+    );
+    assert!(matches!(
+        store.seed_works(std::slice::from_ref(&initial)).await,
+        Err(StoreError::ActiveSweepConflict)
+    ));
+    assert_eq!(root_admission_rows(pool, &sweep).await?, before);
+    let lease = claim(store, same_root.sweep().as_str(), 100).await?;
+    assert_eq!(lease.scope(), same_root.scope());
+    store
+        .finish_scope(lease, ScopeOutcome::Partial, 102, Some("partial fixture"))
+        .await?;
+    assert_eq!(freshness(pool, &fresh).await?, (0, 0));
+    let latest = last_completed_sweep(store, account.as_str())
+        .await?
+        .ok_or("expected original completed sweep")?;
+    assert_eq!(
+        (latest.sweep_id.as_str(), latest.ended_at_ms),
+        (sweep.as_str(), before.0.1)
+    );
+    Ok(())
+}
+
+async fn root_admission_rows(
+    pool: &PgPool,
+    sweep: &SweepId,
+) -> TestResult<((i64, i64), Vec<String>, Vec<String>)> {
+    let queue = sqlx::query_scalar(
+        "SELECT row_to_json(w)::text FROM inventory.work_queue w WHERE sweep_id=$1 ORDER BY scope_key",
+    )
+    .bind(sweep.as_str())
+    .fetch_all(pool)
+    .await?;
+    let outcomes = sqlx::query_scalar(
+        "SELECT row_to_json(o)::text FROM inventory.scope_outcomes o WHERE sweep_id=$1 ORDER BY scope_key",
+    )
+    .bind(sweep.as_str())
+    .fetch_all(pool)
+    .await?;
+    Ok((freshness(pool, sweep).await?, queue, outcomes))
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn unmanifested_root_stays_legacy_admissible() -> TestResult {
+    run(async |store, pool, _| {
+        let initial = work("legacy-first-seed", None)?;
+        let sweep = initial.sweep();
+        let account = initial.scope().account();
+        store.seed_works(std::slice::from_ref(&initial)).await?;
+        assert_eq!(store.sweep_manifest_account(sweep).await?, None);
+        assert_eq!(
+            store.discover_active_sweep_for(account).await?.as_ref(),
+            Some(sweep)
+        );
+        store.seed_works(std::slice::from_ref(&initial)).await?;
+        assert_eq!(store.sweep_summary(sweep).await?.work_pending, 1);
+        store.create_sweep_manifest(sweep, account.as_str()).await?;
+        let lease = claim(store, sweep.as_str(), 100).await?;
+        store
+            .commit_page(terminal_page(lease, Vec::new(), 101))
+            .await?;
+        assert_eq!(freshness(pool, sweep).await?, (1, 101));
         Ok(())
     })
     .await

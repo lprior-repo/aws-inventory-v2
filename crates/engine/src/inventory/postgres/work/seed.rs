@@ -21,6 +21,34 @@ pub(super) fn validate(
     Ok(())
 }
 
+pub(super) async fn require_existing(
+    tx: &mut Transaction<'_, Postgres>,
+    sweep: &SweepId,
+    works: &[WorkSpec],
+) -> Result<(), StoreError> {
+    let scopes = scope_keys(works)?;
+    let missing: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM UNNEST($2::bytea[]) AS incoming(scope_key) \
+         WHERE NOT EXISTS (SELECT 1 FROM inventory.work_queue w \
+         WHERE w.sweep_id=$1 AND w.scope_key=incoming.scope_key))",
+    )
+    .bind(sweep.as_str())
+    .bind(&scopes)
+    .fetch_one(&mut **tx)
+    .await?;
+    if missing {
+        return Err(StoreError::Invalid("completed sweep cannot admit new work"));
+    }
+    Ok(())
+}
+
+fn scope_keys(works: &[WorkSpec]) -> Result<Vec<Vec<u8>>, StoreError> {
+    works
+        .iter()
+        .map(|work| encode_scope(work.scope()))
+        .collect()
+}
+
 pub(in crate::inventory::postgres) async fn insert(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
@@ -28,10 +56,7 @@ pub(in crate::inventory::postgres) async fn insert(
     observed_at: i64,
     inherit_completion: bool,
 ) -> Result<(), StoreError> {
-    let scopes = works
-        .iter()
-        .map(|work| encode_scope(work.scope()))
-        .collect::<Result<Vec<_>, _>>()?;
+    let scopes = scope_keys(works)?;
     let tokens: Vec<_> = works.iter().map(|work| work.token.as_deref()).collect();
     let bindings: Vec<_> = works.iter().map(|work| work.bindings.as_slice()).collect();
     let contexts: Vec<_> = works.iter().map(|work| work.context.as_slice()).collect();

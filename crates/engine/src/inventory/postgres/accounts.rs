@@ -55,6 +55,16 @@ pub(super) async fn validate(
     expected: &AccountId,
     require_manifest: bool,
 ) -> Result<(), StoreError> {
+    seed_state(tx, sweep, expected, require_manifest).await?;
+    Ok(())
+}
+
+pub(super) async fn seed_state(
+    tx: &mut Transaction<'_, Postgres>,
+    sweep: &SweepId,
+    expected: &AccountId,
+    require_manifest: bool,
+) -> Result<bool, StoreError> {
     let identity = identity(tx, sweep).await?;
     if require_manifest && identity.manifest.is_none() {
         return Err(StoreError::AccountMismatch(expected.clone(), None));
@@ -69,7 +79,7 @@ pub(super) async fn validate(
             identity.owner,
         ));
     }
-    Ok(())
+    Ok(identity.completed)
 }
 
 /// The first and last scope delimit all account prefixes in a canonical sweep.
@@ -85,6 +95,7 @@ pub(super) async fn for_sweep(
 struct Identity {
     owner: Option<AccountId>,
     manifest: Option<AccountId>,
+    completed: bool,
 }
 
 async fn identity(
@@ -95,7 +106,9 @@ async fn identity(
         "SELECT \
          (SELECT scope_key FROM inventory.work_queue WHERE sweep_id=$1 ORDER BY scope_key LIMIT 1) AS first, \
          (SELECT scope_key FROM inventory.work_queue WHERE sweep_id=$1 ORDER BY scope_key DESC LIMIT 1) AS last, \
-         (SELECT account FROM inventory.sweeps WHERE sweep_id=$1) AS manifest",
+         manifest.account AS manifest, COALESCE(manifest.completed=1,FALSE) AS completed \
+         FROM (VALUES (1)) AS anchor(n) \
+         LEFT JOIN inventory.sweeps manifest ON manifest.sweep_id=$1",
     )
     .bind(sweep.as_str())
     .fetch_one(&mut **tx)
@@ -114,7 +127,11 @@ async fn identity(
             return Err(StoreError::AccountMismatch(expected.clone(), Some(actual)));
         }
     }
-    Ok(Identity { owner, manifest })
+    Ok(Identity {
+        owner,
+        manifest,
+        completed: row.try_get("completed")?,
+    })
 }
 
 fn scope_account(bytes: Option<&[u8]>) -> Result<Option<AccountId>, StoreError> {
