@@ -67,3 +67,7 @@ tasks:
     command: [python3, specs/verus/sweep_release_bridge/check.py]
   formal-sweep-release-fold:
     command: [python3, specs/verus/sweep_release_bridge/check_fold.py]
+  formal-closed-sweep-seed:
+    command: [python3, specs/tla/closed_sweep_seed/check.py]
+    options:
+      cache: false
