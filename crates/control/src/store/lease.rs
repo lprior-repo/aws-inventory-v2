@@ -1,6 +1,9 @@
 use sqlx::{Postgres, Row, Transaction};
 
-use super::{ControlStore, Lease};
+use super::{
+    ControlStore, Lease,
+    recovery::{RecoveryDecision, classify_recovery, recovery_receipt},
+};
 use crate::{Error, Id, JobState, Result};
 
 impl ControlStore {
@@ -98,23 +101,15 @@ impl ControlStore {
         let id: String = row.try_get("id")?;
         let attempt: i16 = row.try_get("attempt")?;
         let cancelled: bool = row.try_get("cancellation_requested")?;
-        let (state, kind, code) = if cancelled {
-            (
-                JobState::Cancelled,
-                "recovered_cancelled",
-                Some("cancelled"),
-            )
-        } else if attempt >= i16::from(self.options.spec().max_attempts) {
-            (
-                JobState::Failed,
-                "recovery_exhausted",
-                Some("recovery_exhausted"),
-            )
-        } else {
-            (JobState::Queued, "recovered", Some("worker_lost"))
+        let decision = classify_recovery(cancelled, attempt, self.options.spec().max_attempts);
+        let (kind, code) = recovery_receipt(&decision);
+        let state = match decision {
+            RecoveryDecision::Cancelled => JobState::Cancelled,
+            RecoveryDecision::Exhausted => JobState::Failed,
+            RecoveryDecision::Requeue => JobState::Queued,
         };
         sqlx::query("UPDATE inventory.fleet_control_jobs SET state=$3,owner=NULL,owner_epoch=NULL,error_code=$4,finished_ms=CASE WHEN $3>=2 THEN (extract(epoch FROM clock_timestamp())*1000)::bigint ELSE NULL END WHERE service=$1 AND id=$2")
-            .bind(self.name.as_str()).bind(&id).bind(state.code()).bind(code).execute(&mut **tx).await?;
+            .bind(self.name.as_str()).bind(&id).bind(state.code()).bind(Some(code)).execute(&mut **tx).await?;
         self.event(tx, &id, kind, attempt).await
     }
 
