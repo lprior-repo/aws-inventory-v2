@@ -42,7 +42,8 @@ for variant in current guarded partial reach retained; do
     esac
     check "$code" "$pattern" java -Xmx192m -cp "$TLA2TOOLS_JAR" tlc2.TLC -workers 1 -config "$variant.cfg" OperationsReceipt
 done
-python3 "$here"/extract.py "$work/source.rs"
+rustc --edition=2024 -Dwarnings "$here"/extract.rs -o extract
+./extract "$work/source.rs"
 for variant in baseline candidate; do
     rustc --edition=2024 --test "$variant.rs" -o "$variant"
 done
