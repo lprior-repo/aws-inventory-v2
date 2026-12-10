@@ -308,17 +308,15 @@ impl PgStore {
                     WorkCommit::Finish(item) => item.lease = lease,
                 }
             }
-            // Distinct-scope claim windows can share lock and lease checks.
-            // Keep terminal and child-admitting work on the original path.
-            let width = if window.iter().all(|work| {
+            let continuing_window = window.iter().all(|work| {
                 matches!(work, WorkCommit::Page(item)
                     if !item.page.done && item.page.children.is_empty())
+            });
+            // Preserve claim and replay order. From a mixed window, only
+            // consecutive effect-free terminal pages may share a statement.
+            for group in window.chunk_by(|left, right| {
+                continuing_window || (is_empty_terminal(left) && is_empty_terminal(right))
             }) {
-                len
-            } else {
-                1
-            };
-            for group in window.chunks(width) {
                 let prepared = batching::Prepared::work(&self.registry, group)?;
                 let mut plan = locking::Plan::new(&prepared);
                 plan.fallback();
@@ -366,6 +364,12 @@ fn add_bound(value: usize, next: usize, bound: usize) -> Result<usize, StoreErro
         .checked_add(next)
         .filter(|sum| *sum <= bound)
         .ok_or(StoreError::Invalid("memory shadow trace exceeds bounds"))
+}
+
+fn is_empty_terminal(item: &WorkCommit) -> bool {
+    as_item(item)
+        .page()
+        .is_some_and(batching::is_empty_terminal_page)
 }
 
 fn as_item(item: &WorkCommit) -> batching::Item<'_> {

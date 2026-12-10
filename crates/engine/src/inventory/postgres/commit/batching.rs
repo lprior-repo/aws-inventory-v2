@@ -121,18 +121,20 @@ impl<'a> Prepared<'a> {
 
     pub fn empty_terminal(&self) -> bool {
         self.inputs.len() > 1
-            && self.inputs.iter().all(|input| {
-                let Some(page) = input.item.page() else {
-                    return true;
-                };
-                page.done
-                    && page.observations.is_empty()
-                    && page.edges.is_empty()
-                    && page.unresolved.is_empty()
-                    && page.tags.is_empty()
-                    && page.children.is_empty()
-            })
+            && self
+                .inputs
+                .iter()
+                .all(|input| input.item.page().is_none_or(is_empty_terminal_page))
     }
+}
+
+pub(super) fn is_empty_terminal_page(page: &PageCommit) -> bool {
+    page.done
+        && page.observations.is_empty()
+        && page.edges.is_empty()
+        && page.unresolved.is_empty()
+        && page.tags.is_empty()
+        && page.children.is_empty()
 }
 
 fn register<'a>(
