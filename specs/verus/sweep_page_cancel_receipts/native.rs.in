@@ -1,0 +1,38 @@
+use std::{cell::Cell, future::Future, task::{Context, Poll, Waker}};
+mod inventory_engine { pub mod limiter { #[derive(Debug,Eq,PartialEq)] pub enum ApiError { Cancelled } } }
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum StoreError { StaleLease, Hard(u8) }
+#[derive(Debug,Eq,PartialEq)] enum SweepError { Api(inventory_engine::limiter::ApiError), Store(StoreError) }
+type WorkLease = ();
+type SweepSummary = ();
+trait InventoryStore {
+    async fn release_lease(&self, lease: WorkLease) -> Result<(),StoreError>;
+}
+@RELEASE@
+async fn settle(store: &impl InventoryStore, lease: WorkLease, error: SweepError)
+ -> Result<SweepSummary,SweepError> {
+    match &error {
+@CANCEL@
+        _ => panic!("outside the selected production arm"),
+    }
+}
+struct Fixture { reply: Result<(),StoreError>, attempts: Cell<u8>, acknowledged: Cell<bool> }
+impl InventoryStore for Fixture {
+    async fn release_lease(&self, (): WorkLease) -> Result<(),StoreError> {
+        self.attempts.set(self.attempts.get()+1);
+        self.acknowledged.set(self.reply.is_ok());
+        self.reply
+    }
+}
+fn main() {
+    for (i,reply) in [Ok(()),Err(StoreError::StaleLease),Err(StoreError::Hard(2)),Err(StoreError::Hard(3))].into_iter().enumerate() {
+        let store = Fixture { reply, attempts: Cell::new(0), acknowledged: Cell::new(false) };
+        let input = SweepError::Api(inventory_engine::limiter::ApiError::Cancelled);
+        let result = match std::pin::pin!(settle(&store, (), input)).poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(Err(SweepError::Api(inventory_engine::limiter::ApiError::Cancelled))) => 1,
+            Poll::Ready(Err(SweepError::Store(StoreError::Hard(payload)))) => payload,
+            other => panic!("unexpected result: {other:?}"),
+        };
+        assert_eq!(store.attempts.get(),1);
+        println!("<<{}, {}, {}>>",i,result,u8::from(store.acknowledged.get()));
+    }
+}
