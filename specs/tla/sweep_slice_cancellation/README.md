@@ -38,13 +38,13 @@ source helper SHA-256 is 3f284fbec80e53608a0c7c2e11eaf66fe8bd720ab3f8e05d7997c08
 
 ## Run locally
 
-Prerequisites: JDK; official TLC 1.8.0 jar (SHA-256
+Prerequisites: JDK, sha256sum, and the official TLC 1.8.0 jar (SHA-256
 `28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b`);
 Verus `0.2026.12.06.d8ac11a` with Rust 1.100.1 in a separate rustup home,
 and native Rust 1.100.0 on PATH. Set `TLA2TOOLS_JAR` and `VERUS_BIN` to absolute
 paths; use a Verus wrapper that selects its isolated Rustup home and toolchain.
 Run `moon run :formal-sweep-slice-cancellation` from the checkout. The checked
-local runner creates its own temporary output directory and pins production
+Rust runner creates and cleans its own temporary output directory, enforces a two-minute deadline, and pins production
 source and tool inputs before testing.
 
 The checker copies the production helper

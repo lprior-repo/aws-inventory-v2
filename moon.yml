@@ -40,11 +40,11 @@ tasks:
   formal-sweep-claim-order:
     command: [python3, specs/verus/sweep_claim_order/verify.py]
   formal-sweep-slice-cancellation:
-    command: [python3, specs/tla/sweep_slice_cancellation/check.py]
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, sweep-slice-cancellation]
   formal-graph-delete:
     command: [python3, specs/verus/graph_delete_receipts/check.py]
   formal-ui-revision-receipts:
-    command: [python3, specs/verus/ui_revision_receipts/check.py]
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, ui-revision-receipts]
   formal-postgres-completion-receipts:
     command: [bash, specs/verus/postgres_completion_receipts/check.sh]
   formal-live-page-receipts:
@@ -105,7 +105,7 @@ tasks:
     options:
       cache: false
   formal-snapshot-publication:
-    command: [python3, specs/tla/snapshot_publication/check.py]
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, snapshot-publication]
     options:
       cache: false
   formal-sweep-pending-report:
@@ -121,6 +121,8 @@ tasks:
     options:
       cache: false
   formal-closed-sweep-seed:
-    command: [python3, specs/tla/closed_sweep_seed/check.py]
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, closed-sweep-seed]
     options:
       cache: false
+  formal-no-python:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, no-python]

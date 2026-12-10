@@ -26,7 +26,7 @@ power loss/crash durability, process termination, runtime-wide shutdown races,
 long-running filesystem operation, or successful cleanup after failed unlink
 is asserted. There is no PostgreSQL test or whole-reader proof here.
 
-`TLA2TOOLS_JAR=... VERUS_BIN=... python3 check.py` checks all 21 distinct TLC
+`TLA2TOOLS_JAR=... VERUS_BIN=... moon run :formal-snapshot-publication --force` checks all 21 distinct TLC
 states (select isolated Rust 1.100.1 with `VERUS_RUSTUP_HOME`), named skip-sync and cancellation mutants, and compares eight terminal
 rows from the actual TLC state graph with a compiled Verus receipt function. Its
 false-ack mutant fails the named Verus postcondition. Verus proves only the
