@@ -1,70 +1,250 @@
-use super::super::service;
-use super::{
-    defer, deny, timestream_influxdb_plans_1, timestream_influxdb_plans_2,
-    timestream_influxdb_plans_3,
-};
+use super::{bind, inventory, path, paths, reviewed, token};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
+    overlay::{Identity, NameError, OperationOverlay, Paginator, Scope, ServiceOverlay},
 };
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    service(
+    reviewed(
         "timestream-influxdb",
         vec![
-            ("CreateDbBackup", deny(DenyReason::Mutating)),
-            ("CreateDbCluster", deny(DenyReason::Mutating)),
-            ("CreateDbInstance", deny(DenyReason::Mutating)),
-            ("CreateDbParameterGroup", deny(DenyReason::Mutating)),
-            ("DeleteDbBackup", deny(DenyReason::Mutating)),
-            ("DeleteDbCluster", deny(DenyReason::Mutating)),
-            ("DeleteDbInstance", deny(DenyReason::Mutating)),
-            ("GetDbBackup", timestream_influxdb_plans_1::get_db_backup()?),
+            (
+                "GetDbBackup",
+                get_db(
+                    arn_identity()?,
+                    "identifier",
+                    "ListDbBackups",
+                    BACKUP_GET_FIELDS,
+                )?,
+            ),
             (
                 "GetDbCluster",
-                timestream_influxdb_plans_1::get_db_cluster()?,
+                get_db(
+                    arn_identity()?,
+                    "dbClusterId",
+                    "ListDbClusters",
+                    CLUSTER_GET_FIELDS,
+                )?,
             ),
             (
                 "GetDbInstance",
-                timestream_influxdb_plans_1::get_db_instance()?,
+                get_db(
+                    arn_identity()?,
+                    "identifier",
+                    "ListDbInstances",
+                    INSTANCE_GET_FIELDS,
+                )?,
             ),
             (
                 "GetDbParameterGroup",
-                timestream_influxdb_plans_2::get_db_parameter_group()?,
+                get_db(
+                    parameter_group_identity()?,
+                    "identifier",
+                    "ListDbParameterGroups",
+                    PARAMETER_GROUP_FIELDS,
+                )?,
             ),
-            (
-                "ListDbBackups",
-                timestream_influxdb_plans_2::list_db_backups()?,
-            ),
-            (
-                "ListDbClusters",
-                timestream_influxdb_plans_2::list_db_clusters()?,
-            ),
+            ("ListDbBackups", list_db(arn_identity()?, BACKUPS_FIELDS)?),
+            ("ListDbClusters", list_db(arn_identity()?, CLUSTERS_FIELDS)?),
             (
                 "ListDbInstances",
-                timestream_influxdb_plans_3::list_db_instances()?,
+                list_db(arn_identity()?, INSTANCES_FIELDS)?,
             ),
             (
                 "ListDbInstancesForCluster",
-                timestream_influxdb_plans_3::list_db_instances_for_cluster()?,
+                list_cluster_instances(CLUSTER_INSTANCES_FIELDS)?,
             ),
             (
                 "ListDbParameterGroups",
-                timestream_influxdb_plans_3::list_db_parameter_groups()?,
+                list_db(parameter_group_identity()?, PARAMETER_GROUP_FIELDS)?,
             ),
-            (
-                "ListTagsForResource",
-                defer(
-                    "Tag-only response omits the resource identity; the runtime does not yet merge bound-parent identity into complete tag-only observations.",
-                ),
-            ),
-            ("RebootDbCluster", deny(DenyReason::Mutating)),
-            ("RebootDbInstance", deny(DenyReason::Mutating)),
-            ("RestoreFromDbBackup", deny(DenyReason::Mutating)),
-            ("TagResource", deny(DenyReason::Mutating)),
-            ("UntagResource", deny(DenyReason::Mutating)),
-            ("UpdateDbCluster", deny(DenyReason::Mutating)),
-            ("UpdateDbInstance", deny(DenyReason::Mutating)),
         ],
+        &[(
+            DenyReason::Mutating,
+            &[
+                "CreateDbBackup",
+                "CreateDbCluster",
+                "CreateDbInstance",
+                "CreateDbParameterGroup",
+                "DeleteDbBackup",
+                "DeleteDbCluster",
+                "DeleteDbInstance",
+                "RebootDbCluster",
+                "RebootDbInstance",
+                "RestoreFromDbBackup",
+                "TagResource",
+                "UntagResource",
+                "UpdateDbCluster",
+                "UpdateDbInstance",
+            ],
+        )],
+        &[(
+            "Tag-only response omits the resource identity; the runtime does not yet merge bound-parent identity into complete tag-only observations.",
+            &["ListTagsForResource"],
+        )],
     )
 }
+
+const PARAMETER_GROUP_FIELDS: &[&str] = &["id", "name", "arn", "description"];
+
+fn arn_identity() -> Result<Identity, NameError> {
+    Ok(Identity::Arn(path("arn")?))
+}
+
+fn parameter_group_identity() -> Result<Identity, NameError> {
+    Ok(Identity::Key(vec![path("id")?]))
+}
+
+fn get_db(
+    identity: Identity,
+    input: &str,
+    parent: &str,
+    fields: &[&str],
+) -> Result<OperationOverlay, NameError> {
+    let mut op = inventory("$", identity, Paginator::None, Scope::Region)?;
+    op.queryable = paths(fields)?;
+    bind(&mut op, input, parent, "id")?;
+    Ok(op)
+}
+
+fn list_db(identity: Identity, fields: &[&str]) -> Result<OperationOverlay, NameError> {
+    let mut op = inventory(
+        "items",
+        identity,
+        token("nextToken", "nextToken")?,
+        Scope::Region,
+    )?;
+    op.queryable = paths(fields)?;
+    op.page_size = Some(100);
+    Ok(op)
+}
+
+fn list_cluster_instances(fields: &[&str]) -> Result<OperationOverlay, NameError> {
+    let mut op = list_db(arn_identity()?, fields)?;
+    bind(&mut op, "dbClusterId", "ListDbClusters", "id")?;
+    Ok(op)
+}
+
+const BACKUP_GET_FIELDS: &[&str] = &[
+    "id",
+    "name",
+    "arn",
+    "status",
+    "expiresAfter",
+    "dbResourceId",
+    "type",
+    "engineType",
+    "deploymentType",
+    "kmsKeyId",
+    "dbParameterGroupId",
+    "dbInstanceType",
+    "failoverMode",
+    "dbStorageType",
+    "allocatedStorage",
+    "publiclyAccessible",
+    "port",
+    "networkType",
+    "influxAuthParametersSecretArn",
+];
+
+const CLUSTER_GET_FIELDS: &[&str] = &[
+    "id",
+    "name",
+    "arn",
+    "status",
+    "endpoint",
+    "readerEndpoint",
+    "port",
+    "deploymentType",
+    "dbInstanceType",
+    "networkType",
+    "dbStorageType",
+    "allocatedStorage",
+    "engineType",
+    "publiclyAccessible",
+    "dbParameterGroupIdentifier",
+    "effectiveDbParameterGroupIdentifier",
+    "influxAuthParametersSecretArn",
+    "failoverMode",
+    "kmsKeyId",
+];
+
+const INSTANCE_GET_FIELDS: &[&str] = &[
+    "id",
+    "name",
+    "arn",
+    "status",
+    "endpoint",
+    "port",
+    "networkType",
+    "dbInstanceType",
+    "dbStorageType",
+    "allocatedStorage",
+    "deploymentType",
+    "publiclyAccessible",
+    "dbParameterGroupIdentifier",
+    "availabilityZone",
+    "secondaryAvailabilityZone",
+    "influxAuthParametersSecretArn",
+    "dbClusterId",
+    "instanceMode",
+    "kmsKeyId",
+];
+
+const BACKUPS_FIELDS: &[&str] = &[
+    "id",
+    "name",
+    "arn",
+    "status",
+    "expiresAfter",
+    "dbResourceId",
+    "type",
+    "engineType",
+    "deploymentType",
+    "kmsKeyId",
+];
+
+const CLUSTERS_FIELDS: &[&str] = &[
+    "id",
+    "name",
+    "arn",
+    "status",
+    "endpoint",
+    "readerEndpoint",
+    "port",
+    "deploymentType",
+    "dbInstanceType",
+    "networkType",
+    "dbStorageType",
+    "allocatedStorage",
+    "engineType",
+];
+
+const INSTANCES_FIELDS: &[&str] = &[
+    "id",
+    "name",
+    "arn",
+    "status",
+    "endpoint",
+    "port",
+    "networkType",
+    "dbInstanceType",
+    "dbStorageType",
+    "allocatedStorage",
+    "deploymentType",
+];
+
+const CLUSTER_INSTANCES_FIELDS: &[&str] = &[
+    "id",
+    "name",
+    "arn",
+    "status",
+    "endpoint",
+    "port",
+    "networkType",
+    "dbInstanceType",
+    "dbStorageType",
+    "allocatedStorage",
+    "deploymentType",
+    "instanceMode",
+];
