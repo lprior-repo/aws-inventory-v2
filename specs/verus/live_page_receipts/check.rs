@@ -13,7 +13,10 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const TLC_SHA: &str = "28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b";
 const VERUS_SHA: &str = "e3ae645e2621ca57ad29425dbd440fde8ea6e9616b051daf8d08951849530cb8";
 const VERIFY_SHA: &str = "b98bc7e0cc83d8e4586dd16698966779d66b8a8db39a72d9976b888477d25900";
-const EARLY: &str = "cancel_read(cancel, snapshot.finish()).await?;";
+const EARLY: &str = "let finish = cancel_read(cancel, snapshot.finish()).await;";
+const RELEASE: &str = "    finish?;";
+const DELIVERY_SOURCE: &str = "crates/inventory-read/src/reader/finish_delivery.rs";
+const DELIVERY_SHA: &str = "0b0498d60eca9155a73721d45fe2601fa55a4dfdf40193b86c028600f94a611c";
 const CONTROLS: [(&str, &str); 5] = [
     ("early", "ReceiptRequiresSuccessfulFinish"),
     ("reach", "NoSuccessfulReceipt"),
@@ -130,7 +133,7 @@ const SOURCES: [(&str, &str, usize, &str); 4] = [
         "reader.rs",
         "    pub async fn live_page(",
         12,
-        "e141eb8d865d82b9f0892a5e5a379b6c418167946175391319e1ab727deb717e",
+        "515ba8d1b376cfd106fd36aa25adcf510336d6197584e97d2cdb9bf7e3463f47",
     ),
     (
         "reader.rs",
@@ -168,7 +171,7 @@ fn exact(source: &str, marker: &str, count: usize, digest: &str) -> Result<(usiz
     Ok((line + 1, body))
 }
 
-fn extract(root: &Path, output: &Path, early: bool) -> Result<()> {
+fn extract(root: &Path, output: &Path, delivery: &Path, early: bool) -> Result<()> {
     let base = root.join("crates/inventory-read/src");
     let mut bodies = Vec::new();
     for (file, marker, count, digest) in SOURCES {
@@ -185,13 +188,21 @@ fn extract(root: &Path, output: &Path, early: bool) -> Result<()> {
             live.matches(EARLY).count() == 1,
             "early-finish mutation anchor changed",
         )?;
-        live = live.replace(EARLY, "drop(snapshot);");
+        live = live.replace(EARLY, "drop(snapshot); let finish = Ok(());");
     }
     fs::write(
         output,
-        format!("impl Reader {{\n{live}}}\n{page}\nimpl NativeSnapshot {{\n{finish}}}\n{cancel}"),
+        format!(
+            "{}impl Reader {{\n{live}}}\n{page}\nimpl NativeSnapshot {{\n{finish}}}\n{cancel}",
+            source_module(delivery)?
+        ),
     )?;
     Ok(())
+}
+
+fn source_module(path: &Path) -> Result<String> {
+    let path = path.to_str().ok_or("non-UTF-8 delivery source path")?;
+    Ok(format!("#[path = {path:?}]\nmod finish_delivery;\n"))
 }
 
 type Receipts = BTreeMap<String, String>;
@@ -353,7 +364,9 @@ fn gate(root: &Path) -> Result<()> {
         "reduced dependencies differ from repo lock",
     )?;
     let generated = work.join("src/exact.rs");
-    extract(root, &generated, false)?;
+    let delivery = root.join(DELIVERY_SOURCE);
+    check_file(&delivery, DELIVERY_SHA)?;
+    extract(root, &generated, &delivery, false)?;
     let tla = model(work, &jar, "", None)?;
     require(
         native(work)? == tla,
@@ -384,7 +397,7 @@ fn gate(root: &Path) -> Result<()> {
     for (name, inv) in CONTROLS {
         model(work, &jar, &format!("_{name}"), Some(inv))?;
     }
-    extract(root, &generated, true)?;
+    extract(root, &generated, &delivery, true)?;
     let early = native(work)?;
     require(
         early.keys().eq(tla.keys()),
@@ -402,6 +415,60 @@ fn gate(root: &Path) -> Result<()> {
                 .all(|key| early.get(key).is_some_and(|entry| entry == "page|OR")),
         "early-receipt native mutant did not fail the exact five finish cases",
     )?;
+    let source_verus = |path: &Path| -> Result<Command> {
+        fs::write(work.join("verify_delivery.rs"), source_module(path)?)?;
+        let mut command = verify();
+        command.args([
+            "--crate-type",
+            "lib",
+            "--cfg",
+            "inventory_verus",
+            "verify_delivery.rs",
+        ]);
+        Ok(command)
+    };
+    let report = run(&mut source_verus(&delivery)?, 0, false)?;
+    require(
+        report.contains("1 verified, 0 errors"),
+        format!("unexpected source proof: {report}"),
+    )?;
+    let body = fs::read_to_string(&delivery)?;
+    require(
+        body.matches(RELEASE).count() == 1,
+        "delivery mutation anchor changed",
+    )?;
+    let mutant = work.join("wrong_delivery.rs");
+    fs::write(&mutant, body.replace(RELEASE, "    let _ = finish;"))?;
+    let report = run(&mut source_verus(&mutant)?, 1, false)?;
+    require(
+        report.contains("postcondition not satisfied") && report.contains("1 errors"),
+        format!("unexpected delivery proof rejection: {report}"),
+    )?;
+    extract(root, &generated, &mutant, false)?;
+    let wrong = native(work)?;
+    require(
+        wrong.keys().eq(tla.keys()),
+        "delivery mutant changed receipt inputs",
+    )?;
+    let changes: Vec<_> = tla
+        .iter()
+        .filter(|(key, old)| wrong.get(*key) != Some(*old))
+        .map(|(key, _)| key.as_str())
+        .collect();
+    let expected = ["000001", "000002", "000003", "000004"];
+    require(
+        changes == expected
+            && expected.into_iter().all(|key| {
+                let ports = if key == "000003" {
+                    "page|OR"
+                } else {
+                    "page|ORF"
+                };
+                wrong.get(key).is_some_and(|entry| entry == ports)
+            }),
+        "native delivery mutant did not fail the four error outcomes",
+    )?;
+    println!("Production finish delivery verified in source; Verus and native rejected its ignored-finish mutant (four error outcomes).");
     let proof = fs::read_to_string(work.join("receipt_verus.rs"))?;
     require(
         proof.matches("0=>(0,3)").count() == 1,

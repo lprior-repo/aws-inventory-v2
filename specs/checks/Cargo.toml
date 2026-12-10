@@ -96,3 +96,7 @@ path = "../verus/pg_work_deadline/check.rs"
 [[bin]]
 name = "snapshot-retry-admission"
 path = "../tla/snapshot_temp_owner/check_retry.rs"
+
+[[bin]]
+name = "catalog-selection-closure"
+path = "../verus/catalog_selection_closure/check.rs"
