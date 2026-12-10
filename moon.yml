@@ -25,3 +25,5 @@ tasks:
     command: [python3, specs/tla/harness_e2e_keep/check.py]
   formal-fleet-settlement-receipts:
     command: [python3, specs/tla/fleet_account_deadline/check.py]
+  formal-operations-queue-receipt:
+    command: [bash, specs/tla/operations_queue_receipt/run.sh]
