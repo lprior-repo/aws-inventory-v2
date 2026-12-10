@@ -132,3 +132,5 @@ tasks:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, export-checkpoint-shape]
     options:
       cache: false
+  formal-export-byte-budget:
+    command: [python3, specs/verus/export_byte_budget/check.py]
