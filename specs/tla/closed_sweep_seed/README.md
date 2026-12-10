@@ -24,3 +24,7 @@ active-conflict precedence, and a fresh partial sweep. The model abstracts
 transaction serialization; it does not model other accounts, lease expiration,
 child scheduling, retry of partial work, commit ambiguity, retirement, or
 prove a Rust/Verus refinement. This does not alter persisted schema.
+
+The Moon task runs the isolated, locked Rust checker under `specs/checks`.
+It requires the pinned TLC JAR, Java, Git for the separate migration inventory,
+and Linux coreutils for deadline and release-hash verification.
