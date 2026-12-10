@@ -31,3 +31,7 @@ path = "../tla/snapshot_publication/check.rs"
 [[bin]]
 name = "ui-revision-receipts"
 path = "../verus/ui_revision_receipts/check.rs"
+
+[[bin]]
+name = "loaded-tsv-byte-budget"
+path = "../verus/loaded_tsv_byte_budget/check.rs"

@@ -58,7 +58,7 @@ tasks:
   formal-writer-account-barrier:
     command: [python3, specs/tla/writer_account_barrier/check.py]
   formal-tsv-byte-guard:
-    command: [python3, specs/verus/loaded_tsv_byte_budget/check.py]
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, loaded-tsv-byte-budget]
   formal-fleet-live-guard:
     command: [python3, specs/verus/fleet_lease_live_bridge/run_moon.py]
   formal-control-recovery:

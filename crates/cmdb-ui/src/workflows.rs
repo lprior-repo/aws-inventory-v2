@@ -4,6 +4,7 @@
 //! contents; the panel that edits it lives in `panel`.
 // Fixed TSV offsets are guarded by record lengths; size/index arithmetic is bounded.
 #![allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
+mod loaded_tsv_byte_budget;
 mod panel;
 
 use crate::data::{Filter, Row};
@@ -635,7 +636,7 @@ pub fn export_loaded_tsv_bounded(rows: &[Row], max_bytes: usize) -> (String, usi
                 .collect::<Vec<_>>()
                 .join("\t")
         );
-        if s.len().saturating_add(line.len()) > max_bytes {
+        if !loaded_tsv_byte_budget::allows_complete_row(s.len(), line.len(), max_bytes) {
             break;
         }
         s.push_str(&line);
@@ -647,6 +648,27 @@ pub fn export_loaded_tsv_bounded(rows: &[Row], max_bytes: usize) -> (String, usi
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn loaded_tsv_keeps_complete_utf8_rows_at_the_exact_byte_cap() {
+        let row = Row {
+            name: "é\t犬\n".into(),
+            ..Row::default()
+        };
+        let (whole, one) = export_loaded_tsv_bounded(std::slice::from_ref(&row), usize::MAX);
+        assert_eq!(one, 1);
+        assert!(whole.contains("é 犬 "));
+        assert_eq!(whole.lines().count(), 2);
+        let (exact, exact_count) =
+            export_loaded_tsv_bounded(&[row.clone(), row.clone()], whole.len());
+        assert_eq!((exact, exact_count), (whole.clone(), 1));
+        let (rejected, rejected_count) =
+            export_loaded_tsv_bounded(std::slice::from_ref(&row), whole.len() - 1);
+        assert_eq!(
+            (rejected, rejected_count),
+            export_loaded_tsv_bounded(&[], 0)
+        );
+        assert_eq!(rejected_count, 0);
+    }
     #[test]
     fn workspace_rejects_an_unread_tail_without_overwriting_disk() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
