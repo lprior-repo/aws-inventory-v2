@@ -147,11 +147,9 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource::regional_inventory(
+    proton_list(
         "ListComponents",
         "components",
-        Id::Arn("arn"),
-        Some(("nextToken", "nextToken")),
         &[
             "arn",
             "name",
@@ -162,21 +160,15 @@ const RESOURCES: &[Resource] = &[
             "lastAttemptedDeploymentId",
             "lastSucceededDeploymentId",
         ],
-        None,
     ),
-    Resource::regional_inventory(
+    proton_list(
         "ListEnvironmentTemplates",
         "templates",
-        Id::Arn("arn"),
-        Some(("nextToken", "nextToken")),
         &["arn", "name", "displayName"],
-        None,
     ),
-    Resource::regional_inventory(
+    proton_list(
         "ListEnvironments",
         "environments",
-        Id::Arn("arn"),
-        Some(("nextToken", "nextToken")),
         &[
             "arn",
             "name",
@@ -189,21 +181,15 @@ const RESOURCES: &[Resource] = &[
             "lastAttemptedDeploymentId",
             "lastSucceededDeploymentId",
         ],
-        None,
     ),
-    Resource::regional_inventory(
+    proton_list(
         "ListRepositories",
         "repositories",
-        Id::Arn("arn"),
-        Some(("nextToken", "nextToken")),
         &["arn", "name", "connectionArn"],
-        None,
     ),
-    Resource::regional_inventory(
+    proton_list(
         "ListServiceInstances",
         "serviceInstances",
-        Id::Arn("arn"),
-        Some(("nextToken", "nextToken")),
         &[
             "arn",
             "name",
@@ -214,29 +200,20 @@ const RESOURCES: &[Resource] = &[
             "lastAttemptedDeploymentId",
             "lastSucceededDeploymentId",
         ],
-        None,
     ),
-    Resource::regional_inventory(
+    proton_list(
         "ListServiceTemplates",
         "templates",
-        Id::Arn("arn"),
-        Some(("nextToken", "nextToken")),
         &["arn", "name", "displayName"],
-        None,
     ),
-    Resource::regional_inventory(
+    proton_list(
         "ListServices",
         "services",
-        Id::Arn("arn"),
-        Some(("nextToken", "nextToken")),
         &["arn", "name", "templateName", "status"],
-        None,
     ),
-    Resource::regional_inventory(
+    proton_list(
         "ListEnvironmentAccountConnections",
         "environmentAccountConnections",
-        Id::Arn("arn"),
-        Some(("nextToken", "nextToken")),
         &[
             "arn",
             "id",
@@ -245,43 +222,49 @@ const RESOURCES: &[Resource] = &[
             "environmentName",
             "status",
         ],
-        None,
     ),
-    Resource {
-        operation: "ListEnvironmentTemplateVersions",
-        items: "templateVersions",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &[
-            "arn",
-            "templateName",
-            "majorVersion",
-            "minorVersion",
-            "status",
-        ],
-        tags: None,
-        bindings: &[("templateName", "ListEnvironmentTemplates", "name")],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListServiceTemplateVersions",
-        items: "templateVersions",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &[
-            "arn",
-            "templateName",
-            "majorVersion",
-            "minorVersion",
-            "status",
-        ],
-        tags: None,
-        bindings: &[("templateName", "ListServiceTemplates", "name")],
-        fixed: &[],
-    },
+    template_versions(
+        "ListEnvironmentTemplateVersions",
+        &[("templateName", "ListEnvironmentTemplates", "name")],
+    ),
+    template_versions(
+        "ListServiceTemplateVersions",
+        &[("templateName", "ListServiceTemplates", "name")],
+    ),
 ];
+
+const fn proton_list(
+    operation: &'static str,
+    items: &'static str,
+    query: &'static [&'static str],
+) -> Resource {
+    Resource::regional_inventory(
+        operation,
+        items,
+        Id::Arn("arn"),
+        Some(("nextToken", "nextToken")),
+        query,
+        None,
+    )
+}
+
+const TEMPLATE_VERSION_FIELDS: &[&str] = &[
+    "arn",
+    "templateName",
+    "majorVersion",
+    "minorVersion",
+    "status",
+];
+
+const fn template_versions(
+    operation: &'static str,
+    bindings: &'static [(&'static str, &'static str, &'static str)],
+) -> Resource {
+    Resource {
+        bindings,
+        ..proton_list(operation, "templateVersions", TEMPLATE_VERSION_FIELDS)
+    }
+}
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let mut service = compile("proton", GROUPS, RESOURCES)?;
