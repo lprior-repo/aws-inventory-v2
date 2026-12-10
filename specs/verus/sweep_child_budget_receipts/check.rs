@@ -125,6 +125,9 @@ fn main() -> Check {
     let repo = env::current_dir()?.canonicalize()?;
     let suite = repo.join(SUITE);
     let source = repo.join(SOURCE);
+    let kernel = source.with_file_name("charge_math.rs");
+    let flux_root = PathBuf::from(required_env("FLUX_SYSROOT")?).canonicalize()?;
+    let flux_home = PathBuf::from(required_env("FLUX_RUSTUP_HOME")?).canonicalize()?;
     let jar = PathBuf::from(required_env("TLA2TOOLS_JAR")?).canonicalize()?;
     let verus = PathBuf::from(required_env("VERUS_BIN")?).canonicalize()?;
     let home = PathBuf::from(required_env("VERUS_RUSTUP_HOME")?).canonicalize()?;
@@ -133,7 +136,7 @@ fn main() -> Check {
     for (path, hash) in [
         (
             source.as_path(),
-            "475330e543bac23c2de56a193076c4c41359bb35770eabd10206fb473aa9a6a7",
+            "2d4008e5e2a3638299e4770e458b283a4ab865f523c9f871ffdb032de4e537c1",
         ),
         (
             jar.as_path(),
@@ -150,6 +153,31 @@ fn main() -> Check {
     ] {
         pin(work, path, hash)?;
     }
+    for (name, digest) in [
+        (
+            "sysroot.toml",
+            "637d05aaaebece74bd20e684ed17d51f6e6aefef689af3c9e037f88489b623b4",
+        ),
+        (
+            "bin/flux",
+            "35e45e83b4e640a3999798e13adc3955fe7fc8b699b2af7653d530442406808e",
+        ),
+        (
+            "bin/flux-driver",
+            "1de7e4dbab600ed733d94e754d4149b616e8d8e8602d9e80cedbdda6cdec31c6",
+        ),
+        (
+            "bin/fixpoint",
+            "80ed83c138d93fbefa46e0faab3dfa026cae04869b4113d1327771fb0359ade4",
+        ),
+        (
+            "bin/z3",
+            "80ee070b8ffc2fa964b0b879250b2110c47f84c1256a1f9ab76fc7cf95e46292",
+        ),
+    ] {
+        pin(work, &flux_root.join(name), digest)?;
+    }
+    println!("live charge kernel: {}", kernel.display());
     if !run(work, timed("rustc").arg("--version"), 0, &[])?.starts_with("rustc 1.100.0 ") {
         return Err("unexpected native Rust version".into());
     }
@@ -188,41 +216,34 @@ fn main() -> Check {
         &["Invariant Exact is violated"],
     )?;
 
-    let source = fs::read_to_string(source)?;
-    let (_, methods) = source
-        .split_once("    pub(crate) fn charge(")
-        .ok_or("charge anchor missing")?;
-    let (charge, _) = methods
-        .split_once("    pub(crate) fn skip_request(")
-        .ok_or("skip anchor missing")?;
-    let charge = format!("    pub(crate) fn charge({charge}");
-    let mut caps = source.lines().filter(|line| {
-        line.starts_with("pub(crate) const MAX_PAGE_CONTEXT_BYTES: usize = ") && line.ends_with(';')
-    });
-    let cap = caps.next().ok_or("production cap missing")?;
-    if caps.next().is_some() {
-        return Err("multiple production caps".into());
-    }
-    fs::write(work.join("cap.rs"), format!("{cap}\n"))?;
-    let native = fs::read_to_string(suite.join("native.rs"))?;
+    let math = fs::read_to_string(&kernel)?;
+    fs::copy(&source, work.join("context_budget.rs"))?;
+    fs::copy(suite.join("native.rs"), work.join("native.rs"))?;
     for (body, mutant) in [
-        (charge.clone(), false),
+        (math.clone(), false),
         (
             once(
-                &charge,
-                "*total <= MAX_PAGE_CONTEXT_BYTES",
-                "*total < MAX_PAGE_CONTEXT_BYTES",
+                &math,
+                "if used <= cap && bytes <= cap - used {",
+                "if used <= cap && bytes < cap - used {",
             )?,
             true,
         ),
     ] {
-        fs::write(
-            work.join("native.rs"),
-            once(&native, "include!(\"charge.rs\");", &body)?,
-        )?;
+        let staged = work.join("charge_math.rs");
+        fs::write(&staged, body)?;
         run(
             work,
-            timed("rustc").args(["--edition=2024", "-o", "native", "native.rs"]),
+            timed("rustc").args([
+                "--edition=2024",
+                "--check-cfg=cfg(test)",
+                "--check-cfg=cfg(flux)",
+                "--check-cfg=cfg(inventory_verus)",
+                "-Dwarnings",
+                "-o",
+                "native",
+                "native.rs",
+            ]),
             0,
             &[],
         )?;
@@ -235,6 +256,49 @@ fn main() -> Check {
         } else if actual != model {
             return Err("native/TLC discrepancy".into());
         }
+
+        let checked_source = if mutant {
+            staged.as_path()
+        } else {
+            kernel.as_path()
+        };
+        let checked_path = checked_source.to_str().ok_or("non-UTF-8 checker path")?;
+        fs::write(
+            work.join("live.rs"),
+            format!("#[path = {checked_path:?}] mod charge_math;\nfn main() {{}}\n"),
+        )?;
+        let mut actual_verus = timed(&verus);
+        actual_verus
+            .env("RUSTUP_HOME", &home)
+            .env("RUSTUP_TOOLCHAIN", "1.100.1");
+        run(
+            work,
+            actual_verus.args(["--edition=2024", "--cfg", "inventory_verus", "live.rs"]),
+            i32::from(mutant),
+            if mutant {
+                &["postcondition not satisfied", "0 verified, 1 errors"][..]
+            } else {
+                &["1 verified, 0 errors"][..]
+            },
+        )?;
+        let mut flux_command = timed(flux_root.join("bin/flux"));
+        flux_command
+            .env("FLUX_SYSROOT", &flux_root)
+            .env("RUSTUP_HOME", &flux_home)
+            .env("RUSTUP_TOOLCHAIN", "nightly-2026-11-23");
+        run(
+            work,
+            flux_command
+                .args(["--edition=2024", "--crate-type=lib", "-Adead_code"])
+                .arg(checked_source)
+                .args(["-o", "flux.rlib"]),
+            i32::from(mutant),
+            if mutant {
+                &["refinement type error", "a postcondition cannot be proved"][..]
+            } else {
+                &["1 checked; 0 trusted; 0 ignored"][..]
+            },
+        )?;
     }
 
     let verifier = || {
@@ -274,5 +338,6 @@ fn main() -> Check {
     )?;
     println!("36 two-charge native/TLC/compiled-Verus receipts agree; TLC 108 distinct.");
     println!("Strict-cap mutation rejected across the three checks.");
+    println!("Live charge kernel proved by Verus and Flux; both reject exact-fill removal.");
     Ok(())
 }
