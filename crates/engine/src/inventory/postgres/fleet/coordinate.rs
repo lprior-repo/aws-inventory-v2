@@ -1,3 +1,4 @@
+use super::lease_expiry::lease_is_live;
 use super::{FleetLease, FleetOwner, state, types};
 use crate::inventory::StoreError;
 use crate::inventory::postgres::{PgStore, accounts, lease};
@@ -111,7 +112,7 @@ fn decide(
         return Err(StoreError::FleetContractMismatch);
     }
     if let Some(current) = &state.current
-        && current.lease_until_ms > state.now
+        && lease_is_live(current.lease_until_ms, state.now)
     {
         if &current.owner != owner {
             return Ok(None);

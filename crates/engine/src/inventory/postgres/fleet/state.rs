@@ -1,3 +1,4 @@
+use super::lease_expiry::lease_is_live;
 use super::{FleetLease, FleetOwner};
 use crate::inventory::StoreError;
 use inventory_core::inventory::AccountId;
@@ -87,11 +88,9 @@ pub(super) async fn require_shared(
 }
 
 fn live(state: State, expected: &FleetLease) -> Result<State, StoreError> {
-    if !state
-        .current
-        .as_ref()
-        .is_some_and(|current| matches(current, expected) && current.lease_until_ms > state.now)
-    {
+    if !state.current.as_ref().is_some_and(|current| {
+        matches(current, expected) && lease_is_live(current.lease_until_ms, state.now)
+    }) {
         return Err(StoreError::FleetLeaseLost);
     }
     Ok(state)
