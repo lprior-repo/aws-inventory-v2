@@ -16,7 +16,7 @@ Official TLC 1.8.0 explores 18,525 generated / 12,350 distinct states, with 6,17
 Run in an exact checkout with pinned Rust and release-verified TLC jar:
 
 ```sh
-TLA2TOOLS_JAR=/path/to/tla2tools.jar PYTHONOPTIMIZE=1 python3 specs/tla/ui_drain_projection/check.py
+TLA2TOOLS_JAR=/path/to/tla2tools.jar moon run aws-inventory:formal-ui-drain-projection
 ```
 
 Receipt pin: production protocol blob `4dc3d04844db8a9d011d8ad09a798e465a97758c` at `4dab443bcd953d2a62a06a56b15ee74096411831`. The checker verifies the complete source bytes before including the module. The model abstracts the thread schedule, revision changes during iteration, remaining queue contents across multiple drains, application widget state after dispatch, and event payloads (apart from identity by arrival index). The 64/65 results are targeted native boundary controls rather than exhaustive TLC at production capacity. No live GUI, SQL, or Verus claim.

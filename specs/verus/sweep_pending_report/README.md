@@ -39,3 +39,6 @@ with its separate Rust 1.100.1:
 The production guard yields 36 generated / 24 distinct states, 12 receipts.
 The permissive guard mutates only the expected four nonzero/unlatched native
 receipts, violates TLC's `Reportability`, and fails the Verus postcondition.
+
+The standalone Rust launcher checks the SHA-256 pins using `sha256sum`
+and bounds each local tool invocation with `timeout`.

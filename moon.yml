@@ -32,9 +32,9 @@ tasks:
   formal-fleet-claim-decision:
     command: [python3, specs/verus/fleet_claim_decision/check.py]
   formal-graph-tag-page-budget:
-    command: [python3, specs/verus/graph_tag_page_budget/check.py]
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, graph-tag-page-budget]
   formal-ui-drain-projection:
-    command: [python3, specs/tla/ui_drain_projection/check.py]
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, ui-drain-projection]
   formal-fleet-lease-receipts:
     command: [python3, specs/verus/fleet_lease_receipts/check.py]
   formal-catalog-selection-closure:
@@ -81,7 +81,7 @@ tasks:
   formal-sweep-release-fold:
     command: [python3, specs/verus/sweep_release_bridge/check_fold.py]
   formal-fleet-monitor-join:
-    command: [python3, specs/tla/fleet_monitor_join_receipts/check.py]
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, fleet-monitor-join]
     options:
       cache: false
   formal-sweep-child-budget-receipts:
@@ -111,7 +111,7 @@ tasks:
     options:
       cache: false
   formal-sweep-pending-report:
-    command: [python3, specs/verus/sweep_pending_report/check.py]
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, sweep-pending-report]
     options:
       cache: false
   formal-control-job-monitor:
