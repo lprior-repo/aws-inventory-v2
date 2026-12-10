@@ -1,0 +1,35 @@
+import subprocess, sys, tempfile
+from pathlib import Path
+from shutil import copyfile
+
+native = [
+    ('bypass-finish', '        snapshot.finish().await?;\n        return client.delete_node', '        return client.delete_node'),
+    ('premature-ack', '        client.delete_node(key).await.map_err(entry_graph_error)?;', '        store.ack_projection(ProjectionAck::new(key.clone(), entry.revision)?).await?;\n        client.delete_node(key).await.map_err(entry_graph_error)?;'),
+    ('tombstone-opens', '    if entry.deleted {\n        client.delete_node', '    if entry.deleted {\n        let _snapshot = store.begin_projection_snapshot().await?;\n        client.delete_node'),
+]
+verus = [
+    ('bypass-finish', 'Phase::Read => State { phase: if outcome == Receipt::Ok { Phase::Finish }', 'Phase::Read => State { phase: if outcome == Receipt::Ok { Phase::Delete }'),
+    ('premature-ack', 'Receipt::Failed => State { phase: Phase::Failed, ..s },', 'Receipt::Failed => State { phase: Phase::Failed, ack_attempt: true, ..s },'),
+    ('tombstone-opens', 'opened: false, finished: false, applied: false', 'opened: tombstone, finished: false, applied: false'),
+]
+def mutate(text, old, new):
+    assert text.count(old) == 1
+    return text.replace(old, new)
+
+exe = Path(sys.argv[1]).resolve()
+for name, old, new in native:
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        copyfile('native.rs', tmp/'native.rs')
+        (tmp/'extracted.inc').write_text(mutate(Path('extracted.inc').read_text(), old, new))
+        subprocess.run([sys.argv[2], '--edition=2024', 'native.rs', '-o', 'native'], cwd=tmp, check=True, timeout=60)
+        r=subprocess.run(['./native'], cwd=tmp, capture_output=True, text=True, timeout=30)
+        assert r.returncode==101 and 'assertion `left == right` failed' in r.stderr, r.stderr
+        print(f'native {name}: trace oracle rejected')
+for name, old, new in verus:
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        (tmp/'adapter_verus.rs').write_text(mutate(Path('adapter_verus.rs').read_text(), old, new))
+        r=subprocess.run([str(exe), 'adapter_verus.rs'], cwd=tmp, capture_output=True, text=True, timeout=30)
+        assert r.returncode==1 and 'postcondition not satisfied' in r.stderr, (r.stderr,r.stdout)
+        print(f'Verus {name}: inductive postcondition rejected')
