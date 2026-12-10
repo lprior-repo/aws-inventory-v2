@@ -13,6 +13,18 @@ const RESOURCE_ORDER: &str = " ORDER BY r.account COLLATE \"C\",r.region COLLATE
 const NODE_EDGES: &str = "((from_account,from_region,from_kind,from_id)=($1,$2,$3,$4) OR (to_account,to_region,to_kind,to_id)=($1,$2,$3,$4))";
 const EDGE_PAGE: &str = " AND ($5::text IS NULL OR (from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\")>($5,$6,$7,$8,$9,$10,$11,$12,$13,$14)) ORDER BY from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\" LIMIT $15";
 
+const EDGE_FIRST_OUT: &str = r#"SELECT * FROM ((SELECT * FROM inventory.edges WHERE
+    (from_account,from_region,from_kind,from_id)=($1,$2,$3,$4)
+    AND (from_account COLLATE "C",from_region COLLATE "C",from_kind COLLATE "C",from_id COLLATE "C")=($1,$2,$3,$4)"#;
+const EDGE_FIRST_IN: &str = r#") UNION ALL (SELECT * FROM inventory.edges WHERE
+    (to_account,to_region,to_kind,to_id)=($1,$2,$3,$4)
+    AND (to_account COLLATE "C",to_region COLLATE "C",to_kind COLLATE "C",to_id COLLATE "C")=($1,$2,$3,$4)
+    AND (from_account,from_region,from_kind,from_id)<>($1,$2,$3,$4)"#;
+const EDGE_FIRST_ORDER: &str = r#" ORDER BY
+    from_account COLLATE "C",from_region COLLATE "C",from_kind COLLATE "C",from_id COLLATE "C",
+    to_account COLLATE "C",to_region COLLATE "C",to_kind COLLATE "C",to_id COLLATE "C",
+    relation COLLATE "C",source COLLATE "C" LIMIT $5"#;
+
 fn metadata_query() -> sqlx::QueryBuilder<Postgres> {
     let mut query = sqlx::QueryBuilder::new(METADATA_COLUMNS);
     query.push(RESOURCE_SOURCE).push(METADATA_JOINS);
@@ -272,6 +284,9 @@ pub(super) async fn fetch_node_edges(
     node: &GraphNode,
     request: &EdgePageRequest,
 ) -> Result<Vec<GraphEdge>, StoreError> {
+    if request.after.is_none() {
+        return fetch_node_edges_first(tx, node, request.limit).await;
+    }
     let mut builder = sqlx::QueryBuilder::<Postgres>::new("SELECT * FROM inventory.edges WHERE ");
     builder.push(NODE_EDGES).push(EDGE_PAGE);
     let cursor = request.after.as_ref().map(|cursor| &cursor.edge);
@@ -287,6 +302,27 @@ pub(super) async fn fetch_node_edges(
         .bind(cursor.map(|v| v.relation.as_str()))
         .bind(cursor.map(|v| v.provenance.as_str()))
         .bind(page_limit(request.limit)?)
+        .fetch_all(&mut **tx)
+        .await?;
+    rows.into_iter().map(decode_edge).collect()
+}
+
+async fn fetch_node_edges_first(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &GraphNode,
+    limit: usize,
+) -> Result<Vec<GraphEdge>, StoreError> {
+    // Bound each ordered direction before the final merge; a self-edge belongs
+    // to the outgoing leg only, including all its distinct provenance rows.
+    let mut builder = sqlx::QueryBuilder::<Postgres>::new(EDGE_FIRST_OUT);
+    builder
+        .push(EDGE_FIRST_ORDER)
+        .push(EDGE_FIRST_IN)
+        .push(EDGE_FIRST_ORDER)
+        .push(")) e")
+        .push(EDGE_FIRST_ORDER);
+    let rows = bind_node(builder.build(), node)
+        .bind(page_limit(limit)?)
         .fetch_all(&mut **tx)
         .await?;
     rows.into_iter().map(decode_edge).collect()
