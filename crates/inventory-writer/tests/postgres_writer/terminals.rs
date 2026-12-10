@@ -427,6 +427,16 @@ async fn durable_mixed_batch_preserves_resumed_tokens_and_continuation_barrier()
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL; isolated PostgreSQL database"]
 async fn durable_mixed_batch_keeps_dedicated_tag_finish_as_an_ordered_barrier() -> TestResult {
+    exercise_dedicated_tag_barrier(false).await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL; isolated PostgreSQL database"]
+async fn durable_mixed_batch_rolls_back_when_dedicated_tag_finish_fails() -> TestResult {
+    exercise_dedicated_tag_barrier(true).await
+}
+
+async fn exercise_dedicated_tag_barrier(reject: bool) -> TestResult {
     use inventory_core::inventory::{
         OperationId, ScopeKey, ServiceId, Tag, TagCoverage, TagObservation,
     };
@@ -483,7 +493,11 @@ async fn durable_mixed_batch_keeps_dedicated_tag_finish_as_an_ordered_barrier() 
             "CREATE TRIGGER writer_test_tag_position BEFORE UPDATE ON inventory.tag_observations                 FOR EACH ROW EXECUTE FUNCTION inventory.writer_test_tag_position()",
         ).execute(&fixture.pool).await?;
 
-        let receipts = fixture.store.commit_work_batch(vec![first, second, dedicated, fourth, fifth, WorkCommit::Page(continuing)])
+        let batch = vec![first, second, dedicated, fourth, fifth, WorkCommit::Page(continuing)];
+        if reject {
+            return reject_dedicated_tag_finish(fixture, batch).await;
+        }
+        let receipts = fixture.store.commit_work_batch(batch)
             .await.map_err(|failure| failure.into_parts().1)?;
         assert_eq!(receipts.len(), 6);
         let trace: Vec<String> = sqlx::query_scalar(
@@ -501,4 +515,48 @@ async fn durable_mixed_batch_keeps_dedicated_tag_finish_as_an_ordered_barrier() 
         assert_eq!(fixture.counts().await?, (1, 1, 6, 1));
         Ok(())
     }).await
+}
+
+async fn reject_dedicated_tag_finish(fixture: &Fixture, batch: Vec<WorkCommit>) -> TestResult {
+    // Observe the actual updated tag row and earlier flushed work before aborting.
+    // The fixture owner owns both the data and this private failpoint.
+    sqlx::query(
+        "CREATE FUNCTION inventory.writer_test_reject_tag_finish() RETURNS trigger LANGUAGE plpgsql         AS $$ BEGIN             IF OLD.coverage IS DISTINCT FROM 'complete'                 OR OLD.last_complete_at IS DISTINCT FROM 101                 OR NEW.coverage IS DISTINCT FROM 'failed'                 OR NEW.dedicated_coverage IS DISTINCT FROM 'failed'                 OR NEW.observed_at IS DISTINCT FROM 112                 OR NEW.last_complete_at IS DISTINCT FROM 101                 OR (SELECT array_agg(event ORDER BY position) FROM inventory.writer_test_tag_barrier)                     IS DISTINCT FROM ARRAY['queue:2:2','tags']                 OR (SELECT count(*) FROM inventory.scope_outcomes WHERE observed_at IN(110,111)) <> 2                 OR EXISTS (SELECT 1 FROM inventory.scope_outcomes WHERE observed_at BETWEEN 112 AND 115)             THEN RAISE EXCEPTION 'unexpected dedicated tag rollback witness';             END IF;             RAISE EXCEPTION USING MESSAGE='reject after dedicated tag write', ERRCODE='P0001';         END $$",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    sqlx::query(
+        "CREATE TRIGGER writer_test_reject_tag_finish AFTER UPDATE ON inventory.tag_observations         FOR EACH ROW EXECUTE FUNCTION inventory.writer_test_reject_tag_finish()",
+    )
+    .execute(&fixture.pool)
+    .await?;
+
+    let before = tag_barrier_state(&fixture.pool).await?;
+    let failure = match fixture.store.commit_work_batch(batch).await {
+        Ok(_) => return Err("injected dedicated tag failure did not reject batch".into()),
+        Err(failure) => failure,
+    };
+    let (items, error) = failure.into_parts();
+    assert_eq!(items.len(), 6);
+    let StoreError::Postgres(sqlx::Error::Database(error)) = error else {
+        return Err("expected PostgreSQL failpoint result".into());
+    };
+    assert_eq!(error.code().as_deref(), Some("P0001"));
+    assert_eq!(error.message(), "reject after dedicated tag write");
+
+    // A new pool rules out seeing uncommitted state or stale transaction snapshots.
+    let fresh = PgPool::connect(fixture.database.url()).await?;
+    let after = tag_barrier_state(&fresh).await;
+    fresh.close().await;
+    assert_eq!(after?, before);
+    Ok(())
+}
+
+async fn tag_barrier_state(pool: &PgPool) -> TestResult<String> {
+    // Canonical per-table snapshots retain full key/value contents, not just counts.
+    Ok(sqlx::query_scalar(
+        "SELECT jsonb_build_object(             'queue',(SELECT jsonb_agg(to_jsonb(t) ORDER BY sweep_id,scope_key) FROM inventory.work_queue t),             'outcomes',(SELECT jsonb_agg(to_jsonb(t) ORDER BY sweep_id,scope_key) FROM inventory.scope_outcomes t),             'tokens',(SELECT jsonb_agg(to_jsonb(t) ORDER BY sweep_id,scope_key,digest) FROM inventory.work_tokens t),             'tags',(SELECT jsonb_agg(to_jsonb(t) ORDER BY account,region,kind,id,tag_key) FROM inventory.tags t),             'coverage',(SELECT jsonb_agg(to_jsonb(t) ORDER BY account,region,kind,id) FROM inventory.tag_observations t),             'resources',(SELECT jsonb_agg(to_jsonb(t) ORDER BY account,region,kind,id) FROM inventory.resources t),             'scopes',(SELECT jsonb_agg(to_jsonb(t) ORDER BY account,region,kind,id,scope_key) FROM inventory.resource_scopes t),             'outbox',(SELECT jsonb_agg(to_jsonb(t) ORDER BY resource_key) FROM inventory.projection_outbox t),             'trace',(SELECT jsonb_agg(event ORDER BY position) FROM inventory.writer_test_tag_barrier)         )::text",
+    )
+    .fetch_one(pool)
+    .await?)
 }
