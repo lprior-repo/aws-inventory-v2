@@ -22,6 +22,49 @@ pub fn registry(count: u32, first_table: Option<&str>) -> TestResult<(SchemaRegi
     )
 }
 
+#[allow(dead_code, reason = "shared writer tag barrier test fixture")]
+pub fn tag_registry() -> TestResult<SchemaRegistry> {
+    let mut root = base(2, Vec::new())?;
+    map_mut(&mut root)?.insert(
+        Key::Field(CatalogKey::Services.field()?),
+        Value::List(vec![model::encoded_tag_service()?]),
+    );
+    let mut ext = extension(2, None, |index| {
+        let mut plan = model::plan(index)?;
+        if index == 1 {
+            let fields = map_mut(&mut plan)?;
+            fields.insert(key(3)?, Value::Text("AWS::Example::Kind0".into()));
+            fields.insert(
+                key(6)?,
+                wire([(1, Value::Int(2)), (2, Value::List(Vec::new()))])?,
+            );
+            fields.insert(key(19)?, Value::Int(2));
+            fields.insert(
+                key(12)?,
+                wire([
+                    (1, Value::Int(3)),
+                    (
+                        2,
+                        Value::List(vec![wire([
+                            (1, Value::Text("ListThings0".into())),
+                            (2, Value::Null),
+                        ])?]),
+                    ),
+                    (
+                        4,
+                        wire([(1, Value::Int(1)), (2, Value::List(vec![Value::Int(4)]))])?,
+                    ),
+                ])?,
+            );
+        }
+        Ok(plan)
+    })?;
+    let tables = map_mut(&mut ext)?;
+    tables.insert(key(3)?, values(1, |index| schema(index, None))?);
+    tables.insert(key(5)?, values(1, coverage)?);
+    seal(root, ext).map(|(registry, _)| registry)
+}
+
 #[allow(
     dead_code,
     reason = "shared fixture module compiled into separate test targets"

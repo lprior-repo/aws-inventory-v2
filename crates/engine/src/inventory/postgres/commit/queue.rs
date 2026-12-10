@@ -1,6 +1,6 @@
 mod terminal;
 
-pub(super) use terminal::advance_empty;
+pub(super) use terminal::{advance_empty, advance_terminal_run};
 
 use super::super::work::seed;
 use crate::inventory::work::transitions::encode_scope;

@@ -9,8 +9,8 @@ use crate::support::{self, TestResult};
 use inventory_core::inventory::{AccountId, Kind, Observation, ResourceId, ResourceKey};
 use inventory_core::record::{Exclusions, FieldId, Key, Record, Value};
 use inventory_engine::inventory::{
-    BatchCommit, DatabaseUrl, FleetLease, FleetOwner, PgStore, PgWriteConfig, StoreError, SweepId,
-    WorkLease,
+    BatchCommit, DatabaseUrl, FleetLease, FleetOwner, PgStore, PgWriteConfig, SchemaRegistry,
+    StoreError, SweepId, WorkLease,
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use inventory_writer::{Writer, WriterOptions};
@@ -29,9 +29,13 @@ struct Fixture {
 
 impl Fixture {
     async fn new(config: PgWriteConfig) -> TestResult<Self> {
+        let (registry, _) = support::catalog::registry(1, None)?;
+        Self::with_registry(config, registry).await
+    }
+
+    async fn with_registry(config: PgWriteConfig, registry: SchemaRegistry) -> TestResult<Self> {
         let database = TestDatabase::create(&admin_url()?).await?;
         let url = DatabaseUrl::parse(database.url())?;
-        let (registry, _) = support::catalog::registry(1, None)?;
         let store = Arc::new(PgStore::create(&url, registry, config).await?);
         let pool = PgPool::connect(database.url()).await?;
         Ok(Self {
@@ -109,7 +113,10 @@ async fn run_config(
     config: PgWriteConfig,
     check: impl AsyncFn(&Fixture) -> TestResult,
 ) -> TestResult {
-    let fixture = Fixture::new(config).await?;
+    run_fixture(Fixture::new(config).await?, check).await
+}
+
+async fn run_fixture(fixture: Fixture, check: impl AsyncFn(&Fixture) -> TestResult) -> TestResult {
     let result = check(&fixture).await;
     tokio::task::yield_now().await;
     let cleanup = fixture.finish().await;

@@ -1,4 +1,4 @@
-use super::{Item, Prepared};
+use super::{Input, Item};
 use crate::inventory::StoreError;
 use sqlx::{Postgres, Transaction};
 
@@ -18,13 +18,13 @@ const ADVANCE: &str = "WITH input AS MATERIALIZED (\
 
 pub(super) async fn advance(
     tx: &mut Transaction<'_, Postgres>,
-    prepared: &Prepared<'_>,
+    inputs: &[Input<'_>],
 ) -> Result<(), StoreError> {
-    let mut sweeps = Vec::with_capacity(prepared.inputs.len());
-    let mut scopes = Vec::with_capacity(prepared.inputs.len());
-    let mut generations = Vec::with_capacity(prepared.inputs.len());
-    let mut observed = Vec::with_capacity(prepared.inputs.len());
-    for input in &prepared.inputs {
+    let mut sweeps = Vec::with_capacity(inputs.len());
+    let mut scopes = Vec::with_capacity(inputs.len());
+    let mut generations = Vec::with_capacity(inputs.len());
+    let mut observed = Vec::with_capacity(inputs.len());
+    for input in inputs {
         let Item::Page(item) = input.item else {
             return Err(StoreError::Invalid(
                 "page-only terminal advance contains a finish",
@@ -42,7 +42,7 @@ pub(super) async fn advance(
         .bind(observed)
         .fetch_one(&mut **tx)
         .await?;
-    if usize::try_from(count).ok() != Some(prepared.inputs.len()) {
+    if usize::try_from(count).ok() != Some(inputs.len()) {
         return Err(StoreError::StaleLease);
     }
     Ok(())
