@@ -604,9 +604,11 @@ fn given_a_full_command_queue_when_refreshing_then_the_second_refresh_is_refused
 -> Result<(), Box<dyn std::error::Error>> {
     let worker = OperationsWorker::start(SignalToUI::default())?;
     worker.refresh("sweep-1".to_owned(), 1, view(OutcomeFilter::All, ""))?;
-    let Err(error) = worker.refresh("sweep-2".to_owned(), 2, view(OutcomeFilter::All, "")) else {
+    let Err(TrySendError::Full(Command::Refresh { request, .. })) =
+        worker.refresh("sweep-2".to_owned(), 2, view(OutcomeFilter::All, ""))
+    else {
         return Err("a second refresh must be refused while the first is queued".into());
     };
-    assert_eq!(error, "An operations refresh is already queued");
+    assert_eq!(request, 2);
     Ok(())
 }

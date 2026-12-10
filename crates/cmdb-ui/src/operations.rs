@@ -621,15 +621,21 @@ impl OperationsPanel {
         {
             self.worker = None;
         }
-        let started = match self.worker.as_mut() {
-            Some(worker) => worker.refresh(target, request, self.queue_view.clone()),
-            None => OperationsWorker::start(SignalToUI::default()).and_then(|worker| {
-                let outcome = worker.refresh(target, request, self.queue_view.clone());
-                self.worker = Some(worker);
-                outcome
-            }),
+        let worker = match self.worker.as_mut() {
+            Some(worker) => worker,
+            None => match OperationsWorker::start(SignalToUI::default()) {
+                Ok(worker) => self.worker.insert(worker),
+                Err(reason) => {
+                    // The operating system refused the thread. Nothing was
+                    // queued, so there is nothing to retry; report the reason.
+                    self.state = OperationsState::Error(reason);
+                    self.loaded = true;
+                    self.sync(cx);
+                    return;
+                }
+            },
         };
-        match started {
+        match worker.refresh(target, request, self.queue_view.clone()) {
             Ok(()) => {
                 self.next_request = request;
                 self.in_flight = Some(request);
