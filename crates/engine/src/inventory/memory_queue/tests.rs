@@ -395,3 +395,54 @@ fn expired_backlog_is_promoted_once_then_claimed_by_scope_priority() -> TestResu
     check_expiry_index(&queue);
     Ok(())
 }
+
+#[test]
+fn region_exclusions_drain_without_counting_as_incomplete() -> TestResult {
+    let mut queue = fixture(4, 10, 8_192)?;
+    let mut preseed = work(&queue, "PreseedExcluded", None)?;
+    preseed.mark_region_unavailable();
+    queue.seed(&[preseed])?;
+
+    assert_eq!(queue.summary(&queue.sweep)?.work_pending, 0);
+    assert_eq!(queue.summary(&queue.sweep)?.unobserved_scopes, 0);
+    assert!(
+        queue
+            .claim(&queue.sweep.clone(), 1, 20, 1, false)?
+            .is_empty()
+    );
+
+    queue.seed(&[work(&queue, "LateExcluded", None)?])?;
+    let late = claim_one(&mut queue, 2)?;
+    assert_eq!(late.scope().operation().as_str(), "LateExcluded");
+    queue.finish(
+        &late,
+        3,
+        ScopeOutcome::Unobserved,
+        Some(WorkSpec::REGION_UNAVAILABLE_DETAIL),
+    )?;
+    assert_eq!(queue.summary(&queue.sweep)?.work_pending, 0);
+    assert_eq!(queue.summary(&queue.sweep)?.unobserved_scopes, 0);
+    assert!(
+        queue
+            .claim(&queue.sweep.clone(), 4, 20, 1, false)?
+            .is_empty()
+    );
+
+    queue.seed(&[work(&queue, "OrdinaryUnobserved", None)?])?;
+    let ordinary = claim_one(&mut queue, 5)?;
+    assert_eq!(ordinary.scope().operation().as_str(), "OrdinaryUnobserved");
+    queue.finish(
+        &ordinary,
+        6,
+        ScopeOutcome::Unobserved,
+        Some("AWS service endpoint does not exist in this Region (DNS NXDOMAIN)"),
+    )?;
+    let summary = queue.summary(&queue.sweep)?;
+    assert_eq!((summary.work_pending, summary.unobserved_scopes), (0, 1));
+    assert!(
+        queue
+            .claim(&queue.sweep.clone(), 7, 20, 1, false)?
+            .is_empty()
+    );
+    Ok(())
+}

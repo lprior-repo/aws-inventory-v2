@@ -1,4 +1,50 @@
 use super::support::*;
+use std::collections::BTreeMap;
+
+const MESH: &[&str] = &["meshName", "meshOwner"];
+const NEXT: Option<(&str, &str)> = Some(("nextToken", "nextToken"));
+
+fn expand_arn(
+    parent: &str,
+    members: &[&str],
+    items: &str,
+    arn: &str,
+    paging: Option<(&str, &str)>,
+) -> Result<OperationOverlay, NameError> {
+    let bind = members
+        .iter()
+        .map(|member| {
+            Ok((
+                path(member)?,
+                Binding::From {
+                    operation: name(parent)?,
+                    path: path(member)?,
+                },
+            ))
+        })
+        .collect::<Result<BTreeMap<_, _>, NameError>>()?;
+    Ok(OperationOverlay {
+        class: Some(OverlayClass::Expand),
+        bind,
+        queryable: vec![path(arn)?],
+        ..super::regional_arn(items, arn, paging)?
+    })
+}
+
+fn list_children(
+    parent: &str,
+    members: &[&str],
+    items: &str,
+) -> Result<OperationOverlay, NameError> {
+    expand_arn(parent, members, items, "arn", NEXT)
+}
+
+fn list_arn(items: &str) -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        queryable: vec![path("arn")?],
+        ..super::regional_arn(items, "arn", NEXT)?
+    })
+}
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
@@ -79,27 +125,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "DescribeMesh",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("meshName")?,
-                    Binding::From {
-                        operation: name("ListMeshes")?,
-                        path: path("meshName")?,
-                    },
-                )]
-                .into_iter()
-                .chain([(
-                    path("meshOwner")?,
-                    Binding::From {
-                        operation: name("ListMeshes")?,
-                        path: path("meshOwner")?,
-                    },
-                )])
-                .collect(),
-                queryable: vec![path("metadata.arn")?],
-                ..super::regional_arn("mesh", "metadata.arn", None)?
-            },
+            expand_arn("ListMeshes", MESH, "mesh", "metadata.arn", None)?,
         ),
         reviewed_missing_binding(
             "DescribeRoute",
@@ -128,76 +154,20 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListGatewayRoutes",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [
-                    (
-                        path("meshName")?,
-                        Binding::From {
-                            operation: name("ListVirtualGateways")?,
-                            path: path("meshName")?,
-                        },
-                    ),
-                    (
-                        path("virtualGatewayName")?,
-                        Binding::From {
-                            operation: name("ListVirtualGateways")?,
-                            path: path("virtualGatewayName")?,
-                        },
-                    ),
-                    (
-                        path("meshOwner")?,
-                        Binding::From {
-                            operation: name("ListVirtualGateways")?,
-                            path: path("meshOwner")?,
-                        },
-                    ),
-                ]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("gatewayRoutes", "arn", Some(("nextToken", "nextToken")))?
-            },
+            list_children(
+                "ListVirtualGateways",
+                &["meshName", "virtualGatewayName", "meshOwner"],
+                "gatewayRoutes",
+            )?,
         ),
-        (
-            "ListMeshes",
-            OperationOverlay {
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("meshes", "arn", Some(("nextToken", "nextToken")))?
-            },
-        ),
+        ("ListMeshes", list_arn("meshes")?),
         (
             "ListRoutes",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [
-                    (
-                        path("meshName")?,
-                        Binding::From {
-                            operation: name("ListVirtualRouters")?,
-                            path: path("meshName")?,
-                        },
-                    ),
-                    (
-                        path("virtualRouterName")?,
-                        Binding::From {
-                            operation: name("ListVirtualRouters")?,
-                            path: path("virtualRouterName")?,
-                        },
-                    ),
-                    (
-                        path("meshOwner")?,
-                        Binding::From {
-                            operation: name("ListVirtualRouters")?,
-                            path: path("meshOwner")?,
-                        },
-                    ),
-                ]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("routes", "arn", Some(("nextToken", "nextToken")))?
-            },
+            list_children(
+                "ListVirtualRouters",
+                &["meshName", "virtualRouterName", "meshOwner"],
+                "routes",
+            )?,
         ),
         (
             "ListTagsForResource",
@@ -205,27 +175,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListVirtualGateways",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("meshName")?,
-                    Binding::From {
-                        operation: name("ListMeshes")?,
-                        path: path("meshName")?,
-                    },
-                )]
-                .into_iter()
-                .chain([(
-                    path("meshOwner")?,
-                    Binding::From {
-                        operation: name("ListMeshes")?,
-                        path: path("meshOwner")?,
-                    },
-                )])
-                .collect(),
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("virtualGateways", "arn", Some(("nextToken", "nextToken")))?
-            },
+            list_children("ListMeshes", MESH, "virtualGateways")?,
         ),
     ])
 }
@@ -234,75 +184,15 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         (
             "ListVirtualNodes",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("meshName")?,
-                    Binding::From {
-                        operation: name("ListMeshes")?,
-                        path: path("meshName")?,
-                    },
-                )]
-                .into_iter()
-                .chain([(
-                    path("meshOwner")?,
-                    Binding::From {
-                        operation: name("ListMeshes")?,
-                        path: path("meshOwner")?,
-                    },
-                )])
-                .collect(),
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("virtualNodes", "arn", Some(("nextToken", "nextToken")))?
-            },
+            list_children("ListMeshes", MESH, "virtualNodes")?,
         ),
         (
             "ListVirtualRouters",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("meshName")?,
-                    Binding::From {
-                        operation: name("ListMeshes")?,
-                        path: path("meshName")?,
-                    },
-                )]
-                .into_iter()
-                .chain([(
-                    path("meshOwner")?,
-                    Binding::From {
-                        operation: name("ListMeshes")?,
-                        path: path("meshOwner")?,
-                    },
-                )])
-                .collect(),
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("virtualRouters", "arn", Some(("nextToken", "nextToken")))?
-            },
+            list_children("ListMeshes", MESH, "virtualRouters")?,
         ),
         (
             "ListVirtualServices",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("meshName")?,
-                    Binding::From {
-                        operation: name("ListMeshes")?,
-                        path: path("meshName")?,
-                    },
-                )]
-                .into_iter()
-                .chain([(
-                    path("meshOwner")?,
-                    Binding::From {
-                        operation: name("ListMeshes")?,
-                        path: path("meshOwner")?,
-                    },
-                )])
-                .collect(),
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("virtualServices", "arn", Some(("nextToken", "nextToken")))?
-            },
+            list_children("ListMeshes", MESH, "virtualServices")?,
         ),
         reviewed_missing_binding(
             "TagResource",
