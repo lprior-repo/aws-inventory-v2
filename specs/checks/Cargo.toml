@@ -92,3 +92,7 @@ path = "../verus/pg_authority_pages/check.rs"
 [[bin]]
 name = "pg-work-deadline"
 path = "../verus/pg_work_deadline/check.rs"
+
+[[bin]]
+name = "snapshot-retry-admission"
+path = "../tla/snapshot_temp_owner/check_retry.rs"

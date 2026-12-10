@@ -72,6 +72,25 @@ async fn output_lock_rejects_simultaneous_owners_and_reopens_after_drop() -> Tes
 }
 
 #[tokio::test]
+async fn existing_output_is_checked_under_the_output_lock() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let paths = Paths::new(&directory.path().join("export.jsonl")).await?;
+    let lock_path = super::files::suffix(&paths.output, ".lock");
+    tokio::fs::write(&paths.output, b"existing artifact").await?;
+    assert!(!lock_path.exists());
+
+    assert!(matches!(
+        paths.lock_unpublished().await,
+        Err(ReadError::OutputExists)
+    ));
+    assert!(lock_path.is_file(), "export must acquire before checking output");
+    let _fresh_lock = paths.lock().await?;
+    assert_eq!(tokio::fs::read(&paths.output).await?, b"existing artifact");
+    assert!(!paths.partial().exists() && !paths.checkpoint.exists());
+    Ok(())
+}
+
+#[tokio::test]
 async fn dropping_a_snapshot_discards_only_its_own_staging_file() -> TestResult {
     let directory = tempfile::tempdir()?;
     let output = directory.path().join("export.jsonl");

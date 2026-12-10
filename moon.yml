@@ -136,5 +136,7 @@ tasks:
     command: [python3, specs/verus/export_byte_budget/check.py]
   formal-pg-work-deadline:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, pg-work-deadline]
+  formal-snapshot-retry-admission:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, snapshot-retry-admission]
     options:
       cache: false

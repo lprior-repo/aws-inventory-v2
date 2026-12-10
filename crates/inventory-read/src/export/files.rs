@@ -91,6 +91,14 @@ impl Paths {
         Ok(Lock { _file: file })
     }
 
+    pub async fn lock_unpublished(&self) -> Result<Lock, ReadError> {
+        // Another publisher can make the output visible before releasing
+        // this lock. Observe absence only while holding the returned lock.
+        let lock = self.lock().await?;
+        require_absent(&self.output).await?;
+        Ok(lock)
+    }
+
     pub async fn publish(self, lock: Lock) -> Result<(), ReadError> {
         // Once publication begins, neither dropping the caller nor a new
         // export can interrupt the link, durability barrier, and cleanup.
