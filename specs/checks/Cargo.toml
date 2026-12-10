@@ -48,3 +48,11 @@ path = "../verus/export_checkpoint_shape/check.rs"
 [[bin]]
 name = "control-job-monitor"
 path = "../verus/control_job_monitor/check.rs"
+
+[[bin]]
+name = "sweep-page-cancel-receipts"
+path = "../verus/sweep_page_cancel_receipts/check.rs"
+
+[[bin]]
+name = "graph-rebuild-probe-receipts"
+path = "../verus/graph_rebuild_probe_receipts/check.rs"

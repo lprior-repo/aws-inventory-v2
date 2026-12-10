@@ -26,12 +26,9 @@ inputs use fixtures, not database or AWS I/O. Verus proves the bounded
 adapter, and does not directly verify asynchronous production Rust.
 No production source or existing model changes required.
 
-From repo root after adding this directory as
-`specs/verus/sweep_page_cancel_receipts`, use the pinned official TLC jar,
-Verus executable, its isolated 1.100.1 Rustup home, and native Rust 1.100:
-
-```sh
-TLA2TOOLS_JAR=/abs/tla.jar VERUS_BIN=/abs/verus \
-VERUS_RUSTUP_HOME=/abs/verus-rustup \
-python3 specs/verus/sweep_page_cancel_receipts/check.py
-```
+Run `moon run :formal-sweep-page-cancel-receipts` from the checkout root.
+The standalone Rust launcher uses `sha256sum` to verify pinned tool and
+production snippet inputs, and `timeout` to bound each tool invocation.
+Set `TLA2TOOLS_JAR`, `VERUS_BIN` (actual executable beside `rust_verify`),
+and `VERUS_RUSTUP_HOME` to the pinned official TLC and Verus installations.
+Use ordinary Rust 1.100.0 and the separate Verus Rust toolchain 1.100.1.
