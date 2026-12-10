@@ -77,9 +77,9 @@ tasks:
   formal-control-recovery:
     command: [python3, specs/verus/control_recovery_bridge/check.py]
   formal-sweep-release:
-    command: [python3, specs/verus/sweep_release_bridge/check.py]
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, check-sweep-release, --, result]
   formal-sweep-release-fold:
-    command: [python3, specs/verus/sweep_release_bridge/check_fold.py]
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, check-sweep-release, --, fold]
   formal-fleet-monitor-join:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, fleet-monitor-join]
     options:

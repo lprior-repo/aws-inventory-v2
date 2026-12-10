@@ -48,3 +48,9 @@ hard error with a later one. The production model and application source are
 unchanged. This establishes one local transition relation, not order of future
 polls, cancellation timing, lease ownership, or whether a database release
 committed when its reply did not arrive.
+
+The two Moon tasks run one standalone Rust checker in `result` and `fold`
+modes. It pins the exact original snippets before projection, and uses
+`sha256sum` and `timeout` for pin verification and bounded tool execution.
+Set `VERUS_RUSTUP_HOME` to the Verus Rust 1.100.1 installation and use the
+actual pinned `VERUS_BIN` beside `rust_verify`; native Rust stays at 1.100.0.
