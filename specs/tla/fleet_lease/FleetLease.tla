@@ -26,10 +26,8 @@ CONSTANTS
     MaxEpoch,     \* epoch bound (state-space bound; ClaimFresh disabled at the bound)
     SameOwnerReclaim, \* TRUE: ClaimExisting enabled (one owner UUID per PgRunner, runner.rs:113,
                       \* so a later job in the same process re-claims a retained live lease)
-    DrainFenced   \* FALSE (the Rust code): page commits in ANY host phase (Held or Draining) are
-                  \*        fenced only by work-item leases (wrapper.rs:85 commit_page ->
-                  \*        commit/validation.rs:7), which this model abstracts. Commits take no FleetLease.
-                  \* TRUE (hypothetical fix): page commits also require the live coordinator fence.
+    DrainFenced   \* FALSE: historical unfenced-write control.
+                  \* TRUE: abstract post-takeover exclusion for current guarded writes.
 
 ASSUME /\ L = 3 * C
        /\ C >= 1

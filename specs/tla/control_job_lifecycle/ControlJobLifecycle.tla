@@ -83,6 +83,13 @@ Init ==
 \* transaction (line 28). recover() (lease.rs:92-119): running + cancel requested
 \* -> cancelled; running + attempt>=max -> failed; otherwise -> queued (the
 \* finished_ms CASE at lease.rs:116 clears finished for queued rows).
+RecoveryDecision(cancelled, attempt, budget) ==
+    IF cancelled
+    THEN [state |-> "cancelled", event |-> "recovered_cancelled", code |-> "cancelled"]
+    ELSE IF attempt >= budget
+         THEN [state |-> "failed", event |-> "recovery_exhausted", code |-> "recovery_exhausted"]
+         ELSE [state |-> "queued", event |-> "recovered", code |-> "worker_lost"]
+
 Acquire(p) ==
     /\ ~live
     /\ epoch < MaxEpoch
@@ -93,8 +100,7 @@ Acquire(p) ==
     /\ lease' = [lease EXCEPT ![p] = epoch + 1]
     /\ st' = [s \in Seqs |->
                 IF st[s] = "running"
-                THEN IF creq[s] THEN "cancelled"
-                     ELSE IF att[s] >= MaxAttempt THEN "failed" ELSE "queued"
+                THEN RecoveryDecision(creq[s], att[s], MaxAttempt).state
                 ELSE st[s]]
     /\ fin' = [s \in Seqs |-> IF st[s] = "running" THEN (st'[s] \in Terminal) ELSE fin[s]]
     /\ jep' = [s \in Seqs |-> IF st[s] = "running" THEN 0 ELSE jep[s]]

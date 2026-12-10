@@ -1,0 +1,47 @@
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum ApiError { Cancelled, Timeout, Denied(String) }
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum SweepError { Api(ApiError), Operation(&'static str), ShutdownIncomplete { phase: &'static str } }
+
+impl From<ApiError> for SweepError {
+    fn from(value: ApiError) -> Self { Self::Api(value) }
+}
+type Work = Result<u64, SweepError>;
+
+fn classify(result: Work) -> Work {
+    PRODUCTION_MATCH
+}
+
+fn category(value: &Work) -> &'static str {
+    match value {
+        Ok(_) => "Ok",
+        Err(SweepError::Api(ApiError::Cancelled)) => "Cancelled",
+        Err(SweepError::ShutdownIncomplete { phase: "page drain" }) => "DrainTimeout",
+        Err(_) => "WorkError",
+    }
+}
+
+fn main() {
+    let cancelled = Err(SweepError::Api(ApiError::Cancelled));
+    let preserved = [
+        Err(SweepError::Operation("first")),
+        Err(SweepError::Operation("second")),
+        Err(SweepError::Api(ApiError::Denied("cancelled".to_owned()))),
+        Err(SweepError::Api(ApiError::Timeout)),
+        Err(SweepError::ShutdownIncomplete { phase: "page drain" }),
+    ];
+    let cases = [(Ok(19), cancelled.clone()), (Ok(87), cancelled.clone()),
+                 (cancelled.clone(), cancelled)]
+        .into_iter().chain(preserved.into_iter().map(|r| (r.clone(), r)));
+    let mut failed = false;
+    for (input, want) in cases {
+        let got = classify(input.clone());
+        println!("{},{}", category(&input), category(&got));
+        if got != want {
+            failed = true;
+            eprintln!("typed receipt mismatch: {input:?}");
+        }
+    }
+    if failed { std::process::exit(2); }
+}

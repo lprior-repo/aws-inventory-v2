@@ -1,0 +1,17 @@
+use vstd::prelude::*;
+verus! {
+enum ApiError { Cancelled, Timeout, Denied(u64) }
+enum SweepError { Api(ApiError), Operation(&'static str), ShutdownIncomplete { phase: u64 }, Other(u64) }
+
+fn classify(result: Result<u64, SweepError>) -> (out: Result<u64, SweepError>)
+    ensures
+        match result {
+            Ok(_) | Err(SweepError::Api(ApiError::Cancelled)) =>
+                out == Err(SweepError::Api(ApiError::Cancelled)),
+            Err(error) => out == Err(error),
+        },
+{
+    PRODUCTION_MATCH
+}
+}
+fn main() {}

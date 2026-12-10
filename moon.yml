@@ -57,3 +57,13 @@ tasks:
       cache: false
   formal-writer-account-barrier:
     command: [python3, specs/tla/writer_account_barrier/check.py]
+  formal-tsv-byte-guard:
+    command: [python3, specs/verus/loaded_tsv_byte_budget/check.py]
+  formal-fleet-live-guard:
+    command: [python3, specs/verus/fleet_lease_live_bridge/run_moon.py]
+  formal-control-recovery:
+    command: [python3, specs/verus/control_recovery_bridge/check.py]
+  formal-sweep-release:
+    command: [python3, specs/verus/sweep_release_bridge/check.py]
+  formal-sweep-release-fold:
+    command: [python3, specs/verus/sweep_release_bridge/check_fold.py]
