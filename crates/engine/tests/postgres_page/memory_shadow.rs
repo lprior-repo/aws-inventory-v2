@@ -133,3 +133,83 @@ async fn staged(mixed: bool) -> TestResult<(MemoryTrace, BTreeSet<ScopeKey>, Opt
     }
     Ok((memory.freeze()?, keys, region))
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn memory_shadow_waits_for_original_publication_fences() -> TestResult {
+    pages::run(async |store, pool, url| check_fence(store, pool, url, Fence::References).await)
+        .await?;
+    pages::run(async |store, pool, url| check_fence(store, pool, url, Fence::Lifecycle).await).await
+}
+
+enum Fence {
+    References,
+    Lifecycle,
+}
+
+async fn check_fence(store: &PgStore, pool: &PgPool, url: &str, fence: Fence) -> TestResult {
+    let (trace, _, _) = staged(false).await?;
+    let (sql, class, object, count) = match fence {
+        Fence::References => ("SELECT pg_advisory_xact_lock(14,2)", 14_i64, 2_i64, 2_i32),
+        Fence::Lifecycle => ("SELECT pg_advisory_xact_lock(14)", 0, 14, 1),
+    };
+    let mut blocked = pool.begin().await?;
+    let _ = sqlx::query(sql).execute(&mut *blocked).await?;
+    let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *blocked)
+        .await?;
+    let publication = store.publish_memory_shadow(trace);
+    tokio::pin!(publication);
+    tokio::select! {
+        waiting = tokio::time::timeout(
+            std::time::Duration::from_secs(4),
+            wait_on_original_fence(pool, class, object, count, blocker),
+        ) => waiting??,
+        early = &mut publication => return Err(format!("publication resolved before its original fence: {early:?}").into()),
+    }
+    let visible: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.sweeps")
+        .fetch_one(pool)
+        .await?;
+    assert_eq!(visible, 0);
+    blocked.commit().await?;
+    let _ = publication.await?;
+    let reader = PgPool::connect(url).await?;
+    let completed: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM inventory.sweeps WHERE completed=1")
+            .fetch_one(&reader)
+            .await?;
+    assert_eq!(completed, 1);
+    reader.close().await;
+    Ok(())
+}
+
+async fn wait_on_original_fence(
+    pool: &PgPool,
+    class: i64,
+    object: i64,
+    count: i32,
+    blocker: i32,
+) -> TestResult {
+    for _ in 0..100 {
+        let waiting: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype='advisory'
+               AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+               AND NOT granted AND classid::bigint=$1 AND objid::bigint=$2 AND objsubid=$3
+               AND $4 = ANY(pg_blocking_pids(pid)))",
+        )
+        .bind(class)
+        .bind(object)
+        .bind(count)
+        .bind(blocker)
+        .fetch_one(pool)
+        .await?;
+        if waiting {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    Err("publication never waited on its original transaction lock".into())
+}
+
+#[path = "memory_shadow/cancellation.rs"]
+mod cancellation;

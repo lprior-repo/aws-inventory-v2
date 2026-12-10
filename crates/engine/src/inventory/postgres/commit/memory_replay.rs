@@ -1,7 +1,7 @@
 mod claims;
 
 use super::{batching, locking, persist_and_drain};
-use crate::inventory::postgres::{PgStore, accounts, completion, lease, outbox, work::seed};
+use crate::inventory::postgres::{PgStore, accounts, completion, outbox, work::seed};
 use crate::inventory::{
     BatchCounts, ChangeStats, MemoryTrace, StoreError, SweepId, WorkCommit, WorkSpec,
     work::transitions::{encode_scope, put_text},
@@ -141,19 +141,18 @@ impl PgStore {
             result = async {
                 // Same lock order as the normal commit plan. Its account-wide
                 // retirement is safe only under the exclusive reference fence.
-                lease::references(&mut tx, true).await?;
-                lease::lock(&mut tx).await?;
+                let mut fences = locking::ShadowFences::acquire(&mut tx).await?;
                 sqlx::query("SET LOCAL synchronous_commit=on")
-                    .execute(&mut *tx)
+                    .execute(&mut **fences.tx())
                     .await?;
-                admit(&mut tx, &trace.account, &trace.sweep, first).await?;
+                admit(fences.tx(), &trace.account, &trace.sweep, first).await?;
                 let mut pending = outbox::Pending::default();
                 let mut stats = self
-                    .replay_shadow(&mut tx, trace, &mut pending, first)
+                    .replay_shadow(&mut fences, trace, &mut pending, first)
                     .await?;
                 let completed = completion::drain(
                     self,
-                    &mut tx,
+                    fences.tx(),
                     &trace.sweep,
                     &trace.account,
                     last,
@@ -161,8 +160,8 @@ impl PgStore {
                 )
                 .await?;
                 completion::add(&mut stats, completed)?;
-                verify(&mut tx, trace).await?;
-                pending.flush(&mut tx).await?;
+                verify(fences.tx(), trace).await?;
+                pending.flush(fences.tx()).await?;
                 Ok::<_, StoreError>(stats)
             } => result,
         };
@@ -279,7 +278,7 @@ impl PgStore {
 
     async fn replay_shadow(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
+        fences: &mut locking::ShadowFences<'_, '_>,
         trace: &mut MemoryTrace,
         pending: &mut outbox::Pending,
         seed_at: i64,
@@ -290,7 +289,7 @@ impl PgStore {
         let mut offset = 0;
         let mut claim_windows = 0usize;
         while offset < work_count {
-            seed_at_offset(tx, &trace.sweep, &mut seeds, offset, seed_at).await?;
+            seed_at_offset(fences.tx(), &trace.sweep, &mut seeds, offset, seed_at).await?;
             let next_seed = seeds.peek().map_or(work_count, |seed| seed.before_item);
             let available = trace
                 .work
@@ -300,7 +299,7 @@ impl PgStore {
             let window = available.get_mut(..len).ok_or(StoreError::Invalid(
                 "invalid bounded memory shadow claim window",
             ))?;
-            let leases = claims::acquire(tx, &trace.sweep, window).await?;
+            let leases = claims::acquire(fences.tx(), &trace.sweep, window).await?;
             claim_windows = claim_windows.saturating_add(1);
             for (work, lease) in window.iter_mut().zip(leases) {
                 match work {
@@ -319,8 +318,7 @@ impl PgStore {
             }) {
                 let prepared = batching::Prepared::work(&self.registry, group)?;
                 let mut plan = locking::Plan::new(&prepared);
-                plan.fallback();
-                let Some(_drains) = plan.acquire(tx, &prepared).await? else {
+                let Some(_drains) = plan.acquire_shadow(fences, &prepared).await? else {
                     return Err(StoreError::Invalid(
                         "memory shadow exclusive lock plan failed",
                     ));
@@ -328,7 +326,8 @@ impl PgStore {
                 // Future seed events are not admitted yet. Queue emptiness at
                 // this point does not permit completion or an outbox flush.
                 let Some(results) =
-                    persist_and_drain(self, tx, &prepared, &mut plan, pending, Vec::new()).await?
+                    persist_and_drain(self, fences.tx(), &prepared, &mut plan, pending, Vec::new())
+                        .await?
                 else {
                     return Err(StoreError::Invalid(
                         "memory shadow exclusive persistence failed",
@@ -354,7 +353,7 @@ impl PgStore {
             claim_statements = claim_windows,
             "memory shadow replay exact lease claim windows"
         );
-        seed_at_offset(tx, &trace.sweep, &mut seeds, work_count, seed_at).await?;
+        seed_at_offset(fences.tx(), &trace.sweep, &mut seeds, work_count, seed_at).await?;
         Ok(stats)
     }
 }

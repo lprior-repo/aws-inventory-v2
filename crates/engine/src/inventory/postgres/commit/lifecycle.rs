@@ -159,6 +159,23 @@ pub(super) async fn acquire<'a>(
     prepared: &'a Prepared<'_>,
     fenced: bool,
 ) -> Result<Lifecycle<'a>, StoreError> {
+    acquire_inner(tx, prepared, fenced, false).await
+}
+
+#[cfg(feature = "memory-shadow")]
+pub(super) async fn acquire_shadow<'a>(
+    fences: &mut super::locking::ShadowFences<'_, '_>,
+    prepared: &'a Prepared<'_>,
+) -> Result<Lifecycle<'a>, StoreError> {
+    acquire_inner(fences.tx(), prepared, true, true).await
+}
+
+async fn acquire_inner<'a>(
+    tx: &mut Transaction<'_, Postgres>,
+    prepared: &'a Prepared<'_>,
+    fenced: bool,
+    preheld: bool,
+) -> Result<Lifecycle<'a>, StoreError> {
     let definite_transition = prepared.inputs.iter().any(|input| {
         input.item.done()
             || input
@@ -169,10 +186,12 @@ pub(super) async fn acquire<'a>(
     if !definite_transition && !terminal(tx, prepared).await?.iter().any(|done| *done) {
         return Ok(Lifecycle::Decided(Vec::new()));
     }
-    if fenced {
-        lease::lock(tx).await?;
-    } else {
-        lease::lock_shared(tx).await?;
+    if !preheld {
+        if fenced {
+            lease::lock(tx).await?;
+        } else {
+            lease::lock_shared(tx).await?;
+        }
     }
     // Fresh flags after the lifecycle wait include competing terminal commits.
     let transitions = Transitions::new(prepared, terminal(tx, prepared).await?)?;
