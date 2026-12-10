@@ -1,0 +1,41 @@
+}
+struct Noop;
+impl Wake for Noop { fn wake(self: Arc<Self>) {} }
+fn main() {
+    for keep in [false, true] {
+        for interrupted in [false, true] {
+            for signal in [false, true] {
+                for children in [false, true] {
+                    for db in [false, true] {
+                        TRACE.with_borrow_mut(Vec::clear);
+                        tokio::signal::OK.set(signal);
+                        let run = Run {args: Args{ keep }, stack: Stack(children), database: Database(db)};
+                        let mut result = std::pin::pin!(run.finish(interrupted));
+                        let waker = Waker::from(Arc::new(Noop));
+                        let outcome = match result.as_mut().poll(&mut Context::from_waker(&waker)) {
+                            Poll::Pending => panic!("fixture unexpectedly pending"),
+                            Poll::Ready(Ok(())) => "ok".to_owned(),
+                            Poll::Ready(Err(error)) => error.to_string(),
+                        };
+                        let waits = keep && !interrupted;
+                        let retains = waits && signal;
+                        let failure = if waits && !signal { "signal" } else
+                            if !children { "children" } else
+                            if !retains && !db { "database" } else { "ok" };
+                        let mut trace = Vec::new();
+                        if waits { trace.push("signal"); }
+                        trace.push("children");
+                        trace.push(if retains { "retain" } else { "release" });
+                        assert_eq!(outcome, failure);
+                        TRACE.with_borrow(|actual| assert_eq!(*actual, trace));
+                        println!("case,{keep},{interrupted},{},{},{},{outcome}",
+                            if !waits { "none" } else if signal { "ok" } else { "error" },
+                            if children { "ok" } else { "error" },
+                            if retains { "retain-requested" } else if db { "finish-ok" } else { "finish-error" });
+                    }
+                }
+            }
+        }
+    }
+    println!("PASS: 32 exact Run::finish source decision cases with controlled outcomes");
+}

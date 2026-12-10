@@ -73,13 +73,13 @@ impl Snapshot {
     /// Returns an error when the query fails.
     pub async fn revision(&mut self) -> Result<Revision, StoreError> {
         let row = sqlx::query(
-            "WITH r AS (SELECT count(*) n,COALESCE(sum(('x'||left(md5(x::text),15))::bit(60)::bigint),0)::text h FROM inventory.resources x),\
-                  e AS (SELECT count(*) n,COALESCE(sum(('x'||left(md5(x::text),15))::bit(60)::bigint),0)::text h FROM inventory.edges x),\
-                  p AS (SELECT count(*) n,COALESCE(sum(('x'||left(md5(x::text),15))::bit(60)::bigint),0)::text h FROM inventory.resource_parents x),\
-                  t AS (SELECT count(*) n,COALESCE(sum(('x'||left(md5(x::text),15))::bit(60)::bigint),0)::text h FROM inventory.tags x) \
-             SELECT r.n,r.h,e.n,e.h,p.n,p.h,t.n,t.h,\
+            "WITH buckets AS (SELECT 0 AS slot,count(*) n,COALESCE(sum(('x'||left(md5(x::text),15))::bit(60)::bigint),0)::text h FROM inventory.resources x \
+                  UNION ALL SELECT 1,count(*),COALESCE(sum(('x'||left(md5(x::text),15))::bit(60)::bigint),0)::text FROM inventory.edges x \
+                  UNION ALL SELECT 2,count(*),COALESCE(sum(('x'||left(md5(x::text),15))::bit(60)::bigint),0)::text FROM inventory.resource_parents x \
+                  UNION ALL SELECT 3,count(*),COALESCE(sum(('x'||left(md5(x::text),15))::bit(60)::bigint),0)::text FROM inventory.tags x) \
+             SELECT max(n) FILTER(WHERE slot=0),max(h) FILTER(WHERE slot=0), max(n) FILTER(WHERE slot=1),max(h) FILTER(WHERE slot=1), max(n) FILTER(WHERE slot=2),max(h) FILTER(WHERE slot=2), max(n) FILTER(WHERE slot=3),max(h) FILTER(WHERE slot=3), \
                     (SELECT value FROM inventory.metadata WHERE key='catalog_digest') AS catalog_digest \
-             FROM r,e,p,t",
+             FROM buckets",
         )
         .fetch_one(&mut *self.tx)
         .await?;

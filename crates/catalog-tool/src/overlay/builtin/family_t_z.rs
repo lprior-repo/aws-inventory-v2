@@ -31,8 +31,6 @@ mod vpc_lattice_plans_1;
 mod vpc_lattice_plans_2;
 mod vpc_lattice_plans_3;
 mod waf;
-mod waf_plans_1;
-mod waf_plans_2;
 mod wafv2;
 mod wellarchitected;
 mod wellarchitected_plans_1;

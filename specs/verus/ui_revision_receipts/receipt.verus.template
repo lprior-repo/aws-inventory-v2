@@ -1,0 +1,42 @@
+use vstd::prelude::*;
+verus! {
+struct Receipt {
+    ok: bool, serial: u64, page: u64, graph: u64,
+}
+
+spec fn page_after(refresh: bool, serial: int, page: int) -> int {
+    if refresh { serial + 1 } else { page }
+}
+
+fn executable_receipt(refresh: bool, serial: u64, page: u64, graph: u64) -> (r: Receipt)
+    ensures
+        serial == u64::MAX ==> (!r.ok && r.serial == serial && r.page == page && r.graph == graph),
+        serial < u64::MAX ==> (r.ok && r.serial as int == serial as int + 1 &&
+            r.page as int == page_after(refresh, serial as int, page as int) && r.graph == r.serial),
+{
+    let value = serial;
+    match SOURCE_CHECKED_CALLBACK {
+        None => Receipt { ok: false, serial, page, graph },
+        Some(stored) => {
+            let previous = serial;
+            let published = SOURCE_PREVIOUS_TO_REVISION;
+            let next_page = if refresh { published } else { page };
+            Receipt { ok: true, serial: stored, page: next_page, graph: published }
+        },
+    }
+}
+#[verifier::external_body]
+fn main() {
+    let translate = |i: u64| u64::MAX - 3 + i;
+    let scaled = |raw: u64| i128::from(raw) - i128::from(translate(0));
+    for s in 0..=3 {
+        for p in 0..=s {
+            for (kind, refresh) in [("refresh", true), ("expand", false), ("invalidate", false)] {
+                let r = executable_receipt(refresh, translate(s), translate(p), translate(s));
+                println!("{kind}|{s}|{p}|{s}|{}|{}|{}|{}", usize::from(r.ok),
+                    scaled(r.serial), scaled(r.page), scaled(r.graph));
+            }
+        }
+    }
+}
+}
