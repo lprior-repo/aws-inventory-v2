@@ -84,3 +84,11 @@ path = "../verus/live_page_receipts/check.rs"
 [[bin]]
 name = "check-sweep-release"
 path = "../verus/sweep_release_bridge/check.rs"
+
+[[bin]]
+name = "pg-authority-pages"
+path = "../verus/pg_authority_pages/check.rs"
+
+[[bin]]
+name = "pg-work-deadline"
+path = "../verus/pg_work_deadline/check.rs"

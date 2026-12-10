@@ -2,6 +2,7 @@ use super::{MAX_BINDING_BYTES, MAX_TOKEN_BYTES, PageCommit, StoreError};
 use inventory_core::inventory::{ResourceId, ResourceKey, ScopeKey};
 use std::sync::Arc;
 
+mod continuation_deadline;
 pub(in crate::inventory) mod transitions;
 use transitions::decode_scope;
 pub(super) use transitions::{decode_resource, ownership_scope_bytes, resource_bytes};
@@ -258,12 +259,10 @@ pub(crate) fn kept_until_from(
     lease_ms: i64,
     current_lease_until_ms: i64,
 ) -> Result<i64, StoreError> {
-    let overflow = StoreError::Invalid("lease interval overflow");
-    let Some(fresh) = page.observed_at_ms.checked_add(lease_ms) else {
-        return Err(overflow);
-    };
-    let Some(past_old) = current_lease_until_ms.checked_add(1) else {
-        return Err(overflow);
-    };
-    Ok(fresh.max(past_old))
+    continuation_deadline::continuation_deadline(
+        page.observed_at_ms,
+        lease_ms,
+        current_lease_until_ms,
+    )
+    .ok_or(StoreError::Invalid("lease interval overflow"))
 }
