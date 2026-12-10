@@ -27,3 +27,33 @@ tasks:
     command: [python3, specs/tla/fleet_account_deadline/check.py]
   formal-operations-queue-receipt:
     command: [bash, specs/tla/operations_queue_receipt/run.sh]
+  formal-fleet-claim-decision:
+    command: [python3, specs/verus/fleet_claim_decision/check.py]
+  formal-graph-tag-page-budget:
+    command: [python3, specs/verus/graph_tag_page_budget/check.py]
+  formal-ui-drain-projection:
+    command: [python3, specs/tla/ui_drain_projection/check.py]
+  formal-fleet-lease-receipts:
+    command: [python3, specs/verus/fleet_lease_receipts/check.py]
+  formal-catalog-selection-closure:
+    command: [python3, specs/verus/catalog_selection_closure/check.py]
+  formal-sweep-claim-order:
+    command: [python3, specs/verus/sweep_claim_order/verify.py]
+  formal-sweep-slice-cancellation:
+    command: [python3, specs/tla/sweep_slice_cancellation/check.py]
+  formal-graph-delete:
+    command: [python3, specs/verus/graph_delete_receipts/check.py]
+  formal-ui-revision-receipts:
+    command: [python3, specs/verus/ui_revision_receipts/check.py]
+  formal-postgres-completion-receipts:
+    command: [bash, specs/verus/postgres_completion_receipts/check.sh]
+  formal-live-page-receipts:
+    command: [python3, specs/verus/live_page_receipts/check.py]
+  formal-catalog-relation-receipts:
+    command: [python3, specs/verus/catalog_relation_receipts/run.py]
+  formal-fleet-worker-unwind:
+    command: [python3, specs/verus/fleet_worker_unwind/verify.py]
+    options:
+      cache: false
+  formal-writer-account-barrier:
+    command: [python3, specs/tla/writer_account_barrier/check.py]
