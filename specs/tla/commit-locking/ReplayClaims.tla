@@ -12,6 +12,12 @@
 \*                                         UPDATE state=0, generation+1, lease_until=0
 \*   work.rs:76                           completion: state=2 (terminal)
 \*   summary.rs:56                        release: generation-checked state=0
+\* Relationship with specs/tla/commit_lifecycle: that module covers the
+\* writer-side lifecycle of the same table (state 0/1/2, generation fence,
+\* terminal advance) and declares claims.rs "feature-gated, NOT modelled"
+\* (CommitLifecycle.tla:15). This module covers that worker side: the CLAIM
+\* statement's authority_generation and lease_until windows, and the resume
+\* reclaim. A change to claims.rs or resume.rs re-runs this module.
 \* Modeling choices (documented in README):
 \*   - observed_at is the caller's trace clock read at Begin, not the DB clock.
 \*   - new_deadline = observed_at + Ttl (caller-computed deadline).

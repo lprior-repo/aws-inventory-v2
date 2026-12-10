@@ -6,6 +6,16 @@
 \* covers), commit/locking/group.rs (sorted per-hash xact locks),
 \* commit/lifecycle.rs (Deferred::settle: lease::settle then drained(tx)),
 \* lease.rs:219/226/233 (lock14 excl, lock_shared14, settle lock14 excl).
+\*
+\* Relationship with specs/tla/commit_lifecycle: that module models the same
+\* gate/latch/lease subsystem at lifecycle granularity (LockExclusion,
+\* NoDoubleLease, FencedWrite), and already models the settle recheck: its
+\* SettleOK re-reads DRAINS with a fresh snapshot before committing. What it
+\* does not model is group-lock acquisition order (UNSORTED) or the PostgreSQL
+\* deadlock detector aborting a cycle member (DETECTOR). SETTLE_RECHECK here
+\* is an alternate-behavior axis, not new coverage: TRUE matches SettleOK,
+\* FALSE freezes the verdict at transaction start and exists only as the
+\* negative control for that bug. A change to commit/locking*.rs re-runs both.
 EXTENDS Naturals, Sequences, FiniteSets, TLC
 
 CONSTANTS Txns,          \* committers, e.g. {"p1","p2","p3"}
