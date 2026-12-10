@@ -67,3 +67,7 @@ tasks:
     command: [python3, specs/verus/sweep_release_bridge/check.py]
   formal-sweep-release-fold:
     command: [python3, specs/verus/sweep_release_bridge/check_fold.py]
+  formal-pg-authority-pages:
+    command: [python3, specs/verus/pg_authority_pages/check.py]
+    options:
+      cache: false
