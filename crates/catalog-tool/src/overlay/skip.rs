@@ -1,4 +1,5 @@
 use super::{NameError, OperationName, OperationOverlay};
+use crate::hash::encode_sha256;
 use inventory_core::{
     catalog::{
         MAX_CATALOG_BYTES,
@@ -79,12 +80,7 @@ impl SkipEvidence {
                 .ok_or_else(|| RuntimeCatalogError::Selection(format!("{service}/{operation}")))?;
             hash_plan(&mut hash, plans, index)
         })?;
-        Ok(hash
-            .finalize()
-            .iter()
-            .flat_map(|byte| [byte >> 4, byte & 0x0f])
-            .filter_map(|nibble| char::from_digit(u32::from(nibble), 16))
-            .collect())
+        Ok(encode_sha256(&hash.finalize().into()))
     }
 }
 
