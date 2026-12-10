@@ -128,3 +128,7 @@ tasks:
       cache: false
   formal-no-python:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, no-python]
+  formal-export-checkpoint-shape:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, export-checkpoint-shape]
+    options:
+      cache: false

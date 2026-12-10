@@ -11,6 +11,7 @@ autobins = false
 
 [lints.rust]
 unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(inventory_verus)", "cfg(flux)"] }
 
 [[bin]]
 name = "closed-sweep-seed"
@@ -39,3 +40,7 @@ path = "../verus/sweep_child_budget_receipts/check.rs"
 [[bin]]
 name = "harness-runtime-receipts"
 path = "../tla/harness_runtime_receipt/check.rs"
+
+[[bin]]
+name = "export-checkpoint-shape"
+path = "../verus/export_checkpoint_shape/check.rs"
