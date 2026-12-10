@@ -225,37 +225,30 @@ fn manifest_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBu
         .lines()
         .filter(|line| !line.starts_with('#') && !line.is_empty())
         .collect();
-    if let Some(first) = lines.first()
-        && !valid_manifest_line(first)
-    {
-        if manifest_entry_shape(first) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "invalid package manifest path",
-            ));
+    if let Some(first) = lines.first() {
+        let Some((digest, name)) = first.split_once("  ") else {
+            return Ok(None);
+        };
+        if !valid_manifest_digest(digest) {
+            return Ok(None);
         }
-        return Ok(None);
+        if !valid_manifest_path(Path::new(name)) {
+            return Err(invalid_manifest_path());
+        }
     }
     for line in lines {
         let (digest, name) = line.split_once("  ").ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidData, "invalid package manifest line")
         })?;
-        if digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        if !valid_manifest_digest(digest) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "invalid package manifest digest",
             ));
         }
         let relative = Path::new(name);
-        if relative.as_os_str().is_empty()
-            || relative
-                .components()
-                .any(|component| !matches!(component, std::path::Component::Normal(_)))
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "invalid package manifest path",
-            ));
+        if !valid_manifest_path(relative) {
+            return Err(invalid_manifest_path());
         }
         if relative.components().count() > limits.depth.saturating_add(1) {
             return Err(exceeded(
@@ -279,23 +272,19 @@ fn manifest_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBu
     Ok(Some(paths))
 }
 
-fn valid_manifest_line(line: &str) -> bool {
-    let Some((digest, name)) = line.split_once("  ") else {
-        return false;
-    };
-    digest.len() == 64
-        && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
-        && !name.is_empty()
-        && Path::new(name)
-            .components()
-            .all(|component| matches!(component, std::path::Component::Normal(_)))
+fn valid_manifest_digest(digest: &str) -> bool {
+    digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-fn manifest_entry_shape(line: &str) -> bool {
-    let Some((digest, _name)) = line.split_once("  ") else {
-        return false;
-    };
-    digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+fn valid_manifest_path(path: &Path) -> bool {
+    !path.as_os_str().is_empty()
+        && path
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)))
+}
+
+fn invalid_manifest_path() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "invalid package manifest path")
 }
 
 fn add_checkout_file(
