@@ -1,0 +1,40 @@
+#![allow(dead_code)]
+use std::{sync::Arc, task::{Context, Wake, Waker, Poll}, future::Future};
+use std::cell::RefCell;
+type HarnessError = std::io::Error;
+thread_local! {
+    static TRACE: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+}
+fn record(s: &'static str) { TRACE.with_borrow_mut(|trace| trace.push(s)); }
+mod tokio {
+    pub mod signal {
+        thread_local! {
+            pub static OK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        }
+        pub async fn ctrl_c() -> std::io::Result<()> {
+            crate::record("signal");
+            if OK.get() { Ok(()) } else { Err(std::io::Error::other("signal")) }
+        }
+    }
+}
+struct Args { keep: bool }
+struct Run { args: Args, stack: Stack, database: Database }
+struct Stack(bool);
+impl Stack {
+    fn emulator(&self) -> &Self { self }
+    fn endpoint(&self) -> &'static str { "local fixture endpoint" }
+    async fn finish_async(self) -> Result<(), HarnessError> {
+        record("children");
+        if self.0 { Ok(()) } else { Err(std::io::Error::other("children")) }
+    }
+}
+struct Database(bool);
+impl Database {
+    fn url(&self) -> &'static str { "local fixture database" }
+    fn keep(self) { record("retain"); }
+    async fn finish(self) -> Result<(), HarnessError> {
+        record("release");
+        if self.0 { Ok(()) } else { Err(std::io::Error::other("database")) }
+    }
+}
+impl Run {
