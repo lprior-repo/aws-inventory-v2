@@ -176,8 +176,8 @@ mod tests {
 
     #[test]
     fn direction_with_no_selection_keeps_nothing() -> TestResult {
-        let filtered = filtered(&graph(), None, Direction::Incoming, "")
-            .ok_or("expected a filtered graph")?;
+        let filtered =
+            filtered(&graph(), None, Direction::Incoming, "").ok_or("expected a filtered graph")?;
         assert!(filtered.edges.is_empty());
         assert!(filtered.nodes.is_empty());
         Ok(())
@@ -231,8 +231,8 @@ mod tests {
 
     #[test]
     fn filtered_graph_preserves_truncation_and_fallback_flags() -> TestResult {
-        let filtered = filtered(&graph(), None, Direction::All, "uses")
-            .ok_or("expected a filtered graph")?;
+        let filtered =
+            filtered(&graph(), None, Direction::All, "uses").ok_or("expected a filtered graph")?;
         assert!(filtered.truncated);
         assert!(!filtered.postgres_fallback);
         Ok(())

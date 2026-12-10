@@ -530,11 +530,19 @@ mod tests {
             };
             let evidence = impact.evidence();
             assert!(
-                evidence.contains(&format!("1 | {} → {} | references [model]", at("level-1"), at("root"))),
+                evidence.contains(&format!(
+                    "1 | {} → {} | references [model]",
+                    at("level-1"),
+                    at("root")
+                )),
                 "first hop: {evidence}"
             );
             assert!(
-                evidence.contains(&format!("2 | {} → {} | references [model]", at("level-2"), at("level-1"))),
+                evidence.contains(&format!(
+                    "2 | {} → {} | references [model]",
+                    at("level-2"),
+                    at("level-1")
+                )),
                 "second hop: {evidence}"
             );
             // Hop 2 does not skip the middle resource to reach the root.

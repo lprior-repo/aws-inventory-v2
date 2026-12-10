@@ -138,7 +138,11 @@ mod tests {
         let content = std::fs::read_to_string(&path)?;
         let fields: Vec<&str> = content.trim_end().split(',').collect();
         assert_eq!(fields.first().copied(), Some("1"));
-        assert!(fields.get(1).is_some_and(|f| f.parse::<u64>().is_ok_and(|e| e < 1_000)));
+        assert!(
+            fields
+                .get(1)
+                .is_some_and(|f| f.parse::<u64>().is_ok_and(|e| e < 1_000))
+        );
         assert_eq!(fields.get(2).copied(), Some("0"));
         Ok(())
     }
@@ -170,7 +174,11 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(
             ends,
-            [Some("1".to_owned()), Some("2".to_owned()), Some("3".to_owned())]
+            [
+                Some("1".to_owned()),
+                Some("2".to_owned()),
+                Some("3".to_owned())
+            ]
         );
         let node_counts = content
             .lines()

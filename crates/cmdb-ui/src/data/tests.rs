@@ -629,9 +629,21 @@ fn given_replaced_and_appended_pages_when_observing_facets_then_only_accepted_va
 fn facet_counts_cover_every_loaded_page_and_reset_on_a_new_search() -> Result<(), &'static str> {
     let mut data = Data::default();
     let first = row("111111111111", "AWS::EC2::VPC", "vpc-a");
-    data.replace_page(vec![first.clone(), row("111111111111", "AWS::S3::Bucket", "bucket")], 3, true);
+    data.replace_page(
+        vec![
+            first.clone(),
+            row("111111111111", "AWS::S3::Bucket", "bucket"),
+        ],
+        3,
+        true,
+    );
     let filter = data.begin_more().ok_or("missing continuation")?;
-    assert!(data.apply_more(&filter, vec![row("222222222222", "AWS::EC2::VPC", "vpc-b")], false, None));
+    assert!(data.apply_more(
+        &filter,
+        vec![row("222222222222", "AWS::EC2::VPC", "vpc-b")],
+        false,
+        None
+    ));
 
     assert_eq!(data.facet_count(Facet::Kind, "AWS::EC2::VPC"), Some(2));
     assert_eq!(data.facet_count(Facet::Kind, "AWS::S3::Bucket"), Some(1));

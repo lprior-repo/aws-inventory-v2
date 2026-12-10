@@ -180,17 +180,13 @@ mod tests {
         job: impl FnOnce(&mut ResourceTable, &mut Cx) -> T,
     ) -> TestResult<T> {
         let table = ui.widget(cx, ids!(table));
-        let mut table = table
-            .borrow_mut::<ResourceTable>()
-            .ok_or("missing table")?;
+        let mut table = table.borrow_mut::<ResourceTable>().ok_or("missing table")?;
         Ok(job(&mut table, cx))
     }
 
     fn dag<T>(ui: &WidgetRef, cx: &mut Cx, job: impl FnOnce(&DagView) -> T) -> TestResult<T> {
         let widget = ui.widget(cx, ids!(dag));
-        let dag = widget
-            .borrow::<DagView>()
-            .ok_or("missing DAG")?;
+        let dag = widget.borrow::<DagView>().ok_or("missing DAG")?;
         Ok(job(&dag))
     }
 
@@ -274,10 +270,7 @@ mod tests {
             assert_eq!(dag(&ui, &mut cx, |dag| dag.node_count())?, 2);
             assert_eq!(dag(&ui, &mut cx, |dag| dag.edge_count())?, 1);
             assert!(ui.view(&cx, ids!(map_filters)).visible());
-            assert_eq!(
-                ui.button(&cx, ids!(map_direction)).text(),
-                "All directions"
-            );
+            assert_eq!(ui.button(&cx, ids!(map_direction)).text(), "All directions");
             Ok(())
         })
     }
@@ -323,7 +316,10 @@ mod tests {
                 table.apply_graph(cx, Graph::default(), Some("fixture outage".to_owned()));
             })?;
             sync(&ui, &mut cx, "PostgreSQL", None, Direction::All);
-            assert_eq!(counts(&ui, &mut cx), "PostgreSQL · Graph offline · fixture outage");
+            assert_eq!(
+                counts(&ui, &mut cx),
+                "PostgreSQL · Graph offline · fixture outage"
+            );
             // The selected resource stays on screen and highlighted. It is the
             // only resource left: the graph view shows it under its account,
             // region and kind, with no relationship to any other resource.
@@ -404,7 +400,8 @@ mod tests {
     }
 
     #[test]
-    fn sync_with_a_filter_matching_nothing_keeps_the_selection_and_drops_every_relationship() -> TestResult {
+    fn sync_with_a_filter_matching_nothing_keeps_the_selection_and_drops_every_relationship()
+    -> TestResult {
         supervised(|| {
             let (mut cx, ui) = view()?;
             select_and_load(&ui, &mut cx, chain())?;

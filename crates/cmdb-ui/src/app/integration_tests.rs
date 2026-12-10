@@ -202,7 +202,10 @@ fn facet_chips_and_exact_inputs_use_the_displayed_facet() -> TestResult {
             (ids!(s3_button), "kind-b", 1),
             (ids!(rds_button), "kind-c", 1),
         ] {
-            assert_eq!(app.ui.widget(&mut cx, button).text(), format!("{label} · {count}"));
+            assert_eq!(
+                app.ui.widget(&mut cx, button).text(),
+                format!("{label} · {count}")
+            );
         }
         for (button, mark, label) in chips {
             assert!(!app.ui.widget(&mut cx, mark).visible());
@@ -763,7 +766,10 @@ fn load_matching_rows(app: &mut App, cx: &mut Cx, row: &Row) -> TestResult {
 fn click(app: &mut App, cx: &mut Cx, path: &[LiveId]) {
     let button = app.ui.button(cx, path);
     let actions = cx.capture_actions(|cx| {
-        cx.widget_action(button.widget_uid(), ButtonAction::Clicked(Default::default()))
+        cx.widget_action(
+            button.widget_uid(),
+            ButtonAction::Clicked(Default::default()),
+        )
     });
     with_gated_worker(app, |app| app.handle_event(cx, &Event::Actions(actions)));
 }
@@ -837,7 +843,9 @@ fn detail_links_filter_the_rail_and_leave_other_facets_alone() -> TestResult {
         assert_eq!(filter.region.as_deref(), Some("eu-west-1"));
         assert_eq!(filter.kind.as_deref(), Some("AWS::S3::Bucket"));
         assert_eq!(
-            app.ui.text_input(&mut cx, ids!(account_filter_input)).text(),
+            app.ui
+                .text_input(&mut cx, ids!(account_filter_input))
+                .text(),
             "111111111111"
         );
         shutdown(&mut app, &mut cx);
@@ -863,7 +871,10 @@ fn copy_id_reports_copied_and_resets_when_the_selection_changes() -> TestResult 
         );
 
         click(&mut app, &mut cx, ids!(copy_resource_id));
-        assert_eq!(app.ui.button(&mut cx, ids!(copy_resource_id)).text(), "Copied");
+        assert_eq!(
+            app.ui.button(&mut cx, ids!(copy_resource_id)).text(),
+            "Copied"
+        );
         assert!(!app.copy_feedback.is_empty());
         // The label reverts when the timer this click armed fires.
         let armed = app.copy_feedback.0;
@@ -876,7 +887,10 @@ fn copy_id_reports_copied_and_resets_when_the_selection_changes() -> TestResult 
             app.ui.button(&mut cx, ids!(copy_resource_id)).text(),
             "Copied"
         );
-        assert_eq!(app.copy_feedback.0, armed, "unchanged selection rearmed the timer");
+        assert_eq!(
+            app.copy_feedback.0, armed,
+            "unchanged selection rearmed the timer"
+        );
         // Firing the armed timer reverts the label while the row stays selected.
         app.handle_event(
             &mut cx,
@@ -892,7 +906,10 @@ fn copy_id_reports_copied_and_resets_when_the_selection_changes() -> TestResult 
         assert!(app.copy_feedback.is_empty());
         // Copy again, so the selection change below has live feedback to clear.
         click(&mut app, &mut cx, ids!(copy_resource_id));
-        assert_eq!(app.ui.button(&mut cx, ids!(copy_resource_id)).text(), "Copied");
+        assert_eq!(
+            app.ui.button(&mut cx, ids!(copy_resource_id)).text(),
+            "Copied"
+        );
         let armed = app.copy_feedback.0;
 
         // Selecting a different resource must not leave "Copied" beside an ID
@@ -952,7 +969,12 @@ fn show_all_tags_expands_and_collapses_only_the_selected_row() -> TestResult {
         );
 
         click(&mut app, &mut cx, ids!(detail_all_tags));
-        assert!(app.ui.label(&mut cx, ids!(detail_tags)).text().contains("… 2 more tags"));
+        assert!(
+            app.ui
+                .label(&mut cx, ids!(detail_tags))
+                .text()
+                .contains("… 2 more tags")
+        );
         assert_eq!(
             app.ui.button(&mut cx, ids!(detail_all_tags)).text(),
             "Show all tags"
@@ -981,11 +1003,12 @@ fn show_all_tags_expands_and_collapses_only_the_selected_row() -> TestResult {
         // is remembered per row, not dropped when the selection moves.
         switch_selection(&mut app, &mut cx, first);
         assert_eq!(app.ui.label(&mut cx, ids!(detail_id)).text(), "bucket-7");
-        assert!(app
-            .ui
-            .label(&mut cx, ids!(detail_tags))
-            .text()
-            .contains("\"key9\" = \"value9\""));
+        assert!(
+            app.ui
+                .label(&mut cx, ids!(detail_tags))
+                .text()
+                .contains("\"key9\" = \"value9\"")
+        );
         assert_eq!(
             app.ui.button(&mut cx, ids!(detail_all_tags)).text(),
             "Show fewer tags"
@@ -1012,16 +1035,18 @@ fn reduced_motion_toggle_reaches_every_animated_surface() -> TestResult {
         app.handle_event(&mut cx, &Event::Actions(actions));
 
         assert!(app.reduced_motion);
-        assert!(app
-            .ui
-            .widget(&cx, ids!(dag))
-            .borrow::<crate::dag::widget::DagView>()
-            .is_some_and(|dag| dag.reduced_motion()));
-        assert!(app
-            .ui
-            .widget(&cx, ids!(estate_canvas))
-            .borrow::<crate::dag::estate::EstateMap>()
-            .is_some_and(|map| map.reduced_motion()));
+        assert!(
+            app.ui
+                .widget(&cx, ids!(dag))
+                .borrow::<crate::dag::widget::DagView>()
+                .is_some_and(|dag| dag.reduced_motion())
+        );
+        assert!(
+            app.ui
+                .widget(&cx, ids!(estate_canvas))
+                .borrow::<crate::dag::estate::EstateMap>()
+                .is_some_and(|map| map.reduced_motion())
+        );
         // Turning the toggle on ends the scene fade.
         assert_eq!(app.scene_frame, NextFrame::default());
 
@@ -1033,16 +1058,18 @@ fn reduced_motion_toggle_reaches_every_animated_surface() -> TestResult {
         });
         app.handle_event(&mut cx, &Event::Actions(actions));
         assert!(!app.reduced_motion);
-        assert!(!app
-            .ui
-            .widget(&cx, ids!(dag))
-            .borrow::<crate::dag::widget::DagView>()
-            .is_some_and(|dag| dag.reduced_motion()));
-        assert!(!app
-            .ui
-            .widget(&cx, ids!(estate_canvas))
-            .borrow::<crate::dag::estate::EstateMap>()
-            .is_some_and(|map| map.reduced_motion()));
+        assert!(
+            !app.ui
+                .widget(&cx, ids!(dag))
+                .borrow::<crate::dag::widget::DagView>()
+                .is_some_and(|dag| dag.reduced_motion())
+        );
+        assert!(
+            !app.ui
+                .widget(&cx, ids!(estate_canvas))
+                .borrow::<crate::dag::estate::EstateMap>()
+                .is_some_and(|map| map.reduced_motion())
+        );
         shutdown(&mut app, &mut cx);
         Ok(())
     })

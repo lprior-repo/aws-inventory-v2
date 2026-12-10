@@ -816,9 +816,7 @@ mod tests {
     fn matching_indices_finds_all_rows_containing_the_query() {
         assert_eq!(
             matching_indices(
-                ["apple", "apricot", "banana"]
-                    .iter()
-                    .map(|s| s.to_string()),
+                ["apple", "apricot", "banana"].iter().map(|s| s.to_string()),
                 "ap"
             ),
             vec![0, 1]

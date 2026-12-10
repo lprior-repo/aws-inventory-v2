@@ -283,7 +283,12 @@ mod tests {
                         .and_then(|count| count.trim().parse::<u64>().ok())
                 })
             });
-            assert_eq!(summary_count, Some(index.saturating_add(1)), "{}", panel.summary);
+            assert_eq!(
+                summary_count,
+                Some(index.saturating_add(1)),
+                "{}",
+                panel.summary
+            );
         }
         assert_eq!(
             FreshnessPanel::from_report(&report).summary,

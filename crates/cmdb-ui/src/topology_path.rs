@@ -646,14 +646,23 @@ mod tests {
                 .await?;
             let mut path = TopologyPath::default();
             both(&mut path, a, c);
-            assert_eq!(finished(&mut path, fixture.url()), "Directed path found · 2 hops");
+            assert_eq!(
+                finished(&mut path, fixture.url()),
+                "Directed path found · 2 hops"
+            );
             assert_eq!(path.chain(), "a  — references →  b  — references →  c");
             let graph = path.graph().ok_or("no path graph")?;
             assert_eq!(graph.nodes.len(), 3);
             assert_eq!(graph.edges.len(), 2);
             let evidence = path.evidence();
-            assert!(evidence.contains("A ("), "evidence names the stored resource: {evidence}");
-            assert!(evidence.contains("[model]"), "evidence cites provenance: {evidence}");
+            assert!(
+                evidence.contains("A ("),
+                "evidence names the stored resource: {evidence}"
+            );
+            assert!(
+                evidence.contains("[model]"),
+                "evidence cites provenance: {evidence}"
+            );
             fixture.finish().await
         })
     }
@@ -676,7 +685,10 @@ mod tests {
                 .await?;
             let mut path = TopologyPath::default();
             both(&mut path, a, b);
-            assert_eq!(finished(&mut path, fixture.url()), "Directed path found · 1 hop");
+            assert_eq!(
+                finished(&mut path, fixture.url()),
+                "Directed path found · 1 hop"
+            );
             assert_eq!(path.chain(), "a  — references →  b");
             fixture.finish().await
         })
@@ -722,7 +734,12 @@ mod tests {
                     fixtures::ACCOUNT,
                     fixtures::REGION,
                     &[("a", "A"), ("b", "B"), ("c", "C")],
-                    &[fixtures::edge(&endpoint("c").node, &endpoint("b").node, "references", "model")],
+                    &[fixtures::edge(
+                        &endpoint("c").node,
+                        &endpoint("b").node,
+                        "references",
+                        "model",
+                    )],
                     1,
                 )
                 .await?;
@@ -753,10 +770,16 @@ mod tests {
                 .await?;
             let mut path = TopologyPath::default();
             both(&mut path, endpoint("a"), endpoint("a"));
-            assert_eq!(finished(&mut path, fixture.url()), "Directed path found · 0 hops");
+            assert_eq!(
+                finished(&mut path, fixture.url()),
+                "Directed path found · 0 hops"
+            );
             assert_eq!(path.chain(), "a");
             let evidence = path.evidence();
-            assert!(evidence.ends_with(" · start and target are the same resource"), "{evidence}");
+            assert!(
+                evidence.ends_with(" · start and target are the same resource"),
+                "{evidence}"
+            );
             let graph = path.graph().ok_or("no path graph")?;
             assert_eq!(graph.nodes.len(), 1);
             assert!(graph.edges.is_empty());
@@ -811,7 +834,10 @@ mod tests {
                 .await?;
             let mut path = TopologyPath::default();
             both(&mut path, b, a);
-            assert_eq!(finished(&mut path, fixture.url()), "Directed path found · 1 hop");
+            assert_eq!(
+                finished(&mut path, fixture.url()),
+                "Directed path found · 1 hop"
+            );
             assert_eq!(path.chain(), "b  — references →  a");
             fixture.finish().await
         })

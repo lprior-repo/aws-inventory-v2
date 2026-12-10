@@ -1,13 +1,13 @@
 use super::*;
 use crate::worker::PAGE_LIMIT;
 use crate::worker::queries::page_of;
-use inventory_read::model::{ResourceTag, TagFilter};
 use crate::worker::tests::isolation::supervised_async;
 use crate::worker::tests::real::fixtures::node as fixture_node;
 use crate::worker::tests::real::fixtures::{
     ACCOUNT, Fixture, KIND, REGION, TestResult, edge, everything_deployed, root,
 };
 use inventory_core::record::RecordError;
+use inventory_read::model::{ResourceTag, TagFilter};
 
 fn row(account: &str, region: &str, kind: &str, id: &str, name: &str) -> Row {
     Row {
@@ -170,18 +170,33 @@ fn given_more_than_a_page_when_paging_then_every_matching_row_arrives_once_in_or
 fn tallyed(result: Option<Deployment>, id: &str) -> Deployed {
     let mut pass = Deployed::default();
     let mut invalid = None;
-    pass.tally(result, ["111111111111", "us-east-1", "AWS::EC2::VPC", id], &mut invalid);
+    pass.tally(
+        result,
+        ["111111111111", "us-east-1", "AWS::EC2::VPC", id],
+        &mut invalid,
+    );
     assert_eq!(invalid, None);
     pass
 }
 
 #[test]
-fn given_each_classification_when_tallied_then_deployed_excluded_and_unclassified_are_counted_apart() {
+fn given_each_classification_when_tallied_then_deployed_excluded_and_unclassified_are_counted_apart()
+ {
     let deployed = tallyed(Some(Deployment::Deployed), "vpc-1");
     assert_eq!(deployed.keys.len(), 1);
-    assert_eq!((deployed.excluded, deployed.unclassified, deployed.unreadable), (0, 0, 0));
+    assert_eq!(
+        (
+            deployed.excluded,
+            deployed.unclassified,
+            deployed.unreadable
+        ),
+        (0, 0, 0)
+    );
     assert_eq!(tallyed(Some(Deployment::Excluded), "default").excluded, 1);
-    assert_eq!(tallyed(Some(Deployment::Unclassified), "thing").unclassified, 1);
+    assert_eq!(
+        tallyed(Some(Deployment::Unclassified), "thing").unclassified,
+        1
+    );
 }
 
 #[test]
@@ -196,7 +211,11 @@ fn given_a_record_the_rule_cannot_read_when_tallied_then_it_is_unreadable_and_ne
 fn given_a_deployed_record_with_an_invalid_id_when_tallied_then_the_pass_is_rejected() {
     let mut pass = Deployed::default();
     let mut invalid = None;
-    pass.tally(Some(Deployment::Deployed), ["111111111111", "us-east-1", "AWS::EC2::VPC", ""], &mut invalid);
+    pass.tally(
+        Some(Deployment::Deployed),
+        ["111111111111", "us-east-1", "AWS::EC2::VPC", ""],
+        &mut invalid,
+    );
     assert!(invalid.is_some());
     assert!(pass.keys.is_empty());
 }
@@ -217,7 +236,9 @@ fn given_another_revision_when_checked_then_the_pass_is_stale() -> TestResult {
         let mut snapshot = snapshot_of(&fixture).await?;
         let mut again = snapshot.revision().await?;
         if again == revision {
-            fixture.commit("seed", ACCOUNT, REGION, &[("shared", "root")], &[], 1).await?;
+            fixture
+                .commit("seed", ACCOUNT, REGION, &[("shared", "root")], &[], 1)
+                .await?;
             let mut snapshot = snapshot_of(&fixture).await?;
             again = snapshot.revision().await?;
         }
@@ -243,7 +264,8 @@ fn vpc(id: &str) -> GraphNode {
 }
 
 #[test]
-fn given_repeated_and_reversed_relationships_when_recording_then_each_pair_is_drawn_once_with_the_first_label() {
+fn given_repeated_and_reversed_relationships_when_recording_then_each_pair_is_drawn_once_with_the_first_label()
+ {
     let a = vpc("vpc-a");
     let b = vpc("vpc-b");
     let mut edges = Vec::new();
@@ -257,8 +279,17 @@ fn given_repeated_and_reversed_relationships_when_recording_then_each_pair_is_dr
     drop(connections);
     assert_eq!(edges.len(), 1);
     if let Some(edge) = edges.first() {
-        assert_eq!((edge.from.as_str(), edge.to.as_str()), (graph_node_key(&a).unwrap_or_default().as_str(), graph_node_key(&b).unwrap_or_default().as_str()));
-        assert_eq!((edge.label.as_str(), edge.provenance.as_str()), ("peered", "reviewed-rule"));
+        assert_eq!(
+            (edge.from.as_str(), edge.to.as_str()),
+            (
+                graph_node_key(&a).unwrap_or_default().as_str(),
+                graph_node_key(&b).unwrap_or_default().as_str()
+            )
+        );
+        assert_eq!(
+            (edge.label.as_str(), edge.provenance.as_str()),
+            ("peered", "reviewed-rule")
+        );
     }
 }
 
@@ -277,16 +308,18 @@ fn given_a_self_link_or_an_undrawn_endpoint_when_recording_then_nothing_is_drawn
 }
 
 #[test]
-fn given_more_than_a_page_of_deployed_rows_when_building_the_estate_then_only_the_first_page_is_drawn() {
+fn given_more_than_a_page_of_deployed_rows_when_building_the_estate_then_only_the_first_page_is_drawn()
+ {
     let rows = (0..MAX_ESTATE_NODES.saturating_add(1))
-        .map(|index| {
-            drawn_row(&format!("vpc-{index}"))
-        })
+        .map(|index| drawn_row(&format!("vpc-{index}")))
         .collect::<Vec<_>>();
     let mut edges = Vec::new();
     let mut connections = Connections::new(&rows, &mut edges);
     let first = rows.first().cloned().unwrap_or_default();
-    let capped = rows.get(MAX_ESTATE_NODES.saturating_sub(1)).cloned().unwrap_or_default();
+    let capped = rows
+        .get(MAX_ESTATE_NODES.saturating_sub(1))
+        .cloned()
+        .unwrap_or_default();
     let beyond = rows.last().cloned().unwrap_or_default();
     assert!(connections.record(&vpc("vpc-0"), &vpc("vpc-1"), "uses", "model"));
     assert!(connections.drawn.contains_key(capped.key.as_str()));
@@ -298,7 +331,8 @@ fn given_more_than_a_page_of_deployed_rows_when_building_the_estate_then_only_th
 }
 
 #[test]
-fn given_an_endpoint_without_a_valid_identity_when_recording_then_the_error_is_kept_and_nothing_is_drawn() {
+fn given_an_endpoint_without_a_valid_identity_when_recording_then_the_error_is_kept_and_nothing_is_drawn()
+ {
     let mut broken = vpc("vpc-a");
     broken.account = "not-an-account".to_owned();
     let mut edges = Vec::new();
@@ -324,7 +358,10 @@ fn mixed_rule(
 }
 
 async fn snapshot_of(fixture: &Fixture) -> TestResult<cmdb_view::DatabaseSnapshot> {
-    Ok(cmdb_view::Database::open(fixture.url()).await?.snapshot().await?)
+    Ok(cmdb_view::Database::open(fixture.url())
+        .await?
+        .snapshot()
+        .await?)
 }
 
 #[test]
@@ -338,7 +375,12 @@ fn given_every_classification_when_classifying_then_deployed_excluded_unclassifi
                 "seed",
                 ACCOUNT,
                 REGION,
-                &[("shared", "root"), ("default", "d"), ("thing", "t"), ("broken", "b")],
+                &[
+                    ("shared", "root"),
+                    ("default", "d"),
+                    ("thing", "t"),
+                    ("broken", "b"),
+                ],
                 &[],
                 1,
             )
@@ -348,7 +390,10 @@ fn given_every_classification_when_classifying_then_deployed_excluded_unclassifi
             let revision = snapshot.revision().await?;
             let pass = Deployed::classify(&mut snapshot, mixed_rule, revision).await?;
             assert_eq!(pass.keys.len(), 1);
-            assert_eq!((pass.excluded, pass.unclassified, pass.unreadable), (1, 1, 1));
+            assert_eq!(
+                (pass.excluded, pass.unclassified, pass.unreadable),
+                (1, 1, 1)
+            );
             assert!(pass.unavailable.is_none());
             Ok::<_, Box<dyn std::error::Error>>(())
         }
@@ -371,8 +416,18 @@ fn given_an_edge_to_an_excluded_record_when_building_the_estate_then_only_deploy
                 REGION,
                 &[("shared", "root"), ("default", "d"), ("b", "neighbor")],
                 &[
-                    edge(&fixture_node(ACCOUNT, REGION, KIND, "default"), &root(), "references", "model"),
-                    edge(&fixture_node(ACCOUNT, REGION, KIND, "b"), &root(), "references", "model"),
+                    edge(
+                        &fixture_node(ACCOUNT, REGION, KIND, "default"),
+                        &root(),
+                        "references",
+                        "model",
+                    ),
+                    edge(
+                        &fixture_node(ACCOUNT, REGION, KIND, "b"),
+                        &root(),
+                        "references",
+                        "model",
+                    ),
                 ],
                 1,
             )
@@ -382,14 +437,20 @@ fn given_an_edge_to_an_excluded_record_when_building_the_estate_then_only_deploy
             let revision = snapshot.revision().await?;
             let mut pass = Deployed::classify(&mut snapshot, mixed_rule, revision).await?;
             let rows = pass.read_rows(&mut snapshot).await?;
-            assert_eq!(rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["b", "shared"]);
+            assert_eq!(
+                rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+                ["b", "shared"]
+            );
             pass.replace_rows(rows);
             let (estate, error) = pass.estate(&mut snapshot).await;
             assert_eq!(error, None);
             assert_eq!(estate.excluded, 1);
             assert_eq!(estate.nodes.len(), 2);
             assert_eq!(estate.edges.len(), 1);
-            assert_eq!(estate.edges.first().map(|edge| edge.provenance.as_str()), Some("model"));
+            assert_eq!(
+                estate.edges.first().map(|edge| edge.provenance.as_str()),
+                Some("model")
+            );
             assert!(!estate.edges_truncated);
             Ok::<_, Box<dyn std::error::Error>>(())
         }

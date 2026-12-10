@@ -20,9 +20,7 @@ fn row(id: &str, kind: &str) -> Row {
 }
 
 fn rows(ids: &[&str]) -> Vec<Row> {
-    ids.iter()
-        .map(|id| row(id, "AWS::EC2::VPC"))
-        .collect()
+    ids.iter().map(|id| row(id, "AWS::EC2::VPC")).collect()
 }
 
 /// Runs `body` against the real application's table widget.
@@ -68,8 +66,10 @@ fn keys(app: &App, cx: &mut Cx) -> Vec<String> {
 fn given_a_selected_row_when_reselected_then_nothing_changes() -> TestResult {
     let (mut cx, app) = app()?;
     snapshot(&app, &mut cx, &["a", "b", "c"], false)?;
-    let picked = with_table(&app, &mut cx, |table, _| table.loaded_rows().get(1).cloned())?
-        .ok_or("the table has no second row")?;
+    let picked = with_table(&app, &mut cx, |table, _| {
+        table.loaded_rows().get(1).cloned()
+    })?
+    .ok_or("the table has no second row")?;
     let first = with_table(&app, &mut cx, |table, cx| {
         table.apply_selection_result(cx, picked.clone(), Ok(()))
     })?;
@@ -99,8 +99,10 @@ fn given_a_selected_row_when_cleared_then_it_stays_cleared() -> TestResult {
 fn given_a_selection_when_the_page_is_replaced_then_it_is_kept_only_while_present() -> TestResult {
     let (mut cx, app) = app()?;
     snapshot(&app, &mut cx, &["a", "b", "c"], false)?;
-    let third = with_table(&app, &mut cx, |table, _| table.loaded_rows().get(2).cloned())?
-        .ok_or("the table has no third row")?;
+    let third = with_table(&app, &mut cx, |table, _| {
+        table.loaded_rows().get(2).cloned()
+    })?
+    .ok_or("the table has no third row")?;
     assert!(with_table(&app, &mut cx, |table, cx| {
         table.apply_selection_result(cx, third, Ok(()))
     })?);
@@ -151,9 +153,14 @@ fn given_a_failed_filter_result_then_the_current_filter_and_page_stay() -> TestR
     assert!(with_table(&app, &mut cx, |table, cx| {
         table.apply_filter_result(cx, wanted.clone(), Ok(()))
     })?);
-    assert_eq!(with_table(&app, &mut cx, |table, _| table.filter())?, wanted);
     assert_eq!(
-        with_table(&app, &mut cx, |table, _| table.inventory_error().map(str::to_owned))?,
+        with_table(&app, &mut cx, |table, _| table.filter())?,
+        wanted
+    );
+    assert_eq!(
+        with_table(&app, &mut cx, |table, _| table
+            .inventory_error()
+            .map(str::to_owned))?,
         None
     );
     Ok(())
@@ -180,8 +187,10 @@ fn given_nothing_selected_when_stepping_then_the_ends_are_reached() -> TestResul
 fn given_the_last_row_selected_when_stepping_then_it_stops_at_the_end() -> TestResult {
     let (mut cx, app) = app()?;
     snapshot(&app, &mut cx, &["a", "b", "c"], false)?;
-    let last = with_table(&app, &mut cx, |table, _| table.loaded_rows().get(2).cloned())?
-        .ok_or("no third row")?;
+    let last = with_table(&app, &mut cx, |table, _| {
+        table.loaded_rows().get(2).cloned()
+    })?
+    .ok_or("no third row")?;
     with_table(&app, &mut cx, |table, cx| {
         assert!(table.apply_selection_result(cx, last, Ok(())));
         table.record_selected_visible_index(2);
@@ -264,7 +273,9 @@ fn given_a_failed_snapshot_then_the_page_is_emptied_and_the_error_is_shown() -> 
     })?;
     snapshot(&app, &mut cx, &["a"], false)?;
     assert_eq!(
-        with_table(&app, &mut cx, |table, _| table.inventory_error().map(str::to_owned))?,
+        with_table(&app, &mut cx, |table, _| table
+            .inventory_error()
+            .map(str::to_owned))?,
         None
     );
     Ok(())
@@ -294,7 +305,10 @@ fn given_a_next_page_failure_then_the_loaded_rows_stay_and_the_error_is_shown() 
     assert!(with_table(&app, &mut cx, |table, cx| {
         table.apply_more(cx, &filter, Vec::new(), true, Some("timeout".to_owned()))
     })?);
-    assert_eq!(with_table(&app, &mut cx, |table, _| table.visible_len())?, 2);
+    assert_eq!(
+        with_table(&app, &mut cx, |table, _| table.visible_len())?,
+        2
+    );
     let error = with_table(&app, &mut cx, |table, _| {
         table.inventory_error().map(str::to_owned)
     })?;
@@ -312,7 +326,10 @@ fn given_an_unrequested_or_stale_next_page_then_it_is_ignored() -> TestResult {
     assert!(!with_table(&app, &mut cx, |table, cx| {
         table.apply_more(cx, &Filter::default(), rows(&["x"]), false, None)
     })?);
-    assert_eq!(with_table(&app, &mut cx, |table, _| table.visible_len())?, 1);
+    assert_eq!(
+        with_table(&app, &mut cx, |table, _| table.visible_len())?,
+        1
+    );
 
     let filter = with_table(&app, &mut cx, |table, _| table.begin_more())?
         .ok_or("a page that has more should offer a next-page request")?;
@@ -321,12 +338,18 @@ fn given_an_unrequested_or_stale_next_page_then_it_is_ignored() -> TestResult {
     assert!(!with_table(&app, &mut cx, |table, cx| {
         table.apply_more(cx, &stale, rows(&["x"]), false, None)
     })?);
-    assert_eq!(with_table(&app, &mut cx, |table, _| table.visible_len())?, 1);
+    assert_eq!(
+        with_table(&app, &mut cx, |table, _| table.visible_len())?,
+        1
+    );
     // The request is still open: the matching answer is still taken.
     assert!(with_table(&app, &mut cx, |table, cx| {
         table.apply_more(cx, &filter, rows(&["b"]), false, None)
     })?);
-    assert_eq!(with_table(&app, &mut cx, |table, _| table.visible_len())?, 2);
+    assert_eq!(
+        with_table(&app, &mut cx, |table, _| table.visible_len())?,
+        2
+    );
     Ok(())
 }
 
@@ -345,7 +368,11 @@ fn given_loaded_rows_when_reading_facets_then_options_are_ranked_and_counted() -
     })?;
     assert_eq!(
         with_table(&app, &mut cx, |table, _| table.options(Facet::Kind))?,
-        Vec::from(["AWS::EC2::Instance", "AWS::S3::Bucket", "AWS::Lambda::Function"])
+        Vec::from([
+            "AWS::EC2::Instance",
+            "AWS::S3::Bucket",
+            "AWS::Lambda::Function"
+        ])
     );
     assert_eq!(
         with_table(&app, &mut cx, |table, _| {
@@ -383,7 +410,11 @@ fn given_loaded_rows_when_reading_facets_then_options_are_ranked_and_counted() -
     );
     assert_eq!(
         with_table(&app, &mut cx, |table, _| table.options(Facet::Kind))?,
-        Vec::from(["AWS::S3::Bucket", "AWS::EC2::Instance", "AWS::Lambda::Function"]),
+        Vec::from([
+            "AWS::S3::Bucket",
+            "AWS::EC2::Instance",
+            "AWS::Lambda::Function"
+        ]),
         "an appended page is re-ranked: buckets now outnumber instances"
     );
     Ok(())
