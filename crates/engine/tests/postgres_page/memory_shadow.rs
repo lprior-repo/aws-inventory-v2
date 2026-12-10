@@ -213,3 +213,6 @@ async fn wait_on_original_fence(
 
 #[path = "memory_shadow/cancellation.rs"]
 mod cancellation;
+
+#[path = "memory_shadow/populated.rs"]
+mod populated;
