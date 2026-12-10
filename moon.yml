@@ -27,6 +27,8 @@ tasks:
     command: [python3, specs/tla/fleet_account_deadline/check.py]
   formal-operations-queue-receipt:
     command: [bash, specs/tla/operations_queue_receipt/run.sh]
+  formal-operations-row-binding:
+    command: [bash, specs/tla/operations_row_binding/run.sh]
   formal-fleet-claim-decision:
     command: [python3, specs/verus/fleet_claim_decision/check.py]
   formal-graph-tag-page-budget:

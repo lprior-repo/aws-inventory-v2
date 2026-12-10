@@ -1,6 +1,8 @@
-# CMDB Operations Queue view receipt
+# CMDB Operations Queue view receipt (historical RFC)
 
 Pinned production source: AWS Inventory main `4dab443bcd953d2a62a06a56b15ee74096411831`, `crates/cmdb-ui/src/operations.rs`. This is a proof-only finding with an isolated candidate. It does not modify runtime code.
+
+This task reproduces the historical baseline and isolated proposal, not current main. It reads the Git blob from local history and does not fetch. In a shallow clone, fetch the pinned commit explicitly or use a clone that already contains it. The current runtime change in #329 leaves a mismatched cached label visible but inert; the historical proposal also hid it. Use `moon run :formal-operations-row-binding --force` for the current bounded model and the `cmdb-ui` native frame tests for the actual Makepad adapter.
 
 | Boundary | Production mapping |
 |---|---|
