@@ -1,6 +1,6 @@
 # FleetLease: fleet account-coordinator lease model
 
-## Runtime proof boundary for coordinator-fenced commits
+## Current runtime proof boundary for coordinator-fenced commits
 
 Guarded work claims now carry the coordinator with the work lease. Direct
 and grouped page or scope-finish operations check the coordinator inside the
@@ -10,7 +10,10 @@ wall-clock deadline while takeover waits for its lock. A later transaction
 cannot publish a guarded page under a superseded coordinator. The abstract
 DrainFenced configuration models post-takeover write exclusion, not the
 transaction lock timings, coordinator heartbeat delay, or individual
-work-lease renewal and release.
+work-lease renewal and release. The bounded `Live` test is before admission or
+claim, not a rule requiring a previously admitted transaction to finish before
+wall-clock expiry. The [Verus/TLC guard bridge](../../verus/fleet_lease_live_bridge/README.md)
+checks that strict comparison only, not the PostgreSQL lock or receipt.
 
 Fresh DrainFenced TLC run: 769,159 distinct states. The reduced exact-source
 writer PostgreSQL integration suite covers 19 cases, including retired-owner
@@ -24,10 +27,10 @@ hosts. It covers claim (fence/epoch issue), renewal, renewal loss, shutdown grac
 
 Files:
 - `FleetLease.tla`: the spec (parses with `sany`, model-checked with `tlc`).
-- `FleetLease.cfg`: hypothetical fix (page commits coordinator-fenced); expected PASS.
-- `FleetLease_control.cfg`: as-built commits, grace <= cadence; expected PASS.
-- `FleetLease_overlap.cfg`: as-built commits, grace > cadence; expected FAIL (`AtMostOneWriter`).
-- `FleetLease_reclaim.cfg`: as-built commits, same-owner re-claim, grace = cadence; expected FAIL (`AtMostOneWriter`).
+- `FleetLease.cfg`: abstract fenced-write configuration; expected PASS.
+- `FleetLease_control.cfg`: historical unfenced-write control, grace <= cadence; expected PASS.
+- `FleetLease_overlap.cfg`: historical unfenced-write control, grace > cadence; expected FAIL (`AtMostOneWriter`).
+- `FleetLease_reclaim.cfg`: historical unfenced-write control, same-owner re-claim, grace = cadence; expected FAIL (`AtMostOneWriter`).
 - `FleetLease_retained.cfg`: same-owner re-claim of a retained live lease; expected FAIL (`RetainedRespected`).
 - `run_*.log`: raw TLC output for each config (2 workers).
 
@@ -57,7 +60,7 @@ Per host `h` (process-local lease handle and task state):
 Derived predicates:
 - `Live == dbUntil > now`; `Match(h) == dbOwner = h /\ he[h] = dbEpoch`.
 - `FencedWriter(h) == Held /\ Match /\ Live` (`state.rs:89-98` `live()`). Used only for the coordinator-guarded operations (claim, resume, claim_batch, manifest, seed).
-- `CanWrite(h)`: page commits accepted. `(Held \/ (Draining /\ now < dDL[h])) /\ (~DrainFenced \/ (Match /\ Live))`. This matches the Rust code, where page commits are not fenced in any phase (see "Writes and fencing").
+- `CanWrite(h)`: page commits accepted. `(Held \/ (Draining /\ now < dDL[h])) /\ (~DrainFenced \/ (Match /\ Live))`. With `DrainFenced=TRUE` this abstracts when a new guarded operation may be admitted; it is not a transaction completion clock.
 
 ## Transitions
 
@@ -86,13 +89,15 @@ Paths below are under `crates/`.
 | `Tick` | time +1 | no urgent deadline passed (`hDue`, `pDL`, `dDL`) | `now := now+1` | urgency models the interval, timeout and grace timers in `runner/lease.rs:32-48`, `renewal.rs:104-125` |
 | `Terminal` | - | `now = MaxT` | stutter | bounds the model |
 
-## Writes and fencing
+## Historical writes and fencing before #271
+
+**Pre-fix findings only.** This section and the historical counterexamples below describe the older unfenced runtime, not current main. #271 added coordinator admission checks and same-transaction locks to guarded page and scope writes; the unfenced configurations remain as controls. The current independent warm runs also obtain fresh owners (#263), unlike the historical retained-owner scenario.
 
 Coordinator-guarded operations (`FencedWriter`): claim, resume, claim_batch(_with_depth), claim_with_depth, manifest creation, seed. Source: `engine/.../fleet/wrapper.rs:38-72` and `130-144` pass `Some(&self.lease)`; `state.rs:89-98` checks the fence; `work.rs:29`, `work/manifest.rs:25`, `work/resume.rs:23` call `fleet::validate`.
 
 Unfenced operations (not a `FleetLease` parameter anywhere on the path): `commit_page`, `commit_page_keeping`, `finish_scope`, `renew_lease` (work-item heartbeat). Source: `engine/.../fleet/wrapper.rs:85-87,89-95,97-111` delegate to `PgStore::commit_page` (`engine/.../postgres/commit.rs:37-60`), whose batch types (`BatchCommit`, `WorkCommit`) carry no coordinator fence. The writer path is also unfenced: `crates/inventory-writer/src/wrapper.rs` (`BufferedFleetStore::commit_page`) forwards to the producer without a fence. The only check on a page commit is the work-item lease (`engine/src/inventory/postgres/commit/validation.rs:7`, `commit/batching.rs:85`): token equal, `state IN(1,2)`, `lease_until > observed_at_ms`. `observed_at_ms` is the host clock (`crates/sweep/src/execution/page.rs:492`, `draining.rs:297`), not the DB clock.
 
-So page commits are accepted in **every host phase** (Held and Draining) with no coordinator check. `DrainFenced` is the hypothetical fix that adds the coordinator check to them. `DrainFenced = FALSE` is the as-built behaviour.
+Before the repair, either host phase could submit page writes without a coordinator check. `DrainFenced = FALSE` preserves that historical counterexample; current guarded admission maps to the fenced abstraction.
 
 ## Invariants
 
@@ -113,7 +118,7 @@ Run with `TLC_WORKERS=2` on 2026-12-08 (TLC2 2026.12.06). Each PASS run is deter
 
 | config | knobs | result | distinct states (generated) | depth |
 |---|---|---|---|---|
-| `FleetLease.cfg` | L=6 C=2 G=3, DrainFenced=TRUE (hypothetical), reclaim on | **PASS**, no error | 769159 (2023778) | 28 |
+| `FleetLease.cfg` | L=6 C=2 G=3, DrainFenced=TRUE (abstract), reclaim on | **PASS**, no error | 769159 (2023778) | 28 |
 | `FleetLease_control.cfg` | L=6 C=2 G=2, DrainFenced=FALSE, reclaim off | **PASS**, no error | 79897 (164740) | 23 |
 | `FleetLease_overlap.cfg` | L=6 C=2 G=3, DrainFenced=FALSE, reclaim off | **FAIL** `AtMostOneWriter` (first error) | 4321 (6208), stopped at first error | 12 |
 | `FleetLease_reclaim.cfg` | L=6 C=2 G=2, DrainFenced=FALSE, reclaim on | **FAIL** `AtMostOneWriter` (first error) | 4639 (6716), stopped at first error | 11 |
@@ -137,7 +142,7 @@ Counterexample (reclaim, condensed; no grace overlap, G = C = 2; the violation i
 
 Counterexample (retained): A `ClaimFresh` at t=0 (epoch 1, lease 6); A `WorkIncomplete` at t=0 (retEp = 1, Idle, not released); A `ClaimExisting` at t=0 gets Held epoch 1 without extension. `RetainedRespected` fails. The original version of this model also found the grace-expiry path (`DrainTimeout` at t=6 with `lease_until` 7 still live, then `ClaimExisting`).
 
-## Findings (review-corrected; see `## Review` below)
+## Historical findings (pre-#271; see the current boundary above)
 
 1. **Drain window overlaps a new owner; the coordinator does not fence drain-phase commits.**
    - Confirmed in code. A failed renewal (cadence timeout, or a transport error) cancels the work and then waits up to `shutdown_grace` (`runner/lease.rs:40-47`, `independent.rs:34-36`). Page commits during that wait are not coordinator-fenced (`wrapper.rs:85-87`, see "Writes and fencing").
@@ -155,7 +160,7 @@ Counterexample (retained): A `ClaimFresh` at t=0 (epoch 1, lease 6); A `WorkInco
 
 3. **Held-phase commits are also unfenced (correction to the old finding 3).** The old text said only the drain path lacks a check and that fenced writes are safe. That is wrong: page commits in `Held` also have no coordinator check (`wrapper.rs:85-87`). Claims are fenced, so a host cannot start new scopes after expiry, but in-flight scopes keep committing until the next renewal rejects (at most `C` after expiry in the model). In production this also follows a host stall, which the model does not represent. `DrainFenced = TRUE` (the hypothetical fix) removes this window.
 
-Verified (no violation) under the hypothetical-fix config `FleetLease.cfg`: `SingleFencedWriter`, `NoStaleWrite`, `EpochMonotonic`, `AtMostOneWriter`, `TypeOK`. Under the as-built configs, `AtMostOneWriter` holds with grace <= cadence and no reclaim (`control`), and fails in the two configs above.
+Verified (no violation) under the abstract fenced configuration `FleetLease.cfg`: `SingleFencedWriter`, `NoStaleWrite`, `EpochMonotonic`, `AtMostOneWriter`, `TypeOK`. Under the historical unfenced controls, `AtMostOneWriter` holds with grace <= cadence and no reclaim (`control`), and fails in the two configs above.
 
 ## Simplifications
 
@@ -168,7 +173,7 @@ Verified (no violation) under the hypothetical-fix config `FleetLease.cfg`: `Sin
 - `SameOwnerReclaim` toggles `ClaimExisting`, modelling the per-runner owner UUID (`runner.rs:113`, `service.rs:74`).
 - Liveness not checked. Time is bounded and the run terminates by stuttering, so "eventually held" is not meaningful here. To check it, use an unbounded fair clock with `WF_vars(Tick)` and `WF_vars(ClaimFresh)`.
 
-## Review
+## Historical review
 
 Date: 2026-12-08. Reviewer pass over the spec, every cfg, this README, and the Rust source it cites.
 
