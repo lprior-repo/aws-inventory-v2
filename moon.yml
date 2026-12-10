@@ -40,7 +40,7 @@ tasks:
   formal-catalog-selection-closure:
     command: [python3, specs/verus/catalog_selection_closure/check.py]
   formal-sweep-claim-order:
-    command: [python3, specs/verus/sweep_claim_order/verify.py]
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, check-sweep-claim-order]
   formal-sweep-slice-cancellation:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, sweep-slice-cancellation]
   formal-graph-delete:
@@ -50,7 +50,7 @@ tasks:
   formal-postgres-completion-receipts:
     command: [bash, specs/verus/postgres_completion_receipts/check.sh]
   formal-live-page-receipts:
-    command: [python3, specs/verus/live_page_receipts/check.py]
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, live-page-receipt-gate]
   formal-catalog-relation-receipts:
     command: [python3, specs/verus/catalog_relation_receipts/run.py]
   formal-fleet-worker-unwind:

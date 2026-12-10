@@ -6,12 +6,15 @@ This is bounded correspondence for the ignored successful reply of an already-ou
 
 TLC checks all six one-/two-item sequences in its two-symbol domain. Its terminal projection matches the native tuple set in both directions (30 generated, 24 distinct). Native and TLC catch corresponding deliberate candidates that start discarded work, reorder a reversed batch, or collapse a duplicate. Duplicate labels are abstract payload equality, not a claim that PostgreSQL issues a duplicate WorkLease. Claim issuance before the recorded error, store eligibility/reservation overflow, wrapped local IDs, external cancellation, release ordering and durability are beyond this check. The concrete fixture's three preexisting pages gate scheduler readiness but carry no tracked ownership from the tested pending claim. The separately written executable Verus scalar adapter proves the ordered response, spare and returned permits, no start and an empty second take on this domain, and its six receipts agree with native/TLC. It is not a proof of Tokio, BTreeMap, resource identity generation, DB durability, or runtime scheduling. The three Verus mutants fail their corresponding proof obligations.
 
-From the project root, with Rust 1.100.0, locked dependencies cached and official pinned TLC 1.8.0 and Verus 0.2026.12.06.d8ac11a (with Rust 1.100.1 in a separate rustup home):
+From the checkout root, run `moon run :formal-sweep-claim-order` with Rust
+1.100.0, cached locked dependencies, official TLC 1.8.0, and official Verus
+0.2026.12.06.d8ac11a with Rust 1.100.1 in its own Rustup home. Set
+`TLA2TOOLS_JAR`, `VERUS_BIN` (actual executable beside `rust_verify`), and
+`VERUS_RUSTUP_HOME`. The standalone Rust checker also uses Git and the
+`sha256sum` and `timeout` coreutils.
 
-```sh
-TLA2TOOLS_JAR=/absolute/path/tla2tools.jar \
-VERUS_BIN=/absolute/path/verus VERUS_RUSTUP_HOME=/absolute/path/rustup \
-PYTHONOPTIMIZE=1 python3 specs/verus/sweep_claim_order/verify.py
-```
-
-The runner builds only in a temporary workspace, compares every selected registry identity to Cargo.lock, pins exact production blobs, and verifies named TLC failure and matching native receipt for each mutant. It fails closed even with optimized Python.
+The checker uses a disposable workspace, compares each selected registry
+identity against the root Cargo.lock, pins the exact production Git blobs,
+and requires the named TLC failure and corresponding native receipt for each
+mutant. These remain bounded receipt checks using a native extraction and a
+separate Verus projection, not direct verification of production scheduling.
