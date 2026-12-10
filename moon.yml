@@ -67,3 +67,19 @@ tasks:
     command: [python3, specs/verus/sweep_release_bridge/check.py]
   formal-sweep-release-fold:
     command: [python3, specs/verus/sweep_release_bridge/check_fold.py]
+  formal-snapshot-publication:
+    command: [python3, specs/tla/snapshot_publication/check.py]
+    options:
+      cache: false
+  formal-sweep-pending-report:
+    command: [python3, specs/verus/sweep_pending_report/check.py]
+    options:
+      cache: false
+  formal-control-job-monitor:
+    command: [python3, specs/verus/control_job_monitor/check.py]
+    options:
+      cache: false
+  formal-harness-runtime-receipts:
+    command: [python3, specs/tla/harness_runtime_receipt/check.py]
+    options:
+      cache: false
