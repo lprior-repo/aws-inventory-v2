@@ -392,6 +392,12 @@ pub enum OperationsAction {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+struct ScopeClick {
+    epoch: u64,
+    action: OperationsAction,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OperationsReport {
     pub freshness: FreshnessPanel,
     pub counts: DatabaseCounts,
@@ -535,6 +541,8 @@ pub struct OperationsPanel {
     refresh_deferred: bool,
     #[rust]
     queue_view: QueueView,
+    #[rust]
+    click_epoch: u64,
 }
 
 impl OperationsPanel {
@@ -543,6 +551,7 @@ impl OperationsPanel {
             return;
         }
         self.database_target = target.map(str::to_owned);
+        self.click_epoch = self.click_epoch.saturating_add(1);
         self.report = None;
         self.in_flight = None;
         self.refresh_after_current = false;
@@ -655,18 +664,31 @@ impl OperationsPanel {
             );
         }
         let queue = self.view.portal_list(cx, ids!(queue));
-        let item_id = queue
+        queue
             .items_with_actions(actions)
             .into_iter()
-            .find(|(_, item)| item.button(cx, ids!(open_scope)).clicked(actions))
-            .map(|(item_id, _)| item_id)?;
-        let row = self.report.as_ref()?.freshness.rows.get(item_id)?;
-        Some(OperationsAction::OpenScope {
-            account: row.account.clone(),
-            region: row.region.clone(),
-            service: row.service.clone(),
-            operation: row.operation.clone(),
-        })
+            .find_map(|(item_id, item)| {
+                queue.drawn_slot(item_id)?;
+                let button = item.widget(cx, ids!(open_scope));
+                let click = actions.find_widget_action(button.widget_uid())?;
+                if !matches!(click.cast(), ButtonAction::Clicked(_)) {
+                    return None;
+                }
+                let captured = click
+                    .data
+                    .as_ref()?
+                    .downcast_ref::<Option<ScopeClick>>()?
+                    .as_ref()?;
+                let current = button.action_data()?;
+                // Reject a held press if its row was replaced or the queue context changed.
+                if self.click_epoch == u64::MAX
+                    || captured.epoch != self.click_epoch
+                    || current.downcast_ref::<Option<ScopeClick>>()?.as_ref() != Some(captured)
+                {
+                    return None;
+                }
+                Some(captured.action.clone())
+            })
     }
 
     fn set_view(&mut self, cx: &mut Cx, view: QueueView) {
@@ -674,6 +696,7 @@ impl OperationsPanel {
             return;
         }
         self.queue_view = view;
+        self.click_epoch = self.click_epoch.saturating_add(1);
         self.refresh(cx);
     }
 
@@ -804,12 +827,27 @@ impl OperationsPanel {
             }
             return;
         }
+        let epoch = self
+            .report
+            .as_ref()
+            .filter(|report| report.view == self.queue_view)
+            .map(|_| self.click_epoch);
         list.set_item_range(cx, 0, rows.len());
         while let Some(item_id) = list.next_visible_item(cx) {
             let Some(row) = rows.get(item_id) else {
                 continue;
             };
             let item = list.item(cx, item_id, id!(ScopeRow));
+            item.widget(cx, ids!(open_scope))
+                .set_action_data(epoch.map(|epoch| ScopeClick {
+                    epoch,
+                    action: OperationsAction::OpenScope {
+                        account: row.account.clone(),
+                        region: row.region.clone(),
+                        service: row.service.clone(),
+                        operation: row.operation.clone(),
+                    },
+                }));
             item.label(cx, ids!(scope_title)).set_text(cx, &row.scope);
             item.label(cx, ids!(scope_meta)).set_text(
                 cx,
