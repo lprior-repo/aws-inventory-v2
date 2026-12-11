@@ -11,7 +11,7 @@ This check complements `specs/tla/native_snapshot/LivePageDelivery.tla`. It comp
 
 `check.rs` extracts and compiles the four production bodies from the working tree and requires their exact body digests before compilation. It reports current line spans even if unrelated insertions shift them. The SQL and cursor ports are deliberately scripted. For each of 640 tuples the native check executes exact Rust and Tokio with a paused test clock, the model emits TLC's computed receipt, and the separately verified executable Verus adapter emits its receipt. The check compares the three sets both ways, requires one record per tuple, and validates the exact decoded page rows, next key, retained-byte count and contract on native success. `O/R/F` are *polled scripted ports*, not launched or completed PostgreSQL side effects.
 
-Verus proves the finite adapter's label precedence, exact success gate, and port-poll prerequisites for all byte inputs under the stated ranges. The external-body driver just enumerates inputs and writes output. The model's positive run has 1,495 distinct states. Four deliberate reachability probes cover successful finish, finish timeout, in-flight finish cancellation and biased ready-finish cancellation. The early-return change is caught in all three forms; the five native cases with otherwise successful open/read/encode are all changed. No production code is changed.
+Verus proves the finite adapter's label precedence, exact success gate, and port-poll prerequisites for all byte inputs under the stated ranges. The external-body driver just enumerates inputs and writes output. The model's positive run has 1,495 distinct states. Four deliberate reachability probes cover successful finish, finish timeout, in-flight finish cancellation and biased ready-finish cancellation. The early-return change is caught in all three forms; the five native cases with otherwise successful open/read/encode are all changed. The production result is delivered through the generic gate in `reader/finish_delivery.rs`.
 
 The check does not prove Tokio scheduling for arbitrary interleavings, the real cursor codec or budget validator, SQL errors or visibility effects, transaction outcome after cancellation, observers beyond the public result, or PostgreSQL rollback/durability. Timeout and poll receipts here have controlled schedules. An in-flight cancellation is scripted by cancelling once when the port polls and then suspending.
 
@@ -19,14 +19,14 @@ Set `TLC_JAR` (official 1.8.0), `VERUS_BIN` (official `0.2026.12.06.d8ac11a`), a
 
 ## Production proof seam
 
-The public result is currently released by the sequence
-`cancel_read(cancel, snapshot.finish()).await?; Ok(result)` in
-`Reader::live_page`. A follow-up source proof can make that narrow
-transition explicit with an internal finish-success witness, produced
-only after the existing cancellable finish returns `Ok(())` and
-required to release an opaque pending page. Keep the biased select,
-deadline mapping, and single consuming finish in the async shell; do not
-reimplement them in a second runtime or treat a successful proof of the
-witness as a proof of a SQL transaction. The current gate pins, extracts,
-and runs the actual four production bodies but verifies a separate
-finite Verus adapter, not the production async body itself.
+`Reader::live_page` passes the actual result of the existing biased and
+cancellable, consuming finish to `finish_delivery::release`. The same
+generic production module is imported by path (not copied) by the native
+receipt runner and by a separate Verus invocation. Its contract preserves
+the exact pending page for `Ok(())`, or returns the exact finish error,
+without releasing the page. The async call site is covered by locked
+native receipts, including the control that skips the finish; it is not
+itself verified by Verus. A second control ignores the real finish
+result: Verus rejects the source postcondition, and the native receipt
+runner detects wrongly released pages for finish errors, both cancellation
+schedules, and deadline expiry. SQL ports remain scripted.

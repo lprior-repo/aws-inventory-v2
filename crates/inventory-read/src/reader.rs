@@ -7,6 +7,8 @@ use tokio_util::sync::CancellationToken;
 use crate::error::cancel_read;
 use crate::{Cursor, Query, QuerySpec, ReadError, StoredResource, cursor};
 
+mod finish_delivery;
+
 pub type ReaderOptions = crate::native::NativeReadOptions;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,8 +125,8 @@ impl Reader {
     ) -> Result<HeaderPage, ReadError> {
         let mut snapshot = cancel_read(cancel, self.native.snapshot()).await?;
         let result = native_page(&mut snapshot, query, after, budget, None, cancel).await?;
-        cancel_read(cancel, snapshot.finish()).await?;
-        Ok(result)
+        let finish = cancel_read(cancel, snapshot.finish()).await;
+        finish_delivery::release(result, finish)
     }
 
     pub async fn snapshot(
