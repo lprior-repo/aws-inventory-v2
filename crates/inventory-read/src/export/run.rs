@@ -26,8 +26,7 @@ pub(super) async fn export(
 ) -> Result<ExportSummary, ReadError> {
     check_cancel(cancel)?;
     let mut paths = Paths::new(output).await?;
-    let lock = paths.lock().await?;
-    require_absent(&paths.output).await?;
+    let lock = paths.lock_unpublished().await?;
     let native = cancel_read(cancel, reader.native.snapshot()).await?;
     let contract = cursor::contract(native.contract());
     let catalog_digest = base16ct::lower::encode_string(&native.contract().catalog_digest);

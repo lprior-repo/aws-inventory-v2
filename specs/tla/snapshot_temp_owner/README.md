@@ -44,3 +44,12 @@ and partial link durability outcomes are not classified here. Hard stop is
 not modeled as power loss, and the positive does not guarantee later cleanup
 of orphan files. Distinct paths and TempPath deletion semantics are
 environment assumptions; no native filesystem/SQL proof or runtime change.
+
+## Retry admission order
+
+Run `moon run :formal-snapshot-retry-admission --force` with the pinned TLC
+1.8.0 jar in `TLA2TOOLS_JAR`. The checker requires the normal 163-state
+refinement, both intentional check-first violations, and both reachability
+witnesses. These model admission and publication events, not operating-system
+locks, durability or arbitrary external writers. The separate Rust export test
+exercises the real lock-before-absence helper on a temporary directory.
