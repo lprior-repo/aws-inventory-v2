@@ -1,6 +1,8 @@
-# CMDB Operations Queue view receipt
+# CMDB Operations Queue view receipt (historical RFC)
 
 Pinned production source: AWS Inventory main `4dab443bcd953d2a62a06a56b15ee74096411831`, `crates/cmdb-ui/src/operations.rs`. This is a proof-only finding with an isolated candidate. It does not modify runtime code.
+
+This task reproduces the historical baseline and isolated proposal, not current main. It reads the Git blob from local history and does not fetch. In a shallow clone, fetch the pinned commit explicitly or use a clone that already contains it. The current runtime change in #329 leaves a mismatched cached label visible but inert; the historical proposal also hid it. Use `moon run :formal-operations-row-binding --force` for the current bounded model and the `cmdb-ui` native frame tests for the actual Makepad adapter.
 
 | Boundary | Production mapping |
 |---|---|
@@ -13,9 +15,8 @@ Pinned production source: AWS Inventory main `4dab443bcd953d2a62a06a56b15ee74096
 
 TLC bounds: two abstract views, one represented in-flight request, one coalesced latest refresh; start with one completed A report, allow successful and failed receipts. This abstracts the accepted current-ID boundary and assumes admission; it is not a replacement for the OperationsPanel worker/channel model. `current` fails after the view change (2 distinct seen), `partial` (hiding rows only while Loading) fails after the failed receipt (4 distinct seen), and `guarded` passes (18 distinct, 43 generated). `reach` intentionally fails when old cache remains after error; `retained` intentionally fails to witness a round trip preserving safe matching cache. No fairness, real DB completion, native Makepad portal behavior, or clicked widget epoch identification is proved.
 
-Run `moon run :formal-operations-queue-receipt` with Rust 1.100.0, Java,
-Python 3, `TLA2TOOLS_JAR`, `VERUS_BIN`, and `VERUS_RUSTUP_HOME` for Verus
-Rust 1.100.1. Exact source extraction checks a SHA-256, then executes the
+Run `moon run :formal-operations-queue-receipt` with Rust 1.100.0, Java, `TLA2TOOLS_JAR`, `VERUS_BIN`, and `VERUS_RUSTUP_HOME` for Verus
+Rust 1.100.1. Standard-library Rust extraction uses the SHA-256-checked source, then executes the
 production `set_view`, `apply_result`, render-source lookup, and action-source
 lookup with DTO stubs and abstract refresh/sync. The baseline fails the
 search/pending and filter/error tests; the isolated guard passes all three.

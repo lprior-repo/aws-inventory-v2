@@ -25,3 +25,8 @@ validation, skip-request counts, queue admission, allocation, and async or
 durable effects are outside scope. Run Moon task
 formal-sweep-child-budget-receipts with pinned TLC 1.8.0, Rust 1.100.0,
 and Verus 0.2026.12.06.d8ac11a on isolated Rust 1.100.1.
+
+The launcher is standalone Rust. Run it from the checkout root; it uses
+`sha256sum` for input pins and `timeout` for each local tool. Set
+`TLA2TOOLS_JAR`, `VERUS_BIN` (the actual binary beside `rust_verify`), and
+`VERUS_RUSTUP_HOME` to the pinned local installations.

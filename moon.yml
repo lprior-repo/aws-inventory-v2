@@ -27,6 +27,8 @@ tasks:
     command: [python3, specs/tla/fleet_account_deadline/check.py]
   formal-operations-queue-receipt:
     command: [bash, specs/tla/operations_queue_receipt/run.sh]
+  formal-operations-row-binding:
+    command: [bash, specs/tla/operations_row_binding/run.sh]
   formal-fleet-claim-decision:
     command: [python3, specs/verus/fleet_claim_decision/check.py]
   formal-graph-tag-page-budget:
@@ -83,7 +85,7 @@ tasks:
     options:
       cache: false
   formal-sweep-child-budget-receipts:
-    command: [python3, specs/verus/sweep_child_budget_receipts/check.py]
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, sweep-child-budget-receipts]
     options:
       cache: false
   formal-catalog-compare-receipt:
@@ -117,7 +119,7 @@ tasks:
     options:
       cache: false
   formal-harness-runtime-receipts:
-    command: [python3, specs/tla/harness_runtime_receipt/check.py]
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, harness-runtime-receipts]
     options:
       cache: false
   formal-closed-sweep-seed:
