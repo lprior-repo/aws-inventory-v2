@@ -222,6 +222,14 @@ async fn given_two_owners_when_only_one_misses_twice_then_just_its_facet_retires
 async fn retire_one_owner(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let (left, right) = seed(store).await?;
     finish(store, left, right).await?;
+    // Inert historical evidence intentionally present on both the affected
+    // resource and a distinct resource that must remain unaffected.
+    let seeded = sqlx::query(
+        "INSERT INTO inventory.reviewed_reference_evidence(proof,from_account,from_region,from_kind,from_id)
+         SELECT decode(repeat('22',32),'hex'),account,region,kind,id
+         FROM inventory.resources WHERE id IN ('shared', 'parent_b')",
+    ).execute(pool).await?.rows_affected();
+    assert_eq!(seeded, 2);
     for (sweep, at) in [("first-facet-miss", 100), ("second-facet-miss", 200)] {
         store
             .seed_works(&[
@@ -245,6 +253,11 @@ async fn retire_one_owner(store: &PgStore, pool: &PgPool, _: &str) -> TestResult
         assert_eq!(result.stats.resources_deleted, 0);
         if at == 100 {
             assert_fields(pool, Some(true), 7).await?;
+            let early: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM inventory.reviewed_reference_evidence")
+                    .fetch_one(pool)
+                    .await?;
+            assert_eq!(early, 2);
         }
     }
     let state: (Option<bool>, i64, i64, Vec<String>) = sqlx::query_as(
@@ -255,6 +268,13 @@ async fn retire_one_owner(store: &PgStore, pool: &PgPool, _: &str) -> TestResult
     .fetch_one(pool)
     .await?;
     assert_eq!(state, (None, 7, 1, vec!["parent_b".to_owned()]));
+    let evidence: Vec<String> = sqlx::query_scalar(
+        "SELECT from_id FROM inventory.reviewed_reference_evidence ORDER BY from_id",
+    )
+    .fetch_all(pool)
+    .await?;
+    assert_eq!(evidence, ["parent_b"]);
+
     Ok(())
 }
 

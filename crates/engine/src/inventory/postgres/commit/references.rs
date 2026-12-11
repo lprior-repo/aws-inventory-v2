@@ -87,14 +87,11 @@ impl<'a> Row<'a> {
 }
 
 async fn clear(tx: &mut Transaction<'_, Postgres>, keys: &Keys<'_>) -> Result<(), StoreError> {
-    for prefix in [
-        "DELETE FROM unresolved_refs e USING ",
-        "DELETE FROM reviewed_reference_evidence e USING ",
-    ] {
-        let mut query = QueryBuilder::new(prefix);
-        keys.bind(&mut query);
-        query.push(" u(a,r,k,id) WHERE e.from_account=u.a AND e.from_region=u.r AND e.from_kind=u.k AND e.from_id=u.id");
-        query.build().execute(&mut **tx).await?;
-    }
+    // These deletes affect disjoint tables; only unresolved_refs cascades,
+    // into unresolved_ref_candidates. Do not fuse the later inserts here.
+    let mut query = QueryBuilder::new("WITH keys AS MATERIALIZED (SELECT * FROM ");
+    keys.bind(&mut query);
+    query.push(" u(a,r,k,id)), refs AS (DELETE FROM unresolved_refs e USING keys u WHERE e.from_account=u.a AND e.from_region=u.r AND e.from_kind=u.k AND e.from_id=u.id) DELETE FROM reviewed_reference_evidence e USING keys u WHERE e.from_account=u.a AND e.from_region=u.r AND e.from_kind=u.k AND e.from_id=u.id");
+    query.build().execute(&mut **tx).await?;
     Ok(())
 }
