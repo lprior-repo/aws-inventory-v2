@@ -1,6 +1,7 @@
 mod jobs;
 mod lease;
 mod reads;
+mod recovery;
 mod rows;
 
 use sqlx::{

@@ -1,36 +1,29 @@
-# Controller recovery: TLA+, native Rust, and Verus
+# Production controller recovery
 
-`ControlJobLifecycle.Acquire` uses the state from `RecoveryDecision`. TLC
-also evaluates its complete (state, event, error code) result for both
-cancellation values, attempts 1–10, and current retry budgets 1–10. The
-table deliberately includes attempt greater than current budget: the
-persisted job may have been claimed before a restart with a lower budget.
-Attempt zero is not a production Running output.
+When a replacement owner finds a previously running job, the live PostgreSQL
+controller uses `crates/control/src/store/recovery.rs` to classify that job.
+Cancellation wins; otherwise a job at or above the current retry budget fails;
+otherwise it returns to the queue. Verus and Flux check the function the service
+calls. Normal Rust compiles that same body without a verifier dependency.
 
-The checker extracts the actual return classifier inside
-`crates/control/src/store/lease.rs::recover`. An isolated native Rust driver
-adapts the options accessor and names the three enum variants, preserving
-the actual event and error strings. It compares every exact output and the
-full input domain in both directions against TLC. Verus proves the extracted
-branch structure's three outcome tags for all i16/u8 inputs. The adapter
-requires exact literal triples before projecting them; Verus does not prove
-Rust string representation or production enum database codes.
+The Moon gate compares the native helper and its receipt labels against the
+TLA+ recovery projection over 200 input tuples, checks 80 signed native boundary
+pairs, and requires both Verus and Flux to reject each of three mutations:
+exclusive threshold, equality-only exhaustion, and exhaustion taking
+precedence over cancellation. The other callers, SQL, and clock/lease ordering
+are outside the mathematical proof; the focused PostgreSQL recovery tests
+exercise the actual controller transaction separately.
 
-Three negative controls independently change Rust to use a strict threshold,
-test equality instead of exhaustion, or let exhaustion beat cancellation.
-Each must disagree with the unchanged TLC table on its named case and also
-fail a Verus postcondition.
+Use ordinary Rust 1.100.0, pinned Moon 2.6.6, and the local verifier tools
+documented under [fleet lease expiry](../fleet_lease_live_bridge/README.md):
+`TLA2TOOLS_JAR`, `VERUS_BIN`, `VERUS_RUSTUP_HOME`, `FLUX_SYSROOT`, and
+`FLUX_RUSTUP_HOME`.
 
-Run locally using Moon 2.6.6 and native rustc, with official TLC 1.8.0 and
-Verus 0.2026.12.06.d8ac11a installed. Pass absolute environment paths:
+    PYTHONOPTIMIZE=2 moon run :formal-control-recovery --force
 
-```sh
-TLA2TOOLS_JAR=/abs/tla2tools.jar VERUS_BIN=/abs/verus \
-  moon run aws-inventory:formal-control-recovery
-```
-
-This bridge starts after a Running row and budget were read. It does not
-prove that the bounded fixed-budget lifecycle reaches all inputs, that
-acquisition supplies the right row and budget, queued-job retirement, or
-that SQL durably writes and returns the state/event/error as one visible
-receipt. Run the lifecycle safety and liveness configurations separately.
+For a standalone checkout, use official TLC 1.8.0; official Verus
+`0.2026.12.06.d8ac11a` with isolated Rust 1.100.1; and the official
+[Flux Linux x86-64 nightly archive](https://github.com/flux-rs/flux/releases/tag/nightly)
+for commit `6f28665babc3ee1b37868e40e410e635985060ba`, SHA-256
+`535326fa79a56de829225cb5c44456d82cde39279e6ce2734e6553400aca41f7`.
+Use the extracted Flux sysroot with separate `nightly-2026-11-23` rustup home.
