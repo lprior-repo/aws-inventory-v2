@@ -483,3 +483,105 @@ async fn a_write_counter_overflow_wins_and_later_pages_still_finish() -> Result<
     assert_eq!(pages_ran.get(), 3);
     Ok(())
 }
+
+#[tokio::test]
+async fn exact_requested_claim_caps_through_scheduler() {
+    for (concurrency, want) in [(255, 255), (256, 256), (257, 256), (usize::MAX, 256)] {
+        let calls = RefCell::new(Vec::new());
+        let result = run(
+            concurrency,
+            || true,
+            |limit| {
+                calls.borrow_mut().push(limit);
+                std::future::ready(Ok(Vec::<u8>::new()))
+            },
+            |_| std::future::ready(Ok(SweepSummary::default())),
+            |_| {},
+        )
+        .await;
+        assert!(result.is_ok());
+        assert_eq!(
+            *calls.borrow(),
+            [want],
+            "wrong native cap at concurrency={concurrency}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn full_admission_never_claims_then_one_free_slot_refills_once_and_cancel_drains() {
+    let calls = RefCell::new(Vec::new());
+    let completed = RefCell::new(Vec::new());
+    let admitted = RefCell::new(Vec::new());
+    let cancel = Cell::new(false);
+    let (first_tx, first_rx) = tokio::sync::oneshot::channel();
+    let (second_tx, second_rx) = tokio::sync::oneshot::channel();
+    let mut receivers = [Some(first_rx), Some(second_rx)];
+    let mut run = std::pin::pin!(run(
+        2,
+        || !cancel.get(),
+        |limit| {
+            let mut calls = calls.borrow_mut();
+            calls.push(limit);
+            std::future::ready(Ok(if calls.len() == 1 {
+                vec![0usize, 1usize]
+            } else {
+                Vec::new()
+            }))
+        },
+        |page| {
+            admitted.borrow_mut().push(page);
+            let rx = receivers.get_mut(page).and_then(Option::take);
+            async move {
+                let rx = rx.ok_or(SweepError::Operation("missing fixture page"))?;
+                rx.await
+                    .map_err(|_| SweepError::Operation("fixture completion lost"))?;
+                Ok(SweepSummary::default())
+            }
+        },
+        |active| completed.borrow_mut().push(active)
+    ));
+    assert!(matches!(
+        futures_util::poll!(&mut run),
+        std::task::Poll::Pending
+    ));
+    assert_eq!(*calls.borrow(), [2], "full scheduler issued extra claim");
+    assert_eq!(*admitted.borrow(), [0, 1]);
+    assert!(first_tx.send(()).is_ok());
+    assert!(matches!(
+        futures_util::poll!(&mut run),
+        std::task::Poll::Pending
+    ));
+    assert_eq!(
+        *calls.borrow(),
+        [2, 1],
+        "exactly one available slot must be claimed"
+    );
+    assert_eq!(*completed.borrow(), [1]);
+    cancel.set(true);
+    assert!(second_tx.send(()).is_ok());
+    assert!(matches!(
+        futures_util::poll!(&mut run),
+        std::task::Poll::Ready(Ok(_))
+    ));
+    assert_eq!(*calls.borrow(), [2, 1], "cancel issued extra claim");
+    assert_eq!(*completed.borrow(), [1, 0]);
+}
+
+#[tokio::test]
+async fn disabled_admission_never_invokes_the_claim_callback() {
+    let called = Cell::new(false);
+    let result = run(
+        257,
+        || false,
+        |_| {
+            called.set(true);
+            std::future::ready(Ok(Vec::<u8>::new()))
+        },
+        |_| std::future::ready(Ok(SweepSummary::default())),
+        |_| {},
+    )
+    .await;
+    assert!(result.is_ok());
+    assert!(!called.get());
+}

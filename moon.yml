@@ -140,5 +140,7 @@ tasks:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, snapshot-retry-admission]
   formal-graph-tag-page-budget-flux:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, graph_tag_page_budget_flux]
+  formal-sweep-claim-capacity-flux:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, sweep_claim_capacity_flux]
     options:
       cache: false
