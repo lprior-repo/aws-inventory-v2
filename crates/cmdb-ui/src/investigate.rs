@@ -431,8 +431,8 @@ impl InvestigationPanel {
 
     pub fn poll(&mut self, cx: &mut Cx) {
         let Some(reader) = &self.reader else { return };
-        let events = reader.drain();
-        if events.is_empty() {
+        let (events, stopped) = reader.drain();
+        if events.is_empty() && !stopped {
             return;
         }
         for event in events {
@@ -479,6 +479,12 @@ impl InvestigationPanel {
                     self.reader = None;
                     self.read_failed(cx, error);
                 }
+            }
+        }
+        if stopped {
+            self.reader = None;
+            if self.state == PanelState::Loading {
+                self.read_failed(cx, "The investigation reader stopped".to_owned());
             }
         }
         self.sync_labels(cx);

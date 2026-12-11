@@ -32,7 +32,7 @@ impl super::Actions for ExistingDatabase {
         CreateOutcome::Created { close: Ok(()) }
     }
     async fn remove(&self) -> Result<(), HarnessError> {
-        super::drop_database(&self.admin, &self.name).await
+        super::drop_database(&self.admin, &self.name, super::DropMode::Forced).await
     }
 }
 
@@ -242,5 +242,25 @@ async fn given_lost_create_reply_when_backend_exit_is_unconfirmed_then_cleanup_i
         recorded.first().map(|entry| entry.database.as_str()),
         Some(expected_name.as_str())
     );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn prune_drop_refuses_database_with_live_session_and_leaves_it_intact() -> TestResult {
+    let admin = crate::postgres::admin_url()?;
+    let name = super::names::generate()?;
+    let original =
+        TestDatabase::create_named(&admin, name.clone(), &CleanupFailures::default()).await?;
+    let mut held = super::connect(original.url()).await?;
+    let refused = super::drop_database(&admin, name.as_str(), super::DropMode::Unused).await;
+    let Err(HarnessError::Sqlx(sqlx::Error::Database(error))) = refused else {
+        return Err("prune-path drop of an in-use database was not refused".into());
+    };
+    assert_eq!(error.code().as_deref(), Some("55006"));
+    let value: i32 = sqlx::query_scalar("SELECT 42").fetch_one(&mut held).await?;
+    assert_eq!(value, 42);
+    drop(held);
+    original.finish().await?;
     Ok(())
 }

@@ -4,7 +4,7 @@ use cmdb_view::Database;
 use inventory_read::model::GraphNode;
 use makepad_widgets::makepad_platform::thread::SignalToUI;
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread::{self, JoinHandle};
 use tokio::runtime::Builder;
 use tokio::sync::watch;
@@ -81,8 +81,22 @@ impl InvestigationReader {
         }));
     }
 
-    pub fn drain(&self) -> Vec<ReaderEvent> {
-        self.events.try_iter().collect()
+    /// Events published since the last drain and whether the reader thread has
+    /// exited. A live reader still holds the event sender, so a disconnected
+    /// receiver means the thread is gone even if it never reported `Stopped`.
+    pub fn drain(&self) -> (Vec<ReaderEvent>, bool) {
+        drain_events(&self.events)
+    }
+}
+
+fn drain_events(events: &Receiver<ReaderEvent>) -> (Vec<ReaderEvent>, bool) {
+    let mut drained = Vec::new();
+    loop {
+        match events.try_recv() {
+            Ok(event) => drained.push(event),
+            Err(TryRecvError::Empty) => return (drained, false),
+            Err(TryRecvError::Disconnected) => return (drained, true),
+        }
     }
 }
 
@@ -323,7 +337,32 @@ fn publish(events: &Sender<ReaderEvent>, signal: &SignalToUI, event: ReaderEvent
 
 #[cfg(test)]
 mod tests {
-    use super::{ReaderEvent, Request};
+    use super::{ReaderEvent, Request, drain_events};
+    use std::sync::mpsc;
+
+    #[test]
+    fn draining_a_live_reader_is_not_stopped() {
+        let (_sender, receiver) = mpsc::channel();
+        let (events, stopped) = drain_events(&receiver);
+        assert!(events.is_empty());
+        assert!(!stopped, "a live reader must not report stopped");
+    }
+
+    #[test]
+    fn draining_reports_stopped_once_the_reader_thread_has_exited() {
+        let (sender, receiver) = mpsc::channel();
+        sender
+            .send(ReaderEvent::Cleared { generation: 1 })
+            .expect("queued event");
+        drop(sender);
+        let (events, stopped) = drain_events(&receiver);
+        assert_eq!(
+            events.len(),
+            1,
+            "events queued before exit are still drained"
+        );
+        assert!(stopped, "an exited reader must report stopped");
+    }
 
     #[test]
     fn reader_shutdown_is_not_filtered_like_a_stale_request_error() {

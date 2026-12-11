@@ -199,7 +199,11 @@ impl ServeEnv<'_, '_> {
     }
 }
 
-fn classify(result: &Result<SweepSummary, SweepError>, profile: &str) -> RunOutcome {
+fn classify(
+    result: &Result<SweepSummary, SweepError>,
+    profile: &str,
+    shutdown_requested: bool,
+) -> RunOutcome {
     match result {
         Ok(summary) => {
             let outcomes = &summary.outcomes;
@@ -219,6 +223,10 @@ fn classify(result: &Result<SweepSummary, SweepError>, profile: &str) -> RunOutc
                 info!(profile, "sweep completed successfully");
                 RunOutcome::Completed
             }
+        }
+        Err(SweepError::ShutdownIncomplete { phase }) if shutdown_requested => {
+            info!(profile, phase, "sweep drain incomplete during shutdown");
+            RunOutcome::Interrupted
         }
         Err(e) if e.is_cancelled() => {
             info!(profile, "sweep interrupted by shutdown");
@@ -324,7 +332,7 @@ impl Environment for ServeEnv<'_, '_> {
             control,
         )
         .await;
-        classify(&result, &profile.name)
+        classify(&result, &profile.name, self.shutdown.is_requested())
     }
 }
 
@@ -339,27 +347,46 @@ mod tests {
             graph_pending: 1,
             ..SweepSummary::default()
         };
-        assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Completed);
+        assert_eq!(classify(&Ok(summary), "p", false), RunOutcome::Completed);
     }
 
     #[test]
     fn given_a_cancelled_sweep_when_classified_then_the_daemon_is_interrupted_not_failed() {
         let cancelled: Result<SweepSummary, SweepError> = Err(ApiError::Cancelled.into());
-        assert_eq!(classify(&cancelled, "p"), RunOutcome::Interrupted);
+        assert_eq!(classify(&cancelled, "p", false), RunOutcome::Interrupted);
     }
 
     #[test]
     fn given_an_ordinary_sweep_error_when_classified_then_it_is_a_failure() {
         let failed: Result<SweepSummary, SweepError> = Err(SweepError::Operation("boom"));
-        assert_eq!(classify(&failed, "p"), RunOutcome::Failed);
+        assert_eq!(classify(&failed, "p", false), RunOutcome::Failed);
+    }
+
+    #[test]
+    fn given_a_drain_incomplete_during_shutdown_when_classified_then_it_is_interrupted() {
+        let incomplete: Result<SweepSummary, SweepError> = Err(SweepError::ShutdownIncomplete {
+            phase: "lease release",
+        });
+        assert_eq!(classify(&incomplete, "p", true), RunOutcome::Interrupted);
+    }
+
+    #[test]
+    fn given_a_drain_incomplete_without_shutdown_when_classified_then_it_is_a_failure() {
+        let incomplete: Result<SweepSummary, SweepError> = Err(SweepError::ShutdownIncomplete {
+            phase: "worker final release",
+        });
+        assert_eq!(classify(&incomplete, "p", false), RunOutcome::Failed);
     }
 
     #[test]
     fn given_an_unobserved_scope_when_classified_then_the_run_is_not_completed() {
         let mut summary = SweepSummary::default();
-        assert_eq!(classify(&Ok(summary.clone()), "p"), RunOutcome::Completed);
+        assert_eq!(
+            classify(&Ok(summary.clone()), "p", false),
+            RunOutcome::Completed
+        );
         summary.outcomes.unobserved = 1;
-        assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Failed);
+        assert_eq!(classify(&Ok(summary), "p", false), RunOutcome::Failed);
     }
 
     #[test]
@@ -368,7 +395,7 @@ mod tests {
             work_remaining: 1,
             ..SweepSummary::default()
         };
-        assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Failed);
+        assert_eq!(classify(&Ok(summary), "p", false), RunOutcome::Failed);
     }
 
     #[test]
@@ -381,7 +408,7 @@ mod tests {
             },
             ..SweepSummary::default()
         };
-        assert_eq!(classify(&Ok(summary), "p"), RunOutcome::Failed);
+        assert_eq!(classify(&Ok(summary), "p", false), RunOutcome::Failed);
     }
 
     #[test]

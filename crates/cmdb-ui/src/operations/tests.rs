@@ -1,6 +1,12 @@
 use super::*;
 use cmdb_ui::freshness::FreshnessRow;
 
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+/// A database address rejected before any connection is opened, so a report
+/// against it fails at once.
+const UNREACHABLE_DB: &str = "postgres://nobody@127.0.0.1:1/absent?sslmode=invalid";
+
 fn row(outcome: &'static str) -> FreshnessRow {
     FreshnessRow {
         account: "111111111111".to_owned(),
@@ -527,6 +533,73 @@ mod native_frame {
         assert_eq!(ui.key(true), None);
         assert_eq!(ui.key(false), Some(open_b));
     }
+
+    #[test]
+    fn given_a_stopped_worker_when_the_operations_panel_polls_then_it_reports_the_stop_and_releases_it()
+    -> TestResult {
+        let mut scene = Scene::new();
+        let mut panel = scene.root.borrow_mut::<OperationsPanel>().expect("panel");
+        panel.set_database(&mut scene.cx, Some(UNREACHABLE_DB));
+        panel.start_worker_for_test(1 << 20)?;
+        assert!(
+            panel.stop_worker_thread_for_test(),
+            "the panel must still hold the worker whose thread ended"
+        );
+        panel.poll(&mut scene.cx);
+        assert_eq!(
+            panel.status_text(),
+            "Operations data unavailable · Operations worker stopped"
+        );
+        // A later refresh would replace a finished worker by itself, so that
+        // proves nothing about the poll; releasing the worker is the whole proof.
+        assert!(
+            panel.worker.is_none(),
+            "the panel must release the worker whose thread ended"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn given_a_worker_whose_thread_ended_when_the_operations_panel_refreshes_then_it_replaces_it()
+    -> TestResult {
+        let mut scene = Scene::new();
+        let mut panel = scene.root.borrow_mut::<OperationsPanel>().expect("panel");
+        panel.set_database(&mut scene.cx, Some(UNREACHABLE_DB));
+        panel.start_worker_for_test(1 << 20)?;
+        assert!(panel.stop_worker_thread_for_test());
+        // Deliberately not polled first: the panel still holds the worker whose
+        // thread ended, so `refresh` has to notice and replace it.
+        panel.refresh(&mut scene.cx);
+        assert_eq!(panel.status_text(), "Loading API checks…");
+        Ok(())
+    }
+
+    #[test]
+    fn given_a_refresh_deferred_during_a_load_when_the_worker_dies_then_the_panel_restarts_that_load()
+    -> TestResult {
+        let mut scene = Scene::new();
+        let mut panel = scene.root.borrow_mut::<OperationsPanel>().expect("panel");
+        panel.set_database(&mut scene.cx, Some(UNREACHABLE_DB));
+        panel.start_worker_for_test(1 << 20)?;
+        // A load starts, then a refresh during it is coalesced.
+        panel.refresh(&mut scene.cx);
+        assert_eq!(panel.next_request, 1, "the first refresh starts one load");
+        panel.refresh(&mut scene.cx);
+        assert_eq!(panel.next_request, 1, "a refresh during a load starts none");
+        // The worker dies with that refresh still owed, without answering the
+        // load it was given.
+        assert!(panel.lose_worker_thread_for_test());
+        panel.poll(&mut scene.cx);
+        // The owed refresh must start on a new worker rather than be dropped.
+        // A load in flight proves a live worker took it; the count alone would
+        // also rise if the request number were taken and no worker started.
+        assert_eq!(
+            panel.in_flight,
+            Some(2),
+            "the refresh deferred during the dead load must be running once"
+        );
+        Ok(())
+    }
 }
 
 #[test]
@@ -588,27 +661,86 @@ fn given_a_stack_size_the_system_refuses_when_starting_then_the_refusal_is_retur
     Ok(())
 }
 
-#[test]
-fn given_a_stack_size_the_system_allows_when_starting_then_the_worker_serves_and_stops()
--> Result<(), Box<dyn std::error::Error>> {
-    let worker = OperationsWorker::start_with_stack(SignalToUI::default(), 1 << 20)?;
-    assert!(!worker.is_finished());
-    let Ok(None) = worker.try_result() else {
-        return Err("a started worker must have an empty, open result queue".into());
-    };
-    Ok(())
+/// Hands `worker`'s first result to `job` and returns what `job` returns, or
+/// fails when no result arrives before the report timeout.
+fn first_result<T>(worker: &OperationsWorker, job: impl FnOnce(ResultEvent) -> T) -> TestResult<T> {
+    let deadline = std::time::Instant::now() + REPORT_TIMEOUT + Duration::from_secs(5);
+    loop {
+        let Ok(event) = worker.try_result() else {
+            return Err("the worker stopped before sending a result".into());
+        };
+        let Some(event) = event else {
+            if std::time::Instant::now() >= deadline {
+                return Err("the worker sent no result before the report timeout".into());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+            continue;
+        };
+        return Ok(job(event));
+    }
 }
 
 #[test]
-fn given_a_full_command_queue_when_refreshing_then_the_second_refresh_is_refused()
--> Result<(), Box<dyn std::error::Error>> {
-    let worker = OperationsWorker::start(SignalToUI::default())?;
-    worker.refresh("sweep-1".to_owned(), 1, view(OutcomeFilter::All, ""))?;
-    let Err(TrySendError::Full(Command::Refresh { request, .. })) =
-        worker.refresh("sweep-2".to_owned(), 2, view(OutcomeFilter::All, ""))
-    else {
-        return Err("a second refresh must be refused while the first is queued".into());
+fn given_a_stack_size_the_system_allows_when_a_refresh_is_queued_then_the_worker_serves_it()
+-> TestResult {
+    // The database address is rejected before any connection is opened, so the
+    // served refresh is answered at once with the database's own error.
+    let worker = OperationsWorker::start_with_stack(SignalToUI::default(), 1 << 20)?;
+    worker.refresh(UNREACHABLE_DB.to_owned(), 1, view(OutcomeFilter::All, ""))?;
+    let (request, result) = first_result(&worker, |event| (event.request, event.result))?;
+    assert_eq!(
+        request, 1,
+        "the worker must serve the refresh it was queued"
+    );
+    let Err(error) = result else {
+        return Err("an unreachable database must be reported as an error".into());
     };
-    assert_eq!(request, 2);
+    assert!(
+        error.starts_with("could not open PostgreSQL inventory · "),
+        "{error}"
+    );
+    Ok(())
+}
+
+/// Waits for the worker's connection to `listener`, or fails when none
+/// arrives within a few seconds. Leaves the listener non-blocking.
+fn accept_worker(listener: &std::net::TcpListener) -> TestResult<std::net::TcpStream> {
+    listener.set_nonblocking(true)?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match listener.accept() {
+            Ok((stream, _peer)) => return Ok(stream),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(error) => return Err(error.into()),
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err("the worker did not connect within 5 seconds".into());
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn given_a_worker_mid_refresh_when_two_more_refreshes_arrive_then_the_third_is_refused()
+-> TestResult {
+    // Declared before the listener so the listener closes before the worker is
+    // joined: the queued second refresh then gets a refused connection.
+    let worker = OperationsWorker::start(SignalToUI::default())?;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let target = format!("postgres://nobody@{}/absent", listener.local_addr()?);
+    // The worker takes the first refresh and opens a database at a listener
+    // that accepts and never answers, so it stays busy: the next refresh waits
+    // in the one-slot queue and one more finds it full.
+    worker.refresh(target.clone(), 1, view(OutcomeFilter::All, ""))?;
+    let held_socket = accept_worker(&listener)?;
+    worker.refresh(target.clone(), 2, view(OutcomeFilter::All, ""))?;
+    let Err(error) = worker.refresh(target, 3, view(OutcomeFilter::All, "")) else {
+        return Err("a third refresh must be refused while one is queued".into());
+    };
+    assert!(
+        matches!(error, TrySendError::Full(_)),
+        "a full queue must refuse the refresh: {error:?}"
+    );
+    drop(held_socket);
     Ok(())
 }

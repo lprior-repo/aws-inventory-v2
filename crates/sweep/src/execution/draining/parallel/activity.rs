@@ -2,9 +2,10 @@ use super::{ApiExecutor, SweepError, SweepSummary};
 use std::sync::Mutex;
 use tokio::sync::Notify;
 
-struct State {
-    active: usize,
-    done: bool,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    Running { active: usize },
+    Done,
 }
 
 pub(in crate::execution::draining) struct Activity {
@@ -16,9 +17,10 @@ pub(in crate::execution::draining) struct Activity {
 impl Activity {
     pub(super) fn new(workers: usize) -> Self {
         Self {
-            state: Mutex::new(State {
-                active: workers,
-                done: false,
+            state: Mutex::new(if workers == 0 {
+                State::Done
+            } else {
+                State::Running { active: workers }
             }),
             changed: Notify::new(),
             capacity: workers,
@@ -64,12 +66,19 @@ impl Activity {
             .state
             .lock()
             .map_err(|_| SweepError::Operation("account worker activity lock poisoned"))?;
-        state.active = state
-            .active
-            .checked_sub(1)
-            .ok_or(SweepError::Operation("account worker activity underflow"))?;
-        state.done = state.active == 0;
-        Ok(state.done)
+        let next = match *state {
+            State::Running { active: 1 } => State::Done,
+            State::Running { active } if active > 1 => State::Running {
+                active: active
+                    .checked_sub(1)
+                    .ok_or(SweepError::Operation("account worker activity underflow"))?,
+            },
+            State::Running { .. } | State::Done => {
+                return Err(SweepError::Operation("account worker activity underflow"));
+            }
+        };
+        *state = next;
+        Ok(matches!(next, State::Done))
     }
 
     fn reenter(&self) -> Result<bool, SweepError> {
@@ -77,14 +86,14 @@ impl Activity {
             .state
             .lock()
             .map_err(|_| SweepError::Operation("account worker activity lock poisoned"))?;
-        if state.done {
+        let State::Running { active } = *state else {
             return Ok(false);
-        }
-        state.active = state
-            .active
+        };
+        let active = active
             .checked_add(1)
             .filter(|active| *active <= self.capacity)
             .ok_or(SweepError::Operation("account worker activity overflow"))?;
+        *state = State::Running { active };
         Ok(true)
     }
 }
@@ -112,8 +121,7 @@ mod tests {
         assert!(second.await?);
         assert!(third.await?);
         let state = activity.state.lock().map_err(|_| "activity poisoned")?;
-        assert_eq!(state.active, 4);
-        assert!(!state.done);
+        assert_eq!(*state, State::Running { active: 4 });
         Ok(())
     }
 

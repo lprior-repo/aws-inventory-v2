@@ -757,6 +757,10 @@ async fn acquire_permit(
     loop {
         if idle.evict_one(Some(host), pool)? {
             telemetry.evicted_idle_connection();
+            // The evicted socket returns its permit only after it closes. This
+            // waiter may have consumed the last completion notification, so pass
+            // it on: if it is still short of permits, it reclaims the next idle socket.
+            idle.idle_notify.notify_one();
         }
         tokio::select! {
             permit = Arc::clone(&permits).acquire_owned() => {
