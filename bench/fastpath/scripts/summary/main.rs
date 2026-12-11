@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+mod sweep;
+
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
@@ -299,6 +301,9 @@ fn render(dir: &Path, ci: bool) -> Result<String> {
 fn entry() -> Result<()> {
     let mut args = env::args_os().skip(1);
     let mode = args.next();
+    if mode.as_deref().is_some_and(|mode| mode == "sweep") {
+        return sweep::entry(args);
+    }
     let cis = match mode.as_deref().and_then(std::ffi::OsStr::to_str) {
         None | Some("ci") => true,
         Some("bench") => false,
