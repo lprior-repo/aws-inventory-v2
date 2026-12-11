@@ -11,7 +11,7 @@ worker shutdown, state and drain models.
 | Revision exhausted | `protocol.rs:44–50` | original error string, serial/page/graph unchanged |
 | Command handoff boundary | `worker.rs:215–225,237–247` | caller reserves, then returns from `?` on exhaustion without sending; here reviewed in source, not executed |
 
-`exact.py` extracts the entire production protocol module up to its test
+`check.rs` extracts the entire production protocol module up to its test
 declaration; SHA-256
 `67350d7320b6dfc91ec3287c79072424f2ce58c97d352de061f1ffbe3a4b3eea`.
 The native harness uses actual AtomicU64 and production methods, with opaque
@@ -35,7 +35,7 @@ exhaustion with distinct page and graph revisions.
 No concurrent producer calls, observer interleavings during multiple atomic
 stores, Tokio permit behavior, GUI, or liveness proof is asserted.
 
-Run `python3 specs/verus/ui_revision_receipts/check.py` with pinned
+Run Moon task `formal-ui-revision-receipts` with pinned
 Rust 1.100.0 active and `TLA2TOOLS_JAR`, `VERUS_BIN`, `VERUS_RUSTUP_HOME` set.
 The verifier uses isolated Rust 1.100.1 and checks hashes of the official
 TLC 1.8.0 jar and Verus binaries. All check files are generated in a temp

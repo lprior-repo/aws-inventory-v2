@@ -1,0 +1,33 @@
+[package]
+name = "inventory-formal-checks"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+autobins = false
+
+# Lightweight checks build independently of the AWS SDK workspace.
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[[bin]]
+name = "closed-sweep-seed"
+path = "../tla/closed_sweep_seed/check.rs"
+
+[[bin]]
+name = "no-python"
+path = "src/no_python.rs"
+
+[[bin]]
+name = "sweep-slice-cancellation"
+path = "../tla/sweep_slice_cancellation/check.rs"
+
+[[bin]]
+name = "snapshot-publication"
+path = "../tla/snapshot_publication/check.rs"
+
+[[bin]]
+name = "ui-revision-receipts"
+path = "../verus/ui_revision_receipts/check.rs"
