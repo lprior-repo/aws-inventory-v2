@@ -44,3 +44,7 @@ path = "../tla/harness_runtime_receipt/check.rs"
 [[bin]]
 name = "export-checkpoint-shape"
 path = "../verus/export_checkpoint_shape/check.rs"
+
+[[bin]]
+name = "control-job-monitor"
+path = "../verus/control_job_monitor/check.rs"
