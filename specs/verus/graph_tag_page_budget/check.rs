@@ -129,7 +129,7 @@ fn lock(path: &Path) -> Result<BTreeSet<String>> {
 type Rows = BTreeSet<String>;
 const HERE: &str = "specs/verus/graph_tag_page_budget";
 const SOURCE: &str = "crates/engine/src/inventory/projection/runner/tag_pages.rs";
-const DEBIT: &str = "crates/engine/src/inventory/projection/runner/tag_pages/tag_page_debit.rs";
+const DEBIT: &str = "crates/engine/src/inventory/projection/runner/tag_page_debit.rs";
 const CALLER: &str = "crates/engine/src/inventory/projection/runner.rs";
 const FAULTS: [(&str, &str, &str, &str); 3] = [
     (

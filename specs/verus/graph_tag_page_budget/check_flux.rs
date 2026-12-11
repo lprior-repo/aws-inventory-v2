@@ -5,7 +5,7 @@ use std::{
     process::{Command, Output},
 };
 
-const SOURCE: &str = "crates/engine/src/inventory/projection/runner/tag_pages/tag_page_debit.rs";
+const SOURCE: &str = "crates/engine/src/inventory/projection/runner/tag_page_debit.rs";
 const NIGHTLY: &str = "nightly-2026-11-23-x86_64-unknown-linux-gnu";
 const POSITIVE_SUMMARY: &str = "2 functions processed: 2 checked; 0 trusted; 0 ignored";
 
