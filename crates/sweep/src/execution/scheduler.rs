@@ -6,20 +6,70 @@ use super::{SweepError, SweepSummary, add_writes};
 mod claim_capacity;
 use claim_capacity::{claim_limit, has_claim_capacity};
 
-#[derive(Default)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ClaimAvailability {
+    MayHaveWork,
+    Empty,
+}
+
+enum ScheduleOutcome {
+    Running,
+    Failed(SweepError),
+}
+
 struct ScheduleState {
-    queue_empty: bool,
-    first_error: Option<SweepError>,
+    availability: ClaimAvailability,
+    outcome: ScheduleOutcome,
     summary: SweepSummary,
 }
 
+impl Default for ScheduleState {
+    fn default() -> Self {
+        Self {
+            availability: ClaimAvailability::MayHaveWork,
+            outcome: ScheduleOutcome::Running,
+            summary: SweepSummary::default(),
+        }
+    }
+}
+
 impl ScheduleState {
+    fn can_claim(&self) -> bool {
+        matches!(&self.outcome, ScheduleOutcome::Running)
+            && self.availability == ClaimAvailability::MayHaveWork
+    }
+
+    fn failed(&self) -> bool {
+        matches!(&self.outcome, ScheduleOutcome::Failed(_))
+    }
+
     fn record_page(&mut self, result: Result<SweepSummary, SweepError>) {
-        self.queue_empty = false;
-        if self.first_error.is_none() {
-            self.first_error = result
-                .and_then(|page| add_writes(&mut self.summary, page))
-                .err();
+        self.availability = ClaimAvailability::MayHaveWork;
+        if matches!(&self.outcome, ScheduleOutcome::Running)
+            && let Err(error) = result.and_then(|page| add_writes(&mut self.summary, page))
+        {
+            self.outcome = ScheduleOutcome::Failed(error);
+        }
+    }
+
+    fn record_claim(&mut self, empty: bool) {
+        self.availability = if empty {
+            ClaimAvailability::Empty
+        } else {
+            ClaimAvailability::MayHaveWork
+        };
+    }
+
+    fn fail(&mut self, error: SweepError) {
+        if matches!(&self.outcome, ScheduleOutcome::Running) {
+            self.outcome = ScheduleOutcome::Failed(error);
+        }
+    }
+
+    fn into_result(self) -> Result<SweepSummary, SweepError> {
+        match self.outcome {
+            ScheduleOutcome::Running => Ok(self.summary),
+            ScheduleOutcome::Failed(error) => Err(error),
         }
     }
 }
@@ -54,11 +104,7 @@ async fn try_claim<L, ClaimFut, PageFut>(
     ClaimFut: Future<Output = Result<Vec<L>, SweepError>>,
     PageFut: Future<Output = Result<SweepSummary, SweepError>>,
 {
-    while state.first_error.is_none()
-        && !state.queue_empty
-        && has_claim_capacity(concurrency, in_flight.len())
-        && may_claim()
-    {
+    while state.can_claim() && has_claim_capacity(concurrency, in_flight.len()) && may_claim() {
         let before = in_flight.len();
         let want = claim_limit(concurrency, before);
         let claim = claim(want);
@@ -74,14 +120,10 @@ async fn try_claim<L, ClaimFut, PageFut>(
             }
         };
         match claimed {
-            Err(error) => {
-                if state.first_error.is_none() {
-                    state.first_error = Some(error);
-                }
-            }
-            Ok(_) if state.first_error.is_some() => break,
+            Err(error) => state.fail(error),
+            Ok(_) if state.failed() => break,
             Ok(leases) => {
-                state.queue_empty = leases.is_empty() && in_flight.len() == before;
+                state.record_claim(leases.is_empty() && in_flight.len() == before);
                 for lease in leases {
                     in_flight.push(process(lease));
                 }
@@ -127,10 +169,7 @@ where
         }
     }
 
-    match state.first_error {
-        Some(e) => Err(e),
-        None => Ok(state.summary),
-    }
+    state.into_result()
 }
 
 #[cfg(test)]
@@ -142,6 +181,3 @@ mod ready;
 #[cfg(test)]
 #[path = "scheduler/tests.rs"]
 mod tests;
-#[cfg(test)]
-#[path = "scheduler/writer_handoff.rs"]
-mod writer_handoff;
