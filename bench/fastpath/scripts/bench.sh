@@ -38,29 +38,4 @@ for r in $(seq "$ROUNDS"); do
     done
   done
 done
-python3 - "$OUT" <<'PY'
-import json, sys, collections
-out = sys.argv[1]
-cpu = collections.defaultdict(list)
-for l in open(f"{out}/cpu.jsonl"):
-    r = json.loads(l); cpu[(r['op'], r['items'], r['client'])].append(r)
-print("### Client CPU per request, in-process (no network), best of rounds\n")
-print("| case | protocol | generated | official SDK | speedup | generated throughput |\n|---|---|---|---|---|---|")
-proto = {'ListViews':'restJson1','ListResources':'restJson1','ListRoles':'awsQuery (XML)','DescribeInstances':'ec2Query (XML)'}
-for op, n in [('ListViews',1),('ListViews',16),('ListResources',1),('ListResources',16),('ListResources',100),('ListRoles',16),('ListRoles',100),('DescribeInstances',16)]:
-    f = min(cpu[(op,n,'fast')], key=lambda r: r['ns_per_req']); s = min(cpu[(op,n,'sdk')], key=lambda r: r['ns_per_req'])
-    gb = f" ({f['gb_per_s']:.1f} GB/s)" if 'gb_per_s' in f else ''
-    print(f"| {op} ×{n} | {proto[op]} | {f['ns_per_req']/1000:.2f} µs | {s['ns_per_req']/1000:.1f} µs | **{s['ns_per_req']/f['ns_per_req']:.0f}×** | {1e9/f['ns_per_req']:,.0f} req/s/core{gb} |")
-e2e = collections.defaultdict(list)
-for l in open(f"{out}/e2e.jsonl"):
-    r = json.loads(l); e2e[(r['tls'], r['op'], r['items'], r['client'])].append(r)
-for tls in (False, True):
-    print(f"\n### End-to-end loopback {'HTTPS (rustls/aws-lc-rs)' if tls else 'HTTP'}, concurrency 16, one client core (best of rounds)\n")
-    print("| case | client | req/s | CPU µs/req (user+sys) | p50 | p99 | timed requests |\n|---|---|---|---|---|---|---|")
-    for op, n in [('ListViews',16),('ListResources',16),('ListResources',100),('ListRoles',16),('DescribeInstances',16)]:
-        for c, name in (('fast','generated, tokio'),('sdk','SDK')):
-            rs = e2e.get((tls, op, n, c))
-            if not rs: continue
-            b = max(rs, key=lambda r: r['req_per_s'])
-            print(f"| {op} ×{n} | {name} | {b['req_per_s']:,.0f} | {b['cpu_us_per_req']:.1f} ({b['user_us_per_req']:.1f}+{b['sys_us_per_req']:.1f}) | {b['p50_us']:.0f} µs | {b['p99_us']:.0f} µs | {sum(r['requests'] for r in rs):,} |")
-PY
+cargo run --quiet --locked --offline --manifest-path scripts/summary/Cargo.toml -- bench "$OUT"
