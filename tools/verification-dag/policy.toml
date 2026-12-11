@@ -37,8 +37,8 @@ tsv_arithmetic_contracts = "TRUSTED: the upstream usize::saturating_add specific
 "native/target-libs" = "245a6c8c2d45f9f2b7cf0f8ce7d631bb52af700e0b9adade06366cdaf8594e08"
 
 [frozen]
-"Cargo.lock" = "e6cfc5e10af344a8afa14553de148977398f8bab756a6cd6cb033045e546e8bf"
-"Cargo.toml" = "71546b03b73403f81ad210d1fece131d0d11d2d3d70c485a4abba651c5964c2a"
+"Cargo.lock" = "fb6fda92a88891eeb0d4013e1d9ec1708776dddfeff1909dfb04aaf328918818"
+"Cargo.toml" = "98f25127012ed50caa79cd01049767cf952b797ad00e89465b938321a20ccf88"
 "crates/cmdb-ui/Cargo.toml" = "389e405e1f5e0bd20ec71eb63618f5dfacd4b9ac420c00d53f71fdbd05da0588"
 "crates/cmdb-ui/src/app.rs" = "16c3e201619288ab8bd3f3fba19a6ef54b5a1019f9799efcca8b025fd9709be3"
 "crates/cmdb-ui/src/app/actions.rs" = "10717e4dd176d11ce9eebae7aa6f4ffd110fe9654fe5ec294889ec7c9f9f73b9"
@@ -55,7 +55,7 @@ tsv_arithmetic_contracts = "TRUSTED: the upstream usize::saturating_add specific
 "crates/inventory-writer/src/lib.rs" = "26716110d82ced49698cde506f762dad704f13caaa7277d1a05b13c37c8a28a6"
 "crates/inventory-writer/src/producer.rs" = "b6bf9bc0f1bd2747514c4f40e01b5f51aadc5b4a76c2286f2e15aa21d8dff0fe"
 "crates/inventory-writer/src/wrapper.rs" = "15d5858efb02758f16bb934edb76ad58a1f9f332026333c0172c6c8855eb1efa"
-"moon.yml" = "de14b6693d7153e878b3658cf413ed9e072c3541f7802f113f5781ac77601ded"
+"moon.yml" = "b40b45b0f800c52ea8171d63f04826f676f430ed7b2d27a9d19c5d8416331144"
 "rust-toolchain.toml" = "fc96b5bef253ed8640921381cc1c2ec34a528efb132f5d8c360a3fe015018962"
 "specs/tla/ui_loaded_tsv/ByteGuardExactFillTrace.cfg" = "62c9a4b90432577c8f1de5bc010e6060308353b9e9f0f4b27d4dde4a2b323978"
 "specs/tla/ui_loaded_tsv/ByteGuardTrace.cfg" = "aa55705f27d1890617a2e242ae3e0a053b0445fddd20ba5ab461981eb6fa74aa"
