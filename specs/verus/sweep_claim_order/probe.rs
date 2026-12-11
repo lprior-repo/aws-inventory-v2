@@ -10,7 +10,14 @@ mod execution {
     #[derive(Debug)]
     pub(super) enum SweepError { Operation(&'static str) }
     #[derive(Default)]
-    pub(super) struct SweepSummary {resource_writes:u64}
+    #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+    pub(super) struct SweepSummary {
+        resource_writes:u64,
+        #[cfg(test)]
+        rows:u64,
+        #[cfg(test)]
+        scopes:u64,
+    }
     include!("extract.rs");
     mod scheduler;
     enum Page { Initial(u8), Rejected(Admitted) }

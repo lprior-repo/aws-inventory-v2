@@ -8,3 +8,6 @@ futures-util = "=0.3.34"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(flux)"] }
+
+[features]
+scheduler-tests = ["tokio/test-util"]

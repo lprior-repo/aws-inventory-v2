@@ -324,9 +324,140 @@ fn verify_native(work: &Path, native: &Path, jar: &Path) -> Check<BTreeSet<Row>>
     Ok(normal)
 }
 
+fn scheduler_command(program: &str) -> Command {
+    let mut command = timed(program);
+    command
+        .env("RUSTUP_TOOLCHAIN", "1.100.0")
+        .env_remove("RUSTC")
+        .env_remove("RUSTC_WRAPPER")
+        .env_remove("RUSTC_WORKSPACE_WRAPPER")
+        .env_remove("CARGO_BUILD_RUSTC")
+        .env_remove("CARGO_BUILD_RUSTC_WRAPPER")
+        .env_remove("CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER");
+    command
+}
+
+fn prepare_native(repo: &Path, suite: &Path, work: &Path, scheduler_only: bool) -> Check<PathBuf> {
+    let native = work.join("native");
+    fs::create_dir_all(native.join("src/execution"))?;
+    fs::copy(suite.join("Cargo.fixture.toml"), native.join("Cargo.toml"))?;
+    fs::copy(repo.join("Cargo.lock"), native.join("Cargo.lock"))?;
+    fs::copy(suite.join("probe.rs"), native.join("src/main.rs"))?;
+    let mut cargo = if scheduler_only {
+        for (program, expected) in [
+            ("cargo", "cargo 1.100.0 (3acc79c0c 2026-11-05)"),
+            ("rustc", "rustc 1.100.0 (0ef1bc386 2026-11-09)"),
+        ] {
+            let version = run(&native, scheduler_command(program).arg("--version"), 0, &[])?;
+            if version.trim() != expected {
+                return Err(format!(
+                    "wrong native scheduler tool: expected {expected}, got {version}"
+                )
+                .into());
+            }
+            println!("{expected}");
+        }
+        scheduler_command("cargo")
+    } else {
+        timed("cargo")
+    };
+    run(
+        &native,
+        cargo.args(["update", "--offline", "--workspace", "--quiet"]),
+        0,
+        &[],
+    )?;
+    let selected = packages(&native.join("Cargo.lock"))?;
+    if selected.is_empty() || !selected.is_subset(&packages(&repo.join("Cargo.lock"))?) {
+        return Err("lock identity drift".into());
+    }
+    println!("{} exact root lock identities", selected.len());
+    extract(repo, work, &native)?;
+    Ok(native)
+}
+
+fn verify_native_scheduler(repo: &Path, work: &Path, native: &Path) -> Check {
+    let path = native.join("src/execution");
+    let scheduler = path.join("scheduler");
+    for (name, object) in [
+        ("benchmarks.rs", "9d35835bfc2abadc738b9dd478b8b6eb2be3a736"),
+        ("ready.rs", "e4dcf320e0317e2cdc8f20b4c0a5b51026e65481"),
+        ("tests.rs", "23821d864a5d8e8d858716209d45354b330944ec"),
+        (
+            "writer_handoff.rs",
+            "41221b56452d1756553b3988f5538f6e221b1e45",
+        ),
+    ] {
+        let source = repo.join(EXECUTION).join("scheduler").join(name);
+        fs::write(scheduler.join(name), blob(work, &source, object)?)?;
+    }
+    let cargo_test = || {
+        let mut command = scheduler_command("cargo");
+        command.args([
+            "test",
+            "--offline",
+            "--locked",
+            "--features",
+            "scheduler-tests",
+        ]);
+        command
+    };
+    run(
+        native,
+        &mut cargo_test(),
+        0,
+        &[
+            "21 passed; 0 failed; 1 ignored",
+            "exact_requested_claim_caps_through_scheduler ... ok",
+            "full_admission_never_claims_then_one_free_slot_refills_once_and_cancel_drains ... ok",
+            "disabled_admission_never_invokes_the_claim_callback ... ok",
+        ],
+    )?;
+    println!("21 native scheduler tests passed; wall-clock benchmark ignored");
+    for (file, filter, from, to, assertion) in [
+        (
+            scheduler.join("claim_capacity.rs"),
+            "exact_requested_claim_caps_through_scheduler",
+            "        MAX_CLAIM as u16\n",
+            "        255\n",
+            "wrong native cap at concurrency=257",
+        ),
+        (
+            path.join("scheduler.rs"),
+            "full_admission_never_claims_then_one_free_slot_refills_once_and_cancel_drains",
+            "&& has_claim_capacity(concurrency, in_flight.len())",
+            "&& (has_claim_capacity(concurrency, in_flight.len()) || concurrency == in_flight.len())",
+            "full scheduler issued extra claim",
+        ),
+    ] {
+        let original = fs::read_to_string(&file)?;
+        fs::write(&file, replace(&original, from, to)?)?;
+        let result = run(
+            native,
+            cargo_test().arg(filter),
+            101,
+            &["test result: FAILED. 0 passed; 1 failed", assertion],
+        );
+        fs::write(file, original)?;
+        result?;
+        println!("native control rejected: {assertion}");
+    }
+    Ok(())
+}
+
 fn main() -> Check {
     let repo = env::current_dir()?.canonicalize()?;
     let suite = repo.join(SUITE);
+    let mut args = env::args().skip(1);
+    if let Some(mode) = args.next() {
+        if mode != "--native-scheduler" || args.next().is_some() {
+            return Err("usage: sweep-claim-order [--native-scheduler]".into());
+        }
+        let scratch = Scratch::new()?;
+        let work = &scratch.0;
+        let native = prepare_native(&repo, &suite, work, true)?;
+        return verify_native_scheduler(&repo, work, &native);
+    }
     let jar = absolute_env("TLA2TOOLS_JAR")?;
     let verus = absolute_env("VERUS_BIN")?;
     let verus_home = absolute_env("VERUS_RUSTUP_HOME")?;
@@ -348,8 +479,6 @@ fn main() -> Check {
     ] {
         pin(work, path, digest)?;
     }
-    let native = work.join("native");
-    fs::create_dir_all(native.join("src/execution"))?;
     for name in [
         "SweepClaimOrder.tla",
         "order-good.cfg",
@@ -360,21 +489,7 @@ fn main() -> Check {
     ] {
         fs::copy(suite.join(name), work.join(name))?;
     }
-    fs::copy(suite.join("Cargo.fixture.toml"), native.join("Cargo.toml"))?;
-    fs::copy(repo.join("Cargo.lock"), native.join("Cargo.lock"))?;
-    fs::copy(suite.join("probe.rs"), native.join("src/main.rs"))?;
-    run(
-        &native,
-        timed("cargo").args(["update", "--offline", "--workspace", "--quiet"]),
-        0,
-        &[],
-    )?;
-    let selected = packages(&native.join("Cargo.lock"))?;
-    if selected.is_empty() || !selected.is_subset(&packages(&repo.join("Cargo.lock"))?) {
-        return Err("lock identity drift".into());
-    }
-    println!("{} exact root lock identities", selected.len());
-    extract(&repo, work, &native)?;
+    let native = prepare_native(&repo, &suite, work, false)?;
     let normal = verify_native(work, &native, &jar)?;
 
     let verifier = || {
