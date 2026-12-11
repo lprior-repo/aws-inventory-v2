@@ -221,26 +221,20 @@ fn manifest_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBu
     let canonical_root = fs::canonicalize(root)?;
     let mut paths = Vec::new();
     let mut entries = 0usize;
-    let lines: Vec<_> = manifest
-        .lines()
-        .filter(|line| !line.starts_with('#') && !line.is_empty())
-        .collect();
-    if let Some(first) = lines.first() {
-        let Some((digest, name)) = first.split_once("  ") else {
-            return Ok(None);
+    for (index, line) in manifest.lines().filter(|line| !line.is_empty()).enumerate() {
+        let Some((digest, name)) = line.split_once("  ") else {
+            if index == 0 {
+                return Ok(None);
+            }
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid package manifest line",
+            ));
         };
         if !valid_manifest_digest(digest) {
-            return Ok(None);
-        }
-        if !valid_manifest_path(Path::new(name)) {
-            return Err(invalid_manifest_path());
-        }
-    }
-    for line in lines {
-        let (digest, name) = line.split_once("  ").ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidData, "invalid package manifest line")
-        })?;
-        if !valid_manifest_digest(digest) {
+            if index == 0 {
+                return Ok(None);
+            }
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "invalid package manifest digest",
