@@ -2,6 +2,9 @@
 use super::Record;
 use super::{DiscoveryContext, SweepError};
 
+#[path = "charge_math.rs"]
+mod charge_math;
+
 pub(crate) const MAX_PAGE_CONTEXT_BYTES: usize = 32 * 1024 * 1024;
 
 #[cfg(test)]
@@ -33,13 +36,12 @@ impl PageContextBudget {
     }
 
     pub(crate) fn charge(&mut self, bytes: usize) -> Result<(), SweepError> {
-        let next = self
-            .used
-            .checked_add(bytes)
-            .filter(|total| *total <= MAX_PAGE_CONTEXT_BYTES)
-            .ok_or(SweepError::Operation(
+        let (next, accepted) = charge_math::charge_bytes(self.used, bytes, MAX_PAGE_CONTEXT_BYTES);
+        if !accepted {
+            return Err(SweepError::Operation(
                 "page discovery contexts exceed the aggregate byte bound",
-            ))?;
+            ));
+        }
         self.used = next;
         Ok(())
     }
