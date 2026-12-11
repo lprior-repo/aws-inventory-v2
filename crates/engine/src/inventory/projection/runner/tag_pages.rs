@@ -2,6 +2,8 @@ use super::{EntryError, MAX_REBUILD_PAGES, ProjectionSnapshotRead, ResourceKey, 
 use crate::inventory::ProjectionTag;
 use futures_util::{Stream, stream};
 
+mod tag_page_debit;
+
 pub(super) fn pages<'a>(
     snapshot: &'a mut impl ProjectionSnapshotRead,
     key: &'a ResourceKey,
@@ -25,9 +27,10 @@ pub(super) fn pages<'a>(
 }
 
 fn remaining_pages(remaining: usize) -> Result<usize, EntryError> {
-    remaining
-        .checked_sub(1)
-        .ok_or(EntryError::Store(StoreError::Invalid(
+    if remaining == 0 {
+        return Err(EntryError::Store(StoreError::Invalid(
             "projection tag page bound exceeded",
-        )))
+        )));
+    }
+    Ok(tag_page_debit::debit_available_page(remaining))
 }

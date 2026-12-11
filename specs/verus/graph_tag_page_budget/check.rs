@@ -129,6 +129,7 @@ fn lock(path: &Path) -> Result<BTreeSet<String>> {
 type Rows = BTreeSet<String>;
 const HERE: &str = "specs/verus/graph_tag_page_budget";
 const SOURCE: &str = "crates/engine/src/inventory/projection/runner/tag_pages.rs";
+const DEBIT: &str = "crates/engine/src/inventory/projection/runner/tag_pages/tag_page_debit.rs";
 const CALLER: &str = "crates/engine/src/inventory/projection/runner.rs";
 const FAULTS: [(&str, &str, &str, &str); 3] = [
     (
@@ -313,9 +314,11 @@ fn native(
     fs::create_dir_all(&src)?;
     fs::copy(here.join("native.rs"), src.join("main.rs"))?;
     fs::write(src.join("tag_pages.rs"), source)?;
+    fs::create_dir(src.join("tag_pages"))?;
+    fs::copy(root.join(DEBIT), src.join("tag_pages/tag_page_debit.rs"))?;
     fs::write(
         project.join("Cargo.toml"),
-        "[package]\nname = \"tag-page-proof\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[dependencies]\nfutures-util = \"=0.3.34\"\n",
+        "[package]\nname = \"tag-page-proof\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[dependencies]\nfutures-util = \"=0.3.34\"\n[lints.rust]\nunexpected_cfgs = { level = \"warn\", check-cfg = [\"cfg(flux)\"] }\n",
     )?;
     fs::copy(root.join("Cargo.lock"), project.join("Cargo.lock"))?;
     let cargo = |program| {
@@ -402,8 +405,12 @@ fn main() -> Result {
     let source = root.join(SOURCE);
     let caller = root.join(CALLER);
     pinned(
+        &root.join(DEBIT),
+        "e5bd4ea2b2d74317fe82be3bff26d92e60b2d2def821d5e4620bfa5e8ce86243",
+    )?;
+    pinned(
         &source,
-        "e80bf6cc023c5c80bb94fccbfc638f04cae1a1ff61e7be7ef9816298519a0c32",
+        "7f171409371fbec946397a209603fef612ca951345920125b7028f61f487ade5",
     )?;
     pinned(
         &caller,

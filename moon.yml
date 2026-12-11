@@ -138,5 +138,7 @@ tasks:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, pg-work-deadline]
   formal-snapshot-retry-admission:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, snapshot-retry-admission]
+  formal-graph-tag-page-budget-flux:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, graph_tag_page_budget_flux]
     options:
       cache: false
