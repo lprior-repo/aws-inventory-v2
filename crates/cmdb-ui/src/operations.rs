@@ -561,6 +561,52 @@ pub struct OperationsPanel {
 }
 
 impl OperationsPanel {
+    /// Starts this panel's worker with `stack`. The panel must hold no worker:
+    /// assigning one would drop it, which joins its thread. Returns the
+    /// refusal when the operating system will not start the thread.
+    #[cfg(test)]
+    fn start_worker_for_test(&mut self, stack: usize) -> Result<(), String> {
+        self.worker = Some(OperationsWorker::start_with_stack(
+            SignalToUI::default(),
+            stack,
+        )?);
+        Ok(())
+    }
+
+    /// Ends the held worker's thread the way a stopped worker ends: its command
+    /// channel closes, `serve` returns and the result channel disconnects.
+    /// The sender put in its place has no receiver, so a later refresh through
+    /// the held worker is refused. The panel keeps holding the worker.
+    /// Returns whether there was one to stop.
+    #[cfg(test)]
+    fn stop_worker_thread_for_test(&mut self) -> bool {
+        let Some(worker) = self.worker.as_mut() else {
+            return false;
+        };
+        drop(std::mem::replace(
+            &mut worker.commands,
+            mpsc::sync_channel::<Command>(1).0,
+        ));
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while !worker.is_finished() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        worker.is_finished()
+    }
+
+    /// Ends the held worker's thread as `stop_worker_thread_for_test` does and
+    /// discards any result it left unread, so the panel sees a worker that
+    /// stopped without answering the load it was given. Returns whether there
+    /// was one to stop.
+    #[cfg(test)]
+    fn lose_worker_thread_for_test(&mut self) -> bool {
+        if !self.stop_worker_thread_for_test() {
+            return false;
+        }
+        let _ = self.worker.as_ref().map(OperationsWorker::try_result);
+        true
+    }
+
     pub fn set_database(&mut self, cx: &mut Cx, target: Option<&str>) {
         if self.database_target.as_deref() == target {
             return;
@@ -742,6 +788,11 @@ impl OperationsPanel {
                     self.loaded = true;
                     self.state = OperationsState::Error("Operations worker stopped".to_owned());
                     self.sync(cx);
+                    // A refresh coalesced behind the load that died was never
+                    // served. Start it on a fresh worker instead of dropping it.
+                    if std::mem::take(&mut self.refresh_after_current) {
+                        self.refresh(cx);
+                    }
                     return;
                 }
             };
