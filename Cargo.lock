@@ -10595,6 +10595,7 @@ version = "0.6.0"
 dependencies = [
  "blake3",
  "minicbor",
+ "nix",
  "percent-encoding",
  "proptest",
  "regex",
