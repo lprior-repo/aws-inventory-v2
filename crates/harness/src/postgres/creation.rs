@@ -49,7 +49,7 @@ impl Actions for Postgres {
     }
 
     async fn remove(&self) -> Result<(), HarnessError> {
-        database::drop_database(&self.admin, &self.name).await
+        database::drop_database(&self.admin, &self.name, database::DropMode::Forced).await
     }
 }
 

@@ -259,16 +259,34 @@ pub(super) async fn bounded_ddl<T>(
     ddl_bounded(future).await
 }
 
-pub(super) async fn drop_database(admin_url: &str, name: &str) -> Result<(), HarnessError> {
+/// How a fixture database is dropped. `Forced` terminates live sessions and is
+/// reserved for the owning worker removing its own database; `Unused` refuses
+/// to drop a database with live backends (SQLSTATE 55006) so prune never kills
+/// another process's test.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DropMode {
+    Forced,
+    Unused,
+}
+
+pub(super) async fn drop_database(
+    admin_url: &str,
+    name: &str,
+    mode: DropMode,
+) -> Result<(), HarnessError> {
     if names::created_at(name).is_none() {
         return Err(HarnessError::invalid(
             "refusing to drop a database not named by the harness",
         ));
     }
     let mut connection = connect_for_ddl(admin_url).await?;
+    let suffix = match mode {
+        DropMode::Forced => " WITH (FORCE)",
+        DropMode::Unused => "",
+    };
     execute_ddl(
         &mut connection,
-        format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"),
+        format!("DROP DATABASE IF EXISTS {name}{suffix}"),
     )
     .await
 }
