@@ -130,10 +130,15 @@ fn extract(repo: &Path, work: &Path, native: &Path) -> Check {
         &path.join("shared.rs"),
         "a2651bfef7943e4881828d9e9bdec7889ee75cc7",
     )?;
+    let claim_capacity = blob(
+        work,
+        &path.join("scheduler/claim_capacity.rs"),
+        "8e1109c34bc22e2a7dae10341c9d642a0a411129",
+    )?;
     let scheduler = blob(
         work,
         &path.join("scheduler.rs"),
-        "7c9aa99966fdf817998a3e9051fd83464ad6291b",
+        "3a0ee19e26bd724fa0d5dd521e5e88c146f0dee7",
     )?;
     // Keep the legacy projection and its fixture-only staging wrapper separate.
     fs::write(native.join("src/extract.rs"), [
@@ -143,6 +148,9 @@ fn extract(repo: &Path, work: &Path, native: &Path) -> Check {
         lines(&draining,215,222)?, "}\n".to_owned(),
     ].concat())?;
     fs::write(native.join("src/execution/scheduler.rs"), scheduler)?;
+    let scheduler_dir = native.join("src/execution/scheduler");
+    fs::create_dir_all(&scheduler_dir)?;
+    fs::write(scheduler_dir.join("claim_capacity.rs"), claim_capacity)?;
     Ok(())
 }
 

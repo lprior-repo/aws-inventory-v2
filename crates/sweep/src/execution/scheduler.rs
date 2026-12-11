@@ -3,7 +3,8 @@ use std::future::Future;
 
 use super::{SweepError, SweepSummary, add_writes};
 
-const MAX_CLAIM: u16 = 256;
+mod claim_capacity;
+use claim_capacity::{claim_limit, has_claim_capacity};
 
 #[derive(Default)]
 struct ScheduleState {
@@ -55,15 +56,11 @@ async fn try_claim<L, ClaimFut, PageFut>(
 {
     while state.first_error.is_none()
         && !state.queue_empty
-        && in_flight.len() < concurrency
+        && has_claim_capacity(concurrency, in_flight.len())
         && may_claim()
     {
         let before = in_flight.len();
-        let want = (concurrency.saturating_sub(before)).min(usize::from(MAX_CLAIM));
-        let Ok(want) = u16::try_from(want) else {
-            state.first_error = Some(SweepError::Operation("claim limit exceeds u16"));
-            break;
-        };
+        let want = claim_limit(concurrency, before);
         let claim = claim(want);
         tokio::pin!(claim);
         let claimed = loop {

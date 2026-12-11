@@ -108,3 +108,7 @@ path = "../verus/catalog_compare_receipt/check.rs"
 [[bin]]
 name = "graph_tag_page_budget_flux"
 path = "../verus/graph_tag_page_budget/check_flux.rs"
+
+[[bin]]
+name = "sweep_claim_capacity_flux"
+path = "../verus/sweep_claim_order/check_flux.rs"
