@@ -56,3 +56,19 @@ path = "../verus/sweep_page_cancel_receipts/check.rs"
 [[bin]]
 name = "graph-rebuild-probe-receipts"
 path = "../verus/graph_rebuild_probe_receipts/check.rs"
+
+[[bin]]
+name = "sweep-pending-report"
+path = "../verus/sweep_pending_report/check.rs"
+
+[[bin]]
+name = "fleet-monitor-join"
+path = "../tla/fleet_monitor_join_receipts/check.rs"
+
+[[bin]]
+name = "ui-drain-projection"
+path = "../tla/ui_drain_projection/check.rs"
+
+[[bin]]
+name = "graph-tag-page-budget"
+path = "../verus/graph_tag_page_budget/check.rs"
