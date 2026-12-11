@@ -1,50 +1,34 @@
-# Fleet lease expiry guard bridge
+# Fleet lease expiry in production Rust
 
-This is a drift gate for **one predicate**, not a refinement proof for fleet
-leases. At source pin `4dab443bcd953d2a62a06a56b15ee74096411831` it binds:
+The shared executable expiry comparison is in
+`crates/engine/src/inventory/postgres/fleet/lease_expiry.rs`, beside its Verus
+postcondition. Both the persisted-state fence and the coordinator claim decision
+call it. Ordinary Rust compiles the same body with no verifier dependency. The
+Verus runner enables the `inventory_verus` cfg only for its separate toolchain.
 
-- Actual imported TLA+ `Live == dbUntil > now` in
-  `specs/tla/fleet_lease/FleetLease.tla:62–65`.
-- The strict expiry term following `matches(current, expected)` in
-  `crates/engine/src/inventory/postgres/fleet/state.rs:89–98`.
-- The strict expiry term in the existing-row branch of
-  `crates/engine/src/inventory/postgres/fleet/coordinate.rs:113–123`.
+The Moon task checks both production call sites, 49 signed native boundary pairs,
+all 135 bounded `FleetLease!Live` pairs in TLC, and the mathematical comparison
+for every signed 64-bit input in Verus. The test changes only `>` to `>=` in a
+temporary copy of the full actual file. Both TLA+ projections must report an
+equality counterexample and Verus must reject the in-source postcondition.
 
-The runner reads and hashes the actual working-tree files, rather than a stale Git
-revision or a second hand-written comparator. It requires one strict expression at
-each enclosing source anchor; a changed or missing anchor fails closed. Native
-Rust evaluates the extracted expressions over the Cartesian product of the
-existing FleetLease config bounds (`now=0..8`, `dbUntil=0..14`). TLC imports the
-**unmodified** FleetLease module and checks Boolean equality in both directions
-against membership in the two Rust-generated tables. Other variables are fixed.
-Verus independently proves both literal expressions equal positive mathematical
-remaining time for arbitrary signed i64 operands. This is proof of the extracted
-expression, not of calling the production functions.
+With native Rust 1.100.0, pinned Moon 2.6.6, TLC 1.8.0
+(`TLA2TOOLS_JAR`), Verus 0.2026.12.06.d8ac11a (`VERUS_BIN`), and its
+separate Rust 1.100.1 home (`VERUS_RUSTUP_HOME`), run:
 
-Run from the Git checkout with Rust 1.100.0 for the native table, official
-TLC 1.8.0 (`28db9aef…d6f1b`), and Verus 0.2026.12.06.d8ac11a
-(`48b15010…156d0e`) running on Rust 1.100.1:
+    PYTHONOPTIMIZE=2 moon run :formal-fleet-live-guard --force
 
-```sh
-python3 specs/verus/fleet_lease_live_bridge/check_bridge.py --repo . \
-  --jar /absolute/path/to/tla2tools.jar \
-  --verus /absolute/path/to/pinned-verus
-```
+This does not verify the database clock/lock ordering, other owner predicates,
+claim and renewal transactions, async cancellation, or transaction durability.
 
-| Control | TLC | Verus |
-| --- | --- | --- |
-| Exact sources | 135 distinct states, both parity checks pass | 3 items verified, 0 errors (2 guards and entry point) |
-| Fence comparator `>=` | `FenceGuardParity` fails on equality | Fence postcondition rejected |
-| Claim comparator `>=` | `ClaimGuardParity` fails on equality | Claim postcondition rejected |
+The same executable body also carries its Flux refinement. With the official
+[Flux Linux x86-64 prebuilt archive](https://github.com/flux-rs/flux/releases/tag/nightly)
+pinned to commit `6f28665babc3ee1b37868e40e410e635985060ba` and SHA-256
+`535326fa79a56de829225cb5c44456d82cde39279e6ce2734e6553400aca41f7`,
+set `FLUX_SYSROOT` to its extracted sysroot and `FLUX_RUSTUP_HOME` to a
+separate rustup home with `nightly-2026-11-23` and its official components.
+The task checks the pinned verifier and solver binaries, checks the actual
+function without trust/ignore, and requires the equality mutant to fail with a
+refinement postcondition error.
 
-Negative controls mutate the scratch Rust expression only. They do not change
-the repository tree, the imported TLA+ model, or running behavior. No
-production functions, database transactions, credentials, leases, services,
-or hosted jobs were run. The bridge does not cover owner, epoch, account or
-contract matching, clock acquisition, transaction timing, renewal, expiry
-addition, or other FleetLease transitions. The full existing FleetLease model is
-not claimed to be in one-to-one correspondence with current Rust.
-
-For the repository Moon entry point, set `TLA2TOOLS_JAR` and `VERUS_BIN` as
-in the [TSV bridge](../loaded_tsv_byte_budget/README.md) and run
-`moon run aws-inventory:formal-fleet-live-guard`.
+    PYTHONOPTIMIZE=2 moon run :formal-fleet-flux-guard --force

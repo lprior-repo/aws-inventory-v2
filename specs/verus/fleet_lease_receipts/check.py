@@ -3,6 +3,7 @@ from collections import Counter
 from hashlib import sha256
 from itertools import product
 import os
+import json
 from pathlib import Path
 import re
 import shutil
@@ -14,8 +15,8 @@ ROOT = HERE.parents[2]
 FLEET = ROOT / "crates/engine/src/inventory/postgres/fleet"
 MODULE = "LeaseReceipts"
 PINS = {
-    "coordinate.rs": "1ec9f4934e5f82ac73f8dd78cc970430cc60f3212cfd15a5c1073aae038db394",
-    "state.rs": "9d89894bb2da8b7ea590cad135a08c79e3898ee3d2203dfe1b60cd4832c4bdb8",
+    "coordinate.rs": "ec525ff1fa7c38dfa170f46c1ba1bb356b0ab56f5fa610487a4745111d80889c",
+    "state.rs": "b294c8f3762a8ff36a4b6a18b5999b5d850f1db3c1cc1adaa490deb6e7d36ec6",
     "types.rs": "c97f386ec8c362370b104f4395d6e4250ae84bba76143728ae40b53a51516975",
 }
 KEYS = set(product(range(2), range(6), *([("false", "true")] * 4), (69999, 110001)))
@@ -35,7 +36,7 @@ MUTANTS = {
         "if until == 0 { (1,0) } else { (2,0) }", "(2,0)",
     ),
     "cached-deadline": (
-        "current.lease_until_ms > state.now", "expected.lease_until_ms > state.now",
+        "lease_is_live(current.lease_until_ms, state.now)", "lease_is_live(expected.lease_until_ms, state.now)",
         "} else if until <= now {", "} else if _cached <= now {",
     ),
     "renew-shortens": (
@@ -123,7 +124,8 @@ def tlc(cwd, jar, config):
 
 def native(cwd, src):
     (cwd / "exact.rs").write_text(src)
-    run(cwd, ["rustc", "--edition", "2024", "-Dwarnings", "native.rs", "-o", "native"])
+    run(cwd, ["rustc", "--edition", "2024", "--check-cfg=cfg(inventory_verus)", "--check-cfg=cfg(flux)",
+              "-Dwarnings", "native.rs", "-o", "native"])
     return run(cwd, [str(cwd / "native")])
 
 
@@ -148,6 +150,10 @@ def main():
         cwd = Path(tmp)
         for name in ("native.rs", MODULE + ".tla", "good.cfg", *(fault + ".cfg" for fault in MUTANTS)):
             shutil.copyfile(HERE / name, cwd / name)
+        entry = cwd / "native.rs"
+        path = json.dumps(str(FLEET / "lease_expiry.rs"), ensure_ascii=False)
+        entry.write_text(
+            f'#[path = {path}]\nmod lease_expiry;\nuse lease_expiry::lease_is_live;\n' + entry.read_text())
         n = native(cwd, rust)
         expect = tlc(cwd, jar, "good")
         v = verify(cwd, verifier, verus)

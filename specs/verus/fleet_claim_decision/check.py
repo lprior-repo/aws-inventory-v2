@@ -4,6 +4,7 @@ from hashlib import sha256
 from itertools import product
 from pathlib import Path
 import os
+import json
 import re
 import shutil
 import subprocess
@@ -41,7 +42,7 @@ def production():
     end = source.index("\n}", source.index("\nfn deadline(", start)) + 3
     exact = source[start:end]
     digest = sha256(exact.encode()).hexdigest()
-    require(digest == "a621d5fab5518c861bacc643cbe4b1eab313b11e9f6015cc5583b27990e7cb90",
+    require(digest == "0b4c473307f74671d46943184f1bfed8222da314429f4df8572ea4de1acee0a8",
             f"production claim source changed; re-review case relation: {digest}")
     print("Production Rust fragment SHA-256:", digest)
     return exact
@@ -50,6 +51,10 @@ def production():
 def install(cwd, native, tla, proof):
     for file in ("oracle.rs", MODULE + ".cfg"):
         shutil.copyfile(HERE / file, cwd / file)
+    path = json.dumps(str(SOURCE.with_name("lease_expiry.rs")), ensure_ascii=False)
+    oracle = (cwd / "oracle.rs").read_text()
+    (cwd / "oracle.rs").write_text(
+        f'#[path = {path}]\nmod lease_expiry;\nuse lease_expiry::lease_is_live;\n' + oracle)
     for name, text in (("exact.rs", native), (MODULE + ".tla", tla), ("claim_verus.rs", proof)):
         (cwd / name).write_text(text)
 
@@ -80,7 +85,7 @@ def tlc(cwd, expected=0):
 
 
 def native(cwd):
-    run(cwd, ["rustc", "--edition=2024", "-Dwarnings", "oracle.rs", "-o", "oracle"])
+    run(cwd, ["rustc", "--edition=2024", "--check-cfg=cfg(inventory_verus)", "--check-cfg=cfg(flux)", "-Dwarnings", "oracle.rs", "-o", "oracle"])
     return run(cwd, [str(cwd / "oracle")])
 
 
@@ -117,12 +122,13 @@ def main():
         print("Native and Verus receipt SHA-256:", sha256(n.encode()).hexdigest())
         for label, changed, n_old, n_new, t_old, t_new, v_old, v_new in (
             ("equal deadline treated as live", 54,
-             "current.lease_until_ms > state.now", "current.lease_until_ms >= state.now",
+             "lease_is_live(current.lease_until_ms, state.now)",
+             "(lease_is_live(current.lease_until_ms, state.now) || current.lease_until_ms == state.now)",
              "Live(i) == i.phase = 3", r"Live(i) == i.phase \in {2, 3}",
              "if present && old_until > now {", "if present && old_until >= now {"),
             ("foreign owner busy outranks active mismatch", 9,
              "    if active\n",
-             "    if state.current.as_ref().is_some_and(|row| row.lease_until_ms > state.now && &row.owner != owner) {\n        return Ok(None);\n    }\n    if active\n",
+             "    if state.current.as_ref().is_some_and(|row| lease_is_live(row.lease_until_ms, state.now) && &row.owner != owner) {\n        return Ok(None);\n    }\n    if active\n",
              "    IF i.active = 1", r"    IF Live(i) /\ i.sameOwner = 0 THEN Reject(2)" + "\n    ELSE IF i.active = 1",
              "    if active && !(present && same_hash) {",
              "    if present && old_until > now && !same_owner { return (2, 0, 0); }\n    if active && !(present && same_hash) {"),
