@@ -1,0 +1,423 @@
+//! Check the bounded pending sweep-claim ownership projection.
+use std::{
+    collections::BTreeSet,
+    env,
+    error::Error,
+    fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    process::Command,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+type Check<T = ()> = Result<T, Box<dyn Error>>;
+type Row = [u64; 6];
+type Package = [String; 4];
+const SUITE: &str = "specs/verus/sweep_claim_order";
+const EXECUTION: &str = "crates/sweep/src/execution";
+
+struct Scratch(PathBuf);
+impl Scratch {
+    fn new() -> Check<Self> {
+        let root = env::temp_dir().canonicalize()?;
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        for i in 0..16 {
+            let path = root.join(format!(
+                "sweep-claim-order-{}-{nonce}-{i}",
+                std::process::id()
+            ));
+            match builder.create(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Err("could not reserve claim-order scratch directory".into())
+    }
+}
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        if let Err(e) = fs::remove_dir_all(&self.0) {
+            eprintln!("could not clean {}: {e}", self.0.display());
+        }
+    }
+}
+
+fn timed(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut command = Command::new("timeout");
+    command.args(["--kill-after=5s", "40s"]).arg(program);
+    command
+}
+
+fn run(work: &Path, command: &mut Command, want: i32, markers: &[&str]) -> Check<String> {
+    let output = command.current_dir(work).output()?;
+    let text = [
+        String::from_utf8(output.stdout)?,
+        String::from_utf8(output.stderr)?,
+    ]
+    .concat();
+    if output.status.code() != Some(want) || markers.iter().any(|marker| !text.contains(marker)) {
+        return Err(format!(
+            "{command:?}: expected exit {want} and {markers:?}; got {}\n{text}",
+            output.status
+        )
+        .into());
+    }
+    Ok(text)
+}
+
+fn pin(work: &Path, path: &Path, expected: &str) -> Check {
+    let hash = run(
+        work,
+        timed("sha256sum").stdin(fs::File::open(path)?),
+        0,
+        &[],
+    )?;
+    if hash.trim_end() != format!("{expected}  -") {
+        return Err(format!("SHA-256 mismatch: {}", path.display()).into());
+    }
+    Ok(())
+}
+
+fn blob(work: &Path, file: &Path, expected: &str) -> Check<String> {
+    let hash = run(
+        work,
+        timed("git")
+            .args(["hash-object", "--no-filters", "--"])
+            .arg(file),
+        0,
+        &[],
+    )?;
+    if hash.trim() != expected {
+        return Err(format!("production blob drift: {}", file.display()).into());
+    }
+    Ok(fs::read_to_string(file)?)
+}
+
+fn absolute_env(name: &str) -> Check<PathBuf> {
+    let value = env::var_os(name).ok_or_else(|| format!("set {name}"))?;
+    Ok(PathBuf::from(value).canonicalize()?)
+}
+
+fn lines(text: &str, first: usize, last: usize) -> Check<String> {
+    let parts: Vec<_> = text.split_inclusive('\n').collect();
+    Ok(parts
+        .get(first.checked_sub(1).ok_or("line zero")?..last)
+        .ok_or("source lines missing")?
+        .concat())
+}
+
+fn extract(repo: &Path, work: &Path, native: &Path) -> Check {
+    let path = repo.join(EXECUTION);
+    let admission = blob(
+        work,
+        &path.join("draining/admission.rs"),
+        "b996d5064f667adf819bb17bdccced5e06e76215",
+    )?;
+    let draining = blob(
+        work,
+        &path.join("draining.rs"),
+        "b6a489b27f55c80012c693ff8c7c9aaf142c3520",
+    )?;
+    let shared = blob(
+        work,
+        &path.join("shared.rs"),
+        "a2651bfef7943e4881828d9e9bdec7889ee75cc7",
+    )?;
+    let scheduler = blob(
+        work,
+        &path.join("scheduler.rs"),
+        "7c9aa99966fdf817998a3e9051fd83464ad6291b",
+    )?;
+    // Keep the legacy projection and its fixture-only staging wrapper separate.
+    fs::write(native.join("src/extract.rs"), [
+        lines(&shared,371,380)?, lines(&draining,225,240)?,
+        lines(&admission,37,42)?, lines(&admission,66,78)?, lines(&admission,305,308)?,
+        "fn stage_claim(owned: &Owned, mut reservation:Reservation, leases:Vec<WorkLease>) -> Result<Vec<Admitted>,SweepError> {assert!(leases.len() <= usize::from(reservation.count));let mut admitted=Vec::new();\n".to_owned(),
+        lines(&draining,215,222)?, "}\n".to_owned(),
+    ].concat())?;
+    fs::write(native.join("src/execution/scheduler.rs"), scheduler)?;
+    Ok(())
+}
+
+// Read Cargo's canonical generated package scalar records, not general TOML.
+fn packages(path: &Path) -> Check<BTreeSet<Package>> {
+    let text = fs::read_to_string(path)?;
+    let mut out = BTreeSet::new();
+    for block in text.split("\n[[package]]\n").skip(1) {
+        let mut scalars = [None; 4];
+        for line in block.lines().take_while(|line| !line.starts_with('[')) {
+            if let Some((key, raw)) = line.split_once(" = ")
+                && let Some(index) = ["name", "version", "source", "checksum"]
+                    .iter()
+                    .position(|v| *v == key)
+            {
+                let value = raw
+                    .strip_prefix('"')
+                    .and_then(|value| value.strip_suffix('"'))
+                    .filter(|value| !value.is_empty() && !value.contains(['"', '\\']))
+                    .ok_or("noncanonical Cargo.lock scalar")?;
+                if scalars[index].replace(value).is_some() {
+                    return Err(format!("duplicate Cargo.lock package key: {key}").into());
+                }
+            }
+        }
+        match scalars {
+            [Some(name), Some(version), Some(source), Some(hash)] => {
+                if hash.len() != 64
+                    || !hash.bytes().all(|b| b.is_ascii_hexdigit())
+                    || !out.insert([name, version, source, hash].map(str::to_owned))
+                {
+                    return Err("invalid or duplicated Cargo.lock checksum identity".into());
+                }
+            }
+            [Some(_), Some(_), _, None] => {}
+            _ => return Err("incomplete Cargo.lock package identity".into()),
+        }
+    }
+    Ok(out)
+}
+
+fn rows(text: &str, tlc: bool) -> Check<Vec<Row>> {
+    text.lines()
+        .filter_map(|line| {
+            if tlc {
+                line.strip_prefix("<<")
+                    .and_then(|line| line.strip_suffix(">>"))
+            } else if line
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || byte == b',')
+                && line.contains(',')
+            {
+                Some(line)
+            } else {
+                None
+            }
+        })
+        .map(|line| {
+            let parsed: Vec<u64> = line
+                .split(if tlc { ", " } else { "," })
+                .map(str::parse)
+                .collect::<Result<_, _>>()?;
+            parsed
+                .try_into()
+                .map_err(|_| "invalid receipt width".into())
+        })
+        .collect()
+}
+
+fn replace(source: &str, from: &str, to: &str) -> Check<String> {
+    if source.matches(from).count() != 1 {
+        return Err(format!("mutation target drift: {from:?}").into());
+    }
+    Ok(source.replacen(from, to, 1))
+}
+
+const CASES: [(&str, Option<Row>); 4] = [
+    ("good", None),
+    ("start", Some([1, 1, 1, 2, 1, 1])),
+    ("order", Some([21, 12, 0, 2, 0, 1])),
+    ("collapse", Some([11, 1, 0, 2, 0, 1])),
+];
+
+fn verify_native(work: &Path, native: &Path, jar: &Path) -> Check<BTreeSet<Row>> {
+    let mut normal = BTreeSet::new();
+    for (fault, witness) in CASES {
+        let source = native.join(if fault == "start" {
+            "src/execution/scheduler.rs"
+        } else {
+            "src/extract.rs"
+        });
+        let old = fs::read_to_string(&source)?;
+        let mutation = match fault {
+            "start" => Some(replace(
+                &old,
+                "Ok(_) if state.first_error.is_some() => break,",
+                "Ok(_) if false => break,",
+            )?),
+            "order" | "collapse" => {
+                let anchor = "std::mem::take(&mut *self.leases()).into_values().collect()";
+                let suffix = if fault == "order" {
+                    "v.sort_by_key(|a| a.0);"
+                } else {
+                    "v.dedup();"
+                };
+                Some(replace(
+                    &old,
+                    anchor,
+                    &format!("let mut v:Vec<_>={anchor}; {suffix} v"),
+                )?)
+            }
+            _ => None,
+        };
+        if let Some(mutated) = mutation {
+            fs::write(&source, mutated)?;
+        }
+        let output = run(
+            native,
+            timed("cargo").args(["run", "--quiet", "--offline", "--locked"]),
+            0,
+            &[],
+        )?;
+        let receipts = rows(&output, false)?;
+        let actual: BTreeSet<_> = receipts.iter().copied().collect();
+        if receipts.len() != 6 || actual.len() != 6 {
+            return Err("invalid native domain".into());
+        }
+        let tlog = run(
+            work,
+            timed("java").args(["-Xmx192m", "-cp"]).arg(jar).args([
+                "tlc2.TLC",
+                "-workers",
+                "1",
+                "-deadlock",
+                "-metadir",
+                &format!("verify-{fault}"),
+                "-config",
+                &format!("order-{fault}.cfg"),
+                "SweepClaimOrder",
+            ]),
+            if witness.is_some() { 12 } else { 0 },
+            if witness.is_some() {
+                &["Invariant Receipt is violated"][..]
+            } else {
+                &["30 states generated, 24 distinct states found"][..]
+            },
+        )?;
+        let modeled = rows(&tlog, true)?;
+        if let Some(witness) = witness {
+            if !modeled.contains(&witness)
+                || !actual.contains(&witness)
+                || normal.contains(&witness)
+            {
+                return Err(
+                    format!("{fault} missed matching TLC and native counterexample").into(),
+                );
+            }
+            println!("{fault} matched counterexample {witness:?}");
+        } else {
+            if actual != modeled.into_iter().collect()
+                || actual.iter().map(|row| row[0]).collect::<BTreeSet<_>>()
+                    != [1, 2, 11, 12, 21, 22].into_iter().collect()
+            {
+                return Err("native/TLC mismatch".into());
+            }
+            println!("all six native/TLC receipts match {actual:?}");
+            normal = actual;
+        }
+        fs::write(source, old)?;
+    }
+    Ok(normal)
+}
+
+fn main() -> Check {
+    let repo = env::current_dir()?.canonicalize()?;
+    let suite = repo.join(SUITE);
+    let jar = absolute_env("TLA2TOOLS_JAR")?;
+    let verus = absolute_env("VERUS_BIN")?;
+    let verus_home = absolute_env("VERUS_RUSTUP_HOME")?;
+    let scratch = Scratch::new()?;
+    let work = &scratch.0;
+    for (path, digest) in [
+        (
+            jar.as_path(),
+            "28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b",
+        ),
+        (
+            verus.as_path(),
+            "e3ae645e2621ca57ad29425dbd440fde8ea6e9616b051daf8d08951849530cb8",
+        ),
+        (
+            &verus.with_file_name("rust_verify"),
+            "b98bc7e0cc83d8e4586dd16698966779d66b8a8db39a72d9976b888477d25900",
+        ),
+    ] {
+        pin(work, path, digest)?;
+    }
+    let native = work.join("native");
+    fs::create_dir_all(native.join("src/execution"))?;
+    for name in [
+        "SweepClaimOrder.tla",
+        "order-good.cfg",
+        "order-start.cfg",
+        "order-order.cfg",
+        "order-collapse.cfg",
+        "claim_verus.rs",
+    ] {
+        fs::copy(suite.join(name), work.join(name))?;
+    }
+    fs::copy(suite.join("Cargo.fixture.toml"), native.join("Cargo.toml"))?;
+    fs::copy(repo.join("Cargo.lock"), native.join("Cargo.lock"))?;
+    fs::copy(suite.join("probe.rs"), native.join("src/main.rs"))?;
+    run(
+        &native,
+        timed("cargo").args(["update", "--offline", "--workspace", "--quiet"]),
+        0,
+        &[],
+    )?;
+    let selected = packages(&native.join("Cargo.lock"))?;
+    if selected.is_empty() || !selected.is_subset(&packages(&repo.join("Cargo.lock"))?) {
+        return Err("lock identity drift".into());
+    }
+    println!("{} exact root lock identities", selected.len());
+    extract(&repo, work, &native)?;
+    let normal = verify_native(work, &native, &jar)?;
+
+    let verifier = || {
+        let mut command = timed(&verus);
+        command
+            .env("RUSTUP_HOME", &verus_home)
+            .env_remove("RUSTUP_TOOLCHAIN");
+        command
+    };
+    let proof = work.join("claim_verus.rs");
+    let binary = work.join("claim-verus");
+    run(
+        work,
+        verifier()
+            .args(["--compile", "-o"])
+            .arg(&binary)
+            .arg(&proof),
+        0,
+        &["1 verified, 0 errors"],
+    )?;
+    if rows(&run(work, &mut timed(binary), 0, &[])?, false)?
+        .into_iter()
+        .collect::<BTreeSet<_>>()
+        != normal
+    {
+        return Err("Verus/native/TLC mismatch".into());
+    }
+    println!("Verus projection proves and matches all six receipts");
+    let source = fs::read_to_string(proof)?;
+    for (label, from, to) in [
+        ("start", "let started = 0u8;", "let started = attached;"),
+        (
+            "order",
+            "local_ledger = 10 * local_ledger + next;",
+            "local_ledger = if local_ledger > next { 10 * next + local_ledger } else { 10 * local_ledger + next };",
+        ),
+        (
+            "collapse",
+            "local_ledger = 10 * local_ledger + next;",
+            "if next != local_ledger { local_ledger = 10 * local_ledger + next; }",
+        ),
+    ] {
+        let mutant = work.join(format!("{label}_verus.rs"));
+        fs::write(&mutant, replace(&source, from, to)?)?;
+        run(
+            work,
+            verifier().arg(mutant),
+            1,
+            &["postcondition not satisfied", "0 verified, 1 errors"],
+        )?;
+        println!("{label} Verus postcondition failed as expected");
+    }
+    Ok(())
+}
