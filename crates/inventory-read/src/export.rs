@@ -1,3 +1,4 @@
+mod byte_budget;
 mod checkpoint;
 mod files;
 mod run;

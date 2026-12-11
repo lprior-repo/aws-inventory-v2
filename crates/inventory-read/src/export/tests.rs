@@ -192,6 +192,48 @@ async fn writer_rejects_rows_and_bytes_before_accepting_an_extra_line() -> TestR
 }
 
 #[tokio::test]
+async fn exact_export_byte_budget_reserves_newline_without_losing_rows() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let mut paths = Paths::new(&directory.path().join("export.jsonl")).await?;
+    let lock = paths.lock().await?;
+    let options = ExportOptions {
+        max_bytes: 1024,
+        ..ExportOptions::default()
+    }
+    .validate()?;
+    let mut writer = Writer::create(&mut paths, options).await?;
+    let cancel = CancellationToken::new();
+    let empty_hash = writer.sha256();
+    assert!(matches!(
+        writer.line(&"a".repeat(1022), true, &cancel).await,
+        Err(ReadError::ExportBudget("byte"))
+    ));
+    assert_eq!((writer.bytes, writer.rows), (0, 0));
+    assert_eq!(writer.sha256(), empty_hash);
+    let exact = "a".repeat(1021);
+    writer.line(&exact, true, &cancel).await?;
+    assert_eq!((writer.bytes, writer.rows), (1024, 1));
+    let exact_hash = writer.sha256();
+    assert!(matches!(
+        writer.line(&false, false, &cancel).await,
+        Err(ReadError::ExportBudget("byte"))
+    ));
+    assert_eq!((writer.bytes, writer.rows), (1024, 1));
+    assert_eq!(writer.sha256(), exact_hash);
+    writer.synchronize().await?;
+    drop(writer);
+    let output = paths.output.clone();
+    paths.publish(lock).await?;
+    let actual = tokio::fs::read(output).await?;
+    assert_eq!(actual, format!("\"{exact}\"\n").as_bytes());
+    assert_eq!(
+        base16ct::lower::encode_string(&Sha256::digest(&actual)),
+        exact_hash
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn checkpoint_size_and_unknown_fields_are_rejected() -> TestResult {
     let directory = tempfile::tempdir()?;
     let paths = Paths::new(&directory.path().join("export.jsonl")).await?;

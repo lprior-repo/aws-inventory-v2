@@ -187,7 +187,7 @@ struct Bounded<'a> {
 
 impl Write for Bounded<'_> {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        if self.bytes.len().saturating_add(bytes.len()) > self.limit {
+        if !super::byte_budget::chunk_fits(self.bytes.len(), bytes.len(), self.limit) {
             self.exceeded = true;
             return Err(std::io::Error::other("JSON line exceeded its byte budget"));
         }
