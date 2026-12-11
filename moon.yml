@@ -89,7 +89,7 @@ tasks:
     options:
       cache: false
   formal-catalog-compare-receipt:
-    command: [python3, specs/verus/catalog_compare_receipt/check.py]
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, catalog-compare-receipt]
     options:
       cache: false
   formal-graph-rebuild-probe-receipts:
