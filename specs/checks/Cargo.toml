@@ -31,3 +31,11 @@ path = "../tla/snapshot_publication/check.rs"
 [[bin]]
 name = "ui-revision-receipts"
 path = "../verus/ui_revision_receipts/check.rs"
+
+[[bin]]
+name = "sweep-child-budget-receipts"
+path = "../verus/sweep_child_budget_receipts/check.rs"
+
+[[bin]]
+name = "harness-runtime-receipts"
+path = "../tla/harness_runtime_receipt/check.rs"
