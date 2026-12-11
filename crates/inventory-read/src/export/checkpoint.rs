@@ -1,3 +1,10 @@
+#[path = "checkpoint_shape.rs"]
+mod shape;
+
+#[cfg(test)]
+#[path = "checkpoint_shape_tests.rs"]
+mod shape_tests;
+
 use serde::{Deserialize, Serialize};
 use tokio::{
     fs::File,
@@ -60,8 +67,7 @@ impl Checkpoint {
             || self.bytes == 0
             || self.sha256.len() != 64
             || self.catalog_digest.len() != 64
-            || (self.complete && self.next.is_some())
-            || (!self.complete && self.rows > 0 && self.next.is_none())
+            || !shape::cursor_shape_valid(self.complete, self.rows, self.next.is_some())
         {
             return Err(ReadError::Checkpoint);
         }
