@@ -22,6 +22,22 @@ pub(super) struct Input<'a> {
     pub tag_finish: Option<(&'a ResourceKey, TagCoverage)>,
 }
 
+impl Input<'_> {
+    /// Only ordinary durable mixed runs may group these queue-only transitions.
+    pub fn can_group_terminal(&self) -> bool {
+        match self.item {
+            Item::Page(item) => {
+                let page = &item.page;
+                is_empty_terminal_page(page)
+                    && self.direct.is_empty()
+                    && page.continuation_digest.is_none()
+                    && page.next_token.is_none()
+            }
+            Item::Finish(_) => self.tag_finish.is_none(),
+        }
+    }
+}
+
 pub(super) struct Prepared<'a> {
     pub inputs: Vec<Input<'a>>,
     order: Vec<usize>,

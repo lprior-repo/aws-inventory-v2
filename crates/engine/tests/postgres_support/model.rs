@@ -5,13 +5,38 @@ use std::collections::BTreeMap;
 
 pub(super) fn service(count: u32, input_members: Vec<Value>) -> TestResult<Value> {
     let shapes = vec![shape("Input", input_members)?, output()?];
+    let operations = (0..count).map(operation).collect::<TestResult<Vec<_>>>()?;
+    service_with_shapes(shapes, operations)
+}
+
+pub(super) fn encoded_tag_service() -> TestResult<Value> {
+    let map = catalog_map([
+        (CatalogKey::Name, Value::Text("TagMap".into())),
+        (CatalogKey::Kind, Value::Int(17)),
+        (CatalogKey::MapKey, Value::Int(-3)),
+        (CatalogKey::MapValue, Value::Int(-3)),
+    ])?;
+    let shapes = vec![
+        shape("Input", Vec::new())?,
+        output()?,
+        shape("TagOutput", vec![member(4, 3)?])?,
+        map,
+    ];
+    let Value::Map(mut tag_operation) = operation(1)? else {
+        return Err("tag operation map absent".into());
+    };
+    tag_operation.insert(Key::Field(CatalogKey::Output.field()?), Value::Int(2));
+    let service = service_with_shapes(shapes, vec![operation(0)?, Value::Map(tag_operation)])?;
+    Ok(Value::Bytes(Record::encode(&service)?.into_bytes()))
+}
+
+fn service_with_shapes(shapes: Vec<Value>, operations: Vec<Value>) -> TestResult<Value> {
     let bytes = encode_list(&shapes)?;
     let offsets = ListRef::from_bytes(&bytes)?
         .encoded_item_offsets()?
         .iter()
         .flat_map(|offset| offset.to_be_bytes())
         .collect();
-    let operations = (0..count).map(operation).collect::<TestResult<Vec<_>>>()?;
     catalog_map([
         (CatalogKey::Name, Value::Text("example".into())),
         (CatalogKey::ApiVersion, Value::Text("1".into())),

@@ -1,6 +1,6 @@
 mod pages;
 
-use super::super::batching::{Item, Prepared};
+use super::super::batching::{Input, Item, Prepared};
 use crate::inventory::StoreError;
 use inventory_core::inventory::ScopeOutcome;
 use sqlx::{Postgres, Transaction};
@@ -32,29 +32,45 @@ pub(in super::super) async fn advance_empty(
             "bulk terminal advance requires effect-free terminal inputs",
         ));
     }
-    if prepared
-        .inputs
+    advance(tx, &prepared.inputs).await
+}
+
+pub(in super::super) async fn advance_terminal_run(
+    tx: &mut Transaction<'_, Postgres>,
+    run: &[Input<'_>],
+) -> Result<(), StoreError> {
+    if run.len() < 2 || !run.iter().all(Input::can_group_terminal) {
+        return Err(StoreError::Invalid("invalid bulk terminal run"));
+    }
+    advance(tx, run).await
+}
+
+async fn advance(
+    tx: &mut Transaction<'_, Postgres>,
+    inputs: &[Input<'_>],
+) -> Result<(), StoreError> {
+    if inputs
         .iter()
         .all(|input| matches!(input.item, Item::Page(_)))
     {
-        return pages::advance(tx, prepared).await;
+        return pages::advance(tx, inputs).await;
     }
-    advance_mixed(tx, prepared).await
+    advance_mixed(tx, inputs).await
 }
 
 async fn advance_mixed(
     tx: &mut Transaction<'_, Postgres>,
-    prepared: &Prepared<'_>,
+    inputs: &[Input<'_>],
 ) -> Result<(), StoreError> {
-    let mut sweeps = Vec::with_capacity(prepared.inputs.len());
-    let mut scopes = Vec::with_capacity(prepared.inputs.len());
-    let mut generations = Vec::with_capacity(prepared.inputs.len());
-    let mut observed = Vec::with_capacity(prepared.inputs.len());
-    let mut outcomes = Vec::with_capacity(prepared.inputs.len());
-    let mut details = Vec::with_capacity(prepared.inputs.len());
-    let mut clear_tokens = Vec::with_capacity(prepared.inputs.len());
-    let mut stamp_complete = Vec::with_capacity(prepared.inputs.len());
-    for input in &prepared.inputs {
+    let mut sweeps = Vec::with_capacity(inputs.len());
+    let mut scopes = Vec::with_capacity(inputs.len());
+    let mut generations = Vec::with_capacity(inputs.len());
+    let mut observed = Vec::with_capacity(inputs.len());
+    let mut outcomes = Vec::with_capacity(inputs.len());
+    let mut details = Vec::with_capacity(inputs.len());
+    let mut clear_tokens = Vec::with_capacity(inputs.len());
+    let mut stamp_complete = Vec::with_capacity(inputs.len());
+    for input in inputs {
         sweeps.push(input.item.lease().sweep().as_str());
         scopes.push(input.scope.as_slice());
         generations.push(input.item.lease().generation());
@@ -84,7 +100,7 @@ async fn advance_mixed(
         .bind(stamp_complete)
         .fetch_one(&mut **tx)
         .await?;
-    if usize::try_from(count).ok() != Some(prepared.inputs.len()) {
+    if usize::try_from(count).ok() != Some(inputs.len()) {
         return Err(StoreError::StaleLease);
     }
     Ok(())

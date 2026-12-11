@@ -1,6 +1,6 @@
 mod claims;
 
-use super::{batching, locking, persist_and_drain};
+use super::{TerminalMode, batching, locking, persist_and_drain};
 use crate::inventory::postgres::{PgStore, accounts, completion, outbox, work::seed};
 use crate::inventory::{
     BatchCounts, ChangeStats, MemoryTrace, StoreError, SweepId, WorkCommit, WorkSpec,
@@ -328,9 +328,16 @@ impl PgStore {
                 };
                 // Future seed events are not admitted yet. Queue emptiness at
                 // this point does not permit completion or an outbox flush.
-                let Some(results) =
-                    persist_and_drain(self, fences.tx(), &prepared, &mut plan, pending, Vec::new())
-                        .await?
+                let Some(results) = persist_and_drain(
+                    self,
+                    fences.tx(),
+                    &prepared,
+                    &mut plan,
+                    pending,
+                    Vec::new(),
+                    TerminalMode::Shadow,
+                )
+                .await?
                 else {
                     return Err(StoreError::Invalid(
                         "memory shadow exclusive persistence failed",

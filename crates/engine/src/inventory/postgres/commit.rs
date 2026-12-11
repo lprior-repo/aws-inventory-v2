@@ -215,6 +215,7 @@ impl PgStore {
                 &mut plan,
                 &mut pending,
                 held.drains,
+                TerminalMode::Durable,
             )
             .await?
             else {
@@ -239,6 +240,12 @@ impl PgStore {
     }
 }
 
+enum TerminalMode {
+    Durable,
+    #[cfg(feature = "memory-shadow")]
+    Shadow,
+}
+
 // Database effects only: the caller owns the transaction and the pending
 // outbox. This boundary permits bounded persistence batches to share one
 // publication without issuing a COMMIT or acknowledging any intermediate batch.
@@ -249,8 +256,9 @@ async fn persist_and_drain(
     plan: &mut locking::Plan,
     pending: &mut outbox::Pending,
     drains: Vec<Drain<'_>>,
+    mode: TerminalMode,
 ) -> Result<Option<Vec<batching::Outcome>>, StoreError> {
-    let Some(mut outcomes) = persist_batch(store, tx, prepared, plan, pending).await? else {
+    let Some(mut outcomes) = persist_batch(store, tx, prepared, plan, pending, mode).await? else {
         return Ok(None);
     };
     for drain in drains {
@@ -272,58 +280,84 @@ async fn persist_batch(
     prepared: &batching::Prepared<'_>,
     plan: &mut locking::Plan,
     pending: &mut outbox::Pending,
+    mode: TerminalMode,
 ) -> Result<Option<Vec<batching::Outcome>>, StoreError> {
     let empty_terminal = prepared.empty_terminal();
+    let mixed_durable = matches!(mode, TerminalMode::Durable) && !empty_terminal;
     let mut outcomes = Vec::with_capacity(prepared.inputs.len());
-    for input in &prepared.inputs {
-        let outcome = match input.item {
-            batching::Item::Page(item) => {
-                let Some(stats) =
-                    persist(store, tx, &item.page, &input.direct, plan, pending).await?
-                else {
-                    return Ok(None);
-                };
-                let (repeated_token, keep_until) = if empty_terminal {
-                    (false, None)
-                } else {
-                    advance(tx, &item.page, item.keep_ms).await?
-                };
-                batching::Outcome {
-                    stats,
-                    repeated_token,
-                    keep_until,
-                }
+    // Keep barriers, including tag finishes and continuing pages, in their
+    // original position. Never combine separated runs or move queue effects
+    // across a barrier. Shadow replay retains its established grouping.
+    for run in prepared.inputs.chunk_by(|left, right| {
+        empty_terminal || (mixed_durable && left.can_group_terminal() && right.can_group_terminal())
+    }) {
+        let defer_queue = empty_terminal || run.len() > 1;
+        for input in run {
+            let Some(outcome) = persist_one(store, tx, input, plan, pending, defer_queue).await?
+            else {
+                return Ok(None);
+            };
+            outcomes.push(outcome);
+        }
+        if defer_queue {
+            if empty_terminal {
+                queue::advance_empty(tx, prepared).await?;
+            } else {
+                queue::advance_terminal_run(tx, run).await?;
             }
-            batching::Item::Finish(item) => {
-                if let Some((owner, coverage)) = input.tag_finish {
-                    tags::finish(tx, owner, coverage, item).await?;
-                }
-                if !empty_terminal {
-                    super::work::finish(
-                        tx,
-                        &item.lease,
-                        item.outcome,
-                        item.observed_at_ms,
-                        item.detail.as_deref(),
-                    )
-                    .await?;
-                }
-                batching::Outcome {
-                    stats: ChangeStats::default(),
-                    repeated_token: false,
-                    keep_until: None,
-                }
-            }
-        };
-        // Even an empty page retains Context/page_authority validation above.
-        // Only a wholly empty terminal batch can defer its queue transitions;
-        // mixed and continued pages keep their original persist/advance order.
-        outcomes.push(outcome);
-    }
-    if empty_terminal {
-        queue::advance_empty(tx, prepared).await?;
+        }
     }
     Ok(Some(outcomes))
+}
+
+async fn persist_one(
+    store: &PgStore,
+    tx: &mut Transaction<'_, Postgres>,
+    input: &batching::Input<'_>,
+    plan: &mut locking::Plan,
+    pending: &mut outbox::Pending,
+    defer_queue: bool,
+) -> Result<Option<batching::Outcome>, StoreError> {
+    let outcome = match input.item {
+        batching::Item::Page(item) => {
+            // Empty pages still perform Context and page-authority validation.
+            let Some(stats) = persist(store, tx, &item.page, &input.direct, plan, pending).await?
+            else {
+                return Ok(None);
+            };
+            let (repeated_token, keep_until) = if defer_queue {
+                (false, None)
+            } else {
+                advance(tx, &item.page, item.keep_ms).await?
+            };
+            batching::Outcome {
+                stats,
+                repeated_token,
+                keep_until,
+            }
+        }
+        batching::Item::Finish(item) => {
+            if let Some((owner, coverage)) = input.tag_finish {
+                tags::finish(tx, owner, coverage, item).await?;
+            }
+            if !defer_queue {
+                super::work::finish(
+                    tx,
+                    &item.lease,
+                    item.outcome,
+                    item.observed_at_ms,
+                    item.detail.as_deref(),
+                )
+                .await?;
+            }
+            batching::Outcome {
+                stats: ChangeStats::default(),
+                repeated_token: false,
+                keep_until: None,
+            }
+        }
+    };
+    Ok(Some(outcome))
 }
 
 async fn advance(
