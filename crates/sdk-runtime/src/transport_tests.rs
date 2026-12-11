@@ -445,6 +445,74 @@ async fn obsolete_connect_demand_preserves_idle_socket_and_wakes_other_waiters()
 }
 
 #[tokio::test]
+async fn idle_eviction_passes_on_to_remaining_waiter_when_permits_are_short() -> TestResult {
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
+
+    use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+
+    let permits = Arc::new(Semaphore::new(2));
+    let registry = Arc::new(super::IdleRegistry::default());
+    let telemetry = Arc::new(crate::stats::SocketTelemetry::default());
+    let pooled: Box<str> = "https://pooled.example:443".into();
+    let waiting: &'static str = "https://waiting.example:443";
+    let mut origin_activities = Vec::new();
+    let mut connections = Vec::new();
+    let mut held: Vec<Option<OwnedSemaphorePermit>> = Vec::new();
+    for _ in 0..2 {
+        origin_activities.push(registry.begin_request(pooled.clone()));
+        let connection = Arc::new(super::ConnectionState::new());
+        registry.register_connection(pooled.clone(), &connection);
+        connections.push(connection);
+        held.push(Some(permits.clone().try_acquire_owned()?));
+    }
+    let waiter_activities = [
+        registry.begin_request(waiting.into()),
+        registry.begin_request(waiting.into()),
+    ];
+    let mut waiters = Vec::new();
+    for _ in 0..2 {
+        waiters.push(tokio::spawn(super::acquire_permit(
+            permits.clone(),
+            registry.clone(),
+            telemetry.clone(),
+            waiting,
+            None,
+        )));
+    }
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    // Each evicted socket returns its permit once it has closed.
+    let releaser = tokio::spawn(async move {
+        loop {
+            for (slot, connection) in held.iter_mut().zip(&connections) {
+                if connection.closing.load(Ordering::Acquire) {
+                    slot.take();
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    });
+    for activity in &origin_activities {
+        activity.finish();
+    }
+    let mut granted = Vec::new();
+    let all = async {
+        for waiter in waiters {
+            granted.push(waiter.await??);
+        }
+        Ok::<(), Box<dyn std::error::Error>>(())
+    };
+    tokio::time::timeout(Duration::from_secs(1), all).await??;
+    releaser.abort();
+    drop(waiter_activities);
+    ensure(
+        granted.len() == 2,
+        "both waiters must acquire a permit from the reclaimed origin sockets",
+    )
+}
+
+#[tokio::test]
 async fn connect_timeout_includes_tls_handshake_on_loopback() -> TestResult {
     use std::time::Duration;
 
