@@ -4,8 +4,6 @@ script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
-    // Inventory controls use a flat face. A single distance evaluation preserves
-    // their rounded border and animated states at desktop scale.
     let InventoryButton = ButtonFlatter{
         draw_bg +: {
             pixel: fn() {
@@ -61,9 +59,6 @@ script_mod! {
         draw_text.text_style: theme.font_code
     }
 
-    // Detail values that act as filters. Their text starts on the same column as
-    // the FieldKey/FieldValue labels (Label padding is 3) and ellipsizes inside
-    // the inspector instead of running past its edge.
     mod.widgets.DetailLink = InventoryButton{
         width: Fill height: 22
         margin: 0
@@ -107,8 +102,6 @@ script_mod! {
         draw_bg.color: theme.color_focus
     }
 
-    // Rail facet chips fill their row exactly (no vertical margin, which used to
-    // push the bottom border out of the 26px row) and ellipsize long values.
     mod.widgets.FilterChip = InventoryButton{
         width: Fill height: 26
         margin: 0
@@ -137,7 +130,6 @@ script_mod! {
         }
     }
 
-    // A checkbox whose mark box reads clearly on the dark rail in both states.
     mod.widgets.RailCheck = CheckBoxFlat{
         width: Fill height: 26
         padding: Inset{left: 2 right: 2 top: 0 bottom: 0}

@@ -119,7 +119,6 @@ fn check_ledger(path: &std::path::Path, manifest: &Manifest, state: &str) -> Res
 }
 
 fn sdk_config(region: &str, cloud: Arc<Mutex<Cloud>>) -> SdkConfig {
-    // The connector has no socket or fallback, even for unexpected requests.
     let client = infallible_client_fn(move |request| {
         let response = cloud
             .lock()
@@ -230,7 +229,6 @@ impl Cloud {
                     Some("states.us-east-1.amazonaws.com") => {
                         self.sfn(target(request)?, &request_json(request)?, check)?
                     }
-                    // ARN-addressed DynamoDB operations can use the account endpoint.
                     Some(
                         "dynamodb.us-east-1.amazonaws.com"
                         | "123456789012.ddb.us-east-1.amazonaws.com",

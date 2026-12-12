@@ -17,7 +17,6 @@ fn arn_tail(value: &str) -> Option<&str> {
     let resource = value.strip_prefix("arn:")?.splitn(5, ':').nth(4)?;
     let resource = resource.strip_suffix(":*").unwrap_or(resource);
     let resource = resource.trim_end_matches('/');
-    // A trailing `:3` is a revision (task definitions, layers), not a name.
     let resource = match resource.rsplit_once(':') {
         Some((head, tail)) if !tail.is_empty() && tail.bytes().all(|b| b.is_ascii_digit()) => head,
         _ => resource,
@@ -25,7 +24,6 @@ fn arn_tail(value: &str) -> Option<&str> {
     let mut segments = resource.rsplit('/').filter(|segment| !segment.is_empty());
     let last = segments.next().unwrap_or(resource);
     // `targetgroup/WPServers/c3ad263fa3834948`: a generated hex suffix says
-    // less than the segment before it.
     let last = match segments.next() {
         Some(previous) if generated_hex(last) => previous,
         _ => last,

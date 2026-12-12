@@ -96,8 +96,6 @@ fn snapshot_evidence(input: impl BufRead, catalog: Catalog<'_>, digest: &str) ->
     Ok(observed)
 }
 
-// Stage only selected rows. A fatal read must not publish a valid-looking
-// prefix; a write error on the final destination can still leave one.
 fn write_verified_export(
     input: impl BufRead,
     mut output: impl Write,

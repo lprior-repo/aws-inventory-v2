@@ -339,8 +339,6 @@ fn is_query_timeout(error: &redis::RedisError) -> bool {
 }
 
 fn server_timeout_ms(deadline: Instant, now: Instant) -> Result<u32, GraphError> {
-    // A later query shares the original session deadline. Floor the remaining
-    // budget and reject zero rather than disabling FalkorDB's server timeout.
     let remaining = deadline.saturating_duration_since(now).as_millis();
     match u32::try_from(remaining) {
         Ok(0) | Err(_) => Err(GraphError::Timeout),

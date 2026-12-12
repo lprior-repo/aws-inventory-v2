@@ -115,7 +115,6 @@ pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefre
         }
     })
     .await;
-    // An abandoned pass drops its snapshot unfinished, rolling it back.
     let pass = pass.map_err(|_| timed_out(limit))??;
     snapshot.finish().await.map_err(|error| error.to_string())?;
     Ok(pass)

@@ -420,8 +420,6 @@ async fn postgres_given_relationships_and_links_when_visiting_then_each_edge_arr
     let empty = snapshot.revision().await?;
     snapshot.finish().await?;
     let writer = PgPool::connect(database.url()).await?;
-    // Two relations per pair, so batches split pairs that share endpoints, and
-    // three relationships from a resource to itself, which are never visited.
     sqlx::query(
         "INSERT INTO inventory.edges SELECT '111111111111','us-east-1','AWS::Example::Kind0','id-'||g::text,\
                 '111111111111','us-east-1',to_kind,'id-'||g::text,relation,'model' \

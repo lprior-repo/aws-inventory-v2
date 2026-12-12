@@ -261,7 +261,6 @@ fn kms_keys_without_alias_or_key_manager_stay_unclassified() -> Result<()> {
             )
         })
         .collect::<Vec<_>>();
-    // An alias for an unrelated key must not decide the unaliased ones.
     rows.push((
         "AWS::KMS::Alias",
         "alias/aws/dynamodb",

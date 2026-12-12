@@ -276,7 +276,6 @@ pub(crate) fn emit(m: &Model<'_>, plan: &Plan, out: &mut String) -> Result<(), S
     if n == 0 {
         return Err(format!("{}: item has no members", plan.name));
     }
-    // The learned-order table stores member indices in u8 with N as the end marker.
     if n >= 255 {
         return Err(format!(
             "{}: {n} item members exceed the 254-member learned-order limit",
@@ -310,7 +309,6 @@ pub(crate) fn emit(m: &Model<'_>, plan: &Plan, out: &mut String) -> Result<(), S
     emit_encode_request(w, plan);
     emit_meta(w, plan, protocol_name(plan.protocol));
     emit_state(w, &g, n);
-    // Spec helpers (always inlined into either variant).
     for (i, (_, k)) in g.shapes.iter().enumerate() {
         if let ShapeKind::Structure(ms) = k {
             spec_fn(w, &format!("spec{i}"), ms);

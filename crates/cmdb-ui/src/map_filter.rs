@@ -101,7 +101,6 @@ mod tests {
         }
     }
 
-    // a --uses--> b --backs-up--> c, plus an unrelated d --watches--> e
     fn graph() -> Graph {
         Graph {
             nodes: vec![row("a"), row("b"), row("c"), row("d"), row("e")],

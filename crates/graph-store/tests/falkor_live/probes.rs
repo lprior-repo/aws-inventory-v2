@@ -10,8 +10,6 @@ pub(super) async fn check<G: GraphBackend>(
     let [ab, parallel, bc, fc] = edges;
     let both = [ab.clone(), parallel.clone(), bc.clone()];
     let incoming = [bc.clone(), fc.clone()];
-    // Each first layer leaves two frontier nodes. The next query must only
-    // report truncation, including when parallel edges provide the witness.
     let shallow = GraphLimits::new(1, 20, 20)?;
     check_result(graph.neighbors(b, shallow).await?, &both, Truncation::Depth);
     check_result(

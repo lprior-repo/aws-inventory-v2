@@ -99,8 +99,6 @@ pub(crate) async fn prepare_response(
                 .split(',')
                 .any(|encoding| encoding.trim().eq_ignore_ascii_case("gzip"))
         });
-    // Gzip is collected eagerly, so leave body-read accounting to the connector's
-    // returned-error path. Streaming plain bodies keep their per-frame accounting.
     let mut response = bounded_response(response, limit, stats, http_error || is_gzip, activity)?;
     if http_error {
         let body = response.take_body().collect().await?.to_bytes();

@@ -14,7 +14,6 @@ pub(super) fn validate(
     };
     let config = match parse(config, name)? {
         Some(config) => config,
-        // The config file need not declare a section for this profile; with no section it imposes no constraints.
         None => Profile::new(),
     };
     let credentials_safe = credentials.keys().all(|key| {

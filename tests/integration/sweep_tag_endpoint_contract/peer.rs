@@ -381,8 +381,6 @@ async fn iam_response(
             }
             return Ok(None);
         }
-        // A speculative third request receives a successful terminal page.
-        // The collector must discard it when the repeated marker commits.
         if matches!(mode, Mode::Repeat) && earlier_tag_calls == 1 {
             return Ok(Some((
                 "200 OK",

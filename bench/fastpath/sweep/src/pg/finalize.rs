@@ -51,9 +51,6 @@ pub async fn finalize(control: &Client, f: &Finish<'_>) -> Result<u64> {
 }
 
 async fn finalize_in_txn(c: &Client, f: &Finish<'_>) -> Result<u64> {
-    // The first statement locks the sweep row. A failure path that runs at the same time
-    // waits here; once this commits it sees `complete` and changes nothing. If it got the
-    // lock first, the sweep is `failed` here and nothing is committed.
     let status: String = c
         .query_one(
             "SELECT status FROM fastsweep.sweeps WHERE id = $1 FOR UPDATE",
@@ -71,8 +68,6 @@ async fn finalize_in_txn(c: &Client, f: &Finish<'_>) -> Result<u64> {
     let recorded: Vec<&ChainResult> = f.outcomes.iter().filter(|o| o.record).collect();
     let scopes = scopes_of(&recorded);
     delete_unfinished_rows(c, f.sweep_id, &scopes).await?;
-    // Only whole scopes move. An unavailable scope keeps the rows and pointer it had: it is
-    // not a fresh result, so it is neither partial nor a reason to drop old data.
     let whole: Vec<&Scope> = scopes.iter().filter(|s| s.whole).collect();
     if !whole.is_empty() {
         point_scopes(c, f.account, f.sweep_id, &whole).await?;
@@ -97,8 +92,6 @@ async fn finalize_in_txn(c: &Client, f: &Finish<'_>) -> Result<u64> {
     )
     .await
     .map_err(db)?;
-    // The account's ordinal counts this sweep. Retention deletes old sweep rows, so the
-    // reconcile decision reads this counter instead of counting `sweeps`.
     c.execute(
         "INSERT INTO fastsweep.accounts (account, sweeps) VALUES ($1, 1) \
          ON CONFLICT (account) DO UPDATE SET sweeps = fastsweep.accounts.sweeps + 1",
@@ -106,7 +99,6 @@ async fn finalize_in_txn(c: &Client, f: &Finish<'_>) -> Result<u64> {
     )
     .await
     .map_err(db)?;
-    // Scopes this sweep selected and reached (an unavailable scope is not counted).
     let candidates: BTreeSet<(String, String)> = recorded
         .iter()
         .filter(|o| o.status != Status::Unavailable)
@@ -395,7 +387,6 @@ pub async fn prune(
             forget_scopes(control, &registry, days).await?;
         }
         prune_history(control, &registry, keep).await?;
-        // The newest non-complete sweeps keep their sweep and outcome rows for diagnosis.
         control
             .execute(
                 "DELETE FROM fastsweep.outcomes o WHERE o.sweep_id <> $1 \

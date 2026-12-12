@@ -147,9 +147,6 @@ impl Intercept for ResponseCaptureInterceptor {
         _runtime_components: &RuntimeComponents,
         cfg: &mut ConfigBag,
     ) -> Result<(), BoxError> {
-        // SiteWise Monitor has a fixed service prefix. It cannot be prepended
-        // to the emulator address; leave dynamic prefixes (for example,
-        // bucket routing) and real AWS endpoints unchanged.
         if cfg
             .load::<EndpointPrefix>()
             .is_some_and(|prefix| prefix.as_str() == "monitor.")

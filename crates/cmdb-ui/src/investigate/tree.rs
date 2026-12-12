@@ -5,8 +5,6 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 const MAX_VISIBLE_NODES: usize = 30_000;
-// Keep every displayed path lossless, but do not retain an enormous ancestor
-// prefix once it would make descendant materialization unbounded.
 const MAX_TREE_PATH_BYTES: usize = 64 * 1024;
 const MAX_TREE_PATH_MATERIALIZED_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_DETAIL_TEXT_BYTES: usize = 96 * 1024;
@@ -457,7 +455,6 @@ fn flatten(
 /// Fills `last_sibling` and `rails` from the visible rows alone, so tree guides
 /// follow what is shown (search filtering and collapsed nodes included).
 fn link_tree_rails(rows: &mut [VisibleNode]) {
-    // `later[d]`: a later row at depth `d` shares the current ancestor chain.
     let mut later: Vec<bool> = Vec::new();
     for row in rows.iter_mut().rev() {
         let depth = row.depth;
@@ -789,12 +786,10 @@ mod tree_tests {
                 ("$", 0, true, 0),
                 ("$/f:1", 1, false, 0),
                 ("$/f:2", 1, false, 0),
-                // Its parent still has a later sibling, so column 0 keeps a guide.
                 ("$/f:2/f:3", 2, true, 0b1),
                 ("$/n:aws:tag~1key", 1, true, 0),
             ]
         );
-        // Filtering drops the later sibling, so the guide must go with it.
         let rows = record.visible_nodes("burst", &BTreeSet::new());
         assert!(rows.iter().all(|row| row.last_sibling && row.rails == 0));
     }

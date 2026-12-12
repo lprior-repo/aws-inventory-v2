@@ -74,7 +74,6 @@ pub(crate) fn graph_from_edges(root: &GraphNode, edges: Vec<GraphEdge>) -> Resul
         tag_root: Some(key.clone()),
         ..Graph::default()
     };
-    // An isolated root has no edge endpoints, but still needs SQL enrichment.
     // Keeping it first also includes it in the bounded enrichment pass.
     insert_graph_node(&mut graph, root, key);
     edges.iter().try_fold(graph, |mut graph, edge| {

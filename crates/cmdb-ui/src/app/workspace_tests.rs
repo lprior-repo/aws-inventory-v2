@@ -106,14 +106,11 @@ fn rejected_path(app: &mut App, mut cx: &mut Cx) -> String {
 }
 
 fn with_database(app: &mut App, _cx: &mut Cx) {
-    // Only the configuration is needed for the Run buttons; no worker is started.
     app.worker_config = Some(WorkerConfig {
         database: Some(ABSENT_DB.to_owned()),
         ..WorkerConfig::default()
     });
 }
-
-// ---- estate map labels ----
 
 #[test]
 fn given_no_estate_when_the_estate_tab_opens_then_it_shows_loading() -> TestResult {
@@ -175,7 +172,6 @@ fn given_a_stale_result_after_clear_then_the_path_is_ignored() -> TestResult {
     app.topology_path.launch(ABSENT_DB, app.signal.clone());
     assert!(!app.topology_path.can_search());
     app.topology_path.clear();
-    // The thread still replies; the reply must not resurrect the cleared path.
     let mut waited = 0_u32;
     while !app.topology_path.poll() {
         assert!(waited < 4_000, "stale path search never completed");
@@ -267,7 +263,6 @@ fn given_shutdown_while_a_search_is_pending_then_its_result_is_never_applied() -
     let deadline = std::time::Instant::now()
         .checked_add(std::time::Duration::from_secs(5))
         .ok_or("deadline overflow")?;
-    // The search thread finishes on its own; only the app's polling would surface it.
     while !matches!(app.topology_path.status(), s if s != "Searching directed relationships…")
         && std::time::Instant::now() < deadline
     {
@@ -322,8 +317,6 @@ fn given_a_cleared_path_when_the_graph_shows_a_path_then_the_neighborhood_is_req
     );
     Ok(())
 }
-
-// ---- workspace navigation ----
 
 #[test]
 fn given_the_estate_tab_when_a_dot_is_double_clicked_then_it_opens_in_the_graph() -> TestResult {
@@ -390,13 +383,11 @@ fn given_map_focus_when_it_is_toggled_then_the_rails_hide_and_the_button_offers_
     assert!(!app.map_focus);
     click(&mut app, &mut cx, ids!(map_focus));
     assert!(app.map_focus);
-    // The button text is only committed on draw; the state flag is the source of truth.
     assert!(!app.ui.widget(&mut cx, ids!(facet_rail)).visible());
     assert!(!app.ui.widget(&mut cx, ids!(inspector_rail)).visible());
     click(&mut app, &mut cx, ids!(map_focus));
     assert!(!app.map_focus);
     assert!(app.ui.widget(&mut cx, ids!(facet_rail)).visible());
-    // Leaving the graph for another tab drops map focus.
     click(&mut app, &mut cx, ids!(map_focus));
     assert!(app.map_focus);
     click(&mut app, &mut cx, ids!(estate_tab));
@@ -415,7 +406,6 @@ fn given_another_tab_when_the_resource_search_is_focused_then_the_inventory_open
     assert!(app.focus_search_after_draw);
     assert!(!app.ui.widget(&mut cx, ids!(saved_workspace)).visible());
     assert!(app.ui.widget(&mut cx, ids!(inventory_workspace)).visible());
-    // Already on the table: the search is focused directly, no redraw deferral.
     gated(&mut app, |app| app.focus_resource_search(&mut cx));
     assert_eq!(app.view_mode, ViewMode::Table);
     Ok(())

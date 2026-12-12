@@ -40,7 +40,6 @@ mod simd {
                 _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'<' as i8))) as u32;
             let amp =
                 _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'&' as i8))) as u32;
-            // High bit (>= 0x80) or NUL: movemask reads the high bit of each lane.
             let bad = _mm256_movemask_epi8(_mm256_or_si256(
                 v,
                 _mm256_cmpeq_epi8(v, _mm256_setzero_si256()),
@@ -56,7 +55,6 @@ mod simd {
             let v = _mm256_loadu_si256(p.as_ptr().cast());
             let q = _mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'"' as i8));
             let bs = _mm256_cmpeq_epi8(v, _mm256_set1_epi8(b'\\' as i8));
-            // unsigned v < 0x20  <=>  max(v, 0x1f) == 0x1f
             let ctl = _mm256_cmpeq_epi8(
                 _mm256_max_epu8(v, _mm256_set1_epi8(0x1f)),
                 _mm256_set1_epi8(0x1f),
@@ -71,7 +69,6 @@ mod simd {
         unsafe {
             let v = _mm256_loadu_si256(p.as_ptr().cast());
             let eq = |b: u8| _mm256_cmpeq_epi8(v, _mm256_set1_epi8(b as i8));
-            // bytes <= 0x20 cover space, tab, CR, LF
             let ws = _mm256_cmpeq_epi8(
                 _mm256_max_epu8(v, _mm256_set1_epi8(0x20)),
                 _mm256_set1_epi8(0x20),
@@ -110,7 +107,6 @@ mod simd {
     #[allow(unused_unsafe)]
     pub fn lt_amp(p: &[u8; 32]) -> (u32, u32, u32) {
         let v = load(p);
-        // Bad = >= 0x80 or NUL.
         let bad = unsafe {
             let hi = vdupq_n_u8(0x80);
             let zero = vdupq_n_u8(0);
@@ -216,7 +212,6 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
                         let end = memchr::memmem::find(rest, b"-->").ok_or(DecodeError::Eof)?;
                         self.i = lt + 4 + end + 3;
                     } else {
-                        // CDATA / DOCTYPE are not part of AWS responses.
                         return Err(DecodeError::Unexpected(lt));
                     }
                 }
@@ -303,8 +298,6 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
             if let Some(w) = self.b.get(a..a + 32) {
                 let w: &[u8; 32] = w.try_into().unwrap_or(&[0; 32]);
                 let special = simd::json_special(w) & (((1u64 << len) - 1) as u32);
-                // Bytes >= 0x80 and NUL are not "special" for JSON, but PostgreSQL needs them
-                // checked (see `json::push_text`).
                 if special == 0 && !s.dirty {
                     out.reserve(34 + 32);
                     let at = out.len();
@@ -368,7 +361,6 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
         if name_end == start {
             return Err(DecodeError::Unexpected(lt));
         }
-        // Attributes (only seen on the root in AWS responses): scan to '>' honoring quotes.
         let mut quote = 0u8;
         loop {
             let c = *self.b.get(at).ok_or(DecodeError::Eof)?;
@@ -555,7 +547,6 @@ pub fn json_str(out: &mut Vec<u8>, src: &[u8], s: Span) -> Result<(), DecodeErro
         }
         return Ok(());
     }
-    // Rare path (entity references present): decode, then JSON-escape.
     let mut tmp = Vec::with_capacity(raw.len());
     unescape_into(raw, &mut tmp)?;
     write_string(out, &tmp);

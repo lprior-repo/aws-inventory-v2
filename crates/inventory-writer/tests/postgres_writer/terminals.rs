@@ -518,8 +518,6 @@ async fn exercise_dedicated_tag_barrier(reject: bool) -> TestResult {
 }
 
 async fn reject_dedicated_tag_finish(fixture: &Fixture, batch: Vec<WorkCommit>) -> TestResult {
-    // Observe the actual updated tag row and earlier flushed work before aborting.
-    // The fixture owner owns both the data and this private failpoint.
     sqlx::query(
         "CREATE FUNCTION inventory.writer_test_reject_tag_finish() RETURNS trigger LANGUAGE plpgsql         AS $$ BEGIN             IF OLD.coverage IS DISTINCT FROM 'complete'                 OR OLD.last_complete_at IS DISTINCT FROM 101                 OR NEW.coverage IS DISTINCT FROM 'failed'                 OR NEW.dedicated_coverage IS DISTINCT FROM 'failed'                 OR NEW.observed_at IS DISTINCT FROM 112                 OR NEW.last_complete_at IS DISTINCT FROM 101                 OR (SELECT array_agg(event ORDER BY position) FROM inventory.writer_test_tag_barrier)                     IS DISTINCT FROM ARRAY['queue:2:2','tags']                 OR (SELECT count(*) FROM inventory.scope_outcomes WHERE observed_at IN(110,111)) <> 2                 OR EXISTS (SELECT 1 FROM inventory.scope_outcomes WHERE observed_at BETWEEN 112 AND 115)             THEN RAISE EXCEPTION 'unexpected dedicated tag rollback witness';             END IF;             RAISE EXCEPTION USING MESSAGE='reject after dedicated tag write', ERRCODE='P0001';         END $$",
     )
@@ -544,7 +542,6 @@ async fn reject_dedicated_tag_finish(fixture: &Fixture, batch: Vec<WorkCommit>) 
     assert_eq!(error.code().as_deref(), Some("P0001"));
     assert_eq!(error.message(), "reject after dedicated tag write");
 
-    // A new pool rules out seeing uncommitted state or stale transaction snapshots.
     let fresh = PgPool::connect(fixture.database.url()).await?;
     let after = tag_barrier_state(&fresh).await;
     fresh.close().await;
@@ -553,7 +550,6 @@ async fn reject_dedicated_tag_finish(fixture: &Fixture, batch: Vec<WorkCommit>) 
 }
 
 async fn tag_barrier_state(pool: &PgPool) -> TestResult<String> {
-    // Canonical per-table snapshots retain full key/value contents, not just counts.
     Ok(sqlx::query_scalar(
         "SELECT jsonb_build_object(             'queue',(SELECT jsonb_agg(to_jsonb(t) ORDER BY sweep_id,scope_key) FROM inventory.work_queue t),             'outcomes',(SELECT jsonb_agg(to_jsonb(t) ORDER BY sweep_id,scope_key) FROM inventory.scope_outcomes t),             'tokens',(SELECT jsonb_agg(to_jsonb(t) ORDER BY sweep_id,scope_key,digest) FROM inventory.work_tokens t),             'tags',(SELECT jsonb_agg(to_jsonb(t) ORDER BY account,region,kind,id,tag_key) FROM inventory.tags t),             'coverage',(SELECT jsonb_agg(to_jsonb(t) ORDER BY account,region,kind,id) FROM inventory.tag_observations t),             'resources',(SELECT jsonb_agg(to_jsonb(t) ORDER BY account,region,kind,id) FROM inventory.resources t),             'scopes',(SELECT jsonb_agg(to_jsonb(t) ORDER BY account,region,kind,id,scope_key) FROM inventory.resource_scopes t),             'outbox',(SELECT jsonb_agg(to_jsonb(t) ORDER BY resource_key) FROM inventory.projection_outbox t),             'trace',(SELECT jsonb_agg(event ORDER BY position) FROM inventory.writer_test_tag_barrier)         )::text",
     )

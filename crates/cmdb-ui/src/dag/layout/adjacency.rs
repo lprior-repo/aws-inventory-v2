@@ -11,7 +11,6 @@ impl Adjacency {
             preds: vec![Vec::new(); out.len()],
             succs: vec![Vec::new(); out.len()],
         };
-        // Keep one neighbor per pair for ordering; the drawn edges are unchanged.
         for (node, (edges, &layer)) in out.iter().zip(layer_of).enumerate() {
             let next = layer.saturating_add(1);
             for &(target, _) in edges {

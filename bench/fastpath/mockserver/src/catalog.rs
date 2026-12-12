@@ -355,7 +355,6 @@ impl Catalog {
         let left = resources
             .checked_sub(taken)
             .ok_or("--hot-items count more resources than --resources")?;
-        // (operation, region index or None for global, weight)
         let mut cells: Vec<(usize, Option<usize>, u64)> = Vec::new();
         for (i, op) in self.ops.iter().enumerate() {
             if op.fixed.is_some() {

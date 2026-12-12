@@ -235,9 +235,6 @@ async fn postgres_neighborhood(
     let result = async {
         let mut edges = Vec::new();
         let mut known_nodes = HashSet::from([projection::graph_node_key(root)?]);
-        // Fetch bounded endpoint prefixes instead of counting and sorting the complete
-        // incident degree. The first `limits.edges` rows of the merged union are always
-        // contained in the first `limits.edges` rows of each endpoint.
         let endpoint_limit = limits.edges.saturating_mul(POSTGRES_MAX_EDGE_SCAN_FACTOR);
         let (outgoing, outgoing_more) = snapshot
             .outgoing_edges_bounded(root, endpoint_limit)

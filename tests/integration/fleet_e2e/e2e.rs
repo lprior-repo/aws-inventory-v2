@@ -67,7 +67,6 @@ async fn fleet_e2e_fresh_reader_observes_new_completed_generation() -> Result<()
     )
     .await?;
     let result = async {
-        // This is a readiness oracle, not a worker throughput benchmark.
         session.fixture.configure_probe(
             1,
             &json!({"execution_workers":1,"active_accounts":1,"account_execution_workers":1}),

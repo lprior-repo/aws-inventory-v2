@@ -33,8 +33,6 @@ async fn execute(command: FleetCommand, cancel: &CancellationToken) -> Result<Ex
                 .map(Id::parse)
                 .transpose()?
                 .unwrap_or_default();
-            // If the connection disappears after a durable submit, the caller
-            // has the exact key needed for a safe retry.
             eprintln!("fleet submit idempotency key: {key}");
             let response = client
                 .request(
@@ -169,7 +167,6 @@ async fn publish_report(
     let result = client.report_to(id, &mut writer, cancel).await?;
     writer.flush().await?;
     writer.get_ref().sync_all().await?;
-    // hard_link is an atomic no-clobber publication on the same filesystem.
     tokio::fs::hard_link(&temporary, path)
         .await
         .with_context(|| format!("publishing {} without replacement", path.display()))?;

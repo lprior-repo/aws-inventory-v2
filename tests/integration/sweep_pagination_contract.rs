@@ -95,14 +95,11 @@ async fn sweep_persists_every_traffic_policy_instance_when_the_full_marker_tuple
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; signed local TLS endpoint"]
 async fn sweep_flattens_ec2_reservations_keeps_owner_tags_and_continues() -> Result<()> {
-    // Given: DescribeInstances returns multiple reservations, a foreign owner, and an empty reservation.
     let fixture = Fixture::create_ec2().await?;
     let peer = Peer::start(fixture.root.path(), Pages::Ec2, None).await?;
 
-    // When: the public sweep CLI traverses both DescribeInstances pages.
     let output = fixture.collect(&peer, false).await?;
 
-    // Then: only owned instances are stored, each with its reservation owner and tags.
     assert_summary(
         &output,
         &Summary {
@@ -356,8 +353,6 @@ async fn memory_shadow_keeps_interrupted_scan_volatile_then_durable_sweep_publis
     let mut interrupted = fixture.spawn_mode(&peer, false, true)?;
     tokio::time::timeout(DEADLINE, arrived_rx).await??;
 
-    // The memory run has fetched its first continuation but must have no
-    // durable inventory, cursor, outcome, or outbox effects before publication.
     state::assert_no_publication(&fixture.database).await?;
 
     interrupted.kill().await?;
@@ -369,8 +364,6 @@ async fn memory_shadow_keeps_interrupted_scan_volatile_then_durable_sweep_publis
         .send(())
         .map_err(|_| anyhow::anyhow!("checkpoint gate stopped before release"))?;
 
-    // Normal durable recovery remains the default and is able to complete the
-    // same endpoint traversal after the volatile process is gone.
     let peer = Peer::start(fixture.root.path(), Pages::Advancing, None).await?;
     let output = fixture.collect(&peer, false).await?;
     assert_eq!(

@@ -68,8 +68,6 @@ async fn observe(session: &Session, script: &Script) -> Result<(i64, i64)> {
         Ok((initial, renewal(session, initial).await?))
     })
     .await;
-    // Resume the same pending response; this test isolates renewal from retries.
-    // Release on either outcome, then let join! collect and reap the CLI.
     script.release();
     result.context("coordinator heartbeat observation deadline")?
 }

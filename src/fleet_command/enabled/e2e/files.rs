@@ -104,8 +104,6 @@ pub(super) async fn finish(directory: &Path, report: &E2eReport) -> Result<()> {
         bytes: u64::try_from(buffer.0.len())?,
         sha256: base16ct::lower::encode_string(&Sha256::digest(&buffer.0)),
     };
-    // Publish dependencies first. e2e.json is the final durable marker; an
-    // interrupted publication leaves invocation.json and no completed marker.
     write_checksums(directory, report, &receipt).await?;
     write(directory, "e2e.json", &buffer.0).await?;
     Ok(())

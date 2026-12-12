@@ -266,10 +266,6 @@ impl Context {
     where
         T: Clone + 'static,
     {
-        // Hold the client cache guard through the flight lookup. Without this
-        // shared critical section, a caller could miss the cache, observe the
-        // previous leader remove its flight, and start duplicate setup. Cache
-        // hits return before taking the flight lock.
         let clients = self
             .shared
             .sdk_clients
@@ -431,8 +427,6 @@ impl Context {
             .scoped_configs
             .lock()
             .map_err(|_| ApiError::Permanent("SDK context cache poisoned".into()))?;
-        // Compare borrowed keys on hits. Exclusions only affect decoding in the
-        // returned Context; they are not part of the shared transport config.
         let requested = (region.as_ref(), endpoint_url, max_body_bytes);
         match configs.binary_search_by(|(key, _)| {
             (
@@ -532,7 +526,6 @@ impl Context {
             _ = self.shared.cancellation.cancelled() => {
                 Err(SdkServiceError::from_api_error(ApiError::Cancelled))
             }
-            // SDK send futures can exceed the worker's stack when stored inline in select.
             result = tokio::time::timeout(self.shared.timeout, Box::pin(operation)) => {
                 match result {
                     Ok(outcome) => outcome,

@@ -44,7 +44,6 @@ impl FacetRank {
 
     pub(super) fn learn(&mut self, rows: &[Row]) {
         for facet in FACETS {
-            // value -> (count, first arrival) so equal counts keep arrival order.
             let mut seen: HashMap<&str, (usize, usize)> = HashMap::new();
             for (arrival, row) in rows.iter().enumerate() {
                 let (count, _) = seen.entry(value(row, facet)).or_insert((0, arrival));

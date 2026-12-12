@@ -1,8 +1,5 @@
 use super::*;
 
-// Use the existing primary key only if default comparisons are bytewise on
-// every edge key column. An ICU database can also report datcollate = 'C'.
-// The zero-row reference retains the usual relation lock through the snapshot.
 const EDGE_COLUMNS_ARE_BYTEWISE: &str = r#"
 SELECT coalesce((SELECT d.datlocprovider='c' AND d.datcollate='C'
     AND (SELECT count(*)=0 FROM (SELECT 1 FROM inventory.edges LIMIT 0) AS lock_target)
@@ -132,8 +129,6 @@ impl Snapshot {
         }
         let mut after: Option<ParentLink> = None;
         let mut continuation = LINKS;
-        // Each batch strictly advances the keyset cursor, so the scan ends after
-        // at most links/batch + 1 queries.
         loop {
             let mut query = sqlx::query(continuation);
             for node in [
@@ -161,8 +156,6 @@ impl Snapshot {
             if rows.len() < batch {
                 return Ok(());
             }
-            // The full first page already holds the relation lock for
-            // this snapshot. Single-page reads need no collation probe.
             if after.is_none()
                 && sqlx::query_scalar::<_, bool>(PARENT_KEYS_ARE_BYTEWISE)
                     .fetch_one(&mut *self.tx)
@@ -212,8 +205,6 @@ impl Snapshot {
             .fetch_one(&mut *self.tx)
             .await?;
         let mut after: Option<GraphEdge> = None;
-        // Each batch strictly advances the keyset cursor, so the scan ends after
-        // at most edges/batch + 1 queries.
         loop {
             #[cfg(test)]
             probes::query();
@@ -318,8 +309,6 @@ impl Snapshot {
         let limit = i64::try_from(batch).map_err(|_| StoreError::PageLimit)?;
         let mut after: Option<(String, String, String)> = None;
         let mut visited = 0_u64;
-        // Each batch strictly advances the keyset cursor, so the scan ends after
-        // at most rows/batch + 1 queries.
         loop {
             #[cfg(test)]
             probes::query();
@@ -352,9 +341,6 @@ impl Snapshot {
     }
 }
 
-// Native byte order enables the existing child-key index. A database can
-// report datcollate = 'C' with a different locale provider, and individual
-// columns can override the database default.
 const PARENT_KEYS_ARE_BYTEWISE: &str = r#"
 SELECT coalesce((SELECT d.datlocprovider='c' AND d.datcollate='C'
     AND NOT pg_catalog.row_security_active('inventory.resource_parents'::regclass)

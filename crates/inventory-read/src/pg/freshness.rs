@@ -67,8 +67,6 @@ SELECT p.scope_key,p.sweep_id,p.outcome,p.observed_at,p.last_complete_at,
 FROM counts c CROSS JOIN matching m LEFT JOIN page p ON true
 ORDER BY p.observed_at,p.names COLLATE "C",p.scope_key"#;
 
-// A pending row is not an observation. In particular, its presence must not
-// overwrite the timestamp of a previous completed observation of that scope.
 const PENDING: &str = "SELECT count(*) FILTER (WHERE state=0) AS queued, \
     count(*) FILTER (WHERE state=1) AS leased FROM inventory.work_queue WHERE state IN (0,1)";
 

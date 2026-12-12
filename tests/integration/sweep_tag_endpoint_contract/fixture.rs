@@ -74,8 +74,6 @@ fn copy_official_model(
         *operations_list = selected;
         targets
     };
-    // Overlay validation walks operation shapes, not only the service operation list. Keep the
-    // chosen operations and all supporting non-operation shapes in this copied fixture.
     shapes.retain(|name, shape| {
         shape.get("type").and_then(serde_json::Value::as_str) != Some("operation")
             || selected_targets.contains(name)
@@ -416,9 +414,6 @@ impl Fixture {
             .bind(ACCOUNT).bind(REGION).bind(OTHER).bind("same-id").bind(&content_hash).execute(&pool).await?;
         sqlx::query("INSERT INTO inventory.resources(account,region,kind,id,name,content_hash,first_seen,last_changed) VALUES($1,$2,$3,$4,NULL,$5,1,1)")
             .bind(ACCOUNT).bind(REGION).bind(PARENT).bind("same-id").bind(&content_hash).execute(&pool).await?;
-        // Keep the unrelated kind rooted in a durable, previously observed
-        // scope. A bare resource is a sweep candidate and the normal global
-        // completion pass correctly retires it as unobserved.
         let mut unrelated_scope = Vec::new();
         for field in [ACCOUNT, REGION, "fixture", "ListIndependent"] {
             unrelated_scope.extend_from_slice(&u32::try_from(field.len())?.to_be_bytes());
@@ -473,8 +468,6 @@ impl Fixture {
         let output = match tokio::time::timeout(DEADLINE, child.wait_with_output()).await {
             Ok(output) => output?,
             Err(error) => {
-                // `wait_with_output` owns the child; dropping its future
-                // triggers the configured kill-on-drop guard.
                 return Err(error.into());
             }
         };

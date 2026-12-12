@@ -39,7 +39,6 @@ pub(crate) fn emit(m: &Model<'_>, plan: &Plan, out: &mut String) -> Result<(), S
     if cols.is_empty() {
         return Err(format!("{}: item has no members", plan.name));
     }
-    // The learned-order table stores member indices in u8 with N as the end marker.
     if cols.len() >= 255 {
         return Err(format!(
             "{}: {} item members exceed the 254-member learned-order limit",

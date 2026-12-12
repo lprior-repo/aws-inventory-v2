@@ -381,7 +381,6 @@ async fn extend_ui_neighbors(
     let root = [&node.account, &node.region, &node.kind, &node.id];
     let contains_root = |edge: &[String]| edge[..4].iter().eq(root) || edge[4..8].iter().eq(root);
     let observed: BTreeSet<_> = neighborhood.edges.iter().map(edge_fields).collect();
-    // The bounded view can truncate at deeper hops; every direct edge must still be present.
     assert_eq!(
         observed
             .iter()

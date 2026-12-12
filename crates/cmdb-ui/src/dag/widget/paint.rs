@@ -71,8 +71,6 @@ fn bezier_box(start: DVec2, control1: DVec2, control2: DVec2, end: DVec2) -> Lay
 
 impl DagView {
     pub(super) fn paint(&mut self, cx: &mut Cx2d) {
-        // Edge anchors and Bézier controls are screen-space; cull against the
-        // screen viewport rather than the world-space node envelope.
         let visible = self.visible_world();
         self.paint_edge_quads(cx, self.visible_screen());
         self.paint_node_quads(cx, visible);
@@ -118,8 +116,6 @@ impl DagView {
         as_f32(self.focus_fade.value)
     }
 
-    // Bounded screen-space Bézier arithmetic is graphics geometry; all input
-    // coordinates have already passed viewport and layout bounds checks.
     #[allow(clippy::arithmetic_side_effects)]
     fn paint_edge_quads(&mut self, cx: &mut Cx2d, visible: LayoutRect) {
         self.draw_line.begin_many_instances(cx);
@@ -171,9 +167,6 @@ impl DagView {
                 style_width + glow * 0.9
             };
             let color = vec4(paint[0], paint[1], paint[2], alpha);
-            // Cubic edges are represented by bounded, screen-space adaptive
-            // line quads. This retains the directional curve while avoiding
-            // per-edge vector tessellation and stroke submissions.
             let chord = (end - start).length();
             let complexity = chord + bend.abs() * 0.55;
             let steps = if overview && !emphasized {

@@ -44,7 +44,6 @@ fn estate() -> Estate {
         edges.push(edge(subnet, if n < 2 { &vpc_a } else { &vpc_b }));
     }
     edges.push(edge(&lambda, &role));
-    // Parallel, reverse, self, and dangling edges don't add visible lines.
     edges.push(edge(&lambda, &role));
     edges.push(edge(&role, &lambda));
     edges.push(edge(&lambda, &lambda));
@@ -211,17 +210,13 @@ fn pointer_hits_the_dot_drawn_under_it_after_pan_and_zoom() {
     let abs = view.to_screen(map, x, y);
     let none = Rect::default();
     assert_eq!(hit_at(layout, view, map, none, abs), role);
-    // Under the untransformed position there is a different spot of map.
     let plain = ViewTransform::default().to_screen(map, x, y);
     assert_ne!(hit_at(layout, view, map, none, plain), role);
-    // An overlay (the legend) swallows the pointer.
     let legend = Rect {
         pos: dvec2(abs.x - 5.0, abs.y - 5.0),
         size: dvec2(10.0, 10.0),
     };
     assert_eq!(hit_at(layout, view, map, legend, abs), None);
-    // A dot panned left of the map origin (where a docked legend once sat)
-    // still answers the pointer.
     let panned = ViewTransform {
         offset: dvec2(-f64::from(x) * 2.5 - 50.0, 48.0),
         ..view
@@ -278,7 +273,6 @@ fn estates_past_the_cap_draw_the_first_rows_and_count_the_rest() {
     assert_eq!(model.key(MAX_ESTATE_NODES), None);
     let grouped: usize = layout.groups().iter().map(|group| group.size).sum();
     assert_eq!(grouped, MAX_ESTATE_NODES);
-    // The same estate is recognised as unchanged, so no relayout follows.
     assert_eq!(model.fingerprint(), fingerprint(&estate));
 }
 
@@ -297,9 +291,6 @@ fn layout_work_grows_linearly_with_the_estate() {
     let large = tree_layout(3_000);
     assert_eq!(large.node_count(), 3_000);
     assert_eq!(large.connected_groups(), 1);
-    // Three times the nodes: a little over three times the work (bigger
-    // neighbourhoods sit a little denser), far from the nine times an
-    // all-pairs pass costs.
     assert!(
         large.pair_checks() < small.pair_checks() * 6,
         "1000 nodes: {} checks, 3000 nodes: {}",
@@ -354,7 +345,6 @@ fn empty_estate_lays_out_nothing() {
 
 #[test]
 fn legend_folds_services_beyond_the_palette_into_one_grey_row() {
-    // Service n holds 20 - n resources, so ranks follow n.
     let nodes: Vec<Row> = (0..14_usize)
         .flat_map(|service| {
             (0..20 - service)

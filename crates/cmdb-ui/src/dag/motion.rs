@@ -135,8 +135,6 @@ impl Camera {
             view = view.zoomed_within(f32_of(scale / current), zoom.anchor, rect, zoom.floor);
         }
         if self.inertia != DVec2::default() {
-            // Exact travel under exponential decay over `dt`, so coasting
-            // distance does not depend on the frame rate.
             let decay = (-FRICTION * dt).exp();
             let travel = (1.0 - decay) / FRICTION;
             view = view.panned(dvec2(self.inertia.x * travel, self.inertia.y * travel));
@@ -244,7 +242,6 @@ mod tests {
         assert!(!camera.is_active(), "inertia must come to rest");
         let travelled = dvec2(end.offset.x - start.offset.x, end.offset.y - start.offset.y);
         assert!(travelled.x > 100.0 && travelled.y < -30.0, "{travelled:?}");
-        // Exponential decay bounds total travel by v / friction.
         assert!(travelled.x < 900.0 / FRICTION + 1.0, "{travelled:?}");
     }
 

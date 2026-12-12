@@ -114,7 +114,6 @@ impl Status {
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    // A poisoned lock still holds plain data; keep using it rather than panic.
     m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
@@ -196,8 +195,6 @@ impl DnsCache {
             Resolved::Addr(addr) => Ok(addr),
             Resolved::Absent => Err(DnsError::NotFound),
             Resolved::Failed(kind) => {
-                // Only NXDOMAIN is kept for the sweep. Drop this failed cell so the
-                // next caller starts a fresh lookup.
                 let mut cells = lock(&self.cells);
                 if cells.get(authority).is_some_and(|c| Arc::ptr_eq(c, &cell)) {
                     cells.remove(authority);
@@ -592,7 +589,6 @@ impl Failure {
 
     fn retryable(&self) -> bool {
         match self {
-            // A transient resolver failure is retried under the page retry budget.
             Failure::Transport
             | Failure::ConnectTimeout
             | Failure::ReadTimeout
@@ -814,12 +810,7 @@ impl Run {
                     .map_err(|_| "ShardFilter".to_owned())?;
             }
             let more = self.fetch_page().await.map_err(|f| f.code())?;
-            // Covers whatever the page wrote beyond its body-sized reservation.
             self.reserve(0).await.map_err(|f| f.code())?;
-            // The response body is owned only for the duration of `fetch_page`. Do not
-            // let its rounded-up reservation remain attached to an empty COPY buffer:
-            // an empty page is legitimate, and retaining those permits can stop every
-            // other chain while this one waits for its next page.
             self.trim_reservation();
             if !more {
                 return self.settle_names();
@@ -886,8 +877,6 @@ impl Run {
             let failure = match self.attempt().await {
                 Ok(more) => return Ok(more),
                 Err(Failure::Stale) if !stale_retried => {
-                    // Reconnect once, at once, and not from the pool: the idle connections
-                    // may be stale too. This is not a retry and does not back off.
                     stale_retried = true;
                     self.skip_pool = true;
                     continue;
@@ -895,9 +884,6 @@ impl Run {
                 Err(Failure::Stale) => Failure::Transport,
                 Err(failure) => failure,
             };
-            // A rate limit cuts the lane's rate and pauses it. The same request then waits for
-            // the lane again. It does not count against the page's attempts or back off: only
-            // the chain budget ends it.
             if let Failure::Http {
                 status,
                 code,
@@ -925,7 +911,6 @@ impl Run {
                 }
                 return Err(failure);
             }
-            // Connect and read timeouts have a lower cap than other retryable failures.
             let timeout = failure.is_timeout();
             let attempts_left =
                 retries + 1 < MAX_ATTEMPTS && (!timeout || timeouts < retry::TIMEOUT_RETRIES);
@@ -1023,7 +1008,6 @@ impl Run {
             }
             Ok((status, body)) => self.handle(status, body),
             Err(e) => {
-                // Only a failure before the first response byte is safe to send again.
                 if reused && is_stale(e.kind()) && !conn.got_response_bytes() {
                     Err(Failure::Stale)
                 } else {
@@ -1031,7 +1015,6 @@ impl Run {
                 }
             }
         };
-        // The body is no longer borrowed, so the response headers can be read now.
         if let Err(Failure::Http {
             status,
             code,
@@ -1052,7 +1035,6 @@ impl Run {
         {
             self.admission = None;
         }
-        // Keep the connection only when the exchange left it in a known state.
         if matches!(outcome, Ok(_) | Err(Failure::Http { .. })) && conn.is_reusable() {
             self.credited = Some(credited);
         } else {
@@ -1321,8 +1303,6 @@ impl Run {
     /// longer needed by the COPY buffer. In particular, this releases all permits
     /// after a valid empty page while retaining the reservation for buffered rows.
     fn trim_reservation(&mut self) {
-        // The PGCOPY header is present even when no rows are buffered; it must not
-        // keep a whole reservation alive for an empty page.
         let target = if self.buf.rows == 0 {
             0
         } else {
@@ -1391,7 +1371,6 @@ impl Run {
     /// Flushes what is left after the page loop ended or was interrupted. A chain the
     /// sweep has already stopped sends nothing more.
     async fn close(&mut self) {
-        // A connection left in a known state goes back to the pool for the next chain.
         if let (Some(credited), Some(host)) = (self.credited.take(), self.host.take()) {
             self.conns.put_credited(host, credited, Instant::now());
         }
@@ -1771,7 +1750,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_name_outside_its_leaf_fails_its_shard_with_a_mismatch() {
-        // A case-insensitive service would return this name for the leaf `/aws/lambda/`.
         const PAGE: &str = r#"{"logGroups":[{"logGroupName":"/AWS/LAMBDA/x"}]}"#;
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let addr = listener.local_addr().expect("addr");
@@ -1957,7 +1935,6 @@ mod tests {
     async fn the_deadline_ends_a_silent_chain_as_a_timeout() {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let addr = listener.local_addr().expect("addr");
-        // Accepts and reads the request, then never answers.
         let server = tokio::spawn(async move {
             let (mut sock, _) = listener.accept().await.expect("accept");
             let mut buf = Vec::new();
@@ -2003,7 +1980,6 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let addr = listener.local_addr().expect("addr");
         let server = tokio::spawn(async move {
-            // First connection: answer page 1, then close the idle connection.
             let (mut sock, _) = listener.accept().await.expect("accept");
             let mut buf = Vec::new();
             let _ = read_request(&mut sock, &mut buf).await;
@@ -2011,7 +1987,6 @@ mod tests {
             sock.write_all(head.as_bytes()).await.expect("write");
             sock.write_all(PAGE_1.as_bytes()).await.expect("write");
             drop(sock);
-            // Second connection: the reconnect serves page 2.
             let (mut sock, _) = listener.accept().await.expect("accept");
             let mut buf = Vec::new();
             let _ = read_request(&mut sock, &mut buf).await;
@@ -2094,7 +2069,6 @@ mod tests {
             "{:?}",
             clock.charged()
         );
-        // The budget ends once 400 ms are charged: about 200 ms more from here.
         tokio::time::timeout(
             Duration::from_secs(2),
             spend(clock.clone(), Duration::from_millis(400)),
@@ -2106,14 +2080,11 @@ mod tests {
     #[tokio::test]
     async fn a_transient_resolver_failure_is_retried_and_never_cached() {
         let cache = DnsCache::default();
-        // One failure is absorbed by the retries inside the lookup.
         cache.fail_next.store(1, Ordering::SeqCst);
         let recovered = cache.resolve("localhost:80").await;
         assert!(recovered.is_ok(), "{recovered:?}");
         assert_eq!(cache.lookups.load(Ordering::SeqCst), 2);
 
-        // Failing every attempt: three lookups in all. The failure is not cached, so the
-        // next chain looks the name up again.
         let failing = DnsCache::default();
         failing.fail_next.store(10, Ordering::SeqCst);
         let first = failing.resolve("example.invalid:80").await;
@@ -2292,8 +2263,6 @@ mod tests {
 
         let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
         let (tx, rx) = async_channel::bounded::<Batch>(64);
-        // Four consumers share one receiver, as the writers do. Each takes a batch,
-        // "stores" it for a moment, then drops it, which releases its budget.
         let drains: Vec<_> = (0..4)
             .map(|_| {
                 let rx = rx.clone();
@@ -2310,7 +2279,6 @@ mod tests {
             .collect();
         drop(rx);
         let mut shared = shared(addr, stop_rx, Some(tx));
-        // A 1 MiB budget: each chain's page reserves 512 KiB, so only two fit at once.
         shared.budget = Arc::new(Semaphore::new(1024));
         shared.budget_units = 1024;
         shared.permits = Arc::new(Semaphore::new(CHAINS));
@@ -2382,7 +2350,6 @@ mod tests {
         assert_eq!(second.status, Status::Ok, "{:?}", second.error_code);
         assert_eq!(first.requests + second.requests, 2);
         assert_eq!(second.retries, 0);
-        // One connection served both chains.
         assert_eq!(server.await.expect("server"), 1);
     }
 
@@ -2390,14 +2357,12 @@ mod tests {
     async fn a_pooled_connection_the_server_closed_is_retried_once_on_a_new_one() {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let addr = listener.local_addr().expect("addr");
-        // The first connection serves one request and closes, as if its keep-alive timed out.
         let server = tokio::spawn(accepting(listener, vec![1, usize::MAX]));
         let (_stop_tx, stop_rx) = watch::channel(Stop::Run);
         let shared = shared(addr, stop_rx, None);
 
         let first = run(shared.clone(), spec(ecr_describe())).await;
         assert_eq!(first.status, Status::Ok, "{:?}", first.error_code);
-        // The first chain's connection is pooled now, and the server has already closed it.
         let second = run(shared.clone(), spec(ecr_describe())).await;
 
         assert_eq!(second.status, Status::Ok, "{:?}", second.error_code);

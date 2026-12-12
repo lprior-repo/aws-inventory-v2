@@ -49,7 +49,6 @@ impl Database {
             .acquire_timeout(acquire_timeout)
             .after_connect(|connection, _| {
                 Box::pin(async move {
-                    // These session settings are static and need no binds.
                     sqlx::raw_sql(
                         "SET search_path = inventory; SET default_transaction_read_only = on",
                     )
@@ -210,7 +209,6 @@ async fn decode_resources(
 const ROW_PAGE_BYTES: usize = 10_485_760;
 
 fn row_payload_bytes(key: &ResourceKey, name: Option<&str>, tags: &[ResourceTag]) -> usize {
-    // The list returns the record length as a scalar, without fetching the body.
     let identity_bytes = [
         key.account.as_str(),
         key.region.as_str(),

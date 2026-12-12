@@ -101,7 +101,6 @@ impl Deployed {
             return Ok(unavailable(UNREADABLE_CATALOG));
         };
         let mut evidence = Evidence::default();
-        // Records the evidence pass could not read; rare, so held by id.
         let mut unobserved: HashSet<RecordId> = HashSet::new();
         snapshot
             .visit_records_where(RECORD_BATCH, Evidence::observes, |record| {
@@ -212,7 +211,6 @@ impl Deployed {
         estate: &mut Estate,
     ) -> Result<(), String> {
         let mut connections = Connections::new(&estate.nodes, &mut estate.edges);
-        // Prefer AWS relationships; containment fills gaps between other pairs.
         snapshot
             .visit_edges(MAX_PAGE_LIMIT, |edge| {
                 connections.record(&edge.from, &edge.to, &edge.relation, &edge.provenance)
@@ -238,7 +236,6 @@ impl Deployed {
 
     /// Deployed rows matching `filter`, in table order.
     pub(super) fn matching<'a>(&'a self, filter: &'a Filter) -> impl Iterator<Item = &'a Row> {
-        // One buffer holds each row's searchable text in turn.
         let mut text = String::new();
         self.rows
             .iter()

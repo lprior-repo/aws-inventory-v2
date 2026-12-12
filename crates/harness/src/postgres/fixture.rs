@@ -69,7 +69,6 @@ pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, Harn
         .append_pair("sslmode", "verify-full")
         .append_pair("sslrootcert", ca);
 
-    // Do not cancel pg_ctl while it may be forking the postmaster.
     let start = checked(
         pg_ctl(&data)
             .arg("-l")

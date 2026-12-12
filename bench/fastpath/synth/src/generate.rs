@@ -84,7 +84,6 @@ impl Gen<'_> {
             }
             Kind::Byte | Kind::Short | Kind::Integer | Kind::Long => V::Int(int_in(kind, &mut rng)),
             Kind::Float | Kind::Double => V::Float(float_value(&mut rng)),
-            // Big numbers travel as text in this crate's bodies.
             Kind::BigInteger => V::Str(int_in(Kind::Long, &mut rng).to_string()),
             Kind::BigDecimal => V::Str(format!("{}.5", int_in(Kind::Integer, &mut rng))),
             Kind::Timestamp => V::Ts(timestamp(&mut rng)),
@@ -115,7 +114,6 @@ impl Gen<'_> {
         for (name, member) in members {
             let child = format!("{key}.{name}");
             let required = trait_of(member, "smithy.api#required").is_some();
-            // Optional members are omitted about a quarter of the time.
             if !required && Rng::at(self.seed, &format!("{child}?")).below(4) == 0 {
                 continue;
             }
@@ -309,7 +307,6 @@ fn float_value(rng: &mut Rng) -> f64 {
     if rng.below(3) == 0 {
         return SPECIAL[rng.below(SPECIAL.len() as u64) as usize];
     }
-    // Exact binary fractions, so the value survives text and f32 round trips.
     ((rng.next_u64() % (1 << 20)) as f64 - 524_288.0) / 1024.0
 }
 

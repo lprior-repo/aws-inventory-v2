@@ -108,8 +108,6 @@ fn every_table_op_matches_the_generator_and_the_oracle() {
                 failures.push(format!("{svc} {op} seed={seed} items={n}: {why}"));
             }
         }
-        // A single item may legitimately have every member omitted, but an operation over all
-        // its cases must yield data.
         if op_non_null == 0 {
             failures.push(format!("{svc} {op}: no non-null cell in any case"));
         }
@@ -338,7 +336,6 @@ fn tree_expected(
     let Some(v) = v else {
         return Ok(Expected::Null);
     };
-    // A flattened collection with no elements is absent on the wire; so is an empty prefix map.
     if let Some(m) = member {
         let empty =
             matches!(v, V::List(x) if x.is_empty()) || matches!(v, V::Map(x) if x.is_empty());
@@ -369,7 +366,6 @@ fn scalar_expected(
         V::Int(i) => Expected::Int(*i),
         V::Float(f) => Expected::Float(*f),
         V::Bool(b) => Expected::Bool(*b),
-        // Header timestamps (IMF-fixdate) carry whole seconds only.
         V::Ts(micros) => {
             let header = member.is_some_and(|m| trait_of(m, "smithy.api#httpHeader").is_some());
             let explicit_iso = member

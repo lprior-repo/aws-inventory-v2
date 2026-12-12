@@ -62,8 +62,6 @@ async fn successive_queries_share_the_remaining_server_budget() -> TestResult {
     let mut session = graph.read_session().await?;
     session.request("RETURN 1").await?;
     let first = receive.try_recv()?;
-    // Advance only between requests, then resume before the next socket I/O so
-    // the paused clock cannot auto-advance while waiting for the peer thread.
     tokio::time::pause();
     tokio::time::advance(Duration::from_millis(250)).await;
     tokio::time::resume();

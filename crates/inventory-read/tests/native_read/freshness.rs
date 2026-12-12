@@ -70,8 +70,6 @@ async fn outcome_filter_lists_matches_beyond_the_oldest_page() -> TestResult {
     outcomes(&fixture).await?;
     let failed = ScopeOutcomeSelection::Only(ScopeOutcome::Failed);
 
-    // A one-row page of the unfiltered queue would only hold the complete
-    // global scope; the filter must run before the page is cut.
     assert_page(
         &report(&fixture, 1, failed, "").await?,
         1,
@@ -104,20 +102,17 @@ async fn search_filters_every_scope_case_insensitively_before_the_page_cut() -> 
     let failed = ScopeOutcomeSelection::Only(ScopeOutcome::Failed);
     let eu = [("eu-west-1", ScopeOutcome::Inaccessible)];
 
-    // Operation names match case-insensitively, beyond a one-row page.
     assert_page(
         &report(&fixture, 1, all, "LISTTHINGS1").await?,
         1,
         &[("us-west-2", ScopeOutcome::Partial)],
     );
-    // `account/region` and the sweep id are part of the searched text.
     assert_page(
         &report(&fixture, 250, all, "222222222222/eu").await?,
         1,
         &eu,
     );
     assert_page(&report(&fixture, 250, all, "three").await?, 1, &eu);
-    // Search and outcome compose.
     assert_page(
         &report(&fixture, 1, failed, "us-").await?,
         1,

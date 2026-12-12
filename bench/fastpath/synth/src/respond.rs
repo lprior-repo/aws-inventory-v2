@@ -103,7 +103,6 @@ pub(crate) fn build_output(
             let segs: Vec<&str> = path.split('.').collect();
             let list_shape = member_target(model, out_id, &segs)?;
             let item_shape = target_of(model.list_member(&list_shape)?)?;
-            // The page index is part of each item's key, so pages differ.
             let items = (0..p.items)
                 .map(|i| {
                     if let Some(id) = ids.and_then(|values| values.get(i)) {

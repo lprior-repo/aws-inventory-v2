@@ -15,10 +15,7 @@ pub(crate) async fn run(
 ) -> Result<SweepSummary> {
     let control = SweepControl::default();
     let cancel = control.cancel.clone();
-    // Register signal handlers before collection starts so an early signal is
-    // retained rather than missed by a lazily-created listener.
     let signal = interrupt_watch().context("registering sweep Ctrl-C handler")?;
-    // The dedicated task can deliver cancellation inside a blocking worker region.
     let watcher = SignalWatcher::spawn(&cancel, signal, |error| {
         tracing::warn!(%error, "sweep signal watcher failed");
     });

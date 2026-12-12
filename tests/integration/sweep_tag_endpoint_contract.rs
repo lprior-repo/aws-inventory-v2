@@ -189,8 +189,6 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
     let pool = connect(&fixture.database).await?;
     let checkpoint = tokio::time::timeout(DEADLINE, async {
         peer.wait_for_checkpoint().await?;
-        // The next wire request can start while the current page is committing.
-        // Prove publication independently before interrupting the process.
         loop {
             let pending = pending_tag_checkpoints(&pool).await?;
             if !pending.is_empty() {

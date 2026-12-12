@@ -22,7 +22,6 @@ pub fn partition(prefix: &str, count: usize) -> Option<Vec<Vec<String>>> {
     let groups = count - 1;
     let mut shards: Vec<Vec<String>> = vec![Vec::new(); count];
     for digit in 0..16_usize {
-        // Digits map to groups in order, so each group is a contiguous run of digits.
         let group = digit * groups / 16;
         shards[group].push(format!("{prefix}-0{digit:x}*"));
     }
@@ -135,8 +134,6 @@ pub fn name_leaves(
             }
         })
         .collect();
-    // Leaves plus expanded prefixes. Expanding one leaf replaces it by `chars.len()` leaves
-    // and adds one expanded prefix, so the cost grows by `chars.len()`.
     let mut cost = chars.len();
     loop {
         let heaviest = (0..leaves.len())
@@ -188,7 +185,6 @@ pub fn pack_begins_with(leaves: &[Leaf]) -> Vec<Vec<String>> {
     let mut order: Vec<&Leaf> = leaves.iter().collect();
     order.sort_by(|a, b| b.count.cmp(&a.count).then(a.prefix.cmp(&b.prefix)));
     for leaf in order {
-        // The least-loaded bin that still has room; one always does, since bins * 50 >= leaves.
         let (total, bin) = out
             .iter_mut()
             .filter(|(_, v)| v.len() < MAX_BEGINS_WITH)
@@ -227,7 +223,6 @@ mod name_tests {
     }
 
     fn random_name(rng: &mut Rng, chars: &[char], max_len: usize) -> String {
-        // Skew toward a few leading characters so some prefixes are heavy.
         let len = 1 + rng.below(max_len);
         (0..len)
             .map(|i| {
@@ -293,7 +288,6 @@ mod name_tests {
         for n in names.iter().take(60) {
             out.push(n.chars().take(1 + rng.below(n.chars().count())).collect());
         }
-        // A long shared prefix over the charset, so every stress name is one the tree must cover.
         let shared: String = chars.iter().cycle().take(24).collect();
         for _ in 0..40 {
             let tail = random_name(rng, chars, 6);
@@ -327,7 +321,6 @@ mod name_tests {
                 .map(|_| random_name(&mut rng, &chars, 14))
                 .collect();
             let heads = histogram(&names);
-            // Half the trials get a tight budget, so only the heaviest prefixes expand.
             let budget = if trial % 2 == 0 {
                 chars.len() + 40
             } else {
@@ -340,11 +333,8 @@ mod name_tests {
                 leaves.iter().all(|l| l.prefix.len() >= MIN_NAME_LENGTH),
                 "no leaf is the empty name"
             );
-            // Every name is probed, plus every short string over the charset and the stress set.
             let mut probes = names.clone();
             probes.extend(stress_names(&mut rng, &chars, &leaves, &names));
-            // Case variants of every name. A variant is a valid name only when the charset
-            // covers its characters, so the others are left out of the property.
             for name in &names {
                 for variant in [name.to_ascii_uppercase(), name.to_ascii_lowercase()] {
                     if variant.chars().all(|c| chars.contains(&c)) {
@@ -375,16 +365,12 @@ mod name_tests {
         for chars in [LOG_NAME_CHARS, PARAMETER_NAME_CHARS] {
             let names = vec!["ab".to_owned(), "ab-old".to_owned(), "/aws/old".to_owned()];
             let heads = histogram(&names);
-            // A heavy threshold of 1 expands "a" (two names) but keeps "ab", whose exact name
-            // the histogram saw, as a leaf.
             let leaves = name_leaves(chars, &heads, 1024, 1).expect("complete alphabet");
             assert!(leaves.len() >= chars.chars().count());
             let mut probes = names;
             for c in chars.chars() {
                 probes.push(format!("{c}fresh-name"));
             }
-            // A new resource may equal an old interior prefix or have a suffix that the
-            // previous histogram never saw; the leaves and exact shards still cover both.
             probes.push("abz-new".to_owned());
             assert_partition(&leaves, &probes);
             assert!(leaves.iter().any(|leaf| leaf.prefix == "ab"));
@@ -403,8 +389,6 @@ mod name_tests {
     fn a_hot_family_expands_under_budget_and_exact_shards_cover_every_probe() {
         let names: Vec<String> = (0..2000).map(|i| format!("/aws/lambda/fn-{i}")).collect();
         let heads = histogram(&names);
-        // Each expansion adds one leaf per character (65 more here), so reaching the family
-        // takes about a dozen expansions: the production budget (1024) is enough for that.
         let budget = 1024;
         let leaves = name_leaves(LOG_NAME_CHARS, &heads, budget, 100).expect("complete alphabet");
         let exact = expanded_prefixes(&leaves);
@@ -413,8 +397,6 @@ mod name_tests {
             "the hot family expands: {exact:?}"
         );
         assert!(leaves.len() > LOG_NAME_CHARS.len() && leaves.len() <= budget);
-        // Every name; each expanded prefix itself and a fresh name under it; and the shorter
-        // prefixes of sampled names, which are names the tree must place too.
         let mut probes = names.clone();
         for p in &exact {
             probes.push(p.clone());
@@ -471,14 +453,12 @@ mod name_tests {
     fn budget_limits_the_expansions_but_never_the_root() {
         let names: Vec<String> = (0..2000).map(|i| format!("/aws/lambda/fn-{i}")).collect();
         let heads = histogram(&names);
-        // A budget below one leaf per character is refused.
         assert!(name_leaves(LOG_NAME_CHARS, &heads, LOG_NAME_CHARS.len() - 1, 20).is_none());
         let small = name_leaves(LOG_NAME_CHARS, &heads, LOG_NAME_CHARS.len(), 20)
             .expect("complete alphabet");
         assert_eq!(small.len(), LOG_NAME_CHARS.len());
         let big = name_leaves(LOG_NAME_CHARS, &heads, 300, 20).expect("complete alphabet");
         assert!(big.len() > small.len() && big.len() <= 300, "{}", big.len());
-        // The cap counts the exact-name shards too: leaves plus expanded prefixes.
         assert!(big.len() + expanded_prefixes(&big).len() <= 300);
         assert_partition(&big, &names);
     }
@@ -563,7 +543,6 @@ mod name_tests {
             PARAMETER_NAME_CHARS.chars().count(),
             PARAMETER_NAME_CHARS.chars().collect::<BTreeSet<_>>().len()
         );
-        // The pinned SSM model has no pattern to compare with, only the length limit.
         let model = pinned_model("ssm");
         let traits = shape_traits(&model, "com.amazonaws.ssm#PSParameterName");
         assert!(traits.get("smithy.api#pattern").is_none(), "{traits}");
@@ -588,7 +567,6 @@ mod name_tests {
         let leaves = name_leaves(LOG_NAME_CHARS, &heads, 1000, 50).expect("complete alphabet");
         let exact = expanded_prefixes(&leaves);
         assert!(exact.contains(&"/aws/lambda/".to_owned()), "{exact:?}");
-        // The previous sweep never saw this name, and no leaf can select it.
         let mut probes = names.clone();
         probes.extend(exact);
         assert_partition(&leaves, &probes);
