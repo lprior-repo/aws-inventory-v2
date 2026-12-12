@@ -340,7 +340,6 @@ async fn background_connection_registered_after_request_finishes_wakes_eviction(
     let host: Box<str> = "https://background.example:443".into();
     let activity = registry.begin_request(host.clone());
     activity.finish();
-    // Consume the request-completion notification before the late connection.
     registry.wait_for_idle().await;
     let connection = Arc::new(super::ConnectionState::new());
     registry.register_connection(host, &connection);
@@ -425,7 +424,6 @@ async fn obsolete_connect_demand_preserves_idle_socket_and_wakes_other_waiters()
     let connection = Arc::new(super::ConnectionState::new());
     registry.register_connection(host.clone(), &connection);
     activity.finish();
-    // Model the obsolete waiter consuming the completion notification.
     registry.wait_for_idle().await;
     let rejection = registry.evict_one(Some(&host), None);
     ensure(
@@ -482,7 +480,6 @@ async fn idle_eviction_passes_on_to_remaining_waiter_when_permits_are_short() ->
         )));
     }
     tokio::time::sleep(Duration::from_millis(20)).await;
-    // Each evicted socket returns its permit once it has closed.
     let releaser = tokio::spawn(async move {
         loop {
             for (slot, connection) in held.iter_mut().zip(&connections) {
@@ -870,7 +867,6 @@ async fn eager_gzip_body_limit_is_counted_once_by_connector_error_path() -> Test
         stats.snapshot().request_errors == 0,
         "eager gzip preparation leaves returned-error accounting to its caller",
     )?;
-    // This is the transport's returned-error branch for successful HTTP status.
     stats.request_error();
     ensure(
         stats.snapshot().request_errors == 1,

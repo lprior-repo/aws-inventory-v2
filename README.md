@@ -8,24 +8,7 @@ accounts, and a PostgreSQL keyset reader/exporter.
 PostgreSQL 18 or newer is required. Collect into PostgreSQL with `sweep` or
 `fleet run`.
 
-## Performance benchmarking
-
-The [performance suite](docs/PERFORMANCE_SUITE.md) provides thousands of
-parameterized CPU, production HTTP/TLS, PostgreSQL write/read/export, lifecycle
-and reader/writer scenarios. It checks actual output, records raw observations,
-supports deterministic sharding, and refuses incompatible baseline comparisons.
-After the catalog bootstrap below:
-
-```sh
-cargo run --locked --release -p cmdb-bench --no-default-features -- suite list --profile full --family all
-cargo run --locked --release -p cmdb-bench --no-default-features -- suite run --profile smoke --out target/perf-smoke
-```
-
-The dedicated workflow runs cross-platform release smoke checks on PRs and
-offers a manually dispatched, sharded full matrix. See the guide for isolated
-PostgreSQL runs, exact measurement boundaries, and the companion full-sweep lane.
-
-## Test against one real AWS account
+## Try a read-only scan
 
 Follow the [live-account runbook](docs/FLEET_E2E.md#run-against-a-configured-aws-account).
 It checks the account identity, sets up private local PostgreSQL if needed,
@@ -65,55 +48,6 @@ fixed set of generated catalog outputs. For an exported source tree without Git
 metadata, an existing `MANIFEST.sha256` supplies the package file list; without
 one, the tool retains its bounded source-tree walk. The catalog bootstrap's
 commented catalog-only receipt is not treated as an archive manifest.
-
-## Check
-
-```bash
-cargo check --locked --workspace --all-targets --all-features
-```
-
-The source Clippy gate applies the workspace safety rules to libraries, binaries,
-and examples with all features enabled and treats warnings as errors:
-
-```bash
-cargo clippy --locked --workspace --lib --bins --examples --all-features --no-deps -- -D warnings
-```
-
-For tests that require a disposable PostgreSQL 18+ server, put `initdb` and
-`pg_ctl` on `PATH` and run the test command through the harness as a non-root
-user. The harness supplies a loopback `verify-full` TLS connection and shuts down
-the cluster when the command exits.
-
-```bash
-cargo run --locked -p inventory-harness --bin inventory-harness -- postgres fixture -- \
-  cargo test --locked --workspace
-cargo run --locked -p inventory-harness --bin inventory-harness -- postgres fixture -- \
-  cargo test --locked --features fleet --test integration fleet_e2e:: -- --ignored --test-threads=1
-```
-
-### Local verification with Moon
-
-Install [Moon 2.6.6](https://github.com/moonrepo/moon/releases/tag/v2.6.6)
-(or run `proto install moon` with proto already installed). With rustup's Cargo on `PATH`, Moon uses the existing Rust 1.100.0
-`rust-toolchain.toml` pin and does not install another Rust toolchain. Cargo remains usable without Moon.
-
-GitHub Actions are not configured for this repository. After the Git LFS and
-model submodule setup above, run the relevant checks on your machine or an
-owned build VM:
-
-```bash
-moon run aws-inventory:catalog-bootstrap  # Before the first check, or when catalog inputs change
-moon run aws-inventory:check
-moon run aws-inventory:clippy               # Source safety rules and warnings
-moon run aws-inventory:test                # Workspace tests with disposable PostgreSQL
-moon run aws-inventory:test-fleet-e2e      # Ignored fleet integration cases with disposable PostgreSQL
-```
-
-Both test tasks require PostgreSQL 18+ binaries on `PATH` and a non-root
-user. They use the loopback fixture rather than a live database or AWS
-account. Moon result caching is disabled for all tasks: generated
-catalogs, fixture credentials, test logs, and build artifacts aren't
-published to a Moon cache. Cargo can still reuse its normal local artifacts.
 
 ## Run
 
@@ -159,15 +93,17 @@ aws-inventory rebuild-graph --database "$INVENTORY_DATABASE_URL" \
   --graph-url "$FALKORDB_URL" --graph-name aws_inventory
 ```
 
-To validate index use against an actual graph server, start a **fresh, disposable**
-FalkorDB listening on `127.0.0.1` with persistence disabled. Point this opt-in
-test at its port. The test creates a synthetic graph and refuses a server
-that already contains graphs. Stop the disposable server after the run.
+## Explore inventory in Makepad
+
+Set `INVENTORY_DATABASE_URL` to a PostgreSQL URL for a read-only role:
 
 ```sh
-INVENTORY_TEST_FALKORDB_PORT=16379 cargo test --locked -p inventory-graph \
-  live_indexed_frontiers_preserve_order_and_neighbor_results -- --ignored
+cargo run --locked -p cmdb-ui -- --database-env INVENTORY_DATABASE_URL
 ```
+
+Start in Inventory, open Estate for relationships, or press Ctrl+K to find a resource.
+
+See the [fleet runbook](docs/FLEET_E2E.md#explore-the-inventory) and [renderer cache setup](docs/CMDB_UI_SOFTWARE_RENDERER_CACHE.md) for managed CPU desktops.
 
 ### Deploy the read-only role
 

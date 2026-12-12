@@ -25,11 +25,3 @@ queue state, seed work, and staged work; it is not an RSS cap. A failed
 collection or process exit before
 publication loses the volatile scan and should be run again through the
 default durable path.
-
-For a local comparison, run the ignored
-`sweep_pagination_contract::memory_shadow_keeps_interrupted_scan_volatile_then_durable_sweep_publishes_exact_rows`
-integration test with `memory-shadow` enabled and a loopback
-`INVENTORY_POSTGRES_URL`. It uses a local signed TLS endpoint peer and never
-contacts AWS. PostgreSQL publication duration is reported as
-`memory_shadow_publication=durable_complete publish_ms=…`; performance results
-must include this measurement alongside the volatile collection duration.

@@ -550,7 +550,6 @@ mod native_frame {
             panel.status_text(),
             "Operations data unavailable · Operations worker stopped"
         );
-        // proves nothing about the poll; releasing the worker is the whole proof.
         assert!(
             panel.worker.is_none(),
             "the panel must release the worker whose thread ended"

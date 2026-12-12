@@ -23,7 +23,6 @@ fn arn_tail(value: &str) -> Option<&str> {
     };
     let mut segments = resource.rsplit('/').filter(|segment| !segment.is_empty());
     let last = segments.next().unwrap_or(resource);
-    // `targetgroup/WPServers/c3ad263fa3834948`: a generated hex suffix says
     let last = match segments.next() {
         Some(previous) if generated_hex(last) => previous,
         _ => last,

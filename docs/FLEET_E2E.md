@@ -1,11 +1,5 @@
 # Fleet end-to-end runbook
 
-For a release gate with a disposable account, use the
-[controlled live AWS check](DISPOSABLE_AWS_E2E.md).
-For a load test that needs thousands of real resources, see the separate
-[disposable benchmark fixture](../bench/aws-benchmark-fixture/README.md).
-It uses its own provisioning identity; the collector stays read-only.
-
 ## Run against a configured AWS account
 
 Build from the repository root using the [catalog bootstrap and build instructions](../README.md#build). Use an existing **read-only** AWS CLI profile for the intended AWS account and an enabled Region with a known EC2 instance, if available. The smoke test uses `DescribeInstances`, `DescribeRegions` and `GetCallerIdentity`. It does not provision AWS resources or change IAM.
@@ -141,6 +135,8 @@ The command stages selected rows in a temporary file and writes nothing to stdou
 
 When AWS documents that a service or an individual API feature is unavailable in a Region, the collector does not call it and records that scope as unobserved, not empty. These exclusions do not make an otherwise complete run partial. Network errors and authorization failures are not evidence of Regional unavailability.
 
+### Explore the inventory
+
 To browse the collected data, set `INVENTORY_DATABASE_URL` to the URL for a read-only role and run `cargo run --locked -p cmdb-ui -- --database-env INVENTORY_DATABASE_URL`. The viewer opens in **Inventory**. Use **Estate** for the whole map, or press **Ctrl+K** to find a resource by name or ID from any screen. Inventory loads all matching pages automatically. Filters search the database, including rows beyond the first page. Use **Refresh** to retry a failed load.
 
 - **Collection status** shows the latest saved result per account, Region, and API check, not a count of resources or pending jobs. The list opens on **Failed or partial**. Select a coverage card to inspect inaccessible, unsupported, or unobserved checks separately; unobserved includes known regional skips. Search runs across all saved checks matching the selected outcome before the list is capped. **Open region** applies the selected check’s account and Region to Inventory.
@@ -152,49 +148,8 @@ To browse the collected data, set `INVENTORY_DATABASE_URL` to the URL for a read
 - **Trace incoming** in the relationship view counts distinct resources that can reach the selected resource through up to three stored relationships. The graph shows one evidence route for each resource, and **Copy evidence** includes relationship provenance. If the scan hits its limits, the count is a lower bound and the hop groups describe the distances observed.
 - **Saved views**, in the Inventory filter sidebar, preserves named filters and bookmarks on the local machine. Search either list by its contents, then select the entry you want to reopen. **Investigate bookmark** reads the current record and compares its stored configuration hash and lifecycle evidence with the bookmark. The TSV action copies loaded inventory rows and reports the copied count.
 
-Run the native operations smoke test from the repository root with PostgreSQL
-18+ tools on `PATH`. It starts a disposable database with 1,201 resources,
-drives the collection, inventory, relationship, configuration, and saved-view
-screens through Makepad's test interface, and restarts the
-desktop to verify its saved filters and bookmarks. The script prints the
-artifact directory for the event logs and screenshots. A second disposable
-database adds a connected EC2, RDS, and VPC fixture for the map checks.
 See the [topology capability comparison](TOPOLOGY_COMPARISON.md) for the evidence behind each view.
 
-```bash
-cargo build --locked -p cmdb-ui -p inventory-harness --bins
-bash crates/cmdb-ui/tests/operations/run.sh
-```
-
-The Estate failure and recovery scenarios run as Rust integration tests
-against a disposable database and the offscreen desktop:
-
-```bash
-cargo run --locked -p inventory-harness --bin inventory-harness -- postgres fixture -- \
-  cargo test --locked -p cmdb-ui --test estate_availability -- --ignored
-```
-
-The dense frame test drives the optimized desktop through a 500-resource,
-502-edge graph. Each run checks the scene counts and selections on three
-scripted hits. Run these commands from the repository root.
-
-```bash
-cargo build --locked --profile fast -p cmdb-ui
-cargo build --locked -p inventory-harness --bin inventory-harness
-bash crates/cmdb-ui/tests/operations/frame-scale.sh
-```
-
-The script prints the renderer, startup trace, draw cadence and GPU-busy
-percentiles. The first run starts with an empty cache by default. The second
-reuses it. Set `CMDB_FRAME_CACHE` to compare against an existing cache,
-`CMDB_FRAME_SECONDS` to change the capture duration, or `CMDB_FRAME_ARTIFACTS`
-to keep reports in a chosen directory. `CMDB_UI_BIN` and `INVENTORY_HARNESS_BIN`
-override the binary paths. To enforce a warm draw-cadence budget on a reference
-machine, set `CMDB_FRAME_WARM_P95_MS` to the limit in milliseconds. The test
-exits unsuccessfully if the measured p95 exceeds that limit or is unavailable.
-Use the same build profile, display size, device,
-and cache state when comparing changes. The offscreen backend measures
-completed draws. A physical display is required to measure presentation cadence.
 Managed Linux desktops using Mesa can [provision the shader cache](CMDB_UI_SOFTWARE_RENDERER_CACHE.md)
 during image preparation to reduce compilation on the first user launch.
 
@@ -205,15 +160,6 @@ Select a resource to inspect its identity, lifecycle timestamps, and tag observa
 New inventory databases include an index for paging resources in key order. For an existing database, reopen it once with the current inventory writer to build the cursor index concurrently. The read-only desktop can open an older database while that index is absent.
 
 Open **Relationships** in the inspector to see the selected resource's recorded neighborhood. By default, the viewer reads direct relationships from PostgreSQL. Select a neighbor to explore its relationships. Supply both `--graph-url` and `--graph-name` to use an existing FalkorDB projection, which can also provide tag affiliations and deeper neighborhoods. **Trace** centers the selected lineage and **Fit** restores the neighborhood view. **Reduce motion** turns off graph camera tweening, inertia, and animated keyboard scrolling for the session.
-
-From a Linux desktop with PostgreSQL 18+ tools on `PATH`, run the native graph smoke test against a disposable fixture. It starts the desktop executable, checks that Makepad draws four PostgreSQL resources and two relationships, and reports sample counts and timing percentiles.
-
-```bash
-cargo run --locked -p inventory-harness --bin inventory-harness -- postgres fixture -- \
-  cargo test --locked -p cmdb-ui --test no_socket -- --ignored --nocapture
-```
-
-For a hardware presentation trace, set `MAKEPAD_TRACE=frames` when running the frame harness on a desktop that provides presentation timestamps. The harness reports application dispatch and draw cadence separately.
 
 EC2 AMI collection covers images owned by the scanned account, including deprecated and disabled images. An empty AMI result does not imply that public, shared or Marketplace images are unavailable to that account.
 
@@ -226,46 +172,3 @@ on the same workload, `fleet e2e --writer-options` can change the batch ceiling
 from the default of 32 items to, for example, 200. Despite their names,
 `max_batch_pages` and `queue_pages_per_lane` count both pages and scope
 completions. Byte and row limits can force smaller batches.
-
-### Local scan-to-SQL benchmark
-
-The ignored `fleet_throughput_probe` test uses synthetic accounts, a loopback
-TLS peer and a fresh database per invocation on dedicated PostgreSQL 18+.
-Use a local test administrator URL in `INVENTORY_POSTGRES_URL`; never use a
-production database. The fixture runs an initial scan and an unchanged rescan
-in separate CLI processes. Neither run issues live AWS requests.
-
-```sh
-INVENTORY_FLEET_PROBE_ACCOUNTS=1 INVENTORY_FLEET_PROBE_ROOTS=8 \
-INVENTORY_FLEET_PROBE_PAGES=4 INVENTORY_FLEET_PROBE_ROWS=64 \
-cargo test --locked --features fleet --test integration \
-  fleet_e2e::fleet_throughput_probe -- --exact --ignored --nocapture --test-threads=1
-```
-
-Retain the final `fleet_cli_local_tls_pg` JSON line. The four wall stages split
-start-to-SQL-cardinality-verification without double-counting overlapping
-work:
-
-1. Start to the first request parsed by the fixture.
-2. First request parsed to last fixture reply ready to write. This is the
-   active scan window, not pure AWS/SDK time: collection and writes overlap.
-3. Last reply ready to CLI completion and report read. This includes the final
-   response transfer and decode, remaining commits and report finalization.
-4. CLI completion through durable cardinality and exact heterogeneous resource-ID verification. This checks account/kind counts and every expected ID, not production read-page latency or export time.
-
-The early commit observation is a separate lower bound for initial visibility,
-not a complete or correct scan. Do not add aggregate writer or transport
-durations to these wall stages. Request identities and pagination are checked
-separately for each run; verify exact record and deletion semantics with
-`fleet_e2e::lifecycle::warm_lifecycle_retries_changes_and_deletes_only_after_two_complete_scans`.
-The throughput probe's cardinality and independently generated exact-ID checks do not replace that lifecycle oracle.
-
-For a candidate comparison, prebuild both binaries with the same release
-profile/toolchain and pass each path through
-`INVENTORY_FLEET_PROBE_BINARY` to the same test harness. Alternate baseline and
-candidate order on the same host with identical fixture, writer and budget
-settings and database durability enabled. Vary one dimension at a time (root
-fan-out, response delay, rows per page, or account count), with the default
-zero artificial delay as a control. Record both revisions, PostgreSQL version,
-host configuration, raw observations and paired distributions rather than
-only the fastest run. This fixture is not a live AWS coverage or latency claim.
