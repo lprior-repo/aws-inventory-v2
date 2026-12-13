@@ -188,7 +188,20 @@ async fn given_cloudfront_string_page_size_when_sdk_calls_use_lower_equal_and_hi
 async fn assert_ec2_cap_and_token(plan: &CallablePlan<'_>, cap: u32) -> TestResult {
     let first = request_with_cursor(plan, &cursor::Cursor::default()).await?;
     let first_body = String::from_utf8_lossy(&first.body);
-    assert!(first_body.contains(&format!("MaxResults={cap}")));
+    let expected_cap = format!("MaxResults={cap}");
+    let assert_cap = |body: &str| {
+        let mut fields = body
+            .split('&')
+            .filter(|part| part.starts_with("MaxResults="));
+        assert_eq!(fields.next(), Some(expected_cap.as_str()));
+        assert_eq!(fields.next(), None);
+    };
+    assert_cap(&first_body);
+    assert!(
+        !first_body
+            .split('&')
+            .any(|field| field.starts_with("NextToken="))
+    );
     let token = plan
         .pagination()
         .tokens
@@ -211,8 +224,12 @@ async fn assert_ec2_cap_and_token(plan: &CallablePlan<'_>, cap: u32) -> TestResu
     let resumed = cursor::Cursor::decode(Some(next.cursor.as_bytes()))?;
     let continuation = request_with_cursor(plan, &resumed).await?;
     let continuation_body = String::from_utf8_lossy(&continuation.body);
-    assert!(continuation_body.contains(&format!("MaxResults={cap}")));
-    assert!(continuation_body.contains("NextToken=next-cursor"));
+    assert_cap(&continuation_body);
+    let mut tokens = continuation_body
+        .split('&')
+        .filter(|part| part.starts_with("NextToken="));
+    assert_eq!(tokens.next(), Some("NextToken=next-cursor"));
+    assert_eq!(tokens.next(), None);
     Ok(())
 }
 
@@ -230,6 +247,7 @@ async fn given_ec2_page_caps_when_sdk_requests_are_captured_then_caps_and_next_t
         ("DescribeIpamScopes", 100),
         ("DescribeIpams", 100),
         ("DescribeIpv6Pools", 10),
+        ("DescribeReplaceRootVolumeTasks", 50),
         ("DescribeVerifiedAccessEndpoints", 200),
         ("DescribeVerifiedAccessGroups", 200),
     ];
