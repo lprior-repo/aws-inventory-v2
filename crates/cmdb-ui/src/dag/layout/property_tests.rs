@@ -71,6 +71,11 @@ proptest! {
 
         let node_count_actual = graph.nodes().len().min(MAX_LAYOUT_NODES);
 
+        prop_assert_eq!(layout.node_count(), node_count_actual);
+        let mut order = layout.order().to_vec();
+        order.sort_unstable();
+        prop_assert!(order.into_iter().eq(0..node_count_actual));
+
         for index in 0..node_count_actual {
             prop_assert!(layout.rect(index).is_some(),
                 "node {} not dropped but has no rect", index);

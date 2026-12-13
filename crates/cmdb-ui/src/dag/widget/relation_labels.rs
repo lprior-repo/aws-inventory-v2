@@ -167,7 +167,10 @@ impl DagView {
             if chips.len() >= MAX_EDGE_LABELS {
                 break;
             }
-            if overview && !self.edge_emphasized(label.from, label.to) {
+            if overview
+                && !self.edge_selected_or_hovered(label.from, label.to)
+                && !self.edge_emphasis(label.from, label.to).1
+            {
                 continue;
             }
             let (Some(from), Some(to)) = (self.dag.rect(label.from), self.dag.rect(label.to))

@@ -103,13 +103,12 @@ impl DagView {
             || self.hover == Some(index)
     }
 
-    pub(super) fn edge_emphasized(&self, from: usize, to: usize) -> bool {
+    pub(super) fn edge_selected_or_hovered(&self, from: usize, to: usize) -> bool {
         self.selection
             .is_some_and(|selected| selected == from || selected == to)
             || self
                 .hover
                 .is_some_and(|hovered| hovered == from || hovered == to)
-            || self.edge_emphasis(from, to).1
     }
 
     fn focus_mix(&self) -> f32 {
@@ -149,7 +148,7 @@ impl DagView {
                 .is_some_and(|node| node.kind() == crate::dag::graph::NodeKind::Tag);
             let color = if is_tag { 0x60bda5 } else { style };
             let (alpha, on_path) = self.edge_emphasis(edge.from, edge.to);
-            let emphasized = self.edge_emphasized(edge.from, edge.to);
+            let emphasized = on_path || self.edge_selected_or_hovered(edge.from, edge.to);
             let glow = if on_path { self.focus_mix() } else { 0.0 };
             let paint = if emphasized || on_path {
                 mix_rgb(color, 0xe8edf7, glow * 0.45)
