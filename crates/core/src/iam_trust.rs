@@ -122,15 +122,14 @@ fn principals(value: Option<&Value>) -> Result<BTreeMap<&str, Vec<String>>, Trus
 
 fn summarize_statement(statement: &Value) -> Result<Value, TrustSummaryError> {
     let object = statement.as_object().ok_or(TrustSummaryError::Statement)?;
-    let condition_keys: Vec<&str> = object
-        .get("Condition")
-        .and_then(Value::as_object)
-        .map_or_else(Vec::new, |conditions| {
-            conditions.keys().map(String::as_str).collect()
-        });
-    if condition_keys.len() > 4_096 {
+    let conditions = object.get("Condition").and_then(Value::as_object);
+    let condition_count = conditions.map_or(0, |values| values.keys().take(4_097).count());
+    if condition_count > 4_096 {
         return Err(TrustSummaryError::Conditions);
     }
+    let condition_keys: Vec<&str> = conditions.map_or_else(Vec::new, |values| {
+        values.keys().map(String::as_str).collect()
+    });
     Ok(json!({
         "effect": object.get("Effect").and_then(Value::as_str),
         "actions": string_values(object.get("Action"), 64)?,

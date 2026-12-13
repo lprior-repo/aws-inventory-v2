@@ -164,9 +164,24 @@ pub trait ProjectionStore: Send + Sync {
         &self,
         limit: u16,
     ) -> impl Future<Output = Result<Vec<PendingProjection>, StoreError>> + Send;
+    /// Return the full input in order only when one snapshot proves all
+    /// resources exist and have neither tags nor incident edges. Otherwise
+    /// return an empty vector to request the ordinary per-entry path.
+    fn isolated_resources(
+        &self,
+        _keys: &[&ResourceKey],
+    ) -> impl Future<Output = Result<Vec<ProjectionResource>, StoreError>> + Send {
+        std::future::ready(Ok(Vec::new()))
+    }
     fn ack_projection(
         &self,
         ack: ProjectionAck,
+    ) -> impl Future<Output = Result<u64, StoreError>> + Send;
+    /// Retire a delivered prefix in one transaction. Match each key and revision
+    /// together, leaving any newer writes pending. Rebuild markers are forbidden.
+    fn ack_projection_batch(
+        &self,
+        acks: &[ProjectionAck],
     ) -> impl Future<Output = Result<u64, StoreError>> + Send;
     /// Acknowledge an exact rebuild revision and persist its destination atomically.
     /// An obsolete revision does not change the stored destination.

@@ -15,7 +15,7 @@ pub(super) async fn run(
     sweep: &SweepId,
     budget: SliceBudget,
     exhausted: &std::sync::atomic::AtomicBool,
-    machine_bound: usize,
+    max_in_flight: usize,
     workers: usize,
 ) -> Result<SweepSummary, SweepError> {
     let handle = tokio::runtime::Handle::try_current()
@@ -25,7 +25,7 @@ pub(super) async fn run(
             "parallel account workers require a multi-thread Tokio runtime",
         ));
     }
-    let widths = widths(machine_bound, workers)?;
+    let widths = widths(max_in_flight, workers)?;
     let mut owned = Vec::new();
     owned.try_reserve_exact(widths.len())?;
     owned.resize_with(widths.len(), admission::Owned::default);
@@ -107,18 +107,18 @@ async fn cooperative(
     failure.map_or(Ok(summary), Err)
 }
 
-fn widths(machine_bound: usize, workers: usize) -> Result<Vec<usize>, SweepError> {
-    if workers == 0 || workers > machine_bound {
+fn widths(max_in_flight: usize, workers: usize) -> Result<Vec<usize>, SweepError> {
+    if workers == 0 || workers > max_in_flight {
         return Err(SweepError::InvalidConfig(
-            "account worker count exceeds the machine bound",
+            "account worker count exceeds scheduler capacity",
         ));
     }
-    let base = machine_bound
+    let base = max_in_flight
         .checked_div(workers)
         .ok_or(SweepError::Operation(
             "account worker partition divisor is zero",
         ))?;
-    let remainder = machine_bound
+    let remainder = max_in_flight
         .checked_rem(workers)
         .ok_or(SweepError::Operation(
             "account worker partition divisor is zero",
@@ -281,6 +281,7 @@ mod tests {
                 );
             }
         }
+        assert_eq!(widths(1_533, 8)?, [192, 192, 192, 192, 192, 191, 191, 191]);
         let many_workers = widths(4096, 65)?;
         assert_eq!(many_workers.iter().sum::<usize>(), 4096);
         Ok(())

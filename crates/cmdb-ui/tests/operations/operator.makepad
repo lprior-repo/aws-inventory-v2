@@ -15,6 +15,17 @@ click path=outcome_unobserved
 expect_text path=ops_status "1 unobserved check · oldest first"
 click path=ops_outcome_all
 expect_text path=ops_status "6 checks · oldest first"
+click path=ops_stale
+expect_text path=ops_status "1 check older than 7 days · oldest first"
+expect_text path=scope_title "222222222222/us-east-1 rds:DescribeDBInstances"
+expect_text path=scope_meta "sweep-24 · Never completed"
+snapshot oldest-checks
+click path=outcome_complete
+expect_text path=empty_message "No complete checks older than 7 days in saved inventory"
+click path=ops_outcome_all
+expect_text path=ops_status "1 check older than 7 days · oldest first"
+click path=ops_stale
+expect_text path=ops_status "6 checks · oldest first"
 click path=ops_outcome_failures
 expect_text path=ops_status "2 failed or partial checks · oldest first"
 snapshot fleet-operations
@@ -135,7 +146,38 @@ resize 1100 760
 click path=collection_status
 expect_text path=ops_resources "1,201"
 snapshot fleet-compact
+resize 955 519
+click path=ops_outcome_all
+expect_text path=ops_status "6 checks · oldest first"
+click path=ops_stale
+expect_text path=ops_status "1 check older than 7 days · oldest first"
+expect_text path=scope_meta "sweep-24 · Never completed"
+snapshot stale-compact
+click path=ops_stale
+click path=outcome_partial
+expect_text path=ops_status "1 partial check · oldest first"
 click path=table_tab
+resize 955 519
+sleep_frames 4
+query ui
+expect "button \"Details\""
+snapshot inventory-compact
+click path=details_toggle
+sleep_frames 4
+query ui
+expect "button \"Close details\""
+expect "static_text \"RESOURCE\""
+expect_text path=detail_id "i-000100"
+snapshot inventory-compact-details
+click path=details_toggle
+query ui
+expect "button \"Details\""
+resize 1440 900
+sleep_frames 4
+query ui
+expect "static_text \"ACCOUNTS\""
+expect "static_text \"RESOURCE\""
+snapshot inventory-restored-wide
 click path=saved_views
 expect_text path=view_count "1"
 expect_text path=bookmark_count "1"

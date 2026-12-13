@@ -13,7 +13,17 @@ Abstractions:
   - A writer commit is one atomic transaction (resource write + outbox write
     under the revision advisory lock). Intra-transaction interleaving is not
     modelled.
-  - A graph delivery is one atomic step. The real deliver_resource performs
+  - Entries from one drain are delivered serially in graph order. The successful
+    prefix is acknowledged in one transaction at completion or graph error;
+    the failed entry and suffix remain in the outbox. A crash before that
+    transaction replays the whole drain; after it, only remaining rows replay.
+  - When the entire bounded batch contains live, graph-absent candidates, the
+    optional isolated-node path takes one earlier DB snapshot and attempts one
+    atomic multi-node graph CREATE. Commits may interleave before that CREATE;
+    exact receipt revisions keep newer outbox rows pending. Tags and edges are
+    abstracted as absent. A false CREATE result falls back to ordered entries.
+    A graph error gives no group receipt and acknowledges none of that group.
+    The real deliver_resource performs
     several graph calls (upsert, clear_tags, tags, edges); a crash between them
     is approximated by Crash after the graph write. The rebuild (clear, paged
     node/edge passes) is one atomic step too; partial graph states during a
@@ -28,12 +38,12 @@ Abstractions:
 Source references (crates/engine/src/inventory/...):
   Commit INSERT rules ........ postgres/outbox.rs:11, 45-66 (Pending::flush)
   Pending::enqueue ........... postgres/outbox.rs:22-43
-  lock_revision 14,1 ......... postgres/outbox.rs:128-133
-  reset_outbox ............... postgres/outbox.rs:135-142
+  lock_revision 14,1 ......... postgres/outbox.rs::lock_revision
+  reset_outbox ............... postgres/outbox.rs::reset_outbox
   drain (ORDER BY) ........... postgres/outbox.rs:69-79 (ORDER at :76)
-  ack (DELETE by rev) ........ postgres/outbox.rs:98-118 (DELETE at :106,
-                               metadata marker write :112-115 only if affected = 1)
-  request_rebuild ............ postgres/outbox.rs:120-126
+  batch ack (exact key+rev) .. postgres/outbox.rs::ack_batch
+  rebuild ack (exact rev) .... postgres/outbox.rs::ack (conditional metadata update)
+  request_rebuild ............ postgres/outbox.rs::request_rebuild -> reset_outbox
   mark_rebuild (no lock) ..... postgres/projection_state.rs:35-39
   REPEATABLE READ snapshot ... postgres/projection_read.rs:17-26
   delivery lock 14,3 ......... postgres/projection_delivery.rs:21-38 (try lock :28)
@@ -42,6 +52,9 @@ Source references (crates/engine/src/inventory/...):
   destination_needs_rebuild .. projection/runner.rs:104-118
   deliver_batch .............. projection/runner.rs:120-142 (drain at :125)
   deliver_entries ............ projection/runner.rs:144-170
+  try_create_group ........... projection/runner.rs::deliver_groups / ::try_create_group
+  isolated snapshot .......... postgres/projection_read/resources.rs::isolated
+  atomic node group .......... graph-store/src/falkor/isolated.rs::create_new / ::verify_created
   deliver_entry (delete w/o DB read) projection/runner.rs:172-190 (:181-182)
   deliver_resource (snapshot) projection/runner.rs:192-213 (snapshot :198,
                                absent delete :200-203, upsert :204-207)
@@ -57,10 +70,12 @@ CONSTANTS
     MaxWrites,   \* budget: writer commits
     MaxResets,   \* budget: request_rebuild calls
     AtomicRebuildAck, \* FALSE retains the historical split-commit counterexample
+    BrokenGroupReceipt, \* mutant: ack a fresh-node group without a successful graph receipt
     MaxCrashes,  \* budget: deliverer crashes
+    MaxErrors,   \* budget: graph errors that end a drain after its successful prefix
     MaxDests     \* budget: destination (endpoint/graph name) changes, 0 = none
 
-ASSUME AtomicRebuildAck \in BOOLEAN /\ Keys # {} /\ MaxWrites \in Nat /\ MaxResets \in Nat /\ MaxCrashes \in Nat
+ASSUME AtomicRebuildAck \in BOOLEAN /\ BrokenGroupReceipt \in BOOLEAN /\ Keys # {} /\ MaxWrites \in Nat /\ MaxResets \in Nat /\ MaxCrashes \in Nat /\ MaxErrors \in Nat
        /\ MaxDests \in Nat
 
 RB == "RB"                      \* full_rebuild sentinel row (resource_key = 0x00 in Rust)
@@ -73,21 +88,36 @@ VARIABLES
     ob,        \* [OKeys -> [rev, del]]           projection_outbox; rev = 0 means no row
     graph,     \* [Keys -> [ver, live]]           graph store state
     batch,     \* Seq of entries drained but not yet acked
-    stage,     \* "send" (head not yet applied to graph) | "ack" (applied, not acked)
+    sent,      \* count of successful serial graph deliveries in this drain
+    stage,     \* "send" (next item) | "ack" (batch complete or graph error)
+    group,     \* isolated-create attempt snapshot, receipt, and witness ghost
     acked,     \* [Keys -> Nat] highest revision acked (removed) per key
     ackedDel,  \* [Keys -> Nat] highest delete revision acked per key
-    writes, resets, crashes,
+    writes, resets, crashes, errors,
     dest,      \* current destination id (endpoint + graph name); changes = budget used
     ident,     \* stored projection identity (metadata projection_identity); 0 = absent
     marker,    \* metadata projection_rebuild: 1 = rebuild required (mark_rebuild)
     pendingPersist, \* RB ack done and identity differs, persist_identity not yet run
     staleDelta \* ghost: a key entry was applied while ident # dest (must stay FALSE)
 
-vars == <<db, rs, ob, graph, batch, stage, acked, ackedDel, writes, resets, crashes,
-          dest, ident, marker, pendingPersist, staleDelta>>
+vars == <<db, rs, ob, graph, batch, sent, stage, acked, ackedDel, writes, resets, crashes,
+          errors, group, dest, ident, marker, pendingPersist, staleDelta>>
 graphVars == <<graph>>
 
 Rec(v, l) == [ver |-> v, live |-> l]
+EmptyGroupSnapshot == [k \in Keys |-> Rec(0, FALSE)]
+GroupSnapshotValues == [Keys -> [ver : 0..MaxRev, live : BOOLEAN]]
+
+GroupEntries == {batch[i].key : i \in 1..Len(batch)}
+GroupEligible ==
+    /\ Len(batch) = Cardinality(Keys)
+    /\ GroupEntries = Keys
+    /\ \A i \in 1..Len(batch) : ~batch[i].del /\ batch[i].rev > 0
+
+AckCount ==
+    IF group.mode = "snapshot" /\ group.receipt THEN Len(batch)
+    ELSE IF group.mode = "snapshot" /\ BrokenGroupReceipt THEN Len(batch)
+    ELSE sent
 
 (* ---------- helpers ---------- *)
 
@@ -117,12 +147,16 @@ Init ==
     /\ ob = [j \in OKeys |-> [rev |-> 0, del |-> FALSE]]
     /\ graph = [k \in Keys |-> Rec(0, FALSE)]
     /\ batch = <<>>
+    /\ sent = 0
     /\ stage = "send"
+    /\ group = [mode |-> "idle", snapshot |-> EmptyGroupSnapshot,
+                receipt |-> FALSE, badAck |-> FALSE]
     /\ acked = [k \in Keys |-> 0]
     /\ ackedDel = [k \in Keys |-> 0]
     /\ writes = 0
     /\ resets = 0
     /\ crashes = 0
+    /\ errors = 0
     /\ dest = 0
     /\ ident = 0
     /\ marker = 0
@@ -149,7 +183,7 @@ Commit(k, del) ==
                  ELSE [ob EXCEPT ![k] = [rev |-> rev, del |-> del]]
         /\ rs' = rev
     /\ writes' = writes + 1
-    /\ UNCHANGED <<graph, batch, stage, acked, ackedDel, resets, crashes,
+    /\ UNCHANGED <<graph, batch, sent, stage, group, acked, ackedDel, resets, crashes, errors,
                    dest, ident, marker, pendingPersist, staleDelta>>
 
 \* request_rebuild: reset_outbox (outbox.rs:120-126, 135-142) under lock 14,1.
@@ -164,7 +198,7 @@ RequestRebuild ==
                     ELSE [rev |-> 0, del |-> FALSE]]
         /\ rs' = rev
     /\ resets' = resets + 1
-    /\ UNCHANGED <<db, graph, batch, stage, acked, ackedDel, writes, crashes,
+    /\ UNCHANGED <<db, graph, batch, sent, stage, group, acked, ackedDel, writes, crashes, errors,
                    dest, ident, marker, pendingPersist, staleDelta>>
 
 (* ---------- deliverer side ---------- *)
@@ -179,8 +213,11 @@ Drain ==
     /\ ~StaleNeedsMark
     /\ ~pendingPersist   \* the run that acked an RB persists the identity before returning
     /\ batch' = DrainedBatch
+    /\ sent' = 0
     /\ stage' = "send"
-    /\ UNCHANGED <<db, rs, ob, graph, acked, ackedDel, writes, resets, crashes,
+    /\ group' = [group EXCEPT !.mode = "idle", !.snapshot = EmptyGroupSnapshot,
+                 !.receipt = FALSE]
+    /\ UNCHANGED <<db, rs, ob, graph, acked, ackedDel, writes, resets, crashes, errors,
                    dest, ident, marker, pendingPersist, staleDelta>>
 
 \* Apply the head entry to the graph.
@@ -193,47 +230,119 @@ Drain ==
 DeliverHead ==
     /\ batch # <<>>
     /\ stage = "send"
-    /\ LET e == Head(batch) IN
+    /\ sent < Len(batch)
+    /\ LET e == batch[sent + 1] IN
         /\ graph' =
             IF e.key = RB
             THEN [k \in Keys |-> db[k]]
             ELSE IF e.del
                  THEN [graph EXCEPT ![e.key] = Rec(e.rev, FALSE)]
                  ELSE [graph EXCEPT ![e.key] = db[e.key]]
-        /\ staleDelta' = staleDelta \/ (e.key # RB /\ ident # dest)
-    /\ stage' = "ack"
-    /\ UNCHANGED <<db, rs, ob, batch, acked, ackedDel, writes, resets, crashes,
+        /\ staleDelta' = (staleDelta \/ (e.key # RB /\ ident # dest))
+    /\ sent' = sent + 1
+    /\ stage' = IF sent + 1 = Len(batch) THEN "ack" ELSE "send"
+    /\ UNCHANGED <<db, rs, ob, batch, group, acked, ackedDel, writes, resets, crashes, errors,
                    dest, ident, marker, pendingPersist>>
 
-\* ack_projection (postgres/outbox.rs:98-118). DELETE ... WHERE resource_key=$1 AND
-\* revision=$2 (:106): a row rewritten by a newer commit is not removed.
-\* A matching RB acknowledgement clears the marker and writes the destination
-\* identity in the same PostgreSQL transaction. The split-ack mutant leaves
-\* an extra PersistIdent transition to witness the old crash window.
-AckHead ==
+\* Isolated-resource read captures one earlier PostgreSQL snapshot for the
+\* complete contiguous live batch. Writers may commit before the graph CREATE.
+SnapshotGroup ==
+    /\ batch # <<>>
+    /\ stage = "send"
+    /\ sent = 0
+    /\ group.mode = "idle"
+    /\ GroupEligible
+    /\ \A k \in Keys : db[k].live
+    /\ group' = [group EXCEPT !.mode = "snapshot",
+                 !.snapshot = [k \in Keys |-> db[k]], !.receipt = FALSE]
+    /\ stage' = "group-create"
+    /\ UNCHANGED <<db, rs, ob, graph, batch, sent, acked, ackedDel,
+                   writes, resets, crashes, errors, dest, ident, marker,
+                   pendingPersist, staleDelta>>
+
+\* One fenced graph statement creates all nodes iff every key is absent.
+\* Graph values come from the earlier isolated_resources snapshot.
+CreateGroup ==
+    /\ stage = "group-create"
+    /\ group.mode = "snapshot"
+    /\ \A k \in Keys : ~graph[k].live
+    /\ graph' = [k \in Keys |-> group.snapshot[k]]
+    /\ sent' = Len(batch)
+    /\ stage' = "ack"
+    /\ group' = [group EXCEPT !.receipt = TRUE]
+    /\ UNCHANGED <<db, rs, ob, batch, acked, ackedDel, writes, resets,
+                   crashes, errors, dest, ident, marker, pendingPersist,
+                   staleDelta>>
+
+\* Existing graph nodes make the atomic CREATE return false; then the same
+\* ordered single-entry reconciliation path handles the whole group.
+FallbackGroup ==
+    /\ stage = "group-create"
+    /\ group.mode = "snapshot"
+    /\ \E k \in Keys : graph[k].live
+    /\ group' = [group EXCEPT !.mode = "fallback", !.receipt = FALSE]
+    /\ stage' = "send"
+    /\ UNCHANGED <<db, rs, ob, graph, batch, sent, acked, ackedDel,
+                   writes, resets, crashes, errors, dest, ident, marker,
+                   pendingPersist, staleDelta>>
+
+\* A graph error during the atomic group operation yields no group receipt.
+GroupError ==
+    /\ stage = "group-create"
+    /\ group.mode = "snapshot"
+    /\ errors < MaxErrors
+    /\ stage' = "ack"
+    /\ errors' = errors + 1
+    /\ UNCHANGED <<db, rs, ob, graph, batch, sent, group, acked, ackedDel,
+                   writes, resets, crashes, dest, ident, marker,
+                   pendingPersist, staleDelta>>
+
+\* A graph error aborts this drain after its successful prefix. The failed
+\* entry and suffix remain unacknowledged and will be replayed on the next drain.
+GraphError ==
+    /\ batch # <<>>
+    /\ stage = "send"
+    /\ sent < Len(batch)
+    /\ errors < MaxErrors
+    /\ stage' = "ack"
+    /\ errors' = errors + 1
+    /\ UNCHANGED <<db, rs, ob, graph, batch, sent, group, acked, ackedDel,
+                   writes, resets, crashes, dest, ident, marker,
+                   pendingPersist, staleDelta>>
+
+\* One transaction ACKs every matching row in the successful prefix. The SQL
+\* deletes exact current (key, revision) pairs only; a changed or failed row
+\* and every suffix entry stay durable. The RB sentinel is never mixed in a batch.
+AckBatch ==
     /\ batch # <<>>
     /\ stage = "ack"
-    /\ LET e == Head(batch) IN
-        /\ IF ob[e.key].rev = e.rev
-           THEN /\ ob' = [ob EXCEPT ![e.key] = [rev |-> 0, del |-> FALSE]]
-                /\ acked' = IF e.key = RB THEN acked
-                            ELSE [acked EXCEPT ![e.key] = e.rev]
-                /\ ackedDel' = IF e.key = RB THEN ackedDel
-                               ELSE IF e.del
-                                    THEN [ackedDel EXCEPT ![e.key] = e.rev]
-                                    ELSE ackedDel
-                /\ marker' = IF e.key = RB THEN 0 ELSE marker
-                /\ ident' = IF e.key = RB /\ AtomicRebuildAck THEN dest ELSE ident
-                /\ pendingPersist' = IF e.key = RB THEN ~AtomicRebuildAck /\ ident # dest ELSE pendingPersist
-           ELSE /\ ob' = ob
-                /\ acked' = acked
-                /\ ackedDel' = ackedDel
-                /\ marker' = marker
-                /\ ident' = ident
-                /\ pendingPersist' = pendingPersist
-    /\ batch' = Tail(batch)
+    /\ ob' = [j \in OKeys |->
+          IF \E i \in 1..AckCount : batch[i].key = j /\ ob[j].rev = batch[i].rev
+          THEN [rev |-> 0, del |-> FALSE] ELSE ob[j]]
+    /\ acked' = [k \in Keys |->
+          IF \E i \in 1..AckCount : batch[i].key = k /\ ob[k].rev = batch[i].rev
+          THEN ob[k].rev
+          ELSE acked[k]]
+    /\ ackedDel' = [k \in Keys |->
+          IF \E i \in 1..AckCount : batch[i].key = k /\ ob[k].rev = batch[i].rev /\ batch[i].del
+          THEN ob[k].rev
+          ELSE ackedDel[k]]
+    /\ marker' = IF \E i \in 1..AckCount : batch[i].key = RB /\ ob[RB].rev = batch[i].rev
+                 THEN 0 ELSE marker
+    /\ ident' = IF AtomicRebuildAck /\ (\E i \in 1..AckCount : batch[i].key = RB /\ ob[RB].rev = batch[i].rev)
+                THEN dest ELSE ident
+    /\ pendingPersist' = IF \E i \in 1..AckCount : batch[i].key = RB /\ ob[RB].rev = batch[i].rev
+                         THEN ~AtomicRebuildAck /\ ident # dest ELSE pendingPersist
+    /\ batch' = <<>>
     /\ stage' = "send"
-    /\ UNCHANGED <<db, rs, graph, writes, resets, crashes, dest, staleDelta>>
+    /\ sent' = 0
+    /\ group' = [group EXCEPT !.mode = "idle", !.snapshot = EmptyGroupSnapshot,
+                 !.receipt = FALSE,
+                 !.badAck = group.badAck \/ (BrokenGroupReceipt /\ group.mode = "snapshot"
+                     /\ ~group.receipt
+                     /\ \E i \in 1..AckCount : batch[i].key \in Keys
+                          /\ ob[batch[i].key].rev = batch[i].rev)]
+    /\ UNCHANGED <<db, rs, graph, writes, resets, crashes, errors, dest, staleDelta>>
 
 \* mark_projection_rebuild_required (runner.rs:83-85 -> projection_state.rs:35-39).
 \* Runs at the start of a run, before any batch exists, and only when no RB row
@@ -246,8 +355,8 @@ MarkRebuild ==
     /\ marker = 0
     /\ StaleNeedsMark
     /\ marker' = 1
-    /\ UNCHANGED <<db, rs, ob, graph, batch, stage, acked, ackedDel, writes, resets,
-                   crashes, dest, ident, pendingPersist, staleDelta>>
+    /\ UNCHANGED <<db, rs, ob, graph, batch, sent, stage, group, acked, ackedDel, writes, resets,
+                   crashes, errors, dest, ident, pendingPersist, staleDelta>>
 
 \* persist_identity (runner.rs:95, 252-265), after the run's batch is finished.
 PersistIdent ==
@@ -255,8 +364,8 @@ PersistIdent ==
     /\ batch = <<>>
     /\ ident' = dest
     /\ pendingPersist' = FALSE
-    /\ UNCHANGED <<db, rs, ob, graph, batch, stage, acked, ackedDel, writes, resets,
-                   crashes, dest, marker, staleDelta>>
+    /\ UNCHANGED <<db, rs, ob, graph, batch, sent, stage, group, acked, ackedDel, writes, resets,
+                   crashes, errors, dest, marker, staleDelta>>
 
 \* Deliverer process dies (between send and ack, between ack and persist, or
 \* before send). In-memory batch is lost; durable outbox rows, metadata marker,
@@ -268,7 +377,10 @@ Crash ==
     /\ stage' = "send"
     /\ pendingPersist' = FALSE
     /\ crashes' = crashes + 1
-    /\ UNCHANGED <<db, rs, ob, graph, acked, ackedDel, writes, resets,
+    /\ sent' = 0
+    /\ group' = [group EXCEPT !.mode = "idle", !.snapshot = EmptyGroupSnapshot,
+                 !.receipt = FALSE]
+    /\ UNCHANGED <<db, rs, ob, graph, acked, ackedDel, writes, resets, errors,
                    dest, ident, marker, staleDelta>>
 
 \* Operator changes the destination (endpoint or graph name) and restarts the
@@ -281,9 +393,12 @@ ChangeDest ==
     /\ acked' = [k \in Keys |-> 0]
     /\ ackedDel' = [k \in Keys |-> 0]
     /\ batch' = <<>>
+    /\ sent' = 0
     /\ stage' = "send"
     /\ pendingPersist' = FALSE
-    /\ UNCHANGED <<db, rs, ob, writes, resets, crashes, ident, marker, staleDelta>>
+    /\ group' = [group EXCEPT !.mode = "idle", !.snapshot = EmptyGroupSnapshot,
+                 !.receipt = FALSE]
+    /\ UNCHANGED <<db, rs, ob, writes, resets, crashes, errors, ident, marker, staleDelta>>
 
 (* ---------- top level ---------- *)
 
@@ -293,8 +408,13 @@ Next ==
     \/ Commit_Any
     \/ RequestRebuild
     \/ Drain
+    \/ SnapshotGroup
+    \/ CreateGroup
+    \/ FallbackGroup
+    \/ GroupError
     \/ DeliverHead
-    \/ AckHead
+    \/ GraphError
+    \/ AckBatch
     \/ Crash
     \/ MarkRebuild
     \/ PersistIdent
@@ -303,7 +423,8 @@ Next ==
 \* Fairness: the deliverer is weakly fair when it has work. Writers, operator
 \* rebuild requests, destination changes and crashes are not fair (they are
 \* bounded by budgets, and the operator is not assumed to request a rebuild).
-DelivererStep == Drain \/ DeliverHead \/ AckHead \/ MarkRebuild \/ PersistIdent
+DelivererStep == Drain \/ SnapshotGroup \/ CreateGroup \/ FallbackGroup \/ GroupError
+    \/ DeliverHead \/ GraphError \/ AckBatch \/ MarkRebuild \/ PersistIdent
 Spec == Init /\ [][Next]_vars /\ WF_vars(DelivererStep)
 
 (* ---------- invariants ---------- *)
@@ -314,12 +435,17 @@ TypeOK ==
     /\ ob \in [OKeys -> [rev : 0..MaxRev, del : BOOLEAN]]
     /\ rs \in 0..MaxRev
     /\ Len(batch) <= Cardinality(OKeys)
-    /\ stage \in {"send", "ack"}
+    /\ sent \in 0..Len(batch)
+    /\ stage \in {"send", "group-create", "ack"}
+    /\ group \in [mode : {"idle", "fallback", "snapshot"},
+                   snapshot : GroupSnapshotValues, receipt : BOOLEAN,
+                   badAck : BOOLEAN]
     /\ acked \in [Keys -> 0..MaxRev]
     /\ ackedDel \in [Keys -> 0..MaxRev]
     /\ writes \in 0..MaxWrites
     /\ resets \in 0..MaxResets
     /\ crashes \in 0..MaxCrashes
+    /\ errors \in 0..MaxErrors
     /\ dest \in 0..MaxDests
     /\ ident \in 0..MaxDests
     /\ marker \in 0..1
@@ -329,6 +455,14 @@ TypeOK ==
 \* Rebuild sentinel and key rows never coexist (SQL decision in outbox.rs:11).
 NoRowCoexistence ==
     ob[RB].rev # 0 => \A k \in Keys : ob[k].rev = 0
+
+\* Drain returns the sentinel alone, never in a resource batch.
+BatchNoRebuildWithKeys ==
+    RB \in {batch[i].key : i \in 1..Len(batch)} => Len(batch) = 1
+
+\* A batch containing an isolated-create candidate is acknowledged only after
+\* the graph operation returned a receipt for every node.
+NoUnsentGroupAck == ~group.badAck
 
 \* A key row mirrors the latest commit to that key.
 RowMatchesDB ==

@@ -77,3 +77,38 @@ fn connected_graph_root_is_first_and_unique_for_incoming_and_self_edges() -> Res
     );
     Ok(())
 }
+
+#[test]
+fn consuming_graph_edges_keeps_first_seen_node_order_and_edge_metadata() -> Result<(), String> {
+    let root = node("root");
+    let first = node("first");
+    let second = node("second");
+    let edge = |from: GraphNode, to: GraphNode, relation: &str| GraphEdge {
+        from,
+        to,
+        relation: relation.to_owned(),
+        provenance: "stored".to_owned(),
+    };
+    let graph = graph_from_edges(
+        &root,
+        vec![
+            edge(root.clone(), first.clone(), "owns"),
+            edge(first.clone(), second.clone(), "uses"),
+            edge(root.clone(), first.clone(), "owns"),
+        ],
+    )?;
+    let keys: Vec<_> = [root, first, second]
+        .iter()
+        .map(graph_node_key)
+        .collect::<Result<_, _>>()?;
+    assert_eq!(
+        graph.nodes.iter().map(|row| &row.key).collect::<Vec<_>>(),
+        keys.iter().collect::<Vec<_>>()
+    );
+    assert_eq!(graph.edges.len(), 3);
+    assert_eq!(graph.edges[0].label, "owns");
+    assert_eq!(graph.edges[1].label, "uses");
+    assert_eq!(graph.edges[2].label, "owns");
+    assert!(graph.edges.iter().all(|edge| edge.provenance == "stored"));
+    Ok(())
+}

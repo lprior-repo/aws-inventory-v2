@@ -1,6 +1,9 @@
 ---- MODULE EndpointLeaseCache ----
 EXTENDS Naturals, FiniteSets
-CONSTANTS Clients, MaxClock, MaxTTL
+\* One key with competing clients. Capacity and failure cooldown are abstracted
+\* as delays. Failed covers validation errors, including an elapsed TTL.
+\* Only the expired.cfg mutation allows an expired publication.
+CONSTANTS Clients, MaxClock, MaxTTL, AllowExpired
 VARIABLES clock, phase, sampled, lease, returned, calls, pending
 vars == <<clock, phase, sampled, lease, returned, calls, pending>>
 Empty == [owner |-> "none", born |-> 0, expiry |-> 0, delivered |-> 0]
@@ -57,6 +60,7 @@ Cancel(c) ==
   /\ UNCHANGED <<clock, sampled, lease, returned, calls>>
 Publish(c, ttl) ==
   /\ phase[c] = "validated"
+  /\ (AllowExpired \/ clock < sampled[c] + ttl)
   /\ LET value == [owner |-> c, born |-> sampled[c], expiry |-> sampled[c] + ttl, delivered |-> clock] IN
      /\ lease' = value
      /\ returned' = [returned EXCEPT ![c] = value]

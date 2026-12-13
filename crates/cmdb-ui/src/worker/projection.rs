@@ -74,40 +74,48 @@ pub(crate) fn graph_from_edges(root: &GraphNode, edges: Vec<GraphEdge>) -> Resul
         tag_root: Some(key.clone()),
         ..Graph::default()
     };
-    insert_graph_node(&mut graph, root, key);
-    edges.iter().try_fold(graph, |mut graph, edge| {
+    let mut seen_nodes =
+        std::collections::HashSet::with_capacity(edges.len().saturating_mul(2).saturating_add(1));
+    insert_graph_node(&mut graph, &mut seen_nodes, root, key);
+    for edge in edges {
         let from = graph_node_key(&edge.from)?;
         let to = graph_node_key(&edge.to)?;
-        insert_graph_node(&mut graph, &edge.from, from.clone());
-        insert_graph_node(&mut graph, &edge.to, to.clone());
+        insert_graph_node(&mut graph, &mut seen_nodes, &edge.from, from.clone());
+        insert_graph_node(&mut graph, &mut seen_nodes, &edge.to, to.clone());
         graph.edges.push(Edge {
             from,
             to,
-            label: edge.relation.clone(),
-            provenance: edge.provenance.clone(),
-        });
-        Ok(graph)
-    })
-}
-
-fn insert_graph_node(graph: &mut Graph, node: &GraphNode, key: String) {
-    if !graph.nodes.iter().any(|row| row.key == key) {
-        graph.nodes.push(Row {
-            account: node.account.clone(),
-            region: node.region.clone(),
-            kind: node.kind.clone(),
-            id: node.id.clone(),
-            name: node.id.clone(),
-            key,
-            record_bytes: None,
-            content_hash: None,
-            first_seen_ms: None,
-            last_changed_ms: None,
-            tags: Vec::new(),
-            tags_truncated: false,
-            tag_observation: None,
+            label: edge.relation,
+            provenance: edge.provenance,
         });
     }
+    Ok(graph)
+}
+
+fn insert_graph_node(
+    graph: &mut Graph,
+    seen_nodes: &mut std::collections::HashSet<String>,
+    node: &GraphNode,
+    key: String,
+) {
+    if !seen_nodes.insert(key.clone()) {
+        return;
+    }
+    graph.nodes.push(Row {
+        account: node.account.clone(),
+        region: node.region.clone(),
+        kind: node.kind.clone(),
+        id: node.id.clone(),
+        name: node.id.clone(),
+        key,
+        record_bytes: None,
+        content_hash: None,
+        first_seen_ms: None,
+        last_changed_ms: None,
+        tags: Vec::new(),
+        tags_truncated: false,
+        tag_observation: None,
+    });
 }
 
 pub(super) fn graph_node_key(node: &GraphNode) -> Result<String, String> {

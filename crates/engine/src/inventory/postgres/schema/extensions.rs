@@ -22,7 +22,7 @@ pub(super) const PENDING_ORDER_INDEX: &str = "CREATE INDEX IF NOT EXISTS work_qu
 // Within one age cohort, disperse the region-prefixed keys across claims.
 // The original key resolves hash collisions; the digest is never an identity.
 pub(super) const DISPERSED_INDEX: &str = "CREATE INDEX IF NOT EXISTS work_queue_pending_dispersed \
-     ON inventory.work_queue(sweep_id,last_complete,(md5(scope_key)::uuid),scope_key) WHERE state<>2";
+     ON inventory.work_queue(sweep_id,last_complete,early_start DESC,(md5(scope_key)::uuid),scope_key) WHERE state<>2";
 
 // The previous binary's DDL-free open requires this index, so it stays through
 // the rollback window. Removing it belongs in a later migration.
@@ -57,7 +57,9 @@ const READY: &str = "SELECT \
     AND a.attname='nested' AND NOT a.attisdropped)) AS legacy_ready, \
     EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
     AND a.attname='dedicated_coverage' AND NOT a.attisdropped) AS tag_source_ready, \
-    to_regclass('inventory.work_queue_pending_dispersed') IS NOT NULL, \
+    (to_regclass('inventory.work_queue_pending_dispersed') IS NOT NULL \
+     AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.work_queue') \
+                AND attname='early_start' AND NOT attisdropped)), \
     COALESCE((SELECT indisvalid FROM pg_index \
     WHERE indexrelid=to_regclass('inventory.resources_cursor_order')),false), \
     COALESCE((SELECT indisvalid FROM pg_index \
@@ -193,14 +195,29 @@ async fn ensure_concurrent_index(
 async fn ensure_dispersed(pool: &PgPool) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
     super::kinds::lock(&mut tx).await?;
-    let (_, _, dispersed_ready): (bool, bool, bool) =
+    let (_, _, dispersed_ready, _, _, _): (bool, bool, bool, bool, bool, bool) =
         sqlx::query_as(READY).fetch_one(&mut *tx).await?;
     if !dispersed_ready {
-        // Do not queue a ShareLock request behind a writer: later claims would
-        // also wait behind this migration, even when touching different rows.
-        sqlx::query("LOCK TABLE inventory.work_queue IN SHARE MODE NOWAIT")
-            .execute(&mut *tx)
-            .await?;
+        // Replace the old ordering atomically. Never enqueue a blocking
+        // lock behind an active sweep. Index-only repairs still allow readers.
+        let has_priority: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='inventory.work_queue'::regclass \
+             AND attname='early_start' AND NOT attisdropped)",
+        ).fetch_one(&mut *tx).await?;
+        if has_priority {
+            sqlx::query("LOCK TABLE inventory.work_queue IN SHARE MODE NOWAIT")
+                .execute(&mut *tx)
+                .await?;
+        } else {
+            sqlx::query("LOCK TABLE inventory.work_queue IN ACCESS EXCLUSIVE MODE NOWAIT")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("ALTER TABLE inventory.work_queue ADD COLUMN early_start boolean NOT NULL DEFAULT false")
+                .execute(&mut *tx).await?;
+            sqlx::query("DROP INDEX IF EXISTS inventory.work_queue_pending_dispersed")
+                .execute(&mut *tx)
+                .await?;
+        }
         sqlx::query(DISPERSED_INDEX).execute(&mut *tx).await?;
     }
     tx.commit().await?;
@@ -211,7 +228,7 @@ async fn ensure_legacy(pool: &PgPool) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
     super::kinds::lock(&mut tx).await?;
     // Another opener may have finished the migration while this one waited.
-    let (legacy_ready, _, _, _, _): (bool, bool, bool, bool, bool) =
+    let (legacy_ready, _, _, _, _, _): (bool, bool, bool, bool, bool, bool) =
         sqlx::query_as(READY).fetch_one(&mut *tx).await?;
     if legacy_ready {
         tx.commit().await?;

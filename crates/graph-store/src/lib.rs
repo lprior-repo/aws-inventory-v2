@@ -17,6 +17,7 @@ pub use tags::{ScopedTag, TagAffiliation, TagAffiliations, TagRow};
 pub const MAX_QUERY_BYTES: usize = 1_048_576;
 pub const MAX_PAGE_SIZE: u16 = 2_000;
 pub const MAX_EDGES: usize = 2_000;
+pub const MAX_ISOLATED_NODES: usize = 64;
 pub const MAX_NODES: usize = 500;
 pub const MAX_DEPTH: u8 = 3;
 
@@ -71,6 +72,14 @@ pub trait GraphBackend: Send + Sync {
         key: &NodeKey,
         limit: u16,
     ) -> impl Future<Output = Result<TagAffiliations, GraphError>> + Send;
+    /// Return true only after creating every node in one fenced operation.
+    /// False requests ordinary ordered reconciliation (including any old edges).
+    fn try_create_isolated(
+        &self,
+        _nodes: &[NodeRow],
+    ) -> impl Future<Output = Result<bool, GraphError>> + Send {
+        std::future::ready(Ok(false))
+    }
     fn upsert_node(&self, node: &NodeRow) -> impl Future<Output = Result<(), GraphError>> + Send;
     fn delete_node(&self, key: &NodeKey) -> impl Future<Output = Result<(), GraphError>> + Send;
     fn replace_edges(

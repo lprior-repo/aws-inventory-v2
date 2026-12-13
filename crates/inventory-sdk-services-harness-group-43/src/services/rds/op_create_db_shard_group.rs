@@ -15,7 +15,7 @@ pub(super) fn convert_create_db_shard_group(output: &aws_sdk_rds::operation::cre
     let mut fields = std::collections::BTreeMap::new();
     let field_id = inventory_core::record::FieldId::new(4885).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = output.compute_redundancy.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_001::convert_shape_0043(member, 0)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_001::convert_shape_0044(member, 0)?)));
     }
     let field_id = inventory_core::record::FieldId::new(6408).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = output.db_cluster_identifier.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -39,11 +39,11 @@ pub(super) fn convert_create_db_shard_group(output: &aws_sdk_rds::operation::cre
     }
     let field_id = inventory_core::record::FieldId::new(15872).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = output.max_acu.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_001::convert_shape_0026(member, 0)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_001::convert_shape_0027(member, 0)?)));
     }
     let field_id = inventory_core::record::FieldId::new(16599).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = output.min_acu.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_001::convert_shape_0026(member, 0)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_001::convert_shape_0027(member, 0)?)));
     }
     let field_id = inventory_core::record::FieldId::new(20586).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = output.publicly_accessible.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -55,7 +55,7 @@ pub(super) fn convert_create_db_shard_group(output: &aws_sdk_rds::operation::cre
     }
     let field_id = inventory_core::record::FieldId::new(27092).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = output.tag_list.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_002::convert_shape_0066(member, 0, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_002::convert_shape_0067(member, 0, exclusions, excluded_fields)?)));
     }
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }

@@ -30,7 +30,7 @@ macro_rules! standalone_claim_query {
             "candidate AS MATERIALIZED (SELECT w.scope_key,w.generation FROM inventory.work_queue w ",
             "CROSS JOIN claim_gate a WHERE a.authorized AND w.sweep_id=$1 ",
             "AND (w.state=0 OR (w.state=1 AND w.lease_until<=(EXTRACT(EPOCH FROM statement_timestamp()) * 1000)::bigint)) ",
-            "ORDER BY w.last_complete,md5(w.scope_key)::uuid,w.scope_key LIMIT $3 FOR UPDATE OF w SKIP LOCKED),",
+            "ORDER BY w.last_complete,w.early_start DESC,md5(w.scope_key)::uuid,w.scope_key LIMIT $3 FOR UPDATE OF w SKIP LOCKED),",
             "claimed AS (UPDATE inventory.work_queue w SET state=1,",
             "generation=w.generation+CASE WHEN w.generation=9223372036854775807 THEN 0 ELSE 1 END,",
             "authority_generation=w.generation+CASE WHEN w.generation=9223372036854775807 THEN 0 ELSE 1 END,",

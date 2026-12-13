@@ -461,3 +461,40 @@ async fn follower_can_use_a_live_publication_even_if_the_key_has_been_evicted()
     }
     Ok(())
 }
+
+#[tokio::test(start_paused = true)]
+async fn discovery_must_not_return_or_cache_an_endpoint_at_its_expiry()
+-> Result<(), Box<dyn std::error::Error>> {
+    let cache = EndpointCache::default();
+    let key = fixture_key(12);
+    let cancel = CancellationToken::new();
+    let ttl = Duration::from_secs(60);
+    let mut leader = Box::pin(cache.resolve_with(&key, &cancel, || async {
+        tokio::time::sleep(ttl).await;
+        Ok(("stale".to_owned(), ttl))
+    }));
+    if !futures_util::poll!(&mut leader).is_pending() {
+        return Err("discovery did not wait for the peer".into());
+    }
+    let mut follower = Box::pin(cache.resolve_with(&key, &cancel, || async {
+        Err(SweepError::Operation("unexpected second discovery"))
+    }));
+    if !futures_util::poll!(&mut follower).is_pending() {
+        return Err("follower did not wait for the shared result".into());
+    }
+    tokio::time::advance(ttl).await;
+    for outcome in [timeout(WAIT, leader).await?, timeout(WAIT, follower).await?] {
+        if !matches!(
+            outcome,
+            Err(SweepError::Operation("endpoint expired during discovery"))
+        ) {
+            return Err("an expired leader result was not rejected consistently".into());
+        }
+    }
+    tokio::time::advance(FAILURE_RETRY_DELAY).await;
+    let next = cache.resolve_with(&key, &cancel, || async { Ok(("fresh".to_owned(), ttl)) });
+    if timeout(WAIT, next).await??.as_ref() != "fresh" {
+        return Err("expired discovery polluted the cache".into());
+    }
+    Ok(())
+}

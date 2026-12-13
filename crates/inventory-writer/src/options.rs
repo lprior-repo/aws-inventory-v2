@@ -44,6 +44,16 @@ pub(crate) struct Options {
 }
 
 impl WriterOptions {
+    /// A standalone account can drain one full lane per transaction. Keep the
+    /// same byte ceilings, flush deadline and lane count as the fleet writer.
+    pub fn standalone() -> Self {
+        let options = Self::default();
+        Self {
+            max_batch_pages: options.queue_pages_per_lane,
+            ..options
+        }
+    }
+
     pub fn validate(self) -> Result<Self, WriterError> {
         self.checked()?;
         Ok(self)

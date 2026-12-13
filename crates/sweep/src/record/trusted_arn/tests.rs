@@ -182,3 +182,49 @@ fn arn_in_unrecognised_region_fails_scope_validation_even_with_aws_partition() -
     assert!(validate_scope(&arn, &unknown_scope, false).is_err());
     Ok(())
 }
+
+proptest::proptest! {
+    #[test]
+    fn customer_owned_arns_are_never_provider_catalog_entries(
+        account in "[0-9]{12}",
+        id in "[A-Za-z0-9_-]{1,256}",
+        (partition, region_name) in proptest::sample::select(vec![
+            ("aws", "us-east-1"), ("aws-cn", "cn-north-1"), ("aws-us-gov", "us-gov-west-1"),
+        ]),
+    ) {
+        let region = RegionId::parse(region_name)?;
+        for (service, prefix) in [
+            ("guardduty", "detection-rule/custom/"),
+            ("billingconductor", "pricingplan/"),
+        ] {
+            let provider = format!("arn:{partition}:{service}::aws:{prefix}{id}");
+            let owned = format!("arn:{partition}:{service}::{account}:{prefix}{id}");
+            proptest::prop_assert!(is_aws_catalog_arn(&provider, service, &region));
+            proptest::prop_assert!(!is_aws_catalog_arn(&owned, service, &region));
+            let regional = format!("arn:{partition}:{service}:{region_name}:aws:{prefix}{id}");
+            proptest::prop_assert!(!is_aws_catalog_arn(&regional, service, &region));
+        }
+        let provider = format!("arn:{partition}:sagemaker:{region_name}:aws:hub/SageMakerPublicHub");
+        let owned = format!("arn:{partition}:sagemaker:{region_name}:{account}:hub/SageMakerPublicHub");
+        proptest::prop_assert!(is_sagemaker_public_hub(&provider, &region));
+        proptest::prop_assert!(!is_sagemaker_public_hub(&owned, &region));
+        let near_miss = format!("{provider}{id}");
+        proptest::prop_assert!(!is_sagemaker_public_hub(&near_miss, &region));
+    }
+}
+
+#[test]
+fn catalog_id_has_a_hard_length_bound() -> TestResult {
+    let region = RegionId::parse("us-east-1")?;
+    for n in [0, 1, 255, 256, 257] {
+        let arn = format!(
+            "arn:aws:billingconductor::aws:pricingplan/{}",
+            "p".repeat(n)
+        );
+        assert_eq!(
+            is_aws_catalog_arn(&arn, "billingconductor", &region),
+            (1..=256).contains(&n)
+        );
+    }
+    Ok(())
+}

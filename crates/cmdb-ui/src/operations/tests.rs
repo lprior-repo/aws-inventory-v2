@@ -17,6 +17,7 @@ fn row(outcome: &'static str) -> FreshnessRow {
         has_parent: false,
         scope: "111111111111/us-east-1 ec2:DescribeVpcs".to_owned(),
         outcome,
+        age_ms: 60_000,
         age: "1m".to_owned(),
         last_complete: "never".to_owned(),
     }
@@ -42,6 +43,7 @@ fn view(filter: OutcomeFilter, search: &str) -> QueueView {
     QueueView {
         filter,
         search: search.to_owned(),
+        stale_only: false,
     }
 }
 
@@ -118,6 +120,40 @@ fn empty_search_names_the_loaded_outcome_and_needle() {
     );
     let unswept = report(view(OutcomeFilter::All, ""), 0, 0, 0);
     assert_eq!(empty_queue(&unswept), "No API check results saved");
+}
+
+#[test]
+fn stale_filter_uses_matching_count_across_all_pages() {
+    let view = QueueView {
+        stale_only: true,
+        ..view(OutcomeFilter::All, "")
+    };
+    let capped = report(view.clone(), 250, 350, 26902);
+    assert_eq!(
+        queue_status(&capped),
+        "Showing the oldest 250 of 350 checks older than 7 days"
+    );
+    assert_eq!(
+        queue_status(&report(view, 1, 1, 26902)),
+        "1 check older than 7 days · oldest first"
+    );
+}
+
+#[test]
+fn stale_filter_empty_state_explains_the_cutoff_and_search() {
+    let empty = report(
+        QueueView {
+            stale_only: true,
+            ..view(OutcomeFilter::All, "ec2")
+        },
+        0,
+        4,
+        26902,
+    );
+    assert_eq!(
+        empty_queue(&empty),
+        "No checks older than 7 days matching “ec2” · clear the search or pick another outcome"
+    );
 }
 
 #[test]
@@ -550,6 +586,8 @@ mod native_frame {
             panel.status_text(),
             "Operations data unavailable · Operations worker stopped"
         );
+        // A later refresh would replace a finished worker by itself, so that
+        // proves nothing about the poll; releasing the worker is the whole proof.
         assert!(
             panel.worker.is_none(),
             "the panel must release the worker whose thread ended"
@@ -565,6 +603,8 @@ mod native_frame {
         panel.set_database(&mut scene.cx, Some(UNREACHABLE_DB));
         panel.start_worker_for_test(1 << 20)?;
         assert!(panel.stop_worker_thread_for_test());
+        // Deliberately not polled first: the panel still holds the worker whose
+        // thread ended, so `refresh` has to notice and replace it.
         panel.refresh(&mut scene.cx);
         assert_eq!(panel.status_text(), "Loading API checks…");
         Ok(())
@@ -577,12 +617,18 @@ mod native_frame {
         let mut panel = scene.root.borrow_mut::<OperationsPanel>().expect("panel");
         panel.set_database(&mut scene.cx, Some(UNREACHABLE_DB));
         panel.start_worker_for_test(1 << 20)?;
+        // A load starts, then a refresh during it is coalesced.
         panel.refresh(&mut scene.cx);
         assert_eq!(panel.next_request, 1, "the first refresh starts one load");
         panel.refresh(&mut scene.cx);
         assert_eq!(panel.next_request, 1, "a refresh during a load starts none");
+        // The worker dies with that refresh still owed, without answering the
+        // load it was given.
         assert!(panel.lose_worker_thread_for_test());
         panel.poll(&mut scene.cx);
+        // The owed refresh must start on a new worker rather than be dropped.
+        // A load in flight proves a live worker took it; the count alone would
+        // also rise if the request number were taken and no worker started.
         assert_eq!(
             panel.in_flight,
             Some(2),
@@ -639,6 +685,8 @@ fn empty_queue_suggests_clearing_search_or_filter_when_searching() {
 #[test]
 fn given_a_stack_size_the_system_refuses_when_starting_then_the_refusal_is_returned()
 -> Result<(), Box<dyn std::error::Error>> {
+    // 256 TiB is far past what the operating system will reserve for a thread,
+    // so this is a real refusal and not a modelled one.
     let Err(error) = OperationsWorker::start_with_stack(SignalToUI::default(), 1 << 48) else {
         return Err("a refused thread must not start a worker".into());
     };
@@ -671,6 +719,8 @@ fn first_result<T>(worker: &OperationsWorker, job: impl FnOnce(ResultEvent) -> T
 #[test]
 fn given_a_stack_size_the_system_allows_when_a_refresh_is_queued_then_the_worker_serves_it()
 -> TestResult {
+    // The database address is rejected before any connection is opened, so the
+    // served refresh is answered at once with the database's own error.
     let worker = OperationsWorker::start_with_stack(SignalToUI::default(), 1 << 20)?;
     worker.refresh(UNREACHABLE_DB.to_owned(), 1, view(OutcomeFilter::All, ""))?;
     let (request, result) = first_result(&worker, |event| (event.request, event.result))?;
@@ -709,9 +759,14 @@ fn accept_worker(listener: &std::net::TcpListener) -> TestResult<std::net::TcpSt
 #[test]
 fn given_a_worker_mid_refresh_when_two_more_refreshes_arrive_then_the_third_is_refused()
 -> TestResult {
+    // Declared before the listener so the listener closes before the worker is
+    // joined: the queued second refresh then gets a refused connection.
     let worker = OperationsWorker::start(SignalToUI::default())?;
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     let target = format!("postgres://nobody@{}/absent", listener.local_addr()?);
+    // The worker takes the first refresh and opens a database at a listener
+    // that accepts and never answers, so it stays busy: the next refresh waits
+    // in the one-slot queue and one more finds it full.
     worker.refresh(target.clone(), 1, view(OutcomeFilter::All, ""))?;
     let held_socket = accept_worker(&listener)?;
     worker.refresh(target.clone(), 2, view(OutcomeFilter::All, ""))?;

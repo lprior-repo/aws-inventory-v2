@@ -77,6 +77,7 @@ fn select_row(catalog: &RuntimeCatalog<'_>, lease: &WorkLease) -> TestResult<(Re
     let chunk = select(&page, &mut std::iter::once(Ok(raw)), 0)?;
     assert_eq!(chunk.raw_count, 1);
     assert_eq!(chunk.items.len(), 1);
+    assert!(chunk.items.capacity() >= ROWS_PER_CHECKPOINT);
     let selected = chunk
         .items
         .into_iter()

@@ -27,16 +27,18 @@ pub(in crate::inventory::postgres) async fn persist(
     registry: &SchemaRegistry,
     states: &BTreeMap<&ResourceKey, State<'_>>,
 ) -> Result<(), StoreError> {
-    let keys = Keys::new(
+    // Both reference tables have cascading source FKs. A resource that
+    // was absent under the group's write lock cannot carry old evidence.
+    // New sources still participate in all subsequent reference inserts.
+    let existing = Keys::new(
         states
             .values()
-            .filter(|state| state.facet_changed)
+            .filter(|state| state.facet_changed && state.old_hash.is_some())
             .map(|state| state.key),
     );
-    if keys.ids.is_empty() {
-        return Ok(());
+    if !existing.ids.is_empty() {
+        clear(tx, &existing).await?;
     }
-    clear(tx, &keys).await?;
     let rows = collect(registry, states)?;
     if !rows.is_empty() {
         storage::persist(tx, &rows).await?;

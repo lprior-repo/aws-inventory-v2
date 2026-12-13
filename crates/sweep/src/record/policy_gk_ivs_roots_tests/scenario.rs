@@ -92,7 +92,7 @@ impl Scenario {
     pub async fn claim(&self, case: &cases::Case, at: i64) -> TestResult<WorkLease> {
         let lease = self
             .store
-            .claim(&self.sweep, at, 10)
+            .claim(&self.sweep, at, 300_000)
             .await?
             .ok_or("IVS root work absent")?;
         assert_eq!(lease.scope().operation().as_str(), case.operation);

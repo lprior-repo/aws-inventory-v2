@@ -12,6 +12,7 @@ use aws_smithy_runtime_api::client::{
             FinalizerInterceptorContextRef,
         },
     },
+    orchestrator::Metadata,
     runtime_components::RuntimeComponents,
 };
 use aws_smithy_types::config_bag::ConfigBag;
@@ -45,18 +46,20 @@ pub struct ResponseMetadata {
 }
 
 #[derive(Clone, Debug, Default)]
+struct CapturedResponseState {
+    metadata: Option<ResponseMetadata>,
+    decode_started: Option<Instant>,
+    decode_ns: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct ResponseCapture {
-    metadata: Arc<Mutex<Option<ResponseMetadata>>>,
-    decode_started: Arc<Mutex<Option<Instant>>>,
-    decode_ns: Arc<Mutex<Option<u64>>>,
+    state: Arc<Mutex<CapturedResponseState>>,
 }
 
 impl ResponseCapture {
     pub fn take(&self) -> Result<ResponseMetadata, SdkServiceError> {
-        let metadata = match self.metadata.lock() {
-            Ok(mut metadata) => metadata.take(),
-            Err(poisoned) => poisoned.into_inner().take(),
-        };
+        let metadata = lock_capture_state(&self.state).metadata.take();
         metadata.ok_or_else(|| {
             SdkServiceError::internal("successful SDK response metadata was not captured")
         })
@@ -81,42 +84,35 @@ impl ResponseCapture {
     }
 
     pub fn decode_started(&self) -> Option<Instant> {
-        match self.decode_started.lock() {
-            Ok(started) => *started,
-            Err(poisoned) => *poisoned.into_inner(),
-        }
+        lock_capture_state(&self.state).decode_started
     }
 
     pub fn decode_ns(&self) -> Option<u64> {
-        match self.decode_ns.lock() {
-            Ok(decode_ns) => *decode_ns,
-            Err(poisoned) => *poisoned.into_inner(),
-        }
+        lock_capture_state(&self.state).decode_ns
+    }
+}
+
+fn lock_capture_state(
+    state: &Mutex<CapturedResponseState>,
+) -> std::sync::MutexGuard<'_, CapturedResponseState> {
+    match state.lock() {
+        Ok(state) => state,
+        Err(poisoned) => poisoned.into_inner(),
     }
 }
 
 #[derive(Debug)]
 pub struct ResponseCaptureInterceptor {
-    metadata: Arc<Mutex<Option<ResponseMetadata>>>,
-    decode_started: Arc<Mutex<Option<Instant>>>,
-    decode_ns: Arc<Mutex<Option<u64>>>,
+    state: Arc<Mutex<CapturedResponseState>>,
 }
 
 pub fn response_capture() -> (ResponseCapture, ResponseCaptureInterceptor) {
-    let metadata = Arc::new(Mutex::new(None));
-    let decode_started = Arc::new(Mutex::new(None));
-    let decode_ns = Arc::new(Mutex::new(None));
+    let state = Arc::new(Mutex::new(CapturedResponseState::default()));
     (
         ResponseCapture {
-            metadata: Arc::clone(&metadata),
-            decode_started: Arc::clone(&decode_started),
-            decode_ns: Arc::clone(&decode_ns),
+            state: Arc::clone(&state),
         },
-        ResponseCaptureInterceptor {
-            metadata,
-            decode_started,
-            decode_ns,
-        },
+        ResponseCaptureInterceptor { state },
     )
 }
 fn loopback_https_override(endpoint: &str) -> bool {
@@ -136,6 +132,60 @@ fn loopback_https_override(endpoint: &str) -> bool {
         })
 }
 
+// Only fixed Smithy labels for services in the inventory catalog. Dynamic
+// prefixes (notably bucket names) must retain their routing semantics.
+fn fixed_prefix(service: &str, prefix: &str) -> bool {
+    matches!(
+        (service, prefix),
+        ("IoTSiteWise", "api." | "data." | "monitor.")
+            | ("IoTTwinMaker" | "MWAA" | "WorkSpaces Thin Client", "api.")
+            | ("deadline", "management.")
+            | ("DevOps Agent", "cp." | "dp.")
+            | ("HealthLake", "datatransformation.")
+            | (
+                "Omics",
+                "analytics-" | "control-storage-" | "tags-" | "workflows-"
+            )
+            | (
+                "Location",
+                "cp.geofencing."
+                    | "cp.maps."
+                    | "cp.metadata."
+                    | "cp.places."
+                    | "cp.routes."
+                    | "cp.tracking."
+                    | "geofencing."
+                    | "metadata."
+                    | "tracking."
+            )
+    )
+}
+
+// S3 Control resolves the account subdomain itself, outside EndpointPrefix.
+// The signed account header still identifies the account on the emulator.
+fn local_control_uri(endpoint: &str, request: &str, account: &str) -> Option<String> {
+    if account.len() != 12
+        || !account.bytes().all(|byte| byte.is_ascii_digit())
+        || !loopback_https_override(endpoint)
+    {
+        return None;
+    }
+    let base = endpoint.parse::<Uri>().ok()?;
+    let mut parts = request.parse::<Uri>().ok()?.into_parts();
+    let authority = base.authority()?;
+    let suffix = parts
+        .authority
+        .as_ref()?
+        .as_str()
+        .strip_prefix(account)?
+        .strip_prefix('.')?;
+    if parts.scheme != base.scheme().cloned() || suffix != authority.as_str() {
+        return None;
+    }
+    parts.authority = Some(authority.clone());
+    Some(Uri::from_parts(parts).ok()?.to_string())
+}
+
 impl Intercept for ResponseCaptureInterceptor {
     fn name(&self) -> &'static str {
         "inventory-response-metadata-capture"
@@ -147,14 +197,32 @@ impl Intercept for ResponseCaptureInterceptor {
         _runtime_components: &RuntimeComponents,
         cfg: &mut ConfigBag,
     ) -> Result<(), BoxError> {
-        if cfg
-            .load::<EndpointPrefix>()
-            .is_some_and(|prefix| prefix.as_str() == "monitor.")
+        if let (Some(prefix), Some(metadata)) =
+            (cfg.load::<EndpointPrefix>(), cfg.load::<Metadata>())
+            && fixed_prefix(metadata.service(), prefix.as_str())
             && cfg
                 .load::<EndpointUrl>()
                 .is_some_and(|endpoint| loopback_https_override(&endpoint.0))
         {
             cfg.interceptor_state().unset::<EndpointPrefix>();
+        }
+        Ok(())
+    }
+
+    fn modify_before_signing(
+        &self,
+        context: &mut BeforeTransmitInterceptorContextMut<'_>,
+        _runtime_components: &RuntimeComponents,
+        cfg: &mut ConfigBag,
+    ) -> Result<(), BoxError> {
+        if cfg
+            .load::<Metadata>()
+            .is_some_and(|metadata| metadata.service() == "S3 Control")
+            && let Some(endpoint) = cfg.load::<EndpointUrl>()
+            && let Some(account) = context.request().headers().get("x-amz-account-id")
+            && let Some(uri) = local_control_uri(&endpoint.0, context.request().uri(), account)
+        {
+            context.request_mut().set_uri(uri)?;
         }
         Ok(())
     }
@@ -174,14 +242,9 @@ impl Intercept for ResponseCaptureInterceptor {
         };
         let decode_started = body_eof;
         let elapsed = crate::latency::duration_ns(body_eof.elapsed());
-        match self.decode_started.lock() {
-            Ok(mut started) => *started = Some(decode_started),
-            Err(poisoned) => *poisoned.into_inner() = Some(decode_started),
-        }
-        match self.decode_ns.lock() {
-            Ok(mut decode_ns) => *decode_ns = Some(elapsed),
-            Err(poisoned) => *poisoned.into_inner() = Some(elapsed),
-        }
+        let mut state = lock_capture_state(&self.state);
+        state.decode_started = Some(decode_started);
+        state.decode_ns = Some(elapsed);
         Ok(())
     }
     fn read_after_execution(
@@ -200,10 +263,7 @@ impl Intercept for ResponseCaptureInterceptor {
             headers: capture_headers(response.headers())?,
             http_version: response.extension::<Version>().copied(),
         };
-        match self.metadata.lock() {
-            Ok(mut metadata) => *metadata = Some(captured),
-            Err(poisoned) => *poisoned.into_inner() = Some(captured),
-        }
+        lock_capture_state(&self.state).metadata = Some(captured);
         Ok(())
     }
 }
@@ -238,7 +298,9 @@ mod tests {
     use http::{HeaderMap, HeaderValue, Version};
     use inventory_core::record::{Record, Value};
 
-    use super::{ResponseBodyEof, ResponseCapture, ResponseMetadata, response_capture};
+    use super::{
+        CapturedResponseState, ResponseBodyEof, ResponseCapture, ResponseMetadata, response_capture,
+    };
     use crate::error::SdkServiceError;
     use std::fmt::Debug;
     use std::{
@@ -272,9 +334,11 @@ mod tests {
                 http_version: Some(Version::HTTP_2),
             };
             let capture = ResponseCapture {
-                metadata: Arc::new(Mutex::new(Some(metadata))),
-                decode_ns: Arc::new(Mutex::new(sdk_ns)),
-                ..ResponseCapture::default()
+                state: Arc::new(Mutex::new(CapturedResponseState {
+                    metadata: Some(metadata),
+                    decode_ns: sdk_ns,
+                    ..CapturedResponseState::default()
+                })),
             };
             let page = capture.finish_page(|| {
                 if capture.take().is_ok() {
@@ -303,8 +367,10 @@ mod tests {
     #[test]
     fn finish_page_reports_missing_metadata_without_converting() -> Result<(), BoxError> {
         let capture = ResponseCapture {
-            decode_ns: Arc::new(Mutex::new(Some(7))),
-            ..ResponseCapture::default()
+            state: Arc::new(Mutex::new(CapturedResponseState {
+                decode_ns: Some(7),
+                ..CapturedResponseState::default()
+            })),
         };
         let converted = Cell::new(false);
         let failure = capture.finish_page(|| {
@@ -330,12 +396,14 @@ mod tests {
     #[test]
     fn finish_page_keeps_converter_error_with_saturated_decode_timing() -> Result<(), BoxError> {
         let capture = ResponseCapture {
-            metadata: Arc::new(Mutex::new(Some(ResponseMetadata {
-                headers: HeaderMap::new(),
-                http_version: None,
-            }))),
-            decode_ns: Arc::new(Mutex::new(Some(u64::MAX))),
-            ..ResponseCapture::default()
+            state: Arc::new(Mutex::new(CapturedResponseState {
+                metadata: Some(ResponseMetadata {
+                    headers: HeaderMap::new(),
+                    http_version: None,
+                }),
+                decode_ns: Some(u64::MAX),
+                ..CapturedResponseState::default()
+            })),
         };
         let converter_error = SdkServiceError::internal("converter failure");
         let failure = capture.finish_page(|| Err(converter_error.clone()));
@@ -407,11 +475,149 @@ mod tests {
         )?;
         Ok(())
     }
+
+    #[test]
+    fn capture_take_is_once_and_poisoned_state_remains_readable() -> Result<(), BoxError> {
+        let (capture, _) = response_capture();
+        {
+            let mut state = capture
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.metadata = Some(ResponseMetadata {
+                headers: HeaderMap::new(),
+                http_version: None,
+            });
+            state.decode_started = Some(std::time::Instant::now());
+            state.decode_ns = Some(23);
+        }
+        capture.take()?;
+        ensure_eq(capture.take().is_err(), true, "metadata is taken once")?;
+
+        let poisoned = Arc::clone(&capture.state);
+        ensure_eq(poisoned.is_poisoned(), false, "initial capture mutex")?;
+        let outcome = std::panic::catch_unwind(move || {
+            let _guard = poisoned.lock().unwrap_or_else(|error| error.into_inner());
+            std::panic::resume_unwind(Box::new("poison test state"));
+        });
+        ensure_eq(outcome.is_err(), true, "unwound while holding the lock")?;
+        ensure_eq(capture.state.is_poisoned(), true, "capture mutex poisoned")?;
+        ensure_eq(capture.decode_ns(), Some(23), "poisoned state recovers")?;
+        ensure_eq(
+            capture.decode_started().is_some(),
+            true,
+            "decode timestamp retained",
+        )
+    }
 }
 
 #[cfg(test)]
 mod loopback_endpoint_tests {
-    use super::loopback_https_override;
+    use super::*;
+    use aws_smithy_runtime_api::client::{
+        interceptors::context::{Input, InterceptorContext},
+        orchestrator::HttpRequest,
+        runtime_components::RuntimeComponentsBuilder,
+    };
+
+    #[test]
+    fn before_signing_preserves_account_evidence_and_non_emulator_routing() -> Result<(), BoxError>
+    {
+        let (_, interceptor) = response_capture();
+        let runtime = RuntimeComponentsBuilder::for_tests()
+            .build()
+            .map_err(std::io::Error::other)?;
+        let original = "https://123456789012.127.0.0.1:8443/jobs?token=%2B";
+        for (service, endpoint, expected) in [
+            (
+                "S3 Control",
+                "https://127.0.0.1:8443",
+                "https://127.0.0.1:8443/jobs?token=%2B",
+            ),
+            ("S3", "https://127.0.0.1:8443", original),
+            ("S3 Control", "https://example.org", original),
+        ] {
+            let mut cfg = ConfigBag::base();
+            cfg.interceptor_state()
+                .store_put(Metadata::new("ListJobs", service));
+            cfg.interceptor_state()
+                .store_put(EndpointUrl(endpoint.to_owned()));
+            let mut request = HttpRequest::empty();
+            request.set_uri(original)?;
+            request
+                .headers_mut()
+                .try_insert("x-amz-account-id", "123456789012")?;
+            let mut context = InterceptorContext::new(Input::erase(()));
+            context.set_request(request);
+            let mut request = BeforeTransmitInterceptorContextMut::from(&mut context);
+            interceptor.modify_before_signing(&mut request, &runtime, &mut cfg)?;
+            crate::check_eq(request.request().uri(), expected)?;
+            crate::check_eq(
+                request.request().headers().get("x-amz-account-id"),
+                Some("123456789012"),
+            )?;
+        }
+        Ok(())
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn only_valid_accounts_rewrite_and_preserve_the_exact_path(
+            account in "[0-9]{10,14}|[a-z]{12}",
+            token in "[a-zA-Z0-9_-]{1,32}",
+            port in 1024_u16..=65535,
+        ) {
+            let endpoint = format!("https://127.0.0.1:{port}");
+            let path = format!("/jobs/%2F?token={token}%2B");
+            let request = format!("https://{account}.127.0.0.1:{port}{path}");
+            let expected = (account.len() == 12 && account.parse::<u64>().is_ok())
+                .then(|| format!("{endpoint}{path}"));
+            proptest::prop_assert_eq!(local_control_uri(&endpoint, &request, &account), expected);
+        }
+    }
+
+    #[test]
+    fn fixed_prefix_requires_the_modeled_service_and_literal() {
+        for (service, prefix) in [
+            ("IoTSiteWise", "monitor."),
+            ("Location", "cp.maps."),
+            ("Omics", "workflows-"),
+            ("deadline", "management."),
+            ("MWAA", "api."),
+        ] {
+            assert!(fixed_prefix(service, prefix));
+            assert!(!fixed_prefix("S3", prefix));
+            assert!(!fixed_prefix(service, "bucket."));
+        }
+    }
+
+    #[test]
+    fn control_rewrites_only_the_exact_loopback_origin_and_matching_account() {
+        let endpoint = "https://127.0.0.1:8443";
+        let request = "https://123456789012.127.0.0.1:8443/jobs?token=%2B";
+        let account = "123456789012";
+        assert_eq!(
+            local_control_uri(endpoint, request, account).as_deref(),
+            Some("https://127.0.0.1:8443/jobs?token=%2B")
+        );
+        assert_eq!(local_control_uri(endpoint, request, "123456789013"), None);
+        assert_eq!(
+            local_control_uri("https://127.0.0.1:8444", request, account),
+            None
+        );
+        assert_eq!(
+            local_control_uri(
+                "https://example.org",
+                "https://123456789012.example.org/jobs",
+                account
+            ),
+            None
+        );
+        assert_eq!(
+            local_control_uri(endpoint, "http://123456789012.127.0.0.1:8443/jobs", account),
+            None
+        );
+    }
 
     #[test]
     fn only_explicit_https_loopback_endpoints_qualify() {

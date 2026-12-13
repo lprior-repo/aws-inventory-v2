@@ -127,3 +127,81 @@ fn given_collection_when_response_and_commit_happen_then_phase_timestamps_are_re
     );
     assert!(phases.as_ref().is_some_and(|p| p.final_commit_ms.is_some()));
 }
+
+proptest::proptest! {
+    #[test]
+    fn latest_phase_tracks_every_prefix_including_zero_and_reordered_updates(
+        samples in proptest::collection::vec(
+            proptest::prop_oneof![
+                proptest::strategy::Just(0_u64),
+                proptest::strategy::Just(u64::MAX - 1),
+                0_u64..u64::MAX,
+            ], 0..64
+        )
+    ) {
+        let slot = AtomicU64::new(PHASE_NOT_RECORDED);
+        proptest::prop_assert_eq!(phase_value(&slot), None);
+        let mut expected = None;
+        for sample in samples {
+            record_latest(&slot, sample);
+            expected = expected.max(Some(sample));
+            proptest::prop_assert_eq!(phase_value(&slot), expected);
+        }
+    }
+
+    #[test]
+    fn metric_additions_match_a_wide_sum_at_every_prefix(
+        initial in proptest::prelude::any::<u64>(),
+        amounts in proptest::collection::vec(
+            proptest::prop_oneof![0_u64..16, proptest::prelude::any::<u64>()], 1..64
+        )
+    ) {
+        let counter = AtomicU64::new(initial);
+        let mut sum = u128::from(initial);
+        for amount in amounts {
+            add(&counter, amount);
+            sum += u128::from(amount);
+            let expected = sum.min(u128::from(u64::MAX));
+            proptest::prop_assert_eq!(u128::from(counter.load(Ordering::Relaxed)), expected);
+        }
+    }
+}
+
+#[test]
+fn finished_collection_includes_all_settled_worker_clocks() -> TestResult {
+    let counters = Accumulators::default();
+    let origin = Instant::now()
+        .checked_sub(std::time::Duration::from_millis(10))
+        .ok_or("missing test clock origin")?;
+    counters.begin_collection(0, Some(origin));
+    std::thread::scope(|scope| {
+        let workers = (0..4)
+            .map(|ordinal| {
+                scope.spawn({
+                    let metrics = &counters;
+                    move || {
+                        metrics.first_aws_request();
+                        metrics.aws_response();
+                        metrics.committed(Instant::now(), ordinal % 2 == 0);
+                    }
+                })
+            })
+            .collect::<Vec<_>>();
+        for worker in workers {
+            worker.join().map_err(|_| "phase worker failed")?;
+        }
+        Ok::<_, Box<dyn std::error::Error>>(())
+    })?;
+    counters.finished();
+    let mut metrics = SweepMetrics::default();
+    counters.snapshot(&mut metrics);
+    let timing = metrics.phase_timing.ok_or("missing phase timing")?;
+    let request = timing.first_aws_request_ms.ok_or("missing request")?;
+    let response = timing.last_aws_response_ms.ok_or("missing response")?;
+    let commit = timing.final_commit_ms.ok_or("missing commit")?;
+    assert_eq!(metrics.store_commits, 2);
+    assert!(request >= 10);
+    assert!(request <= response && response <= timing.exit_ms);
+    assert!(request <= commit && commit <= timing.exit_ms);
+    Ok(())
+}

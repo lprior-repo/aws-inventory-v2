@@ -39,11 +39,14 @@ mod tests {
         let Value::Map(original) = &input else {
             return Err("fixture must be a map".into());
         };
-        assert!(std::ptr::eq(
-            operation_input_fields(&input, &[41])?,
-            original
-        ));
-        assert!(operation_input_fields(&Value::Map(BTreeMap::new()), &[])?.is_empty());
+        crate::check_eq(
+            std::ptr::eq(operation_input_fields(&input, &[41])?, original),
+            true,
+        )?;
+        crate::check_eq(
+            operation_input_fields(&Value::Map(BTreeMap::new()), &[])?.is_empty(),
+            true,
+        )?;
 
         let named = Value::Map(BTreeMap::from([(Key::Name("41".into()), Value::Null)]));
         let known: &[u32] = &[41];
@@ -57,7 +60,7 @@ mod tests {
             let error = operation_input_fields(input, allowed)
                 .err()
                 .ok_or("expected rejection")?;
-            assert_eq!(error, SdkServiceError::invalid_input(message));
+            crate::check_eq(error, SdkServiceError::invalid_input(message))?;
         }
         Ok(())
     }

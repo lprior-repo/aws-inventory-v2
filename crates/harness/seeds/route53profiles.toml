@@ -11,7 +11,7 @@ identity = "Profile.Arn"
 "ClientToken" = "12345678-1234-4234-8234-123456789abc"
 
 [[step]]
-id = "vpc"
+id = "setup_vpc"
 service = "ec2"
 operation = "CreateVpc"
 kind = ""
@@ -25,11 +25,11 @@ kind = "AWS::Route53Profiles::ProfileAssociation"
 identity = "ProfileAssociation.Id"
 [step.input]
 ProfileId = { from = "resource", path = "Profile.Id" }
-ResourceId = { from = "vpc", path = "Vpc.VpcId" }
+ResourceId = { from = "setup_vpc", path = "Vpc.VpcId" }
 Name = "inventory-thin-vpc"
 
 [[step]]
-id = "firewall_group"
+id = "setup_firewall_group"
 service = "route53resolver"
 operation = "CreateFirewallRuleGroup"
 kind = ""
@@ -44,5 +44,5 @@ kind = "AWS::Route53Profiles::ProfileResourceAssociation"
 identity = "ProfileResourceAssociation.Id"
 [step.input]
 ProfileId = { from = "resource", path = "Profile.Id" }
-ResourceArn = { from = "firewall_group", path = "FirewallRuleGroup.Arn" }
+ResourceArn = { from = "setup_firewall_group", path = "FirewallRuleGroup.Arn" }
 Name = "inventory-thin-firewall"

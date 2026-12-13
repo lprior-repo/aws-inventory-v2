@@ -114,7 +114,7 @@ async fn settle(
     page_slots: Option<shared::PagePermitPools>,
 ) -> TestResult<Result<SweepSummary, SweepError>> {
     let lease = pager.fixture.seed().await?;
-    let id = owned.admit(&lease);
+    let id = owned.admit_batch(std::slice::from_ref(&lease))?.start;
     let permit = page_slots
         .as_ref()
         .and_then(shared::PagePermitPools::try_acquire_primary);

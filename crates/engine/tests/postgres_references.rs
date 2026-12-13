@@ -4,6 +4,8 @@
 
 #[path = "postgres_references/candidates.rs"]
 mod candidates;
+#[path = "postgres_references/staging.rs"]
+mod staging;
 #[path = "postgres_support/catalog_store.rs"]
 mod catalog_store;
 #[path = "postgres_references/guard.rs"]

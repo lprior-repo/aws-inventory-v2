@@ -107,3 +107,24 @@ pub(crate) async fn projection_edges_for(
     snapshot.finish().await?;
     Ok(edges)
 }
+
+/// Simulate the server deadline passing for a fixture with one in-flight
+/// scope. The claim API uses PostgreSQL time, independent of caller time.
+pub(crate) async fn expire_single_lease(
+    pool: &PgPool,
+    sweep: &inventory_engine::inventory::SweepId,
+    generation: i64,
+    token: Option<&[u8]>,
+) -> TestResult<()> {
+    let expired = sqlx::query(
+        "UPDATE work_queue SET lease_until=0 WHERE sweep_id=$1 AND state=1 \
+         AND generation=$2 AND token IS NOT DISTINCT FROM $3 AND lease_until>0",
+    )
+    .bind(sweep.as_str())
+    .bind(generation)
+    .bind(token)
+    .execute(pool)
+    .await?;
+    assert_eq!(expired.rows_affected(), 1, "expected one leased scope");
+    Ok(())
+}

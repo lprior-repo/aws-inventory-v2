@@ -2,7 +2,7 @@ format = 1
 service = "s3files"
 
 [[step]]
-id = "bucket"
+id = "setup_bucket"
 service = "s3"
 operation = "CreateBucket"
 kind = ""
@@ -10,7 +10,7 @@ kind = ""
 Bucket = "inventory-seed-s3-files"
 
 [[step]]
-id = "role"
+id = "setup_role"
 service = "iam"
 operation = "CreateRole"
 kind = ""
@@ -35,7 +35,7 @@ kind = "AWS::S3Files::FileSystem"
 identity = "fileSystemArn"
 [step.input]
 bucket = "arn:aws:s3:::inventory-seed-s3-files"
-roleArn = { from = "role", path = "Role.Arn" }
+roleArn = { from = "setup_role", path = "Role.Arn" }
 clientToken = "inventory-seed-s3-files"
 
 [[step]]

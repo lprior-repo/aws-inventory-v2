@@ -32,7 +32,7 @@ async fn retained_executor_reuses_cooldown_and_refuses_overlapping_jobs() -> Tes
     assert!(matches!(
         result,
         Err(ApiError::RetryExhausted { kind: RetryKind::Transient, message })
-            if message.contains("server retry directive")
+            if message.contains("wait") && message.contains("server retry directive")
     ));
     assert!(matches!(quota.begin_job(), Err(ApiError::Exhausted(_))));
     drop(first);
@@ -107,7 +107,7 @@ async fn valid_retry_after_retains_quota_until_its_cooldown_expires() -> TestRes
     assert!(matches!(
         result,
         Err(ApiError::RetryExhausted { kind: RetryKind::Transient, message })
-            if message.contains("server retry directive")
+            if message.contains("valid retry hint") && message.contains("server retry directive")
     ));
     drop(executor);
 

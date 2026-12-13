@@ -16,6 +16,7 @@ pub struct FreshnessRow {
     pub has_parent: bool,
     pub scope: String,
     pub outcome: &'static str,
+    pub age_ms: u64,
     pub age: String,
     pub last_complete: String,
 }
@@ -66,6 +67,7 @@ fn row(scope: &ScopeFreshness) -> FreshnessRow {
             scope.account, scope.region, scope.service, scope.operation
         ),
         outcome: scope.outcome.as_str(),
+        age_ms: scope.age_ms,
         age: format_age(scope.age_ms),
         last_complete: scope
             .complete_age_ms
@@ -165,6 +167,7 @@ mod tests {
                     has_parent: false,
                     scope: "111111111111/us-east-1 ec2:DescribeVpcs".to_owned(),
                     outcome: "partial",
+                    age_ms: 120_000,
                     age: "2m".to_owned(),
                     last_complete: "1h 00m".to_owned(),
                 },
@@ -177,6 +180,7 @@ mod tests {
                     has_parent: false,
                     scope: "111111111111/us-east-1 ec2:DescribeVpcs".to_owned(),
                     outcome: "failed",
+                    age_ms: 1_000,
                     age: "1s".to_owned(),
                     last_complete: "never".to_owned(),
                 },

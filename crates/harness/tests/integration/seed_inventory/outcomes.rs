@@ -33,7 +33,7 @@ fn contradicts(stored: &str, probed: &str) -> bool {
     )
 }
 
-pub(super) async fn violations(pool: &PgPool) -> TestResult<Vec<String>> {
+pub(super) async fn coverage(pool: &PgPool) -> TestResult<(usize, Vec<String>)> {
     let probes = probe_report(&runtime::workspace().join("catalog/emulator-probe.report"))?;
     let rows: Vec<(Vec<u8>, String, Option<String>)> =
         sqlx::query_as("SELECT scope_key,outcome,detail FROM inventory.scope_outcomes")
@@ -63,5 +63,5 @@ pub(super) async fn violations(pool: &PgPool) -> TestResult<Vec<String>> {
     if matched == 0 {
         violations.push("no stored scope matched any probe report entry".to_owned());
     }
-    Ok(violations)
+    Ok((matched, violations))
 }

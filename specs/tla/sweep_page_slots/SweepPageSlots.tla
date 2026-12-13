@@ -2,23 +2,17 @@
 (***************************************************************************
 Model of sweep page-slot reservation, successor reserve and claim coalescing.
 
-Source (all paths under crates/sweep/src/execution/):
-  shared.rs:290-333    PageSlots: fleet's single semaphore, or standalone's
-                       primary pool plus reserved successor pool
-  shared.rs:308-309    CLAIM_BATCH = 16, CLAIM_COALESCE = 10ms
-  shared.rs:313-369    reserve(): cancel-biased acquire, try_acquire_many,
-                       coalesce wait, Reservation{permit, count}
-  shared.rs:371-380    Reservation::split(1)
-  draining.rs:163-176  may_claim(): cancel gate before a claim starts
-  draining.rs:178-224  claim(): reserve -> store claim -> over-claim check
-                       -> split one permit per admitted lease
-  draining/admission.rs:182-190  advance_page(): non-blocking successor acquire,
-                                  idle-primary borrow, sequential fallback
-  draining/admission.rs:254,269  transfer_permit(): ownership transfer
-  draining/admission.rs:80-131   settle(): lease permit lives until settle ends
-  draining/settlement.rs:4-41    settle_batch / drain: cancel drops futures and
-                                  releases owned leases
-  scheduler.rs:44-93   try_claim(): claim awaited while in-flight pages poll
+The fleet uses a single semaphore (SuccessorReserve = 0). The split pool
+variant exercises the optional successor reserve in the test harness.
+Standalone collection has no semaphore and is modeled in SweepScheduler.
+
+Source under crates/sweep/src/execution/
+  shared.rs                 PageSlots, reserve, Reservation::split,
+                            CLAIM_BATCH = 16 and CLAIM_COALESCE = 10 ms
+  draining.rs               may_claim, claim and permit assignment
+  draining/admission.rs     advance_page, transfer_permit and settle
+  draining/settlement.rs    cancellation drops futures and releases leases
+  scheduler.rs              try_claim polls work while acquiring leases
 
 Permits are indistinguishable, so each worker's holdings are counts. Workers
 are the two claim loops of one account (one executor, hence one global cancel

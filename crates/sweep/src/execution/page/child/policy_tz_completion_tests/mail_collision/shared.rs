@@ -8,7 +8,7 @@ async fn given_identical_workmail_native_child_ids_when_one_actual_producer_reti
         "m-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "m-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     ];
-    let mut user_facets = Vec::new();
+    let mut user_history = Vec::new();
     for round in 0..3 {
         scenario.sweep = SweepId::new(format!("tz-mail-shared-native-identities-{round}"))?;
         scenario
@@ -109,18 +109,27 @@ async fn given_identical_workmail_native_child_ids_when_one_actual_producer_reti
             }
             scenario.assert_edges(&kind, "FOR_ENTITY", edges).await?;
         }
-        assert_shared_facets(&scenario, &organizations, retired, &mut user_facets).await?;
+        assert_shared_facets(&scenario, &organizations, retired, &mut user_history).await?;
     }
     Ok(())
 }
 
-type FacetSnapshot = (String, String, String, String, Vec<u8>, Vec<u8>);
+type SourceHistory = (
+    String,
+    String,
+    String,
+    String,
+    Vec<u8>,
+    Vec<u8>,
+    String,
+    i64,
+);
 
 async fn assert_shared_facets(
     scenario: &Scenario<'_, '_>,
     organizations: &[&str],
     retired: bool,
-    user_facets: &mut Vec<FacetSnapshot>,
+    user_history: &mut Vec<SourceHistory>,
 ) -> TestResult {
     let reader = scenario.reader().await?;
     type Row = (String, String, String, String, String, String, Vec<u8>);
@@ -225,24 +234,43 @@ async fn assert_shared_facets(
         expected_keys.sort();
         assert_eq!(keys, expected_keys);
     }
-    // Retiring a user removes the parent link. The independent child
-    // scopes received no further complete observations, so only the exact
-    // previously recorded user facets may remain detached.
-    let facets: Vec<FacetSnapshot> = sqlx::query_as(
-        "SELECT f.account,f.region,f.kind,f.id,f.source_key,f.record
-         FROM resource_facets f LEFT JOIN resource_parents p
-           ON (p.child_account,p.child_region,p.child_kind,p.child_id,p.scope_key)
-            = (f.account,f.region,f.kind,f.id,f.source_key)
-         WHERE f.kind IN ('AWS::ApiOnly::WorkMailAlias','AWS::ApiOnly::WorkMailEntityGroup','AWS::ApiOnly::WorkMailMailboxPermission')
-           AND (p.parent_kind IS NULL OR (NOT $1 AND p.parent_kind='AWS::ApiOnly::WorkMailUser'))
-         ORDER BY f.account,f.region,f.kind,f.id,f.source_key"
-    ).bind(retired).fetch_all(&reader).await?;
-    if user_facets.is_empty() {
-        assert!(!retired);
-        assert_eq!(facets.len(), organizations.len() * 3);
-        *user_facets = facets;
+    // A missing user prevents its child listings from running. Under the
+    // ResourceObservation authority rule we can drop the link to a deleted
+    // user, but cannot infer a complete negative result for a child listing.
+    // Check the exact previous producer, bytes, sweep and miss count.
+    let history = |owner: Option<&'static str>| {
+        sqlx::query_as::<_, SourceHistory>(
+            "SELECT f.account,f.region,f.kind,f.id,f.source_key,f.record,
+                    s.observed_sweep,s.missing_complete
+             FROM resource_facets f
+             LEFT JOIN resource_scopes s ON
+                (s.account,s.region,s.kind,s.id,s.scope_key) =
+                (f.account,f.region,f.kind,f.id,f.source_key)
+             LEFT JOIN resource_parents p ON
+                (p.child_account,p.child_region,p.child_kind,p.child_id,p.scope_key) =
+                (f.account,f.region,f.kind,f.id,f.source_key)
+             WHERE f.kind IN ('AWS::ApiOnly::WorkMailAlias',
+                              'AWS::ApiOnly::WorkMailEntityGroup',
+                              'AWS::ApiOnly::WorkMailMailboxPermission')
+               AND p.parent_kind IS NOT DISTINCT FROM $1::text
+             ORDER BY f.account,f.region,f.kind,f.id,f.source_key",
+        )
+        .bind(owner)
+        .fetch_all(&reader)
+    };
+    let linked = history(Some("AWS::ApiOnly::WorkMailUser")).await?;
+    let detached = history(None).await?;
+    if retired {
+        assert!(linked.is_empty());
+        assert_eq!(detached, *user_history);
     } else {
-        assert_eq!(&facets, user_facets);
+        assert!(detached.is_empty());
+        assert_eq!(linked.len(), 6);
+        if user_history.is_empty() {
+            *user_history = linked;
+        } else {
+            assert_eq!(linked, *user_history);
+        }
     }
     reader.close().await;
     Ok(())

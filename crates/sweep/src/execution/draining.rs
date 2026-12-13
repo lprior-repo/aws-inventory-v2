@@ -37,15 +37,14 @@ pub(super) async fn drain_work(
 ) -> Result<SweepSummary, SweepError> {
     let executor = context.bootstrap.executor;
     let slice_exhausted = std::sync::atomic::AtomicBool::new(false);
-    let machine_bound = super::descriptors::machine_bound(
-        super::descriptors::soft_open_files(),
-        super::descriptors::local_port_range(),
-    );
+    // Worker configuration controls standalone parallelism. Fleet work is
+    // additionally gated by its explicitly configured shared page slots.
+    let max_in_flight = shared::scheduler_width(context.page_slots);
     let workers = context
         .bootstrap
         .config
         .account_execution_workers
-        .min(machine_bound);
+        .min(max_in_flight);
     let mut summary = if workers == 1 {
         let owned = admission::Owned::default();
         run_worker(
@@ -56,7 +55,7 @@ pub(super) async fn drain_work(
             Worker {
                 ledger: &owned,
                 all: std::slice::from_ref(&owned),
-                concurrency: machine_bound,
+                concurrency: max_in_flight,
                 activity: None,
             },
         )
@@ -67,7 +66,7 @@ pub(super) async fn drain_work(
             sweep,
             budget,
             &slice_exhausted,
-            machine_bound,
+            max_in_flight,
             workers,
         )
         .await?
@@ -198,23 +197,35 @@ async fn claim(
     let metrics = &context.bootstrap.metrics;
     metrics.claim_timed(waiting, claiming, leases.is_empty());
     metrics.claimed(leases.len());
-    let (depth, in_flight) = admission::queue_report(
-        leases.first().and_then(|lease| lease.pending_work()),
-        all_owned.iter().fold(0_usize, |total, owned| {
-            total.saturating_add(owned.in_flight())
-        }),
-        leases.len(),
-    );
-    context.progress.queue(depth, in_flight);
+    if context.progress.enabled() {
+        let (depth, in_flight) = admission::queue_report(
+            leases.first().and_then(|lease| lease.pending_work()),
+            all_owned.iter().fold(0_usize, |total, owned| {
+                total.saturating_add(owned.in_flight())
+            }),
+            leases.len(),
+        );
+        context.progress.queue(depth, in_flight);
+    }
+    if leases.is_empty() {
+        return Ok(admitted);
+    }
     if leases.len() > usize::from(reservation.count) {
         settle_owned(context.store, leases.into_iter()).await?;
         return Err(SweepError::Operation(
             "store returned more work than reserved",
         ));
     }
-    for lease in leases {
+    let ids = match owned.admit_batch(&leases) {
+        Ok(ids) => ids,
+        Err(error) => {
+            settle_owned(context.store, leases.into_iter()).await?;
+            return Err(error);
+        }
+    };
+    for (id, lease) in ids.zip(leases) {
         admitted.push(Admitted {
-            id: owned.admit(&lease),
+            id,
             lease,
             permit: reservation.split(),
         });
@@ -232,9 +243,16 @@ pub(super) fn add_writes(
     summary: &mut SweepSummary,
     other: SweepSummary,
 ) -> Result<(), SweepError> {
+    add_resource_writes(summary, other.resource_writes)
+}
+
+pub(super) fn add_resource_writes(
+    summary: &mut SweepSummary,
+    resource_writes: u64,
+) -> Result<(), SweepError> {
     summary.resource_writes = summary
         .resource_writes
-        .checked_add(other.resource_writes)
+        .checked_add(resource_writes)
         .ok_or(SweepError::Operation("resource counter overflow"))?;
     Ok(())
 }

@@ -510,11 +510,6 @@ pub fn compare(bookmark: &Bookmark, current: &Row) -> ResourceComparison {
     {
         lifecycle.push(format!("Last changed: {before} → {after}"));
     }
-    let now: Vec<_> = current
-        .tags
-        .iter()
-        .map(|t| (t.key.clone(), t.value.clone()))
-        .collect();
     let current_complete = current
         .tag_observation
         .is_some_and(|o| o.coverage == inventory_core::inventory::TagCoverage::Complete)
@@ -524,14 +519,26 @@ pub fn compare(bookmark: &Bookmark, current: &Row) -> ResourceComparison {
             "Tag comparison unavailable: one observation is incomplete or unobserved.".into(),
         );
     } else {
+        use std::collections::HashSet;
+
+        let now: HashSet<(&str, &str)> = current
+            .tags
+            .iter()
+            .map(|tag| (tag.key.as_str(), tag.value.as_str()))
+            .collect();
+        let before: HashSet<(&str, &str)> = bookmark
+            .tags
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
         for (k, v) in &bookmark.tags {
-            if !now.contains(&(k.clone(), v.clone())) {
+            if !now.contains(&(k.as_str(), v.as_str())) {
                 properties.push(format!("Tag removed/changed: {k}={v}"));
             }
         }
-        for (k, v) in &now {
-            if !bookmark.tags.contains(&(k.clone(), v.clone())) {
-                properties.push(format!("Tag added/changed: {k}={v}"));
+        for tag in &current.tags {
+            if !before.contains(&(tag.key.as_str(), tag.value.as_str())) {
+                properties.push(format!("Tag added/changed: {}={}", tag.key, tag.value));
             }
         }
     }
@@ -785,6 +792,54 @@ mod tests {
                 .any(|p| p.contains("incomplete or unobserved")),
             "should note incomplete tag evidence"
         );
+    }
+
+    #[test]
+    fn compare_preserves_tag_change_order_and_duplicate_reports() {
+        let row = Row {
+            tag_observation: Some(inventory_read::model::StoredTagObservation {
+                coverage: inventory_core::inventory::TagCoverage::Complete,
+                observed_at_ms: 0,
+                last_complete_at_ms: None,
+            }),
+            tags: vec![
+                inventory_read::model::ResourceTag {
+                    key: "added".into(),
+                    value: "3".into(),
+                },
+                inventory_read::model::ResourceTag {
+                    key: "added".into(),
+                    value: "3".into(),
+                },
+                inventory_read::model::ResourceTag {
+                    key: "a".into(),
+                    value: "2".into(),
+                },
+            ],
+            ..row_with_id("bucket/a")
+        };
+        let mut bookmark = Bookmark::from(&row);
+        bookmark.tags_complete = true;
+        bookmark.tags = vec![
+            ("a".into(), "1".into()),
+            ("missing".into(), "2".into()),
+            ("missing".into(), "2".into()),
+            ("a".into(), "1".into()),
+        ];
+
+        let expected: Vec<String> = [
+            "Tag removed/changed: a=1",
+            "Tag removed/changed: missing=2",
+            "Tag removed/changed: missing=2",
+            "Tag removed/changed: a=1",
+            "Tag added/changed: added=3",
+            "Tag added/changed: added=3",
+            "Tag added/changed: a=2",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        assert_eq!(compare(&bookmark, &row).properties, expected);
     }
 
     fn row_with_id(id: &str) -> Row {

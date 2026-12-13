@@ -244,9 +244,23 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
         .await?
         .ok_or("independently owned child deleted")?;
     assert_eq!(first_seen(&pool).await?, original_seen);
-    // Listing the parent cannot prove absence for the independent detail
-    // scope. Keep its facet until two complete misses of that scope.
+    // Retiring the parent detaches the link. Its child's detail scope has
+    // supplied no evidence of absence yet.
     assert_eq!(child.name.as_deref(), Some("parent-two"));
+    assert_eq!(
+        field(&state(&pool, &catalog).await?.0, 3)?,
+        Some(Value::Text("parent-two".to_owned()))
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM resource_parents WHERE parent_id=$1 AND child_id=$2"
+        )
+        .bind(PARENT_TWO)
+        .bind(PORTAL)
+        .fetch_one(&pool)
+        .await?,
+        0
+    );
     parent_detail(&reopened, &catalog, &two, "two-miss-once", 2, None, 8).await?;
     assert_eq!(
         field(&state(&pool, &catalog).await?.0, 3)?,
@@ -255,7 +269,7 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
     parent_detail(&reopened, &catalog, &two, "two-miss-twice", 3, None, 10).await?;
     let child = crate::test_store::projection_resource(&reopened, &key()?)
         .await?
-        .ok_or("independently owned child deleted after detail misses")?;
+        .ok_or("surviving parent's child deleted")?;
     assert_eq!(child.name.as_deref(), Some("parent-one"));
     assert_eq!(
         field(&state(&pool, &catalog).await?.0, 3)?,

@@ -1,7 +1,7 @@
 use super::*;
 #[test]
 fn embedded_baseline_preserves_all_343_exact_operation_mappings() -> TestResult {
-    let map = SOURCE.compile(&Exceptions::builtin())?;
+    let map = baseline_map()?;
     assert_eq!(map.operations().len(), 343);
     let actual = digest(
         map.operations()
@@ -24,7 +24,7 @@ fn embedded_baseline_preserves_all_343_exact_operation_mappings() -> TestResult 
 
 #[test]
 fn embedded_baseline_preserves_191_canonical_cfn_kinds() -> TestResult {
-    let map = SOURCE.compile(&Exceptions::builtin())?;
+    let map = baseline_map()?;
     assert_eq!(map.entries().len(), 191);
     assert!(map.entries().iter().all(
         |entry| matches!(&entry.target, KindTarget::Mapped { kind, .. } if kind == &entry.cfn_type)
@@ -49,7 +49,7 @@ fn embedded_baseline_preserves_191_canonical_cfn_kinds() -> TestResult {
 
 #[test]
 fn embedded_baseline_preserves_all_131_api_only_reasons() -> TestResult {
-    let map = SOURCE.compile(&Exceptions::builtin())?;
+    let map = baseline_map()?;
     assert_eq!(map.api_only().len(), 131);
     let actual = digest(
         map.api_only()
@@ -66,7 +66,7 @@ fn embedded_baseline_preserves_all_131_api_only_reasons() -> TestResult {
 
 #[test]
 fn embedded_baseline_preserves_all_59_exact_scalar_relationships() -> TestResult {
-    let map = SOURCE.compile(&Exceptions::builtin())?;
+    let map = baseline_map()?;
     assert_eq!(map.relations().len(), 59);
     let actual = digest(
         map.relations()

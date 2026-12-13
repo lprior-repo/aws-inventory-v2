@@ -110,6 +110,7 @@ pub(super) async fn insert_mode(
     let bindings: Vec<_> = works.iter().map(|work| work.bindings.as_slice()).collect();
     let contexts: Vec<_> = works.iter().map(|work| work.context.as_slice()).collect();
     let unavailable: Vec<_> = works.iter().map(WorkSpec::is_region_unavailable).collect();
+    let priorities: Vec<_> = works.iter().map(WorkSpec::early_start).collect();
     let authority_keys: Vec<_> = works
         .iter()
         .map(|work| {
@@ -137,6 +138,7 @@ pub(super) async fn insert_mode(
         .bind(&unavailable)
         .bind(observed_at)
         .bind(WorkSpec::REGION_UNAVAILABLE_DETAIL)
+        .bind(&priorities)
         .execute(&mut **tx)
         .await?;
     Ok(())
@@ -145,14 +147,18 @@ pub(super) async fn insert_mode(
 // Keep the fresh query free of any historical subplan while sharing the
 // ordinality and exclusion handling with the historical insert.
 macro_rules! seed_query {
-    ($priority:literal) => {
+    ($history:literal, $last_complete:literal, $early_start:literal) => {
         concat!(
             "WITH inserted AS (
-             INSERT INTO work_queue(sweep_id,scope_key,authority_key,token,bindings,context,state,generation,lease_until,last_complete)
+             INSERT INTO work_queue(sweep_id,scope_key,authority_key,token,bindings,context,state,generation,lease_until,last_complete,early_start)
              SELECT $1,k,a,t,b,c,CASE WHEN unavailable THEN 2 ELSE 0 END,0,0,",
-            $priority,
-            " FROM UNNEST($2::bytea[],$3::bytea[],$4::bytea[],$5::bytea[],$6::bytea[],$7::bool[])
-                 WITH ORDINALITY AS u(k,a,t,b,c,unavailable,ordinal)
+            $last_complete,
+            ",",
+            $early_start,
+            " FROM UNNEST($2::bytea[],$3::bytea[],$4::bytea[],$5::bytea[],$6::bytea[],$7::bool[],$10::bool[])
+                 WITH ORDINALITY AS u(k,a,t,b,c,unavailable,priority,ordinal)",
+            $history,
+            "
              ORDER BY ordinal
              ON CONFLICT DO NOTHING RETURNING scope_key,state
          )
@@ -163,11 +169,14 @@ macro_rules! seed_query {
     };
 }
 
-const WITHOUT_HISTORY: &str = seed_query!("-1");
+const WITHOUT_HISTORY: &str = seed_query!("", "-1", "priority");
 const HISTORICAL: &str = seed_query!(
-    "CASE WHEN NOT unavailable THEN COALESCE((
-        SELECT MAX(observed_at) FROM scope_outcomes WHERE scope_key=k AND outcome='complete'
-    ),-1) ELSE -1 END"
+    "LEFT JOIN LATERAL (
+             SELECT MAX(observed_at) AS observed FROM scope_outcomes
+             WHERE NOT unavailable AND scope_key=k AND outcome='complete'
+         ) history ON true",
+    "CASE WHEN NOT unavailable THEN COALESCE(history.observed,-1) ELSE -1 END",
+    "priority AND history.observed IS NULL"
 );
 
 #[cfg(test)]

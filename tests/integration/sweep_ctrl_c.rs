@@ -1,5 +1,7 @@
 #![cfg(all(feature = "sweep", unix))]
 
+mod startup;
+
 use anyhow::{Context, Result, ensure};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair};
@@ -60,6 +62,10 @@ impl Fixture {
     }
 
     fn spawn(&self, peer: &Peer, resume: bool) -> Result<Child> {
+        self.spawn_with(peer, if resume { &["--resume"] } else { &[] })
+    }
+
+    fn spawn_with(&self, peer: &Peer, args: &[&str]) -> Result<Child> {
         let mut command = Command::new(env!("CARGO_BIN_EXE_aws-inventory"));
         command
             .env_clear()
@@ -84,10 +90,8 @@ impl Fixture {
             .arg("--ca-bundle")
             .arg(&peer.ca)
             .args(["--account-execution-workers", "2"]);
-        if resume {
-            command.arg("--resume");
-        }
         command
+            .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -219,6 +223,7 @@ struct Peer {
 
 #[derive(Clone, Copy)]
 enum PeerBehavior {
+    Observe,
     Stall,
     Respond,
 }
@@ -374,6 +379,11 @@ async fn serve_connection(
 ) -> Result<()> {
     let mut tls = acceptor.accept(stream).await?;
     let request = read_request(&mut tls).await?;
+    if matches!(behavior, PeerBehavior::Observe) {
+        stalled
+            .try_send(request.action()?.to_owned())
+            .context("startup observer full or closed")?;
+    }
     match request.action()? {
         "GetCallerIdentity" => {
             ensure!(
@@ -403,7 +413,9 @@ async fn serve_connection(
                         .context("stall observer dropped")?;
                     std::future::pending::<Result<()>>().await
                 }
-                PeerBehavior::Respond => respond(&mut tls, empty_instances()).await,
+                PeerBehavior::Respond | PeerBehavior::Observe => {
+                    respond(&mut tls, empty_instances()).await
+                }
             }
         }
         action => anyhow::bail!("unexpected production AWS operation {action}"),

@@ -5,8 +5,8 @@
 \* commit/batching/leases.rs).
 \*
 \* Queue state codes (schema/shared.rs:27 work_queue.state):
-\*   0 = Pending  (claimable when unleased)      lease.rs:14  "state=0"
-\*   1 = Leased   (claimed, lease_until active)  lease.rs:14  "state=1 AND lease_until<=..."
+\*   0 = Pending  (claimable when unleased)      lease.rs claim_query! "state=0"
+\*   1 = Leased   (claimed, lease_until active)  lease.rs claim_query! "state=1 AND lease_until<=..."
 \*   2 = Done     (terminal; lease_until = 0)    work.rs:76, queue.rs:10, pages.rs:15, terminal.rs:20
 \*
 \* Abstractions (details in README.md): one lease per worker; each claim, renew,
@@ -66,7 +66,7 @@ Held(w) == hl[w].on
 
 \* Fence shared by renew, release, commit and finish: the row is still leased
 \* under exactly this worker's generation and token.
-\* (lease.rs:256, validation.rs:7, batching/leases.rs:9, summary.rs:33-37, summary.rs:56)
+\* (lease.rs validate, validation.rs:7, batching/leases.rs:9, summary.rs:33-37, summary.rs:56)
 FenceOK(w) ==
     /\ Held(w)
     /\ st[hl[w].item] = Leased
@@ -116,14 +116,27 @@ Tick ==
     /\ clock' = clock + 1
     /\ UNCHANGED <<st, gen, agen, until, tok, hl, cgen>>
 
-\* CLAIM (lease.rs:14, 20-21, claim_rows 151-175, decode 202-216).
+\* lease.rs claim_query! uses one statement clock for all candidates.
+DeadlineDue(deadline, now) == deadline <= now
+StrictlyPast(deadline, now) == deadline < now
+ClaimCandidate(w, i) ==
+    st[i] = Pending \/ (st[i] = Leased /\ DeadlineDue(until[i], ClaimClock(w)))
+
+\* Characterize the excluded rows independently of the SQL's positive filter.
+\* A lease exactly at the deadline is no longer live.
+ClaimSetExact ==
+    \A w \in Workers, i \in Items :
+        ~ClaimCandidate(w, i) <=>
+            (st[i] = Done \/ (st[i] = Leased /\ ClaimClock(w) < until[i]))
+
+\* CLAIM (lease.rs claim_rows and decode).
 \* Eligible: state=0, or state=1 with lease_until <= now (claim clock).
 \* Effect: state=1, generation+1, authority_generation=generation,
 \* lease_until = now + lease. The DB clock represents statement_timestamp()
 \* sampled once after authorization; statement execution and waits are not modeled.
 Claim(w, i) ==
     /\ ~Held(w)
-    /\ (st[i] = Pending \/ (st[i] = Leased /\ until[i] <= ClaimClock(w)))
+    /\ ClaimCandidate(w, i)
     /\ gen[i] < MaxGen
     /\ st'    = [st    EXCEPT ![i] = Leased]
     /\ gen'   = [gen   EXCEPT ![i] = gen[i] + 1]

@@ -264,6 +264,11 @@ impl EndpointCache {
                         let expires = now
                             .checked_add(ttl)
                             .ok_or(SweepError::Operation("endpoint lease expiry overflow"))?;
+                        // The TTL starts before discovery. The leader must reject
+                        // stale results just as waiters and later cache hits do.
+                        if expires <= Instant::now() {
+                            return Err(SweepError::Operation("endpoint expired during discovery"));
+                        }
                         Ok(Lease {
                             endpoint: Arc::from(url),
                             expires,

@@ -1,10 +1,38 @@
 use crate::overlay::{self, OverlayClass};
+use crate::overlay::{OperationName, ServiceOverlay};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn operation<'a>(
+    policies: &'a [ServiceOverlay],
+    service: &str,
+    name: &str,
+) -> Result<&'a crate::overlay::OperationOverlay, Box<dyn std::error::Error>> {
+    policies
+        .iter()
+        .find(|policy| policy.service() == service)
+        .and_then(|policy| policy.operations().get(&OperationName::new(name).ok()?))
+        .ok_or_else(|| format!("missing policy {service}/{name}").into())
+}
 
 #[test]
 fn public_registry_dispositions_cover_every_pinned_d_f_service_and_operation() -> TestResult {
     let policies = overlay::embedded()?;
+    const FLEET_ADVISOR_RETIRED: &str = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: End of support notice: On May 20, 2026, Amazon Web Services will end support for Amazon Web Services DMS Fleet Advisor;.";
+    for name in [
+        "DescribeFleetAdvisorCollectors",
+        "DescribeFleetAdvisorDatabases",
+    ] {
+        let plan = operation(&policies, "database-migration-service", name)?;
+        assert_eq!(plan.class, Some(OverlayClass::Defer), "{name}");
+        assert_eq!(
+            plan.defer_reason.as_deref(),
+            Some(FLEET_ADVISOR_RETIRED),
+            "{name}"
+        );
+        assert_eq!(plan.items, None, "{name}");
+        assert_eq!(plan.identity, None, "{name}");
+    }
     let mut total = 0;
     let mut callable = 0;
     for (service, expected_count) in [
@@ -92,6 +120,6 @@ fn public_registry_dispositions_cover_every_pinned_d_f_service_and_operation() -
         }
     }
     assert_eq!(total, 2077);
-    assert_eq!(callable, 246);
+    assert_eq!(callable, 244);
     Ok(())
 }

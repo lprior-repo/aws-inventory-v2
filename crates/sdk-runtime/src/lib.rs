@@ -28,7 +28,20 @@ pub use response_metadata::{
 };
 pub use stats::Statistics;
 pub use transport::{
-    BodyLimitError, DEFAULT_CONNECT_TIMEOUT, DEFAULT_MAX_CONNECTIONS, HttpClientOptions,
-    IDLE_TIMEOUT_RANGE, shared_http_client,
+    BodyLimitError, DEFAULT_CONNECT_TIMEOUT, HttpClientOptions, IDLE_TIMEOUT_RANGE,
+    shared_http_client,
 };
 pub use wire_presence::{WirePresence, WirePresenceInterceptor, WireProtocol, wire_presence};
+
+#[cfg(test)]
+#[track_caller]
+fn check_eq<T: std::fmt::Debug + PartialEq>(actual: T, expected: T) -> std::io::Result<()> {
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!(
+            "{} expected {expected:?}, got {actual:?}",
+            std::panic::Location::caller()
+        )))
+    }
+}

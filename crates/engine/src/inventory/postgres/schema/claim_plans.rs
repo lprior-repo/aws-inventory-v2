@@ -6,6 +6,8 @@ use sqlx::{AssertSqlSafe, Connection, PgConnection, Row};
 
 #[path = "claim_plans/dense.rs"]
 mod dense;
+#[path = "claim_plans/property.rs"]
+mod property;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 

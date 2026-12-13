@@ -26,11 +26,7 @@ impl Batch {
     }
 
     pub fn push(&mut self, envelope: Box<Envelope>, options: Options) -> Result<(), Box<Envelope>> {
-        let key = (
-            envelope.item.lease().sweep().as_str().to_owned(),
-            envelope.item.lease().scope().clone(),
-        );
-        if self.scopes.contains(&key) || self.items.len() >= options.max_batch_pages {
+        if self.items.len() >= options.max_batch_pages {
             return Err(envelope);
         }
         let mut counts = self.counts;
@@ -39,7 +35,13 @@ impl Batch {
         {
             return Err(envelope);
         }
-        self.scopes.insert(key);
+        let key = (
+            envelope.item.lease().sweep().as_str().to_owned(),
+            envelope.item.lease().scope().clone(),
+        );
+        if !self.scopes.insert(key) {
+            return Err(envelope);
+        }
         self.counts = counts;
         let Envelope { item, delivery, .. } = *envelope;
         self.items.push(item);

@@ -1,0 +1,329 @@
+# Configuration	TLC exit	Expected first diagnostic (excluding Error:)
+cadence/Scheduler.no-stop-check.expect-violation.cfg	12	Invariant NoRunAfterStop is violated.
+cadence/Scheduler.uninterruptible-sleep.expect-violation.cfg	11	Deadlock reached.
+cadence/Shutdown.classify-incomplete.expect-violation.cfg	12	Invariant DrainIncompleteInterrupted is violated.
+cadence/Shutdown.no-admit-check.expect-violation.cfg	12	Invariant NoWorkAfterStop is violated.
+cadence_scheduler/CandidateSpacing.cfg	12	Invariant NextDueNotBeforeCompletion is violated.
+catalog_bootstrap_receipt/CachedOldReach.cfg	12	Invariant NeverEmbedsOld is violated.
+catalog_bootstrap_receipt/FailureAfterCatalogReach.cfg	12	Invariant NeverFailedAfterCatalog is violated.
+catalog_bootstrap_receipt/FreshBeforeManifestReach.cfg	12	Invariant NeverEmbedsIncompleteNew is violated.
+catalog_bootstrap_receipt/MissingManifest.cfg	12	Invariant SuccessIsCoherent is violated.
+catalog_bootstrap_receipt/SuccessReach.cfg	12	Invariant NeverSucceeded is violated.
+catalog_file_publication/CatalogFilePublicationNoOpReach.cfg	12	Invariant MatchingNoOpUnreachable is violated.
+catalog_file_publication/CatalogFilePublicationOrphanReach.cfg	12	Invariant OrphanBusyUnreachable is violated.
+catalog_file_publication/CatalogFilePublicationStaleNegative.cfg	12	Invariant NoStaleRename is violated.
+closed_sweep_seed/NoExclusionOnlyClosure.cfg	12	Invariant NoExclusionOnlyClosure is violated.
+closed_sweep_seed/NoMixedRejectionReceipt.cfg	12	Invariant NoMixedRejectionReceipt is violated.
+closed_sweep_seed/NoOrdinaryClosure.cfg	12	Invariant NoOrdinaryClosure is violated.
+closed_sweep_seed/NoReplayReceipt.cfg	12	Invariant NoReplayReceipt is violated.
+closed_sweep_seed/PartialApply.cfg	12	Invariant CompletedQueueFrozen is violated.
+closed_sweep_seed/Reopen.cfg	12	Invariant CompletedQueueFrozen is violated.
+cmdb-ui/Lifecycle.bug-no-disconnect.expect-violation.cfg	13	Temporal property NoStuckLoading was violated.
+cmdb-ui/Panel.bug-no-disconnect.expect-violation.cfg	11	Deadlock reached.
+cmdb-ui/Panel.bug-no-gen-filter.expect-violation.cfg	12	Invariant NoStaleApply is violated.
+cmdb-ui/Protocol.bug-no-accept-drain.expect-violation.cfg	12	Invariant NoStaleApply is violated.
+cmdb_map_history/ClearRejected.cfg	12	Invariant RejectionPreservesHistory is violated.
+cmdb_map_history/KeepOverflow.cfg	12	Invariant BoundedHistory is violated.
+cmdb_map_history/LoseBack.cfg	12	Invariant RejectionPreservesHistory is violated.
+cmdb_map_history/NeverBlankWithHistory.cfg	12	Invariant NeverBlankWithHistory is violated.
+cmdb_map_history/NeverEvicts.cfg	12	Invariant NeverEvicts is violated.
+cmdb_map_history/NeverRestoredWithHistory.cfg	12	Invariant NeverRestoredWithHistory is violated.
+cmdb_map_history/NeverSelfBack.cfg	12	Invariant NeverSelfBack is violated.
+cmdb_map_history/PushRejected.cfg	12	Invariant RejectionPreservesHistory is violated.
+cmdb_map_history/WrongEviction.cfg	12	Invariant AcceptedPushKeepsNewest is violated.
+cmdb_ui_states/EstateState_observation.cfg	12	Invariant NoFailedWhileLoading is violated.
+cmdb_ui_states/EstateState_split.cfg	12	Invariant NoCursorBeforeFirstEstate is violated.
+cmdb_ui_states/EstateState_superseded.cfg	13	Action property NoFirstEstateAfterSupersession is violated.
+cmdb_ui_states/InvestigationPanel_gen0.cfg	13	Temporal property LiveLoading was violated.
+cmdb_ui_states/InvestigationPanel_silent.cfg	13	Temporal property LiveLoading was violated.
+cmdb_ui_states/OperationsPanel.cfg	12	Invariant NoRefusal is violated.
+cmdb_ui_states/OperationsPanel_no_retry.cfg	13	Temporal property LiveLoading was violated.
+commit-locking/CommitGate.bug_lock_order.expect-violation.cfg	11	Deadlock reached.
+commit-locking/CommitGate.bug_no_settle_recheck.expect-violation.cfg	12	Invariant NoLostDrain is violated.
+commit-locking/CommitGate.detector_reachable.expect-violation.cfg	12	Invariant NoAbortReached is violated.
+commit-locking/ReferenceWorkspace.stale.expect-violation.cfg	12	Invariant PageIsolation is violated.
+commit-locking/ReplayClaims.bug_unfenced_renew.expect-violation.cfg	12	Invariant MutualOwnership is violated.
+commit-locking/SchemaBootstrap.bug_fresh_overwrite.expect-violation.cfg	12	Invariant DigestAgreement is violated.
+commit-locking/SchemaBootstrap.bug_publish_early.expect-violation.cfg	12	Invariant ReadyComplete is violated.
+control_job_lifecycle/StatusExpiryReach.cfg	12	Invariant NoExpiredRunningObservation is violated.
+control_job_lifecycle/StatusHideRunning.cfg	12	Invariant StatusMatchesPersistedRunning is violated.
+control_job_lifecycle/StatusRecoveryReach.cfg	12	Invariant NoRecoveredQueuedObservation is violated.
+control_job_lifecycle/StatusReleasedReach.cfg	12	Invariant NoReleasedRunningObservation is violated.
+control_job_monitor/AbortFirst.cfg	12	Invariant DoneWins is violated.
+control_job_monitor/InterruptQuery.cfg	12	Invariant PollSettles is violated.
+control_report_receipt/EarlyReceipt.cfg	12	Invariant ReceiptVerified is violated.
+control_report_receipt/FailurePrefix.cfg	12	Invariant NoFailurePrefix is violated.
+control_report_receipt/SkipFlush.cfg	12	Invariant ReceiptVerified is violated.
+control_report_receipt/SuccessReach.cfg	12	Invariant NoSuccessfulReceipt is violated.
+control_retry_restart/ClaimWithRetire.cfg	13	Action property RetireSeparately is violated.
+control_retry_restart/DropCancelEvent.cfg	12	Invariant RunningCancelHasEvent is violated.
+control_retry_restart/ReachProgress.cfg	12	Invariant NoRetireThenOtherClaim is violated.
+control_retry_restart/ReachQueued.cfg	12	Invariant NoQueuedExhaustedAfterLower is violated.
+control_retry_restart/ReachRunningCancel.cfg	12	Invariant NoRunningCancel is violated.
+control_retry_restart/SkipRetire.cfg	13	Action property ClaimWithinBudget is violated.
+control_retry_restart/StaleRecovery.cfg	13	Action property RecoverWithNewBudget is violated.
+credentials-transport/TransportAdmission.pass-through-bug.expect-violation.cfg	12	Invariant NoStrandedWaiter is violated.
+credentials_cache/CredentialsCache_FinishWindow.cfg	12	Invariant FinishWindow is violated.
+credentials_cache/CredentialsCache_SkewLag.cfg	12	Invariant NoExpiredServe is violated.
+emulator_ready_owner/BudgetCleanupReach.cfg	12	Invariant NoBudgetCleanup is violated.
+emulator_ready_owner/PartialLineFault.cfg	12	Invariant ReadyWitness is violated.
+emulator_ready_owner/ReadyIsNotAlive.cfg	12	Invariant NoReadyAfterExit is violated.
+emulator_ready_owner/SkipExitCheckFault.cfg	12	Invariant ReadyWitness is violated.
+endpoint_lease_cache/expired.cfg	12	Invariant NoExpiredFreshResponse is violated.
+export_checkpoint/ExportCheckpoint_abort_on_drop.cfg	13	Action property WaiterDropPreservesPublication is violated.
+export_checkpoint/ExportCheckpoint_overwrite.cfg	13	Action property NoOverwrite is violated.
+export_checkpoint/ExportCheckpoint_reach_detached.cfg	12	Invariant NoDetachedCompletion is violated.
+export_checkpoint/ExportCheckpoint_reach_hard_stop.cfg	12	Invariant NoHardStopAfterLink is violated.
+export_checkpoint/ExportCheckpoint_reach_io_error.cfg	12	Invariant NoWorkerErrorAfterLink is violated.
+export_checkpoint/ExportCheckpoint_tail.cfg	12	Invariant WriterTracksCursor is violated.
+export_checkpoint_receipt/EarlySuccess.cfg	12	Invariant SuccessRequiresDirSync is violated.
+export_checkpoint_receipt/ReachNew.cfg	12	Invariant NoFailedNewResume is violated.
+export_checkpoint_receipt/ReachOld.cfg	12	Invariant NoFailedOldResume is violated.
+export_checkpoint_receipt/ReachSuccess.cfg	12	Invariant NoSuccess is violated.
+export_checkpoint_receipt/SkipData.cfg	12	Invariant AdvertisedDataSynced is violated.
+export_checkpoint_receipt/SkipFlush.cfg	12	Invariant AdvertisedTempFlushed is violated.
+fleet/FleetCoordination.coordinator-fence.expect-violation.cfg	12	Invariant Safety is violated.
+fleet/FleetCoordination.quota-leak.expect-violation.cfg	12	Invariant Safety is violated.
+fleet/FleetCoordination.work-lease-fence.expect-violation.cfg	12	Invariant Safety is violated.
+fleet/FleetCredentialsHarness.evict-loading.expect-violation.cfg	12	Invariant Safety is violated.
+fleet/FleetDeadlineObserver.broken-drop.expect-violation.cfg	12	Invariant Safety is violated.
+fleet/FleetOrchestration.cancellation-start.expect-violation.cfg	12	Invariant Safety is violated.
+fleet/FleetOrchestration.duplicate-outcome.expect-violation.cfg	12	Invariant Safety is violated.
+fleet/FleetService.stale-finish.expect-violation.cfg	12	Invariant Safety is violated.
+fleet_account_deadline/DropAmbiguity.cfg	12	Invariant AmbiguityPreserved is violated.
+fleet_daemon_cleanup/EarlyRelease.cfg	12	Invariant ReleaseAfterJoin is violated.
+fleet_daemon_cleanup/ErrorPrecedence.cfg	12	Invariant ExitMatches is violated.
+fleet_daemon_cleanup/PublishedPoolFailure.cfg	12	Invariant NoPublishedThenPoolFailure is violated.
+fleet_daemon_cleanup/SkipDrain.cfg	12	Invariant CleanupAttempted is violated.
+fleet_lease/FleetLease_overlap.cfg	12	Invariant AtMostOneWriter is violated.
+fleet_lease/FleetLease_reclaim.cfg	12	Invariant AtMostOneWriter is violated.
+fleet_lease/FleetLease_retained.cfg	12	Invariant RetainedRespected is violated.
+fleet_monitor_join_receipts/Early.cfg	12	Invariant DrainAll is violated.
+fleet_page_admission/SharedPageAdmission.cancel-fanout.expect-violation.cfg	12	Invariant CancellationIsAccountLocal is violated.
+fleet_page_admission/SharedPageAdmission.shared-cap.expect-violation.cfg	12	Invariant SharedCapacityBound is violated.
+fleet_parallel/FleetParallel_overbook.cfg	12	Invariant WindowBounds is violated.
+fleet_source_cells/FleetSourceCells_DoubleInit.cfg	12	Invariant SingleInit is violated.
+fleet_source_cells/FleetSourceCells_EvictPinned.cfg	12	Invariant PinnedResident is violated.
+fleet_source_cells/FleetSourceCells_Reach.cfg	12	Invariant NoReachableCapacityFailure is violated.
+fleet_target_cells/freshness.cfg	12	Invariant ObserveNoOldConfig is violated.
+fleet_target_cells/wrapper.cfg	12	Invariant CallerWrapper is violated.
+fleet_worker_unwind/NoGuard.cfg	12	Invariant BeforeJoined is violated.
+fleet_worker_unwind/NoGuardLaunch.cfg	12	Invariant NoExtraRunner is violated.
+fleet_worker_unwind/Reach.cfg	12	Invariant Witness is violated.
+fleet_worker_unwind/ReachFault.cfg	12	Invariant MutantTerminalWitness is violated.
+graph_clear_vs_copy/ClearLimitReach.cfg	12	Invariant NoObservedClearLimit is violated.
+graph_clear_vs_copy/CopyIncompleteReach.cfg	12	Invariant NoObservedCopyIncomplete is violated.
+graph_clear_vs_copy/DirtyCopy.cfg	12	Invariant NoCopyBeforeEmpty is violated.
+graph_clear_vs_copy/FalseEmptyProbe.cfg	12	Invariant NoCopyBeforeEmpty is violated.
+graph_clear_vs_copy/RollbackDeletes.cfg	13	Temporal property EventuallyAcknowledged was violated.
+graph_clear_vs_copy/SourceCopyOver.cfg	13	Temporal property EventuallyAcknowledged was violated.
+graph_rebuild_caller/GraphRebuildCaller_offline.cfg	12	Invariant SuccessNotOffline is violated.
+graph_rebuild_caller/GraphRebuildCaller_stale.cfg	12	Invariant SuccessUsesFreshState is violated.
+graph_rebuild_page_budget/overbound.cfg	13	Temporal property EventuallyAcknowledged was violated.
+graph_rebuild_page_budget/overbound_reach.cfg	12	Invariant IncompleteReachability is violated.
+harness/FixtureDatabase.forceprune.expect-violation.cfg	12	Invariant NoPruneKillsConnected is violated.
+harness/ProxyLifecycle.biased.expect-violation.cfg	12	Invariant NoLateSpawn is violated.
+harness/ProxyLifecycle.noabort.expect-violation.cfg	11	Deadlock reached.
+harness/Publication.linkbeforesync.expect-violation.cfg	12	Invariant NoTornName is violated.
+harness/Publication.nolock.expect-violation.cfg	12	Invariant MutualExclusion is violated.
+harness/Publication.overwrite.expect-violation.cfg	13	Action property ReceiptStable is violated.
+harness_e2e_keep/Enter.cfg	12	Invariant RetainNeedsReceipt is violated.
+harness_e2e_keep/Reach.cfg	12	Invariant RetainDespiteChildFailureUnreachable is violated.
+harness_e2e_keep/SignalError.cfg	12	Invariant RetainNeedsReceipt is violated.
+harness_postgres_owner/HarnessPostgresOwner_cleanup_negative.cfg	12	Invariant CleanupFailureRecorded is violated.
+harness_postgres_owner/HarnessPostgresOwner_removal_reachable.cfg	12	Invariant NoSuccessfulRemoval is violated.
+harness_runtime_receipt/HarnessRuntimeReceiptSkipReap.cfg	12	Invariant DeadlineAfterReap is violated.
+head_to_head_stop/Early.cfg	12	Invariant StartedReturnSettled is violated.
+head_to_head_stop/IgnoreCleanup.cfg	12	Invariant ReadyGate is violated.
+head_to_head_stop/Reach.cfg	12	Invariant NoReadyAfterCutoff is violated.
+iam_artifact_install/CrashWitness.cfg	12	Invariant NoInterruptedMixedGeneration is violated.
+iam_artifact_install/RollbackFailureWitness.cfg	12	Invariant NoRollbackFailure is violated.
+iam_artifact_install/SkipRestore.cfg	12	Invariant CleanFailureRestores is violated.
+incremental_projection/EarlyAck.cfg	12	Invariant AckNeedsComplete is violated.
+incremental_projection/FailedFinish.cfg	12	Invariant NoFailedAfterGraphComplete is violated.
+incremental_projection/Partial.cfg	12	Invariant NoPartialFailure is violated.
+incremental_projection/Retry.cfg	12	Invariant NoRetrySuccess is violated.
+inventory-writer/Writer.fence.expect-violation.cfg	12	Invariant ResourceInvariants is violated.
+inventory-writer/Writer.fleet.expect-violation.cfg	12	Invariant ResourceInvariants is violated.
+inventory-writer/WriterBatch.ambiguous-replay.expect-violation.cfg	12	Invariant NoDuplicateWrites is violated.
+investigation_field_session/FallbackReachable.cfg	12	Invariant FallbackUnreachable is violated.
+investigation_field_session/ForeignLabels.cfg	12	Invariant LabelsMatch is violated.
+investigation_field_session/RetryReachable.cfg	12	Invariant RetryUnreachable is violated.
+investigation_field_session/StaleVisible.cfg	12	Invariant VisibleIsCurrent is violated.
+memory_queue/RegionExclusionCountLate.cfg	12	Invariant SummaryExact is violated.
+memory_queue/RegionExclusionDropOrdinary.cfg	12	Invariant SummaryExact is violated.
+memory_queue/RegionExclusionMixedReach.cfg	12	Invariant MixedTerminalUnreachable is violated.
+memory_shadow_publish/LateStopSuccess.cfg	12	Invariant NoLateStopSuccess is violated.
+memory_shadow_publish/NoFreshness.cfg	12	Invariant SameAccountFreshness is violated.
+memory_shadow_publish/RaceCommit.cfg	12	Invariant PublishedOnlyOnCommitOutcome is violated.
+memory_shadow_publish/RivalRejected.cfg	12	Invariant NoRejectedRival is violated.
+memory_shadow_publish/SkipVerification.cfg	12	Invariant AllOrNone is violated.
+memory_shadow_publish/UnknownDurable.cfg	12	Invariant NoUnknownDurable is violated.
+native_snapshot/LivePageDelivery_early.cfg	12	Invariant ReceiptRequiresFinish is violated.
+native_snapshot/LivePageDelivery_reach.cfg	12	Invariant NoSuccessfulReceipt is violated.
+native_snapshot/NativeSnapshot_ignore_nonce.cfg	12	Invariant CursorBinding is violated.
+native_snapshot/NativeSnapshot_reinsert_error.cfg	12	Invariant PostTakeErrorExhausts is violated.
+operations_queue_receipt/current.cfg	12	Invariant ActionMatchesCurrent is violated.
+operations_queue_receipt/partial.cfg	12	Invariant ActionMatchesCurrent is violated.
+operations_queue_receipt/reach.cfg	12	Invariant NoOldAfterError is violated.
+operations_queue_receipt/retained.cfg	12	Invariant NoCurrentAvailableAfterRoundTrip is violated.
+operations_row_binding/EpochNoGuard.cfg	12	Invariant ContextUnchanged is violated.
+operations_row_binding/RebindingNoGuard.cfg	12	Invariant ScopeUnchanged is violated.
+overlay_publication/OverlayPublicationAbandonedTemp.cfg	12	Invariant NoAbandonedMarker is violated.
+overlay_publication/OverlayPublicationCrashRecovers.cfg	13	Temporal property CrashRecovers was violated.
+overlay_publication/OverlayPublicationTorn.cfg	12	Invariant ArtifactAlwaysCoherent is violated.
+overlay_set_publish/Early.cfg	12	Invariant Ordered is violated.
+overlay_set_publish/Partial.cfg	12	Invariant NoPrefixOnFailure is violated.
+overlay_set_publish/Report.cfg	12	Invariant NoInstalledSetWithoutReport is violated.
+overlay_set_publish/Stale.cfg	12	Invariant NoRemoveFailureAfterFiles is violated.
+package_archive_receipt/AfterHashFailureReach.cfg	12	Invariant NeverFailedAfterHash is violated.
+package_archive_receipt/EarlyReplaceMutation.cfg	12	Invariant FailurePreservesArchive is violated.
+package_archive_receipt/MixedCaptureReach.cfg	12	Invariant NeverMixedCapture is violated.
+package_archive_receipt/PartialPublishReach.cfg	12	Invariant NeverFailedAfterManifest is violated.
+package_archive_receipt/PrematureReceiptMutation.cfg	12	Invariant SuccessHasVerifiedPersist is violated.
+package_archive_receipt/PrematureSameBytes.cfg	12	Invariant SuccessHasVerifiedPersist is violated.
+package_archive_receipt/RereadMutation.cfg	12	Invariant TempFromCapture is violated.
+package_archive_receipt/SuccessReach.cfg	12	Invariant NeverSuccess is violated.
+package_archive_receipt/UnverifiedMutation.cfg	12	Invariant SuccessHasVerifiedPersist is violated.
+postgres_commit_receipt/EarlySuccess.cfg	12	Invariant SuccessKnownDurable is violated.
+postgres_commit_receipt/FinalAttemptReachable.cfg	12	Invariant LastAttemptUnreachable is violated.
+postgres_commit_receipt/LostAckReachable.cfg	12	Invariant NoCommittedButError is violated.
+postgres_commit_receipt/RetryLostAck.cfg	12	Invariant AtMostOneCommitSubmission is violated.
+postgres_commit_receipt/SkipRollback.cfg	12	Invariant RetryStartsClean is violated.
+postgres_sweep_completion/EarlyPublish.cfg	12	Invariant VisibleOnlyAfterCommit is violated.
+postgres_sweep_completion/ExcludedReachable.cfg	12	Invariant NoExcludedSuccess is violated.
+postgres_sweep_completion/HistoricalTimestampReach.cfg	12	Invariant NoHistoricalTimestampAhead is violated.
+postgres_sweep_completion/IgnoreAuthority.cfg	12	Invariant CurrentAuthorityComplete is violated.
+postgres_sweep_completion/IncludeHistory.cfg	12	Invariant EndFromQueue is violated.
+postgres_sweep_completion/RollbackReachable.cfg	12	Invariant NoRollbackAfterMark is violated.
+probe_child_frontier/depth_examination.cfg	12	Invariant DeadBudgetExaminationUnreachable is violated.
+probe_child_frontier/hard_ancestor_skip.cfg	12	Invariant HardAncestorSkipUnreachable is violated.
+probe_child_frontier/premature_loop.cfg	12	Invariant NoUnexaminedLiveFrontier is violated.
+probe_child_frontier/short_loop.cfg	12	Invariant NoUnexaminedLiveFrontier is violated.
+projection_outbox/ProjectionOutboxDest_mut_split_ack.cfg	13	Temporal property RebuildPersisted was violated.
+projection_outbox/ProjectionOutboxGroupAck.expect-violation.cfg	12	Invariant NoUnsentGroupAck is violated.
+projection_outbox_capacity/DoubleCount.cfg	12	Invariant ExactDecisionAndAck is violated.
+projection_outbox_capacity/Exact.cfg	12	Invariant NoExactCap is violated.
+projection_outbox_capacity/ExactCap.cfg	12	Invariant ExactDecisionAndAck is violated.
+projection_outbox_capacity/Local.cfg	12	Invariant NoLocalPromotion is violated.
+projection_outbox_capacity/Rotate.cfg	12	Invariant NoRotatedReceipt is violated.
+projection_outbox_capacity/StaleAck.cfg	12	Invariant ExactDecisionAndAck is violated.
+proxy_owner/ProxyOwner_acceptfail.cfg	12	Invariant NoOwnerError is violated.
+reader_watchdog/no_cleanup_guarantee.cfg	13	Temporal property ConfirmedCleanupEventually was violated.
+reader_watchdog/no_retry_reachable.cfg	12	Invariant RetryReachability is violated.
+reader_watchdog/no_rollback.cfg	12	Invariant SuccessRequiresRollbackAndClose is violated.
+resource_observation/Cfg_MissOnlyOnComplete.cfg	13	Action property MissOnlyOnComplete is violated.
+resource_observation/Cfg_NoLiveIncompleteScope.cfg	12	Invariant NoDeleteWithLiveIncompleteScope is violated.
+resource_observation/Cfg_ObservedNotDeleted.cfg	12	Invariant ObservedNotDeleted is violated.
+resource_observation/Cfg_ObservedZeroMissing.cfg	12	Invariant ObservedKeepsZeroMissing is violated.
+resource_observation/ReachDeletion.cfg	12	Invariant NoDeletion is violated.
+resource_observation/RetirementCascadeNoAlternateParent.cfg	12	Invariant ForcedMissGrounded is violated.
+resource_observation/RetirementCascadeNoPrefix.cfg	12	Invariant UncertainLiveRowsSurvive is violated.
+resource_observation/RetirementCascadeOldSources.cfg	12	Invariant ForcedMissGrounded is violated.
+resource_observation/RetirementCascadeOldSurvivors.cfg	12	Invariant UncertainLiveRowsSurvive is violated.
+retirement_scope_evidence/IgnorePrefixFault.cfg	12	Invariant ExactScopeOutcome is violated.
+retirement_scope_evidence/NoUnmarkedRetirement.cfg	12	Invariant NoUnmarkedRetirement is violated.
+retirement_scope_evidence/RequireCompletedFault.cfg	12	Invariant ExactScopeOutcome is violated.
+retirement_scope_evidence/RetirementAbortReach.cfg	12	Invariant NoStagedRetirementAbort is violated.
+saved_workspace/limit_known_bad.cfg	12	Invariant NoUneditedViewLost is violated.
+saved_workspace/nocas.cfg	12	Invariant NoLostCAS is violated.
+saved_workspace/torn.cfg	12	Invariant NoTornTarget is violated.
+saved_workspace_receipt/ConflictEdit.cfg	12	Invariant NoConflictEditRetained is violated.
+saved_workspace_receipt/FalseSaved.cfg	12	Invariant SavedFeedbackHasStoredFilter is violated.
+saved_workspace_receipt/IdenticalRetry.cfg	12	Invariant NoUnpersistedNoOp is violated.
+saved_workspace_receipt/OrdinaryEdit.cfg	12	Invariant NoOrdinaryErrorWithUnsavedEdit is violated.
+saved_workspace_receipt/WholeSnapshot.cfg	12	Invariant NoSecondEditFlushesFirst is violated.
+schema_state/SchemaInstall_mut_overwrite.cfg	13	Action property NoOverwrite is violated.
+schema_state/SchemaInstall_mut_publishfirst.cfg	12	Invariant ReadyComplete is violated.
+scope_coverage_reader/ScopeCoverage_empty.cfg	12	Invariant NoEmptyFilterWitness is violated.
+scope_coverage_reader/ScopeCoverage_new_snapshot.cfg	12	Invariant SameSnapshot is violated.
+scope_coverage_reader/ScopeCoverage_omitted.cfg	12	Invariant NoOmittedRowWitness is violated.
+scope_coverage_reader/ScopeCoverage_raw.cfg	12	Invariant LatestAndPersistentAge is violated.
+scope_coverage_reader/ScopeCoverage_totals.cfg	12	Invariant SummaryIndependence is violated.
+scope_member_retirement/ScopeMemberRetirement_count_partial.cfg	13	Action property CompleteMissOnly is violated.
+scope_member_retirement/ScopeMemberRetirement_no_alternative.cfg	12	Invariant NoForceWithAlternative is violated.
+scope_member_retirement/ScopeMemberRetirement_no_observed.cfg	12	Invariant NoForceWhenObserved is violated.
+scope_member_retirement/ScopeMemberRetirement_reach.cfg	12	Invariant NeverForce is violated.
+seed_step_publication/DependencyFault.cfg	12	Invariant AcceptedDependency is violated.
+seed_step_publication/DuplicateFault.cfg	12	Invariant UniqueAccepted is violated.
+seed_step_publication/EffectReach.cfg	12	Invariant NoRejectedEffect is violated.
+seed_step_publication/PartialReach.cfg	12	Invariant NoPartialReport is violated.
+seed_step_publication/RetryFault.cfg	12	Invariant Bounds is violated.
+seed_step_publication/SequentialFault.cfg	12	Invariant SequentialStops is violated.
+serve_account_admission/Contention.cfg	12	Invariant NoSeedContention is violated.
+serve_account_admission/DistinctReach.cfg	12	Invariant NoConcurrentDifferentAccounts is violated.
+serve_account_admission/HintDrift.cfg	12	Invariant NoHintDrift is violated.
+serve_account_admission/NoFence.cfg	12	Invariant OneActivePerAccount is violated.
+serve_cadence_handoff/NoFreshSeedConflict.cfg	12	Invariant NoFreshSeedConflict is violated.
+serve_cadence_handoff/NoMissingOnRequired.cfg	12	Invariant NoMissingOnRequired is violated.
+serve_cadence_handoff/NoObservedIdChange.cfg	12	Invariant NoObservedIdChange is violated.
+snapshot_publication/Cancel.cfg	12	Invariant NoAbortAfterDispatch is violated.
+snapshot_publication/SkipSync.cfg	12	Invariant CompleteBeforeLink is violated.
+snapshot_temp_owner/RetryCheckFirstExists.cfg	12	Invariant NoExistsWithoutLock is violated.
+snapshot_temp_owner/RetryCheckFirstStale.cfg	12	Invariant NoAdmissionToPresent is violated.
+snapshot_temp_owner/RetryReachBusyVisible.cfg	12	Invariant NoBusyAfterLinkWitness is violated.
+snapshot_temp_owner/RetryReachExists.cfg	12	Invariant NoAlreadyExistsWitness is violated.
+snapshot_temp_owner/SnapshotTempOwner_lock.cfg	12	Invariant ActiveOwnsLock is violated.
+snapshot_temp_owner/SnapshotTempOwner_reach_orphan.cfg	12	Invariant NoOrphanRestart is violated.
+snapshot_temp_owner/SnapshotTempOwner_reach_overlap.cfg	12	Invariant NoDetachedOverlap is violated.
+snapshot_temp_owner/SnapshotTempOwner_shared.cfg	12	Invariant LiveOwnsTemp is violated.
+snapshot_temp_owner/SnapshotTempOwner_unsealed.cfg	12	Invariant LiveOwnsTemp is violated.
+sql_policy_lexer/SqlPolicyLexer_witness.cfg	12	Invariant OracleOK is violated.
+sweep-execution/DiscoveryLeases.expired-cache.expect-violation.cfg	12	Invariant Safety is violated.
+sweep-execution/MetricsControl.stale-exit.expect-violation.cfg	12	Invariant ExitAfterPhases is violated.
+sweep-execution/MetricsControl.unsaturated-counter.expect-violation.cfg	12	Invariant Safety is violated.
+sweep-execution/SweepExecution.stale-write.expect-violation.cfg	12	Invariant Safety is violated.
+sweep_child_seed/DuplicateAfterContinuationReach.cfg	12	Invariant NoDuplicateAfterContinuation is violated.
+sweep_child_seed/EarlyChild.cfg	12	Invariant VisibleWithParent is violated.
+sweep_child_seed/OverwriteChild.cfg	12	Invariant FirstCommittedPayload is violated.
+sweep_child_seed/OverwriteCursor.cfg	12	Invariant ProgressNeverReset is violated.
+sweep_child_seed/RollbackReach.cfg	12	Invariant NoRollback is violated.
+sweep_page_slots/SweepPageSlots_WF.cfg	13	Temporal property PermitsReturned was violated.
+sweep_page_slots/SweepPageSlots_small_WF.cfg	13	Temporal property PermitsReturned was violated.
+sweep_release_receipt/DropReleaseError.cfg	12	Invariant ReceiptExact is violated.
+sweep_release_receipt/DroppedCallerCancel.cfg	12	Invariant CallerCancelsOnError is violated.
+sweep_release_receipt/EraseWorkError.cfg	12	Invariant ReceiptExact is violated.
+sweep_release_receipt/LaterAfterError.cfg	12	Invariant NoLaterAfterError is violated.
+sweep_release_receipt/PriorErrorBeatsTimeout.cfg	12	Invariant ReceiptExact is violated.
+sweep_release_receipt/StopOnError.cfg	12	Invariant ReceiptExact is violated.
+sweep_release_receipt/SwapFirst.cfg	12	Invariant ReceiptExact is violated.
+sweep_scheduler/SweepScheduler_admit_after_error.cfg	12	Invariant NoAdmitAfterError is violated.
+sweep_session/SeedGuardMutant.cfg	12	Invariant AtMostOneActive is violated.
+sweep_slice_cancellation/LateControl.cfg	12	Invariant NoLateAllow is violated.
+sweep_slice_cancellation/MissingGuard.cfg	12	Invariant CancellationSkipsSample is violated.
+sweep_slice_latch/SourceResetWitness.cfg	12	Invariant NoReset is violated.
+sweep_slice_latch/StickyLatePermissionWitness.cfg	12	Invariant NoLatePermission is violated.
+topology_impact_delivery/CandidateIdle.cfg	12	Invariant NeverRootIdle is violated.
+topology_impact_delivery/CandidateSuccess.cfg	12	Invariant NeverCanCopy is violated.
+topology_impact_delivery/SourceCopy.cfg	12	Invariant NoStaleCopy is violated.
+topology_impact_delivery/SourceStatus.cfg	12	Invariant TracingHasWorker is violated.
+ui_drain_projection/append-reach.cfg	12	Invariant NeverAppendAfter is violated.
+ui_drain_projection/reset-reach.cfg	12	Invariant NeverResetAppend is violated.
+ui_drain_projection/retain.cfg	12	Invariant Exact is violated.
+ui_drain_projection/stale.cfg	12	Invariant Exact is violated.
+ui_drain_projection/wrong-order.cfg	12	Invariant Exact is violated.
+ui_loaded_tsv/ByteLimited.cfg	12	Invariant NoByteTruncation is violated.
+ui_loaded_tsv/CopyEmpty.cfg	12	Invariant ReceiptMatches is violated.
+ui_loaded_tsv/CountBeforeBytes.cfg	12	Invariant ReceiptMatches is violated.
+ui_loaded_tsv/NoRoom.cfg	12	Invariant NoNonemptyPageWithoutCopy is violated.
+ui_loaded_tsv/RefreshPending.cfg	12	Invariant NoPendingOldCopy is violated.
+ui_loaded_tsv/RowLimited.cfg	12	Invariant NoOnlyRowTruncation is violated.
+ui_loaded_tsv/SkipOversize.cfg	12	Invariant WholePrefix is violated.
+ui_loaded_tsv/StopEarly.cfg	12	Invariant LongestPrefix is violated.
+ui_worker_shutdown/keep_receiver.cfg	13	Temporal property StopsJoin was violated.
+ui_worker_shutdown/queue_reach.cfg	12	Invariant NoFullQueueWitness is violated.
+ui_worker_shutdown/skip_wake.cfg	13	Temporal property StopsJoin was violated.
+work-queue/WorkQueue.memory-crash.expect-violation.cfg	12	Invariant NoWorkLost is violated.
+work-queue/WorkQueue.stale-fence.expect-violation.cfg	12	Invariant NoStaleEffect is violated.
+work_queue_lease/WorkQueueLease.strict-expiry.expect-violation.cfg	12	Invariant ClaimSetExact is violated.
+work_queue_lease/WorkQueueLease_historical_replacement.cfg	13	Action property ServerLiveLeaseNotReplaced is violated.
+work_queue_lease/WorkQueueLease_historical_resume.cfg	13	Action property ServerLiveLeaseNotResumed is violated.
+work_queue_lease/WorkQueueLease_skew.cfg	12	Invariant NoTwoBelievedLiveLeases is violated.
+writer_account_barrier/coupled.cfg	13	Action property WaitDoesNotSettle is violated.
+writer_account_barrier/flush.cfg	12	Invariant PublishPrecedence is violated.
+writer_account_barrier/forget.cfg	12	Invariant UnknownSticks is violated.
+writer_account_barrier/lost.cfg	12	Invariant NotificationRetained is violated.
+writer_account_barrier/reach_after_timeout.cfg	12	Invariant NotReachedBackendAfterTimeout is violated.
+writer_account_barrier/reach_other.cfg	12	Invariant NotReachedNonTarget is violated.
+writer_account_barrier/reach_precedence.cfg	12	Invariant NotReachedFlushBeatsCollectError is violated.
+writer_owner/WriterOwner_mut_skip_join.cfg	12	Invariant ReturnedImpliesJoined is violated.

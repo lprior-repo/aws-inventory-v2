@@ -49,6 +49,10 @@ async fn mutations_without_claim_are_refused_before_contacting_the_server() -> T
         name: None,
         content_hash: [0; 32],
     };
+    assert!(matches!(
+        graph.try_create_isolated(std::slice::from_ref(&row)).await,
+        Err(GraphError::ProjectionNotClaimed)
+    ));
     let upsert = graph
         .upsert_node(&row)
         .await

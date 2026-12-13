@@ -136,7 +136,7 @@ fn page_size_at_either_bound_is_accepted() -> TestResult {
 fn default_idle_pool_size_is_independent_of_machine_connection_capacity() -> TestResult {
     let (idle_timeout, pool_idle_per_host) = pool_settings(&config())?;
     assert_eq!(idle_timeout, Duration::from_secs(90));
-    assert_eq!(pool_idle_per_host, DEFAULT_POOL_IDLE_PER_HOST);
+    assert_eq!(pool_idle_per_host, usize::MAX);
     Ok(())
 }
 

@@ -237,9 +237,11 @@ impl Deployed {
     /// Deployed rows matching `filter`, in table order.
     pub(super) fn matching<'a>(&'a self, filter: &'a Filter) -> impl Iterator<Item = &'a Row> {
         let mut text = String::new();
+        let mut query = filter.query.clone();
+        query.make_ascii_lowercase();
         self.rows
             .iter()
-            .filter(move |row| matches(row, filter, &mut text))
+            .filter(move |row| matches(row, filter, &query, &mut text))
     }
 }
 
@@ -317,8 +319,8 @@ fn count(len: usize) -> u64 {
 
 /// The table filter: exact account, Region and kind; ASCII case-insensitive
 /// text anywhere in `name id kind`, as the stored-row search matched; exact
-/// tag key with an optional exact value. `text` is scratch space.
-fn matches(row: &Row, filter: &Filter, text: &mut String) -> bool {
+/// tag key with an optional exact value. `text` and `query` are lowercase ASCII.
+fn matches(row: &Row, filter: &Filter, query: &str, text: &mut String) -> bool {
     filter
         .account
         .as_ref()
@@ -328,7 +330,7 @@ fn matches(row: &Row, filter: &Filter, text: &mut String) -> bool {
             .as_ref()
             .is_none_or(|region| *region == row.region)
         && filter.kind.as_ref().is_none_or(|kind| *kind == row.kind)
-        && (filter.query.is_empty() || {
+        && (query.is_empty() || {
             text.clear();
             for (index, field) in [&row.name, &row.id, &row.kind].into_iter().enumerate() {
                 if index > 0 {
@@ -336,7 +338,8 @@ fn matches(row: &Row, filter: &Filter, text: &mut String) -> bool {
                 }
                 text.push_str(field);
             }
-            contains_ignore_ascii_case(text, &filter.query)
+            text.make_ascii_lowercase();
+            text.contains(query)
         })
         && filter.tag.as_ref().is_none_or(|tag| {
             row.tags.iter().any(|stored| {
@@ -347,13 +350,6 @@ fn matches(row: &Row, filter: &Filter, text: &mut String) -> bool {
                         .is_none_or(|value| *value == stored.value)
             })
         })
-}
-
-fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
-    haystack
-        .as_bytes()
-        .windows(needle.len())
-        .any(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
 }
 
 #[cfg(test)]

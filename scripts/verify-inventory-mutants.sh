@@ -17,7 +17,7 @@ run_suite() {
     cargo mutants -j 1 -o "$out/$name" "$@"
 }
 if [[ ${1:-all} != engine ]]; then
-    run_suite transport 7 -p inventory-sdk-runtime -f crates/sdk-runtime/src/transport.rs \
+    run_suite transport 7 -p inventory-sdk-runtime -f crates/sdk-runtime/src/transport/idle.rs -f crates/sdk-runtime/src/transport/socket.rs \
         -F 'replace PoolGeneration::retire with|replace is_admission_timeout -> bool with false|replace ensure_pool_current ->|replace == with != in IdleRegistry::finish_request|replace link_idle_origin with' \
         -C --lib -- transport
 fi

@@ -119,7 +119,8 @@ async fn create_claim_tables(connection: &mut PgConnection) -> TestResult {
             bindings bytea NOT NULL, context bytea NOT NULL, state bigint NOT NULL,
             generation bigint NOT NULL, authority_generation bigint NOT NULL,
             authority_complete bigint NOT NULL, lease_until bigint NOT NULL,
-            last_complete bigint NOT NULL, PRIMARY KEY(sweep_id,scope_key))",
+            last_complete bigint NOT NULL, early_start boolean NOT NULL DEFAULT false,
+            PRIMARY KEY(sweep_id,scope_key))",
     )
     .execute(&mut *connection)
     .await?;
@@ -129,7 +130,7 @@ async fn create_claim_tables(connection: &mut PgConnection) -> TestResult {
     .execute(&mut *connection)
     .await?;
     sqlx::query(
-        "CREATE INDEX work_queue_pending_order ON inventory.work_queue(sweep_id,last_complete,scope_key) WHERE state<>2",
+        "CREATE INDEX work_queue_pending_order ON inventory.work_queue(sweep_id,last_complete,early_start DESC,scope_key) WHERE state<>2",
     )
     .execute(&mut *connection)
     .await?;
@@ -141,7 +142,7 @@ async fn insert_work(
     sweep: &SweepId,
     scope: &ScopeKey,
 ) -> TestResult {
-    sqlx::query("INSERT INTO inventory.work_queue VALUES($1,$2,NULL,$3,'',0,0,0,0,0,-1)")
+    sqlx::query("INSERT INTO inventory.work_queue(sweep_id,scope_key,token,bindings,context,state,generation,authority_generation,authority_complete,lease_until,last_complete) VALUES($1,$2,NULL,$3,'',0,0,0,0,0,-1)")
         .bind(sweep.as_str())
         .bind(encode_scope(scope)?)
         .bind(Vec::<u8>::new())

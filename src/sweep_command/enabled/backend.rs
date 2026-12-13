@@ -7,19 +7,48 @@ use crate::postgres_store_config::{open_current, write_sweep_config_from_env};
 use anyhow::{Result, ensure};
 use inventory_aws::model_credentials::ProfileCredentials;
 use inventory_core::catalog::runtime::RuntimeCatalog;
-use inventory_engine::inventory::{CompleteCatalog, DatabaseUrl, PgStore, SchemaRegistry};
+use inventory_engine::inventory::{CompleteCatalog, DatabaseUrl, PgStore, postgres::PgStoreProbe};
 #[cfg(feature = "memory-shadow")]
 use inventory_engine::inventory::{MemorySweep, MemorySweepLimits, StageLimits};
-use inventory_sweep::SweepConfig;
+use inventory_sweep::{BootstrapCatalog, PreparedSweep, StandaloneTransport, SweepConfig};
+use inventory_writer::{Writer, WriterOptions};
+use std::{sync::Arc, time::Duration};
+use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
+
+// Share the checked, borrowed catalog with the store worker without copying
+// its bytes, decoding twice, or extending any borrows past the last owner.
+self_cell::self_cell! {
+    struct OwnedCatalog {
+        owner: Vec<u8>,
+        #[covariant]
+        dependent: CompleteCatalog,
+    }
+}
 
 pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
     let cli_started = std::time::Instant::now();
-    let bytes = read_catalog(&options.catalog)?;
-    let full_catalog = CompleteCatalog::from_bytes(&bytes)?;
+    // The CLI drives this future on the runtime's calling thread. Run the
+    // independent I/O on workers while decoding the borrowed catalog here.
+    // An invalid catalog or selector drops the workers before any schema writes.
+    let profile = options.profile.clone();
+    let region = options.region.clone();
+    // Defer reporting local database configuration errors until after selector
+    // validation, but never start a signed request with invalid settings.
+    let probe = probe_postgres(options);
+    let profile = start_input(async move {
+        Ok(ProfileCredentials::load(profile.as_deref(), region.as_deref()).await?)
+    });
+    let settings = config(options, 0, cli_started);
+    let transport = start_input(async move { Ok(StandaloneTransport::new(settings).await?) });
+    let full = Arc::new(OwnedCatalog::try_new(
+        read_catalog(&options.catalog)?,
+        |bytes| CompleteCatalog::from_bytes(bytes),
+    )?);
+    let full_catalog = full.borrow_dependent();
     let selected = if options.services.is_empty() {
         None
     } else {
-        match full_catalog.clone().select_services(&options.services) {
+        match RuntimeCatalog::clone(full_catalog).select_services(&options.services) {
             Ok(catalog) => Some(catalog),
             Err(error) => {
                 eprintln!("invalid --service: {error}");
@@ -29,30 +58,124 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
     };
     let catalog: &RuntimeCatalog<'_> = match &selected {
         Some(catalog) => catalog,
-        None => &full_catalog,
+        None => full_catalog,
     };
-    let catalog_loaded_ms = elapsed_millis(cli_started);
-    let (ready_store, credentials) =
-        tokio::try_join!(probe_postgres(options, &full_catalog), async {
-            Ok::<_, anyhow::Error>(
-                ProfileCredentials::load(options.profile.as_deref(), options.region.as_deref())
-                    .await?,
-            )
+    let catalog = BootstrapCatalog::validate(catalog, elapsed_millis(cli_started))?;
+    let store_catalog = Arc::clone(&full);
+    crate::sweep_command::control::run(async |control| {
+        let cancel = control.cancel.clone();
+        let inputs = await_inputs(
+            probe?,
+            profile,
+            options.resume,
+            transport,
+            async |credentials| {
+                // Warm the same expiring, single-flight cache used by SDK signing.
+                credentials.resolve().await?;
+                Ok(credentials)
+            },
+        );
+        let ((credentials, transport), probe) = cancel
+            .run_until_cancelled(inputs)
+            .await
+            .ok_or_else(cancelled)??;
+        let (prepared, store) = startup(
+            &cancel,
+            async {
+                Ok(
+                    PreparedSweep::from_transport(catalog, transport, &credentials, control)
+                        .await?,
+                )
+            },
+            async move { open_postgres(probe.await?, store_catalog.borrow_dependent()).await },
+        )
+        .await?;
+        let store = Arc::new(store);
+        let result = collect(&store, options, prepared, &cancel, cli_started).await;
+        let store = Arc::try_unwrap(store).map_err(|_| {
+            anyhow::anyhow!("inventory store still borrowed after sweep writer drain")
         })?;
-    let store = match ready_store {
-        Some(store) => open_current(store, &full_catalog).await?,
-        None => create_postgres(options, &full_catalog).await?,
+        store.close().await;
+        result
+    })
+    .await
+}
+
+type Input<T> = AbortOnDropHandle<Result<T>>;
+
+fn start_input<T: Send + 'static>(
+    work: impl Future<Output = Result<T>> + Send + 'static,
+) -> Input<T> {
+    AbortOnDropHandle::new(tokio::spawn(work))
+}
+
+/// A fresh run may carry a pending read-only probe into store startup.
+/// Resume requires a ready schema before even invoking a credential provider.
+async fn await_inputs<P, C, T>(
+    mut probe: Input<P>,
+    profile: Input<C>,
+    resume: bool,
+    transport: Input<T>,
+    resolve: impl AsyncFnOnce(C) -> Result<C>,
+) -> Result<((C, T), impl Future<Output = Result<P>>)> {
+    let transport = async { transport.await? };
+    let (inputs, ready) = if resume {
+        let credentials = async {
+            let (value, configured) =
+                tokio::try_join!(async { (&mut probe).await? }, async { profile.await? },)?;
+            Ok((resolve(configured).await?, value))
+        };
+        let (client, (credentials, value)) = tokio::try_join!(biased; transport, credentials)?;
+        ((credentials, client), Some(value))
+    } else {
+        // Fail fast even when the profile or provider is stalled. A known
+        // probe failure takes precedence over starting credential resolution.
+        let inputs = async {
+            let credentials = async { resolve(profile.await??).await };
+            let (client, credentials) = tokio::try_join!(biased; transport, credentials)?;
+            Ok::<_, anyhow::Error>((credentials, client))
+        };
+        tokio::pin!(inputs);
+        tokio::select! {
+            biased;
+            result = &mut probe => {
+                let value = result??;
+                (inputs.await?, Some(value))
+            }
+            result = &mut inputs => (result?, None),
+        }
     };
-    let result = collect(
-        &store,
-        options,
-        catalog,
-        &credentials,
-        catalog_loaded_ms,
-        cli_started,
-    )
-    .await;
-    store.close().await;
+    Ok((inputs, async move {
+        match ready {
+            Some(value) => Ok(value),
+            None => probe.await?,
+        }
+    }))
+}
+
+fn cancelled() -> inventory_sweep::SweepError {
+    inventory_sweep::SweepError::Api(inventory_engine::limiter::ApiError::Cancelled)
+}
+
+async fn startup<A, S: Send + 'static>(
+    cancel: &CancellationToken,
+    aws: impl Future<Output = Result<A>>,
+    store: impl Future<Output = Result<S>> + Send + 'static,
+) -> Result<(A, S)> {
+    // Registry construction and schema validation are synchronous between
+    // awaits. Run them on a separate worker so AWS can keep polling. No
+    // manifests or leases are admitted until both branches have succeeded.
+    let result = tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err(cancelled().into()),
+        result = async {
+            let store = start_input(store);
+            tokio::try_join!(biased; aws, async { store.await? })
+        } => result,
+    };
+    if result.is_err() {
+        cancel.cancel();
+    }
     result
 }
 
@@ -65,32 +188,35 @@ fn elapsed_millis(started: std::time::Instant) -> u64 {
 }
 
 async fn collect(
-    store: &PgStore,
+    store: &Arc<PgStore>,
     options: &SweepArgs,
-    catalog: &RuntimeCatalog<'_>,
-    credentials: &ProfileCredentials,
-    catalog_loaded_ms: u64,
-    phase_origin: std::time::Instant,
+    prepared: PreparedSweep<'_, '_, ProfileCredentials>,
+    _cancel: &CancellationToken,
+    _phase_origin: std::time::Instant,
 ) -> Result<std::process::ExitCode> {
     #[cfg(feature = "memory-shadow")]
     if options.memory_shadow {
-        return collect_memory_shadow(
-            store,
-            options,
-            catalog,
-            credentials,
-            catalog_loaded_ms,
-            phase_origin,
-        )
-        .await;
+        return collect_memory_shadow(store, options, prepared, _cancel, _phase_origin).await;
     }
-    let summary = crate::sweep_command::control::run(
-        catalog,
-        store,
-        config(options, catalog_loaded_ms, phase_origin),
-        credentials,
-    )
-    .await?;
+    let summary = if options.direct_page_commits {
+        prepared.run(store.as_ref()).await?
+    } else {
+        let writer = Writer::start(Arc::clone(store), WriterOptions::standalone())?;
+        let result = prepared.run(&writer.handle()).await;
+        // Even cancellation can leave accepted work behind a dropped ticket.
+        // Join both lanes before reporting the sweep or closing the pool.
+        let drained = writer.drain(Duration::from_secs(30)).await?;
+        let summary = result?;
+        ensure!(
+            drained.ambiguous_pages == 0
+                && drained.ambiguous_finishes == 0
+                && drained.aborted_pages == 0
+                && drained.aborted_finishes == 0,
+            "sweep writer drained with ambiguous or aborted work"
+        );
+        tracing::debug!(?drained, "sweep writer drained");
+        summary
+    };
     finish(store, options, summary, None).await
 }
 
@@ -98,43 +224,30 @@ async fn collect(
 async fn collect_memory_shadow(
     store: &PgStore,
     options: &SweepArgs,
-    catalog: &RuntimeCatalog<'_>,
-    credentials: &ProfileCredentials,
-    catalog_loaded_ms: u64,
+    prepared: PreparedSweep<'_, '_, ProfileCredentials>,
+    cancel: &CancellationToken,
     phase_origin: std::time::Instant,
 ) -> Result<std::process::ExitCode> {
     use inventory_engine::inventory::ProjectionState;
 
-    let config = config(options, catalog_loaded_ms, phase_origin);
-    ensure!(!config.resume && config.slice_timeout_secs.is_none());
-    let account = inventory_sweep::resolve_account(catalog, &config, credentials).await?;
-    store.validate_memory_shadow_account(&account).await?;
-    let limits = memory_shadow_limits(options)?;
-    let control = inventory_sweep::SweepControl::default();
+    ensure!(!options.resume && options.slice_timeout == 0);
+    store
+        .validate_memory_shadow_account(prepared.account())
+        .await?;
     let memory = MemorySweep::new(
-        account,
+        prepared.account().clone(),
         store.registry().clone(),
-        limits,
-        control.cancel.clone(),
+        memory_shadow_limits(options)?,
+        cancel.clone(),
     );
-    let run = crate::sweep_command::control::run_fresh_memory(
-        catalog,
-        &memory,
-        config,
-        credentials,
-        control,
-    )
-    .await?;
-    if run.cancellation.is_cancelled() {
-        run.finish().await?;
+    let mut summary = prepared.run_fresh_collection(&memory).await?;
+    if cancel.is_cancelled() {
         anyhow::bail!("memory shadow cancelled before durable publication");
     }
-    let mut summary = run.summary.clone();
     if !summary
         .outcomes
         .is_collection_complete(summary.work_remaining)
     {
-        run.finish().await?;
         eprintln!("memory_shadow_collection=incomplete durable_publication=not_started");
         return super::report(
             options,
@@ -157,20 +270,12 @@ async fn collect_memory_shadow(
         volatile_final_commit_ms
             .map_or_else(|| "unavailable".to_owned(), |value| value.to_string())
     );
-    let trace = match memory.freeze() {
-        Ok(trace) => trace,
-        Err(error) => {
-            run.finish().await?;
-            return Err(error.into());
-        }
-    };
+    let trace = memory.freeze()?;
     let rows = trace.summary().resources_observed;
     let publish_started = std::time::Instant::now();
-    let publication = store
-        .publish_memory_shadow_with_cancel(trace, &run.cancellation)
-        .await;
-    let interrupt_pending_at_ack = run.cancellation.is_cancelled();
-    run.finish().await?;
+    let publication = store.publish_memory_shadow_with_cancel(trace, cancel).await;
+    let final_commit_ms = elapsed_millis(phase_origin);
+    let interrupt_pending_at_ack = cancel.is_cancelled();
     let stats = publication?;
     let resource_writes = stats
         .resources_inserted
@@ -180,9 +285,8 @@ async fn collect_memory_shadow(
     let publish_ms = u64::try_from(publish_started.elapsed().as_millis())
         .map_err(|_| anyhow::anyhow!("memory shadow publication duration overflow"))?;
     if let Some(timing) = summary.metrics.phase_timing.as_mut() {
-        let final_commit_ms = elapsed_millis(phase_origin);
         timing.final_commit_ms = Some(final_commit_ms);
-        timing.exit_ms = final_commit_ms;
+        timing.exit_ms = elapsed_millis(phase_origin);
     }
     eprintln!(
         "memory_shadow_publication=durable_complete publish_ms={publish_ms} interrupt_pending_at_ack={interrupt_pending_at_ack}"
@@ -213,29 +317,23 @@ fn memory_shadow_limits(options: &SweepArgs) -> Result<MemorySweepLimits> {
     })
 }
 
-async fn probe_postgres(
-    options: &SweepArgs,
-    catalog: &RuntimeCatalog<'_>,
-) -> Result<Option<PgStore>> {
+fn probe_postgres(options: &SweepArgs) -> Result<Input<PgStoreProbe>> {
     let url = DatabaseUrl::parse(&options.database)?;
     let config = write_sweep_config_from_env(options.database_max_connections)?;
-    Ok(PgStore::is_ready(&url, config, catalog).await?)
+    let resume = options.resume;
+    Ok(start_input(async move {
+        let probe = PgStore::probe(&url, config).await?;
+        ensure!(
+            !resume || probe.is_ready(),
+            "cannot resume a missing inventory schema"
+        );
+        Ok(probe)
+    }))
 }
 
-async fn create_postgres(options: &SweepArgs, catalog: &CompleteCatalog<'_>) -> Result<PgStore> {
-    let url = DatabaseUrl::parse(&options.database)?;
-    let config = write_sweep_config_from_env(options.database_max_connections)?;
-    ensure!(!options.resume, "cannot resume a missing inventory schema");
-    let registry = SchemaRegistry::from_complete(catalog)?;
-    Ok(PgStore::create(&url, registry, config).await?)
-}
-
-#[cfg(test)]
-async fn open_postgres(options: &SweepArgs, catalog: &CompleteCatalog<'_>) -> Result<PgStore> {
-    match probe_postgres(options, catalog).await? {
-        Some(store) => open_current(store, catalog).await,
-        None => create_postgres(options, catalog).await,
-    }
+async fn open_postgres(probe: PgStoreProbe, catalog: &CompleteCatalog<'_>) -> Result<PgStore> {
+    let store = probe.open_or_create(catalog).await?;
+    open_current(store, catalog).await
 }
 
 fn config(

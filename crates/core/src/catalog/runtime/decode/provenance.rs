@@ -1,14 +1,15 @@
 use super::super::{CatalogSourceProvenance, ModelSourceProvenance};
 use super::metadata::{field, integer, map_field, only_fields, text};
-use super::{RuntimeCatalogError, lookup};
+use super::{FieldPositions, RuntimeCatalogError, list_value, lookup};
 use crate::record::{MapRef, ValueRef};
 use sha2::{Digest, Sha256};
 
 pub(super) fn validate_inputs(
     extension: MapRef<'_>,
+    fields: &FieldPositions,
     provenance: &CatalogSourceProvenance,
 ) -> Result<(), RuntimeCatalogError> {
-    if compiled_inputs_sha256(extension)? != provenance.reviewed_inputs_sha256 {
+    if compiled_inputs_sha256_indexed(extension, fields)? != provenance.reviewed_inputs_sha256 {
         return Err(RuntimeCatalogError::Capability);
     }
     Ok(())
@@ -17,13 +18,20 @@ pub(super) fn validate_inputs(
 pub(crate) fn compiled_inputs_sha256(
     extension: MapRef<'_>,
 ) -> Result<[u8; 32], RuntimeCatalogError> {
+    let fields = FieldPositions::read(extension)?;
+    compiled_inputs_sha256_indexed(extension, &fields)
+}
+
+fn compiled_inputs_sha256_indexed(
+    extension: MapRef<'_>,
+    fields: &FieldPositions,
+) -> Result<[u8; 32], RuntimeCatalogError> {
     let mut hash = Sha256::new();
     hash.update(b"runtime-reviewed-inputs-v1\0");
-    hash.update(integer(extension, 1)?.to_le_bytes());
+    let version = super::integer_value(fields.value(extension, 1)?)?;
+    hash.update(version.to_le_bytes());
     for field in 2_u32..=6 {
-        let ValueRef::List(list) = lookup(extension, field)? else {
-            return Err(RuntimeCatalogError::Capability);
-        };
+        let list = list_value(fields.value(extension, field)?)?;
         let bytes = list.encoded_bytes()?;
         hash.update(field.to_le_bytes());
         hash.update(
@@ -328,7 +336,7 @@ mod tests {
         assert_eq!(compiled_inputs_sha256(empty.root())?, expected);
         let mut pin = decode(receipt(source(false)?, Value::Null)?)?;
         pin.reviewed_inputs_sha256 = expected;
-        validate_inputs(empty.root(), &pin)?;
+        validate_inputs(empty.root(), &FieldPositions::read(empty.root())?, &pin)?;
         for number in 2..=6 {
             let Value::Map(mut changed) = fields()? else {
                 return Err("fixture is not a map".into());
@@ -340,7 +348,7 @@ mod tests {
             let changed = Record::encode(&Value::Map(changed))?;
             assert!(
                 matches!(
-                    validate_inputs(changed.root(), &pin),
+                    validate_inputs(changed.root(), &FieldPositions::read(changed.root())?, &pin),
                     Err(RuntimeCatalogError::Capability)
                 ),
                 "field {number}"
@@ -357,6 +365,35 @@ mod tests {
             compiled_inputs_sha256(Record::encode(&Value::Map(with_receipt))?.root())?,
             expected
         );
+        Ok(())
+    }
+
+    #[test]
+    fn compiled_input_checksum_keeps_missing_and_wrong_list_errors() -> TestResult {
+        let missing = Record::encode(&map([
+            (1, Value::Int(2)),
+            (3, Value::List(vec![])),
+            (4, Value::List(vec![])),
+            (5, Value::List(vec![])),
+            (6, Value::List(vec![])),
+        ])?)?;
+        assert!(matches!(
+            compiled_inputs_sha256(missing.root()),
+            Err(RuntimeCatalogError::Capability)
+        ));
+
+        let wrong_type = Record::encode(&map([
+            (1, Value::Int(2)),
+            (2, Value::Text("not a list".into())),
+            (3, Value::List(vec![])),
+            (4, Value::List(vec![])),
+            (5, Value::List(vec![])),
+            (6, Value::List(vec![])),
+        ])?)?;
+        assert!(matches!(
+            compiled_inputs_sha256(wrong_type.root()),
+            Err(RuntimeCatalogError::Capability)
+        ));
         Ok(())
     }
 }

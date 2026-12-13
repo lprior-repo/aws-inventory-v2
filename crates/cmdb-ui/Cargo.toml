@@ -18,7 +18,7 @@ time = { version = "=0.3.55", features = ["formatting"] }
 
 [dev-dependencies]
 inventory-graph = { workspace = true, features = ["test-fixtures"] }
-inventory-harness = { path = "../harness" }
+inventory-harness = { path = "../harness", default-features = false, features = ["postgres"] }
 inventory-engine = { workspace = true, default-features = false }
 sqlx.workspace = true
 redis = { version = "1.8.1", features = ["tokio-rustls-comp"] }

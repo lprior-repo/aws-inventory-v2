@@ -10,28 +10,62 @@ pub(super) fn validate(plans: &mut [CallablePlan<'_>]) -> Result<(), RuntimeCata
     super::routing::validate_plans(plans)?;
     super::context::validate(plans)?;
     super::row_policy::validate_parents(plans)?;
-    plans
-        .iter()
-        .enumerate()
-        .filter(|(_, plan)| resource(plan))
-        .try_for_each(|(index, plan)| {
-            plans
-                .iter()
-                .take(index)
-                .filter(|other| resource(other) && other.kind() == plan.kind())
-                .try_for_each(|other| {
-                    if same_domain(plan, other) {
-                        Ok(())
-                    } else {
-                        Err(RuntimeCatalogError::Capability)
-                    }
-                })
-        })?;
+    let candidates = prior_resource_indices(plans)?;
+    plans.iter().enumerate().try_for_each(|(index, plan)| {
+        if !resource(plan) {
+            return Ok(());
+        }
+        let kind = plan.kind().as_str();
+        prior_same_kind(&candidates, kind, index)?.try_for_each(|prior| {
+            let other = plans.get(*prior).ok_or(RuntimeCatalogError::Bounds)?;
+            if same_domain(plan, other) {
+                Ok(())
+            } else {
+                Err(RuntimeCatalogError::Capability)
+            }
+        })
+    })?;
     let depths = super::stages::depths(plans)?;
     plans.iter_mut().zip(depths).try_for_each(|(plan, depth)| {
         plan.set_facet_precedence(depth);
         Ok(())
     })
+}
+
+// Store only resource plans and sort by (kind, original index). The outer
+// validation loop still visits plans in source order, and each matching slice
+// visits earlier plans in source order, preserving the prior first-error pair.
+fn prior_resource_indices<'a>(
+    plans: &'a [CallablePlan<'_>],
+) -> Result<Vec<(&'a str, usize)>, RuntimeCatalogError> {
+    let mut candidates = Vec::new();
+    candidates
+        .try_reserve(plans.len())
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    candidates.extend(
+        plans
+            .iter()
+            .enumerate()
+            .filter(|(_, plan)| resource(plan))
+            .map(|(index, plan)| (plan.kind().as_str(), index)),
+    );
+    candidates.sort_unstable_by_key(|(kind, index)| (*kind, *index));
+    Ok(candidates)
+}
+
+fn prior_same_kind<'a>(
+    candidates: &'a [(&'a str, usize)],
+    kind: &str,
+    index: usize,
+) -> Result<impl Iterator<Item = &'a usize>, RuntimeCatalogError> {
+    let first = candidates.partition_point(|(candidate, _)| *candidate < kind);
+    Ok(candidates
+        .get(first..)
+        .ok_or(RuntimeCatalogError::Bounds)?
+        .iter()
+        .take_while(move |(candidate, _)| *candidate == kind)
+        .take_while(move |(_, prior)| *prior < index)
+        .map(|(_, prior)| prior))
 }
 
 fn resource(plan: &CallablePlan<'_>) -> bool {
@@ -206,6 +240,25 @@ mod tests {
     type TestResult = Result<(), Box<dyn std::error::Error>>;
     const LIST: (&str, &str) = ("transfer", "ListAccesses");
     const DETAIL: (&str, &str) = ("transfer", "DescribeAccess");
+
+    #[test]
+    fn same_kind_candidates_preserve_prior_source_order_and_exclude_other_kinds() -> TestResult {
+        let candidates = [("alpha", 0), ("alpha", 3), ("beta", 1), ("beta", 4)];
+        assert_eq!(
+            prior_same_kind(&candidates, "beta", 5)?
+                .copied()
+                .collect::<Vec<_>>(),
+            [1, 4]
+        );
+        assert_eq!(
+            prior_same_kind(&candidates, "beta", 4)?
+                .copied()
+                .collect::<Vec<_>>(),
+            [1]
+        );
+        assert!(prior_same_kind(&candidates, "gamma", 8)?.next().is_none());
+        Ok(())
+    }
 
     fn context(
         owner: (&str, &str),

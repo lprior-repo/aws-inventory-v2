@@ -215,6 +215,8 @@ fn settings(table: &Table) -> BTreeSet<(&str, &str)> {
                         | "server_kind"
                         | "volume"
                         | "services"
+                        | "sweep.target"
+                        | "sweep.regions"
                         | "os"
                         | "build"
                         | "protocol"
@@ -532,6 +534,8 @@ mod tests {
     fn changed_workload_or_host_is_not_comparable_by_default() -> Result<(), String> {
         [
             "catalog_sha256",
+            "sweep.target",
+            "sweep.regions",
             "emulator_version",
             "seed_resources_and_edges",
             "seed_steps",

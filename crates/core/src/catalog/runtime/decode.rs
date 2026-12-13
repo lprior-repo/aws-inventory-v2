@@ -15,6 +15,48 @@ use crate::{
 };
 use std::sync::Arc;
 
+pub(super) struct FieldPositions([Option<usize>; 7]);
+
+impl FieldPositions {
+    fn read(map: MapRef<'_>) -> Result<Self, RuntimeCatalogError> {
+        let mut positions = [None; 7];
+        map.field_positions()?.try_for_each(|entry| {
+            let (key, position) = entry?;
+            if let crate::record::KeyRef::Field(id) = key
+                && (1..=7).contains(&id.value())
+            {
+                let index = usize::try_from(
+                    id.value()
+                        .checked_sub(1)
+                        .ok_or(RuntimeCatalogError::Bounds)?,
+                )
+                .map_err(|_| RuntimeCatalogError::Bounds)?;
+                *positions
+                    .get_mut(index)
+                    .ok_or(RuntimeCatalogError::Bounds)? = Some(position);
+            }
+            Ok::<_, RuntimeCatalogError>(())
+        })?;
+        Ok(Self(positions))
+    }
+
+    pub(super) fn value<'a>(
+        &self,
+        map: MapRef<'a>,
+        field: u32,
+    ) -> Result<ValueRef<'a>, RuntimeCatalogError> {
+        let index = usize::try_from(field.checked_sub(1).ok_or(RuntimeCatalogError::Bounds)?)
+            .map_err(|_| RuntimeCatalogError::Bounds)?;
+        let position = self
+            .0
+            .get(index)
+            .ok_or(RuntimeCatalogError::Bounds)?
+            .ok_or(RuntimeCatalogError::Capability)?;
+        map.indexed_value(position)
+            .map_err(RuntimeCatalogError::from)
+    }
+}
+
 pub(crate) struct Decoded<'a> {
     pub(crate) plans: Vec<CallablePlan<'a>>,
     pub(crate) schemas: Vec<Arc<KindSchema>>,
@@ -36,18 +78,20 @@ pub(crate) fn read<'a>(
         Some(_) => return Err(RuntimeCatalogError::Capability),
         None => return Err(RuntimeCatalogError::MissingExtension),
     };
-    let version = metadata::integer(extension, 1)?;
+    let fields = FieldPositions::read(extension)?;
+    let version = integer_value(fields.value(extension, 1)?)?;
     if !(4..=super::RUNTIME_METADATA_VERSION).contains(&version) {
         return Err(RuntimeCatalogError::ExtensionVersion(version));
     }
     let services = services::Services::open(catalog)?;
-    let plans = plans::read(version, &services, metadata::list(extension, 2)?)?;
-    let schema_data = schemas::read(metadata::list(extension, 3)?)?;
-    let relations = metadata::relations(metadata::list(extension, 4)?)?;
-    let coverage = metadata::coverage(metadata::list(extension, 5)?)?;
-    let decisions = metadata::decisions(metadata::list(extension, 6)?, &plans, &services)?;
-    let provenance = provenance::read(metadata::map_field(extension, 7)?)?;
-    provenance::validate_inputs(extension, &provenance)?;
+    let plans = plans::read(version, &services, list_value(fields.value(extension, 2)?)?)?;
+    let schema_data = schemas::read(list_value(fields.value(extension, 3)?)?)?;
+    let relations = metadata::relations(list_value(fields.value(extension, 4)?)?)?;
+    let coverage = metadata::coverage(list_value(fields.value(extension, 5)?)?)?;
+    let decisions =
+        metadata::decisions(list_value(fields.value(extension, 6)?)?, &plans, &services)?;
+    let provenance = provenance::read(map(fields.value(extension, 7)?)?)?;
+    provenance::validate_inputs(extension, &fields, &provenance)?;
     provenance::validate_models(bytes, catalog, &provenance)?;
     metadata::only_fields(extension, &[1, 2, 3, 4, 5, 6, 7])?;
     let schemas = schema_data.schemas;

@@ -308,16 +308,43 @@ fn ordered_tail(events: &[ProgressEvent], summary: SweepSummary) -> TestResult {
             summary: Box::new(summary)
         }
     );
+    // Queue snapshots can race page commits while the empty refill probe drains
+    // ready workers, so validate their phase without fixing worker order.
+    assert_eq!(progress.first(), Some(&queue()));
+    let complete = || ProgressEvent::Scope {
+        outcome: ScopeOutcome::Complete,
+    };
+    let mut committed = Vec::new();
+    let mut children_admitted = false;
+    for event in progress {
+        if matches!(event, ProgressEvent::Queue { .. }) {
+            if committed.len() == 3 {
+                assert_eq!(event, &queue_children());
+                children_admitted = true;
+            } else {
+                assert!(matches!(committed.len(), 0 | 1 | 5));
+                assert_eq!(event, &queue());
+            }
+        } else {
+            if committed.len() == 3 {
+                assert!(children_admitted);
+            }
+            committed.push(event.clone());
+        }
+    }
     assert_eq!(
-        progress.first(),
-        Some(&ProgressEvent::Queue {
-            pending: 0,
-            in_flight: 1
-        })
+        committed,
+        [
+            discovery_page(),
+            discovery_page(),
+            complete(),
+            page(),
+            complete(),
+            page(),
+            complete(),
+        ]
     );
-
-    // A child can finish before the second discovery page. Check the
-    // committed pages and terminal events without imposing a worker schedule.
+    // Check committed pages and terminal events without imposing a worker schedule.
     let mut pages = Vec::new();
     let mut scopes = 0;
     for event in progress {
@@ -352,6 +379,33 @@ fn ordered_tail(events: &[ProgressEvent], summary: SweepSummary) -> TestResult {
     Ok(())
 }
 
+fn queue() -> ProgressEvent {
+    ProgressEvent::Queue {
+        pending: 0,
+        in_flight: 1,
+    }
+}
+
+fn page() -> ProgressEvent {
+    ProgressEvent::Page {
+        rows: 1,
+        resource_writes: 1,
+    }
+}
+fn queue_children() -> ProgressEvent {
+    ProgressEvent::Queue {
+        pending: 0,
+        in_flight: 2,
+    }
+}
+
+fn discovery_page() -> ProgressEvent {
+    ProgressEvent::Page {
+        rows: 0,
+        resource_writes: 0,
+    }
+}
+
 fn listener(sender: tokio::sync::mpsc::Sender<ProgressEvent>) -> SweepControl {
     SweepControl {
         progress: Some(sender),
@@ -371,7 +425,21 @@ async fn control_unread_capacity_one_never_blocks_collection() -> TestResult {
     )
     .await??;
     assert_eq!(summary.rows, 2);
-    assert_eq!(summary.metrics.progress_dropped, 13);
+    assert_eq!(summary.outcomes.complete, 3);
+    // Started occupies the only slot. All pages, scopes, Finished and
+    // both admissions must be dropped, plus at most one report per empty
+    // probe. The exact per-send counter is exercised in the unit test.
+    assert_eq!(summary.metrics.pages, 4);
+    assert_eq!(
+        summary
+            .metrics
+            .claim_calls
+            .checked_sub(summary.metrics.claim_empty),
+        Some(2)
+    );
+    const MANDATORY: u64 = 4 + 3 + 1 + 2;
+    let possible = MANDATORY.saturating_add(summary.metrics.claim_empty);
+    assert!((MANDATORY..=possible).contains(&summary.metrics.progress_dropped));
     started(&receiver.try_recv()?);
     store.close().await;
     database.finish().await?;

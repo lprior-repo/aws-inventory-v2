@@ -2,6 +2,7 @@
 mod catalog_store;
 mod contracts;
 mod fences;
+mod handle_store;
 mod ordering;
 mod terminals;
 

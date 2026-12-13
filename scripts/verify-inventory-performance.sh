@@ -18,7 +18,7 @@ if [[ ${1:-} == --fixture ]]; then
 fi
 
 rustfmt --check --edition 2024 --config skip_children=true \
-    crates/sdk-runtime/src/transport{,_tests}.rs \
+    crates/sdk-runtime/src/transport{,_tests}.rs crates/sdk-runtime/src/transport/*.rs crates/sdk-runtime/src/transport_tests/*.rs \
     crates/engine/src/inventory/postgres/{schema,schema/extensions,schema/kinds,references,references/guard,commit}.rs \
     crates/engine/src/inventory/postgres/commit/{grouped,batching,facet_write,locking,locking/discovery,queue,queue/terminal,resource_write,resources,resources/retained}.rs \
     crates/engine/tests/{postgres_page,postgres_page/grouped_persistence,postgres_page/locking,postgres_interrupted_init,postgres_schema_upgrade,postgres_work/success,retained_quota}.rs \

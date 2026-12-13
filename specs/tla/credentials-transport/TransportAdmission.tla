@@ -1,5 +1,7 @@
 ---- MODULE TransportAdmission ----
-\* Model of sdk-runtime/src/transport.rs admission/deadlines for one run:
+\* This model covers an explicit SDK connection limit (Some(limit)).
+\* With None the sweep connector proceeds directly to network connect.
+\* No semaphore, admission timer or wait queue is created for that mode.
 \*   acquire_permit: try_acquire once, then loop {
 \*       evict_one; if evicted { notify_one };          -- synchronous, one step
 \*       select! { acquire_owned | wait_for_idle } }

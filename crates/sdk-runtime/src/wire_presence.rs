@@ -377,8 +377,10 @@ mod tests {
                 &runtime,
                 &mut ConfigBag::base(),
             )?;
-            assert_eq!(presence.contains("Tags"), tags, "{xml}");
-            assert_eq!(presence.contains("IsTruncated"), truncated, "{xml}");
+            crate::check_eq(presence.contains("Tags"), tags)
+                .map_err(|error| std::io::Error::other(format!("{xml} {error}")))?;
+            crate::check_eq(presence.contains("IsTruncated"), truncated)
+                .map_err(|error| std::io::Error::other(format!("{xml} {error}")))?;
         }
         Ok(())
     }
@@ -404,7 +406,7 @@ mod tests {
             &runtime_components,
             &mut ConfigBag::base(),
         )?;
-        assert!(presence.contains("Tags"));
+        crate::check_eq(presence.contains("Tags"), true)?;
         Ok(())
     }
 }

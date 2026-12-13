@@ -169,7 +169,13 @@ async fn prepare_baseline(
     let outcome = async {
         server::enforce_synchronous_commit(admin, database.name()).await?;
         let command = collector_command(args, plan, stack, &database, None);
-        collector::sweep(command, &work.join("baseline.log"), cancel).await?;
+        collector::sweep_target(
+            command,
+            &work.join("baseline.log"),
+            cancel,
+            args.database_only,
+        )
+        .await?;
         e2e::verify::capture_baseline(database.url(), &work.join("baseline.tsv"))
             .await
             .map_err(text)
@@ -217,6 +223,26 @@ impl Session<'_> {
                     .map_err(|reason| format!("cold run {index} failed: {reason}"))
             })
         });
+        let strict_budget = self.args.require_under_ms.map(|limit| {
+            runs.iter().all(|run| {
+                if self.args.database_only {
+                    return database_budget(
+                        limit,
+                        run.sample.cold_wall_ms,
+                        run.success,
+                        run.seed_parity.is_ok(),
+                        &settings,
+                    );
+                }
+                within_budget(
+                    limit,
+                    run.sample.cold_wall_ms,
+                    run.sample.warm_wall_ms,
+                    run.success,
+                    run.seed_parity.is_ok(),
+                )
+            })
+        });
         let extras = extra_rows(&runs)?;
         let unavailable = unavailable_headers(&runs);
         let samples = runs.into_iter().map(|run| run.sample).collect::<Vec<_>>();
@@ -224,6 +250,10 @@ impl Session<'_> {
         rows.extend(extras);
         let mut headers = self.headers(settings, counts, &seed_parity).await?;
         headers.extend(unavailable);
+        if let (Some(limit), Some(passed)) = (self.args.require_under_ms, strict_budget) {
+            headers.push(("sweep.strict_budget_ms".into(), limit.to_string()));
+            headers.push(("sweep.budget_passed".into(), passed.to_string()));
+        }
         headers.push((
             "collector.success".into(),
             if success { "yes" } else { "no" }.into(),
@@ -265,8 +295,8 @@ impl Session<'_> {
         if machine::sha256_file(&self.args.catalog)? != self.catalog_sha256 {
             return Err("catalog snapshot changed during benchmark".into());
         }
-        let passed = match acceptance {
-            None => success,
+        let performance_passed = match acceptance {
+            None => true,
             Some(result) => {
                 let verdict = result.and_then(|()| {
                     publishable.then_some(()).ok_or_else(|| {
@@ -281,6 +311,7 @@ impl Session<'_> {
                 passed
             }
         };
+        let passed = success && strict_budget.unwrap_or(true) && performance_passed;
         table::publish(&Table { headers, rows }, self.args.out.as_deref()).await?;
         Ok(passed)
     }
@@ -416,9 +447,14 @@ impl Session<'_> {
                 )
                 .await
             }
-            None => collector::sweep(self.command(database, None), &log, self.cancel)
-                .await
-                .map(|finished| (finished, Vec::new())),
+            None => collector::sweep_target(
+                self.command(database, None),
+                &log,
+                self.cancel,
+                self.args.database_only,
+            )
+            .await
+            .map(|finished| (finished, Vec::new())),
         }
     }
     fn command(
@@ -441,6 +477,19 @@ impl Session<'_> {
         );
         headers.extend([
             ("profile".into(), self.args.profile.name().into()),
+            (
+                "sweep.target".into(),
+                if self.args.database_only {
+                    "postgres"
+                } else {
+                    "postgres+graph"
+                }
+                .into(),
+            ),
+            (
+                "sweep.regions".into(),
+                args::region_filter(self.args).unwrap_or("all-enabled").into(),
+            ),
             ("runs".into(), self.args.runs.to_string()),
             ("server_kind".into(), self.args.server.clone()),
             ("volume".into(), self.args.volume.clone()),
@@ -494,6 +543,42 @@ fn matching_writer_setting(cold: Option<&str>, warm: Option<&str>) -> String {
     }
 }
 
+fn database_budget(
+    limit: std::num::NonZeroU64,
+    cold_ms: u64,
+    success: bool,
+    verified: bool,
+    settings: &[(String, String)],
+) -> bool {
+    success
+        && verified
+        && (1..limit.get()).contains(&cold_ms)
+        && [
+            "server.fsync",
+            "server.synchronous_commit",
+            "collector.synchronous_commit",
+        ]
+        .iter()
+        .all(|required| {
+            settings
+                .iter()
+                .any(|(name, value)| name == required && value == "on")
+        })
+}
+
+fn within_budget(
+    limit: std::num::NonZeroU64,
+    cold_ms: u64,
+    warm_ms: u64,
+    success: bool,
+    verified: bool,
+) -> bool {
+    success
+        && verified
+        && (1..limit.get()).contains(&cold_ms)
+        && (1..limit.get()).contains(&warm_ms)
+}
+
 #[cfg(test)]
 mod writer_setting_tests {
     use super::matching_writer_setting;
@@ -507,6 +592,48 @@ mod writer_setting_tests {
         );
         assert_eq!(matching_writer_setting(Some("on"), None), "unverified");
         assert_eq!(matching_writer_setting(None, Some("on")), "unverified");
+    }
+
+    #[test]
+    fn both_phases_need_verified_success_strictly_below_budget() -> Result<(), &'static str> {
+        let limit = std::num::NonZeroU64::new(12_000).ok_or("invalid budget")?;
+        assert!(super::within_budget(limit, 11_999, 11_999, true, true));
+        for invalid in [0, 12_000, 12_001, u64::MAX] {
+            assert!(!super::within_budget(limit, invalid, 1, true, true));
+            assert!(!super::within_budget(limit, 1, invalid, true, true));
+        }
+        assert!(!super::within_budget(limit, 1, 1, false, true));
+        assert!(!super::within_budget(limit, 1, 1, true, false));
+        Ok(())
+    }
+
+    #[test]
+    fn cold_target_requires_durable_complete_verified_work() -> Result<(), &'static str> {
+        let limit = std::num::NonZeroU64::new(12_000).ok_or("limit")?;
+        let settings = [
+            "server.fsync",
+            "server.synchronous_commit",
+            "collector.synchronous_commit",
+        ]
+        .map(|name| (String::from(name), String::from("on")));
+        assert!(super::database_budget(limit, 11_999, true, true, &settings));
+        for invalid in [0, 12_000, 12_001] {
+            assert!(!super::database_budget(
+                limit, invalid, true, true, &settings
+            ));
+        }
+        for key in &settings {
+            let mut disabled = settings.clone();
+            for setting in &mut disabled {
+                if key == setting {
+                    setting.1 = "off".into();
+                }
+            }
+            assert!(!super::database_budget(limit, 1, true, true, &disabled));
+        }
+        assert!(!super::database_budget(limit, 1, false, true, &settings));
+        assert!(!super::database_budget(limit, 1, true, false, &settings));
+        Ok(())
     }
 }
 
@@ -529,24 +656,18 @@ fn collector_command(
         .env("INVENTORY_BENCH_REPORT_WRITER_SYNC_COMMIT", "1")
         .arg("--catalog")
         .arg(&args.catalog)
-        .args([
-            "--profile",
-            "default",
-            "--region",
-            "us-east-1",
-            "--endpoint",
-            endpoint,
-        ])
+        .args(["--profile", "default", "--endpoint", endpoint])
         .arg("--ca-bundle")
         .arg(ca)
-        .args([
+        .args(["--max-pages", "100000"]);
+    if !args.database_only {
+        command.args([
             "--graph-url",
             stack.graph().url(),
             "--graph-name",
             database.name(),
-            "--max-pages",
-            "100000",
         ]);
+    }
     args::apply_collector_options(&mut command, args);
     plan.services.iter().for_each(|service| {
         command.args(["--service", service]);

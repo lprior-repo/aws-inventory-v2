@@ -17,6 +17,11 @@ pub struct SweepArgs {
         help = "Maximum PostgreSQL connections for the sweep writer (1 to 64; default: 32)"
     )]
     pub database_max_connections: u32,
+    #[arg(
+        long,
+        help = "Commit individual pages directly instead of using the bounded group writer"
+    )]
+    pub direct_page_commits: bool,
     #[arg(long, default_value = "catalog/aws-api.catalog")]
     pub catalog: PathBuf,
     #[arg(
@@ -41,7 +46,7 @@ pub struct SweepArgs {
     #[arg(
         long,
         env = "INVENTORY_SWEEP_POOL_IDLE_PER_HOST",
-        help = "Idle connections per endpoint (default: the connection limit, up to 16)"
+        help = "Optional idle connection limit per endpoint (default unlimited)"
     )]
     pub pool_idle_per_host: Option<usize>,
     #[arg(long)]
@@ -106,7 +111,8 @@ impl SweepArgs {
         }
         #[cfg(feature = "memory-shadow")]
         if self.memory_shadow
-            && (self.resume
+            && (self.direct_page_commits
+                || self.resume
                 || self.slice_timeout > 0
                 || !(1..=50_000).contains(&self.memory_shadow_max_items)
                 || !(3..=536_870_912).contains(&self.memory_shadow_max_bytes))

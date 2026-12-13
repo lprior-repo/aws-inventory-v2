@@ -587,3 +587,45 @@ async fn statement_count(pool: &PgPool) -> TestResult<i64> {
     .fetch_one(pool)
     .await?)
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn cold_chain_priority_preserves_completion_history_and_scope_identity() -> TestResult {
+    run(cold_chain_order).await
+}
+
+async fn cold_chain_order(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
+    let mut previous = work("previous", "us-east-1")?;
+    previous.prioritize_cold_start();
+    store
+        .create_sweep_manifest(previous.sweep(), "123456789012")
+        .await?;
+    store.seed_works(&[previous]).await?;
+    store
+        .finish_scope(
+            claim(store, "previous", 1).await?,
+            ScopeOutcome::Complete,
+            42,
+            None,
+        )
+        .await?;
+
+    let mut prior = work("next", "us-east-1")?;
+    prior.prioritize_cold_start();
+    let ordinary = work("next", "us-west-1")?;
+    let mut chain = work("next", "us-west-2")?;
+    chain.prioritize_cold_start();
+    let roots = [prior.clone(), ordinary.clone(), chain.clone()];
+    store.seed_works(&roots).await?;
+    store.seed_works(&roots).await?;
+    let ages: Vec<(i64, bool)> = sqlx::query_as(
+        "SELECT last_complete,early_start FROM inventory.work_queue WHERE sweep_id='next' ORDER BY last_complete,early_start DESC",
+    )
+    .fetch_all(pool)
+    .await?;
+    assert_eq!(ages, [(-1, true), (-1, false), (42, false)]);
+    for expected in [chain, ordinary, prior] {
+        assert_eq!(claim(store, "next", 100).await?.scope(), expected.scope());
+    }
+    Ok(())
+}

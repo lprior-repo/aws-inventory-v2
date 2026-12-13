@@ -391,6 +391,15 @@ impl App {
     }
 
     fn prepare_event(&mut self, cx: &mut Cx, event: &Event) {
+        if let Event::WindowGeomChange(change) = event {
+            let compact =
+                change.new_geom.inner_size.x < crate::app::workspace::COMPACT_INSPECTOR_BREAKPOINT;
+            if compact != self.compact_layout {
+                self.compact_layout = compact;
+                self.workspace_chrome_state = None;
+                self.sync_workspace(cx);
+            }
+        }
         if matches!(event, Event::Startup) {
             self.start_frame_recorder();
             self.start_frame_harness(cx);

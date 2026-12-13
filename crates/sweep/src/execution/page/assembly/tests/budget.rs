@@ -73,8 +73,10 @@ async fn given_large_valid_ancestry_and_many_small_rows_when_prepared_then_aggre
         ))
     ));
     scenario.assert_atomic().await?;
-    // Release and reclaim to verify the failed preparation left the durable
-    // work and its original cursor/context available without faking DB time.
+    // PostgreSQL claim eligibility uses its server statement clock; the
+    // caller-supplied `now_ms` is validation-only. Release the still-owned
+    // lease explicitly, then reclaim it to prove the rejected page left its
+    // durable cursor and ancestry unchanged.
     scenario.store.release_lease(lease).await?;
     let resumed = scenario
         .store

@@ -32,26 +32,26 @@ script_mod! {
                     margin: 0
 
 
-                    CachedView{width: Fill height: 62
+                    CachedView{width: Fill height: 68
                         SolidView{
-                            width: Fill height: 62
-                            flow: Right spacing: 14
+                            width: Fill height: 68
+                            flow: Right spacing: 16
                             align: Align{y: 0.5}
-                            padding: Inset{left: 22 right: 22}
-                            draw_bg.color: #111a2b
+                            padding: Inset{left: 26 right: 26}
+                            draw_bg.color: #101b2a
                             RoundedView{
-                                width: 32 height: 32 align: Align{x: 0.5 y: 0.5}
-                                draw_bg.color: #263d66
-                                draw_bg.border_radius: 9
-                                Label{text: "I" draw_text.color: #e2efff draw_text.text_style: theme.font_bold}
+                                width: 34 height: 34 align: Align{x: 0.5 y: 0.5}
+                                draw_bg.color: #1e3b54
+                                draw_bg.border_radius: 10
+                                Label{text: "A" draw_text.color: #dff8f3 draw_text.text_style: theme.font_bold}
                             }
                             Label{
                                 width: Fit height: Fit
                                 text: "AWS Inventory"
                                 draw_text.color: #eef5ff
-                                draw_text.text_style: theme.font_bold{font_size: 13}
+                                draw_text.text_style: theme.font_bold{font_size: 15}
                             }
-                            View{width: 1 height: 22 show_bg: true draw_bg.color: #2b3a52}
+                            View{width: 1 height: 24 show_bg: true draw_bg.color: #263849}
                             View{
                                 width: Fit height: Fit flow: Right spacing: 4
                                 table_tab := WorkspaceTab{text: "Inventory"}
@@ -89,10 +89,10 @@ script_mod! {
 
 
                         facet_rail := SolidView{
-                            width: 184 height: Fill
+                            width: 192 height: Fill
                             flow: Down spacing: theme.space_1
-                            padding: Inset{left: theme.space_4, right: theme.space_3, top: theme.space_5, bottom: theme.space_4}
-                            draw_bg.color: #0b1d2b
+                            padding: Inset{left: 20, right: 16, top: 26, bottom: 18}
+                            draw_bg.color: #0c1c29
                             ScrollYView{
                             width: Fill height: Fill
                             flow: Down spacing: theme.space_1
@@ -180,9 +180,9 @@ script_mod! {
                             draw_bg.color: #071522
 
                             View{
-                                width: Fill height: 56
+                                width: Fill height: 60
                                 flow: Right spacing: theme.space_2
-                                padding: Inset{left: theme.space_6, right: theme.space_5, top: theme.space_3, bottom: theme.space_2}
+                                padding: Inset{left: 28, right: 24, top: theme.space_3, bottom: theme.space_2}
                                 align: Align{y: 0.5}
                                 inventory_workspace_title := Label{
                                     height: Fit
@@ -209,8 +209,9 @@ script_mod! {
                                 }
                                 estate_open := mod.widgets.InspectorAction{visible: false text: "View relationships"}
                                 estate_fit := mod.widgets.InspectorAction{visible: false text: "Fit"}
+                                details_toggle := ViewTab{visible: false text: "Details"}
                                 refresh_button := ViewTab{text: "Refresh"}
-                                search_input := mod.widgets.FilterInput{width: 180 height: 28 empty_text: "Find name or ID · Ctrl K"}
+                                search_input := mod.widgets.FilterInput{width: 220 height: 30 empty_text: "Find name or ID · Ctrl K"}
                             }
 
                             table_pane := View{
@@ -218,7 +219,7 @@ script_mod! {
                                 flow: Down spacing: 0
 
                             SolidView{
-                                width: Fill height: 34
+                                width: Fill height: 38
                                 flow: Right spacing: 0
                                 padding: Inset{left: theme.space_6, right: theme.space_6, top: 0 bottom: 0}
                                 align: Align{y: 0.5}
@@ -279,10 +280,10 @@ script_mod! {
                                             fit_graph := mod.widgets.InspectorAction{text: "Fit"}
                                             trace_graph := mod.widgets.InspectorAction{text: "Trace"}
                                             map_focus := mod.widgets.InspectorAction{text: "Map focus"}
-                                            Label{
+                                            map_gesture_hint := Label{
                                                 width: Fit height: Fit
                                                 text: "Drag to pan · Scroll to zoom · Double-click to trace"
-                                                draw_text.color: theme.color_text_placeholder
+                                                draw_text.color: #a4b7cc
                                                 draw_text.text_style: theme.font_body_s
                                             }
                                         }
@@ -291,7 +292,7 @@ script_mod! {
                                             max_lines: 2
                                             text_overflow: Ellipsis
                                             text: ""
-                                            draw_text.color: theme.color_text_meta
+                                            draw_text.color: #b8c9d6
                                             draw_text.text_style: theme.font_body_s
                                         }
                                         analysis_strip := RoundedView{
@@ -362,10 +363,10 @@ script_mod! {
 
 
                         inspector_rail := SolidView{
-                            width: 240 height: Fill
+                            width: 260 height: Fill
                             flow: Down spacing: theme.space_2
-                            padding: Inset{left: theme.space_4, right: theme.space_4, top: theme.space_5, bottom: theme.space_4}
-                            draw_bg.color: #0b1d2b
+                            padding: Inset{left: 22, right: 22, top: 26, bottom: 18}
+                            draw_bg.color: #0c1c29
 
                             View{
                                 width: Fill height: Fit flow: Right spacing: 4 align: Align{y: 0.5}

@@ -1,137 +1,103 @@
 #!/usr/bin/env bash
-# Check the transport and persistence models. Negative controls must fail for
-# the intended reason, never because of a parse error or exhausted memory.
+# Run all bounded models, or pass one or more area directories or .cfg files.
 set -euo pipefail
-cd "$(dirname "$0")/.."
-jar=$(realpath -e "${TLA2TOOLS_JAR:?Set TLA2TOOLS_JAR to the TLA+ tools jar}")
-out=$(mktemp -d "${TMPDIR:-/tmp}/inventory-tlc.XXXXXXXX")
-echo "TLC results in $out"
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
+if [[ -n ${TLA2TOOLS_JAR:-} ]]; then
+    jar=$(realpath -e "$TLA2TOOLS_JAR")
+    run_tlc=(java -cp "$jar" tlc2.TLC)
+else
+    command -v tlc >/dev/null || { echo "verify-tla: tlc not on PATH" >&2; exit 2; }
+    run_tlc=(tlc)
+fi
 if [[ ${1:-} == --bounded ]]; then
-    set -- specs/tla/{credentials-transport,commit-locking,postgres_commit_receipt,postgres_sweep_completion,schema_state,writer_owner} \
+    set -- specs/tla/{credentials-transport,sweep_scheduler,commit-locking,postgres_commit_receipt,postgres_sweep_completion,schema_state,writer_owner,endpoint_lease_cache,projection_outbox_capacity} \
         specs/tla/sweep_page_slots/SweepPageSlots_small{,_WF}.cfg \
         specs/tla/commit_lifecycle/CommitLifecycle_{small,batch}.cfg
-elif (( $# == 0 )); then
-    set -- specs/tla/{credentials-transport,commit-locking,postgres_commit_receipt,postgres_sweep_completion,schema_state,writer_owner,sweep_page_slots,commit_lifecycle}
 fi
-failures=0
-for item in "$@"; do
-    if [[ -f $item && $item == *.cfg ]]; then
-        dir=$(dirname "$item")
-        configs=("$item")
-    else
-        dir=${item%/}
-        configs=("$dir"/*.cfg)
+export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:--Xmx4g -XX:+UseParallelGC}"
+workers="${TLC_WORKERS:-4}"
+manifest=specs/tla/witnesses.tsv
+while IFS=$'\t' read -r config code reason; do
+    [[ $config == '#'* ]] && continue
+    if [[ ! -f specs/tla/$config || ! $code =~ ^1[123]$ || -z $reason ]]; then
+        echo "verify-tla: invalid witness for $config" >&2
+        exit 2
     fi
-    for config in "${configs[@]}"; do
-        name=$(basename "$config" .cfg)
-        case "$name" in
-            CommitGate*|ReplayClaims*) module=${name%%.*} ;;
-            *) modules=("$dir"/*.tla)
-               if (( ${#modules[@]} != 1 )); then echo "Ambiguous module for $config" >&2; exit 2; fi
-               module=$(basename "${modules[0]}" .tla) ;;
-        esac
-        expected=''
-        case "$name" in
-            TransportAdmission.pass-through-bug.expect-violation) expected=NoStrandedWaiter ;;
-            CommitGate.bug_lock_order.expect-violation) expected=deadlock ;;
-            CommitGate.bug_no_settle_recheck.expect-violation) expected=NoLostDrain ;;
-            CommitGate.detector_reachable.expect-violation) expected=NoAbortReached ;;
-            ReplayClaims.bug_unfenced_renew.expect-violation) expected=MutualOwnership ;;
-            SchemaInstall_mut_publishfirst) expected=ReadyComplete ;;
-            SchemaInstall_mut_overwrite) expected=NoOverwrite ;;
-            # The existing WF spec deliberately permits starvation. See
-            # SweepPageSlots.tla, FairnessWF versus FairnessSF.
-            SweepPageSlots_WF|SweepPageSlots_small_WF) expected=PermitsReturned ;;
-            WriterOwner_mut_skip_join) expected=ReturnedImpliesJoined ;;
-            EarlySuccess|FinalAttemptReachable|LostAckReachable|RetryLostAck|SkipRollback|EarlyPublish|ExcludedReachable|HistoricalTimestampReach|IgnoreAuthority|IncludeHistory|RollbackReachable)
-                expected=$(awk '/^INVARIANTS? / { print $2; exit }' "$config")
-                test -n "$expected" ;;
-        esac
-        # These controls are deliberately false properties or reachability
-        # witnesses. Keep the allowlist scoped to the exact model/config pair.
-        case "${dir##*/}/$name" in
-            work_queue_lease/WorkQueueLease_skew)
-                expected=NoTwoBelievedLiveLeases ;;
-            work_queue_lease/WorkQueueLease_historical_replacement)
-                expected=Action:ServerLiveLeaseNotReplaced ;;
-            work_queue_lease/WorkQueueLease_historical_resume)
-                expected=Action:ServerLiveLeaseNotResumed ;;
+done < "$manifest"
+awk -F '\t' '!/^#/ && (NF != 3 || seen[$1]++) {exit 1}' "$manifest" ||
+    { echo "verify-tla: duplicate or malformed witness" >&2; exit 2; }
 
-            endpoint_lease_cache/expired)
-                expected=NoExpiredFreshResponse ;;
+# A few areas predate the Module.variant.cfg convention. Resolve each of
+# these explicitly when multiple specs share a directory. Never run a TTrace.
+module_for() {
+    local dir=$1 base=$2 stem=${2%%.*} file
+    if [[ -f "$dir/$stem.tla" && $stem != *_TTrace_* ]]; then
+        echo "$stem"
+        return
+    fi
+    case "${dir##*/}/$base" in
+        control_job_lifecycle/Status*) echo ControlStatusObservation ;;
+        control_job_lifecycle/Safety|control_job_lifecycle/Liveness) echo ControlJobLifecycle ;;
+        memory_queue/RegionExclusion*) echo RegionExclusionSummary ;;
+        resource_observation/Cfg_*|resource_observation/Fixed_Bugs|resource_observation/Guarded_*|resource_observation/ReachDeletion) echo ResourceObservation ;;
+        saved_workspace/limit_*) echo WorkspaceLoadLimit ;;
+        saved_workspace/good|saved_workspace/nocas|saved_workspace/torn) echo SavedWorkspace ;;
+        snapshot_temp_owner/Retry*) echo SnapshotRetryAdmission ;;
+        *)
+            local -a modules=() matches=()
+            for file in "$dir"/*.tla; do
+                [[ -f $file && $file != *_TTrace_* ]] || continue
+                stem=${file##*/}
+                stem=${stem%.tla}
+                modules+=("$stem")
+                if [[ $base == "$stem"* ]]; then matches+=("$stem"); fi
+            done
+            if (( ${#modules[@]} == 1 )); then echo "${modules[0]}"
+            elif (( ${#matches[@]} == 1 )); then echo "${matches[0]}"
+            else return 1
+            fi ;;
+    esac
+}
 
-            closed_sweep_seed/NoExclusionOnlyClosure)
-                expected=NoExclusionOnlyClosure ;;
-            closed_sweep_seed/NoMixedRejectionReceipt)
-                expected=NoMixedRejectionReceipt ;;
-            closed_sweep_seed/NoOrdinaryClosure)
-                expected=NoOrdinaryClosure ;;
-            closed_sweep_seed/NoReplayReceipt)
-                expected=NoReplayReceipt ;;
-            closed_sweep_seed/PartialApply|closed_sweep_seed/Reopen)
-                expected=CompletedQueueFrozen ;;
+if [ "$#" -eq 0 ]; then set -- specs/tla/*/; fi
+paths=$(find "$@" -maxdepth 1 -type f -name '*.cfg' | LC_ALL=C sort -u)
+[[ -n $paths ]] || { echo "verify-tla: no configs under $*" >&2; exit 2; }
 
-            sweep_child_seed/EarlyChild)
-                expected=VisibleWithParent ;;
-            sweep_child_seed/OverwriteChild)
-                expected=FirstCommittedPayload ;;
-            sweep_child_seed/OverwriteCursor)
-                expected=ProgressNeverReset ;;
-            sweep_child_seed/DuplicateAfterContinuationReach)
-                expected=NoDuplicateAfterContinuation ;;
-            sweep_child_seed/RollbackReach)
-                expected=NoRollback ;;
-
-            retirement_scope_evidence/NoUnmarkedRetirement)
-                expected=NoUnmarkedRetirement ;;
-            retirement_scope_evidence/RequireCompletedFault|retirement_scope_evidence/IgnorePrefixFault)
-                expected=ExactScopeOutcome ;;
-            retirement_scope_evidence/RetirementAbortReach)
-                expected=NoStagedRetirementAbort ;;
-
-            scope_member_retirement/ScopeMemberRetirement_count_partial)
-                expected=Action:CompleteMissOnly ;;
-            scope_member_retirement/ScopeMemberRetirement_no_alternative)
-                expected=NoForceWithAlternative ;;
-            scope_member_retirement/ScopeMemberRetirement_no_observed)
-                expected=NoForceWhenObserved ;;
-            scope_member_retirement/ScopeMemberRetirement_reach)
-                expected=NeverForce ;;
-
-            projection_outbox_capacity/DoubleCount|projection_outbox_capacity/ExactCap|projection_outbox_capacity/StaleAck)
-                expected=ExactDecisionAndAck ;;
-            projection_outbox_capacity/Rotate)
-                expected=NoRotatedReceipt ;;
-            projection_outbox_capacity/Local)
-                expected=NoLocalPromotion ;;
-            projection_outbox_capacity/Exact)
-                expected=NoExactCap ;;
-
-            projection_outbox/ProjectionOutboxDest_mut_split_ack)
-                expected=Temporal:RebuildPersisted ;;
-        esac
-        work="$out/${dir##*/}-$name"
-        mkdir "$work"
-        cp "$dir"/*.tla "$config" "$work/"
-        status=0
-        (cd "$work" && java -XX:+UseParallelGC -XX:ActiveProcessorCount=2 -Xmx1536m -cp "$jar" tlc2.TLC \
-            -workers 1 -noGenerateSpecTE -config "$name.cfg" "$module") >"$work/result.log" 2>&1 || status=$?
-        log="$work/result.log"
-        case "$expected" in
-            '') check='Model checking completed. No error has been found.'; code=0 ;;
-            deadlock) check='Deadlock reached.'; code=11 ;;
-            PermitsReturned) check='Temporal property PermitsReturned was violated.'; code=13 ;;
-            NoOverwrite) check="Action property NoOverwrite is violated"; code=13 ;;
-            Action:*) check="Action property ${expected#Action:} is violated"; code=13 ;;
-            Temporal:*) check="Temporal property ${expected#Temporal:} was violated."; code=13 ;;
-            *) check="Invariant $expected is violated"; code=12 ;;
-        esac
-        if [[ "$status" == "$code" ]] && grep -Fq "$check" "$log"; then
-            printf 'PASS %s (%s) %s\n' "$config" "${expected:-positive}" "$(grep 'distinct states found' "$log" | tail -1)"
-        else
-            echo "FAIL $config (exit $status, expected $code and '$check') $log" >&2
-            failures=$((failures + 1))
+failed=0
+while IFS= read -r cfg; do
+    dir=$(dirname "$cfg")
+    base=$(basename "$cfg" .cfg)
+    key="${dir##*/}/$base.cfg"
+    if ! module=$(module_for "$dir" "$base") || [[ ! -f "$dir/$module.tla" ]]; then
+        echo "FAIL $cfg (no unambiguous module)"
+        failed=1
+        continue
+    fi
+    meta="target/tla/${key%.cfg}"
+    log="$meta.log"
+    mkdir -p "$meta"
+    status=0
+    (cd "$dir" && "${run_tlc[@]}" -workers "$workers" -cleanup -metadir "$root/$meta" \
+        -teSpecOutDir "$root/$meta" -config "$base.cfg" "$module.tla") >"$log" 2>&1 || status=$?
+    diagnostic=$(grep -m1 '^Error:' "$log" || true)
+    expected=$(awk -F '\t' -v key="$key" '$1 == key {print $2 " Error: " $3}' "$manifest")
+    if [[ -n $expected ]]; then
+        if [[ "$status $diagnostic" == "$expected" ]]; then
+            echo "ok   $cfg (expected witness: ${diagnostic#Error: })"
+            continue
         fi
-    done
-done
-(( failures == 0 ))
+    elif [[ $base == *.expect-violation ]]; then
+        echo "FAIL $cfg (missing witness manifest entry)"
+        failed=1
+        continue
+    elif [[ $status == 0 ]] && grep -Fq 'Model checking completed. No error has been found.' "$log"; then
+        states=$(grep -Eo '[0-9,]+ distinct states found' "$log" | tail -1 || true)
+        echo "ok   $cfg (${states:-states unknown})"
+        continue
+    fi
+    echo "FAIL $cfg (exit $status; $diagnostic see $log)"
+    failed=1
+done <<< "$paths"
+exit "$failed"

@@ -10,7 +10,8 @@ use std::{
 };
 
 type Key = Arc<[u8]>;
-type OrderKey = ([u8; 16], Key);
+type Priority = (std::cmp::Reverse<bool>, [u8; 16]);
+type OrderKey = (Priority, Key);
 
 fn scope_priority(scope: &[u8]) -> [u8; 16] {
     Md5::digest(scope).into()
@@ -34,7 +35,7 @@ pub(super) struct Queue {
 
 struct Entry {
     work: WorkSpec,
-    priority: [u8; 16],
+    priority: Priority,
     generation: i64,
     history: BTreeSet<[u8; 32]>,
     outcome: Option<ScopeOutcome>,
@@ -106,7 +107,10 @@ impl Queue {
             ]
             .into_iter()
             .try_fold(bytes, |total, count| self.add_bytes(total, count))?;
-            let priority = scope_priority(&encoded);
+            let priority = (
+                std::cmp::Reverse(work.early_start()),
+                scope_priority(&encoded),
+            );
             staged.insert(
                 Key::from(encoded),
                 Entry {
@@ -130,9 +134,9 @@ impl Queue {
         }
     }
 
-    // The durable queue prioritizes (last_complete, md5(scope_key)::uuid,
-    // scope_key). Fresh work has the same last_complete; due leases and ready
-    // work compete by that same stable digest order, then return typed order.
+    // The durable queue prioritizes (last_complete, early_start DESC, md5(scope_key)::uuid,
+    // scope_key). Within each priority, expired and ready work compete by
+    // the same stable digest order. Leases return in typed order.
     pub(super) fn claim(
         &mut self,
         sweep: &SweepId,
@@ -311,7 +315,7 @@ impl Queue {
             let priority = self
                 .entries
                 .get(&key)
-                .map_or([0; 16], |entry| entry.priority);
+                .map_or_else(Priority::default, |entry| entry.priority);
             self.ready.insert((priority, key));
             None
         };
@@ -458,7 +462,7 @@ impl Queue {
         let priority = self
             .entries
             .get(key)
-            .map_or([0; 16], |entry| entry.priority);
+            .map_or_else(Priority::default, |entry| entry.priority);
         self.expired.remove(&(priority, Arc::clone(key)));
         if let Some(old) = self.leased.insert(Arc::clone(key), deadline) {
             self.by_expiry.remove(&(old, Arc::clone(key)));
@@ -470,7 +474,7 @@ impl Queue {
         let priority = self
             .entries
             .get(key)
-            .map_or([0; 16], |entry| entry.priority);
+            .map_or_else(Priority::default, |entry| entry.priority);
         self.expired.remove(&(priority, Arc::clone(key)));
         if let Some(deadline) = self.leased.remove(key) {
             self.by_expiry.remove(&(deadline, Arc::clone(key)));
