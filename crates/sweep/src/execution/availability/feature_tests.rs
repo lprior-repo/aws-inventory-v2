@@ -173,3 +173,28 @@ fn registry_publishers_follow_the_registry_region_table() {
         "sa-east-1"
     ));
 }
+
+#[test]
+fn supply_chain_instance_discovery_checks_the_reviewed_operation_only() {
+    for region in [
+        "ap-southeast-2",
+        "eu-central-1",
+        "eu-west-1",
+        "us-east-1",
+        "us-west-2",
+    ] {
+        assert!(
+            !feature_unavailable("supplychain", "ListInstances", region),
+            "{region}"
+        );
+    }
+    for region in ["ap-northeast-2", "eu-west-2", "us-east-2"] {
+        assert!(feature_unavailable("supplychain", "ListInstances", region));
+        assert!(!feature_unavailable(
+            "supplychain",
+            "ListDataLakeNamespaces",
+            region
+        ));
+        assert!(!feature_unavailable("connect", "ListInstances", region));
+    }
+}

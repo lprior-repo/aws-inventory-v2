@@ -522,6 +522,16 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
         ("eventbridgev2", _) => EVENTBRIDGE_CUSTOM_BUS,
         ("glue", "DescribeIntegrations") => GLUE_ZERO_ETL,
         ("observabilityadmin", "ListDatasetIntegrations") => CLOUDWATCH_OMNI,
+        // Supply Chain instances require a supported home region. A resolvable
+        // service hostname alone does not establish support for ListInstances.
+        // https://docs.aws.amazon.com/connect-decisions/legacy/adminguide/prerequisites.html
+        ("supplychain", "ListInstances") => &[
+            "ap-southeast-2",
+            "eu-central-1",
+            "eu-west-1",
+            "us-east-1",
+            "us-west-2",
+        ],
         ("rekognition", "DescribeProjects" | "ListMediaAnalysisJobs") => {
             REKOGNITION_PROJECTS_AND_BULK_ANALYSIS
         }
