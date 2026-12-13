@@ -1,19 +1,36 @@
 use super::*;
 use inventory_core::catalog::runtime::ExecutionBranch;
+
+#[derive(Default)]
+pub(in crate::execution) struct RootCounts {
+    pub(in crate::execution) scheduled: u64,
+    pub(in crate::execution) retired: std::collections::BTreeMap<&'static str, u64>,
+}
+
 pub(in crate::execution) async fn seed_enumerations(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     sweep: &SweepId,
     regions: &[Region],
-) -> Result<u64, SweepError> {
+) -> Result<RootCounts, SweepError> {
     let work = enumeration_work(context, sweep, regions)?;
-    let scheduled = work
-        .iter()
-        .filter(|work| !work.is_region_unavailable())
-        .count();
-    let count = u64::try_from(scheduled)
-        .map_err(|_| SweepError::Operation("root scope count exceeds progress range"))?;
+    let mut counts = RootCounts::default();
+    for root in &work {
+        let counter = if !root.is_region_unavailable() {
+            &mut counts.scheduled
+        } else if let Some(service) =
+            super::super::availability::retired_service(root.scope().service().as_str())
+        {
+            counts.retired.entry(service).or_default()
+        } else {
+            continue;
+        };
+        *counter = counter.checked_add(1).ok_or(SweepError::Operation(
+            "root scope count exceeds progress range",
+        ))?;
+    }
+    // Persist excluded scopes too. They never grant deletion authority.
     context.store.seed_works(&work).await?;
-    Ok(count)
+    Ok(counts)
 }
 
 fn enumeration_work(
@@ -245,6 +262,10 @@ pub(in crate::execution) fn scope_key(
 }
 
 #[cfg(test)]
+#[path = "retired.rs"]
+mod retired;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -330,7 +351,9 @@ mod tests {
             let mut context = resources.runtime(&catalog, &store, &progress)?;
             context.page_slots = pages;
             let sweep = SweepId::new(name.to_owned())?;
-            assert_eq!(seed_enumerations(&context, &sweep, &regions).await?, 3);
+            let counts = seed_enumerations(&context, &sweep, &regions).await?;
+            assert_eq!(counts.scheduled, 3);
+            assert!(counts.retired.is_empty());
             let priority_count: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM work_queue WHERE sweep_id=$1 AND early_start",
             )

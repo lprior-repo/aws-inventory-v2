@@ -566,10 +566,21 @@ fn parse_report(report: &'static str) -> Option<BTreeMap<&'static str, BTreeSet<
         )
 }
 
+// The SDK endpoint report can outlive an AWS service. Only full shutdown
+// qualifies here, never a timeout or a restriction on new customers.
+// https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html
+pub(super) fn retired_service(service: &str) -> Option<&'static str> {
+    match service {
+        "lookoutequipment" => Some("lookoutequipment"), // October 7, 2026
+        _ => None,
+    }
+}
+
 fn unavailable(service: &str, region: &str) -> bool {
-    SERVICE_REGIONS
-        .get(service)
-        .is_some_and(|regions| !regions.contains(region))
+    retired_service(service).is_some()
+        || SERVICE_REGIONS
+            .get(service)
+            .is_some_and(|regions| !regions.contains(region))
 }
 
 #[cfg(test)]

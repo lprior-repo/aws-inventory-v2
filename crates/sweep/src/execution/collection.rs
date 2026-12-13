@@ -275,7 +275,9 @@ async fn seed_and_drain(
 ) -> Result<SweepSummary, SweepError> {
     let started = Instant::now();
     let regions = discover.await?;
-    let root_scopes = seed_enumerations(context, sweep, &regions).await?;
+    let roots = seed_enumerations(context, sweep, &regions).await?;
+    let root_scopes = roots.scheduled;
+    metrics.retired_service_roots = roots.retired;
     let region_count =
         u32::try_from(regions.len()).map_err(|_| SweepError::Operation(region_overflow))?;
     context.progress.emit(|| ProgressEvent::Started {

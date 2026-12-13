@@ -36,6 +36,12 @@ fn write_summary(
         summary.work_remaining
     )?;
     write_metrics(output, &summary.metrics)?;
+    for (service, roots) in &summary.metrics.retired_service_roots {
+        writeln!(
+            output,
+            "service_status=retired service={service} excluded_root_scopes={roots}"
+        )?;
+    }
     write_timing_diagnostics(output, &summary.metrics)?;
     write_aws_throttling(output, &summary.aws_limits)?;
     if let Some(value) = writer_synchronous_commit {

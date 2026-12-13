@@ -14,6 +14,24 @@ fn given_summary_when_metrics_printed_then_summary_and_metrics_have_distinct_lin
 }
 
 #[test]
+fn retired_roots_are_reported_separately_from_inventory_successes() -> TestResult {
+    let mut summary = SweepSummary::default();
+    summary
+        .metrics
+        .retired_service_roots
+        .insert("lookoutequipment", 15);
+    let mut output = Vec::new();
+    write_summary(&mut output, summary, None)?;
+    let text = std::str::from_utf8(&output)?;
+    assert!(
+        text.lines().any(|line| line
+            == "service_status=retired service=lookoutequipment excluded_root_scopes=15")
+    );
+    assert!(text.contains("scopes=0 complete=0"));
+    Ok(())
+}
+
+#[test]
 fn given_available_process_metrics_when_printed_then_values_and_availability_are_reported()
 -> TestResult {
     let mut summary = SweepSummary::default();

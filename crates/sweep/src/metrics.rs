@@ -48,6 +48,8 @@ pub struct SweepMetrics {
     pub progress_dropped: u64,
     pub child_requests_skipped: u64,
     pub endpoint_absent_scopes: u64,
+    /// Planned root scopes retained as unavailable after an AWS service shutdown.
+    pub retired_service_roots: std::collections::BTreeMap<&'static str, u64>,
 
     pub phase_timing: Option<SweepPhaseTiming>,
     pub slowest_scopes: Vec<SlowScopeMetric>,
