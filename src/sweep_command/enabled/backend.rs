@@ -39,7 +39,10 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
         Ok(ProfileCredentials::load(profile.as_deref(), region.as_deref()).await?)
     });
     let settings = config(options, 0, cli_started);
-    let transport = start_input(async move { Ok(StandaloneTransport::new(settings).await?) });
+    let connect_timeout = options.connect_timeout_ms.map(Duration::from_millis);
+    let transport = start_input(async move {
+        Ok(StandaloneTransport::with_connect_timeout(settings, connect_timeout).await?)
+    });
     let full = Arc::new(OwnedCatalog::try_new(
         read_catalog(&options.catalog)?,
         |bytes| CompleteCatalog::from_bytes(bytes),

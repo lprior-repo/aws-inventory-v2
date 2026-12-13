@@ -39,6 +39,12 @@ pub struct SweepArgs {
     pub ca_bundle: Option<PathBuf>,
     #[arg(
         long,
+        value_parser = clap::value_parser!(u64).range(1..=30_000),
+        help = "Combined DNS, TCP and TLS setup deadline in milliseconds (1 to 30000, default 3000). The 30-second operation deadline still applies"
+    )]
+    pub connect_timeout_ms: Option<u64>,
+    #[arg(
+        long,
         env = "INVENTORY_SWEEP_IDLE_TIMEOUT_MS",
         help = "Idle lifetime for pooled connections in milliseconds (1 to 90000; default: 90000)"
     )]

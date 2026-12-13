@@ -197,9 +197,24 @@ impl SweepConfig {
     }
 }
 
-async fn transport_options(config: &SweepConfig) -> Result<HttpClientOptions, SweepError> {
+async fn transport_options(
+    config: &SweepConfig,
+    connect_timeout: Option<Duration>,
+) -> Result<HttpClientOptions, SweepError> {
+    if let Some(timeout) = connect_timeout
+        && !(Duration::from_millis(1)..=collection::REQUEST_DEADLINE).contains(&timeout)
+    {
+        return Err(SweepError::InvalidConfig(
+            "connection setup timeout must be between 1 ms and 30 seconds",
+        ));
+    }
     let (idle_timeout, max_idle_per_host) = pool_settings(config)?;
-    http_client_options(idle_timeout, max_idle_per_host, config.ca_bundle.as_deref()).await
+    let mut options =
+        http_client_options(idle_timeout, max_idle_per_host, config.ca_bundle.as_deref()).await?;
+    if let Some(timeout) = connect_timeout {
+        options.connect_timeout = timeout;
+    }
+    Ok(options)
 }
 
 pub(super) async fn http_client_options(

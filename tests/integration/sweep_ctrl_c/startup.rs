@@ -45,6 +45,46 @@ async fn bootstrap_reaches_the_wire_while_readiness_is_blocked_then_collects_onc
     Ok(())
 }
 
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB; signed local TLS endpoint"]
+async fn connect_timeout_override_covers_discovery_and_both_regional_handshakes() -> Result<()> {
+    let fixture = Fixture::create().await?;
+    let (events, mut arrivals) = mpsc::channel(8);
+    let peer = Peer::start(fixture.root.path(), events, PeerBehavior::SlowHandshake).await?;
+    let child = fixture.spawn_with(&peer, &["--connect-timeout-ms", "10000"])?;
+    let output = tokio::time::timeout(Duration::from_secs(40), child.wait_with_output()).await??;
+    peer.stop().await?;
+    fixture.database.finish().await?;
+    ensure!(
+        output.status.success(),
+        "delayed TLS sweep failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    for action in [
+        "GetCallerIdentity",
+        "DescribeRegions",
+        "DescribeInstances",
+        "DescribeInstances",
+    ] {
+        assert_eq!(arrivals.recv().await.as_deref(), Some(action));
+    }
+    assert_eq!(arrivals.recv().await, None);
+    let stdout = String::from_utf8(output.stdout)?;
+    for metric in [
+        "api_attempts=4",
+        "api_retries=0",
+        "tls_deadlines=0",
+        "complete=2",
+        "work_remaining=0",
+    ] {
+        ensure!(
+            stdout.split_whitespace().any(|field| field == metric),
+            "missing {metric} in {stdout}"
+        );
+    }
+    Ok(())
+}
+
 async fn create_store(fixture: &Fixture) -> Result<PgStore> {
     let bytes = std::fs::read(&fixture.catalog)?;
     let catalog = CompleteCatalog::from_bytes(&bytes)?;

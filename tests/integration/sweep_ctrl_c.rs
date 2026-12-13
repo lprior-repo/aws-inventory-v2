@@ -224,6 +224,7 @@ struct Peer {
 #[derive(Clone, Copy)]
 enum PeerBehavior {
     Observe,
+    SlowHandshake,
     Stall,
     Respond,
 }
@@ -377,9 +378,19 @@ async fn serve_connection(
     stalled: mpsc::Sender<String>,
     behavior: PeerBehavior,
 ) -> Result<()> {
+    if matches!(behavior, PeerBehavior::SlowHandshake) {
+        // Start the stall only once the client has begun TLS. Each response
+        // closes its socket, so both discovery and collection must reconnect.
+        let mut record = [0_u8];
+        ensure!(stream.peek(&mut record).await? == 1 && record == [22]);
+        tokio::time::sleep(Duration::from_millis(3_250)).await;
+    }
     let mut tls = acceptor.accept(stream).await?;
     let request = read_request(&mut tls).await?;
-    if matches!(behavior, PeerBehavior::Observe) {
+    if matches!(
+        behavior,
+        PeerBehavior::Observe | PeerBehavior::SlowHandshake
+    ) {
         stalled
             .try_send(request.action()?.to_owned())
             .context("startup observer full or closed")?;
@@ -413,7 +424,7 @@ async fn serve_connection(
                         .context("stall observer dropped")?;
                     std::future::pending::<Result<()>>().await
                 }
-                PeerBehavior::Respond | PeerBehavior::Observe => {
+                PeerBehavior::Respond | PeerBehavior::Observe | PeerBehavior::SlowHandshake => {
                     respond(&mut tls, empty_instances()).await
                 }
             }

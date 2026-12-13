@@ -140,6 +140,44 @@ fn default_idle_pool_size_is_independent_of_machine_connection_capacity() -> Tes
     Ok(())
 }
 
+#[tokio::test]
+async fn standalone_setup_deadline_is_independent_of_idle_reuse_and_admission() -> TestResult {
+    let settings = SweepConfig {
+        idle_timeout: Some(Duration::from_millis(567)),
+        ..config()
+    };
+    for (requested, expected) in [
+        (None, 3_000),
+        (Some(1), 1),
+        (Some(10_000), 10_000),
+        (Some(30_000), 30_000),
+    ] {
+        let options = transport_options(&settings, requested.map(Duration::from_millis)).await?;
+        assert_eq!(options.connect_timeout, Duration::from_millis(expected));
+        assert_eq!(options.pool_idle_timeout, settings.idle_timeout);
+        assert_eq!(options.max_connections, None);
+        assert_eq!(options.max_idle_per_host, usize::MAX);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn standalone_setup_deadline_rejects_invalid_durations_before_loading_trust_roots() {
+    for timeout in [
+        Duration::ZERO,
+        Duration::from_nanos(999_999),
+        Duration::new(30, 1),
+        Duration::MAX,
+    ] {
+        assert!(matches!(
+            StandaloneTransport::with_connect_timeout(config(), Some(timeout)).await,
+            Err(SweepError::InvalidConfig(
+                "connection setup timeout must be between 1 ms and 30 seconds"
+            ))
+        ));
+    }
+}
+
 #[test]
 fn explicit_idle_pool_size_is_not_bounded_by_unenforced_connections() -> TestResult {
     let (idle_timeout, pool_idle_per_host) = pool_settings(&SweepConfig {

@@ -3,7 +3,7 @@ use crate::ProgressEvent;
 use crate::control::Progress;
 use crate::metrics::{Accumulators, complete, elapsed_ms};
 use std::time::Instant;
-const REQUEST_DEADLINE: Duration = Duration::from_secs(30);
+pub(super) const REQUEST_DEADLINE: Duration = Duration::from_secs(30);
 
 mod fleet;
 mod standalone;
@@ -41,8 +41,17 @@ pub struct StandaloneTransport {
 
 impl StandaloneTransport {
     pub async fn new(config: SweepConfig) -> Result<Self, SweepError> {
+        Self::with_connect_timeout(config, None).await
+    }
+
+    /// Override the single DNS, TCP and TLS budget for this sweep, including
+    /// discovery. The operation timer still covers setup and the response.
+    pub async fn with_connect_timeout(
+        config: SweepConfig,
+        connect_timeout: Option<Duration>,
+    ) -> Result<Self, SweepError> {
         config.validate()?;
-        let http_options = transport_options(&config).await?;
+        let http_options = transport_options(&config, connect_timeout).await?;
         let http_client = shared_http_client(http_options).map_err(SweepError::Api)?;
         Ok(Self {
             config,

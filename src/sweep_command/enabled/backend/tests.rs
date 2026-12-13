@@ -42,6 +42,36 @@ fn given_repeated_service_selectors_when_parsed_then_order_and_qualification_are
 }
 
 #[test]
+fn standalone_connect_timeout_accepts_milliseconds_within_the_operation_budget() -> Result<()> {
+    assert_eq!(options("unused")?.connect_timeout_ms, None);
+    let parse = |value: &str| {
+        Options::try_parse_from([
+            "test",
+            "--database",
+            "unused",
+            "--connect-timeout-ms",
+            value,
+        ])
+    };
+    for millis in [1, 10_000, 30_000] {
+        assert_eq!(
+            parse(&millis.to_string())?.sweep.connect_timeout_ms,
+            Some(millis)
+        );
+    }
+    for invalid in ["0", "30001", "18446744073709551616"] {
+        assert_eq!(
+            parse(invalid)
+                .err()
+                .context("invalid deadline accepted")?
+                .kind(),
+            clap::error::ErrorKind::ValueValidation
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn given_transport_flags_when_parsed_then_sweep_receives_the_pool_settings() -> Result<()> {
     let parsed = Options::try_parse_from([
         "test",
