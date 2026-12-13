@@ -9,13 +9,13 @@ use crate::{SweepError, call, input, record};
 use accumulation::Accumulation;
 use inventory_core::{
     catalog::runtime::{CallablePlan, ExecutionBranch, PlanPurpose, RuntimeCatalog},
-    inventory::{AccountId, DiscoveryContext, OperationId, ResourceKey, ScopeKey, ServiceId},
+    inventory::{AccountId, OperationId, ResourceKey, ScopeKey, ServiceId},
     record::{Record, Value, ValueRef},
 };
 use inventory_engine::inventory::{SweepId, WorkLease, WorkSpec};
 
 #[cfg(test)]
-use inventory_core::inventory::{Kind, Observation};
+use inventory_core::inventory::{DiscoveryContext, Kind, Observation};
 
 pub(super) fn decode_cursor(token: Option<&[u8]>) -> Result<cursor::Cursor, SweepError> {
     cursor::Cursor::decode(token)

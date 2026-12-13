@@ -140,7 +140,9 @@ fn longest_path_depths(parents: &[Vec<usize>]) -> Result<Vec<u16>, RuntimeCatalo
             .and_then(|depth| *depth)
             .ok_or(RuntimeCatalogError::Bounds)?;
         let start = *offsets.get(parent).ok_or(RuntimeCatalogError::Bounds)?;
-        let end = *offsets.get(parent + 1).ok_or(RuntimeCatalogError::Bounds)?;
+        let end = *offsets
+            .get(parent.checked_add(1).ok_or(RuntimeCatalogError::Bounds)?)
+            .ok_or(RuntimeCatalogError::Bounds)?;
         for child in children
             .get(start..end)
             .ok_or(RuntimeCatalogError::Bounds)?

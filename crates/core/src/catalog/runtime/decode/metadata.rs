@@ -107,7 +107,8 @@ impl<'a, const N: usize> IndexedFields<'a, N> {
             .enumerate()
             .filter(|(_, position)| **position != 0)
             .try_for_each(|(index, _)| {
-                let id = u32::try_from(index + 1).map_err(|_| RuntimeCatalogError::Bounds)?;
+                let id = u32::try_from(index.checked_add(1).ok_or(RuntimeCatalogError::Bounds)?)
+                    .map_err(|_| RuntimeCatalogError::Bounds)?;
                 if allowed.contains(&id) {
                     Ok(())
                 } else {

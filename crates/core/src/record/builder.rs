@@ -1,7 +1,7 @@
 use super::{Key, KeyRef, MAX_DEPTH, Record, RecordError, ValueKind, ValueRef};
 use std::{
     collections::{HashSet, TryReserveError, hash_map::RandomState},
-    hash::{BuildHasher, Hash, Hasher},
+    hash::BuildHasher,
 };
 
 const MAP_INDEX_THRESHOLD: usize = 32;
@@ -364,7 +364,5 @@ fn contains_key(frame: &mut Frame, key: &Key) -> bool {
 }
 
 fn key_hash(state: &RandomState, key: &Key) -> u64 {
-    let mut hasher = state.build_hasher();
-    key.hash(&mut hasher);
-    hasher.finish()
+    state.hash_one(key)
 }
