@@ -29,10 +29,10 @@ pub fn operation_input_fields_sorted<'a>(
     })
 }
 
-fn validate_operation_input_fields<'a>(
-    input: &'a Value,
+fn validate_operation_input_fields(
+    input: &Value,
     allowed: impl Fn(u32) -> bool,
-) -> Result<&'a BTreeMap<Key, Value>, SdkServiceError> {
+) -> Result<&BTreeMap<Key, Value>, SdkServiceError> {
     let Value::Map(fields) = input else {
         return Err(SdkServiceError::invalid_input(
             "operation input must be a record map",

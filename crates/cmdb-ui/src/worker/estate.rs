@@ -348,9 +348,13 @@ impl<'a> Connections<'a> {
             self.truncated = true;
             return false;
         }
+        let (Some(&from), Some(&to)) = (self.row_keys.get(a), self.row_keys.get(b)) else {
+            self.error = Some("Missing visible resource key".to_owned());
+            return false;
+        };
         self.edges.push(Edge {
-            from: self.row_keys[a].to_owned(),
-            to: self.row_keys[b].to_owned(),
+            from: from.to_owned(),
+            to: to.to_owned(),
             label: label.to_owned(),
             provenance: provenance.to_owned(),
         });

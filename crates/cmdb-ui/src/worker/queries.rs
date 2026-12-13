@@ -187,7 +187,9 @@ fn following_page(
 ) -> (Vec<Row>, Option<usize>) {
     let mut rows = Vec::new();
     let mut next = None;
-    let page_size = usize::try_from(remaining.min(PAGE_LIMIT as u64)).unwrap_or(PAGE_LIMIT);
+    let page_size = usize::try_from(remaining)
+        .unwrap_or(usize::MAX)
+        .min(PAGE_LIMIT);
     for (source, row) in deployed.matching_indexed(filter, source) {
         if rows.len() == page_size {
             if remaining > u64::try_from(page_size).unwrap_or(u64::MAX) {

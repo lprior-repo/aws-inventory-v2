@@ -61,7 +61,10 @@ impl Owner {
             .unwrap_or_else(Instant::now);
         // Keep abort cleanup inside the same grace period. An abort is
         // cooperative and cannot preempt a task that is still inside poll.
-        let cleanup = (grace / 10).min(Duration::from_millis(50));
+        let cleanup = grace
+            .checked_div(10)
+            .unwrap_or_default()
+            .min(Duration::from_millis(50));
         let drain_until = deadline.checked_sub(cleanup).unwrap_or(deadline);
         let mut failures = 0_u8;
         let mut expired = false;

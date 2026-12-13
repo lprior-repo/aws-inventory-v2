@@ -45,10 +45,10 @@ async fn run_owned(options: FleetE2eArgs) -> Result<ExitCode> {
     }
     files::finish(&prepared.directory, &report).await?;
     super::write_json(&report)?;
-    if let Err(error) = result {
-        if !cancel.is_cancelled() {
-            return Err(error.context("end-to-end run failed; e2e.json contains completed phases"));
-        }
+    if let Err(error) = result
+        && !cancel.is_cancelled()
+    {
+        return Err(error.context("end-to-end run failed; e2e.json contains completed phases"));
     }
     Ok(match report.status {
         Status::Complete => ExitCode::SUCCESS,

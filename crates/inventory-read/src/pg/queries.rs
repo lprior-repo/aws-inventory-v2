@@ -328,23 +328,26 @@ pub(super) async fn record_lengths(
     let groups = by_kind.into_iter().collect::<Vec<_>>();
     let mut lengths = BTreeMap::new();
     for group_batch in groups.chunks(MAX_LENGTH_KINDS_PER_QUERY) {
-        let batch = group_batch
-            .iter()
-            .flat_map(|(_, keys)| keys.iter().copied());
+        let mut expected = HashMap::<&ResourceKey, usize>::new();
+        for (_, group) in group_batch {
+            for &key in group {
+                let count = expected.entry(key).or_default();
+                *count = count.checked_add(1).ok_or(StoreError::StoredRow)?;
+            }
+        }
         // Reuse the header and metadata arrays unless SQL fan-out forces a split.
         // Split batches bind only their own keys, keeping total input linear.
         let subset;
         let columns = if group_batch.len() == groups.len() {
             columns
         } else {
-            subset = KeyColumns::from_iter(batch.clone());
+            subset = KeyColumns::from_iter(
+                group_batch
+                    .iter()
+                    .flat_map(|(_, keys)| keys.iter().copied()),
+            );
             &subset
         };
-        let mut expected = HashMap::<&ResourceKey, usize>::new();
-        for key in batch {
-            let count = expected.entry(key).or_default();
-            *count = count.checked_add(1).ok_or(StoreError::StoredRow)?;
-        }
         let mut query =
             sqlx::QueryBuilder::<Postgres>::new("WITH requested AS (SELECT * FROM unnest(");
         query

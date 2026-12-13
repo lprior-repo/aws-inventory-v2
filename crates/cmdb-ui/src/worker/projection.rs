@@ -140,8 +140,10 @@ fn hex_digest(bytes: &[u8]) -> Result<String, String> {
     let mut digest = String::with_capacity(bytes.len().saturating_mul(2));
     const HEX: &[u8; 16] = b"0123456789abcdef";
     for &byte in bytes {
-        digest.push(char::from(HEX[usize::from(byte >> 4)]));
-        digest.push(char::from(HEX[usize::from(byte & 0x0f)]));
+        for nibble in [byte >> 4, byte & 0x0f] {
+            let digit = HEX.get(usize::from(nibble)).ok_or("Invalid hex digit")?;
+            digest.push(char::from(*digit));
+        }
     }
     Ok(digest)
 }

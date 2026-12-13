@@ -19,17 +19,20 @@ async fn native_snapshot_export_is_atomic_sorted_and_content_verified() -> TestR
     let query = reader.prepare(all())?;
     let directory = tempfile::tempdir()?;
     let output = directory.path().join("headers.jsonl");
-    let summary = reader
-        .export(
-            &query,
-            &output,
-            ExportOptions {
-                page: page_size(2),
-                ..ExportOptions::default()
-            },
-            &CancellationToken::new(),
-        )
-        .await?;
+    // Fleet account exports run on a multithreaded executor.
+    fn require_send<F: Send>(future: F) -> F {
+        future
+    }
+    let summary = require_send(reader.export(
+        &query,
+        &output,
+        ExportOptions {
+            page: page_size(2),
+            ..ExportOptions::default()
+        },
+        &CancellationToken::new(),
+    ))
+    .await?;
     assert_eq!(summary.rows, 4);
     assert_eq!(summary.mode, ExportMode::Snapshot);
     assert!(!summary.resumed);
