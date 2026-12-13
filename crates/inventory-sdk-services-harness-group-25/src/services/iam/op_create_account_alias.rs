@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
-fn convert_accountaliastype_6163636f756e74416c69617354797065_16(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("accountAliasType")) } }
 pub(super) fn convert_create_account_alias() -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let fields = std::collections::BTreeMap::new();
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
@@ -13,8 +11,7 @@ pub(super) fn convert_create_account_alias() -> Result<inventory_core::record::R
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_account_alias();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[246])?;
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(246).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_account_alias(Some(convert_accountaliastype_6163636f756e74416c69617354797065_16(field_value)?)), None => return Err(input_value_error("missing required field AccountAlias")), };
+let builder = match inventory_sdk_runtime::operation_text_input(input, 246, "accountAliasType")? { Some(value) => builder.set_account_alias(Some(value)), None => return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("missing required field AccountAlias")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
     context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await

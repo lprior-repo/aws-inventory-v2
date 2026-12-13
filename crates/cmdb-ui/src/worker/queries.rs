@@ -33,7 +33,7 @@ pub(super) async fn enrich_graph(
 
 pub(super) enum PreparedRefresh {
     Reclassified(Box<(Deployed, WorkerEvent)>),
-    Reloaded(Vec<Row>),
+    Unchanged,
 }
 
 /// Apply a refresh only after the runner accepts its page revision.
@@ -48,11 +48,9 @@ pub(super) fn apply_refresh(
             state.deployed = deployed;
             Some(estate)
         }
-        Ok(PreparedRefresh::Reloaded(rows)) => {
-            state.deployed.replace_rows(rows);
-            None
-        }
+        Ok(PreparedRefresh::Unchanged) => None,
         Err(error) => {
+            state.deployed.invalidate_generation();
             state.page = PageState::new(filter, None, 0, 0);
             return (database_error(error), None);
         }
@@ -90,10 +88,17 @@ pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefre
             .snapshot()
             .await
             .map_err(|error| error.to_string())?;
-        let revision = snapshot
-            .revision()
-            .await
-            .map_err(|error| error.to_string())?;
+        let revision = match snapshot.cache_generation().await {
+            Ok(generation) => generation,
+            Err(_) => {
+                // Hardened deployments can restrict access to PostgreSQL
+                // statistics. The failed probe aborts its transaction, so
+                // restart the full read without caching under the same timeout.
+                drop(snapshot);
+                snapshot = state.database.snapshot().await.map_err(|e| e.to_string())?;
+                None
+            }
+        };
         Ok::<_, String>((snapshot, revision))
     })
     .await;
@@ -108,18 +113,15 @@ pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefre
         if stale {
             reclassify(&mut snapshot, state.deployment, revision).await
         } else {
-            // The classification revision excludes tag observation timestamps
-            // and raw record lengths. Refresh them even when membership is stable.
-            state
-                .deployed
-                .read_rows(&mut snapshot)
-                .await
-                .map(PreparedRefresh::Reloaded)
+            Ok(PreparedRefresh::Unchanged)
         }
     })
     .await;
     let pass = pass.map_err(|_| timed_out(limit))??;
-    snapshot.finish().await.map_err(|error| error.to_string())?;
+    tokio::time::timeout(timeouts.refresh, snapshot.finish())
+        .await
+        .map_err(|_| timed_out(timeouts.refresh))?
+        .map_err(|error| error.to_string())?;
     Ok(pass)
 }
 
@@ -128,11 +130,14 @@ pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefre
 async fn reclassify(
     snapshot: &mut DatabaseSnapshot,
     rule: DeploymentRule,
-    revision: inventory_read::pg::Revision,
+    revision: Option<inventory_read::pg::SnapshotGeneration>,
 ) -> Result<PreparedRefresh, String> {
     let mut deployed = Deployed::classify(snapshot, rule, revision).await?;
     deployed.replace_rows(deployed.read_rows(snapshot).await?);
     let (estate, error) = deployed.estate(snapshot).await;
+    if error.is_some() {
+        deployed.invalidate_generation();
+    }
     Ok(PreparedRefresh::Reclassified(Box::new((
         deployed,
         WorkerEvent::Estate { estate, error },
@@ -291,6 +296,183 @@ mod tests {
             },
             ..Row::default()
         }
+    }
+
+    #[test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+    fn refresh_revalidates_raw_lengths_and_recovers_after_failed_metadata_read()
+    -> crate::worker::tests::real::fixtures::TestResult {
+        use crate::worker::tests::{isolation::supervised_async, real::fixtures::*};
+        use inventory_core::record::{Key, Record, Value};
+
+        supervised_async(|| async {
+            let fixture = Fixture::new().await?;
+            fixture
+                .commit("refresh", ACCOUNT, REGION, &[("shared", "root")], &[], 1)
+                .await?;
+            let (mut state, _) = setup(
+                fixture.url().to_owned(),
+                WorkerConfig {
+                    deployment: everything_deployed,
+                    ..WorkerConfig::default()
+                },
+            )
+            .await?;
+            let initial = prepare_refresh(&state).await?;
+            let (before, _) = apply_refresh(&mut state, Filter::default(), Ok(initial));
+            let WorkerEvent::Snapshot { rows, counts, .. } = before else {
+                return Err("missing initial snapshot".into());
+            };
+            let original = rows.first().ok_or("missing initial row")?;
+            let unchanged = prepare_refresh(&state).await?;
+            // Another database on the same cluster may have committed between
+            // these snapshots. Either way this must return the same sorted rows.
+            let reused = matches!(unchanged, PreparedRefresh::Unchanged);
+            let (again, estate) = apply_refresh(&mut state, Filter::default(), Ok(unchanged));
+            let WorkerEvent::Snapshot {
+                rows: current,
+                counts: current_counts,
+                ..
+            } = again
+            else {
+                return Err("missing repeated snapshot".into());
+            };
+            assert_eq!(rows, current);
+            assert_eq!(counts, current_counts);
+            assert_eq!(estate.is_none(), reused);
+            eprintln!("unchanged deployment cache hit: {reused}");
+            let pool = sqlx::PgPool::connect(fixture.url()).await?;
+            let replacement = Record::encode(&Value::Map(std::collections::BTreeMap::from([(
+                Key::Name("untracked".into()),
+                Value::Text("changed raw length".into()),
+            )])))?;
+            sqlx::query("UPDATE inventory.thing_records SET record=$1")
+                .bind(replacement.as_bytes())
+                .execute(&pool)
+                .await?;
+            let changed = prepare_refresh(&state).await?;
+            let (new, _) = apply_refresh(&mut state, Filter::default(), Ok(changed));
+            let WorkerEvent::Snapshot { rows, .. } = new else {
+                return Err("missing updated snapshot".into());
+            };
+            let latest = rows.first().ok_or("missing updated row")?;
+            assert_eq!(latest.content_hash, original.content_hash);
+            assert_ne!(latest.record_bytes, original.record_bytes);
+            assert_eq!(latest.record_bytes, Some(replacement.as_bytes().len()));
+            sqlx::query("UPDATE inventory.resources SET first_seen=-1")
+                .execute(&pool)
+                .await?;
+            let failed = prepare_refresh(&state).await;
+            assert!(failed.is_err());
+            let (error, _) = apply_refresh(&mut state, Filter::default(), failed);
+            assert!(matches!(
+                error,
+                WorkerEvent::Snapshot { error: Some(_), .. }
+            ));
+            sqlx::query("UPDATE inventory.resources SET first_seen=1, name='restored'")
+                .execute(&pool)
+                .await?;
+            let recovered = prepare_refresh(&state).await?;
+            let (new, _) = apply_refresh(&mut state, Filter::default(), Ok(recovered));
+            let WorkerEvent::Snapshot { rows, .. } = new else {
+                return Err("missing restored snapshot".into());
+            };
+            assert_eq!(rows.first().map(|row| row.name.as_str()), Some("restored"));
+            pool.close().await;
+            drop(state);
+            fixture.finish().await
+        })
+    }
+
+    #[test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+    fn refresh_session_recovers_after_cancelling_a_locked_query_and_losing_its_backend()
+    -> crate::worker::tests::real::fixtures::TestResult {
+        use crate::worker::tests::{isolation::supervised_async, real::fixtures::*};
+
+        supervised_async(|| async {
+            let fixture = Fixture::new().await?;
+            fixture
+                .commit("cancel", ACCOUNT, REGION, &[("shared", "root")], &[], 1)
+                .await?;
+            let (mut state, _) = setup(
+                fixture.url().to_owned(),
+                WorkerConfig {
+                    deployment: everything_deployed,
+                    ..WorkerConfig::default()
+                },
+            )
+            .await?;
+            let pool = sqlx::PgPool::connect(fixture.url()).await?;
+            let mut lock = pool.begin().await?;
+            sqlx::query("LOCK TABLE inventory.resources IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut *lock)
+                .await?;
+            // Cancel only after the reader is waiting on the fixture's lock.
+            let blocked = tokio::time::timeout(Duration::from_secs(5), async {
+                tokio::select! {
+                    _ = prepare_refresh(&state) => Err("refresh unexpectedly completed".into()),
+                    pid = async {
+                        loop {
+                            let reader = sqlx::query_scalar::<_, i32>(
+                                "SELECT pid FROM pg_locks WHERE relation='inventory.resources'::regclass
+                                AND NOT granted AND database=(SELECT oid FROM pg_database
+                                WHERE datname=current_database())"
+                            ).fetch_optional(&pool).await?;
+                            if let Some(pid) = reader {
+                                return Ok::<_, Box<dyn std::error::Error>>(pid);
+                            }
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        }
+                    } => pid,
+                }
+            }).await??;
+            lock.rollback().await?;
+            let initial = prepare_refresh(&state).await?;
+            let (snapshot, _) = apply_refresh(&mut state, Filter::default(), Ok(initial));
+            assert!(matches!(
+                snapshot,
+                WorkerEvent::Snapshot {
+                    total: 1,
+                    error: None,
+                    ..
+                }
+            ));
+            let graph = query_graph(&mut state, Some(root())).await;
+            assert!(matches!(graph, WorkerEvent::Graph { error: None, .. }));
+            // Only terminate the same test reader that was blocked above.
+            let terminated = sqlx::query_scalar::<_, bool>(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+                WHERE pid=$1 AND datname=current_database() AND usename=current_user
+                  AND pid<>pg_backend_pid()",
+            )
+            .bind(blocked)
+            .fetch_one(&pool)
+            .await?;
+            assert!(terminated);
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS(SELECT FROM pg_stat_activity WHERE pid=$1 AND datname=current_database())"
+                ).bind(blocked).fetch_one(&pool).await? {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                Ok::<_, sqlx::Error>(())
+            }).await??;
+            let recovered = prepare_refresh(&state).await?;
+            assert!(matches!(recovered, PreparedRefresh::Reclassified(_)));
+            let (snapshot, _) = apply_refresh(&mut state, Filter::default(), Ok(recovered));
+            assert!(matches!(
+                snapshot,
+                WorkerEvent::Snapshot {
+                    total: 1,
+                    error: None,
+                    ..
+                }
+            ));
+            pool.close().await;
+            drop(state);
+            fixture.finish().await
+        })
     }
 
     #[test]

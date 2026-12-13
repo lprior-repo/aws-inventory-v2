@@ -97,8 +97,7 @@ pub struct WorkerConfig {
 /// How long one table refresh may run before it is abandoned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RefreshTimeouts {
-    /// Opening the snapshot and reading its revision, and a refresh that
-    /// reuses the last classification and only re-reads row metadata.
+    /// Opening a snapshot, checking its cache generation and finishing it.
     pub refresh: Duration,
     /// A refresh whose stored content changed, which reads every record.
     pub classify: Duration,
@@ -366,7 +365,7 @@ async fn setup(
     url: String,
     config: WorkerConfig,
 ) -> Result<(WorkerState, Option<WorkerEvent>), String> {
-    let database = Database::open(&url)
+    let database = Database::open_refresh_session(&url)
         .await
         .map_err(|error| error.to_string())?;
     let initial = if config.frame_harness.is_some() {

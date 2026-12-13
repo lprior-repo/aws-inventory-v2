@@ -33,16 +33,10 @@ fn convert_objectkey_4f626a6563744b6579_9(value: &inventory_core::record::Value)
 fn convert_value_56616c7565_5(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("Value")) } }
 pub(super) fn convert_create_bucket(output: &aws_sdk_s3::operation::create_bucket::CreateBucketOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(3203).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.bucket_arn.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    let field_id = inventory_core::record::FieldId::new(15273).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.location.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(3203).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.bucket_arn.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+        { let id = inventory_core::record::FieldId::new(15273).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.location.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 

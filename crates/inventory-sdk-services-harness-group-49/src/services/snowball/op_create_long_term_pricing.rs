@@ -8,12 +8,9 @@ fn convert_longtermpricingtype_4c6f6e675465726d50726963696e6754797065_19(value: 
 fn convert_snowballtype_536e6f7762616c6c54797065_12(value: &inventory_core::record::Value) -> Result<aws_sdk_snowball::types::SnowballType, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_snowball::types::SnowballType::from(value.as_str())), _ => Err(input_value_error("SnowballType")) } }
 pub(super) fn convert_create_long_term_pricing(output: &aws_sdk_snowball::operation::create_long_term_pricing::CreateLongTermPricingOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(15441).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.long_term_pricing_id.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(15441).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.long_term_pricing_id.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 

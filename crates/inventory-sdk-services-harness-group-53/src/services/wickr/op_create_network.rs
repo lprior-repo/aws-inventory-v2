@@ -8,20 +8,11 @@ fn convert_boolean_426f6f6c65616e_7(value: &inventory_core::record::Value) -> Re
 fn convert_genericstring_47656e65726963537472696e67_13(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("GenericString")) } }
 pub(super) fn convert_create_network(output: &aws_sdk_wickr::operation::create_network::CreateNetworkOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(36252).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.encryption_key_arn.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    let field_id = inventory_core::record::FieldId::new(41241).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.network_id.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    let field_id = inventory_core::record::FieldId::new(41257).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.network_name.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(36252).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.encryption_key_arn.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+        { let id = inventory_core::record::FieldId::new(41241).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.network_id.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+        { let id = inventory_core::record::FieldId::new(41257).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.network_name.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 

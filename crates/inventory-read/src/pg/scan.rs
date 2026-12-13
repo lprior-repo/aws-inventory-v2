@@ -55,6 +55,43 @@ pub struct Revision {
     catalog_digest: Option<Vec<u8>>,
 }
 
+/// Session-scoped proof that two repeatable-read transactions see the same
+/// committed inventory. Never persist this or use it across connections.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SnapshotGeneration(String);
+
+impl Snapshot {
+    /// Compare the full MVCC visibility boundary, including in-progress XIDs.
+    /// A writer either advances xmax or leaves that set on commit. This covers
+    /// direct SQL, per-kind records, tag observations, TRUNCATE and catalog DDL
+    /// without triggers or a contended generation row on the write path.
+    /// Rollbacks and unrelated writes can conservatively invalidate the cache.
+    ///
+    /// A restart, restore or reconnect cannot inherit a previous session's
+    /// cache. Standbys and dynamic row-level policies always require a fresh
+    /// read. Use [`Self::revision`] for the independent content verification scan.
+    pub async fn cache_generation(&mut self) -> Result<Option<SnapshotGeneration>, StoreError> {
+        let generation: Option<String> = sqlx::query_scalar(
+            "SELECT CASE WHEN NOT pg_is_in_recovery()
+                    AND a.backend_start IS NOT NULL
+                    AND NOT EXISTS (SELECT FROM pg_class c
+                        WHERE c.relnamespace='inventory'::regnamespace
+                          AND (c.relrowsecurity OR c.relkind IN ('v','f') OR c.relhassubclass))
+                    AND NOT EXISTS (SELECT FROM inventory.metadata
+                        WHERE key='catalog_digest' AND octet_length(value)<>32)
+                THEN ROW(pg_postmaster_start_time(),a.backend_start,a.pid,a.datid,current_user,
+                         pg_current_snapshot(),
+                         (SELECT value FROM inventory.metadata WHERE key='catalog_digest'))::text
+                END
+             FROM pg_stat_activity a WHERE a.pid=pg_backend_pid()",
+        )
+        .fetch_optional(&mut *self.tx)
+        .await?
+        .flatten();
+        Ok(generation.map(SnapshotGeneration))
+    }
+}
+
 /// A stored containment link: `child` was listed within `parent`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParentLink {

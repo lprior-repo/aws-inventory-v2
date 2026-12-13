@@ -2,11 +2,11 @@ use crate::{SweepError, record};
 use inventory_core::{
     catalog::runtime::ArnResourceKind,
     inventory::{AccountId, Region},
-    record::{FieldId, Record, Value, ValueRef},
+    record::{FieldId, RecordRead, Value, ValueRef},
 };
 
 pub(super) fn value(
-    row: &Record,
+    row: &dyn RecordRead,
     path: &[FieldId],
     expected_service: &str,
     kind: ArnResourceKind,
@@ -53,5 +53,7 @@ fn validate(
     Ok(())
 }
 
+#[cfg(test)]
+use inventory_core::record::Record;
 #[cfg(test)]
 mod tests;

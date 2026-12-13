@@ -568,12 +568,11 @@ fn loopback_metadata_connector(
     tcp.enforce_http(false);
     let idle = Arc::new(super::IdleRegistry::default());
     let permits = Arc::new(Semaphore::new(1));
-    let pool = Arc::new(super::PoolGeneration::new("http://test-origin".into()));
     let low_level = super::LimitedTcpConnector {
         inner: tcp,
         telemetry: Arc::new(super::SocketTelemetry::default()),
         idle: Some(Arc::downgrade(&idle)),
-        pool: Some(Arc::clone(&pool)),
+        pool: None,
     };
     let https = super::HttpsConnectorBuilder::new()
         .with_tls_config(super::tls_config(&super::HttpClientOptions {
@@ -589,7 +588,7 @@ fn loopback_metadata_connector(
             inner: https,
             permits: Some(permits),
             idle: Arc::downgrade(&idle),
-            pool: Some(pool),
+            pool: None,
             admission_timeout: super::DEFAULT_ADMISSION_TIMEOUT,
             connect_timeout,
             telemetry: Arc::new(super::SocketTelemetry::default()),
@@ -927,3 +926,6 @@ fn a_queued_prune_reserves_its_slot_until_the_token_is_consumed() -> TestResult 
         "stale prune token damaged new origin",
     )
 }
+
+#[path = "transport_tests/measurements.rs"]
+mod measurements;

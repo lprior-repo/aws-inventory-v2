@@ -64,8 +64,13 @@ fn compare(
     options: &CompareOptions,
 ) -> SuiteResult<Vec<Row>> {
     compatible(baseline, candidate)?;
-    let before = validated(baseline, options.min_samples)?;
-    let after = validated(candidate, options.min_samples)?;
+    let catalogue = options
+        .baseline_manifest
+        .as_deref()
+        .map(report::read_json::<manifest::Manifest>)
+        .transpose()?;
+    let before = validated(baseline, options.min_samples, catalogue.as_ref())?;
+    let after = validated(candidate, options.min_samples, None)?;
     if before.keys().ne(after.keys()) {
         return Err("scenario sets differ (missing or added cases)".into());
     }
@@ -109,7 +114,74 @@ fn compatible(baseline: &Report, candidate: &Report) -> SuiteResult {
     Ok(())
 }
 
-fn validated(report: &Report, minimum_samples: usize) -> SuiteResult<BTreeMap<&str, &CaseResult>> {
+// A complete manifest exported by the baseline binary can explain drift in
+// *unselected* scenarios. Neither report may supply the measurement contract.
+fn check_catalogue(
+    report: &Report,
+    selected: &manifest::Manifest,
+    catalogue: &manifest::Manifest,
+) -> SuiteResult {
+    if catalogue.schema_version != SCHEMA_VERSION
+        || catalogue.profile != report.options.profile
+        || catalogue.catalogued != report.counts.catalogued
+        || catalogue.catalogued != catalogue.selected
+        || catalogue.cases.len() != catalogue.catalogued
+        || catalogue.cases.len() > super::MAX_SCENARIOS
+    {
+        return Err("expected the baseline binary's complete, unsharded catalogue".into());
+    }
+    let mut counts = BTreeMap::new();
+    let mut ids = std::collections::BTreeSet::new();
+    let mut matches = BTreeMap::new();
+    for entry in &catalogue.cases {
+        let id = entry.metadata.id.as_str();
+        let family = entry.workload.family();
+        let fingerprint = manifest::digest(&serde_json::to_vec(&(
+            SCHEMA_VERSION,
+            &entry.metadata,
+            &entry.workload,
+        ))?);
+        if id.is_empty()
+            || entry.metadata.unit.is_empty()
+            || entry.metadata.timing_boundary.is_empty()
+            || entry.workload.metadata().id != id
+            || !ids.insert(id)
+            || entry.metadata.family != family
+            || entry.workload_sha256 != fingerprint
+        {
+            return Err("invalid baseline catalogue entry".into());
+        }
+        let count = counts.entry(family.to_owned()).or_insert(0_usize);
+        *count = count.checked_add(1).ok_or("catalogue count overflow")?;
+        if manifest::selected(&entry.workload, id, &report.options)? {
+            matches.insert(id, entry);
+        }
+    }
+    if ["cpu", "network", "database"]
+        .iter()
+        .any(|family| !counts.contains_key(*family))
+        || counts != catalogue.family_counts
+        || matches.len() != selected.selected
+        || selected.cases.iter().any(|current| {
+            matches
+                .get(current.metadata.id.as_str())
+                .is_none_or(|entry| {
+                    entry.metadata != current.metadata
+                        || entry.workload != current.workload
+                        || entry.workload_sha256 != current.workload_sha256
+                })
+        })
+    {
+        return Err("baseline catalogue and current selection disagree".into());
+    }
+    Ok(())
+}
+
+fn validated<'a>(
+    report: &'a Report,
+    minimum_samples: usize,
+    catalogue: Option<&manifest::Manifest>,
+) -> SuiteResult<BTreeMap<&'a str, &'a CaseResult>> {
     super::args::validate(&report.options)?;
     if report.counts.selected == 0
         || report.counts.selected != report.results.len()
@@ -125,7 +197,10 @@ fn validated(report: &Report, minimum_samples: usize) -> SuiteResult<BTreeMap<&s
         );
     }
     let selected = manifest::select(&report.options)?;
-    if report.counts.catalogued != selected.catalogued
+    if let Some(catalogue) = catalogue {
+        check_catalogue(report, &selected, catalogue)?;
+    }
+    if (catalogue.is_none() && report.counts.catalogued != selected.catalogued)
         || report.counts.selected != selected.selected
     {
         return Err("report counts do not match its registered scenario selection".into());

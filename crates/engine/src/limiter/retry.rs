@@ -59,6 +59,7 @@ impl ApiExecutor {
 
     pub(super) async fn backoff(
         &self,
+        key: &str,
         bucket: &Bucket,
         nonce: u64,
         attempt: u32,
@@ -71,6 +72,16 @@ impl ApiExecutor {
         let milliseconds = random
             .checked_rem(cap.saturating_add(1))
             .ok_or_else(|| ApiError::Permanent("zero internal backoff range".into()))?;
+        if tracing::enabled!(tracing::Level::DEBUG) {
+            let remaining = bucket.due_at().ok().flatten().map_or(0, |deadline| {
+                millis(deadline.saturating_duration_since(Instant::now()))
+            });
+            tracing::debug!(
+                bucket = key,
+                retry_wait_remaining_ms = remaining.max(milliseconds),
+                "earliest possible retry before another admission check"
+            );
+        }
         tokio::select! {
             biased;
             () = self.cancellation.cancelled() => Err(ApiError::Cancelled),

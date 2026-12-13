@@ -281,7 +281,11 @@ async fn hold_write_barrier(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> T
     Ok(())
 }
 
-async fn wait_for_lock_waiters(pool: &PgPool, total: usize, inserts: usize) -> TestResult {
+pub(super) async fn wait_for_lock_waiters(
+    pool: &PgPool,
+    total: usize,
+    inserts: usize,
+) -> TestResult {
     for _ in 0..500 {
         let counts: (i64, i64) = sqlx::query_as(
             "SELECT count(*) FILTER (WHERE wait_event_type='Lock' AND wait_event='advisory'), \

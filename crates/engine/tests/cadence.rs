@@ -670,3 +670,67 @@ async fn given_a_requested_shutdown_then_every_clone_and_token_observes_it() {
     assert!(shutdown.is_requested() && token.is_cancelled());
     shutdown.requested().await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn ownership_wakes_are_targeted_coalesced_and_do_not_change_the_cadence() -> TestResult {
+    struct Changed {
+        origin: tokio::time::Instant,
+        runs: RefCell<Vec<usize>>,
+        alerts: Cell<usize>,
+    }
+    impl Environment for Changed {
+        fn now(&self) -> Millis {
+            Millis::new(u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX))
+        }
+        async fn last_completed(&self, profiles: usize) -> Vec<Option<Millis>> {
+            vec![None; profiles]
+        }
+        fn stop_requested(&self) -> bool {
+            self.runs.borrow().len() == 5
+        }
+        async fn sleep_until(&self, until: Millis) -> Wake {
+            assert_eq!(until, Millis::new(100));
+            tokio::time::sleep_until(self.origin + ms(until.get())).await;
+            Wake::Elapsed
+        }
+        async fn wait_for_owner(&self, deferred: &[usize]) -> Option<usize> {
+            self.alerts.set(self.alerts.get().saturating_add(1));
+            match self.alerts.get() {
+                1 => {
+                    assert_eq!(deferred, [0, 1]);
+                    tokio::time::sleep(ms(5)).await;
+                }
+                2 => assert_eq!(deferred, [0]),
+                _ => return None,
+            }
+            // Duplicate signal for profile 1 must not retry profile 0 or spin.
+            Some(1)
+        }
+        async fn retry_profile(&self, profile: usize) -> RunOutcome {
+            assert_eq!(profile, 1);
+            assert_eq!(self.runs.borrow().len(), 2);
+            self.runs.borrow_mut().push(profile);
+            RunOutcome::Completed
+        }
+        async fn run_profile(&self, profile: usize) -> RunOutcome {
+            self.runs.borrow_mut().push(profile);
+            match self.runs.borrow().len() {
+                1 | 2 | 4 => RunOutcome::NotOwner,
+                5 => RunOutcome::Completed,
+                _ => RunOutcome::Interrupted,
+            }
+        }
+    }
+    let env = Changed {
+        origin: tokio::time::Instant::now(),
+        runs: RefCell::default(),
+        alerts: Cell::new(0),
+    };
+    let report = serve(&env, ms(100), 2).await?;
+    assert_eq!(env.runs.into_inner(), [0, 1, 1, 0, 1]);
+    assert_eq!(env.alerts.get(), 2);
+    assert_eq!(env.origin.elapsed(), ms(100));
+    assert_eq!(report.passes, 2);
+    assert_eq!((report.completed, report.not_owner), (2, 3));
+    Ok(())
+}

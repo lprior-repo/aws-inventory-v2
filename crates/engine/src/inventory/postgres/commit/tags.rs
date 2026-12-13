@@ -55,7 +55,10 @@ pub(super) async fn persist<'a>(
     let mut compared = vec![Comparison::default(); page.tags.len()];
     load(tx, page, &mut compared).await?;
     let selected = selected(&page.tags, &compared);
-    storage::replace(tx, &selected).await?;
+    // Only complete, unshadowed observations can enter the selected set.
+    // The same locked read also tells us when there is nothing to delete.
+    let existing = compared.iter().any(|state| state.count != 0);
+    storage::replace(tx, &selected, existing).await?;
     Ok(selected.into_iter().map(TagObservation::resource).collect())
 }
 

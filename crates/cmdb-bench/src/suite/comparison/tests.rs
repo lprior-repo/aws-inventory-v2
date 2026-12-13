@@ -60,6 +60,7 @@ fn fixture(nanos: u64) -> SuiteResult<Report> {
 fn options() -> CompareOptions {
     CompareOptions {
         baseline: "before".into(),
+        baseline_manifest: None,
         candidate: "after".into(),
         percent: 10,
         min_absolute_ns: 10_000,
@@ -273,6 +274,97 @@ fn forged_catalogue_total_is_rejected() -> SuiteResult {
     check(
         compare(&before, &after, &options()).is_err(),
         "forged catalogue count compared",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn prior_catalogue_can_only_change_unselected_cases() -> SuiteResult {
+    let mut before = fixture(100_000)?;
+    let after = fixture(100_000)?;
+    let all = Options {
+        families: ["cpu", "network", "database"].map(str::to_owned).into(),
+        ..Options::default()
+    };
+    let mut catalogue = manifest::select(&all)?;
+    let removed = catalogue.cases.pop().ok_or("missing unselected case")?;
+    let count = catalogue
+        .family_counts
+        .get_mut(&removed.metadata.family)
+        .ok_or("missing family")?;
+    *count = count.checked_sub(1).ok_or("invalid family count")?;
+    catalogue.selected = catalogue.cases.len();
+    catalogue.catalogued = catalogue.selected;
+    before.counts.catalogued = catalogue.selected;
+    check(
+        compare(&before, &after, &options()).is_err(),
+        "unexplained catalogue drift passed",
+    )?;
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("baseline.json");
+    let mut flags = options();
+    flags.baseline_manifest = Some(path.clone());
+    check(
+        compare(&before, &after, &flags).is_err(),
+        "missing baseline manifest passed",
+    )?;
+    report::write_json(&path, &catalogue)?;
+    compare(&before, &after, &flags)?;
+    for variant in 0..9 {
+        let mut changed: manifest::Manifest = report::read_json(&path)?;
+        let first = changed.cases.first_mut().ok_or("missing fixture case")?;
+        match variant {
+            0 => first.workload_sha256 = "forged".into(),
+            1 => {
+                let duplicate = first.clone();
+                *changed.cases.last_mut().ok_or("missing case")? = duplicate;
+            }
+            2 => {
+                first.metadata.description.push_str(" changed");
+                first.workload_sha256 = manifest::digest(&serde_json::to_vec(&(
+                    SCHEMA_VERSION,
+                    &first.metadata,
+                    &first.workload,
+                ))?);
+            }
+            3 => {
+                changed.cases.pop().ok_or("missing case")?;
+            }
+            4 => changed.family_counts.clear(),
+            5 => changed.selected = 1,
+            _ => {
+                let last = changed.cases.last_mut().ok_or("missing unselected case")?;
+                match variant {
+                    6 => last.metadata.unit.clear(),
+                    7 => last.metadata.timing_boundary.clear(),
+                    _ => last.metadata.id.push_str("-alias"),
+                }
+                last.workload_sha256 = manifest::digest(&serde_json::to_vec(&(
+                    SCHEMA_VERSION,
+                    &last.metadata,
+                    &last.workload,
+                ))?);
+            }
+        }
+        let bad = root.path().join(format!("bad-{variant}.json"));
+        report::write_json(&bad, &changed)?;
+        flags.baseline_manifest = Some(bad);
+        check(
+            compare(&before, &after, &flags).is_err(),
+            "invalid baseline catalogue passed",
+        )?;
+    }
+    flags.baseline_manifest = Some(path);
+    before
+        .results
+        .first_mut()
+        .ok_or("missing case")?
+        .samples
+        .pop()
+        .ok_or("missing sample")?;
+    check(
+        compare(&before, &after, &flags).is_err(),
+        "incomplete samples passed with alternate catalogue",
     )?;
     Ok(())
 }

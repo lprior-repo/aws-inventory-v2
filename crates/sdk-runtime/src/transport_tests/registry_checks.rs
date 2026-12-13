@@ -310,3 +310,148 @@ proptest::proptest! {
         }
     }
 }
+
+#[test]
+fn eviction_wakers_can_synchronously_cancel_another_request() -> TestResult {
+    struct CancelOnWake {
+        active: Arc<RequestActivity>,
+        called: AtomicBool,
+    }
+    impl std::task::Wake for CancelOnWake {
+        fn wake(self: Arc<Self>) {
+            // Fail the check instead of hanging the test on lock reentrancy.
+            if self.active.registry.all_shards_available() {
+                self.active.finish();
+                self.called.store(true, Ordering::Release);
+            }
+        }
+    }
+
+    for cap in [Some(1), Some(64)] {
+        for stale in [false, true] {
+            let registry = Arc::new(IdleRegistry::new(cap));
+            let callback = Arc::new(CancelOnWake {
+                active: registry.begin_request("https://active.example".into()),
+                called: AtomicBool::new(false),
+            });
+            let waker = Waker::from(Arc::clone(&callback));
+            if stale {
+                let mut waiting = std::pin::pin!(registry.wait_for_idle());
+                let mut cx = TaskContext::from_waker(&waker);
+                ensure(
+                    waiting.as_mut().poll(&mut cx).is_pending(),
+                    "unexpected signal",
+                )?;
+                let error = registry
+                    .evict_one(Some("https://cancelled.example"), None)
+                    .err()
+                    .ok_or("stale admission should fail")?;
+                crate::check_eq(error.kind(), io::ErrorKind::Interrupted)?;
+            } else {
+                let socket = Arc::new(ConnectionState::new());
+                *lock(&socket.read_waker) = Some(waker);
+                registry.register_connection("https://idle.example".into(), &socket);
+                ensure(registry.evict_one(None, None)?, "expected idle socket")?;
+            }
+            ensure(
+                callback.called.load(Ordering::Acquire),
+                "wake was missed or occurred under a registry lock",
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn sharded_registration_and_eviction_never_close_active_sockets() -> TestResult {
+    let client = build_sdk_client(HttpClientOptions {
+        native_roots: false,
+        max_connections: Some(64),
+        ..HttpClientOptions::default()
+    })?;
+    let barrier = std::sync::Barrier::new(5);
+    let held = std::thread::scope(|scope| {
+        let workers = (0..4)
+            .map(|worker| {
+                let client = &client;
+                let barrier = &barrier;
+                scope.spawn(move || {
+                    let mut held = Vec::new();
+                    barrier.wait();
+                    for round in 0..128 {
+                        let host = format!("https://{worker}-{round}.test");
+                        let (_, activity) = client.idle.client_for_request(&host, &client.factory);
+                        let (_, cancelled) = client.idle.client_for_request(&host, &client.factory);
+                        let pool = lock(client.idle.state_for(&host))
+                            .clients
+                            .get(host.as_str())
+                            .map(|c| Arc::clone(&c.pool))
+                            .ok_or("active pool missing")?;
+                        let socket = Arc::new(ConnectionState::in_pool(Some(Arc::clone(&pool))));
+                        let marker = client.idle.register_connection(host.into(), &socket);
+                        marker.report(round % 2 == 0);
+                        drop(cancelled);
+                        std::thread::yield_now();
+                        if pool.retired() {
+                            return Err("retired an active pool");
+                        }
+                        if socket.closing.load(Ordering::Acquire) {
+                            return Err("closed an active socket");
+                        }
+                        if round % 3 == 0 {
+                            activity.finish();
+                        }
+                        drop(activity);
+                        held.push(socket);
+                    }
+                    Ok::<_, &'static str>(held)
+                })
+            })
+            .collect::<Vec<_>>();
+        barrier.wait();
+        for _ in 0..1024 {
+            client.idle.evict_one(None, None)?;
+            std::thread::yield_now();
+        }
+        workers
+            .into_iter()
+            .map(|worker| {
+                worker
+                    .join()
+                    .map_err(|_| "registration failed")?
+                    .map_err(Into::into)
+            })
+            .collect::<TestResult<Vec<_>>>()
+    })?;
+    while client.idle.evict_one(None, None)? {}
+    crate::check_eq(
+        held.iter()
+            .flatten()
+            .all(|socket| socket.closing.load(Ordering::Acquire)),
+        true,
+    )?;
+    Ok(())
+}
+
+#[test]
+fn pooled_and_poolless_registration_follow_their_active_origin() -> TestResult {
+    let registry = Arc::new(IdleRegistry::new(Some(64)));
+    let logical = "https://service.example";
+    let proxy = "https://proxy.example";
+    for pooled in [false, true] {
+        let host = if pooled { logical } else { proxy };
+        let request = registry.begin_request(host.into());
+        let pool = pooled.then(|| Arc::new(PoolGeneration::new(logical.into())));
+        let socket = Arc::new(ConnectionState::in_pool(pool));
+        let marker = registry.register_connection(proxy.into(), &socket);
+        marker.report(true);
+        crate::check_eq(socket.protocol.load(Ordering::Acquire), 2)?;
+        crate::check_eq(!registry.evict_one(None, None)?, true)?;
+        request.finish();
+        crate::check_eq(registry.evict_one(None, None)?, true)?;
+        marker.report(false);
+        crate::check_eq(socket.protocol.load(Ordering::Acquire), 2)?;
+        crate::check_eq(socket.closing.load(Ordering::Acquire), true)?;
+    }
+    Ok(())
+}

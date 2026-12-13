@@ -10,7 +10,7 @@ use inventory_core::{
         IdentityPlan, ResourceEmissionPlan,
     },
     inventory::{DiscoveryContext, DiscoveryFrame},
-    record::Record,
+    record::{Record, RecordView},
 };
 
 pub(super) async fn additional(
@@ -106,13 +106,15 @@ async fn descriptor(
         .await
 }
 
-pub(crate) fn selected(
+fn selected<'a>(
     emission: &ResourceEmissionPlan,
-    raw: Vec<Record>,
-) -> Result<Vec<Record>, SweepError> {
+    raw: Vec<RecordView<'a>>,
+) -> Result<Vec<RecordView<'a>>, SweepError> {
     raw.into_iter()
         .map(|row| match emission.projection() {
-            Some(projection) => resource_projection::project_with(projection, &row),
+            Some(projection) => {
+                resource_projection::project_with(projection, &row).map(RecordView::from)
+            }
             None => Ok(row),
         })
         .collect()

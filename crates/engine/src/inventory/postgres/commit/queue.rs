@@ -1,3 +1,4 @@
+pub(super) mod continuation;
 mod terminal;
 
 pub(super) use terminal::advance_pages;

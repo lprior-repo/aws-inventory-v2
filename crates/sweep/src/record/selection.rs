@@ -1,7 +1,7 @@
-use super::{MAX_PAGE_ITEMS, SweepError, item_record, path_value};
+use super::{MAX_PAGE_ITEMS, SweepError, item_view, path_value};
 use inventory_core::{
     catalog::runtime::{ItemPlan, SelectionKind},
-    record::{Key, KeyRef, ListRef, MapRef, Record, Value, ValueRef},
+    record::{Key, KeyRef, ListRef, MapRef, Record, RecordView, Value, ValueRef},
 };
 use std::collections::BTreeMap;
 
@@ -11,16 +11,16 @@ enum Source<'a> {
     Single(ValueRef<'a>),
     List(ListRef<'a>),
     Map(MapRef<'a>, SelectionKind),
-    Owned(Vec<Record>),
+    Nested(Vec<RecordView<'a>>),
 }
 
-pub(super) fn items<'a>(
+pub(crate) fn items<'a>(
     record: &'a Record,
     plan: &ItemPlan,
 ) -> Result<
     (
         usize,
-        impl Iterator<Item = Result<Record, SweepError>> + 'a + use<'a>,
+        impl Iterator<Item = Result<RecordView<'a>, SweepError>> + 'a + use<'a>,
     ),
     SweepError,
 > {
@@ -36,7 +36,7 @@ impl Source<'_> {
             Source::Root(_) | Source::Single(_) => 1,
             Source::List(list) => list.count()?,
             Source::Map(map, _) => map.count()?,
-            Source::Owned(records) => records.len(),
+            Source::Nested(records) => records.len(),
         };
         if count > MAX_PAGE_ITEMS {
             return Err(SweepError::Operation(
@@ -49,23 +49,23 @@ impl Source<'_> {
 
 fn records<'a>(
     source: Source<'a>,
-) -> Result<impl Iterator<Item = Result<Record, SweepError>> + 'a + use<'a>, SweepError> {
+) -> Result<impl Iterator<Item = Result<RecordView<'a>, SweepError>> + 'a + use<'a>, SweepError> {
     let (root, single, list, map, owned) = match source {
         Source::Empty => (None, None, None, None, None),
         Source::Root(record) => (Some(record), None, None, None, None),
         Source::Single(value) => (None, Some(value), None, None, None),
         Source::List(list) => (None, None, Some(list), None, None),
         Source::Map(map, kind) => (None, None, None, Some((map, kind)), None),
-        Source::Owned(records) => (None, None, None, None, Some(records)),
+        Source::Nested(records) => (None, None, None, None, Some(records)),
     };
-    let roots = root.into_iter().map(|record| Ok(record.clone()));
-    let singles = single.into_iter().map(item_record);
+    let roots = root.into_iter().map(|record| Ok(record.into()));
+    let singles = single.into_iter().map(item_view);
     let lists = list
         .map(|list| list.iter())
         .transpose()?
         .into_iter()
         .flatten()
-        .map(|value| item_record(value?));
+        .map(|value| item_view(value?));
     let maps = map_records(map)?;
     let owned = owned.into_iter().flatten().map(Ok);
     Ok(roots.chain(singles).chain(lists).chain(maps).chain(owned))
@@ -73,7 +73,7 @@ fn records<'a>(
 
 fn map_records<'a>(
     map: Option<(MapRef<'a>, SelectionKind)>,
-) -> Result<impl Iterator<Item = Result<Record, SweepError>> + 'a + use<'a>, SweepError> {
+) -> Result<impl Iterator<Item = Result<RecordView<'a>, SweepError>> + 'a + use<'a>, SweepError> {
     Ok(map
         .map(|(map, kind)| {
             map.iter().map(|entries| {
@@ -98,7 +98,7 @@ fn source<'a>(record: &'a Record, plan: &ItemPlan) -> Result<Source<'a>, SweepEr
             items,
             owner,
         } => {
-            return Ok(Source::Owned(nested_records(
+            return Ok(Source::Nested(nested_records(
                 record, parents, *items, *owner,
             )?));
         }
@@ -116,12 +116,12 @@ fn source<'a>(record: &'a Record, plan: &ItemPlan) -> Result<Source<'a>, SweepEr
     }
     selected_source(kind, value)
 }
-fn nested_records(
-    record: &Record,
+fn nested_records<'a>(
+    record: &'a Record,
     parents_path: &[inventory_core::record::FieldId],
     items_field: inventory_core::record::FieldId,
     owner_field: inventory_core::record::FieldId,
-) -> Result<Vec<Record>, SweepError> {
+) -> Result<Vec<RecordView<'a>>, SweepError> {
     let parents = match path_value(record.root(), parents_path)? {
         None | Some(ValueRef::Null) => return Ok(Vec::new()),
         Some(ValueRef::List(parents)) => parents,
@@ -136,12 +136,12 @@ fn nested_records(
     })
 }
 
-fn nested_parent(
-    rows: Vec<Record>,
-    parent: ValueRef<'_>,
+fn nested_parent<'a>(
+    rows: Vec<RecordView<'a>>,
+    parent: ValueRef<'a>,
     items_field: inventory_core::record::FieldId,
     owner_field: inventory_core::record::FieldId,
-) -> Result<Vec<Record>, SweepError> {
+) -> Result<Vec<RecordView<'a>>, SweepError> {
     let ValueRef::Map(parent) = parent else {
         return Err(SweepError::Operation(
             "nested item parent is not a structure",
@@ -174,24 +174,20 @@ fn nested_parent(
     })
 }
 
-fn nested_item(
-    item: ValueRef<'_>,
+fn nested_item<'a>(
+    item: ValueRef<'a>,
     owner_field: inventory_core::record::FieldId,
     owner: &str,
-) -> Result<Record, SweepError> {
+) -> Result<RecordView<'a>, SweepError> {
     let ValueRef::Map(item) = item else {
         return Err(SweepError::Operation("nested item is not a structure"));
     };
     match item.get_field(owner_field)? {
-        Some(ValueRef::Text(value)) if value == owner => Ok(Record::from_map_ref(item)?),
+        Some(ValueRef::Text(value)) if value == owner => Ok(RecordView::from_map_ref(item)?),
         Some(_) => Err(SweepError::Operation(
             "nested item owner conflicts with parent",
         )),
-        None => Ok(Record::from_map_ref_with_text_field(
-            item,
-            owner_field,
-            owner,
-        )?),
+        None => Ok(Record::from_map_ref_with_text_field(item, owner_field, owner)?.into()),
     }
 }
 
@@ -230,21 +226,24 @@ fn map_source(map: MapRef<'_>, kind: SelectionKind) -> Result<Source<'_>, SweepE
     }
 }
 
-fn map_record(
+fn map_record<'a>(
     kind: SelectionKind,
-    key: KeyRef<'_>,
-    value: ValueRef<'_>,
-) -> Result<Record, SweepError> {
+    key: KeyRef<'a>,
+    value: ValueRef<'a>,
+) -> Result<RecordView<'a>, SweepError> {
     let KeyRef::Name(key) = key else {
         return Err(SweepError::Operation("modeled map has a non-text key"));
     };
     match kind {
-        SelectionKind::MapKeys => Ok(inventory_core::record::scalar_record(ValueRef::Text(key))?),
-        SelectionKind::MapValues => item_record(value),
+        SelectionKind::MapKeys => {
+            Ok(inventory_core::record::scalar_record(ValueRef::Text(key))?.into())
+        }
+        SelectionKind::MapValues => item_view(value),
         SelectionKind::MapEntries => Ok(Record::encode(&Value::Map(BTreeMap::from([
             (Key::Name("$key".to_owned()), Value::Text(key.to_owned())),
             (Key::Name("$value".to_owned()), value.to_value()?),
-        ])))?),
+        ])))?
+        .into()),
         _ => Err(SweepError::Operation("invalid map selector")),
     }
 }

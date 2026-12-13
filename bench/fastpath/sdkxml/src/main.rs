@@ -3,12 +3,13 @@
 //! both share identical build settings.
 //!
 //!   sdkxml verify <ep> <outdir>
+//!   sdkxml nested <outdir>     # bounded in-memory XML chains, then psql -f <outdir>/check.sql
 //!   sdkxml run <fast|sdk> <roles|instances> <items> <concurrency> <requests> <ep> [threads]
 //!   sdkxml cpu <fast|sdk> <roles|instances> <items> <iterations>
 //!
 //! `ep` is `ip:port` (HTTP) or `https://ip:port` (TLS, trusting $MOCK_CERT).
 //!
-//! SDK baseline gets a free pass on nested data: it deserializes the full
+//! SDK run/cpu baseline gets a free pass on nested data: it deserializes the full
 //! typed response (its real cost) but only writes scalar columns, leaving
 //! nested columns NULL instead of serializing them to JSON.
 
@@ -331,7 +332,7 @@ impl Sdk {
     }
 
     async fn step(&mut self, items: i64) -> u32 {
-        let before = self.copy.rows;
+        let mut count = 0_u32;
         match &self.client {
             SdkClient::Iam(c) => {
                 let out = c
@@ -342,19 +343,22 @@ impl Sdk {
                     .await
                     .expect("sdk ListRoles");
                 for r in out.roles() {
-                    let o = &mut self.copy;
-                    o.begin_prefixed_row(&self.prefix, 13);
-                    text(o, Some(r.path()));
-                    text(o, Some(r.role_name()));
-                    text(o, Some(r.role_id()));
-                    text(o, Some(r.arn()));
-                    ts(o, Some(r.create_date()));
-                    text(o, r.assume_role_policy_document());
-                    text(o, r.description());
-                    int8(o, r.max_session_duration().map(i64::from));
-                    int8(o, r.max_signin_session_duration().map(i64::from));
-                    for _ in 0..4 {
-                        o.null(); // nested columns: free pass
+                    count += 1;
+                    if self.check.is_none() {
+                        let o = &mut self.copy;
+                        o.begin_prefixed_row(&self.prefix, 13);
+                        text(o, Some(r.path()));
+                        text(o, Some(r.role_name()));
+                        text(o, Some(r.role_id()));
+                        text(o, Some(r.arn()));
+                        ts(o, Some(r.create_date()));
+                        text(o, r.assume_role_policy_document());
+                        text(o, r.description());
+                        int8(o, r.max_session_duration().map(i64::from));
+                        int8(o, r.max_signin_session_duration().map(i64::from));
+                        for _ in 0..4 {
+                            o.null(); // nested columns: free pass
+                        }
                     }
                     if let Some(k) = &mut self.check {
                         k.begin_prefixed_row(&self.prefix, 13);
@@ -403,13 +407,16 @@ impl Sdk {
                     .await
                     .expect("sdk DescribeInstances");
                 for r in out.reservations() {
-                    let o = &mut self.copy;
-                    o.begin_prefixed_row(&self.prefix, 5);
-                    text(o, r.reservation_id());
-                    text(o, r.owner_id());
-                    text(o, r.requester_id());
-                    o.null(); // groups: free pass
-                    o.null(); // instances: free pass
+                    count += 1;
+                    if self.check.is_none() {
+                        let o = &mut self.copy;
+                        o.begin_prefixed_row(&self.prefix, 5);
+                        text(o, r.reservation_id());
+                        text(o, r.owner_id());
+                        text(o, r.requester_id());
+                        o.null(); // groups: free pass
+                        o.null(); // instances: free pass
+                    }
                     if let Some(k) = &mut self.check {
                         for i in r.instances() {
                             k.begin_prefixed_row(&self.prefix, 25);
@@ -515,11 +522,10 @@ impl Sdk {
                     .map(str::to_owned);
             }
         }
-        let rows = (self.copy.rows - before) as u32;
         if self.flush && self.copy.buf.len() > FLUSH_BYTES {
             self.copy.reset();
         }
-        rows
+        count
     }
 }
 
@@ -633,8 +639,13 @@ async fn run(client: &str, op: Op, items: i64, concurrency: usize, requests: u64
     lat.sort_unstable();
     let n = lat.len() as f64;
     let cpu_us = ((u1 - u0) + (s1 - s0)).as_secs_f64() * 1e6;
+    let arm = if client == "fast" {
+        "generated_nested_json"
+    } else {
+        "sdk_scalar_only"
+    };
     println!(
-        "{{\"tls\":{},\"client\":\"{client}\",\"op\":\"{}\",\"items\":{items},\"concurrency\":{concurrency},\"requests\":{},\"rows\":{rows},\"wall_s\":{:.4},\"req_per_s\":{:.0},\"cpu_us_per_req\":{:.2},\"user_us_per_req\":{:.2},\"sys_us_per_req\":{:.2},\"p50_us\":{:.1},\"p95_us\":{:.1},\"p99_us\":{:.1}}}",
+        "{{\"tls\":{},\"client\":\"{client}\",\"arm\":\"{arm}\",\"op\":\"{}\",\"items\":{items},\"concurrency\":{concurrency},\"requests\":{},\"rows\":{rows},\"wall_s\":{:.4},\"req_per_s\":{:.0},\"cpu_us_per_req\":{:.2},\"user_us_per_req\":{:.2},\"sys_us_per_req\":{:.2},\"p50_us\":{:.1},\"p95_us\":{:.1},\"p99_us\":{:.1}}}",
         ep.tls,
         op.name(),
         lat.len(),
@@ -727,8 +738,13 @@ async fn cpu(client: &str, op: Op, items: i64, iters: u64) {
     let wall = t0.elapsed();
     let (u1, s1) = cpu_time();
     let cpu_ns = ((u1 - u0) + (s1 - s0)).as_secs_f64() * 1e9;
+    let arm = if client == "fast" {
+        "generated_nested_json"
+    } else {
+        "sdk_scalar_only"
+    };
     println!(
-        "{{\"mode\":\"cpu\",\"client\":\"{client}\",\"op\":\"{}\",\"items\":{items},\"iters\":{iters},\"rows\":{rows},\"page_bytes\":{bytes_per_page},\"ns_per_req\":{:.0},\"wall_ns_per_req\":{:.0},\"ns_per_row\":{:.1},\"gb_per_s\":{:.2}}}",
+        "{{\"mode\":\"cpu\",\"client\":\"{client}\",\"arm\":\"{arm}\",\"op\":\"{}\",\"items\":{items},\"iters\":{iters},\"rows\":{rows},\"page_bytes\":{bytes_per_page},\"ns_per_req\":{:.0},\"wall_ns_per_req\":{:.0},\"ns_per_row\":{:.1},\"gb_per_s\":{:.2}}}",
         op.name(),
         cpu_ns / iters as f64,
         wall.as_nanos() as f64 / iters as f64,
@@ -740,57 +756,106 @@ async fn cpu(client: &str, op: Op, items: i64, iters: u64) {
 /// Full pagination chains through both clients. The fast rows land in the
 /// generated table; the SDK writes a projection of every scalar and nested
 /// path we check, and SQL over the fast jsonb must reproduce it exactly.
-async fn verify(ep: Endpoint, outdir: &str) {
+async fn verify(ep: Option<Endpoint>, outdir: &str) {
+    const CHAIN_CAP: usize = 16 << 20;
+    assert!(
+        !outdir.is_empty()
+            && outdir
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"/_-.".contains(&b))
+    );
     std::fs::create_dir_all(outdir).unwrap();
-    let tls = ep.tls.then(Endpoint::tls_config);
-    let mut sql = String::new();
+    let tls = ep.as_ref().and_then(|e| e.tls.then(Endpoint::tls_config));
+    let mut sql = String::from(
+        r"\set ON_ERROR_STOP on
+SELECT 'xml_bench_' || pg_backend_pid() AS ns \gset
+CREATE SCHEMA :ns;
+SET search_path TO :ns;
+",
+    );
     for op in [Op::Roles, Op::Instances] {
         for items in [1i64, 16, 100] {
             let base = format!("{}_{}", op.name().to_lowercase(), items);
-            // fast
-            let mut f = Fast::new(
-                op,
-                Some(ep.connect(tls.as_ref()).await),
-                ep.addr.to_string(),
-                false,
-            );
-            let mut pages = 0;
-            loop {
-                f.step(op, items).await;
-                pages += 1;
-                if f.token.is_empty() {
-                    break;
+            let host = format!("{}.amazonaws.com", op.service());
+            let bodies: Vec<Vec<u8>> = (0..fixtures::PAGES)
+                .map(|p| {
+                    fixtures::xml_body(op.name(), items as usize, p)
+                        .unwrap()
+                        .into_bytes()
+                })
+                .collect();
+            assert!(bodies.iter().all(|b| b.len() <= 4 << 20));
+            let mut f = if let Some(ep) = &ep {
+                Fast::new(
+                    op,
+                    Some(ep.connect(tls.as_ref()).await),
+                    ep.addr.to_string(),
+                    false,
+                )
+            } else {
+                Fast::new(op, None, host.clone(), false)
+            };
+            let mut wire = Vec::with_capacity(4096);
+            let start = Instant::now();
+            for (page, body) in bodies.iter().enumerate() {
+                if ep.is_some() {
+                    f.step(op, items).await;
+                } else {
+                    assert_eq!(fixtures::page_of(Some(&f.token)), page);
+                    f.prepare(op, items, &mut wire);
+                    std::hint::black_box(&wire);
+                    let p = Fast::decode(op, body, &mut f.copy, &mut f.token, &f.prefix);
+                    if !p.has_token {
+                        f.token.clear();
+                    }
                 }
+                assert_eq!(f.token.is_empty(), page + 1 == fixtures::PAGES);
+                assert!(f.copy.buf.len() <= CHAIN_CAP);
             }
-            assert_eq!(pages, fixtures::PAGES, "fast followed every token");
+            let fast_ns = start.elapsed().as_nanos();
             std::fs::write(format!("{outdir}/{base}_fast.pgcopy"), f.copy.finished()).unwrap();
-            // sdk
-            let mut s = Sdk::new(sdk_client(op, ep.url(), ep.http()), false, true);
-            let mut spages = 0;
-            loop {
-                s.step(items).await;
-                spages += 1;
-                if s.token.is_none() {
-                    break;
-                }
+            let client = if let Some(ep) = &ep {
+                sdk_client(op, ep.url(), ep.http())
+            } else {
+                let bodies: Vec<_> = bodies.into_iter().map(body::Body::new).collect();
+                let http = aws_smithy_http_client::test_util::infallible_client_fn(
+                    move |req: http::Request<aws_smithy_types::body::SdkBody>| {
+                        let page = page_of_form(req.body().bytes().unwrap_or_default());
+                        http::Response::builder()
+                            .status(200)
+                            .header("content-type", "text/xml")
+                            .body(bodies[page].sdk())
+                            .unwrap()
+                    },
+                );
+                sdk_client(op, format!("https://{host}"), Some(http))
+            };
+            let mut s = Sdk::new(client, false, true);
+            let mut sdk_rows = 0;
+            let start = Instant::now();
+            for page in 0..fixtures::PAGES {
+                sdk_rows += u64::from(s.step(items).await);
+                assert_eq!(s.token.is_none(), page + 1 == fixtures::PAGES);
+                assert!(s.check.as_ref().unwrap().buf.len() <= CHAIN_CAP);
             }
-            assert_eq!(spages, fixtures::PAGES, "sdk followed every token");
-            assert_eq!(f.copy.rows, s.copy.rows, "row counts");
+            let sdk_ns = start.elapsed().as_nanos();
+            let count = items as u64 * fixtures::PAGES as u64;
+            assert_eq!(f.copy.rows, count);
+            assert_eq!(sdk_rows, count);
             let check = s.check.as_ref().unwrap();
+            let expected = if op == Op::Roles {
+                count
+            } else {
+                count + count / 2
+            };
+            assert_eq!(check.rows, expected);
             std::fs::write(format!("{outdir}/{base}_sdk.pgcopy"), check.finished()).unwrap();
-            println!(
-                "verify {} items={items}: fast rows={} sdk rows={} sdk check rows={}",
-                op.name(),
-                f.copy.rows,
-                s.copy.rows,
-                check.rows
-            );
             let (create, check_cols, projection) = match op {
                 Op::Roles => (
                     lr::create_table(&format!("{base}_fast")),
                     "path text, role_name text, role_id text, arn text, create_date timestamptz, assume_role_policy_document text, description text, max_session_duration bigint, tag_pairs text, boundary_type text, boundary_arn text, last_used_date timestamptz, last_used_region text",
                     format!(
-                        "SELECT path, role_name, role_id, arn, create_date, assume_role_policy_document, description, max_session_duration, \
+                        "SELECT sweep_id, region, path, role_name, role_id, arn, create_date, assume_role_policy_document, description, max_session_duration, \
                          (SELECT string_agg((t->>'Key')||'='||(t->>'Value'), ';' ORDER BY (t->>'Key')||'='||(t->>'Value') COLLATE \"C\") FROM jsonb_array_elements(tags) t), \
                          permissions_boundary->>'PermissionsBoundaryType', permissions_boundary->>'PermissionsBoundaryArn', \
                          (role_last_used->>'LastUsedDate')::timestamptz, role_last_used->>'Region' FROM {base}_fast"
@@ -800,7 +865,7 @@ async fn verify(ep: Endpoint, outdir: &str) {
                     di::create_table(&format!("{base}_fast")),
                     "reservation_id text, owner_id text, requester_id text, instance_id text, image_id text, state_code bigint, state_name text, instance_type text, launch_time timestamptz, private_ip text, public_ip text, subnet_id text, vpc_id text, az text, ebs_optimized boolean, core_count bigint, http_tokens text, reason text, public_dns text, tag_pairs text, sg_pairs text, private_ips text, volume_ids text, nic0_attach timestamptz, product_codes bigint",
                     format!(
-                        "SELECT r.reservation_id, r.owner_id, r.requester_id, i->>'InstanceId', i->>'ImageId', (i->'State'->>'Code')::bigint, i->'State'->>'Name', i->>'InstanceType', \
+                        "SELECT r.sweep_id, r.region, r.reservation_id, r.owner_id, r.requester_id, i->>'InstanceId', i->>'ImageId', (i->'State'->>'Code')::bigint, i->'State'->>'Name', i->>'InstanceType', \
                          (i->>'LaunchTime')::timestamptz, i->>'PrivateIpAddress', i->>'PublicIpAddress', i->>'SubnetId', i->>'VpcId', i->'Placement'->>'AvailabilityZone', \
                          (i->>'EbsOptimized')::boolean, (i->'CpuOptions'->>'CoreCount')::bigint, i->'MetadataOptions'->>'HttpTokens', i->>'StateTransitionReason', i->>'PublicDnsName', \
                          (SELECT string_agg((t->>'Key')||'='||(t->>'Value'), ';' ORDER BY (t->>'Key')||'='||(t->>'Value') COLLATE \"C\") FROM jsonb_array_elements(i->'Tags') t), \
@@ -812,15 +877,50 @@ async fn verify(ep: Endpoint, outdir: &str) {
                     ),
                 ),
             };
+            let sparse = match op {
+                Op::Roles => {
+                    "bool_or(last_used_date IS NULL) AND bool_or(last_used_date IS NOT NULL) AND bool_or(tag_pairs IS NULL) AND bool_or(boundary_arn IS NOT NULL)"
+                }
+                Op::Instances => {
+                    "bool_or(public_ip IS NULL) AND bool_or(public_ip IS NOT NULL) AND bool_and(product_codes IS NOT DISTINCT FROM 0) AND bool_or(public_dns = '')"
+                }
+            };
+            // Only the two equal-schema final tables are durable. The generated
+            // path pays for staging and projecting its raw JSON in PostgreSQL.
+            let staging = create.replacen("CREATE TABLE IF NOT EXISTS", "CREATE TEMP TABLE", 1);
             sql.push_str(&format!(
-                "DROP TABLE IF EXISTS {base}_fast, {base}_sdk;\n{create};\n\\copy {base}_fast FROM '{outdir}/{base}_fast.pgcopy' WITH (FORMAT binary)\n\
-                 CREATE TABLE {base}_sdk ({check_cols});\n\\copy {base}_sdk FROM '{outdir}/{base}_sdk.pgcopy' WITH (FORMAT binary)\n\
-                 SELECT '{base}' AS case, (SELECT count(*) FROM {base}_sdk) AS checked_rows, \
-                 (SELECT count(*) FROM (({projection}) EXCEPT ALL (SELECT * FROM {base}_sdk)) x) AS fast_not_in_sdk, \
-                 (SELECT count(*) FROM ((SELECT * FROM {base}_sdk) EXCEPT ALL ({projection})) x) AS sdk_not_in_fast;\n"
+                r#"{staging};
+CREATE TABLE {base}_sdk (sweep_id bigint, region text, {check_cols});
+CREATE TABLE {base}_projected (LIKE {base}_sdk);
+SELECT clock_timestamp() AS t0 \gset
+\copy {base}_fast FROM '{outdir}/{base}_fast.pgcopy' WITH (FORMAT binary)
+INSERT INTO {base}_projected {projection};
+SELECT clock_timestamp() AS t1 \gset
+\copy {base}_sdk FROM '{outdir}/{base}_sdk.pgcopy' WITH (FORMAT binary)
+SELECT clock_timestamp() AS t2 \gset
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM {base}_sdk) <> {expected}
+    OR (SELECT {sparse} FROM {base}_sdk) IS NOT TRUE
+    OR EXISTS (TABLE {base}_projected EXCEPT ALL TABLE {base}_sdk)
+    OR EXISTS (TABLE {base}_sdk EXCEPT ALL TABLE {base}_projected)
+  THEN RAISE EXCEPTION 'nested comparison failed for {base}';
+  END IF;
+END $$;
+"#
             ));
+            if ep.is_none() {
+                sql.push_str(&format!(r#"SELECT json_build_object('arm','nested_projection','case','{base}','rows',{expected},
+ 'fast_client_ns',{fast_ns},'sdk_client_ns',{sdk_ns},
+ 'fast_sql_us',extract(epoch FROM (:'t1'::timestamptz - :'t0'::timestamptz))*1000000,
+ 'sdk_sql_us',extract(epoch FROM (:'t2'::timestamptz - :'t1'::timestamptz))*1000000);
+"#));
+            } else {
+                sql.push_str(&format!("SELECT '{base}', {expected}, 0, 0;\n"));
+            }
         }
     }
+    sql.push_str("DROP SCHEMA :ns CASCADE;\n");
     std::fs::write(format!("{outdir}/check.sql"), sql).unwrap();
 }
 
@@ -833,7 +933,14 @@ fn main() {
                 .enable_all()
                 .build()
                 .unwrap();
-            rt.block_on(verify(Endpoint::parse(a(1)), a(2)));
+            rt.block_on(verify(Some(Endpoint::parse(a(1))), a(2)));
+        }
+        "nested" => {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(verify(None, a(1)));
         }
         "run" => {
             let threads: usize = args.get(7).and_then(|t| t.parse().ok()).unwrap_or(1);

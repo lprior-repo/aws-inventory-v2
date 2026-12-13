@@ -47,6 +47,7 @@ fn enumeration_work(
 ) -> Result<Vec<WorkSpec>, SweepError> {
     let mut work = Vec::new();
     let standalone = context.page_slots.is_none_or(|slots| slots.standalone);
+    let cooling = context.bootstrap.executor.cooling_buckets()?;
     let aws_endpoint = context.bootstrap.config.endpoint.is_none();
     for plan in context
         .bootstrap
@@ -68,9 +69,8 @@ fn enumeration_work(
             if aws_endpoint {
                 mark_work_availability(root, plan)?;
             }
-            if standalone
-                && !root.is_region_unavailable()
-                && starts_serial_chain(plan, root.scope().branch(), &context.consumers)
+            if !root.is_region_unavailable()
+                && priority_root(plan, root.scope(), &context.consumers, standalone, &cooling)
             {
                 root.prioritize_cold_start();
             }
@@ -151,6 +151,41 @@ fn append_branch(
         work.push(WorkSpec::new(sweep.clone(), scope, None, bindings)?);
     }
     Ok(())
+}
+
+// Keep all roots eligible and leave retries under the executor. The existing
+// early-start bit breaks equal-freshness ties only. A retained cooldown should
+// not put a blocked chain ahead of producers that can run immediately.
+fn priority_root(
+    plan: &CallablePlan<'_>,
+    scope: &ScopeKey,
+    index: &page::consumer_index::ConsumerIndex<'_, '_>,
+    standalone: bool,
+    cooling: &std::collections::HashSet<String>,
+) -> bool {
+    if !starts_serial_chain(plan, scope.branch(), index) {
+        return false;
+    }
+    if !cooling.is_empty()
+        && cooling.contains(&crate::bucket::plan_key(
+            scope.account().as_str(),
+            scope.region(),
+            plan,
+        ))
+    {
+        return false;
+    }
+    // Fleet accounts normally share capacity evenly. Only advance producers
+    // with at least two downstream stages along a single dependency path.
+    standalone
+        || index
+            .stage_id(plan.service_name(), plan.operation_name(), scope.branch())
+            .is_some_and(|stage| {
+                index
+                    .dependents(stage)
+                    .iter()
+                    .any(|child| !index.dependents(*child).is_empty())
+            })
 }
 
 // Start producers early so dependent calls can overlap independent work.
@@ -341,9 +376,71 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn fleet_promotes_multi_stage_chains_only_in_regions_ready_to_run() -> TestResult {
+        let bytes = crate::execution::test_catalog::compile(
+            "qconnect",
+            "2020-10-19",
+            &["ListAssistants", "ListAIPrompts", "ListAIPromptVersions"],
+            None,
+            |_, _| Ok(()),
+        )?;
+        let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+        let index = page::consumer_index::ConsumerIndex::build(&catalog)?;
+        let account = AccountId::parse("111111111111")?;
+        let root = catalog
+            .lookup("qconnect", "ListAssistants")
+            .ok_or("missing producer")?;
+        let east = scope_key(root, &account, Region::parse("us-east-1")?)?;
+        let west = scope_key(root, &account, Region::parse("us-west-2")?)?;
+        let mut cooling = std::collections::HashSet::new();
+        assert!(priority_root(root, &east, &index, false, &cooling));
+        cooling.insert(crate::bucket::plan_key(
+            account.as_str(),
+            east.region(),
+            root,
+        ));
+        assert!(!priority_root(root, &east, &index, false, &cooling));
+        assert!(priority_root(root, &west, &index, false, &cooling));
+        Ok(())
+    }
+
+    #[test]
+    fn retained_cooldown_moves_only_eligible_chains_ahead_of_independent_leaves() -> TestResult {
+        let bytes = cold_catalog()?;
+        let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+        let index = page::consumer_index::ConsumerIndex::build(&catalog)?;
+        let account = AccountId::parse("111111111111")?;
+        let region = Region::parse("us-east-1")?;
+        let cooled = catalog
+            .lookup("ec2", "DescribeReplaceRootVolumeTasks")
+            .ok_or("missing paged root")?;
+        let cooling = std::collections::HashSet::from([crate::bucket::plan_key(
+            account.as_str(),
+            &region,
+            cooled,
+        )]);
+        for (operation, early) in [
+            ("DescribeVpcs", true),
+            ("DescribeReplaceRootVolumeTasks", false),
+            ("DescribeCoipPools", false),
+        ] {
+            let plan = catalog.lookup("ec2", operation).ok_or(operation)?;
+            let scope = scope_key(plan, &account, region.clone())?;
+            for standalone in [false, true] {
+                assert_eq!(
+                    priority_root(plan, &scope, &index, standalone, &cooling),
+                    early && standalone,
+                    "{operation}"
+                );
+            }
+        }
+        Ok(())
+    }
+
     #[tokio::test]
     #[ignore = "requires INVENTORY_POSTGRES_URL"]
-    async fn only_standalone_seeds_prioritize_producers_and_paged_tail() -> TestResult {
+    async fn single_hop_producers_and_paged_tail_keep_standalone_priority() -> TestResult {
         let bytes = cold_catalog()?;
         let catalog = RuntimeCatalog::from_bytes(&bytes)?;
         let resources = Resources::new("us-east-1").await?;

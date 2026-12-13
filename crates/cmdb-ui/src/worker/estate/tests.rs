@@ -31,10 +31,9 @@ fn tagged(mut row: Row, key: &str, value: &str) -> Row {
 }
 
 fn deployed(rows: Vec<Row>) -> Deployed {
-    Deployed {
-        rows: rows.into(),
-        ..Deployed::default()
-    }
+    let mut pass = Deployed::default();
+    pass.replace_rows(rows);
+    pass
 }
 
 fn ids(deployed: &Deployed, filter: &Filter) -> Vec<String> {
@@ -256,21 +255,22 @@ fn given_another_revision_when_checked_then_the_pass_is_stale() -> TestResult {
     supervised_async(|| async {
         let fixture = Fixture::new().await?;
         let mut snapshot = snapshot_of(&fixture).await?;
-        let revision = snapshot.revision().await?;
+        let revision = snapshot.cache_generation().await?;
         let current = Deployed {
-            revision: Some(revision.clone()),
+            generation: revision.clone(),
             ..Deployed::default()
         };
         assert!(!current.is_stale(&revision));
+        assert!(current.is_stale(&None));
         assert!(Deployed::default().is_stale(&revision));
         let mut snapshot = snapshot_of(&fixture).await?;
-        let mut again = snapshot.revision().await?;
+        let mut again = snapshot.cache_generation().await?;
         if again == revision {
             fixture
                 .commit("seed", ACCOUNT, REGION, &[("shared", "root")], &[], 1)
                 .await?;
             let mut snapshot = snapshot_of(&fixture).await?;
-            again = snapshot.revision().await?;
+            again = snapshot.cache_generation().await?;
         }
         assert!(current.is_stale(&again));
         drop(fixture.finish().await);
@@ -421,7 +421,7 @@ fn given_every_classification_when_classifying_then_deployed_excluded_unclassifi
             .await?;
         let result = async {
             let mut snapshot = snapshot_of(&fixture).await?;
-            let revision = snapshot.revision().await?;
+            let revision = snapshot.cache_generation().await?;
             let pass = Deployed::classify(&mut snapshot, mixed_rule, revision).await?;
             assert_eq!(pass.keys.len(), 1);
             assert_eq!(
@@ -468,7 +468,7 @@ fn given_an_edge_to_an_excluded_record_when_building_the_estate_then_only_deploy
             .await?;
         let result = async {
             let mut snapshot = snapshot_of(&fixture).await?;
-            let revision = snapshot.revision().await?;
+            let revision = snapshot.cache_generation().await?;
             let mut pass = Deployed::classify(&mut snapshot, mixed_rule, revision).await?;
             let rows = pass.read_rows(&mut snapshot).await?;
             assert_eq!(
@@ -505,7 +505,7 @@ fn given_an_unavailable_classification_when_building_the_estate_then_nothing_is_
             .commit("seed", ACCOUNT, REGION, &[("shared", "root")], &[], 1)
             .await?;
         let mut snapshot = snapshot_of(&fixture).await?;
-        let revision = snapshot.revision().await?;
+        let revision = snapshot.cache_generation().await?;
         let mut pass = Deployed::classify(&mut snapshot, everything_deployed, revision).await?;
         pass.unavailable = Some(NO_CATALOG);
         pass.replace_rows(vec![row(ACCOUNT, REGION, KIND, "shared", "root")]);

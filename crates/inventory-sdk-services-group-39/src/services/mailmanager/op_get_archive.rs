@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
-fn convert_archiveidstring_417263686976654964537472696e67_15(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("ArchiveIdString")) } }
 pub(super) fn convert_get_archive(output: &aws_sdk_mailmanager::operation::get_archive::GetArchiveOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
     let mut fields = std::collections::BTreeMap::new();
@@ -50,8 +48,7 @@ pub(super) fn convert_get_archive(output: &aws_sdk_mailmanager::operation::get_a
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.get_archive();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[1630])?;
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1630).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_archive_id(Some(convert_archiveidstring_417263686976654964537472696e67_15(field_value)?)), None => return Err(input_value_error("missing required field ArchiveId")), };
+let builder = match inventory_sdk_runtime::operation_text_input(input, 1630, "ArchiveIdString")? { Some(value) => builder.set_archive_id(Some(value)), None => return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("missing required field ArchiveId")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await

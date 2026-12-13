@@ -82,6 +82,7 @@ impl Pass {
 #[derive(Debug)]
 enum Phase {
     Idle { due: Millis },
+    Retry { profile: usize, due: Millis },
     Pass(Pass),
     Stopped,
 }
@@ -92,6 +93,7 @@ pub struct Scheduler {
     last_completed: Vec<Option<Millis>>,
     passes: u64,
     phase: Phase,
+    deferred: Vec<usize>,
 }
 
 impl Scheduler {
@@ -112,6 +114,7 @@ impl Scheduler {
             last_completed,
             passes: 0,
             phase: Phase::Idle { due: now },
+            deferred: Vec::new(),
         })
     }
 
@@ -129,6 +132,22 @@ impl Scheduler {
         outcome: RunOutcome,
         now: Millis,
     ) -> Result<(), CadenceError> {
+        if let Phase::Retry {
+            profile: expected,
+            due,
+        } = self.phase
+        {
+            if expected != profile {
+                return Err(CadenceError::UnexpectedOutcome);
+            }
+            self.phase = Phase::Idle { due };
+            if outcome == RunOutcome::Interrupted {
+                self.request_stop();
+            } else if outcome == RunOutcome::Completed {
+                self.completed(profile, now);
+            }
+            return Ok(());
+        }
         let Phase::Pass(pass) = &mut self.phase else {
             return Err(CadenceError::UnexpectedOutcome);
         };
@@ -139,15 +158,44 @@ impl Scheduler {
         match outcome {
             RunOutcome::Completed => {
                 pass.progressed = true;
-                if let Some(slot) = self.last_completed.get_mut(profile) {
-                    *slot = Some(now);
-                }
+                self.completed(profile, now);
             }
             RunOutcome::Failed => pass.progressed = true,
             RunOutcome::NotOwner => pass.deferred.push(profile),
             RunOutcome::Interrupted => self.phase = Phase::Stopped,
         }
         Ok(())
+    }
+
+    fn completed(&mut self, profile: usize, now: Millis) {
+        if let Some(slot) = self.last_completed.get_mut(profile) {
+            *slot = Some(now);
+        }
+    }
+
+    pub(super) fn retrying(&self) -> bool {
+        matches!(self.phase, Phase::Retry { .. })
+    }
+
+    pub(super) fn deferred(&self) -> &[usize] {
+        &self.deferred
+    }
+
+    /// A committed ownership change permits at most one extra attempt per
+    /// deferred profile in this cadence. A due pass supersedes the hint.
+    pub(super) fn wake_owner(&mut self, profile: usize, now: Millis) -> bool {
+        let Phase::Idle { due } = self.phase else {
+            return false;
+        };
+        if now >= due {
+            return false;
+        }
+        let Some(index) = self.deferred.iter().position(|item| *item == profile) else {
+            return false;
+        };
+        self.deferred.remove(index);
+        self.phase = Phase::Retry { profile, due };
+        true
     }
 
     pub fn request_stop(&mut self) {
@@ -165,6 +213,7 @@ impl Scheduler {
     fn step(&mut self, now: Millis) -> Option<Action> {
         match &mut self.phase {
             Phase::Stopped => Some(Action::Stop),
+            Phase::Retry { profile, .. } => Some(Action::Run { profile: *profile }),
             Phase::Idle { due } if now < *due => Some(Action::Sleep { until: *due }),
             Phase::Idle { .. } => {
                 self.start_pass(now);
@@ -174,6 +223,7 @@ impl Scheduler {
                 Some(profile) => Some(Action::Run { profile }),
                 None => {
                     if !pass.requeue_deferred() {
+                        self.deferred = std::mem::take(&mut pass.deferred);
                         self.phase = Phase::Idle { due: pass.next_due };
                     }
                     None
@@ -183,6 +233,7 @@ impl Scheduler {
     }
 
     fn start_pass(&mut self, now: Millis) {
+        self.deferred.clear();
         self.passes = self.passes.saturating_add(1);
         self.phase = Phase::Pass(Pass {
             order: self.stalest_first(),

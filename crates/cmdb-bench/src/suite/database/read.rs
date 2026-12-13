@@ -367,7 +367,6 @@ pub(super) async fn ready(
         latencies_ns: vec![elapsed_ns],
         counters: BTreeMap::from([
             ("resources".into(), u64::try_from(shape.resources()?)?),
-            ("schema_and_indexes_included".into(), 1),
             ("analyze_included".into(), 1),
             ("first_consumed_query_included".into(), 1),
             ("work_seed_time_ns".into(), write_breakdown.work_seed_ns),

@@ -11,7 +11,7 @@ use inventory_core::catalog::Catalog;
 use inventory_core::inventory::ResourceKey;
 use inventory_deployment::{ClassifyError, Deployment, Evidence, Stored};
 use inventory_read::model::{GraphNode, MAX_PAGE_LIMIT, resource_key};
-use inventory_read::pg::{RecordRef, Revision};
+use inventory_read::pg::{RecordRef, SnapshotGeneration};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Account, Region, kind and id of one stored record.
@@ -40,7 +40,8 @@ pub(super) const UNREADABLE_CATALOG: &str =
 #[derive(Default)]
 pub(super) struct Deployed {
     /// Stored content the pass read; any other revision triggers a new pass.
-    revision: Option<Revision>,
+    generation: Option<SnapshotGeneration>,
+    counts: Counts,
     keys: Vec<ResourceKey>,
     excluded: u64,
     unclassified: u64,
@@ -53,12 +54,20 @@ pub(super) struct Deployed {
 }
 
 impl Deployed {
-    /// Whether the stored content at `revision` needs a new pass before listing rows.
-    pub(super) fn is_stale(&self, revision: &Revision) -> bool {
-        self.revision.as_ref() != Some(revision)
+    /// Whether the stored content at `generation` needs a new pass before listing rows.
+    pub(super) fn is_stale(&self, generation: &Option<SnapshotGeneration>) -> bool {
+        generation.is_none() || &self.generation != generation
+    }
+
+    pub(super) fn invalidate_generation(&mut self) {
+        self.generation = None;
     }
 
     pub(super) fn counts(&self) -> Counts {
+        self.counts.clone()
+    }
+
+    fn compute_counts(&self) -> Counts {
         let mut accounts = BTreeSet::new();
         let mut regions = BTreeSet::new();
         let mut services = BTreeSet::new();
@@ -85,10 +94,10 @@ impl Deployed {
     pub(super) async fn classify(
         snapshot: &mut DatabaseSnapshot,
         rule: DeploymentRule,
-        revision: Revision,
+        generation: Option<SnapshotGeneration>,
     ) -> Result<Self, String> {
         let unavailable = |reason| Self {
-            revision: Some(revision.clone()),
+            generation: generation.clone(),
             unavailable: Some(reason),
             ..Self::default()
         };
@@ -116,7 +125,7 @@ impl Deployed {
         unobserved.sort_unstable();
         unobserved.dedup();
         let mut pass = Self {
-            revision: Some(revision),
+            generation,
             ..Self::default()
         };
         let mut invalid = None;
@@ -177,6 +186,9 @@ impl Deployed {
                 .rows_for_keys(keys)
                 .await
                 .map_err(|error| error.to_string())?;
+            if stored.len() != keys.len() {
+                return Err("A deployed resource is missing from the inventory snapshot".to_owned());
+            }
             for row in stored {
                 rows.push(row_from_row(row)?);
             }
@@ -197,6 +209,7 @@ impl Deployed {
 
     pub(super) fn replace_rows(&mut self, rows: Vec<Row>) {
         self.rows = std::sync::Arc::new(rows);
+        self.counts = self.compute_counts();
     }
 
     /// The deployed resources and the recorded connections between drawn dots.

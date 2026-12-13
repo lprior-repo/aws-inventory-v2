@@ -5,19 +5,73 @@ use sqlx::{Postgres, QueryBuilder, Transaction};
 pub(super) async fn replace(
     tx: &mut Transaction<'_, Postgres>,
     tags: &[&TagObservation],
+    existing: bool,
 ) -> Result<(), StoreError> {
     if tags.is_empty() {
         return Ok(());
     }
     let count = tag_count(tags)?;
-    let keys = Keys::new(tags.iter().map(|tags| tags.resource()));
-    let mut delete = QueryBuilder::new("DELETE FROM tags t USING ");
-    keys.bind(&mut delete);
-    delete.push(" u(a,r,k,id) WHERE t.account=u.a AND t.region=u.r AND t.kind=u.k AND t.id=u.id");
-    delete.build().execute(&mut **tx).await?;
+    if existing && count != 0 {
+        return update(tx, tags, count).await;
+    }
+    if existing {
+        let keys = Keys::new(tags.iter().map(|tags| tags.resource()));
+        let mut delete = QueryBuilder::new("DELETE FROM tags t USING ");
+        keys.bind(&mut delete);
+        delete
+            .push(" u(a,r,k,id) WHERE t.account=u.a AND t.region=u.r AND t.kind=u.k AND t.id=u.id");
+        delete.build().execute(&mut **tx).await?;
+    }
     if count != 0 {
         insert(tags, count).build().execute(&mut **tx).await?;
     }
+    Ok(())
+}
+
+// Owners are bound separately so a complete-empty observation still clears
+// its own keys in a mixed page. Both writes use the same snapshot, and their
+// key sets are disjoint. Skip unchanged pairs before ON CONFLICT to avoid
+// even a tuple lock (and its WAL record) for every retained tag.
+const UPDATE: &str = "
+WITH owners AS (
+    SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[])
+        u(account,region,kind,id)
+), incoming AS MATERIALIZED (
+    SELECT * FROM UNNEST($5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[])
+        u(account,region,kind,id,tag_key,tag_value)
+), removed AS (
+    DELETE FROM tags t USING owners o
+    WHERE (t.account,t.region,t.kind,t.id)=(o.account,o.region,o.kind,o.id)
+    AND NOT EXISTS (
+        SELECT 1 FROM incoming i
+        WHERE (i.account,i.region,i.kind,i.id,i.tag_key)=(t.account,t.region,t.kind,t.id,t.tag_key)
+    )
+)
+INSERT INTO tags(account,region,kind,id,tag_key,tag_value)
+SELECT i.* FROM incoming i LEFT JOIN tags t USING(account,region,kind,id,tag_key)
+WHERE t.tag_value IS DISTINCT FROM i.tag_value
+ON CONFLICT(account,region,kind,id,tag_key) DO UPDATE SET tag_value=EXCLUDED.tag_value";
+
+async fn update(
+    tx: &mut Transaction<'_, Postgres>,
+    tags: &[&TagObservation],
+    count: usize,
+) -> Result<(), StoreError> {
+    let owners = Keys::new(tags.iter().map(|tag| tag.resource()));
+    let input = input_arrays(tags, count);
+    sqlx::query(UPDATE)
+        .bind(owners.accounts)
+        .bind(owners.regions)
+        .bind(owners.kinds)
+        .bind(owners.ids)
+        .bind(input.keys.accounts)
+        .bind(input.keys.regions)
+        .bind(input.keys.kinds)
+        .bind(input.keys.ids)
+        .bind(input.tag_keys)
+        .bind(input.tag_values)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 

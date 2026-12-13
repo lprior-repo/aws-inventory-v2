@@ -296,22 +296,40 @@ async fn persist_batch(
         return persist_empty_terminal_pages(store, tx, prepared).await;
     }
     let mixed_durable = matches!(mode, TerminalMode::Durable) && !empty_terminal;
-    let groupable_page_batch = mixed_durable
-        && prepared.inputs.len() > 1
-        && groupable_page_batch(prepared, store.config.copy_min_rows());
-    if groupable_page_batch
-        && let Some(outcomes) = grouped::persist(store, tx, prepared, pending).await?
-    {
-        return Ok(Some(outcomes));
-    }
-    let mut outcomes = Vec::with_capacity(prepared.inputs.len());
-    // Keep barriers, including tag finishes and continuing pages, in their
-    // original position. Never combine separated runs or move queue effects
-    // across a barrier. Shadow replay retains its established grouping.
-    for run in prepared.inputs.chunk_by(|left, right| {
-        empty_terminal || (mixed_durable && left.can_group_terminal() && right.can_group_terminal())
+    let minimum = store.config.copy_min_rows();
+    // Empty pages next to explicit finishes belong to their terminal run.
+    // Keep those runs separate from populated pages even though the empty
+    // pages would also qualify for grouped page writes on their own.
+    let has_finishes = prepared
+        .inputs
+        .iter()
+        .any(|input| matches!(input.item, batching::Item::Finish(_)));
+    let mut outcomes = Vec::new();
+    // Only adjacent independent pages share writes. Each run sees all
+    // preceding effects in this transaction. Shadow replay remains ordered.
+    for run in prepared.inputs.chunk_by(|a, b| {
+        if empty_terminal || !mixed_durable {
+            return empty_terminal;
+        }
+        if has_finishes && (a.can_group_terminal() || b.can_group_terminal()) {
+            return a.can_group_terminal() && b.can_group_terminal();
+        }
+        a.can_group_page_writes(minimum) && b.can_group_page_writes(minimum)
     }) {
-        let defer_queue = empty_terminal || run.len() > 1;
+        if mixed_durable
+            && run.len() > 1
+            && groupable_page_batch(run, minimum)
+            && let Some(group) = grouped::persist(store, tx, run, pending).await?
+        {
+            if run.len() == prepared.inputs.len() {
+                return Ok(Some(group));
+            }
+            outcomes.extend(group);
+            continue;
+        }
+        let defer_queue = empty_terminal
+            || (run.len() > 1 && run.iter().all(batching::Input::can_group_terminal));
+        outcomes.reserve(prepared.inputs.len().saturating_sub(outcomes.len()));
         for input in run {
             let Some(outcome) = persist_one(store, tx, input, plan, pending, defer_queue).await?
             else {
@@ -360,9 +378,9 @@ async fn persist_empty_terminal_pages(
     Ok(Some(outcomes))
 }
 
-fn groupable_page_batch(prepared: &batching::Prepared<'_>, copy_min_rows: usize) -> bool {
+fn groupable_page_batch(inputs: &[batching::Input<'_>], copy_min_rows: usize) -> bool {
     let mut observation_count = 0_usize;
-    for input in &prepared.inputs {
+    for input in inputs {
         if !input.can_group_page_writes(copy_min_rows) {
             return false;
         }
@@ -526,8 +544,12 @@ async fn write(
     if states.is_empty() {
         return Ok(());
     }
+    // load() already marked unchanged existing rows seen. Neither COPY
+    // includes them. A changed existing facet still requires upsert semantics.
     let direct = if changed_rows(states) >= copy_min_rows
-        && states.values().all(|state| state.old_hash.is_none())
+        && states
+            .values()
+            .all(|state| !state.facet_changed || state.old_hash.is_none())
     {
         try_direct(tx, context, states).await?
     } else {

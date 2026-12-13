@@ -57,6 +57,8 @@ pub struct App {
     #[rust]
     map_direction: crate::map_filter::Direction,
     #[rust]
+    topology_worker: crate::topology_worker::Worker,
+    #[rust]
     topology_path: crate::topology_path::TopologyPath,
     #[rust]
     topology_impact: crate::topology_impact::TopologyImpact,

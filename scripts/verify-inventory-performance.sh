@@ -11,8 +11,80 @@ export INVENTORY_TEST_PG_STAT_STATEMENTS=1
 # The provenance check includes the whole Cargo.lock digest. Rebuild both
 # sources with one compatible lockfile or treat the samples as incomparable.
 # --paired BASELINE_CMDB_BENCH NEW_RESULT_DIRECTORY
+# --paired-db BASELINE_CMDB_BENCH NEW_RESULT_DIRECTORY [SCENARIO_FILTER]
 # --emulator RELEASE_COLLECTOR RESULT_FILE
 case ${1:-} in
+    --paired-db)
+        : "${INVENTORY_POSTGRES_URL:?Set a disposable PostgreSQL fixture URL}"
+        [[ ( $# == 3 || $# == 4 ) && -x $2 && ! -e $3 ]] || { echo "Expected a baseline executable, a new result directory and an optional scenario filter" >&2; exit 2; }
+        mkdir -p "$3"
+        # The baseline may itself be in Cargo's release target directory.
+        cp -- "$2" "$3/baseline-bin"
+        # Build before either measured round. No build overlaps the samples.
+        cargo build --release --locked -p cmdb-bench --no-default-features \
+            --message-format=json-render-diagnostics > "$3/build.jsonl"
+        candidate=$(python3 - "$3/build.jsonl" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    paths = [entry["executable"] for line in source
+             if (entry := json.loads(line)).get("reason") == "compiler-artifact"
+             and entry.get("target", {}).get("name") == "cmdb-bench"
+             and entry.get("executable")]
+if len(paths) != 1:
+    raise SystemExit("Expected exactly one cmdb-bench executable from Cargo")
+print(paths[0])
+PY
+        )
+        cp -- "$candidate" "$3/candidate-bin"
+        sha256sum "$3/baseline-bin" "$3/candidate-bin" > "$3/binaries.sha256"
+        bench=("$3/candidate-bin")
+        baseline="$3/baseline-bin"
+        "$baseline" suite list --profile standard --family all --out "$3/baseline-catalogue" > /dev/null
+        inputs=(suite run --profile standard --family database --filter "${4:-batch32-pool8-one-sweep}" --seed 20261213 --workers 1 --warmup 1 --samples 3)
+        {
+            date -u '+%Y-%m-%dT%H:%M:%SZ'
+            uname -a
+            if command -v lscpu >/dev/null; then lscpu; fi
+            if command -v free >/dev/null; then free -b; fi
+            if command -v lsblk >/dev/null; then lsblk -b -o NAME,TYPE,SIZE,ROTA,MODEL,MOUNTPOINTS; fi
+            for file in /sys/fs/cgroup/cpu.max /sys/fs/cgroup/memory.max; do
+                if [[ -r $file ]]; then printf '%s ' "$file"; cat "$file"; fi
+            done
+        } > "$3/host.txt"
+        # The connection URL is deliberately omitted from the evidence.
+        python3 scripts/benchmark-postgres-settings.py > "$3/postgres-settings.tsv"
+        data_directory=$(awk -F '\t' '$1 == "data_directory" {print $2}' "$3/postgres-settings.tsv")
+        if [[ -d $data_directory && -e $data_directory/PG_VERSION ]]; then
+            {
+                printf 'Matching data path on benchmark host %s\n' "$data_directory"
+                printf 'Matching WAL path on benchmark host %s\n' "$(readlink -f -- "$data_directory/pg_wal")"
+                printf '%s\n' 'Confirm that this path belongs to the connected PostgreSQL server.'
+                if command -v findmnt >/dev/null; then
+                    findmnt -o SOURCE,TARGET,FSTYPE -T "$data_directory" || true
+                    findmnt -o SOURCE,TARGET,FSTYPE -T "$data_directory/pg_wal" || true
+                fi
+            } >> "$3/host.txt"
+        else
+            printf '%s\n' 'Database storage is not visible on the benchmark host.' >> "$3/host.txt"
+        fi
+        "$baseline" "${inputs[@]}" --out "$3/baseline-first"
+        "${bench[@]}" "${inputs[@]}" --out "$3/candidate-second"
+        "${bench[@]}" "${inputs[@]}" --out "$3/candidate-first"
+        "$baseline" "${inputs[@]}" --out "$3/baseline-second"
+        first_status=0
+        "${bench[@]}" suite compare --baseline "$3/baseline-first/report.json" \
+            --candidate "$3/candidate-second/report.json" --baseline-manifest "$3/baseline-catalogue/manifest.json" \
+            --min-samples 3 --out "$3/compare-first" || first_status=$?
+        second_status=0
+        "${bench[@]}" suite compare --baseline "$3/baseline-second/report.json" \
+            --candidate "$3/candidate-first/report.json" --baseline-manifest "$3/baseline-catalogue/manifest.json" \
+            --min-samples 3 --out "$3/compare-second" || second_status=$?
+        if ((first_status != 0 || second_status != 0)); then
+            printf 'Comparison exit codes: %s, %s\n' "$first_status" "$second_status" >&2
+            exit 1
+        fi
+        exit 0
+        ;;
     --paired)
         [[ $# == 3 && -x $2 && ! -e $3 ]] || { echo "Expected a baseline executable and a new result directory" >&2; exit 2; }
         mkdir -p "$3"

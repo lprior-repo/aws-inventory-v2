@@ -141,11 +141,15 @@ impl ProfileCredentials {
 
     #[tracing::instrument(level = "debug", skip_all, name = "credentials.refresh")]
     async fn refresh(&self) -> Result<(), CredentialError> {
-        let _admission = self
-            .inner
-            .admission
-            .try_acquire()
-            .map_err(|_| CredentialError::Busy)?;
+        let Ok(_admission) = self.inner.admission.try_acquire() else {
+            // Publication can race the first cache miss. A completed refresh
+            // needs neither a waiter slot nor another provider call.
+            return self
+                .inner
+                .cache
+                .read(cache::Now::capture(), |_| ())?
+                .ok_or(CredentialError::Busy);
+        };
         let deadline = Instant::now()
             .checked_add(self.inner.options.resolve_timeout)
             .ok_or(CredentialError::InvalidCacheOptions)?;

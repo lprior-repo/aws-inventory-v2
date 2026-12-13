@@ -182,3 +182,43 @@ fn claimed_rows(rows: &[sqlx::postgres::PgRow]) -> TestResult<Vec<&sqlx::postgre
     }
     Ok(claimed)
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn guarded_claim_sql_counts_ready_and_leased_at_both_batch_sizes() -> TestResult {
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let result = async {
+        let mut connection = PgConnection::connect(database.url()).await?;
+        create_claim_tables(&mut connection).await?;
+        sqlx::query("SET search_path TO inventory")
+            .execute(&mut connection)
+            .await?;
+        let sweep = SweepId::new("fleet-depth".into())?;
+        for operation in ["A", "B", "C"] {
+            insert_work(&mut connection, &sweep, &scope(operation)?).await?;
+        }
+        for (statement, limit, expected) in [
+            (super::super::CLAIM_WITH_DEPTH, 1_i64, 1),
+            (super::super::CLAIM_BULK_WITH_DEPTH, 512, 2),
+            (super::super::CLAIM_WITH_DEPTH, 1, 0),
+        ] {
+            let rows = sqlx::query(statement)
+                .bind(sweep.as_str())
+                .bind(60_000_i64)
+                .bind(limit)
+                .fetch_all(&mut connection)
+                .await?;
+            let depth = super::super::decode_depth(rows.first(), true)?;
+            if rows.len() != expected || depth != (expected > 0).then_some(3) {
+                return Err("unexpected guarded lease count or depth".into());
+            }
+        }
+        connection.close().await?;
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+    }
+    .await;
+    let cleanup = database.finish().await;
+    result?;
+    cleanup?;
+    Ok(())
+}

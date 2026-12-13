@@ -23,6 +23,23 @@ impl Database {
         Ok(Self { inner })
     }
 
+    /// A serial refresh worker reuses one backend between snapshots. This
+    /// preserves session-scoped cache keys while SQLx releases a transaction.
+    pub async fn open_refresh_session(target: &str) -> Result<Self, ViewError> {
+        let inner =
+            pg::Database::open_configured(target, 1, std::time::Duration::from_secs(30)).await?;
+        Ok(Self { inner })
+    }
+
+    /// Open a single-connection topology session with bounded statements.
+    pub async fn open_topology(
+        target: &str,
+        timeout: std::time::Duration,
+    ) -> Result<Self, ViewError> {
+        let inner = pg::Database::open_topology(target, timeout).await?;
+        Ok(Self { inner })
+    }
+
     pub async fn snapshot(&self) -> Result<DatabaseSnapshot, ViewError> {
         let inner = self.inner.snapshot().await?;
         Ok(DatabaseSnapshot { inner })
@@ -156,6 +173,11 @@ impl DatabaseSnapshot {
     /// Reviewed catalog bytes verified against the stored digest; `None` when absent.
     pub async fn reviewed_catalog(&mut self) -> Result<Option<Vec<u8>>, ViewError> {
         Ok(self.inner.reviewed_catalog().await?)
+    }
+
+    /// An exact session-local cache key, or None when a full reload is required.
+    pub async fn cache_generation(&mut self) -> Result<Option<pg::SnapshotGeneration>, ViewError> {
+        Ok(self.inner.cache_generation().await?)
     }
 
     /// Revision of the stored resources and reviewed catalog; it changes

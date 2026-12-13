@@ -211,7 +211,7 @@ async fn throttle_burst_in_one_window_cuts_target_once() -> TestResult {
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn two_timeouts_exhaust_before_max_attempts() -> TestResult {
     let executor = ApiExecutor::new(ExecutorConfig {
         attempt_timeout_ms: 1,
@@ -395,5 +395,98 @@ async fn long_bucket_cooldown_does_not_delay_an_independent_bucket() -> TestResu
     dependent?;
     assert_eq!(independent_started.get(), Some(independent_at));
     assert_eq!(dependent_started.get(), Some(retry_at));
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn bucket_retry_windows_measure_overlap_without_adding_jitter_twice() -> TestResult {
+    for kind in [
+        RetryKind::Transient,
+        RetryKind::Timeout,
+        RetryKind::Throttled,
+    ] {
+        let executor = ApiExecutor::with_seed(config(3), 17)?;
+        let attempts = Cell::new(0_u8);
+        let operation = executor.execute("slowed", || async {
+            attempts.set(attempts.get().saturating_add(1));
+            match attempts.get() {
+                1 => Err(ApiError::RetryAfter {
+                    kind,
+                    message: "delay".into(),
+                    retry_after: RetryAfter::Delay(Duration::from_secs(12)),
+                }),
+                _ => Ok(()),
+            }
+        });
+        tokio::pin!(operation);
+        assert!(futures_util::poll!(&mut operation).is_pending());
+        assert!(executor.cooling_buckets()?.contains("slowed"));
+        tokio::time::advance(Duration::from_secs(3)).await;
+        let current = executor.bucket_limits();
+        assert_eq!(
+            is_bucket(&current, "slowed")
+                .ok_or("missing bucket")?
+                .cooldown_remaining_ms,
+            9000
+        );
+        for _ in 0..32 {
+            executor.execute("ready", || async { Ok(()) }).await?;
+        }
+        assert_eq!(attempts.get(), 1);
+        operation.await?;
+        assert!(executor.cooling_buckets()?.is_empty());
+        let after = executor.bucket_limits();
+        let slowed = is_bucket(&after, "slowed").ok_or("missing bucket")?;
+        assert_eq!(
+            (
+                slowed.requests,
+                slowed.cooldown_remaining_ms,
+                slowed.longest_retry_chain_ms
+            ),
+            (2, 0, 12_000)
+        );
+        assert_eq!(
+            is_bucket(&after, "ready")
+                .ok_or("missing independent bucket")?
+                .requests,
+            32
+        );
+        assert_eq!(executor.stats().retries, 1);
+    }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn overlapping_server_directives_keep_the_latest_deadline_for_both_retries() -> TestResult {
+    let executor = ApiExecutor::with_seed(config(3), 17)?;
+    let barrier = Barrier::new(2);
+    let start = Instant::now();
+    let call = async |delay| {
+        let first = Cell::new(true);
+        executor
+            .execute("shared", || async {
+                if first.replace(false) {
+                    barrier.wait().await;
+                    Err(ApiError::RetryAfter {
+                        kind: RetryKind::Transient,
+                        message: "overlap".into(),
+                        retry_after: RetryAfter::Delay(delay),
+                    })
+                } else {
+                    Ok(start.elapsed())
+                }
+            })
+            .await
+    };
+    let longest = Duration::from_secs(12);
+    let (first, second) = tokio::join!(call(longest), call(Duration::from_secs(2)));
+    assert_eq!((first?, second?), (longest, longest));
+    let limits = executor.bucket_limits();
+    let shared = is_bucket(&limits, "shared").ok_or("shared bucket missing")?;
+    assert_eq!(
+        (shared.requests, shared.longest_retry_chain_ms),
+        (4, 12_000)
+    );
+    assert_eq!(executor.stats().retries, 2);
     Ok(())
 }

@@ -8,6 +8,7 @@ use super::{
 };
 use futures_util::{StreamExt, TryStreamExt, stream};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     io::Write,
     path::{Path, PathBuf},
@@ -145,15 +146,17 @@ async fn execute_all(
                 result.diagnostics = result
                     .diagnostics
                     .map(|path| path.chars().take(1_024).collect());
-                serde_json::to_writer(&mut *journal, &result)?;
-                journal.write_all(b"\n")?;
+                let mut record = serde_json::to_vec(&result)?;
+                record.push(b'\n');
+                let checksum = base16ct::lower::encode_string(&Sha256::digest(&record));
+                journal.write_all(&record)?;
                 // Keep the durability boundary per case. Measure the sync
                 // separately from worker runtime and workload samples.
                 let sync_started = Instant::now();
                 journal.sync_data()?;
                 let journal_sync_ns = sync_started.elapsed().as_nanos();
                 eprintln!(
-                    "[{}/{}] {:?} {} journal_sync_ns={journal_sync_ns}",
+                    "[{}/{}] {:?} {} journal_sync_ns={journal_sync_ns} journal_sha256={checksum}",
                     index.saturating_add(1),
                     entries.len(),
                     result.status,

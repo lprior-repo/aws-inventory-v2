@@ -167,7 +167,19 @@ for path in "${!old_hashes[@]}"; do
   fi
 done
 
+dispatch_pairs() {
+  tail -n +2 "$1" | cut -f1,2 | LC_ALL=C sort -u
+}
+
 if $check; then
+  # Adding or dropping one service can shift every subsequent SDK group.
+  dispatch=crates/sdk-services/dispatch-manifest.tsv
+  if [[ -f "$stage/$dispatch" && -f "$destination/$dispatch" ]] &&
+     staged_pairs=$(dispatch_pairs "$stage/$dispatch") &&
+     current_pairs=$(dispatch_pairs "$destination/$dispatch") &&
+     [[ "$staged_pairs" != "$current_pairs" ]]; then
+    printf '%s\n' 'Staged and destination SDK operation sets differ. If this is unexpected and you use the default catalog, rebuild it from the repository root with moon run aws-inventory:catalog-bootstrap.' >&2
+  fi
   changed=false
   for staged in "${staged_files[@]}"; do
     path=${staged#"$stage"/}

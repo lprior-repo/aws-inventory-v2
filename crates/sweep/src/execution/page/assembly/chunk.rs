@@ -1,5 +1,6 @@
 use super::*;
 use inventory_core::inventory::{ResourceKey, TagCoverage, UnresolvedReference};
+use inventory_core::record::{RecordRead, RecordView};
 use inventory_engine::inventory::WorkSpec;
 
 #[cfg(test)]
@@ -30,7 +31,7 @@ impl page::Page<'_, '_> {
     pub(super) fn parts(
         &self,
         child_context: &child::Context<'_, '_>,
-        chunk: selection::Chunk,
+        chunk: selection::Chunk<'_>,
         budget: &mut child::PageContextBudget,
         projection: &mut Option<inventory_core::inventory::DiscoveryProjection>,
         cache_projection: bool,
@@ -39,25 +40,32 @@ impl page::Page<'_, '_> {
         if self.emission == Emission::WorkOnly {
             return self.work_only_parts(&chunk, &contexts, child_context, budget);
         }
+        if self.emission == Emission::DiscoveryOnly {
+            let observations: &[rows::RowIdentity] = &[];
+            let children =
+                self.work(child_context, &chunk.items, observations, &contexts, budget)?;
+            return Ok(PageParts {
+                children,
+                ..PageParts::default()
+            });
+        }
         let identities = self.identities(&chunk.items, &contexts)?;
-        let references = self.references(&chunk.items, &identities)?;
-        let tags = if self.emission == Emission::DiscoveryOnly {
-            Vec::new()
-        } else {
-            rows::tags(self.plan, &chunk.items, &identities)?
-        };
-        let mut children = self.work(child_context, &chunk, &identities, &contexts, budget)?;
+        // Only retained observations need an independent copy of the response bytes.
+        let items = chunk
+            .items
+            .into_iter()
+            .map(RecordView::into_record)
+            .collect::<Vec<_>>();
+        let references = self.references(&items, &identities)?;
+        let tags = rows::tags(self.plan, &items, &identities)?;
+        let mut children = self.work(child_context, &items, &identities, &contexts, budget)?;
         drop_redundant_index_tag_read(self.plan, &tags, &mut children);
-        let observations = if self.emission == Emission::DiscoveryOnly {
-            Vec::new()
-        } else {
-            rows::observations(
-                chunk.items,
-                identities,
-                self.plan.hash_exclusions(),
-                self.plan.facet_precedence(),
-            )?
-        };
+        let observations = rows::observations(
+            items,
+            identities,
+            self.plan.hash_exclusions(),
+            self.plan.facet_precedence(),
+        )?;
         Ok(PageParts {
             observations,
             references,
@@ -69,7 +77,7 @@ impl page::Page<'_, '_> {
 
     fn work_only_parts(
         &self,
-        chunk: &selection::Chunk,
+        chunk: &selection::Chunk<'_>,
         contexts: &[DiscoveryContext],
         child_context: &child::Context<'_, '_>,
         budget: &mut child::PageContextBudget,
@@ -113,14 +121,14 @@ impl page::Page<'_, '_> {
     fn work(
         &self,
         child_context: &child::Context<'_, '_>,
-        chunk: &selection::Chunk,
+        items: &[impl RecordRead],
         observations: &[impl AsRef<ResourceKey>],
         contexts: &[DiscoveryContext],
         budget: &mut child::PageContextBudget,
     ) -> Result<Vec<WorkSpec>, SweepError> {
         child::work(
             child_context,
-            &chunk.items,
+            items,
             observations,
             &self.request.record,
             contexts,
@@ -131,7 +139,7 @@ impl page::Page<'_, '_> {
 
     fn contexts(
         &self,
-        chunk: &selection::Chunk,
+        chunk: &selection::Chunk<'_>,
         budget: &mut child::PageContextBudget,
         projection: &mut Option<inventory_core::inventory::DiscoveryProjection>,
         cache_projection: bool,
@@ -157,12 +165,9 @@ impl page::Page<'_, '_> {
 
     fn identities(
         &self,
-        items: &[inventory_core::record::Record],
+        items: &[RecordView<'_>],
         contexts: &[DiscoveryContext],
     ) -> Result<Vec<rows::RowIdentity>, SweepError> {
-        if self.emission == Emission::DiscoveryOnly {
-            return Ok(Vec::new());
-        }
         rows::identities(
             self.context.catalog,
             record::IdentityContext {

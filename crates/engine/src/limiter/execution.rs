@@ -64,6 +64,10 @@ impl ApiExecutor {
         self.ensure_running()?;
         let bucket = self.bucket(key)?;
         let nonce = self.nonce.fetch_add(1, Ordering::Relaxed);
+        let mut chain = RetryChain {
+            bucket: &bucket,
+            started: None,
+        };
         let mut attempts = 0_u32;
         let mut throttles = 0_u32;
         let mut timeouts = 0_u32;
@@ -78,7 +82,9 @@ impl ApiExecutor {
                         return Err(exhausted(error));
                     }
                     throttles = throttles.saturating_add(1);
+                    chain.started.get_or_insert_with(Instant::now);
                     self.backoff(
+                        key,
                         &bucket,
                         nonce,
                         throttles.saturating_sub(1),
@@ -94,7 +100,9 @@ impl ApiExecutor {
                     if attempts >= self.config.max_attempts || timeouts >= 2 {
                         return Err(exhausted(error));
                     }
+                    chain.started.get_or_insert_with(Instant::now);
                     self.backoff(
+                        key,
                         &bucket,
                         nonce,
                         attempts.saturating_sub(1),
@@ -107,6 +115,21 @@ impl ApiExecutor {
         }
     }
 }
+// Record even if cancellation drops a future while it is sleeping. A successful
+// first attempt needs no extra clock read or atomic update.
+struct RetryChain<'a> {
+    bucket: &'a Bucket,
+    started: Option<Instant>,
+}
+
+impl Drop for RetryChain<'_> {
+    fn drop(&mut self) {
+        if let Some(started) = self.started {
+            self.bucket.record_retry_chain(started.elapsed());
+        }
+    }
+}
+
 pub(super) struct RequestRecord<'a> {
     pub(super) counters: &'a Counters,
     pub(super) complete: bool,

@@ -8,14 +8,14 @@ use inventory_core::{
         ResourceProjectionPlan,
     },
     inventory::{AccountId, Kind, Region, RegionId},
-    record::{FieldId, Key, MapRef, Record, Value, ValueRef},
+    record::{FieldId, Key, MapRef, Record, RecordRead, RecordView, Value, ValueRef},
 };
 use sha2::{Digest, Sha256};
 
 #[cfg(test)]
 use inventory_core::inventory::Observation;
 
-pub(super) fn classify(plan: &CallablePlan<'_>, row: &Record) -> Result<Kind, SweepError> {
+pub(super) fn classify(plan: &CallablePlan<'_>, row: &dyn RecordRead) -> Result<Kind, SweepError> {
     plan.classification().map_or_else(
         || Ok(plan.kind().clone()),
         |classification| {
@@ -42,18 +42,28 @@ pub(super) fn select_item(
     request: &Record,
     response: &Record,
 ) -> Result<Option<Record>, SweepError> {
+    Ok(select_view(plan, branch, row.into(), request, response)?.map(RecordView::into_record))
+}
+
+pub(super) fn select_view<'a>(
+    plan: &CallablePlan<'_>,
+    branch: Option<&ExecutionBranch>,
+    row: RecordView<'a>,
+    request: &Record,
+    response: &Record,
+) -> Result<Option<RecordView<'a>>, SweepError> {
     if !crate::row_policy::selected(plan, branch, &row, request, response)? {
         return Ok(None);
     }
     match plan.projection() {
-        Some(projection) => project_with(projection, &row).map(Some),
+        Some(projection) => project_with(projection, &row).map(|owned| Some(owned.into())),
         None => Ok(Some(row)),
     }
 }
 
 pub(super) fn project_with(
     projection: &ResourceProjectionPlan,
-    row: &Record,
+    row: &dyn RecordRead,
 ) -> Result<Record, SweepError> {
     let path = projection.protected_path();
     if path.is_empty() || path.len() > 8 {

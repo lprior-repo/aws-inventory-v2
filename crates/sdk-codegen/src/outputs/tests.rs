@@ -985,3 +985,34 @@ fn compile_chunked_structure_fixture(
     ));
     compile_rust_fixture(fixture)
 }
+
+#[test]
+fn only_flat_sorted_optional_text_without_wire_presence_uses_borrowed_encoding()
+-> Result<(), CodegenError> {
+    let text = reference("Text", "string", "String");
+    let fields = vec![
+        field(1, "Name", "name", text.clone(), false),
+        field(2, "Arn", "arn", text, false),
+    ];
+    let mut op = operation(
+        "example",
+        "Get",
+        "get",
+        output_shape("Output", "get", fields),
+    );
+    op.excluded_fields = vec![2];
+    let service = service_model("example", "example", op.clone(), vec![]);
+    let source = emit_output_conversion(&service, &op)?;
+    assert!(source.contains("Record::encode_text_fields"));
+    assert!(source.contains("output.name.as_deref()"));
+    assert!(source.contains("!exclusions.contains(id) && !excluded_fields.contains(&id.value())"));
+    assert!(source.contains("let excluded_fields: &[u32] = &[2];"));
+    op.output.fields.reverse();
+    assert!(!emit_output_conversion(&service, &op)?.contains("encode_text_fields"));
+    op.output.fields.reverse();
+    op.snapshot_source_fields.push("Name".to_owned());
+    let source = emit_output_conversion(&service, &op)?;
+    assert!(!source.contains("encode_text_fields"));
+    assert!(source.contains("presence.contains("));
+    Ok(())
+}

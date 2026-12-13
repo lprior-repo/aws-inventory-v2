@@ -20,7 +20,7 @@ struct BoundRow<'a> {
 
 pub(in crate::execution::page) fn work(
     context: &Context<'_, '_>,
-    rows: &[Record],
+    rows: &[impl RecordRead],
     observations: &[impl AsRef<ResourceKey>],
     request: &Record,
     contexts: &[DiscoveryContext],
@@ -43,10 +43,14 @@ pub(in crate::execution::page) fn work(
 
 pub(in crate::execution::page) fn work_with_row_children(
     context: &Context<'_, '_>,
-    rows: &[Record],
+    rows: &[impl RecordRead],
     batch: WorkBatch<'_, impl AsRef<ResourceKey>>,
     budget: &mut PageContextBudget,
-    mut observe: impl FnMut(&Record, &DiscoveryContext, &mut [WorkSpec]) -> Result<(), SweepError>,
+    mut observe: impl FnMut(
+        &dyn RecordRead,
+        &DiscoveryContext,
+        &mut [WorkSpec],
+    ) -> Result<(), SweepError>,
 ) -> Result<Vec<WorkSpec>, SweepError> {
     let producer = context.consumers.stage_id(
         context.parent_plan.service_name(),
@@ -122,7 +126,7 @@ fn for_each_candidate(
 }
 
 fn row_context<'a>(
-    row: &'a Record,
+    row: &'a dyn RecordRead,
     observation: Option<&'a ResourceKey>,
     scope: &'a ScopeKey,
     ancestry: &'a DiscoveryContext,

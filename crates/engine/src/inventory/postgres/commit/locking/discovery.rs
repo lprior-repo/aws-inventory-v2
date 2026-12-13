@@ -31,6 +31,35 @@ impl<'a> Request<'a> {
     }
 }
 
+/// When neither direction has candidates, the base is the whole domain.
+/// Both NOT EXISTS predicates are statement-wide. Acquire all distinct keys
+/// in the same signed hash order as group::lock, or acquire none. Even on
+/// success the caller must run required() in a new post-lock snapshot.
+pub(super) async fn lock_isolated(
+    tx: &mut Transaction<'_, Postgres>,
+    request: &Request<'_>,
+) -> Result<bool, StoreError> {
+    let locks = sqlx::query(
+        "WITH base AS MATERIALIZED (
+            SELECT * FROM UNNEST($1::text[],$2::text[],$3::text[],$4::bytea[]) u(a,r,k,scope)
+        )
+        SELECT pg_advisory_xact_lock(key)
+        FROM (SELECT DISTINCT hashtextextended(ROW(a,r,k)::text,14) AS key FROM base) groups
+        WHERE NOT EXISTS (SELECT 1 FROM base b JOIN unresolved_ref_candidates c
+                          ON (c.target_scope,c.candidate_kind)=(b.scope,b.k))
+          AND NOT EXISTS (SELECT 1 FROM base b JOIN unresolved_ref_candidates c
+                          ON (c.from_account,c.from_region,c.from_kind)=(b.a,b.r,b.k))
+        ORDER BY key",
+    )
+    .bind(&request.arrays.accounts)
+    .bind(&request.arrays.regions)
+    .bind(&request.arrays.kinds)
+    .bind(&request.scopes)
+    .execute(&mut **tx)
+    .await?;
+    Ok(locks.rows_affected() > 0)
+}
+
 pub(super) async fn required(
     tx: &mut Transaction<'_, Postgres>,
     request: &Request<'_>,

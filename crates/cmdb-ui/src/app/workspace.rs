@@ -541,7 +541,8 @@ impl App {
             .as_ref()
             .and_then(|config| config.database.as_deref())
         {
-            self.topology_path.launch(database, self.signal.clone());
+            self.topology_path
+                .launch(&mut self.topology_worker, database, self.signal.clone());
         }
     }
 
@@ -657,7 +658,8 @@ impl App {
             self.topology_overlay_hidden = false;
             let displaying_path = self.topology_graph().is_some();
             self.topology_impact.clear();
-            self.topology_path.launch(database, self.signal.clone());
+            self.topology_path
+                .launch(&mut self.topology_worker, database, self.signal.clone());
             if displaying_path && self.topology_graph().is_none() {
                 self.request_expansion(cx);
             }
@@ -685,8 +687,12 @@ impl App {
             self.comparison_path_queued = false;
             self.topology_overlay_hidden = false;
             self.topology_path.invalidate_result();
-            self.topology_impact
-                .launch(database, row.into(), self.signal.clone());
+            self.topology_impact.launch(
+                &mut self.topology_worker,
+                database,
+                row.into(),
+                self.signal.clone(),
+            );
         } else {
             return;
         }

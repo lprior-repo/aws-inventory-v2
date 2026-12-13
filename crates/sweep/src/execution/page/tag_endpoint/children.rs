@@ -2,7 +2,7 @@ use super::*;
 use inventory_core::catalog::runtime::{
     TagEndpointParentPlan, TagEndpointRequestPlan, TagEndpointSource,
 };
-use inventory_core::record::ContentHash;
+use inventory_core::record::{ContentHash, RecordRead};
 
 pub(in crate::execution::page) struct ChildContext<'a, 'catalog> {
     pub parent_plan: &'a CallablePlan<'catalog>,
@@ -16,7 +16,7 @@ pub(in crate::execution::page) struct ChildContext<'a, 'catalog> {
 
 pub(in crate::execution::page) fn child_work(
     context: &ChildContext<'_, '_>,
-    row: &Record,
+    row: &dyn RecordRead,
     observation: &impl AsRef<ResourceKey>,
     budget: &mut super::super::child::PageContextBudget,
 ) -> Result<Option<WorkSpec>, SweepError> {
@@ -41,7 +41,7 @@ pub(in crate::execution::page) fn child_work(
 
 fn request_field(
     context: &ChildContext<'_, '_>,
-    row: &Record,
+    row: &dyn RecordRead,
     observation: &ResourceKey,
     request: &TagEndpointRequestPlan,
 ) -> Result<Option<input::InputField>, SweepError> {
@@ -70,7 +70,7 @@ fn child_source<'a>(context: &'a ChildContext<'_, '_>) -> Option<&'a TagEndpoint
 
 fn validate_kind(
     plan: &CallablePlan<'_>,
-    row: &Record,
+    row: &dyn RecordRead,
     observation: &ResourceKey,
 ) -> Result<(), SweepError> {
     let kind = plan.classification().map_or_else(
@@ -87,7 +87,7 @@ fn validate_kind(
 
 fn request_value<'a>(
     context: &'a ChildContext<'_, '_>,
-    row: &'a Record,
+    row: &'a dyn RecordRead,
     observation: &'a ResourceKey,
     request: &TagEndpointRequestPlan,
 ) -> Result<Option<&'a str>, SweepError> {

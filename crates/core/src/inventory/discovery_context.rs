@@ -4,7 +4,7 @@ mod projection;
 use super::{OperationId, ServiceId};
 use crate::{
     catalog::runtime::{ContextProjectionPlan, ContextSource},
-    record::{ContentHash, Exclusions, FieldId, Record, RecordError, ValueRef},
+    record::{ContentHash, Exclusions, FieldId, Record, RecordError, RecordRead, ValueRef},
 };
 use std::sync::Arc;
 
@@ -49,7 +49,7 @@ impl DiscoveryFrame {
         source: (ServiceId, OperationId, Option<&str>),
         ordinal: u32,
         plan: &ContextProjectionPlan,
-        selected: &Record,
+        selected: &dyn RecordRead,
         response: &Record,
         request: &Record,
     ) -> Result<(Self, DiscoveryProjection), ContextError> {
@@ -76,7 +76,7 @@ impl DiscoveryFrame {
         source: (ServiceId, OperationId, Option<&str>),
         ordinal: u32,
         plan: &ContextProjectionPlan,
-        selected: &Record,
+        selected: &dyn RecordRead,
         projection: &DiscoveryProjection,
     ) -> Result<Self, ContextError> {
         Self {
@@ -96,7 +96,7 @@ impl DiscoveryFrame {
         operation: OperationId,
         ordinal: u32,
         plan: &ContextProjectionPlan,
-        selected: &Record,
+        selected: &dyn RecordRead,
         response: &Record,
         request: &Record,
     ) -> Result<Self, ContextError> {

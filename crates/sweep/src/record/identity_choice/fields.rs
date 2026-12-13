@@ -2,7 +2,7 @@ use super::*;
 use inventory_core::{catalog::runtime::ContextSource, record::FieldId};
 
 pub(super) struct Fields<'a, 'ctx, 'catalog> {
-    pub row: &'a Record,
+    pub row: &'a dyn RecordRead,
     pub trusted: Option<&'ctx IdentityContext<'ctx>>,
     pub context: Option<&'a DiscoveryContext>,
     pub request: Option<&'a Record>,
@@ -100,10 +100,12 @@ impl<'a> Fields<'a, '_, '_> {
         )
     }
 
-    fn request(&self) -> Result<&'a Record, SweepError> {
-        self.request.ok_or(SweepError::Operation(
-            "identity requires actual request context",
-        ))
+    fn request(&self) -> Result<&'a dyn RecordRead, SweepError> {
+        self.request
+            .map(|row| -> &dyn RecordRead { row })
+            .ok_or(SweepError::Operation(
+                "identity requires actual request context",
+            ))
     }
 
     fn arn(&self, field: &IdentityFieldPlan, path: &[FieldId]) -> Result<Cow<'a, str>, SweepError> {
@@ -143,7 +145,7 @@ impl<'a> Fields<'a, '_, '_> {
     }
 }
 
-fn digest(row: &Record, path: &[FieldId]) -> Result<String, SweepError> {
+fn digest(row: &dyn RecordRead, path: &[FieldId]) -> Result<String, SweepError> {
     let value = path_value(row.root(), path)?
         .ok_or(SweepError::Operation("modeled identity path is absent"))?;
     let empty = match value {

@@ -200,3 +200,116 @@ async fn eager_gzip_body_limit_is_counted_once_by_connector_error_path() -> Test
     )?;
     Ok(())
 }
+
+#[tokio::test]
+async fn streaming_gzip_checks_transport_eof_and_error_precedence() -> TestResult {
+    use flate2::{Compression, write::GzEncoder};
+    use http::header::CONTENT_ENCODING;
+    use std::io::{self, Write};
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(b"complete payload")?;
+    let mut wire = encoder.finish()?;
+    wire.pop();
+    let mut truncated = response(SdkBody::from(wire))?;
+    truncated
+        .headers_mut()
+        .try_insert(CONTENT_ENCODING, "gzip")?;
+    ensure(
+        prepare_response(truncated, 256, SharedStatistics::default(), false, None)
+            .await
+            .is_err(),
+        "truncated gzip trailer was accepted",
+    )?;
+
+    let frames = [
+        Ok(http_body::Frame::data(Bytes::from_static(
+            b"invalid gzip data",
+        ))),
+        Err(io::Error::new(
+            io::ErrorKind::ConnectionReset,
+            "late failure",
+        )),
+    ];
+    let mut invalid = response(SdkBody::from_body_1_x(StreamBody::new(
+        futures_util::stream::iter(frames),
+    )))?;
+    invalid.headers_mut().try_insert(CONTENT_ENCODING, "gzip")?;
+    let error = prepare_response(invalid, 256, SharedStatistics::default(), false, None)
+        .await
+        .err()
+        .ok_or("late transport failure was ignored")?;
+    ensure(
+        error.to_string().contains("late failure"),
+        "gzip masked a transport failure",
+    )
+}
+
+#[tokio::test]
+async fn gzip_yields_and_cancellation_releases_the_active_request() -> TestResult {
+    use flate2::{Compression, write::GzEncoder};
+    use http::header::CONTENT_ENCODING;
+    use std::io::Write;
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::none());
+    encoder.write_all(&vec![b'x'; 256 * 1024])?;
+    let mut response = response(SdkBody::from(encoder.finish()?))?;
+    response
+        .headers_mut()
+        .try_insert(CONTENT_ENCODING, "gzip")?;
+    let idle = Arc::new(IdleRegistry::default());
+    let activity = idle.begin_request("https://test.local".into());
+    let weak = Arc::downgrade(&activity);
+    let mut pending = Box::pin(prepare_response(
+        response,
+        512 * 1024,
+        SharedStatistics::default(),
+        false,
+        Some(activity),
+    ));
+    ensure(
+        futures_util::poll!(&mut pending).is_pending(),
+        "large decode never yielded",
+    )?;
+    ensure(weak.upgrade().is_some(), "request released before EOF")?;
+    drop(pending);
+    ensure(
+        weak.upgrade().is_none(),
+        "cancelled decode retained its request",
+    )?;
+    ensure(
+        lock(&idle.state).origins.is_empty(),
+        "cancelled decode left the origin active",
+    )
+}
+
+#[tokio::test]
+async fn gzip_partial_members_and_trailing_bytes_match_the_reader() -> TestResult {
+    use flate2::{Compression, read::MultiGzDecoder, write::GzEncoder};
+    use http::header::CONTENT_ENCODING;
+    use std::io::{Read as _, Write as _};
+
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(b"payload")?;
+    let member = encoder.finish()?;
+    let mut tails = vec![b"garbage".as_slice(), &[0], &[0, 0, 0], &[0x1f, 0x8b, 1]];
+    tails.extend((0..=member.len()).filter_map(|n| member.get(..n)));
+    for tail in tails {
+        let mut bytes = member.clone();
+        bytes.extend_from_slice(tail);
+        let mut expected = Vec::new();
+        let legacy = MultiGzDecoder::new(bytes.as_slice()).read_to_end(&mut expected);
+        let mut response = response(SdkBody::from(bytes))?;
+        response
+            .headers_mut()
+            .try_insert(CONTENT_ENCODING, "gzip")?;
+        let decoded =
+            prepare_response(response, 256, SharedStatistics::default(), false, None).await;
+        ensure(
+            decoded.is_ok() == legacy.is_ok(),
+            &format!("gzip parity failed at suffix length {}", tail.len()),
+        )?;
+        if let Ok(response) = decoded {
+            crate::check_eq(response.body().bytes(), Some(expected.as_slice()))?;
+        }
+    }
+    Ok(())
+}

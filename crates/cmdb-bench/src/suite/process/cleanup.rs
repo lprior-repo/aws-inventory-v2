@@ -160,7 +160,8 @@ fn ledger_names(scratch: &Path, pid: u32, started: u64) -> SuiteResult<Ledger> {
             }
         };
         for (index, line) in text.split_inclusive('\n').enumerate() {
-            if index >= 220 {
+            // A grouped case registers a candidate and a reference per sample.
+            if index >= 440 {
                 issue = Some("database ledger event limit exceeded; cleanup was truncated".into());
                 break;
             }
@@ -192,7 +193,7 @@ fn ledger_names(scratch: &Path, pid: u32, started: u64) -> SuiteResult<Ledger> {
                     Some("database ledger confirmed a name without a pending registration".into());
                 break;
             }
-            if states.len() >= 110 && !states.contains_key(name) {
+            if states.len() >= 220 && !states.contains_key(name) {
                 issue = Some("worker database count exceeded sample limit".into());
                 break;
             }
@@ -399,10 +400,10 @@ mod tests {
     }
 
     #[test]
-    fn cleanup_reports_more_than_110_registered_databases() -> super::SuiteResult {
+    fn cleanup_reports_more_than_220_registered_databases() -> super::SuiteResult {
         let root = tempfile::tempdir()?;
         let mut ledger = String::new();
-        for random in 0..110_u32 {
+        for random in 0..220_u32 {
             let name = format!("inv_t_00000064_7b_{random:08x}");
             ledger.push_str(&format!("pending\t{name}\nowned\t{name}\n"));
         }
@@ -410,7 +411,7 @@ mod tests {
         std::fs::write(root.path().join("db-names"), ledger)?;
         let registration = ledger_names(root.path(), 123, 100)?;
         check(
-            registration.owned.len() == 110,
+            registration.owned.len() == 220,
             "complete registrations were discarded after the cap",
         )?;
         check(
@@ -421,16 +422,16 @@ mod tests {
     }
 
     #[test]
-    fn cleanup_accepts_two_events_for_each_of_110_registered_databases() -> super::SuiteResult {
+    fn cleanup_accepts_two_events_for_each_of_220_registered_databases() -> super::SuiteResult {
         let root = tempfile::tempdir()?;
         let mut ledger = String::new();
-        for random in 0..110_u32 {
+        for random in 0..220_u32 {
             let name = format!("inv_t_00000064_7b_{random:08x}");
             ledger.push_str(&format!("pending\t{name}\nowned\t{name}\n"));
         }
         std::fs::write(root.path().join("db-names"), ledger)?;
         check(
-            registered_names(root.path(), 123, 100)?.len() == 110,
+            registered_names(root.path(), 123, 100)?.len() == 220,
             "valid two-event registrations were rejected",
         )?;
         Ok(())

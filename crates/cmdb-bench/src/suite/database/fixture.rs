@@ -38,13 +38,19 @@ impl Fixture {
             ),
             _ => PgWriteConfig::default(),
         };
-        let registry_started = std::time::Instant::now();
-        let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-        let registry_ns = super::elapsed(registry_started)?;
-        let schema_started = std::time::Instant::now();
-        let store =
-            PgStore::create_fresh(&DatabaseUrl::parse(database.url())?, registry, config).await?;
-        let schema_ns = super::elapsed(schema_started)?;
+        let url = DatabaseUrl::parse(database.url())?;
+        let (store, registry_ns, schema_ns) = if matches!(case, Case::ReadyCurrent(_)) {
+            let started = std::time::Instant::now();
+            let store = PgStore::open(&url, config, catalog).await?;
+            (store, 0, super::elapsed(started)?)
+        } else {
+            let registry_started = std::time::Instant::now();
+            let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
+            let registry_ns = super::elapsed(registry_started)?;
+            let schema_started = std::time::Instant::now();
+            let store = PgStore::create_fresh(&url, registry, config).await?;
+            (store, registry_ns, super::elapsed(schema_started)?)
+        };
         let pool_started = std::time::Instant::now();
         let pool = match PgPoolOptions::new()
             .max_connections(1)
@@ -107,6 +113,23 @@ impl Fixture {
             disable_fixture_autovacuum(&self.pool, catalog).await?;
         }
         Ok(settings.0.parse::<u64>()?)
+    }
+
+    /// Cluster-wide WAL, including unrelated activity. Sample outside timed work.
+    pub async fn wal_position(&self) -> SuiteResult<u64> {
+        let position: i64 = sqlx::query_scalar(
+            "SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), '0/0')::bigint",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(u64::try_from(position)?)
+    }
+
+    pub async fn wal_delta(&self, start: u64) -> SuiteResult<u64> {
+        self.wal_position()
+            .await?
+            .checked_sub(start)
+            .ok_or_else(|| "WAL position regressed".into())
     }
 
     pub async fn close(self) -> SuiteResult {

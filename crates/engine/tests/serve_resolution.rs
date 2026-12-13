@@ -287,3 +287,57 @@ async fn deferred_profile(store: &PgStore, _: &DatabaseUrl) -> TestResult {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn postgres_serve_manifest_wakes_only_the_deferred_owner_and_closes_registration_race()
+-> TestResult {
+    run(manifest_wake).await
+}
+
+async fn manifest_wake(store: &PgStore, url: &DatabaseUrl) -> TestResult {
+    let queued = work("legacy-without-manifest", OWNER)?;
+    store.seed_works(std::slice::from_ref(&queued)).await?;
+    let id = queued.sweep().clone();
+    let owner = account(OWNER)?;
+    assert_eq!(
+        plan_run(store, &owner).await?,
+        RunStart::Blocked(id.clone())
+    );
+    let deferred = [(id.clone(), account(OTHER)?), (id.clone(), owner.clone())];
+    let (_, catalog) = registry(1, None)?;
+    let runtime = RuntimeCatalog::from_bytes(&catalog)?;
+    let single = PgStore::open(url, PgWriteConfig::new(1)?, &runtime).await?;
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), single.wait_for_manifest(&deferred)).await??,
+        None
+    );
+    single.close().await;
+    let waiting = store.wait_for_manifest(&deferred);
+    tokio::pin!(waiting);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), &mut waiting)
+            .await
+            .is_err()
+    );
+    let unrelated = SweepId::new("unrelated-queued-sweep".to_owned())?;
+    store
+        .seed_works(&[work(unrelated.as_str(), OTHER)?])
+        .await?;
+    store.create_sweep_manifest(&unrelated, OTHER).await?;
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), &mut waiting)
+            .await
+            .is_err()
+    );
+    store.create_sweep_manifest(&id, OWNER).await?;
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), waiting).await??,
+        Some(1)
+    );
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), store.wait_for_manifest(&deferred)).await??,
+        Some(1)
+    );
+    assert_eq!(plan_run(store, &owner).await?, RunStart::Resume(id));
+    Ok(())
+}

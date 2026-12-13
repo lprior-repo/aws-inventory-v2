@@ -1,5 +1,5 @@
 use super::*;
-use inventory_core::{catalog::runtime::ExecutionBranch, record::Record};
+use inventory_core::{catalog::runtime::ExecutionBranch, record::RecordView};
 
 pub(super) struct Page<'a, 'catalog> {
     pub(super) context: &'a Context<'a, 'catalog>,
@@ -52,7 +52,7 @@ impl<'a, 'catalog> Page<'a, 'catalog> {
 
     async fn enumerate(&self, cursor: cursor::Cursor) -> Result<PageParts, SweepError> {
         let (total_rows, mut selected) =
-            record::item_selection(&self.response.record, self.plan.items())?;
+            record::item_views(&self.response.record, self.plan.items())?;
         if total_rows > MAX_PAGE_ROWS {
             return Err(SweepError::Operation(
                 "page exceeds the atomic observation bound",
@@ -85,9 +85,9 @@ impl<'a, 'catalog> Page<'a, 'catalog> {
         .await
     }
 
-    async fn collect(
+    async fn collect<'row>(
         &self,
-        selected: &mut impl Iterator<Item = Result<Record, SweepError>>,
+        selected: &mut impl Iterator<Item = Result<RecordView<'row>, SweepError>>,
         total_rows: usize,
     ) -> Result<(PageParts, usize), SweepError> {
         let mut collected = Collection::new(self.ancestry, total_rows)?;

@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
-fn convert_repositorylinkid_5265706f7369746f72794c696e6b4964_16(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("RepositoryLinkId")) } }
 pub(super) fn convert_get_repository_link(output: &aws_sdk_codeconnections::operation::get_repository_link::GetRepositoryLinkOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
     let mut fields = std::collections::BTreeMap::new();
@@ -18,8 +16,7 @@ pub(super) fn convert_get_repository_link(output: &aws_sdk_codeconnections::oper
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.get_repository_link();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[21927])?;
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(21927).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_repository_link_id(Some(convert_repositorylinkid_5265706f7369746f72794c696e6b4964_16(field_value)?)), None => return Err(input_value_error("missing required field RepositoryLinkId")), };
+let builder = match inventory_sdk_runtime::operation_text_input(input, 21927, "RepositoryLinkId")? { Some(value) => builder.set_repository_link_id(Some(value)), None => return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("missing required field RepositoryLinkId")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await

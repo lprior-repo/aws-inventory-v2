@@ -14,6 +14,8 @@ mod structure;
 #[cfg(test)]
 mod tests;
 mod value;
+mod view;
+pub use view::{RecordRead, RecordView};
 
 pub use builder::{BuildError, RecordBuilder};
 pub use containers::{ListRef, MapRef};
@@ -65,10 +67,7 @@ impl Record {
     /// Copies only the selected map when its encoding is already canonical.
     /// Other inputs use the regular conversion, including its validation errors.
     pub fn from_map_ref(map: MapRef<'_>) -> Result<Self, RecordError> {
-        if let Some(bytes) = extract::canonical_bytes(map) {
-            return Ok(Self(bytes.to_vec()));
-        }
-        Self::encode(&ValueRef::Map(map).to_value()?)
+        RecordView::from_map_ref(map).map(RecordView::into_record)
     }
 
     /// Canonicalizes a map and adds a text field without building an owned value tree.

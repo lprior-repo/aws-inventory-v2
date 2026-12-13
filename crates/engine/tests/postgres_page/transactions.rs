@@ -370,3 +370,47 @@ async fn stale(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     assert_eq!(result.stats.resources_inserted, 1);
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn mixed_copy_recovers_unique_violation_without_losing_seen_or_facet_rows() -> TestResult {
+    pages::run(copy_collision).await
+}
+
+async fn copy_collision(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
+    let first = pages::seed(store, "copy-conflict").await?;
+    let old = || pages::observation("existing", [], Exclusions::none());
+    store
+        .commit_page(pages::page(first, vec![old()?], 1, 2))
+        .await?;
+    // A sequence survives savepoint rollback. Force the first typed write
+    // to fail after resources were copied. The staged retry must succeed.
+    sqlx::raw_sql(
+        "CREATE SEQUENCE inventory.attempts;
+        CREATE FUNCTION inventory.reject_once() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            IF nextval('inventory.attempts')=1 THEN RAISE unique_violation; END IF;
+            RETURN NEW;
+        END $$;
+        CREATE TRIGGER retry BEFORE INSERT ON inventory.kind_0
+        FOR EACH ROW EXECUTE FUNCTION inventory.reject_once();",
+    )
+    .execute(pool)
+    .await?;
+    let lease = pages::claim(store, "copy-conflict", 3).await?;
+    let mut rows = (0..256)
+        .map(|index| pages::observation(&format!("new-{index}"), [], Exclusions::none()))
+        .collect::<TestResult<Vec<_>>>()?;
+    rows.push(old()?);
+    let result = store.commit_page(pages::page(lease, rows, 2, 4)).await?;
+    super::verify(result.stats.resources_inserted, 256)?;
+    super::verify(result.stats.resources_changed, 0)?;
+    let counts:(i64,i64,i64,i64,i64)=sqlx::query_as(
+        "SELECT (SELECT last_value FROM inventory.attempts),
+            (SELECT count(*) FROM inventory.resources),
+            (SELECT count(*) FROM inventory.kind_0 WHERE f_4=id),
+            (SELECT count(*) FROM inventory.resource_facets),
+            (SELECT count(*) FROM inventory.resource_scopes WHERE last_seen=4 AND observed_sweep='copy-conflict')"
+    ).fetch_one(pool).await?;
+    super::verify(counts, (257, 257, 257, 257, 257))
+}

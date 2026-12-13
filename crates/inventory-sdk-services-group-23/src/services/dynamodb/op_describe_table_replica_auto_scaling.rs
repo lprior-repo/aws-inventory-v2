@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
-fn convert_tablearn_5461626c6541726e_8(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("TableArn")) } }
 pub(super) fn convert_describe_table_replica_auto_scaling(output: &aws_sdk_dynamodb::operation::describe_table_replica_auto_scaling::DescribeTableReplicaAutoScalingOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
     let mut fields = std::collections::BTreeMap::new();
@@ -18,8 +16,7 @@ pub(super) fn convert_describe_table_replica_auto_scaling(output: &aws_sdk_dynam
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.describe_table_replica_auto_scaling();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[27029])?;
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(27029).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_table_name(Some(convert_tablearn_5461626c6541726e_8(field_value)?)), None => return Err(input_value_error("missing required field TableName")), };
+let builder = match inventory_sdk_runtime::operation_text_input(input, 27029, "TableArn")? { Some(value) => builder.set_table_name(Some(value)), None => return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("missing required field TableName")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await

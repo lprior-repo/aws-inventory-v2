@@ -26,6 +26,9 @@ struct Totals {
     drain_ns: u64,
     transaction_calls: u64,
     latencies: Vec<u64>,
+    max_admission_ns: u64,
+    max_due_ack_ns: u64,
+    over_50ms: u64,
 }
 
 impl Totals {
@@ -59,6 +62,15 @@ impl Totals {
                 .checked_add(result.stats.resources_deleted)
                 .ok_or("delete counter overflow")?;
         }
+        self.max_admission_ns = self.max_admission_ns.max(call.due_admission_ns);
+        let due_ack = call
+            .due_admission_ns
+            .checked_add(call.elapsed)
+            .ok_or("ack delay overflow")?;
+        self.max_due_ack_ns = self.max_due_ack_ns.max(due_ack);
+        if due_ack > 50_000_000 {
+            self.over_50ms = self.over_50ms.saturating_add(1);
+        }
         self.latencies.push(call.elapsed);
         Ok(())
     }
@@ -67,6 +79,7 @@ impl Totals {
 struct Call {
     results: Vec<CommitResult>,
     elapsed: u64,
+    due_admission_ns: u64,
     bytes: u64,
 }
 
@@ -237,11 +250,16 @@ pub(super) async fn prepared(
     fixture: &Fixture,
     sweeps: &[SweepId],
 ) -> SuiteResult<Observation> {
+    let wal = fixture.wal_position().await?;
     let started = Instant::now();
     let (totals, writer_stats) = measured(case, catalog, fixture, sweeps).await?;
     let elapsed_ns = elapsed(started)?;
     validate_totals(case, &totals)?;
     let mut counters = BTreeMap::from([
+        (
+            "cluster_wal_insert_bytes".into(),
+            fixture.wal_delta(wal).await?,
+        ),
         ("resources".into(), u64::try_from(case.shape.resources()?)?),
         ("pages".into(), totals.pages),
         ("inserted".into(), totals.inserted),
@@ -292,6 +310,19 @@ pub(super) async fn prepared(
             writer_stats.map_or(totals.transaction_calls, |stats| stats.commit_attempts),
         ),
     ]);
+    if let Strategy::Buffered {
+        arrival_us: Some(us),
+        ..
+    } = case.strategy
+    {
+        counters.extend([
+            ("arrival_interval_us".into(), us),
+            ("scheduled_pages".into(), u64::from(case.shape.scopes)),
+            ("max_due_to_admission_ns".into(), totals.max_admission_ns),
+            ("max_due_to_ack_ns".into(), totals.max_due_ack_ns),
+            ("due_to_ack_over_50ms".into(), totals.over_50ms),
+        ]);
+    }
     if let Some(stats) = writer_stats {
         add_writer_counters(&mut counters, stats);
     }
@@ -505,6 +536,43 @@ async fn commit_round(
 ) -> SuiteResult<Vec<Call>> {
     match strategy {
         Strategy::Batch { batch_pages } => batches(pages, store, usize::from(batch_pages)).await,
+        Strategy::Buffered {
+            concurrency,
+            arrival_us: Some(us),
+            ..
+        } => {
+            let handle = handle.ok_or("scheduled case needs a writer")?;
+            let start = Instant::now();
+            // Validation ensures every future can be polled before any ack.
+            let results = stream::iter(pages.into_iter().enumerate())
+                .map(|(index, page)| async move {
+                    let bytes = u64::try_from(page.payload_bytes()?)?;
+                    let offset = us
+                        .checked_mul(u64::try_from(index)?)
+                        .ok_or("arrival overflow")?;
+                    let due = start
+                        .checked_add(Duration::from_micros(offset))
+                        .ok_or("deadline overflow")?;
+                    if due > Instant::now() {
+                        tokio::time::sleep_until(due.into()).await;
+                    }
+                    let ticket = handle.enqueue(page).await?;
+                    let accepted = Instant::now();
+                    let result = ticket.wait().await?.0;
+                    Ok(Call {
+                        results: vec![result],
+                        elapsed: elapsed(accepted)?,
+                        due_admission_ns: u64::try_from(
+                            accepted.saturating_duration_since(due).as_nanos(),
+                        )?,
+                        bytes,
+                    })
+                })
+                .buffer_unordered(usize::from(concurrency))
+                .collect::<Vec<SuiteResult<_>>>()
+                .await;
+            results.into_iter().collect()
+        }
         Strategy::Direct { concurrency, .. } | Strategy::Buffered { concurrency, .. } => {
             // Collect every result before propagating errors so admitted work is drained.
             let results = stream::iter(pages)
@@ -530,6 +598,7 @@ async fn singleton(
     };
     Ok(Call {
         results: vec![result],
+        due_admission_ns: 0,
         elapsed: elapsed(started)?,
         bytes,
     })
@@ -561,6 +630,7 @@ async fn batches(
                 .map_err(|failure| failure.into_parts().1)?;
             Ok(Call {
                 results: results.into_iter().map(|(result, _)| result).collect(),
+                due_admission_ns: 0,
                 elapsed: elapsed(started)?,
                 bytes,
             })

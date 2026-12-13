@@ -1,4 +1,4 @@
-//! Disjoint terminal observations under the batch's existing group locks.
+//! Disjoint observations under the batch's existing group locks.
 //! Read-only eligibility checks precede every write and outbox enqueue. Any
 //! dependency on another facet, grant or reference uses the ordered path.
 use super::{
@@ -12,15 +12,15 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) async fn persist(
     store: &PgStore,
     tx: &mut Transaction<'_, Postgres>,
-    prepared: &batching::Prepared<'_>,
+    inputs: &[batching::Input<'_>],
     pending: &mut outbox::Pending,
 ) -> Result<Option<Vec<batching::Outcome>>, StoreError> {
-    let mut contexts = Vec::with_capacity(prepared.inputs.len());
-    for input in &prepared.inputs {
+    let mut contexts = Vec::with_capacity(inputs.len());
+    for input in inputs {
         let page = input
             .item
             .page()
-            .ok_or(StoreError::Invalid("expected terminal page"))?;
+            .ok_or(StoreError::Invalid("expected page"))?;
         contexts.push(Context::new(&store.registry, page, &input.direct)?);
     }
     let observations = contexts.iter().flat_map(|context| {
@@ -37,9 +37,9 @@ pub(super) async fn persist(
         return Ok(None);
     };
     let keys: Vec<_> = states.keys().copied().collect();
-    if keys.is_empty()
-        || reconciliation::has_related_rows(tx, &keys).await?
-        || !resources::load_single(tx, &mut states).await?
+    if !keys.is_empty()
+        && (reconciliation::has_related_rows(tx, &keys).await?
+            || !resources::load_single(tx, &mut states).await?)
     {
         return Ok(None);
     }
@@ -85,7 +85,9 @@ pub(super) async fn persist(
     }
 
     resource_write::grouped(tx, &states).await?;
-    observe(tx, &owners).await?;
+    if !owners.is_empty() {
+        observe(tx, &owners).await?;
+    }
     kind_rows::persist(
         tx,
         &store.registry,
@@ -97,7 +99,11 @@ pub(super) async fn persist(
     // Reviewed evidence is independent of unresolved-reference membership.
     references::persist(tx, &store.registry, &states).await?;
     pending.enqueue(&projection(&states, BTreeSet::new()));
-    queue::advance_pages(tx, &prepared.inputs).await?;
+    if inputs.iter().all(|input| input.item.done()) {
+        queue::advance_pages(tx, inputs).await?;
+    } else {
+        queue::continuation::advance(tx, inputs, &mut outcomes).await?;
+    }
     Ok(Some(outcomes))
 }
 

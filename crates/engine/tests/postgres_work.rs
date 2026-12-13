@@ -559,8 +559,8 @@ async fn standalone_claim_only_counts_depth_when_requested_and_work_is_returned(
             ])
             .await?;
         let mut before = statement_count(pool).await?;
-        for (depth, expected_rows, expected_calls) in
-            [(false, 1, 1_i64), (true, 1, 2), (true, 0, 1)]
+        for (depth, expected_rows, expected_depth) in
+            [(false, 1, None), (true, 1, Some(2)), (true, 0, None)]
         {
             let claimed = if depth {
                 store.claim_batch_with_depth(&sweep, 100, 60_000, 1).await?
@@ -568,8 +568,14 @@ async fn standalone_claim_only_counts_depth_when_requested_and_work_is_returned(
                 store.claim_batch(&sweep, 100, 60_000, 1).await?
             };
             let after = statement_count(pool).await?;
-            assert_eq!(claimed.len(), expected_rows);
-            assert_eq!(after.checked_sub(before), Some(expected_calls));
+            if claimed.len() != expected_rows
+                || claimed.first().and_then(|lease| lease.pending_work()) != expected_depth
+            {
+                return Err("claim row count or pending depth mismatch".into());
+            }
+            if after.checked_sub(before) != Some(1) {
+                return Err("standalone claim must issue exactly one statement".into());
+            }
             before = after;
         }
         Ok(())

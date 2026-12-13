@@ -105,7 +105,7 @@ fn cached_page_projection_matches_individual_frames() -> TestResult {
                 operation.clone(),
                 *ordinal,
                 &plan,
-                row,
+                *row,
                 &response,
                 &request,
             )

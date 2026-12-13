@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
-fn convert_metricname_4d65747269634e616d65_10(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("MetricName")) } }
 pub(super) fn convert_describe_custom_metric(output: &aws_sdk_iot::operation::describe_custom_metric::DescribeCustomMetricOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
     let mut fields = std::collections::BTreeMap::new();
@@ -38,8 +36,7 @@ pub(super) fn convert_describe_custom_metric(output: &aws_sdk_iot::operation::de
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.describe_custom_metric();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[40858])?;
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40858).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_metric_name(Some(convert_metricname_4d65747269634e616d65_10(field_value)?)), None => return Err(input_value_error("missing required field metricName")), };
+let builder = match inventory_sdk_runtime::operation_text_input(input, 40858, "MetricName")? { Some(value) => builder.set_metric_name(Some(value)), None => return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("missing required field metricName")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await

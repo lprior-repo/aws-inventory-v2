@@ -45,12 +45,12 @@ mod generations {
     #[test]
     fn eviction_replaces_only_victim_origin_before_next_admission() -> TestResult {
         let client = client()?;
-        let (_first, first) = client.idle.client_for_request(A.into(), &client.factory);
+        let (_first, first) = client.idle.client_for_request(A, &client.factory);
         let old = generation(&client, A)?;
         let first_socket = socket(&client, A)?;
         mark_h2(&first_socket);
         first.finish();
-        let (_other, other) = client.idle.client_for_request(B.into(), &client.factory);
+        let (_other, other) = client.idle.client_for_request(B, &client.factory);
         let other_pool = generation(&client, B)?;
         let other_socket = socket(&client, B)?;
         other.finish();
@@ -58,7 +58,7 @@ mod generations {
             client.idle.evict_one(None, None)?,
             "idle origin was not evicted",
         )?;
-        let (_next, _next_activity) = client.idle.client_for_request(A.into(), &client.factory);
+        let (_next, _next_activity) = client.idle.client_for_request(A, &client.factory);
         ensure(old.retired(), "evicted origin pool remains current")?;
         ensure(
             !Arc::ptr_eq(&old, &generation(&client, A)?),
@@ -81,7 +81,7 @@ mod generations {
     #[test]
     fn http1_idle_eviction_preserves_sibling_pool_connections() -> TestResult {
         let client = client()?;
-        let (_request, activity) = client.idle.client_for_request(A.into(), &client.factory);
+        let (_request, activity) = client.idle.client_for_request(A, &client.factory);
         let first = socket(&client, A)?;
         let sibling = socket(&client, A)?;
         mark_http1(&first);
@@ -114,7 +114,7 @@ mod generations {
     #[tokio::test]
     async fn retired_speculative_connect_cannot_claim_new_generation_demand() -> TestResult {
         let client = client()?;
-        let (_first, first) = client.idle.client_for_request(A.into(), &client.factory);
+        let (_first, first) = client.idle.client_for_request(A, &client.factory);
         let old = generation(&client, A)?;
         let _socket = socket(&client, A)?;
         first.finish();
@@ -122,7 +122,7 @@ mod generations {
             client.idle.evict_one(None, None)?,
             "idle origin was not evicted",
         )?;
-        let (_next, _next_activity) = client.idle.client_for_request(A.into(), &client.factory);
+        let (_next, _next_activity) = client.idle.client_for_request(A, &client.factory);
         let evicted = client.idle.evict_one(Some(A), Some(&old));
         ensure(
             evicted.is_err_and(|error| error.kind() == std::io::ErrorKind::Interrupted),
@@ -154,7 +154,7 @@ mod generations {
     #[test]
     fn new_activity_does_not_protect_retired_sockets_or_lose_new_pool() -> TestResult {
         let client = client()?;
-        let (_first, first) = client.idle.client_for_request(A.into(), &client.factory);
+        let (_first, first) = client.idle.client_for_request(A, &client.factory);
         let first_socket = socket(&client, A)?;
         let unused_socket = socket(&client, A)?;
         first.finish();
@@ -162,7 +162,7 @@ mod generations {
             client.idle.evict_one(None, None)?,
             "first socket was not evicted",
         )?;
-        let (_next, _next_activity) = client.idle.client_for_request(A.into(), &client.factory);
+        let (_next, _next_activity) = client.idle.client_for_request(A, &client.factory);
         let current = generation(&client, A)?;
         ensure(
             client.idle.evict_one(None, None)?,
@@ -190,7 +190,7 @@ mod generations {
     fn dropping_client_does_not_leave_registry_owned_by_its_pools() -> TestResult {
         let client = client()?;
         let weak = Arc::downgrade(&client.idle);
-        let (_hyper, activity) = client.idle.client_for_request(A.into(), &client.factory);
+        let (_hyper, activity) = client.idle.client_for_request(A, &client.factory);
         let _socket = socket(&client, A)?;
         activity.finish();
         drop(activity);
@@ -206,7 +206,7 @@ mod generations {
         let client = client()?;
         for index in 0..32 {
             let (_hyper, activity) = client.idle.client_for_request(
-                format!("https://cancel-{index}.example:443").into(),
+                &format!("https://cancel-{index}.example:443"),
                 &client.factory,
             );
             drop(activity);
@@ -219,15 +219,15 @@ mod generations {
             lock(&client.idle.state).origins.is_empty(),
             "cancelled activity was retained",
         )?;
-        let (_first, first) = client.idle.client_for_request(A.into(), &client.factory);
+        let (_first, first) = client.idle.client_for_request(A, &client.factory);
         let connection = socket(&client, A)?;
         first.finish();
         drop(connection);
-        let (_other, other) = client.idle.client_for_request(B.into(), &client.factory);
+        let (_other, other) = client.idle.client_for_request(B, &client.factory);
         let other_pool = generation(&client, B)?;
         let (_third, third) = client
             .idle
-            .client_for_request("https://c.example:443".into(), &client.factory);
+            .client_for_request("https://c.example:443", &client.factory);
         ensure(
             !lock(&client.idle.state).clients.contains_key(A),
             "expired origin pool was retained",
@@ -242,4 +242,45 @@ mod generations {
             "failed origins were retained",
         )
     }
+}
+
+#[test]
+fn warmed_origin_keys_borrow_storage_and_share_the_generation_identity() -> TestResult {
+    let client = build_sdk_client(HttpClientOptions {
+        native_roots: false,
+        max_connections: Some(2),
+        ..HttpClientOptions::default()
+    })?;
+    let mut active = Vec::new();
+    for raw in [
+        "https://api.example/",
+        "https://api.example:443/?key",
+        "http://api.example:443/a/b",
+        "https://[2001:db8::1]:8443/path",
+        "https://custom.local:9443/path",
+    ] {
+        let uri = raw.parse()?;
+        let mut storage = [0; 320];
+        let key = request_origin(&uri, &mut storage).ok_or("missing origin")?;
+        crate::check_eq(matches!(key, std::borrow::Cow::Borrowed(_)), true)?;
+        crate::check_eq(
+            key.as_ref(),
+            origin_key(&uri).ok_or("missing socket key")?.as_ref(),
+        )?;
+        let (_, first) = client.idle.client_for_request(&key, &client.factory);
+        let (_, second) = client.idle.client_for_request(&key, &client.factory);
+        crate::check_eq(Arc::ptr_eq(&first.host, &second.host), true)?;
+        active.push(first);
+    }
+    crate::check_eq(lock(&client.idle.state).clients.len(), active.len())?;
+    drop(active);
+    crate::check_eq(lock(&client.idle.state).clients.is_empty(), true)?;
+    let uri = format!("https://{}.example/", "a".repeat(350)).parse()?;
+    let mut storage = [0; 320];
+    let key = request_origin(&uri, &mut storage).ok_or("missing long origin")?;
+    crate::check_eq(
+        key.as_ref(),
+        origin_key(&uri).ok_or("missing socket key")?.as_ref(),
+    )?;
+    Ok(())
 }

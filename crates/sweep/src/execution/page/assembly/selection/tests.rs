@@ -74,7 +74,7 @@ fn select_row(catalog: &RuntimeCatalog<'_>, lease: &WorkLease) -> TestResult<(Re
     };
     let ancestry = DiscoveryContext::empty();
     let page = page::Page::new(&context, lease, plan, response, &request, &ancestry)?;
-    let chunk = select(&page, &mut std::iter::once(Ok(raw)), 0)?;
+    let chunk = select(&page, &mut std::iter::once(Ok(raw.into())), 0)?;
     assert_eq!(chunk.raw_count, 1);
     assert_eq!(chunk.items.len(), 1);
     assert!(chunk.items.capacity() >= ROWS_PER_CHECKPOINT);
@@ -86,7 +86,21 @@ fn select_row(catalog: &RuntimeCatalog<'_>, lease: &WorkLease) -> TestResult<(Re
     if plan.projection().is_none() {
         assert_eq!(selected.as_bytes().as_ptr(), pointer);
     }
-    Ok((baseline, selected))
+    let (_, mut borrowed) = record::item_views(&page.response.record, plan.items())?;
+    let chunk = select(&page, &mut borrowed, 17)?;
+    assert_eq!(chunk.raw_count, 1);
+    assert_eq!(chunk.ordinals.first(), Some(&17));
+    let view = chunk.items.first().ok_or("borrowed selection absent")?;
+    assert_eq!(view.as_bytes(), selected.as_bytes());
+    assert_eq!(
+        page.response
+            .record
+            .as_bytes()
+            .as_ptr_range()
+            .contains(&view.as_bytes().as_ptr()),
+        plan.projection().is_none(),
+    );
+    Ok((baseline, selected.into_record()))
 }
 fn workspace_response() -> TestResult<Record> {
     let fields = production_fields()?;

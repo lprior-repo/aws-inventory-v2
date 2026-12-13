@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
-fn convert_publisheridentifierarn_5075626c69736865724964656e74696669657241726e_22(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("PublisherIdentifierArn")) } }
 pub(super) fn convert_get_publisher(output: &aws_sdk_agentregistrycontrol::operation::get_publisher::GetPublisherOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[50666];
     let mut fields = std::collections::BTreeMap::new();
@@ -55,8 +53,7 @@ pub(super) fn convert_get_publisher(output: &aws_sdk_agentregistrycontrol::opera
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.get_publisher();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[50650])?;
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(50650).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_publisher_arn(Some(convert_publisheridentifierarn_5075626c69736865724964656e74696669657241726e_22(field_value)?)), None => return Err(input_value_error("missing required field publisherArn")), };
+let builder = match inventory_sdk_runtime::operation_text_input(input, 50650, "PublisherIdentifierArn")? { Some(value) => builder.set_publisher_arn(Some(value)), None => return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("missing required field publisherArn")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await

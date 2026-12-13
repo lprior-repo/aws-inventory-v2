@@ -39,12 +39,17 @@ pub(super) async fn create_batch(
     }
     if !kinds.is_empty() {
         sqlx::raw_sql(ddl.into_sql()).execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO inventory.kinds(kind,table_name) SELECT * FROM UNNEST($1::text[],$2::text[])")
-            .bind(&kinds)
-            .bind(&tables)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("INSERT INTO inventory.kind_schemas(kind,table_name,definition) SELECT * FROM UNNEST($1::text[],$2::text[],$3::bytea[])")
+        // Both catalogs consume exactly the same bounded batch. Keep kind
+        // membership as the dependency of the schema insert and bind the
+        // strings once. DDL and metadata still roll back together.
+        sqlx::query(
+            "WITH input AS MATERIALIZED (
+                SELECT * FROM UNNEST($1::text[],$2::text[],$3::bytea[]) i(kind,table_name,definition)
+             ), inserted AS (
+                INSERT INTO inventory.kinds(kind,table_name) SELECT kind,table_name FROM input RETURNING kind
+             ) INSERT INTO inventory.kind_schemas(kind,table_name,definition)
+             SELECT i.kind,i.table_name,i.definition FROM input i JOIN inserted USING(kind)",
+        )
             .bind(kinds)
             .bind(tables)
             .bind(definitions)
@@ -103,3 +108,6 @@ fn scalar_type(scalar: ScalarType) -> &'static str {
         ScalarType::Timestamp => "timestamptz",
     }
 }
+
+#[cfg(test)]
+mod probe;

@@ -573,3 +573,93 @@ async fn postgres_record_scan_filters_missing_mappings_and_rejects_included_miss
     database.finish().await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_cache_generation_tracks_snapshot_visibility_and_reconnects() -> TestResult {
+    async fn generation(reader: &Database) -> TestResult<SnapshotGeneration> {
+        let mut snapshot = reader.snapshot().await?;
+        let generation = snapshot
+            .cache_generation()
+            .await?
+            .ok_or("no cache generation")?;
+        snapshot.finish().await?;
+        Ok(generation)
+    }
+    let (database, _) = populated_database().await?;
+    let reader = Database::open_configured(database.url(), 1, Duration::from_secs(5)).await?;
+    let writer = PgPool::connect(database.url()).await?;
+    // An idle transaction keeps xmin fixed across these writes.
+    let mut idle = writer.begin().await?;
+    sqlx::query("SELECT pg_current_xact_id()")
+        .execute(&mut *idle)
+        .await?;
+    let mut old = writer.begin().await?;
+    sqlx::query("UPDATE inventory.resources SET name='updated' WHERE id='id-1'")
+        .execute(&mut *old)
+        .await?;
+    // Advance xmax beyond the still-open writer. Its later commit must be
+    // detected even when it leaves the upper transaction boundary unchanged.
+    sqlx::query("UPDATE inventory.resources SET name='second' WHERE id='id-2'")
+        .execute(&writer)
+        .await?;
+    let mut pinned = reader.snapshot().await?;
+    let before = pinned.cache_generation().await?.ok_or("no generation")?;
+    old.commit().await?;
+    assert_eq!(pinned.cache_generation().await?.as_ref(), Some(&before));
+    pinned.finish().await?;
+    let mut current = generation(&reader).await?;
+    assert_ne!(before, current);
+    idle.rollback().await?;
+    let mut aborted = writer.begin().await?;
+    sqlx::query("UPDATE inventory.resources SET name='rolled back'")
+        .execute(&mut *aborted)
+        .await?;
+    aborted.rollback().await?;
+    let mut read = reader.snapshot().await?;
+    let rows = read.rows_for_keys(&[graph_key(0, 1)?]).await?;
+    assert_eq!(
+        rows.first().and_then(|row| row.name.as_deref()),
+        Some("updated")
+    );
+    read.finish().await?;
+    current = generation(&reader).await?;
+    for statement in [
+        "INSERT INTO inventory.tag_observations(account,region,kind,id,coverage,observed_at)
+         SELECT account,region,kind,id,'complete',1 FROM inventory.resources",
+        "UPDATE inventory.tag_observations SET coverage='failed',observed_at=2",
+        "UPDATE inventory.kind_0 SET record=record || decode('01','hex')",
+        "CREATE TABLE inventory.backup AS TABLE inventory.tag_observations",
+        "REVOKE SELECT ON inventory.backup FROM CURRENT_USER",
+        "GRANT SELECT ON inventory.backup TO CURRENT_USER",
+        "TRUNCATE inventory.tag_observations",
+        "INSERT INTO inventory.tag_observations TABLE inventory.backup",
+        "UPDATE inventory.metadata SET value=decode('02','hex') WHERE key='reviewed_catalog'",
+    ] {
+        sqlx::query(statement).execute(&writer).await?;
+        let next = generation(&reader).await?;
+        assert_ne!(current, next, "{statement}");
+        current = next;
+    }
+    sqlx::raw_sql(
+        "ALTER TABLE inventory.kind_0 RENAME TO kind_old;
+                   CREATE TABLE inventory.kind_0 AS TABLE inventory.kind_old",
+    )
+    .execute(&writer)
+    .await?;
+    let replaced = generation(&reader).await?;
+    assert_ne!(current, replaced);
+    reader.pool.close().await;
+    let reopened = Database::open(database.url()).await?;
+    assert_ne!(replaced, generation(&reopened).await?);
+    sqlx::query("ALTER TABLE inventory.resources ENABLE ROW LEVEL SECURITY")
+        .execute(&writer)
+        .await?;
+    let mut uncached = reopened.snapshot().await?;
+    assert!(uncached.cache_generation().await?.is_none());
+    uncached.finish().await?;
+    reopened.pool.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
+}

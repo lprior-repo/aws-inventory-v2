@@ -52,7 +52,7 @@ pub(in super::super) async fn advance_pages(
     if run.len() < 2
         || !run
             .iter()
-            .all(|input| input.can_group_page_writes(usize::MAX))
+            .all(|input| input.item.done() && input.can_group_page_writes(usize::MAX))
     {
         return Err(StoreError::Invalid("invalid grouped page run"));
     }

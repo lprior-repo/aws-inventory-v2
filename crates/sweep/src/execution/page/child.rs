@@ -31,7 +31,7 @@ use inventory_core::{
         AccountId, DiscoveryContext, DiscoveryFrame, OperationId, Region, RegionId, ResourceKey,
         ScopeKey, ServiceId,
     },
-    record::{FieldId, Record, Value, ValueRef},
+    record::{FieldId, Record, RecordRead, Value, ValueRef},
 };
 use inventory_engine::inventory::{SweepId, WorkSpec};
 
@@ -74,14 +74,14 @@ pub(crate) struct BindingContext<'a, 'catalog> {
 
 #[derive(Clone, Copy)]
 pub(crate) struct BindingRow<'a> {
-    pub row: &'a Record,
+    pub row: &'a dyn RecordRead,
     pub region: &'a Region,
     pub branch: Option<&'a str>,
     pub ancestry: &'a DiscoveryContext,
 }
 
 pub(crate) struct RowContext<'a> {
-    pub row: &'a Record,
+    pub row: &'a dyn RecordRead,
     pub parent: Option<&'a ResourceKey>,
     pub scope: &'a ScopeKey,
     pub ancestry: &'a DiscoveryContext,

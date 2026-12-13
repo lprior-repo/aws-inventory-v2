@@ -304,7 +304,7 @@ fn resolved(
 }
 
 pub(super) fn row_value(
-    row: &Record,
+    row: &dyn RecordRead,
     path: &[FieldId],
 ) -> Result<(bool, Option<Value>), SweepError> {
     resolved(true, record::path_value(row.root(), path)?)

@@ -1,7 +1,7 @@
 use super::super::RuntimeCatalogError;
 use crate::{
     inventory::{AccountId, Kind, Region, RegionId},
-    record::{FieldId, MapRef, Record, ValueRef},
+    record::{FieldId, MapRef, RecordRead, ValueRef},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,7 +28,7 @@ pub struct KindClassificationPlan {
 }
 
 impl KindClassificationPlan {
-    pub fn classify(&self, record: &Record) -> Result<&Kind, RuntimeCatalogError> {
+    pub fn classify(&self, record: &dyn RecordRead) -> Result<&Kind, RuntimeCatalogError> {
         let Some(ValueRef::Text(value)) = path_value(record.root(), &self.path)? else {
             return Err(RuntimeCatalogError::Capability);
         };
@@ -156,7 +156,7 @@ mod tests {
     #[test]
     fn discriminator_rejects_unknown_and_missing_variants() -> Result<(), Box<dyn std::error::Error>>
     {
-        use crate::record::{Key, Value};
+        use crate::record::{Key, Record, Value};
         let field = FieldId::new(1)?;
         let plan = KindClassificationPlan {
             path: vec![field].into_boxed_slice(),

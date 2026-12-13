@@ -97,6 +97,27 @@ fn origin_key(uri: &Uri) -> Option<Box<str>> {
     Some(format!("{scheme}://{authority}").into_boxed_str())
 }
 
+// Use exactly the same scheme and authority as the socket/circuit key. A
+// normal DNS name and optional port fit on the stack, even with a long path.
+fn request_origin<'a>(uri: &Uri, storage: &'a mut [u8]) -> Option<std::borrow::Cow<'a, str>> {
+    use std::borrow::Cow;
+    use std::io::Write;
+
+    let scheme = uri.scheme_str()?;
+    let authority = uri.authority()?.as_str();
+    let len = scheme.len().checked_add(3)?.checked_add(authority.len())?;
+    if len > storage.len() {
+        return Some(Cow::Owned(origin_key(uri)?.into_string()));
+    }
+    let mut dst = &mut *storage;
+    dst.write_all(scheme.as_bytes()).ok()?;
+    dst.write_all(b"://").ok()?;
+    dst.write_all(authority.as_bytes()).ok()?;
+    Some(Cow::Borrowed(
+        std::str::from_utf8(storage.get(..len)?).ok()?,
+    ))
+}
+
 #[derive(Clone, Debug)]
 pub struct HttpClientOptions {
     pub pool_idle_timeout: Option<Duration>,
@@ -129,7 +150,7 @@ fn build_sdk_client(options: HttpClientOptions) -> Result<SdkHttpClient, ApiErro
     validate_client_options(&options)?;
     let tls_config = tls_config(&options)?;
     let telemetry = Arc::new(SocketTelemetry::default());
-    let idle = Arc::new(IdleRegistry::default());
+    let idle = Arc::new(IdleRegistry::new(options.max_connections));
     let factory = Arc::new(ClientFactory {
         shared: OnceLock::new(),
         tls_config,
@@ -336,8 +357,9 @@ impl HttpConnector for SdkConnector {
                 )
             };
             let (client, activity) = if let Some(idle) = idle {
-                let host = origin_key(uri).ok_or_else(missing_origin)?;
-                let (client, activity) = idle.client_for_request(host, &factory);
+                let mut storage = [0; 320];
+                let host = request_origin(uri, &mut storage).ok_or_else(missing_origin)?;
+                let (client, activity) = idle.client_for_request(&host, &factory);
                 (std::borrow::Cow::Owned(client), Some(activity))
             } else {
                 if uri.scheme().is_none() || uri.authority().is_none() {
@@ -508,6 +530,20 @@ impl HttpConnector for CappedConnector {
 }
 
 fn record_request_host(stats: &SharedStatistics, request_uri: &str) {
+    // Smithy has already checked the URI. Avoid reparsing and copying the
+    // entire request path for ordinary DNS authorities. Delegate unfamiliar
+    // syntax (including IPv6 and user information) to the HTTP parser.
+    if let Some(rest) = request_uri
+        .strip_prefix("https://")
+        .or_else(|| request_uri.strip_prefix("http://"))
+        && let Some(authority) = rest.split(['/', '?', '#']).next()
+        && !authority.contains(['@', '[', ']'])
+        && let Some(host) = authority.split(':').next()
+        && !host.is_empty()
+    {
+        stats.record_host(host);
+        return;
+    }
     if let Ok(uri) = Uri::try_from(request_uri)
         && let Some(host) = uri.host()
     {

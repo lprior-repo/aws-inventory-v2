@@ -31,3 +31,13 @@ mod tags;
 mod transactions;
 
 use postgres_support::{TestResult, registry};
+
+#[path = "postgres_page/write_probe.rs"]
+mod write_probe;
+
+fn verify<T: std::fmt::Debug + PartialEq>(actual: T, expected: T) -> TestResult {
+    if actual != expected {
+        return Err(format!("expected {expected:?}, got {actual:?}").into());
+    }
+    Ok(())
+}

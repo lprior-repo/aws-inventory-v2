@@ -1,4 +1,6 @@
 use super::*;
+use std::hash::{BuildHasher, RandomState};
+use std::sync::atomic::AtomicUsize;
 
 pub(super) struct ConnectionState {
     pub(super) closing: AtomicBool,
@@ -40,6 +42,7 @@ impl ConnectionState {
 
 #[derive(Clone)]
 pub(super) struct ConnectionMarker {
+    shard: usize,
     pub(super) lifecycle: Weak<ConnectionState>,
     pub(super) idle: Weak<IdleRegistry>,
 }
@@ -49,10 +52,10 @@ impl ConnectionMarker {
         let Some(idle) = self.idle.upgrade() else {
             return;
         };
-        let registry = lock(&idle.state);
         let Some(connection) = self.lifecycle.upgrade() else {
             return;
         };
+        let registry = lock(idle.shard(self.shard));
         if !connection.closing.load(Ordering::Acquire)
             && !connection.pool.as_ref().is_some_and(|pool| pool.retired())
         {
@@ -65,14 +68,14 @@ impl ConnectionMarker {
 }
 
 pub(super) struct PoolGeneration {
-    pub(super) origin: Box<str>,
+    pub(super) origin: Arc<str>,
     pub(super) retired: AtomicBool,
 }
 
 impl PoolGeneration {
     pub(super) fn new(origin: Box<str>) -> Self {
         Self {
-            origin,
+            origin: origin.into(),
             retired: AtomicBool::new(false),
         }
     }
@@ -91,6 +94,8 @@ pub(super) struct OriginClient {
     pub(super) pool: Arc<PoolGeneration>,
 }
 
+type Eviction = (Arc<ConnectionState>, Option<OriginClient>);
+
 #[derive(Default)]
 pub(super) struct IdleRegistryState {
     pub(super) origins: HashMap<Box<str>, usize>,
@@ -102,7 +107,7 @@ pub(super) struct IdleRegistryState {
     pub(super) retired_batches: VecDeque<VecDeque<Weak<ConnectionState>>>,
     pub(super) retired_candidate_count: usize,
     pub(super) retired_prune_at: usize,
-    pub(super) clients: HashMap<Box<str>, OriginClient>,
+    pub(super) clients: HashMap<Arc<str>, OriginClient>,
     #[cfg(test)]
     pub(super) entries_inspected: usize,
     #[cfg(test)]
@@ -123,47 +128,94 @@ pub(super) struct OriginRegistryState {
     pub(super) queue_inspected: usize,
 }
 
+const SHARDS: usize = 8;
+
 #[derive(Default)]
 pub(super) struct IdleRegistry {
     pub(super) state: Mutex<IdleRegistryState>,
+    shards: Option<Box<[Mutex<IdleRegistryState>; SHARDS]>>,
+    hasher: RandomState,
+    next_shard: AtomicUsize,
     pub(super) idle_notify: tokio::sync::Notify,
 }
 
 impl IdleRegistry {
+    pub(super) fn new(cap: Option<usize>) -> Self {
+        Self {
+            shards: cap.filter(|&n| n >= SHARDS).map(|_| Box::default()),
+            ..Self::default()
+        }
+    }
+
+    fn shard_index(&self, host: &str) -> usize {
+        if self.shards.is_none() {
+            return 0;
+        }
+        let [first, ..] = self.hasher.hash_one(host).to_le_bytes();
+        usize::from(first) % SHARDS
+    }
+
+    pub(super) fn state_for(&self, host: &str) -> &Mutex<IdleRegistryState> {
+        self.shard(self.shard_index(host))
+    }
+
+    fn shard(&self, index: usize) -> &Mutex<IdleRegistryState> {
+        self.shards
+            .as_ref()
+            .and_then(|shards| shards.get(index))
+            .unwrap_or(&self.state)
+    }
+
+    #[cfg(test)]
+    pub(super) fn all_shards_available(&self) -> bool {
+        self.state.try_lock().is_ok()
+            && self
+                .shards
+                .as_ref()
+                .is_none_or(|shards| shards.iter().all(|shard| shard.try_lock().is_ok()))
+    }
+
     pub(super) fn client_for_request(
         self: &Arc<Self>,
-        host: Box<str>,
+        host: &str,
         factory: &ClientFactory,
     ) -> (HyperClient, Arc<RequestActivity>) {
-        let mut state = lock(&self.state);
-        let removed = if state.clients.contains_key(&host) {
-            None
+        let mut state = lock(self.state_for(host));
+        let (client, key, removed) = if let Some(existing) = state.clients.get(host) {
+            (
+                existing.client.clone(),
+                Arc::clone(&existing.pool.origin),
+                None,
+            )
         } else {
-            prune_one_client(&mut state)
+            let removed = prune_one_client(&mut state);
+            let pool = Arc::new(PoolGeneration::new(host.into()));
+            let client = factory.build(Some((Arc::downgrade(self), Arc::clone(&pool))));
+            let key = Arc::clone(&pool.origin);
+            state.clients.insert(
+                Arc::clone(&key),
+                OriginClient {
+                    client: client.clone(),
+                    pool,
+                },
+            );
+            (client, key, removed)
         };
-        let client = state.clients.entry(host.clone()).or_insert_with(|| {
-            let pool = Arc::new(PoolGeneration::new(host.clone()));
-            OriginClient {
-                client: factory.build(Some((Arc::downgrade(self), Arc::clone(&pool)))),
-                pool,
-            }
-        });
-        let client = client.client.clone();
-        protect_origin(&mut state, &host);
+        protect_origin(&mut state, host);
         drop(state);
         drop(removed);
-        (client, self.activity(host))
+        (client, self.activity(key))
     }
 
     #[cfg(test)]
     pub(super) fn begin_request(self: &Arc<Self>, host: Box<str>) -> Arc<RequestActivity> {
-        let mut state = lock(&self.state);
+        let mut state = lock(self.state_for(&host));
         protect_origin(&mut state, &host);
         drop(state);
-        self.activity(host)
+        self.activity(host.into())
     }
 
-    pub(super) fn activity(self: &Arc<Self>, host: Box<str>) -> Arc<RequestActivity> {
+    pub(super) fn activity(self: &Arc<Self>, host: Arc<str>) -> Arc<RequestActivity> {
         Arc::new(RequestActivity {
             registry: Arc::clone(self),
             host,
@@ -171,14 +223,31 @@ impl IdleRegistry {
         })
     }
 
-    pub(super) fn register_connection(&self, host: Box<str>, connection: &Arc<ConnectionState>) {
-        let mut guard = lock(&self.state);
+    pub(super) fn register_connection(
+        self: &Arc<Self>,
+        transport_host: Box<str>,
+        connection: &Arc<ConnectionState>,
+    ) -> ConnectionMarker {
+        // A transport URI can identify a proxy. Protect the pool's logical
+        // origin, and keep the exact registration shard for protocol reports.
+        let host = connection
+            .pool
+            .as_ref()
+            .map_or(transport_host.as_ref(), |pool| pool.origin.as_ref());
+        let shard = self.shard_index(host);
+        let marker = ConnectionMarker {
+            shard,
+            lifecycle: Arc::downgrade(connection),
+            idle: Arc::downgrade(self),
+        };
+        let mut guard = lock(self.shard(shard));
         let state = &mut *guard;
         if connection.pool.as_ref().is_some_and(|pool| pool.retired()) {
+            drop(guard);
             connection.request_close();
-            return;
+            return marker;
         }
-        let origin = ensure_origin(state, host.as_ref());
+        let origin = ensure_origin(state, host);
         let idle = state
             .origin_states
             .get(origin)
@@ -187,7 +256,7 @@ impl IdleRegistry {
         let mut inspected = 0_usize;
         {
             let Some(origin_state) = state.origin_states.get_mut(origin) else {
-                return;
+                return marker;
             };
             if origin_state.connections.len() >= origin_state.prune_at {
                 #[cfg(test)]
@@ -220,10 +289,11 @@ impl IdleRegistry {
         if idle {
             self.idle_notify.notify_one();
         }
+        marker
     }
 
     pub(super) fn finish_request(&self, host: &str) {
-        let mut state = lock(&self.state);
+        let mut state = lock(self.state_for(host));
         let origin = state.origins.get(host).copied();
         let last_request = origin.is_some_and(|index| {
             let Some(entry) = state.origin_states.get_mut(index) else {
@@ -272,8 +342,53 @@ impl IdleRegistry {
         requested_origin: Option<&str>,
         requested_pool: Option<&PoolGeneration>,
     ) -> io::Result<bool> {
-        let mut evicted = None;
-        let mut registry = lock(&self.state);
+        // Notify and Waker callbacks can synchronously cancel requests. Even
+        // dropping a connection's last strong reference may drop a Waker.
+        let mut stale = Vec::new();
+        let chosen = self
+            .select_eviction(requested_origin, requested_pool, &mut stale)
+            .inspect_err(|_| self.idle_notify.notify_one())?;
+        if let Some((connection, removed)) = chosen {
+            connection.request_close();
+            drop(removed);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn select_eviction(
+        &self,
+        requested_origin: Option<&str>,
+        requested_pool: Option<&PoolGeneration>,
+        stale: &mut Vec<Arc<ConnectionState>>,
+    ) -> io::Result<Option<Eviction>> {
+        // Admission, registration and completion lock only the origin's shard.
+        // At saturation take the fixed set in index order so request validation
+        // and retirement remain atomic even when the victim is on another shard.
+        let chosen = if let Some(shards) = &self.shards {
+            let mut guards = shards.each_ref().map(lock);
+            let requested = requested_origin.map_or(0, |host| self.shard_index(host));
+            if let Some(registry) = guards.get(requested) {
+                Self::check_request(registry, requested_origin, requested_pool)?;
+            }
+            let start = self.next_shard.fetch_add(1, Ordering::Relaxed) % SHARDS;
+            guards.rotate_left(start);
+            guards
+                .iter_mut()
+                .find_map(|registry| Self::evict_locked(registry, stale))
+        } else {
+            let mut registry = lock(&self.state);
+            Self::check_request(&registry, requested_origin, requested_pool)?;
+            Self::evict_locked(&mut registry, stale)
+        };
+        Ok(chosen)
+    }
+
+    fn check_request(
+        registry: &IdleRegistryState,
+        requested_origin: Option<&str>,
+        requested_pool: Option<&PoolGeneration>,
+    ) -> io::Result<()> {
         if requested_origin.is_some_and(|host| {
             registry
                 .origins
@@ -282,13 +397,19 @@ impl IdleRegistry {
                 .is_none_or(|origin| origin.active_requests == 0)
         }) || requested_pool.is_some_and(PoolGeneration::retired)
         {
-            drop(registry);
-            self.idle_notify.notify_one();
             return Err(io::Error::new(
                 io::ErrorKind::Interrupted,
                 "speculative connection no longer has an active request",
             ));
         }
+        Ok(())
+    }
+
+    fn evict_locked(
+        registry: &mut IdleRegistryState,
+        stale: &mut Vec<Arc<ConnectionState>>,
+    ) -> Option<Eviction> {
+        let mut evicted = None;
         while let Some(mut batch) = registry.retired_batches.pop_front() {
             let Some(entry) = batch.pop_front() else {
                 continue;
@@ -303,9 +424,11 @@ impl IdleRegistry {
                 registry.socket_entries_inspected =
                     registry.socket_entries_inspected.saturating_add(1);
             }
-            if let Some(connection) = entry.upgrade()
-                && !connection.closing.load(Ordering::Acquire)
-            {
+            if let Some(connection) = entry.upgrade() {
+                if connection.closing.load(Ordering::Acquire) {
+                    stale.push(connection);
+                    continue;
+                }
                 evicted = Some(connection);
                 break;
             }
@@ -317,7 +440,7 @@ impl IdleRegistry {
             {
                 registry.entries_inspected = registry.entries_inspected.saturating_add(1);
             }
-            unlink_idle_origin(&mut registry, origin);
+            unlink_idle_origin(registry, origin);
             let Some(origin_state) = registry.origin_states.get_mut(origin) else {
                 continue;
             };
@@ -336,6 +459,7 @@ impl IdleRegistry {
                     evicted = Some(connection);
                     break;
                 }
+                stale.push(connection);
             }
             let has_candidates = !origin_state.connections.is_empty();
             #[cfg(test)]
@@ -345,7 +469,7 @@ impl IdleRegistry {
                     .saturating_add(socket_inspected);
             }
             if has_candidates {
-                link_idle_origin(&mut registry, origin);
+                link_idle_origin(registry, origin);
             }
             if evicted.is_some() {
                 break;
@@ -355,7 +479,7 @@ impl IdleRegistry {
             if evicted.as_ref().is_some_and(|socket| !socket.is_http1()) {
                 if !pool.retired() {
                     pool.retire();
-                    retire_pool_connections(&mut registry, pool);
+                    retire_pool_connections(registry, pool);
                 }
                 if registry
                     .clients
@@ -372,13 +496,12 @@ impl IdleRegistry {
         } else {
             None
         };
-        if let Some(connection) = &evicted {
-            connection.request_close();
-        }
-        drop(registry);
-        drop(removed);
-        Ok(evicted.is_some())
+        let connection = evicted?;
+        // Publish under the lock. Wake the reader only after all locks drop.
+        connection.closing.store(true, Ordering::Release);
+        Some((connection, removed))
     }
+
     pub(super) async fn wait_for_idle(&self) {
         self.idle_notify.notified().await;
     }
@@ -612,7 +735,7 @@ pub(super) fn remove_origin(state: &mut IdleRegistryState, origin: usize) {
 
 pub(crate) struct RequestActivity {
     pub(super) registry: Arc<IdleRegistry>,
-    pub(super) host: Box<str>,
+    pub(super) host: Arc<str>,
     pub(super) finished: AtomicBool,
 }
 

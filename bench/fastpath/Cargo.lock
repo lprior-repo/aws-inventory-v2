@@ -564,10 +564,12 @@ dependencies = [
  "fastpath",
  "fixtures",
  "http 1.5.0",
+ "httparse",
  "libc",
  "ring",
  "rustls",
  "rustls-native-certs",
+ "serde_json",
  "tokio",
 ]
 

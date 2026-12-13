@@ -488,3 +488,188 @@ async fn late_outbox_failure_rolls_back_group_and_retry_matches_binary_copy() ->
         Ok(())
     }).await
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn grouped_continuations_keep_order_and_rollback_repeated_and_new_tokens() -> TestResult {
+    pages::run(check_continuations).await
+}
+
+async fn retained_leases(
+    store: &PgStore,
+) -> TestResult<Vec<inventory_engine::inventory::WorkLease>> {
+    let works = (0..4)
+        .map(|i| pages::work("mixed-token", Some(pages::key(&format!("p-{i}"))?)))
+        .collect::<TestResult<Vec<_>>>()?;
+    let sweep = SweepId::new("mixed-token".into())?;
+    store.seed_works(&works).await?;
+    let leases = store.claim_batch(&sweep, 1, 60_000, 4).await?;
+    super::verify(leases.len(), 4)?;
+    let batch = leases
+        .into_iter()
+        .rev()
+        .zip(1..=4)
+        .map(|(lease, token)| pages::page(lease, vec![], token, 2))
+        .collect();
+    let first = store.commit_pages_keeping(batch, 60_000).await?;
+    let mut next = Vec::new();
+    for ((result, lease), token) in first.into_iter().zip(1..=4) {
+        super::verify(!result.repeated_token, true)?;
+        let lease = lease.ok_or("missing continuation")?;
+        super::verify(lease.token(), Some([token].as_slice()))?;
+        next.push(lease);
+    }
+    Ok(next)
+}
+
+async fn check_continuations(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
+    let next = retained_leases(store).await?;
+    let prior: i64 = sqlx::query_scalar("SELECT min(lease_until) FROM inventory.work_queue")
+        .fetch_one(pool)
+        .await?;
+    let observed = prior.checked_sub(10).ok_or("deadline underflow")?;
+    let retry = || {
+        next.iter()
+            .cloned()
+            .zip(1..=4)
+            .map(|(lease, token)| match token {
+                1 => pages::page(lease, vec![], 1, 3),
+                2 => pages::terminal_page(lease, vec![], 3),
+                _ => pages::page(lease, vec![], 5, observed.saturating_add(i64::from(token))),
+            })
+            .collect()
+    };
+    // A failure after token insertion must not consume either new cursor.
+    sqlx::query("ALTER TABLE inventory.work_queue ADD CONSTRAINT block_update CHECK (token IS DISTINCT FROM decode('05','hex'))")
+            .execute(pool).await?;
+    super::verify(
+        store.commit_pages_keeping(retry(), 60_000).await.is_err(),
+        true,
+    )?;
+    sqlx::query("ALTER TABLE inventory.work_queue DROP CONSTRAINT block_update")
+        .execute(pool)
+        .await?;
+    let results = store.commit_pages_keeping(retry(), 60_000).await?;
+    super::verify(results.len(), 4)?;
+    let mut final_pages = Vec::new();
+    for ((result, lease), token) in results.into_iter().zip(1..=4) {
+        super::verify(result.repeated_token, token == 1)?;
+        super::verify(lease.is_some(), token >= 3)?;
+        if let Some(lease) = lease {
+            super::verify(lease.token(), Some([5].as_slice()))?;
+            final_pages.push(pages::terminal_page(lease, vec![], prior));
+        }
+    }
+    let actual: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM inventory.work_tokens),
+            (SELECT count(*) FROM inventory.scope_outcomes WHERE outcome='partial'),
+            (SELECT count(*) FROM inventory.scope_outcomes WHERE outcome='complete'),
+            count(DISTINCT lease_until) FROM inventory.work_queue WHERE state=1",
+    )
+    .fetch_one(pool)
+    .await?;
+    super::verify(actual, (6, 1, 1, 2))?;
+    super::verify(store.commit_pages(final_pages).await?.len(), 2)?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn claim_snapshot_counts_pending_across_concurrent_seed_completion_and_recovery() -> TestResult
+{
+    pages::run(async |store, pool, _| {
+        let work = |id: &str| pages::work("claim-depth", Some(pages::key(id)?));
+        let sweep = SweepId::new("claim-depth".into())?;
+        store.seed_works(&[work("a")?, work("b")?]).await?;
+        let first = pages::claim(store, "claim-depth", 1).await?;
+        super::verify(first.pending_work(), None)?;
+        let done = pages::terminal_page(first, vec![], 2);
+        let extra = [work("c")?];
+        let (seed, completion, claim) = tokio::join!(
+            store.seed_works(&extra),
+            store.commit_page(done),
+            store.claim_with_depth(&sweep, 2, 60_000)
+        );
+        seed?;
+        completion?;
+        // Either concurrent transaction may have committed before the claim
+        // snapshot, but at least one original scope is always pending.
+        let concurrent = claim?.ok_or("missing concurrent claim")?;
+        super::verify(matches!(concurrent.pending_work(), Some(1..=3)), true)?;
+        let next = store
+            .claim_with_depth(&sweep, 3, 60_000)
+            .await?
+            .ok_or("missing next claim")?;
+        super::verify(next.pending_work(), Some(2))?;
+        super::verify(
+            store.claim_with_depth(&sweep, 4, 60_000).await?.is_none(),
+            true,
+        )?;
+        sqlx::query("UPDATE inventory.work_queue SET lease_until=0 WHERE state=1")
+            .execute(pool)
+            .await?;
+        let recovered = store.claim_batch_with_depth(&sweep, 5, 60_000, 512).await?;
+        super::verify(recovered.len(), 2)?;
+        let mut depths = recovered.iter().map(|lease| lease.pending_work());
+        super::verify(depths.next(), Some(Some(2)))?;
+        super::verify(depths.next(), Some(None))?;
+        let pages = recovered
+            .into_iter()
+            .map(|lease| pages::terminal_page(lease, vec![], 6))
+            .collect();
+        store.commit_pages(pages).await?;
+        super::verify(store.sweep_summary(&sweep).await?.work_pending, 0)?;
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn adjacent_continuations_do_not_reorder_or_duplicate_shared_child_admission() -> TestResult {
+    pages::run(check_child_admission).await
+}
+
+async fn check_child_admission(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
+    let works = (0..6)
+        .map(|i| pages::work("child-collision", Some(pages::key(&format!("p-{i}"))?)))
+        .collect::<TestResult<Vec<_>>>()?;
+    store.seed_works(&works).await?;
+    let sweep = SweepId::new("child-collision".into())?;
+    let leases = store.claim_batch(&sweep, 1, 60_000, 6).await?;
+    super::verify(leases.len(), 6)?;
+    // Both producers must see the child before advancing. Adjacent
+    // continuation groups on either side may not span these barriers.
+    sqlx::raw_sql(
+        "CREATE FUNCTION inventory.check_child() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.token=decode('02','hex') AND NOT EXISTS (
+              SELECT FROM inventory.work_queue WHERE generation=0 AND sweep_id=NEW.sweep_id
+          ) THEN RAISE EXCEPTION 'child admission must precede advance'; END IF;
+          RETURN NEW;
+        END $$;
+        CREATE TRIGGER child_first BEFORE UPDATE ON inventory.work_queue
+        FOR EACH ROW EXECUTE FUNCTION inventory.check_child();",
+    )
+    .execute(pool)
+    .await?;
+    let mut batch = Vec::new();
+    for (i, lease) in leases.into_iter().enumerate() {
+        let producer = matches!(i, 2 | 3);
+        let mut page = pages::page(lease, vec![], if producer { 2 } else { 1 }, 2);
+        if producer {
+            page.children
+                .push(pages::work("child-collision", Some(pages::key("shared")?))?);
+        }
+        batch.push(page);
+    }
+    let results = store.commit_pages(batch).await?;
+    super::verify(results.len(), 6)?;
+    let counts: (i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*),count(*) FILTER(WHERE generation=0),
+        count(*) FILTER(WHERE token IS NOT NULL) FROM inventory.work_queue WHERE state=0",
+    )
+    .fetch_one(pool)
+    .await?;
+    super::verify(counts, (7, 1, 6))
+}

@@ -121,7 +121,7 @@ fn one_sweep_matrix_holds_pool_and_lanes_constant_for_grouping_and_flush_sweeps(
         })
         .map(|case| case.shape.resources())
         .collect::<SuiteResult<_>>()?;
-    for observations in [255, 256, 264] {
+    for observations in [255, 256, 257, 264] {
         check(
             totals.contains(&observations),
             "grouped batch ceiling fixture missing",
@@ -172,5 +172,56 @@ fn latency_bounds_respect_filtered_and_deep_read_work() -> SuiteResult {
             == 8,
         "retirement bound must count per-scope calls",
     )?;
+    Ok(())
+}
+
+#[test]
+fn current_schema_grouped_and_scheduled_cases_are_complete() -> SuiteResult {
+    let cases = super::super::matrix::cases(crate::suite::Profile::Standard);
+    for case in &cases {
+        if let Case::Ready(shape) = case {
+            check(
+                cases.contains(&Case::ReadyCurrent(*shape)),
+                "unpaired ready scenario",
+            )?;
+        }
+    }
+    for rows in 255..=257 {
+        for barrier in [Barrier::None, Barrier::Tags, Barrier::Fanout] {
+            check(
+                cases.contains(&Case::Grouped { rows, barrier }),
+                "missing grouped scenario",
+            )?;
+        }
+    }
+    for us in [0, 2_000] {
+        for flush_us in [0, 500, 1_000, 5_000] {
+            let strategy = Strategy::Buffered {
+                concurrency: 32,
+                lanes: 2,
+                batch_pages: 32,
+                flush_us,
+                arrival_us: Some(us),
+            };
+            check(
+                cases.iter().any(|case| {
+                    matches!(case, Case::Write(write) if
+                write.pool == 8 && write.strategy == strategy && write.shape.scopes == 32 &&
+                write.layout == SweepLayout::OneSweep && !write.tagged)
+                }),
+                "missing controlled schedule",
+            )?;
+            check(
+                strategy
+                    .validate(Shape {
+                        rows: 8,
+                        pages: 1,
+                        scopes: 33,
+                    })
+                    .is_err(),
+                "scheduled futures would be gated by previous acknowledgements",
+            )?;
+        }
+    }
     Ok(())
 }

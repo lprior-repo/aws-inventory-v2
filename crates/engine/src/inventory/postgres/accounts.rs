@@ -55,8 +55,19 @@ pub(super) async fn validate(
     expected: &AccountId,
     require_manifest: bool,
 ) -> Result<(), StoreError> {
-    seed_state(tx, sweep, expected, require_manifest).await?;
+    checked_identity(tx, sweep, expected, require_manifest).await?;
     Ok(())
+}
+
+/// Ownership can change only when a missing manifest is supplied for an
+/// already queued sweep. Normal creation needs no extra query or notification.
+pub(super) async fn awaiting_manifest(
+    tx: &mut Transaction<'_, Postgres>,
+    sweep: &SweepId,
+    expected: &AccountId,
+) -> Result<bool, StoreError> {
+    let identity = checked_identity(tx, sweep, expected, false).await?;
+    Ok(identity.owner.is_some() && identity.manifest.is_none())
 }
 
 pub(super) async fn seed_state(
@@ -65,6 +76,17 @@ pub(super) async fn seed_state(
     expected: &AccountId,
     require_manifest: bool,
 ) -> Result<bool, StoreError> {
+    Ok(checked_identity(tx, sweep, expected, require_manifest)
+        .await?
+        .completed)
+}
+
+async fn checked_identity(
+    tx: &mut Transaction<'_, Postgres>,
+    sweep: &SweepId,
+    expected: &AccountId,
+    require_manifest: bool,
+) -> Result<Identity, StoreError> {
     let identity = identity(tx, sweep).await?;
     if require_manifest && identity.manifest.is_none() {
         return Err(StoreError::AccountMismatch(expected.clone(), None));
@@ -79,7 +101,7 @@ pub(super) async fn seed_state(
             identity.owner,
         ));
     }
-    Ok(identity.completed)
+    Ok(identity)
 }
 
 struct Identity {

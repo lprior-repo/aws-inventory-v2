@@ -57,7 +57,7 @@ impl Scope {
         &self,
         catalog: &RuntimeCatalog<'_>,
         plan: &CallablePlan<'_>,
-        rows: &[Record],
+        rows: &[impl RecordRead],
     ) -> Result<Vec<RowIdentity>, SweepError> {
         identities(
             catalog,
@@ -185,9 +185,18 @@ fn given_fixture_page_when_rows_move_into_observations_then_pre_change_bytes_and
         .collect::<Vec<_>>();
     let scope = Scope::new()?;
     let prepared = scope.prepare(&catalog, plan, &rows)?;
+    let views = rows
+        .iter()
+        .map(inventory_core::record::RecordView::from)
+        .collect::<Vec<_>>();
+    let from_views = scope.prepare(&catalog, plan, &views)?;
+    for (owned, borrowed) in prepared.iter().zip(&from_views) {
+        assert_eq!(owned.key, borrowed.key);
+        assert_eq!(owned.name, borrowed.name);
+    }
     let moved = observations(
         rows,
-        prepared,
+        from_views,
         plan.hash_exclusions(),
         plan.facet_precedence(),
     )?;

@@ -2,9 +2,9 @@ use std::borrow::Cow;
 use std::fmt::Write;
 
 use super::{IdentityTextOperandValidation, SweepError, path_value};
-use inventory_core::record::{FieldId, Record, ValueRef};
+use inventory_core::record::{FieldId, RecordRead, ValueRef};
 pub(super) fn integer<'a>(
-    record: &'a Record,
+    record: &'a dyn RecordRead,
     path: &[FieldId],
     minimum: i64,
     maximum: i64,
@@ -28,7 +28,7 @@ pub(super) fn integer<'a>(
 }
 
 pub(super) fn string_list<'a>(
-    record: &'a Record,
+    record: &'a dyn RecordRead,
     path: &[FieldId],
     max_items: u32,
     max_item_bytes: u32,
@@ -48,7 +48,7 @@ pub(super) fn string_list<'a>(
 }
 
 fn checked_list<'a>(
-    record: &'a Record,
+    record: &'a dyn RecordRead,
     path: &[FieldId],
     max_items: u32,
 ) -> Result<(inventory_core::record::ListRef<'a>, usize), SweepError> {

@@ -2,6 +2,7 @@
 //! Each sample owns a disposable database; fixture setup is timed only by Ready.
 
 mod fixture;
+mod grouped;
 mod matrix;
 mod overlap;
 mod read;
@@ -19,10 +20,6 @@ pub(crate) use types::Case;
 
 pub(crate) async fn run(case: &Case, context: &RunContext) -> SuiteResult<Observation> {
     case.validate()?;
-    let admin = context
-        .postgres_admin
-        .as_deref()
-        .ok_or("PostgreSQL capability missing")?;
     let catalog_read_started = Instant::now();
     let bytes = catalog(context)?;
     let catalog_read_ns = elapsed(catalog_read_started)?;
@@ -30,20 +27,7 @@ pub(crate) async fn run(case: &Case, context: &RunContext) -> SuiteResult<Observ
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let catalog_parse_ns = elapsed(catalog_parse_started)?;
     let provision_started = Instant::now();
-    let database = TestDatabase::create_registered(
-        admin,
-        |name| async move {
-            fixture::register_database(context, &name)
-                .await
-                .map_err(|error| inventory_harness::HarnessError::invalid(error.to_string()))
-        },
-        |name| async move {
-            fixture::confirm_database(context, &name)
-                .await
-                .map_err(|error| inventory_harness::HarnessError::invalid(error.to_string()))
-        },
-    )
-    .await?;
+    let database = provision(context).await?;
     let process_setup = ProcessSetup {
         catalog_read_ns,
         catalog_parse_ns,
@@ -61,6 +45,28 @@ pub(crate) async fn run(case: &Case, context: &RunContext) -> SuiteResult<Observ
     }
 }
 
+async fn provision(context: &RunContext) -> SuiteResult<TestDatabase> {
+    let admin = context
+        .postgres_admin
+        .as_deref()
+        .ok_or("PostgreSQL capability missing")?;
+    let database = TestDatabase::create_registered(
+        admin,
+        |name| async move {
+            fixture::register_database(context, &name)
+                .await
+                .map_err(|error| inventory_harness::HarnessError::invalid(error.to_string()))
+        },
+        |name| async move {
+            fixture::confirm_database(context, &name)
+                .await
+                .map_err(|error| inventory_harness::HarnessError::invalid(error.to_string()))
+        },
+    )
+    .await?;
+    Ok(database)
+}
+
 async fn run_owned(
     case: &Case,
     context: &RunContext,
@@ -68,11 +74,22 @@ async fn run_owned(
     database: &TestDatabase,
     process_setup: ProcessSetup,
 ) -> SuiteResult<Observation> {
+    let current = matches!(case, Case::ReadyCurrent(_));
+    let preinstall_ns = if let Case::ReadyCurrent(shape) = case {
+        let started = Instant::now();
+        fixture::Fixture::create(&Case::Ready(*shape), catalog, database)
+            .await?
+            .close()
+            .await?;
+        elapsed(started)?
+    } else {
+        0
+    };
     let ready_started = Instant::now();
     let fixture = fixture::Fixture::create(case, catalog, database).await?;
     let fixture_create_ns = elapsed(ready_started)?;
     let mut result = execute(case, context, catalog, &fixture, ready_started).await;
-    if matches!(case, Case::Ready(_))
+    if matches!(case, Case::Ready(_) | Case::ReadyCurrent(_))
         && let Ok(observation) = &mut result
     {
         observation.counters.extend([
@@ -87,7 +104,16 @@ async fn run_owned(
             ),
             ("fixture_create_time_ns".into(), fixture_create_ns),
             ("schema_registry_time_ns".into(), fixture.setup.registry_ns),
-            ("schema_create_time_ns".into(), fixture.setup.schema_ns),
+            ("schema_preinstall_time_ns".into(), preinstall_ns),
+            ("schema_and_indexes_included".into(), u64::from(!current)),
+            (
+                "schema_create_time_ns".into(),
+                if current { 0 } else { fixture.setup.schema_ns },
+            ),
+            (
+                "schema_open_time_ns".into(),
+                if current { fixture.setup.schema_ns } else { 0 },
+            ),
             (
                 "fixture_pool_open_time_ns".into(),
                 fixture.setup.pool_open_ns,
@@ -124,10 +150,15 @@ async fn execute(
     ready_started: Instant,
 ) -> SuiteResult<Observation> {
     let mut observation = match case {
+        Case::Grouped { rows, barrier } => {
+            grouped::run(*rows, *barrier, catalog, fixture, context).await?
+        }
         Case::Write(case) => write::run(case, catalog, fixture, context).await?,
         Case::Read(case) => read::run(case, catalog, fixture, context).await?,
         Case::Export(case) => read::export(case, catalog, fixture, context).await?,
-        Case::Ready(shape) => read::ready(*shape, catalog, fixture, context, ready_started).await?,
+        Case::Ready(shape) | Case::ReadyCurrent(shape) => {
+            read::ready(*shape, catalog, fixture, context, ready_started).await?
+        }
         Case::Retirement(case) => retirement::run(case, catalog, fixture, context).await?,
         Case::Overlap(case) => overlap::run(case, catalog, fixture, context).await?,
     };

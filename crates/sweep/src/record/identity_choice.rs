@@ -12,7 +12,7 @@ use inventory_core::{
         IdentityPlan, IdentityPredicatePlan,
     },
     inventory::{DiscoveryContext, ResourceId},
-    record::{FieldId, Record, ValueRef},
+    record::{FieldId, Record, RecordRead, ValueRef},
 };
 use std::{borrow::Cow, fmt::Write};
 
@@ -20,7 +20,7 @@ use std::{borrow::Cow, fmt::Write};
 const SUBSCRIPTION_OWNER_KEY: &str = "Owner";
 
 pub(crate) fn is_identity_member(
-    row: &Record,
+    row: &dyn RecordRead,
     request: &Record,
     identity: &IdentityPlan,
     member: &[FieldId],
@@ -88,7 +88,7 @@ fn selected_member(fields: &[IdentityFieldPlan]) -> Option<&[FieldId]> {
 /// failing the page. A row whose ARN also names a foreign account is not
 /// skipped: identity validation rejects it.
 pub(crate) fn foreign_owned(
-    row: &Record,
+    row: &dyn RecordRead,
     identity: &IdentityPlan,
     trusted: &IdentityContext<'_>,
     request: Option<&Record>,
@@ -107,7 +107,7 @@ pub(crate) fn foreign_owned(
 }
 
 pub(super) fn resource_id(
-    row: &Record,
+    row: &dyn RecordRead,
     identity: &IdentityPlan,
     trusted: Option<&IdentityContext<'_>>,
     context: Option<&DiscoveryContext>,
@@ -130,7 +130,7 @@ pub(super) fn parse_identity(text: &str) -> Result<ResourceId, SweepError> {
 }
 
 fn choose<'a>(
-    row: &'a Record,
+    row: &'a dyn RecordRead,
     choice: &IdentityChoicePlan,
     trusted: Option<&IdentityContext<'_>>,
     context: Option<&'a DiscoveryContext>,
@@ -156,22 +156,24 @@ fn choose<'a>(
 }
 
 fn matches_predicate(
-    row: &Record,
+    row: &dyn RecordRead,
     predicate: &IdentityPredicatePlan,
     request: Option<&Record>,
 ) -> Result<bool, SweepError> {
     let (record, path, expected) = match predicate {
-        IdentityPredicatePlan::Present(path) => (row, path, None),
-        IdentityPredicatePlan::TextEquals { path, value } => (row, path, Some(value)),
+        IdentityPredicatePlan::Present(path) => (row.root(), path, None),
+        IdentityPredicatePlan::TextEquals { path, value } => (row.root(), path, Some(value)),
         IdentityPredicatePlan::RequestTextEquals { path, value } => (
-            request.ok_or(SweepError::Operation(
-                "identity requires the actual request context",
-            ))?,
+            request
+                .ok_or(SweepError::Operation(
+                    "identity requires the actual request context",
+                ))?
+                .root(),
             path,
             Some(value),
         ),
     };
-    match (path_value(record.root(), path)?, expected) {
+    match (path_value(record, path)?, expected) {
         (None | Some(ValueRef::Null), _) => Ok(false),
         (Some(_), None) => Ok(true),
         (Some(ValueRef::Text(actual)), Some(expected)) => Ok(actual == expected),
@@ -182,7 +184,7 @@ fn matches_predicate(
 }
 
 fn leaf<'a>(
-    row: &'a Record,
+    row: &'a dyn RecordRead,
     leaf: &IdentityLeafPlan,
     trusted: Option<&IdentityContext<'_>>,
     context: Option<&'a DiscoveryContext>,
@@ -213,7 +215,7 @@ fn leaf<'a>(
 }
 
 fn fields_text<'a>(
-    row: &'a Record,
+    row: &'a dyn RecordRead,
     fields: &[IdentityFieldPlan],
     trusted: Option<&IdentityContext<'_>>,
     context: Option<&'a DiscoveryContext>,
@@ -231,7 +233,7 @@ fn fields_text<'a>(
 }
 
 fn identity_text<'a>(
-    record: &'a Record,
+    record: &'a dyn RecordRead,
     path: &[inventory_core::record::FieldId],
 ) -> Result<Cow<'a, str>, SweepError> {
     let text = required_text(record, path)?;
@@ -244,7 +246,7 @@ fn identity_text<'a>(
 }
 
 fn map_text<'a>(
-    row: &'a Record,
+    row: &'a dyn RecordRead,
     path: &[inventory_core::record::FieldId],
     key: &str,
 ) -> Result<Cow<'a, str>, SweepError> {
@@ -260,7 +262,7 @@ fn map_text<'a>(
 }
 
 fn matching_branch<'a>(
-    row: &Record,
+    row: &dyn RecordRead,
     branches: &'a [inventory_core::catalog::runtime::IdentityBranchPlan],
     request: Option<&Record>,
 ) -> Result<&'a inventory_core::catalog::runtime::IdentityBranchPlan, SweepError> {
@@ -311,7 +313,7 @@ fn request_url_text<'a>(
 }
 
 fn map_identity<'a>(
-    row: &'a Record,
+    row: &'a dyn RecordRead,
     identity: &IdentityPlan,
     trusted: Option<&IdentityContext<'_>>,
     request: Option<&Record>,

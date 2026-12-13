@@ -8,7 +8,10 @@ mod capacity;
 #[cfg(test)]
 pub(super) use capacity::CapacityPlan;
 use inventory_core::catalog::runtime::ExecutionIndex;
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// Collection-only account results. Global graph state belongs to the fleet
@@ -292,6 +295,7 @@ fn validate_target(config: &SweepConfig, target: SweepTarget<'_>) -> Result<(), 
 }
 
 pub(super) struct PageSlots {
+    waiting: AtomicUsize,
     pub(super) standalone: bool,
     primary: Arc<Semaphore>,
     successor: Option<Arc<Semaphore>>,
@@ -302,6 +306,7 @@ pub(super) struct PageSlots {
 impl PageSlots {
     pub(in crate::execution) fn new(capacity: usize) -> Self {
         Self {
+            waiting: AtomicUsize::new(0),
             standalone: false,
             primary: Arc::new(Semaphore::new(capacity)),
             successor: None,
@@ -320,6 +325,7 @@ impl PageSlots {
     #[cfg(test)]
     pub(super) fn from_plan(plan: CapacityPlan) -> Self {
         Self {
+            waiting: AtomicUsize::new(0),
             standalone: false,
             primary: Arc::new(Semaphore::new(plan.primary_slots)),
             successor: (plan.successor_slots != 0)
@@ -377,6 +383,9 @@ pub(super) fn scheduler_width(slots: Option<&PageSlots>) -> usize {
 const CLAIM_BATCH: u16 = 16;
 const CLAIM_COALESCE: Duration = Duration::from_millis(10);
 
+#[cfg(test)]
+mod contention;
+
 /// Reserve before claiming durable work, so a loaded fleet does not consume
 /// most of its work-lease lifetime waiting for a page-memory permit.
 pub(super) async fn reserve(
@@ -398,15 +407,55 @@ pub(super) async fn reserve(
             count: requested,
         });
     };
+    reserve_batch(slots, requested, executor, CLAIM_COALESCE, true).await
+}
+
+// Track only contended reservations. The guard removes cancelled callers
+// too. This count is a sizing hint and never grants a permit.
+struct Waiting<'a>(&'a AtomicUsize);
+
+impl<'a> Waiting<'a> {
+    fn register(slots: &'a PageSlots) -> Self {
+        slots.waiting.fetch_add(1, Ordering::Relaxed);
+        Self(&slots.waiting)
+    }
+
+    fn share(&self, available: usize) -> usize {
+        let waiting = self.0.load(Ordering::Relaxed).max(1);
+        available.div_ceil(waiting)
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+async fn reserve_batch(
+    slots: &PageSlots,
+    requested: u16,
+    executor: &ApiExecutor,
+    coalesce: Duration,
+    share_when_queued: bool,
+) -> Result<Reservation, SweepError> {
     let target = usize::from(requested.min(CLAIM_BATCH)).min(slots.primary_capacity);
+    // Availability is a scheduling hint only. The semaphore enforces capacity
+    // and FIFO order even if another account races this sample.
+    let queued = (share_when_queued
+        && (slots.primary().available_permits() == 0
+            || slots.waiting.load(Ordering::Relaxed) != 0))
+        .then(|| Waiting::register(slots));
     let slots = slots.primary();
     let mut permit = tokio::select! {
         biased;
         () = executor.cancelled() => return Err(inventory_engine::limiter::ApiError::Cancelled.into()),
         permit = Arc::clone(slots).acquire_owned() => permit.map_err(|_| SweepError::Operation("fleet page admission closed"))?,
     };
-    let extra = slots
-        .available_permits()
+    let available = slots.available_permits();
+    let extra = queued
+        .as_ref()
+        .map_or(available, |waiter| waiter.share(available))
         .min(usize::from(requested.saturating_sub(1)));
     let extra = u32::try_from(extra)
         .map_err(|_| SweepError::Operation("fleet admission count overflow"))?;
@@ -415,16 +464,16 @@ pub(super) async fn reserve(
     {
         permit.merge(more);
     }
-    // A saturated fleet briefly coalesces claims to limit contention
-    // across accounts.
+    // A queued worker has already waited for its first slot. Do not put a
+    // many-permit wait in front of other workers trying to make progress.
     let missing = target.saturating_sub(permit.num_permits());
-    if missing != 0 {
+    if missing != 0 && queued.is_none() && !coalesce.is_zero() {
         let missing = u32::try_from(missing)
             .map_err(|_| SweepError::Operation("fleet admission count overflow"))?;
         tokio::select! {
             biased;
             () = executor.cancelled() => return Err(inventory_engine::limiter::ApiError::Cancelled.into()),
-            more = tokio::time::timeout(CLAIM_COALESCE, Arc::clone(slots).acquire_many_owned(missing)) => {
+            more = tokio::time::timeout(coalesce, Arc::clone(slots).acquire_many_owned(missing)) => {
                 if let Ok(Ok(more)) = more {
                     permit.merge(more);
                 }

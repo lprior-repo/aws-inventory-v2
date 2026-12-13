@@ -15,17 +15,31 @@ const INDEXED_CLAIM_LIMIT: i64 = 256;
 // The same server statement clock controls eligibility and the new deadline.
 // Row locks use SKIP LOCKED, so this snapshot cannot go stale waiting for a claimant.
 macro_rules! claim_query {
-    ($filter:literal) => {
+    ($filter:literal, $depth:literal) => {
         concat!(
             "WITH candidate AS (SELECT scope_key,generation FROM work_queue WHERE sweep_id=$1 AND (state=0 OR (state=1 AND lease_until<=(EXTRACT(EPOCH FROM statement_timestamp()) * 1000)::bigint)) ORDER BY last_complete,early_start DESC,md5(scope_key)::uuid,scope_key LIMIT $3 FOR UPDATE SKIP LOCKED) UPDATE work_queue w SET state=1,generation=w.generation+CASE WHEN w.generation=9223372036854775807 THEN 0 ELSE 1 END,authority_generation=w.generation+CASE WHEN w.generation=9223372036854775807 THEN 0 ELSE 1 END,lease_until=(EXTRACT(EPOCH FROM statement_timestamp()) * 1000)::bigint + $2,authority_complete=CASE WHEN w.token IS NULL OR w.authority_complete=1 THEN 1 ELSE 0 END FROM candidate c WHERE w.sweep_id=$1 AND w.scope_key=c.scope_key",
             $filter,
-            " RETURNING w.scope_key,w.generation,w.token,w.bindings,w.context,w.lease_until,c.generation AS previous_generation"
+            " RETURNING w.scope_key,w.generation,w.token,w.bindings,w.context,w.lease_until,c.generation AS previous_generation", $depth
         )
     };
 }
-pub(super) const CLAIM: &str =
-    claim_query!(" AND w.scope_key=ANY(ARRAY(SELECT scope_key FROM candidate))");
-const CLAIM_BULK: &str = claim_query!("");
+macro_rules! fleet_claim {
+    ($filter:literal, false) => { claim_query!($filter, "") };
+    ($filter:literal, true) => {
+        claim_query!($filter, ", (SELECT count(*) FROM inventory.work_queue WHERE sweep_id=$1 AND state IN(0,1)) AS pending_depth")
+    };
+}
+
+pub(super) const CLAIM: &str = fleet_claim!(
+    " AND w.scope_key=ANY(ARRAY(SELECT scope_key FROM candidate))",
+    false
+);
+const CLAIM_BULK: &str = fleet_claim!("", false);
+const CLAIM_WITH_DEPTH: &str = fleet_claim!(
+    " AND w.scope_key=ANY(ARRAY(SELECT scope_key FROM candidate))",
+    true
+);
+const CLAIM_BULK_WITH_DEPTH: &str = fleet_claim!("", true);
 
 impl PgStore {
     pub async fn claim(
@@ -48,6 +62,9 @@ impl PgStore {
         self.claim_batch_guarded(sweep, now_ms, lease_ms, limit, None)
             .await
     }
+    /// Report the exact ready + leased count at the claim statement snapshot.
+    /// Claims only transition within that set. Concurrent seeds/completions
+    /// committed later become visible to subsequent statements.
     pub async fn claim_batch_with_depth(
         &self,
         sweep: &SweepId,
@@ -97,16 +114,19 @@ impl PgStore {
         }
         validate_interval(now_ms, lease_ms)?;
         let mut tx = self.pool.begin().await?;
-        let leases = if let Some(guard) = guard {
+        let (leases, pending_depth) = if let Some(guard) = guard {
             authorize_fleet(&mut tx, sweep, guard).await?;
-            claim_rows(&mut tx, sweep, lease_ms, i64::from(limit), guard).await?
+            claim_rows(
+                &mut tx,
+                sweep,
+                lease_ms,
+                i64::from(limit),
+                guard,
+                with_depth,
+            )
+            .await?
         } else {
-            claim::standalone_rows(&mut tx, sweep, lease_ms, i64::from(limit)).await?
-        };
-        let pending_depth = if with_depth && !leases.is_empty() {
-            Some(populate_depth(&mut tx, sweep).await?)
-        } else {
-            None
+            claim::standalone_rows(&mut tx, sweep, lease_ms, i64::from(limit), with_depth).await?
         };
         tx.commit().await?;
         Ok(finish_claim_batch(leases, pending_depth))
@@ -157,11 +177,13 @@ async fn claim_rows(
     lease_ms: i64,
     limit: i64,
     guard: &fleet::FleetLease,
-) -> Result<Vec<WorkLease>, StoreError> {
-    let statement = if limit <= INDEXED_CLAIM_LIMIT {
-        CLAIM
-    } else {
-        CLAIM_BULK
+    with_depth: bool,
+) -> Result<(Vec<WorkLease>, Option<u64>), StoreError> {
+    let statement = match (limit <= INDEXED_CLAIM_LIMIT, with_depth) {
+        (true, false) => CLAIM,
+        (false, false) => CLAIM_BULK,
+        (true, true) => CLAIM_WITH_DEPTH,
+        (false, true) => CLAIM_BULK_WITH_DEPTH,
     };
     let rows = sqlx::query(statement)
         .bind(sweep.as_str())
@@ -169,24 +191,23 @@ async fn claim_rows(
         .bind(limit)
         .fetch_all(&mut **tx)
         .await?;
+    let depth = decode_depth(rows.first(), with_depth)?;
     let coordinator = Some(std::sync::Arc::new(guard.clone()));
     let mut leases = Vec::with_capacity(rows.len());
     for row in rows {
         leases.push(decode(row, sweep, coordinator.clone())?);
     }
-    Ok(leases)
+    Ok((leases, depth))
 }
 
-async fn populate_depth(
-    tx: &mut Transaction<'_, Postgres>,
-    sweep: &SweepId,
-) -> Result<u64, StoreError> {
-    let count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM work_queue WHERE sweep_id=$1 AND state IN(0,1)")
-            .bind(sweep.as_str())
-            .fetch_one(&mut **tx)
-            .await?;
-    u64::try_from(count).map_err(|_| StoreError::Invalid("negative queue depth"))
+fn decode_depth(row: Option<&PgRow>, enabled: bool) -> Result<Option<u64>, StoreError> {
+    let Some(row) = row.filter(|_| enabled) else {
+        return Ok(None);
+    };
+    let count: i64 = row.try_get("pending_depth")?;
+    u64::try_from(count)
+        .map(Some)
+        .map_err(|_| StoreError::Invalid("negative queue depth"))
 }
 
 fn finish_claim_batch(mut leases: Vec<WorkLease>, pending_depth: Option<u64>) -> Vec<WorkLease> {

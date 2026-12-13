@@ -131,7 +131,8 @@ fn load_estate(app: &mut App, mut cx: &mut Cx, estate: Estate, error: Option<Str
 /// A path search against a database that cannot be opened completes with an
 /// error, which is the rejected-result case that needs no live database.
 fn rejected_path(app: &mut App, mut cx: &mut Cx) -> String {
-    app.topology_path.launch(ABSENT_DB, app.signal.clone());
+    app.topology_path
+        .launch(&mut app.topology_worker, ABSENT_DB, app.signal.clone());
     let mut waited = 0_u32;
     while !app.topology_path.poll() {
         assert!(waited < 4_000, "path search never completed");
@@ -209,7 +210,8 @@ fn given_a_stale_result_after_clear_then_the_path_is_ignored() -> TestResult {
     select(&mut app, &mut cx, "a");
     app.topology_path.update(endpoint("a"), true);
     app.topology_path.update(endpoint("b"), false);
-    app.topology_path.launch(ABSENT_DB, app.signal.clone());
+    app.topology_path
+        .launch(&mut app.topology_worker, ABSENT_DB, app.signal.clone());
     assert!(!app.topology_path.can_search());
     app.topology_path.clear();
     // The thread still replies; the reply must not resurrect the cleared path.
@@ -268,8 +270,12 @@ fn given_a_rejected_impact_result_then_its_root_and_error_are_kept() -> TestResu
     load(&mut app, &mut cx, vec![row("a")]);
     click(&mut app, &mut cx, ids!(open_resource_graph));
     select(&mut app, &mut cx, "a");
-    app.topology_impact
-        .launch(ABSENT_DB, endpoint("a"), app.signal.clone());
+    app.topology_impact.launch(
+        &mut app.topology_worker,
+        ABSENT_DB,
+        endpoint("a"),
+        app.signal.clone(),
+    );
     assert!(!app.topology_impact.available());
     let mut waited = 0_u32;
     while !app.topology_impact.poll() {
@@ -294,7 +300,8 @@ fn given_shutdown_while_a_search_is_pending_then_its_result_is_never_applied() -
     select(&mut app, &mut cx, "a");
     app.topology_path.update(endpoint("a"), true);
     app.topology_path.update(endpoint("b"), false);
-    app.topology_path.launch(ABSENT_DB, app.signal.clone());
+    app.topology_path
+        .launch(&mut app.topology_worker, ABSENT_DB, app.signal.clone());
     assert_eq!(
         app.topology_path.status(),
         "Searching directed relationships…"

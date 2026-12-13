@@ -14,6 +14,16 @@ pub trait Environment {
     fn stop_requested(&self) -> bool;
     fn sleep_until(&self, until: Millis) -> impl Future<Output = Wake>;
     fn run_profile(&self, profile: usize) -> impl Future<Output = RunOutcome>;
+    /// Revalidate the notified owner before resuming. A stale notification
+    /// must not start a fresh collection before the next scheduled pass.
+    fn retry_profile(&self, profile: usize) -> impl Future<Output = RunOutcome> {
+        self.run_profile(profile)
+    }
+    /// Only called while idle with deferred profiles. Implementations must be
+    /// cancellation-safe. None disables early wake for the current wait.
+    fn wait_for_owner(&self, _deferred: &[usize]) -> impl Future<Output = Option<usize>> {
+        std::future::pending()
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -60,15 +70,39 @@ pub async fn serve<E: Environment>(
                 return Ok(report);
             }
             Action::Sleep { until } => {
-                if environment.sleep_until(until).await == Wake::Stop {
-                    scheduler.request_stop();
-                }
+                sleep(environment, &mut scheduler, until).await;
             }
             Action::Run { profile } => {
-                let outcome = environment.run_profile(profile).await;
+                let outcome = if scheduler.retrying() {
+                    environment.retry_profile(profile).await
+                } else {
+                    environment.run_profile(profile).await
+                };
                 report.count(outcome);
                 scheduler.record(profile, outcome, environment.now())?;
             }
         }
+    }
+}
+
+async fn sleep(environment: &impl Environment, scheduler: &mut Scheduler, until: Millis) {
+    let timer = environment.sleep_until(until);
+    tokio::pin!(timer);
+    let wake = if scheduler.deferred().is_empty() {
+        timer.await
+    } else {
+        tokio::select! {
+            biased;
+            wake = &mut timer => wake,
+            hint = environment.wait_for_owner(scheduler.deferred()) => {
+                if hint.is_some_and(|profile| scheduler.wake_owner(profile, environment.now())) {
+                    return;
+                }
+                timer.await
+            }
+        }
+    };
+    if wake == Wake::Stop {
+        scheduler.request_stop();
     }
 }

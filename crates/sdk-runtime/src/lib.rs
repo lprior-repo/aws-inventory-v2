@@ -19,7 +19,7 @@ pub use error::{
     CREDENTIAL_PROVIDER_THROTTLED, SdkErrorKind, SdkServiceError, exact_f32, exact_f64,
     header_body_codes_disagree, map_sdk_error, narrow_f32,
 };
-pub use input::{operation_input_fields, operation_input_fields_sorted};
+pub use input::{operation_input_fields, operation_input_fields_sorted, operation_text_input};
 pub use latency::{ApiLatencySummary, LatencySummary, ServiceLatencySummary, duration_ns};
 pub use page::{InvokeFuture, Page};
 pub use response_metadata::{

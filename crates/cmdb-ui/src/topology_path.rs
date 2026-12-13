@@ -1,6 +1,8 @@
+use crate::topology_worker::{Pending, Worker};
 use inventory_read::model::{EdgeDirection, FRONTIER_BATCH};
 use std::collections::HashMap;
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::mpsc::TryRecvError;
+#[cfg(test)]
 use std::time::Duration;
 
 use cmdb_view::{Database, DatabaseSnapshot};
@@ -16,7 +18,6 @@ use crate::{
 const MAX_HOPS: u8 = 6;
 const MAX_RESOURCES: usize = 256;
 const MAX_BRANCH: usize = 96;
-const PATH_TIMEOUT: Duration = Duration::from_secs(8);
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Endpoint {
@@ -41,11 +42,10 @@ impl From<Row> for Endpoint {
 struct PendingPath {
     from: GraphNode,
     to: GraphNode,
-    valid: bool,
-    response: Receiver<Result<PathResult, String>>,
+    response: Pending<PathResult>,
 }
 
-struct PathResult {
+pub(crate) struct PathResult {
     graph: Option<Graph>,
     message: String,
     chain: String,
@@ -71,7 +71,7 @@ impl TopologyPath {
             *slot = Some(endpoint);
             self.result = None;
             if let Some(pending) = &mut self.pending {
-                pending.valid = false;
+                pending.response.invalidate();
             }
         }
     }
@@ -85,7 +85,7 @@ impl TopologyPath {
     pub fn invalidate_result(&mut self) {
         self.result = None;
         if let Some(pending) = &mut self.pending {
-            pending.valid = false;
+            pending.response.invalidate();
         }
     }
 
@@ -93,43 +93,20 @@ impl TopologyPath {
         self.pending.is_none() && self.start.is_some() && self.target.is_some()
     }
 
-    pub fn launch(&mut self, database: &str, wake: SignalToUI) {
+    pub fn launch(&mut self, worker: &mut Worker, database: &str, wake: SignalToUI) {
         let (Some(from), Some(to), true) = (&self.start, &self.target, self.can_search()) else {
             return;
         };
-        let (request_from, request_to) = (from.node.clone(), to.node.clone());
-        let (source, target) = (request_from.clone(), request_to.clone());
-        let database = database.to_owned();
-        let (reply, response) = mpsc::sync_channel(1);
-        let spawn = std::thread::Builder::new()
-            .name("cmdb-topology-path".to_owned())
-            .spawn(move || {
-                let result = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .map_err(|error| error.to_string())
-                    .and_then(|runtime| {
-                        runtime.block_on(async {
-                            tokio::time::timeout(PATH_TIMEOUT, trace(&database, &source, &target))
-                                .await
-                                .map_err(|_| "Path search timed out after 8 seconds".to_owned())?
-                        })
-                    });
-                if reply.send(result).is_ok() {
-                    wake.set();
-                }
-            });
-        match spawn {
-            Ok(_) => {
+        match worker.path(database, from.node.clone(), to.node.clone(), wake) {
+            Ok(response) => {
                 self.result = None;
                 self.pending = Some(PendingPath {
-                    from: request_from,
-                    to: request_to,
-                    valid: true,
+                    from: from.node.clone(),
+                    to: to.node.clone(),
                     response,
                 });
             }
-            Err(error) => self.result = Some(Err(format!("Could not start path search · {error}"))),
+            Err(error) => self.result = Some(Err(error)),
         }
     }
 
@@ -137,14 +114,14 @@ impl TopologyPath {
         let Some(pending) = &self.pending else {
             return false;
         };
-        let reply = match pending.response.try_recv() {
+        let reply = match pending.response.receiver.try_recv() {
             Ok(reply) => reply,
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => {
                 Err("Path search stopped before returning".to_owned())
             }
         };
-        if pending.valid
+        if pending.response.valid()
             && self
                 .start
                 .as_ref()
@@ -186,10 +163,11 @@ impl TopologyPath {
     }
 }
 
-async fn trace(database: &str, from: &GraphNode, to: &GraphNode) -> Result<PathResult, String> {
-    let database = Database::open(database)
-        .await
-        .map_err(|error| error.to_string())?;
+pub(crate) async fn trace(
+    database: &Database,
+    from: &GraphNode,
+    to: &GraphNode,
+) -> Result<PathResult, String> {
     let mut snapshot = database
         .snapshot()
         .await
@@ -415,7 +393,8 @@ mod tests {
     }
 
     fn finished(path: &mut TopologyPath, database: &str) -> String {
-        path.launch(database, SignalToUI::default());
+        let mut worker = Worker::default();
+        path.launch(&mut worker, database, SignalToUI::default());
         assert!(settle(path), "path worker never replied");
         path.status().to_owned()
     }
@@ -522,7 +501,8 @@ mod tests {
     fn launch_without_both_endpoints_does_nothing() {
         let mut path = TopologyPath::default();
         path.update(endpoint("a"), true);
-        path.launch(MISSING_DB, SignalToUI::default());
+        let mut worker = Worker::default();
+        path.launch(&mut worker, MISSING_DB, SignalToUI::default());
         assert!(path.pending.is_none());
         assert!(path.result.is_none());
         assert!(!path.poll());
@@ -532,7 +512,8 @@ mod tests {
     fn launch_with_an_unreachable_database_reports_the_error() {
         let mut path = TopologyPath::default();
         both(&mut path, endpoint("a"), endpoint("b"));
-        path.launch(MISSING_DB, SignalToUI::default());
+        let mut worker = Worker::default();
+        path.launch(&mut worker, MISSING_DB, SignalToUI::default());
         assert_eq!(path.status(), "Searching directed relationships…");
         assert!(!path.can_search());
         assert!(settle(&mut path), "path worker never replied");
@@ -546,9 +527,10 @@ mod tests {
     fn launch_is_refused_while_a_search_is_pending() {
         let mut path = TopologyPath::default();
         both(&mut path, endpoint("a"), endpoint("b"));
-        path.launch(MISSING_DB, SignalToUI::default());
+        let mut worker = Worker::default();
+        path.launch(&mut worker, MISSING_DB, SignalToUI::default());
         let before = path.status().to_owned();
-        path.launch(MISSING_DB, SignalToUI::default());
+        path.launch(&mut worker, MISSING_DB, SignalToUI::default());
         assert_eq!(path.status(), before, "second launch must be ignored");
         assert!(settle(&mut path));
     }
@@ -557,7 +539,8 @@ mod tests {
     fn result_arriving_for_a_superseded_search_is_discarded() {
         let mut path = TopologyPath::default();
         both(&mut path, endpoint("a"), endpoint("b"));
-        path.launch(MISSING_DB, SignalToUI::default());
+        let mut worker = Worker::default();
+        path.launch(&mut worker, MISSING_DB, SignalToUI::default());
         path.update(endpoint("c"), false);
         assert!(settle(&mut path));
         assert!(path.result.is_none());
@@ -569,7 +552,8 @@ mod tests {
     fn invalidate_result_while_pending_discards_the_reply() {
         let mut path = TopologyPath::default();
         both(&mut path, endpoint("a"), endpoint("b"));
-        path.launch(MISSING_DB, SignalToUI::default());
+        let mut worker = Worker::default();
+        path.launch(&mut worker, MISSING_DB, SignalToUI::default());
         path.invalidate_result();
         assert!(settle(&mut path));
         assert!(path.result.is_none());
@@ -580,7 +564,8 @@ mod tests {
     fn clear_while_pending_discards_the_reply() {
         let mut path = TopologyPath::default();
         both(&mut path, endpoint("a"), endpoint("b"));
-        path.launch(MISSING_DB, SignalToUI::default());
+        let mut worker = Worker::default();
+        path.launch(&mut worker, MISSING_DB, SignalToUI::default());
         path.clear();
         assert!(settle(&mut path));
         assert!(path.result.is_none());

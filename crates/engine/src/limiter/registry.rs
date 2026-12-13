@@ -22,6 +22,26 @@ struct Evicted {
 }
 
 impl ApiExecutor {
+    /// One snapshot for root prioritization, without adding buckets or holding
+    /// locks while building work. Actual requests always recheck admission.
+    pub fn cooling_buckets(&self) -> Result<std::collections::HashSet<String>, ApiError> {
+        let registry = self
+            .registry
+            .lock()
+            .map_err(|_| ApiError::Permanent("bucket registry poisoned".into()))?;
+        let now = Instant::now();
+        let mut cooling = std::collections::HashSet::new();
+        for (key, bucket) in &registry.buckets {
+            if !bucket.cooldown_elapsed(now) {
+                cooling.try_reserve(1).map_err(|_| {
+                    ApiError::Exhausted("cooldown snapshot allocation failed".into())
+                })?;
+                cooling.insert(key.clone());
+            }
+        }
+        Ok(cooling)
+    }
+
     pub(super) fn bucket(&self, key: &str) -> Result<Arc<Bucket>, ApiError> {
         validate_key(key)?;
         let mut registry = self
@@ -146,6 +166,10 @@ impl Registry {
 }
 
 fn merge_observation(retired: &mut BucketLimit, current: &BucketLimit) {
+    retired.longest_retry_chain_ms = retired
+        .longest_retry_chain_ms
+        .max(current.longest_retry_chain_ms);
+    retired.cooldown_remaining_ms = current.cooldown_remaining_ms;
     retired.requests = retired.requests.saturating_add(current.requests);
     retired.throttles = retired.throttles.saturating_add(current.throttles);
     retired.peak_in_flight = retired.peak_in_flight.max(current.peak_in_flight);

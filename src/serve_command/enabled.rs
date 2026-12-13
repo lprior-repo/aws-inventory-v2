@@ -3,7 +3,7 @@ use inventory_aws::model_credentials::ProfileCredentials;
 use inventory_core::inventory::AccountId;
 use inventory_engine::cadence::{Environment, Millis, RunOutcome, Shutdown, Wake, serve};
 use inventory_engine::inventory::{
-    CompleteCatalog, PgStore, RunStart, last_completed_sweep, plan_run,
+    CompleteCatalog, PgStore, RunStart, SweepId, last_completed_sweep, plan_run,
 };
 use inventory_sweep::{SweepConfig, SweepControl, SweepError, SweepSummary};
 use std::process::ExitCode;
@@ -23,6 +23,7 @@ struct ProfileConfig {
     name: String,
     credentials: ProfileCredentials,
     account: tokio::sync::Mutex<Option<AccountId>>,
+    blocked: tokio::sync::Mutex<Option<(SweepId, AccountId)>>,
 }
 
 pub(super) async fn run(options: ServeArgs) -> Result<ExitCode> {
@@ -117,6 +118,7 @@ async fn load_profiles(options: &ServeArgs) -> Result<Vec<ProfileConfig>> {
             name,
             credentials,
             account: tokio::sync::Mutex::new(None),
+            blocked: tokio::sync::Mutex::new(None),
         });
     }
     Ok(profiles)
@@ -276,7 +278,32 @@ impl Environment for ServeEnv<'_, '_> {
         }
     }
 
+    async fn wait_for_owner(&self, deferred: &[usize]) -> Option<usize> {
+        let mut pending = Vec::with_capacity(deferred.len());
+        for &index in deferred {
+            let profile = self.profiles.get(index)?;
+            pending.push(profile.blocked.lock().await.clone()?);
+        }
+        match self.store.wait_for_manifest(&pending).await {
+            Ok(index) => deferred.get(index?).copied(),
+            Err(error) => {
+                tracing::warn!(%error, "manifest notifications unavailable until the next pass");
+                None
+            }
+        }
+    }
+
     async fn run_profile(&self, profile_index: usize) -> RunOutcome {
+        self.attempt(profile_index, false).await
+    }
+
+    async fn retry_profile(&self, profile_index: usize) -> RunOutcome {
+        self.attempt(profile_index, true).await
+    }
+}
+
+impl ServeEnv<'_, '_> {
+    async fn attempt(&self, profile_index: usize, notified: bool) -> RunOutcome {
         let Some(profile) = self.profiles.get(profile_index) else {
             return RunOutcome::Failed;
         };
@@ -291,7 +318,14 @@ impl Environment for ServeEnv<'_, '_> {
                 return RunOutcome::Failed;
             }
         };
-        let resume = match plan_run(self.store, &account).await {
+        let start = plan_run(self.store, &account).await;
+        if notified && let Ok(plan) = &start {
+            let pending = profile.blocked.lock().await;
+            if !matches_deferred(plan, &account, pending.as_ref()) {
+                return RunOutcome::NotOwner;
+            }
+        }
+        let resume = match start {
             Ok(RunStart::Resume(sweep)) => {
                 info!(
                     profile = profile.name,
@@ -305,8 +339,9 @@ impl Environment for ServeEnv<'_, '_> {
                 info!(
                     profile = profile.name,
                     sweep = sweep.as_str(),
-                    "pending sweep belongs to another account; deferring"
+                    "pending sweep has no matching account manifest; deferring"
                 );
+                *profile.blocked.lock().await = Some((sweep, account));
                 return RunOutcome::NotOwner;
             }
             Err(e) => {
@@ -336,10 +371,33 @@ impl Environment for ServeEnv<'_, '_> {
     }
 }
 
+fn matches_deferred(
+    plan: &RunStart,
+    account: &AccountId,
+    pending: Option<&(SweepId, AccountId)>,
+) -> bool {
+    matches!((plan, pending), (RunStart::Resume(id), Some((sweep, owner))) if id == sweep && owner == account)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use inventory_engine::limiter::ApiError;
+
+    #[test]
+    fn ownership_hint_never_advances_a_fresh_or_replaced_sweep() -> Result<()> {
+        let account = AccountId::parse("111111111111")?;
+        let sweep = SweepId::new("pending".to_owned())?;
+        let pending = (sweep.clone(), account.clone());
+        let matches = |plan| matches_deferred(&plan, &account, Some(&pending));
+        assert!(!matches(RunStart::Fresh));
+        assert!(!matches(RunStart::Blocked(sweep.clone())));
+        assert!(!matches(RunStart::Resume(SweepId::new(
+            "replacement".to_owned()
+        )?)));
+        assert!(matches(RunStart::Resume(sweep)));
+        Ok(())
+    }
 
     #[test]
     fn given_only_graph_backlog_when_classified_then_collection_is_completed() {

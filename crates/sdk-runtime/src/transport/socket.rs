@@ -74,11 +74,7 @@ impl Service<Uri> for LimitedTcpConnector {
                 .map(|_| Arc::new(ConnectionState::in_pool(pool)));
             let marker = match (idle.as_ref(), host, lifecycle.as_ref()) {
                 (Some(idle), Some(host), Some(lifecycle)) => {
-                    idle.register_connection(host, lifecycle);
-                    Some(ConnectionMarker {
-                        lifecycle: Arc::downgrade(lifecycle),
-                        idle: Arc::downgrade(idle),
-                    })
+                    Some(idle.register_connection(host, lifecycle))
                 }
                 _ => None,
             };
@@ -125,9 +121,10 @@ impl AsyncRead for CountingStream {
             if let Err(error) = ensure_connection_open(lifecycle) {
                 return Poll::Ready(Err(error));
             }
-            if let Ok(mut waker) = lifecycle.read_waker.lock() {
-                *waker = Some(context.waker().clone());
-            }
+            // RawWaker clone/drop can call back into a connection synchronously.
+            let pending = context.waker().clone();
+            let previous = lock(&lifecycle.read_waker).replace(pending);
+            drop(previous);
             if let Err(error) = ensure_connection_open(lifecycle) {
                 return Poll::Ready(Err(error));
             }
@@ -136,9 +133,9 @@ impl AsyncRead for CountingStream {
         let result = Pin::new(&mut this.inner).poll_read(context, buffer);
         if result.is_ready()
             && let Some(lifecycle) = this.lifecycle.as_ref()
-            && let Ok(mut waker) = lifecycle.read_waker.lock()
         {
-            waker.take();
+            let previous = lock(&lifecycle.read_waker).take();
+            drop(previous);
         }
         let received = buffer.filled().len().saturating_sub(before);
         this.telemetry.bytes_read(u64_or_max(received));
@@ -474,22 +471,29 @@ fn failed_origin_churn_is_bounded_and_preserves_live_probes() -> io::Result<()> 
     for index in 0..10_000 {
         registry.seed_failure(&index.to_string(), now);
     }
-    let check = |expected| {
+    let check = |expected| -> io::Result<()> {
         let failures = lock(&registry.origins);
-        assert_eq!(failures.by_origin.len(), expected);
-        assert_eq!(failures.by_expiry.len(), expected);
+        crate::check_eq(failures.by_origin.len(), expected)?;
+        crate::check_eq(failures.by_expiry.len(), expected)?;
+        Ok(())
     };
-    check(MAX_FAILED_ORIGINS);
-    assert!(registry.admit("0", now, Duration::from_secs(1)).is_err());
+    check(MAX_FAILED_ORIGINS)?;
+    crate::check_eq(
+        registry.admit("0", now, Duration::from_secs(1)).is_err(),
+        true,
+    )?;
     let later = now + ORIGIN_FAILURE_COOLDOWN;
     registry.admit("0", later, Duration::from_secs(3))?;
     registry.seed_failure("new", later);
-    check(MAX_FAILED_ORIGINS);
-    assert!(registry.admit("0", later, Duration::from_secs(3)).is_err());
+    check(MAX_FAILED_ORIGINS)?;
+    crate::check_eq(
+        registry.admit("0", later, Duration::from_secs(3)).is_err(),
+        true,
+    )?;
     registry.seed_failure("other", later + ORIGIN_FAILURE_COOLDOWN);
-    check(MAX_FAILED_ORIGINS - 7);
+    check(MAX_FAILED_ORIGINS - 7)?;
     registry.record_success("other");
-    check(MAX_FAILED_ORIGINS - 8);
+    check(MAX_FAILED_ORIGINS - 8)?;
     Ok(())
 }
 
@@ -554,7 +558,8 @@ where
                     permits,
                     idle,
                     Arc::clone(&telemetry),
-                    &origin,
+                    pool.as_ref()
+                        .map_or(origin.as_ref(), |pool| pool.origin.as_ref()),
                     pool.as_deref(),
                     admission_timeout,
                 )

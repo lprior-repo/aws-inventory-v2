@@ -11,11 +11,25 @@ pub(crate) fn cases(profile: Profile) -> Vec<Case> {
     exports(profile, &mut cases);
     lifecycle(profile, &mut cases);
     cases.extend(read_shapes(profile).into_iter().map(Case::Ready));
+    cases.extend(read_shapes(profile).into_iter().map(Case::ReadyCurrent));
     cases
 }
 
 fn single_sweep_measurements(output: &mut Vec<Case>) {
+    for rows in 255..=257 {
+        for barrier in [Barrier::None, Barrier::Tags, Barrier::Fanout] {
+            output.push(Case::Grouped { rows, barrier });
+        }
+    }
     for (shape, batch_pages) in [
+        (
+            Shape {
+                rows: 257,
+                pages: 1,
+                scopes: 1,
+            },
+            1,
+        ),
         (
             Shape {
                 rows: 17,
@@ -66,6 +80,7 @@ fn single_sweep_measurements(output: &mut Vec<Case>) {
             shape: independent,
             phase: Phase::Insert,
             strategy: Strategy::Buffered {
+                arrival_us: None,
                 concurrency: 32,
                 lanes: 2,
                 batch_pages,
@@ -78,10 +93,28 @@ fn single_sweep_measurements(output: &mut Vec<Case>) {
         }));
     }
     for flush_us in [0, 500, 1_000, 5_000] {
+        for arrival_us in [0, 2_000] {
+            output.push(Case::Write(WriteCase {
+                shape: independent,
+                phase: Phase::Insert,
+                strategy: Strategy::Buffered {
+                    concurrency: independent.scopes,
+                    lanes: 2,
+                    batch_pages: 32,
+                    flush_us,
+                    arrival_us: Some(arrival_us),
+                },
+                copy_min_rows: 256,
+                pool: 8,
+                layout: SweepLayout::OneSweep,
+                tagged: false,
+            }));
+        }
         output.push(Case::Write(WriteCase {
             shape: independent,
             phase: Phase::Insert,
             strategy: Strategy::Buffered {
+                arrival_us: None,
                 concurrency: 2,
                 lanes: 2,
                 batch_pages: 32,
@@ -111,6 +144,7 @@ fn single_sweep_measurements(output: &mut Vec<Case>) {
         shape: dependent,
         phase: Phase::Insert,
         strategy: Strategy::Buffered {
+            arrival_us: None,
             concurrency: 1,
             lanes: 2,
             batch_pages: 1,
@@ -155,6 +189,7 @@ fn smoke() -> Vec<Case> {
             shape,
             phase: Phase::TagUpdate,
             strategy: Strategy::Buffered {
+                arrival_us: None,
                 concurrency: 2,
                 lanes: 1,
                 batch_pages: 2,
@@ -293,12 +328,14 @@ fn strategies(shape: Shape) -> Vec<Strategy> {
         Strategy::Batch { batch_pages: 8 },
         Strategy::Batch { batch_pages: 32 },
         Strategy::Buffered {
+            arrival_us: None,
             concurrency: 8,
             lanes: 1,
             batch_pages: 8,
             flush_us: 500,
         },
         Strategy::Buffered {
+            arrival_us: None,
             concurrency: 32,
             lanes: 2,
             batch_pages: 32,

@@ -95,7 +95,7 @@ pub(super) fn select(options: &Options) -> SuiteResult<Manifest> {
     })
 }
 
-fn selected(workload: &Workload, id: &str, options: &Options) -> SuiteResult<bool> {
+pub(super) fn selected(workload: &Workload, id: &str, options: &Options) -> SuiteResult<bool> {
     if !options.families.contains(workload.family())
         || options
             .filter

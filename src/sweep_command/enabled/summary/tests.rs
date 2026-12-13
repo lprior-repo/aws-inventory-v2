@@ -127,6 +127,8 @@ fn given_throttled_and_unthrottled_buckets_when_printed_then_observations_are_pl
             peak_in_flight: 8,
             in_flight_at_first_throttle: Some(6),
             concurrency_target: Some(4),
+            cooldown_remaining_ms: 1200,
+            longest_retry_chain_ms: 3400,
         },
         inventory_sweep::BucketLimit {
             bucket: "ec2:us-east-1".to_owned(),
@@ -135,6 +137,8 @@ fn given_throttled_and_unthrottled_buckets_when_printed_then_observations_are_pl
             peak_in_flight: 3,
             in_flight_at_first_throttle: None,
             concurrency_target: None,
+            cooldown_remaining_ms: 0,
+            longest_retry_chain_ms: 0,
         },
     ];
     let mut output = Vec::new();
@@ -142,6 +146,9 @@ fn given_throttled_and_unthrottled_buckets_when_printed_then_observations_are_pl
     let text = std::str::from_utf8(&output)?;
     assert!(text.contains("s3:us-east-1 | 12 | 2 | 8 | 6 | 4"));
     assert!(!text.contains("ec2:us-east-1 |"));
+    assert!(
+        text.contains("bucket=s3:us-east-1 cooldown_remaining_ms=1200 longest_retry_chain_ms=3400")
+    );
     assert!(text.contains("Never-throttled buckets: 1"));
     assert!(text.contains("Observed thresholds; AWS does not publish most read-API rate quotas."));
     Ok(())

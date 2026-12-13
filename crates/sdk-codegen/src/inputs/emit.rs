@@ -25,6 +25,32 @@ pub fn emit_input_setters(
     shapes: &[ShapeModel],
 ) -> Result<InputEmission, CodegenError> {
     let reachable = reachable_shapes(input, shapes)?;
+    if let [field] = input.fields.as_slice()
+        && let Some(setter) = field.sdk_name.as_deref()
+        && let [shape] = reachable.as_slice()
+        && shape.kind == "string"
+        && shape.sdk_type == "String"
+        && !shape.deprecated
+        && !is_boxed(&field.sdk_storage_type)
+        && !has_datetime_storage(&field.sdk_storage_type)
+    {
+        let missing = if field.required {
+            format!(
+                "return Err(inventory_sdk_runtime::SdkServiceError::invalid_input({:?}))",
+                format!("missing required field {}", field.name)
+            )
+        } else {
+            "builder".to_owned()
+        };
+        return Ok(InputEmission {
+            support_source: String::new(),
+            setter_source: format!(
+                "let builder = match inventory_sdk_runtime::operation_text_input(input, {}, {:?})? {{ Some(value) => builder.set_{setter}(Some(value)), None => {missing}, }};",
+                field.id, shape.name
+            ),
+            support_files: Vec::new(),
+        });
+    }
     let converters = reachable
         .iter()
         .map(|shape| Ok((shape.name.clone(), emit_converter(shape)?)))

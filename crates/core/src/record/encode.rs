@@ -2,6 +2,33 @@ use super::{Key, MAX_RECORD_BYTES, RecordError, Time, Value, container_depth};
 use minicbor::{Encoder, encode::Write};
 use std::collections::BTreeMap;
 
+impl super::Record {
+    /// Encode optional text fields in increasing field-ID order. Absent values
+    /// are omitted, including when every field is absent.
+    pub fn encode_text_fields(
+        fields: &[(super::FieldId, Option<&str>)],
+    ) -> Result<Self, RecordError> {
+        let present = fields.iter().filter_map(|&(id, text)| Some((id, text?)));
+        let count = u64::try_from(present.clone().count()).map_err(|_| RecordError::SizeLimit)?;
+        let mut encoder = Encoder::new(Bounded::new(MAX_RECORD_BYTES));
+        encoder.map(count)?;
+        let mut previous = None;
+        for (id, text) in present {
+            if previous.is_some_and(|last| last >= id) {
+                let offset = encoder.writer().bytes.len();
+                return Err(if previous == Some(id) {
+                    RecordError::DuplicateKey { offset }
+                } else {
+                    RecordError::KeyOutOfOrder { offset }
+                });
+            }
+            encoder.u32(id.value())?.str(text)?;
+            previous = Some(id);
+        }
+        Ok(Self(encoder.into_writer().bytes))
+    }
+}
+
 struct Bounded {
     bytes: Vec<u8>,
     limit: usize,

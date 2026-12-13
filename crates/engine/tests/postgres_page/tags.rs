@@ -104,3 +104,67 @@ async fn stored_tags(pool: &PgPool) -> TestResult<Vec<(String, String)>> {
     .fetch_all(pool)
     .await?)
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn complete_empty_and_sparse_changes_keep_untouched_pair_versions() -> TestResult {
+    pages::run(async |store, pool, _| {
+        let lease = pages::seed(store, "tag-change").await?;
+        let rows = ["first", "other"]
+            .into_iter()
+            .map(|id| pages::observation(id, [], inventory_core::record::Exclusions::none()))
+            .collect::<TestResult<Vec<_>>>()?;
+        let mut page = pages::page(lease, rows, 1, 2);
+        for id in ["first", "other"] {
+            page.tags.push(TagObservation::new(
+                pages::key(id)?,
+                TagCoverage::Complete,
+                vec![
+                    Tag::new("keep", "same")?,
+                    Tag::new("change", "before")?,
+                    Tag::new("remove", "old")?,
+                ],
+            )?);
+        }
+        store.commit_page(page).await?;
+        let retained = "SELECT ctid::text FROM inventory.tags WHERE id='first' AND tag_key='keep'";
+        let tid: String = sqlx::query_scalar(retained).fetch_one(pool).await?;
+        let lease = pages::claim(store, "tag-change", 3).await?;
+        let mut page = pages::page(lease, vec![], 2, 4);
+        page.tags.push(TagObservation::new(
+            pages::key("first")?,
+            TagCoverage::Complete,
+            vec![
+                Tag::new("keep", "same")?,
+                Tag::new("change", "after")?,
+                Tag::new("add", "new")?,
+            ],
+        )?);
+        page.tags.push(TagObservation::new(
+            pages::key("other")?,
+            TagCoverage::Complete,
+            vec![],
+        )?);
+        store.commit_page(page).await?;
+        super::verify(
+            sqlx::query_scalar::<_, String>(retained)
+                .fetch_one(pool)
+                .await?,
+            tid,
+        )?;
+        let rows: Vec<(String, String, String)> =
+            sqlx::query_as("SELECT id,tag_key,tag_value FROM inventory.tags ORDER BY tag_key")
+                .fetch_all(pool)
+                .await?;
+        super::verify(
+            rows,
+            vec![
+                ("first".into(), "add".into(), "new".into()),
+                ("first".into(), "change".into(), "after".into()),
+                ("first".into(), "keep".into(), "same".into()),
+            ],
+        )?;
+        Ok(())
+    })
+    .await
+}

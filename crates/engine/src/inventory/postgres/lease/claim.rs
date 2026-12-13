@@ -3,7 +3,7 @@ use crate::inventory::{StoreError, SweepId, WorkLease};
 use sqlx::{Postgres, Row, Transaction};
 
 macro_rules! standalone_claim_query {
-    ($filter:literal) => {
+    ($filter:literal,$depth:literal) => {
         concat!(
             "WITH ownership AS MATERIALIZED (",
             "SELECT (SELECT scope_key FROM inventory.work_queue WHERE sweep_id=$1 ORDER BY scope_key LIMIT 1) AS first_scope,",
@@ -44,28 +44,44 @@ macro_rules! standalone_claim_query {
             "SELECT a.first_scope,a.last_scope,a.manifest_account,a.active_sweeps,a.authorized,",
             "NULL::bytea AS scope_key,NULL::bigint AS generation,NULL::bytea AS token,",
             "NULL::bytea AS bindings,NULL::bytea AS context,NULL::bigint AS lease_until,",
-            "NULL::bigint AS previous_generation,TRUE AS is_validation FROM claim_gate a ",
+            "NULL::bigint AS previous_generation,TRUE AS is_validation, ",$depth," AS pending_depth FROM claim_gate a ",
             "UNION ALL SELECT NULL::bytea,NULL::bytea,NULL::text,NULL::text[],NULL::boolean,",
             "c.scope_key,c.generation,c.token,c.bindings,c.context,c.lease_until,c.previous_generation,",
-            "FALSE FROM claimed c"
+            "FALSE,NULL::bigint FROM claimed c"
         )
     };
 }
 
-pub(in crate::inventory::postgres) const STANDALONE_CLAIM: &str =
-    standalone_claim_query!(" AND w.scope_key=ANY(ARRAY(SELECT scope_key FROM candidate))");
-const STANDALONE_CLAIM_BULK: &str = standalone_claim_query!("");
+macro_rules! standalone_claim {
+    ($filter:literal,false) => {standalone_claim_query!($filter,"NULL::bigint")};
+    ($filter:literal,true) => {
+        standalone_claim_query!($filter,"CASE WHEN EXISTS (SELECT 1 FROM claimed) THEN (SELECT count(*) FROM inventory.work_queue WHERE sweep_id=$1 AND state IN(0,1)) END")
+    };
+}
+
+pub(in crate::inventory::postgres) const STANDALONE_CLAIM: &str = standalone_claim!(
+    " AND w.scope_key=ANY(ARRAY(SELECT scope_key FROM candidate))",
+    false
+);
+const STANDALONE_CLAIM_BULK: &str = standalone_claim!("", false);
+const WITH_DEPTH: &str = standalone_claim!(
+    " AND w.scope_key=ANY(ARRAY(SELECT scope_key FROM candidate))",
+    true
+);
+const BULK_WITH_DEPTH: &str = standalone_claim!("", true);
 
 pub(super) async fn standalone_rows(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
     lease_ms: i64,
     limit: i64,
-) -> Result<Vec<WorkLease>, StoreError> {
-    let statement = if limit <= INDEXED_CLAIM_LIMIT {
-        STANDALONE_CLAIM
-    } else {
-        STANDALONE_CLAIM_BULK
+    with_depth: bool,
+) -> Result<(Vec<WorkLease>, Option<u64>), StoreError> {
+    let statement = match (limit <= INDEXED_CLAIM_LIMIT, with_depth) {
+        (true, false) => STANDALONE_CLAIM,
+        (false, false) => STANDALONE_CLAIM_BULK,
+        (true, true) => WITH_DEPTH,
+        (false, true) => BULK_WITH_DEPTH,
     };
     let rows = sqlx::query(statement)
         .bind(sweep.as_str())
@@ -81,13 +97,14 @@ pub(super) async fn standalone_rows(
         }
     }
     validate_snapshot(validation_row, sweep)?;
+    let depth = super::decode_depth(validation_row, with_depth && rows.len() > 1)?;
     let mut leases = Vec::with_capacity(rows.len());
     for row in rows {
         if !row.try_get::<bool, _>("is_validation")? {
             leases.push(super::decode(row, sweep, None)?);
         }
     }
-    Ok(leases)
+    Ok((leases, depth))
 }
 
 fn validate_snapshot(
