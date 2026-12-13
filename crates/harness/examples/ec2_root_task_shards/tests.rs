@@ -223,3 +223,8 @@ fn a_fast_error_or_a_slow_match_cannot_win() {
         Err("walk rejected")
     );
 }
+
+#[path = "../support/ec2_peer.rs"]
+mod peer;
+#[path = "wire.rs"]
+mod wire;
