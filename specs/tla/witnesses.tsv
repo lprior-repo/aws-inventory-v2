@@ -62,6 +62,8 @@ control_retry_restart/ReachQueued.cfg	12	Invariant NoQueuedExhaustedAfterLower i
 control_retry_restart/ReachRunningCancel.cfg	12	Invariant NoRunningCancel is violated.
 control_retry_restart/SkipRetire.cfg	13	Action property ClaimWithinBudget is violated.
 control_retry_restart/StaleRecovery.cfg	13	Action property RecoverWithNewBudget is violated.
+credentials-transport/StandaloneDeadlines.early.expect-violation.cfg	12	Invariant NoEarlyDefaultStall is violated.
+credentials-transport/StandaloneDeadlines.replace.expect-violation.cfg	12	Invariant PreservePolicy is violated by the initial state:
 credentials-transport/TransportAdmission.pass-through-bug.expect-violation.cfg	12	Invariant NoStrandedWaiter is violated.
 credentials-transport/UncappedConnect.dropped.expect-violation.cfg	12	Invariant OnlySurfaced is violated.
 credentials-transport/UncappedConnect.shared-phase.expect-violation.cfg	12	Invariant ExactPhase is violated.
