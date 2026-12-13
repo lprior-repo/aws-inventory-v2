@@ -108,3 +108,46 @@ fn partitions_keep_exact_coverage_and_sorted_filter_values_at_request_boundaries
         }
     }
 }
+
+#[test]
+fn paired_win_requires_strictly_beating_both_controls() -> Check<()> {
+    let mut inv = inventory("us-east-1", [("sgr-1", rule("sgr-1", "https"))]);
+    inv.values_mut().for_each(|w| w.chains = 2);
+    let sample = Sample::summarize(2, 500, &inv)?;
+    assert_eq!(sample.verdict(501, 501), Ok("faster"));
+    for (before, after) in [(500, 501), (501, 500), (499, 501), (501, 499)] {
+        assert_eq!(
+            sample.verdict(before, after),
+            Err("did not beat both references")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn adding_chains_across_regions_cannot_fake_exercising_a_partition_count() -> Check<()> {
+    let mut inv = inventory("us-east-1", [("sgr-1", rule("sgr-1", "https"))]);
+    inv.extend(inventory("us-west-2", [("sgr-2", rule("sgr-2", "ssh"))]));
+    inv.values_mut().for_each(|w| w.chains = 4);
+    let sample = Sample::summarize(8, 10, &inv)?;
+    assert_eq!(sample.rule_chains, 8);
+    assert_eq!(sample.regions_at_target, 0);
+    assert_eq!(
+        sample.verdict(100, 100),
+        Err("requested fanout not exercised")
+    );
+    let real = Sample::summarize(4, 10, &inv)?;
+    assert_eq!(real.regions_at_target, 2);
+    assert_eq!(real.verdict(100, 100), Ok("faster"));
+    Ok(())
+}
+
+#[test]
+fn empty_inventory_and_unpaired_comparisons_cannot_pass() -> Check<()> {
+    assert!(Sample::summarize(0, 10, &inventory("us-east-1", [])).is_err());
+    let inv = inventory("us-east-1", [("sgr-1", rule("sgr-1", "https"))]);
+    let reference = Sample::summarize(0, 10, &inv)?;
+    assert_eq!(reference.verdict(10, 10), Ok("reference"));
+    assert_eq!(report(0, &[reference]), Err("missing trailing reference"));
+    Ok(())
+}

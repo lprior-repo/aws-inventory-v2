@@ -3,7 +3,10 @@
 //! `--example ec2_group_shards -- --live PROFILE REGION [REGION ...]`
 //! Each timed sample loads a fresh SDK configuration and runs all regions in parallel.
 //! Timing includes SDK setup and API calls, without database writes.
-//! Discard the whole run if any comparison fails.
+//! Compare each candidate with both enclosing unfiltered walks. A timing win
+//! requires a strict improvement and at least one region exercising the requested
+//! chain count. A partial matrix exits nonzero even when individual pairs win.
+//! A collection error or any change in inventory invalidates the entire run.
 //! Zero means an exhaustive regional walk. Positive values include group discovery.
 //! No records or tokens are logged. Every round compares full modeled SDK values.
 use aws_config::{BehaviorVersion, Region, retry::RetryConfig};
@@ -211,6 +214,84 @@ fn verify(baseline: &Inventory, candidate: &Inventory) -> Check<()> {
     Ok(())
 }
 
+struct Sample {
+    requested: usize,
+    micros: u128,
+    rule_chains: usize,
+    regions_at_target: usize,
+    requests: usize,
+    empty_continuations: usize,
+    rows: usize,
+}
+
+impl Sample {
+    fn summarize(requested: usize, micros: u128, inventory: &Inventory) -> Check<Self> {
+        let total = |f: fn(&Walk) -> usize| {
+            inventory
+                .values()
+                .map(f)
+                .fold(0usize, usize::saturating_add)
+        };
+        let rows = total(|w| w.rules.len());
+        if rows == 0 {
+            return Err("empty reference cannot demonstrate coverage");
+        }
+        Ok(Self {
+            requested,
+            micros,
+            rule_chains: total(|w| w.chains),
+            regions_at_target: inventory.values().filter(|w| w.chains == requested).count(),
+            requests: total(|w| w.requests),
+            empty_continuations: total(|w| w.empty_continuations),
+            rows,
+        })
+    }
+
+    // Called only after all regional identities and payloads in this round
+    // (including its trailing reference) have matched the initial baseline.
+    fn verdict(&self, before: u128, after: u128) -> Check<&'static str> {
+        if self.requested == 0 {
+            return Ok("reference");
+        }
+        if self.regions_at_target == 0 {
+            return Err("requested fanout not exercised");
+        }
+        if self.micros >= before.min(after) {
+            return Err("did not beat both references");
+        }
+        Ok("faster")
+    }
+}
+
+fn report(round: usize, samples: &[Sample]) -> Check<bool> {
+    let Some((first, rest)) = samples.split_first() else {
+        return Err("missing leading reference");
+    };
+    let Some((last, candidates)) = rest.split_last() else {
+        return Err("missing trailing reference");
+    };
+    if first.requested != 0 || last.requested != 0 || candidates.is_empty() {
+        return Err("unbracketed comparison");
+    }
+    let mut passed = true;
+    for sample in samples {
+        let verdict = sample.verdict(first.micros, last.micros);
+        passed &= verdict.is_ok();
+        println!(
+            "{round},{},{},{},{},{},{},{},{}",
+            sample.requested,
+            sample.rule_chains,
+            sample.regions_at_target,
+            sample.micros,
+            sample.requests,
+            sample.empty_continuations,
+            sample.rows,
+            verdict.unwrap_or_else(|reason| reason),
+        );
+    }
+    Ok(passed)
+}
+
 #[tokio::main]
 async fn main() -> Check<()> {
     let mut args = std::env::args().skip(1);
@@ -222,11 +303,17 @@ async fn main() -> Check<()> {
         .filter(|s| !s.is_empty())
         .ok_or("missing profile")?;
     let regions: Vec<_> = args.collect();
-    if regions.is_empty() || regions.iter().collect::<HashSet<_>>().len() != regions.len() {
+    if regions.is_empty()
+        || regions.iter().any(String::is_empty)
+        || regions.iter().collect::<HashSet<_>>().len() != regions.len()
+    {
         return Err("supply distinct regions");
     }
-    println!("round,exact_partitions,active_chains,microseconds,requests,empty_continuations,rows");
+    println!(
+        "round,requested_partitions,rule_chains,regions_at_target,microseconds,requests,empty_continuations,rows,comparison"
+    );
     let mut reference = None;
+    let mut passed = true;
     for (round, order) in [
         [0, 1, 2, 4, 8, 16, 0],
         [0, 16, 8, 4, 2, 1, 0],
@@ -235,6 +322,7 @@ async fn main() -> Check<()> {
     .into_iter()
     .enumerate()
     {
+        let mut samples = Vec::with_capacity(order.len());
         for n in order {
             let start = Instant::now();
             let sample =
@@ -245,21 +333,14 @@ async fn main() -> Check<()> {
             if let Some(first) = &reference {
                 verify(first, &sample)?;
             }
-            let total =
-                |f: fn(&Walk) -> usize| sample.values().map(f).fold(0usize, usize::saturating_add);
-            let rows = total(|w| w.rules.len());
-            if rows == 0 {
-                return Err("empty reference cannot demonstrate coverage");
-            }
-            println!(
-                "{round},{n},{},{elapsed},{},{},{rows}",
-                total(|w| w.chains),
-                total(|w| w.requests),
-                total(|w| w.empty_continuations)
-            );
+            samples.push(Sample::summarize(n, elapsed, &sample)?);
             reference.get_or_insert(sample);
             tokio::time::sleep(Duration::from_millis(350)).await;
         }
+        passed &= report(round, &samples)?;
+    }
+    if !passed {
+        return Err("one or more comparisons were slower or inconclusive");
     }
     Ok(())
 }
