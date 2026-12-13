@@ -501,7 +501,10 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-west-2",
         ],
         // AWS Agent Registry row, https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-regions.html
-        ("agent-registry-control", "ListRegistries") => &[
+        (
+            "agent-registry-control",
+            "ListRegistries" | "ListPublishers" | "ListPublisherAssociations",
+        ) => &[
             "ap-northeast-1",
             "ap-southeast-2",
             "ca-central-1",

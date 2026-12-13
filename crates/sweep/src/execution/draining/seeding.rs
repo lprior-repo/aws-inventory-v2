@@ -4,6 +4,7 @@ use inventory_core::catalog::runtime::ExecutionBranch;
 #[derive(Default)]
 pub(in crate::execution) struct RootCounts {
     pub(in crate::execution) scheduled: u64,
+    pub(in crate::execution) unavailable: u64,
     pub(in crate::execution) retired: std::collections::BTreeMap<&'static str, u64>,
 }
 
@@ -28,6 +29,12 @@ pub(in crate::execution) async fn seed_enumerations(
             "root scope count exceeds progress range",
         ))?;
     }
+    counts.unavailable = u64::try_from(work.len())
+        .map_err(|_| SweepError::Operation("root scope count exceeds progress range"))?
+        .checked_sub(counts.scheduled)
+        .ok_or(SweepError::Operation(
+            "scheduled roots exceed planned roots",
+        ))?;
     // Persist excluded scopes too. They never grant deletion authority.
     context.store.seed_works(&work).await?;
     Ok(counts)
@@ -353,6 +360,7 @@ mod tests {
             let sweep = SweepId::new(name.to_owned())?;
             let counts = seed_enumerations(&context, &sweep, &regions).await?;
             assert_eq!(counts.scheduled, 3);
+            assert_eq!(counts.unavailable, 0);
             assert!(counts.retired.is_empty());
             let priority_count: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM work_queue WHERE sweep_id=$1 AND early_start",

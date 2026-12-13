@@ -36,6 +36,13 @@ fn write_summary(
         summary.work_remaining
     )?;
     write_metrics(output, &summary.metrics)?;
+    if summary.metrics.unavailable_root_scopes != 0 {
+        writeln!(
+            output,
+            "unavailable_root_scopes={} reason=reviewed_endpoint_availability",
+            summary.metrics.unavailable_root_scopes
+        )?;
+    }
     for (service, roots) in &summary.metrics.retired_service_roots {
         writeln!(
             output,

@@ -16,6 +16,7 @@ fn given_summary_when_metrics_printed_then_summary_and_metrics_have_distinct_lin
 #[test]
 fn retired_roots_are_reported_separately_from_inventory_successes() -> TestResult {
     let mut summary = SweepSummary::default();
+    summary.metrics.unavailable_root_scopes = 17;
     summary
         .metrics
         .retired_service_roots
@@ -28,6 +29,10 @@ fn retired_roots_are_reported_separately_from_inventory_successes() -> TestResul
             == "service_status=retired service=lookoutequipment excluded_root_scopes=15")
     );
     assert!(text.contains("scopes=0 complete=0"));
+    assert!(
+        text.lines()
+            .any(|line| line == "unavailable_root_scopes=17 reason=reviewed_endpoint_availability")
+    );
     Ok(())
 }
 

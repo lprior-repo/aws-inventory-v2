@@ -60,10 +60,12 @@ async fn retired_roots_stay_durable_and_only_custom_endpoints_can_claim_them() -
         if expected == 0 {
             assert_eq!(counts.retired.get(SERVICE), Some(&15));
             assert_eq!(excluded, 15);
+            assert_eq!(counts.unavailable, 15);
             assert!(store.claim(&sweep, 1, 60_000).await?.is_none());
         } else {
             assert!(counts.retired.is_empty());
             assert_eq!(excluded, 0);
+            assert_eq!(counts.unavailable, 0);
             let mut claimed = std::collections::BTreeSet::new();
             for _ in 0..expected {
                 let lease = store

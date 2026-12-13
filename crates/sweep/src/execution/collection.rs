@@ -277,6 +277,7 @@ async fn seed_and_drain(
     let regions = discover.await?;
     let roots = seed_enumerations(context, sweep, &regions).await?;
     let root_scopes = roots.scheduled;
+    metrics.unavailable_root_scopes = roots.unavailable;
     metrics.retired_service_roots = roots.retired;
     let region_count =
         u32::try_from(regions.len()).map_err(|_| SweepError::Operation(region_overflow))?;
