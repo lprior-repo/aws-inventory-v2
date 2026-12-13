@@ -31,11 +31,15 @@ def prepare():
         if mode != "100644" or kind != "blob" or relative.is_absolute() or ".." in relative.parts:
             raise SystemExit(f"Unexpected catalog entry {name}")
         path = Path("catalog") / relative
+        if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
+            raise SystemExit(f"Refusing symlink at {path}")
+        # This historical tree also contains compiler output. Bootstrap
+        # publishes the current report and pins it in MANIFEST.sha256.
+        if name == "aws-relations.report":
+            continue
         if str(path) not in inputs:
             raise SystemExit(f"Unlisted reviewed source {path}")
         inputs.remove(str(path))
-        if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
-            raise SystemExit(f"Refusing symlink at {path}")
         data = git("cat-file", "blob", oid)
         if hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest() != oid:
             raise SystemExit(f"Invalid Git object for {path}")

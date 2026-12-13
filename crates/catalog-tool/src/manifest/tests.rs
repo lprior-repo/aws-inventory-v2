@@ -27,6 +27,22 @@ fn given_generated_artifacts() -> TestResult<tempfile::TempDir> {
 }
 
 #[test]
+fn generated_relations_report_is_required_and_pinned_once() -> TestResult {
+    let report = "catalog/aws-relations.report";
+    assert!(!super::REVIEWED_INPUTS.lines().any(|path| path == report));
+    let root = given_generated_artifacts()?;
+    let manifest = manifest_content(&tracked_catalog_files(root.path())?)?;
+    assert_eq!(
+        manifest
+            .lines()
+            .filter(|line| line.ends_with(report))
+            .count(),
+        1
+    );
+    then_missing_is_rejected(root.path(), report)
+}
+
+#[test]
 fn given_kind_artifacts_when_manifest_is_rendered_then_all_three_are_pinned() -> TestResult {
     let root = given_generated_artifacts()?;
     let files = tracked_catalog_files(root.path())?;
