@@ -1,19 +1,19 @@
 //! Shard partitions of resource IDs, for sharded pagination chains (see `OpMeta::shard`).
 //!
-//! New-format IDs are `<prefix>-` followed by 17 hex digits whose first digit is 0. Their
-//! second digit picks the digit group a shard owns. Legacy IDs (8 hex digits) begin with
-//! 1 to f, so one shard takes all of those. Every ID starts with `<prefix>-` and then a
-//! hex digit, so the slices are exact: each ID matches exactly one of them.
+//! Partition by the leading hex digits, independently of ID length. IDs starting
+//! with zero use their second digit. The remaining IDs share the last shard.
+//! This establishes disjoint prefix sets only. Each operation must separately
+//! support wildcard matching on the selected filter.
 
 use std::collections::{BTreeSet, HashSet};
 
-/// Fewest and most shards a scope can be split into. Two is one digit group and one legacy shard.
+/// With two shards, one takes leading zeroes and the other takes nonzero digits.
 pub const MIN_SHARDS: usize = 2;
 pub const MAX_SHARDS: usize = 16;
 
 /// The filter values of `count` shards for IDs `<prefix>-<hex digit>...`, one list per shard.
-/// The first `count - 1` shards split the digits `0`, which all new-format IDs start with,
-/// into contiguous groups (`<prefix>-0<d>*`). The last shard takes the legacy IDs
+/// The first `count - 1` shards divide second digits into contiguous groups
+/// (`<prefix>-0<d>*`). The last shard takes all nonzero initial digits
 /// (`<prefix>-1*` to `<prefix>-f*`). `None` when `count` is out of range.
 pub fn partition(prefix: &str, count: usize) -> Option<Vec<Vec<String>>> {
     if !(MIN_SHARDS..=MAX_SHARDS).contains(&count) {
