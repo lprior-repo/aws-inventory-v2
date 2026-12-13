@@ -131,7 +131,9 @@ fn fake_metadata_connector(
         inner: FakeConnector(plan),
         permits: Some(Arc::new(Semaphore::new(1))),
         idle: Arc::downgrade(&idle),
-        pool: Arc::new(super::PoolGeneration::new("http://fake.test".into())),
+        pool: Some(Arc::new(super::PoolGeneration::new(
+            "http://fake.test".into(),
+        ))),
         admission_timeout,
         connect_timeout,
         telemetry: Arc::new(super::SocketTelemetry::default()),
@@ -284,7 +286,7 @@ async fn transport_control_writes_do_not_revive_unused_connections() -> TestResu
     let mut stream = super::CountingStream {
         inner: socket,
         telemetry: Arc::new(super::SocketTelemetry::default()),
-        lifecycle,
+        lifecycle: Some(lifecycle),
         marker: None,
     };
     stream.write_all(b"control").await?;
@@ -532,7 +534,7 @@ fn loopback_metadata_connector(
     let low_level = super::LimitedTcpConnector {
         inner: tcp,
         telemetry: Arc::new(super::SocketTelemetry::default()),
-        idle: Arc::downgrade(&idle),
+        idle: Some(Arc::downgrade(&idle)),
         pool: Some(Arc::clone(&pool)),
     };
     let https = super::HttpsConnectorBuilder::new()
@@ -549,7 +551,7 @@ fn loopback_metadata_connector(
             inner: https,
             permits: Some(permits),
             idle: Arc::downgrade(&idle),
-            pool,
+            pool: Some(pool),
             admission_timeout: super::DEFAULT_ADMISSION_TIMEOUT,
             connect_timeout,
             telemetry: Arc::new(super::SocketTelemetry::default()),

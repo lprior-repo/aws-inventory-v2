@@ -144,7 +144,7 @@ impl IdleRegistry {
         let client = state.clients.entry(host.clone()).or_insert_with(|| {
             let pool = Arc::new(PoolGeneration::new(host.clone()));
             OriginClient {
-                client: factory.build(Arc::downgrade(self), Arc::clone(&pool)),
+                client: factory.build(Some((Arc::downgrade(self), Arc::clone(&pool)))),
                 pool,
             }
         });
@@ -669,7 +669,7 @@ pub(super) async fn acquire_permit(
     .await
 }
 
-async fn acquire_permit_with_timeout(
+pub(super) async fn acquire_permit_with_timeout(
     permits: Arc<Semaphore>,
     idle: Arc<IdleRegistry>,
     telemetry: Arc<SocketTelemetry>,
@@ -686,23 +686,6 @@ async fn acquire_permit_with_timeout(
         Ok(result) => result,
         Err(_) => Err(io::Error::new(io::ErrorKind::TimedOut, AdmissionTimeout)),
     }
-}
-
-pub(super) async fn acquire_connection_permit(
-    permits: Option<Arc<Semaphore>>,
-    idle: Arc<IdleRegistry>,
-    telemetry: Arc<SocketTelemetry>,
-    host: &str,
-    pool: Option<&PoolGeneration>,
-    admission_timeout: Duration,
-) -> io::Result<Option<tokio::sync::OwnedSemaphorePermit>> {
-    let Some(permits) = permits else {
-        ensure_pool_current(pool)?;
-        return Ok(None);
-    };
-    acquire_permit_with_timeout(permits, idle, telemetry, host, pool, admission_timeout)
-        .await
-        .map(Some)
 }
 
 async fn acquire_permit_until_available(

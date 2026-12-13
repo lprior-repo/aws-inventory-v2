@@ -14,7 +14,7 @@ pub(super) struct ConnInfo {
 pub(super) struct LimitedTcpConnector {
     pub(super) inner: HyperTcpConnector,
     pub(super) telemetry: Arc<SocketTelemetry>,
-    pub(super) idle: Weak<IdleRegistry>,
+    pub(super) idle: Option<Weak<IdleRegistry>>,
     pub(super) pool: Option<Arc<PoolGeneration>>,
 }
 
@@ -45,11 +45,20 @@ impl Service<Uri> for LimitedTcpConnector {
         let idle = self.idle.clone();
         let pool = self.pool.clone();
         Box::pin(async move {
-            let idle = idle.upgrade().ok_or_else(|| {
-                io::Error::new(io::ErrorKind::Interrupted, "HTTP client was dropped")
-            })?;
-            let host = origin_key(&uri)
-                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "URI has no origin"))?;
+            let idle = if let Some(idle) = idle {
+                Some(idle.upgrade().ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::Interrupted, "HTTP client was dropped")
+                })?)
+            } else {
+                None
+            };
+            let host = if idle.is_some() {
+                Some(origin_key(&uri).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "URI has no origin")
+                })?)
+            } else {
+                None
+            };
             poll_fn(|context| inner.poll_ready(context))
                 .await
                 .map_err(io::Error::other)?;
@@ -59,22 +68,31 @@ impl Service<Uri> for LimitedTcpConnector {
                 .map_err(io::Error::other)?
                 .into_inner();
             telemetry.opened();
-            let lifecycle = Arc::new(ConnectionState::in_pool(pool));
-            let marker = ConnectionMarker {
-                lifecycle: Arc::downgrade(&lifecycle),
-                idle: Arc::downgrade(&idle),
+            let lifecycle = idle
+                .as_ref()
+                .map(|_| Arc::new(ConnectionState::in_pool(pool)));
+            let marker = match (idle.as_ref(), host, lifecycle.as_ref()) {
+                (Some(idle), Some(host), Some(lifecycle)) => {
+                    idle.register_connection(host, lifecycle);
+                    Some(ConnectionMarker {
+                        lifecycle: Arc::downgrade(lifecycle),
+                        idle: Arc::downgrade(idle),
+                    })
+                }
+                _ => None,
             };
-            idle.register_connection(host, &lifecycle);
             let connection = PermittedIo {
                 inner: TokioIo::new(CountingStream {
                     inner: stream,
                     telemetry: Arc::clone(&telemetry),
-                    lifecycle: Arc::clone(&lifecycle),
-                    marker: Some(marker),
+                    lifecycle: lifecycle.clone(),
+                    marker,
                 }),
                 telemetry,
             };
-            ensure_pool_current(lifecycle.pool.as_deref())?;
+            if let Some(lifecycle) = lifecycle {
+                ensure_pool_current(lifecycle.pool.as_deref())?;
+            }
             Ok(connection)
         })
     }
@@ -83,7 +101,7 @@ impl Service<Uri> for LimitedTcpConnector {
 pub(super) struct CountingStream {
     pub(super) inner: TcpStream,
     pub(super) telemetry: Arc<SocketTelemetry>,
-    pub(super) lifecycle: Arc<ConnectionState>,
+    pub(super) lifecycle: Option<Arc<ConnectionState>>,
     pub(super) marker: Option<ConnectionMarker>,
 }
 
@@ -102,19 +120,22 @@ impl AsyncRead for CountingStream {
         buffer: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
         let this = self.get_mut();
-        if let Err(error) = ensure_connection_open(&this.lifecycle) {
-            return Poll::Ready(Err(error));
-        }
-        if let Ok(mut waker) = this.lifecycle.read_waker.lock() {
-            *waker = Some(context.waker().clone());
-        }
-        if let Err(error) = ensure_connection_open(&this.lifecycle) {
-            return Poll::Ready(Err(error));
+        if let Some(lifecycle) = this.lifecycle.as_ref() {
+            if let Err(error) = ensure_connection_open(lifecycle) {
+                return Poll::Ready(Err(error));
+            }
+            if let Ok(mut waker) = lifecycle.read_waker.lock() {
+                *waker = Some(context.waker().clone());
+            }
+            if let Err(error) = ensure_connection_open(lifecycle) {
+                return Poll::Ready(Err(error));
+            }
         }
         let before = buffer.filled().len();
         let result = Pin::new(&mut this.inner).poll_read(context, buffer);
         if result.is_ready()
-            && let Ok(mut waker) = this.lifecycle.read_waker.lock()
+            && let Some(lifecycle) = this.lifecycle.as_ref()
+            && let Ok(mut waker) = lifecycle.read_waker.lock()
         {
             waker.take();
         }
@@ -146,7 +167,11 @@ impl AsyncWrite for CountingStream {
         // HTTP/2 control writes may occur on unused speculative/idle sockets.
         // begin_request protects existing sockets; registration protects new
         // sockets when their origin still has an outstanding request.
-        let result = match ensure_connection_open(&this.lifecycle) {
+        let result = match this
+            .lifecycle
+            .as_ref()
+            .map_or(Ok(()), |state| ensure_connection_open(state))
+        {
             Ok(()) => Pin::new(&mut this.inner).poll_write(context, buffer),
             Err(error) => Poll::Ready(Err(error)),
         };
@@ -356,7 +381,7 @@ pub(super) struct MetadataConnector<C> {
     pub(super) inner: C,
     pub(super) permits: Option<Arc<Semaphore>>,
     pub(super) idle: Weak<IdleRegistry>,
-    pub(super) pool: Arc<PoolGeneration>,
+    pub(super) pool: Option<Arc<PoolGeneration>>,
     pub(super) admission_timeout: Duration,
     pub(super) connect_timeout: Duration,
     pub(super) telemetry: Arc<SocketTelemetry>,
@@ -391,10 +416,9 @@ where
         let mut inner = self.inner.clone();
         let permits = self.permits.as_ref().map(Arc::clone);
         let idle = self.idle.clone();
-        let pool = Arc::clone(&self.pool);
+        let pool = self.pool.clone();
         let admission_timeout = self.admission_timeout;
         let connect_timeout = self.connect_timeout;
-        let capped = permits.is_some();
         let telemetry = Arc::clone(&self.telemetry);
         let origins = Arc::clone(&self.origins);
         Box::pin(async move {
@@ -402,23 +426,29 @@ where
                 .host()
                 .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "URI host missing"))?
                 .to_owned();
-            let origin = origin_key(&uri)
-                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "URI has no origin"))?;
-            let idle = idle.upgrade().ok_or_else(|| {
-                io::Error::new(io::ErrorKind::Interrupted, "HTTP client was dropped")
-            })?;
-            let permit = acquire_connection_permit(
-                permits,
-                idle,
-                Arc::clone(&telemetry),
-                &origin,
-                Some(&pool),
-                admission_timeout,
-            )
-            .await?;
-            ensure_pool_current(Some(&pool))?;
-            if capped {
-                origins.admit(&origin, Instant::now(), connect_timeout)?;
+            let (permit, origin) = if let Some(permits) = permits {
+                let idle = idle.upgrade().ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::Interrupted, "HTTP client was dropped")
+                })?;
+                let origin = origin_key(&uri).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "URI has no origin")
+                })?;
+                let permit = acquire_permit_with_timeout(
+                    permits,
+                    idle,
+                    Arc::clone(&telemetry),
+                    &origin,
+                    pool.as_deref(),
+                    admission_timeout,
+                )
+                .await?;
+                (Some(permit), Some(origin))
+            } else {
+                (None, None)
+            };
+            ensure_pool_current(pool.as_deref())?;
+            if let Some(origin) = origin.as_deref() {
+                origins.admit(origin, Instant::now(), connect_timeout)?;
             }
             let tls = uri.scheme_str() == Some("https");
             let started = Instant::now();
@@ -431,15 +461,15 @@ where
             .await;
             let connection = match attempt {
                 Ok(Ok(connection)) => {
-                    if capped {
-                        origins.record_success(&origin);
+                    if let Some(origin) = origin.as_deref() {
+                        origins.record_success(origin);
                     }
                     connection
                 }
                 Ok(Err(error)) if !is_unreachable(&error) => return Err(error),
                 Ok(Err(error)) => {
-                    if capped {
-                        origins.record_failure(&origin, Instant::now());
+                    if let Some(origin) = origin.as_deref() {
+                        origins.record_failure(origin, Instant::now());
                     }
                     return Err(error);
                 }

@@ -81,6 +81,92 @@ mod loopback {
     }
 
     #[tokio::test]
+    async fn uncapped_client_keeps_ports_separate_without_tracking_idle_origins() -> TestResult {
+        use super::super::super::{CappedConnector, RequestActivity, SharedHttpConnector, lock};
+        use crate::stats::SharedStatistics;
+
+        let (first, first_connections) = keepalive_server().await?;
+        let (second, second_connections) = keepalive_server().await?;
+        ensure(first.ip() == second.ip(), "same loopback IP")?;
+        ensure(first.port() != second.port(), "distinct loopback ports")?;
+        let client = build_sdk_client(HttpClientOptions {
+            native_roots: false,
+            max_connections: None,
+            ..HttpClientOptions::default()
+        })?;
+        let stats = SharedStatistics::default();
+        for address in [first, second, first, second] {
+            // Distinct SDK connectors must still share one transport pool.
+            let connector = CappedConnector {
+                inner: SharedHttpConnector::new(client.connector()),
+                max_body_bytes: 128,
+                stats: stats.clone(),
+            };
+            let request = HttpRequest::get(format!("http://{address}/ok"))?;
+            let mut response = connector.call(request).await?;
+            ensure(
+                response.extension::<Arc<RequestActivity>>().is_none(),
+                "unexpected registry activity",
+            )?;
+            let body = response
+                .body_mut()
+                .collect()
+                .await
+                .map_err(|e| e.to_string())?;
+            ensure(body.to_bytes().as_ref() == b"ok", "incomplete body")?;
+        }
+        ensure(
+            client.factory.shared.get().is_some(),
+            "missing shared client",
+        )?;
+        ensure(
+            lock(&client.idle.state).clients.is_empty(),
+            "created an eviction pool",
+        )?;
+        ensure(
+            first_connections.load(Ordering::SeqCst) == 1,
+            "first origin socket count",
+        )?;
+        ensure(
+            second_connections.load(Ordering::SeqCst) == 1,
+            "second origin socket count",
+        )?;
+        let observed = stats.snapshot();
+        ensure(observed.requests_sent == 4, "request count")?;
+        ensure(observed.connections_opened == 2, "open socket count")?;
+        ensure(observed.requests_reused == 2, "reused request count")?;
+        ensure(
+            observed.connection_admission_wait_ns == 0,
+            "unexpected admission wait",
+        )?;
+        ensure(
+            observed.bytes_written > 0 && observed.bytes_read > 0,
+            "missing traffic counters",
+        )?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn uncapped_client_recovers_after_dropping_an_unread_body() -> TestResult {
+        let (address, _) = keepalive_server().await?;
+        let connector = connector()?;
+        let request = HttpRequest::get(format!("http://{address}/ok"))?;
+        let response = connector.call(request).await?;
+        ensure(
+            response
+                .extension::<Arc<super::super::super::RequestActivity>>()
+                .is_none(),
+            "dropped response tracked idle activity",
+        )?;
+        drop(response);
+        ensure(
+            send(&connector, address, "/ok").await? == 200,
+            "follow-up request failed",
+        )?;
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn sequential_requests_to_one_origin_reuse_one_connection() -> TestResult {
         let (address, accepted) = keepalive_server().await?;
         let connector = connector()?;

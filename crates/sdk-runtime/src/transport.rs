@@ -4,7 +4,7 @@ use std::future::{Future, poll_fn};
 use std::io;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::{Duration, Instant};
 
@@ -72,7 +72,7 @@ mod idle;
 pub(crate) use idle::RequestActivity;
 use idle::{
     AdmissionTimeout, ConnectionMarker, ConnectionState, IdleRegistry, PoolGeneration,
-    acquire_connection_permit, ensure_pool_current,
+    acquire_permit_with_timeout, ensure_pool_current,
 };
 #[cfg(test)]
 use idle::{
@@ -129,6 +129,7 @@ fn build_sdk_client(options: HttpClientOptions) -> Result<SdkHttpClient, ApiErro
     let telemetry = Arc::new(SocketTelemetry::default());
     let idle = Arc::new(IdleRegistry::default());
     let factory = Arc::new(ClientFactory {
+        shared: OnceLock::new(),
         tls_config,
         permits: options
             .max_connections
@@ -148,9 +149,10 @@ fn build_sdk_client(options: HttpClientOptions) -> Result<SdkHttpClient, ApiErro
     })
 }
 
-/// Origin pools share the connection budget, TLS session cache and circuits.
-/// Only their Hyper pool ownership changes when an idle origin is retired.
+/// Hyper already keys pooled connections by scheme and authority. Only the
+/// capped transport needs a separate pool per origin for selective eviction.
 struct ClientFactory {
+    shared: OnceLock<HyperClient>,
     tls_config: rustls::ClientConfig,
     permits: Option<Arc<Semaphore>>,
     telemetry: Arc<SocketTelemetry>,
@@ -163,7 +165,8 @@ struct ClientFactory {
 }
 
 impl ClientFactory {
-    fn build(&self, idle: Weak<IdleRegistry>, pool: Arc<PoolGeneration>) -> HyperClient {
+    fn build(&self, eviction: Option<(Weak<IdleRegistry>, Arc<PoolGeneration>)>) -> HyperClient {
+        let (idle, pool) = eviction.unzip();
         let mut inner = HyperTcpConnector::new_with_resolver(self.dns.clone());
         inner.set_nodelay(true);
         inner.enforce_http(false);
@@ -171,7 +174,7 @@ impl ClientFactory {
             inner,
             telemetry: Arc::clone(&self.telemetry),
             idle: idle.clone(),
-            pool: Some(Arc::clone(&pool)),
+            pool: pool.clone(),
         };
         let connector = HttpsConnectorBuilder::new()
             .with_tls_config(self.tls_config.clone())
@@ -182,7 +185,7 @@ impl ClientFactory {
         let connector = MetadataConnector {
             inner: connector,
             permits: self.permits.as_ref().map(Arc::clone),
-            idle,
+            idle: idle.unwrap_or_default(),
             pool,
             connect_timeout: self.connect_timeout,
             admission_timeout: self.admission_timeout,
@@ -315,29 +318,40 @@ impl HttpConnector for SdkConnector {
     fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
         let factory = Arc::clone(&self.factory);
         let telemetry = Arc::clone(&self.telemetry);
-        let idle = Arc::clone(&self.idle);
+        let idle = factory.permits.as_ref().map(|_| Arc::clone(&self.idle));
         HttpConnectorFuture::new(async move {
-            let uri = Uri::try_from(request.uri())
-                .map_err(|error| ConnectorError::other(Box::new(error), None))?;
-            let host = origin_key(&uri).ok_or_else(|| {
-                ConnectorError::other(
-                    Box::new(io::Error::other("request URI has no origin")),
-                    None,
-                )
-            })?;
-            let (client, activity) = idle.client_for_request(host, &factory);
             if let Some(stats) = request.extension::<SharedStatistics>() {
                 stats.track_socket_telemetry(Arc::clone(&telemetry));
             }
             let mut request = request
                 .try_into_http1x()
                 .map_err(|error| ConnectorError::other(Box::new(error), None))?;
+            let uri = request.uri();
+            let missing_origin = || {
+                ConnectorError::other(
+                    Box::new(io::Error::other("request URI has no origin")),
+                    None,
+                )
+            };
+            let (client, activity) = if let Some(idle) = idle {
+                let host = origin_key(uri).ok_or_else(missing_origin)?;
+                let (client, activity) = idle.client_for_request(host, &factory);
+                (std::borrow::Cow::Owned(client), Some(activity))
+            } else {
+                if uri.scheme().is_none() || uri.authority().is_none() {
+                    return Err(missing_origin());
+                }
+                let client = factory.shared.get_or_init(|| factory.build(None));
+                (std::borrow::Cow::Borrowed(client), None)
+            };
             request
                 .headers_mut()
                 .entry(ACCEPT_ENCODING)
                 .or_insert(HeaderValue::from_static("gzip"));
             let mut response = client.request(request).await.map_err(|error| {
-                activity.finish();
+                if let Some(activity) = &activity {
+                    activity.finish();
+                }
                 if is_origin_circuit_open(&error) {
                     return ConnectorError::user(Box::new(error));
                 }
@@ -348,7 +362,9 @@ impl HttpConnector for SdkConnector {
                     ConnectorError::other(Box::new(error), None)
                 }
             })?;
-            response.extensions_mut().insert(Arc::clone(&activity));
+            if let Some(activity) = &activity {
+                response.extensions_mut().insert(Arc::clone(activity));
+            }
             let connection_id = response.extensions().get::<ConnInfo>().map(|info| info.id);
             let version = response.version();
             let mut response = response.map(SdkBody::from_body_1_x);
@@ -359,7 +375,9 @@ impl HttpConnector for SdkConnector {
             response.extensions_mut().insert(version);
             let mut response = HttpResponse::try_from(response)
                 .map_err(|error| ConnectorError::other(Box::new(error), None))?;
-            response.add_extension(Arc::clone(&activity));
+            if let Some(activity) = activity {
+                response.add_extension(activity);
+            }
             Ok(response)
         })
     }
