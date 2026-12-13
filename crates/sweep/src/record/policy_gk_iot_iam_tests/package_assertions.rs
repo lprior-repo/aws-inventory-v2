@@ -32,6 +32,7 @@ async fn given_bound_package_when_native_duplicate_owner_is_equal_absent_or_host
             lease.scope().parent().map(|parent| parent.id.as_str()),
             Some("owner")
         );
+        let generation = lease.generation();
         let request = scenario.request(child, &lease)?;
         let mut second = json!({"versionName":"v2","status":"DRAFT"});
         if let Some(value) = duplicate {
@@ -76,13 +77,22 @@ async fn given_bound_package_when_native_duplicate_owner_is_equal_absent_or_host
                 .iter()
                 .all(|(kind, id)| kind == "AWS::IoT::SoftwarePackage" && id == "owner")
         );
+        if !accepted {
+            crate::test_store::expire_single_lease(&reader, &scenario.sweep, generation, None)
+                .await?;
+        }
         reader.close().await;
         let pending = scenario.store.claim(&scenario.sweep, 20000, 10000).await?;
         if accepted {
             assert!(pending.is_none(), "unexpected detail or credential work");
         } else {
             let pending = pending.ok_or("rejected page lost retryable durable child work")?;
+            assert_eq!(pending.generation(), generation + 1);
             assert_eq!(pending.scope().operation().as_str(), "ListPackageVersions");
+            assert_eq!(
+                pending.scope().parent().map(|p| p.id.as_str()),
+                Some("owner")
+            );
             assert!(
                 pending.token().is_none(),
                 "rejected page advanced its persisted cursor"

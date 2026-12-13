@@ -12,6 +12,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::runtime::Builder;
 
 const SCOPE_LIMIT: usize = 250;
+/// Age threshold for the operator's saved-inventory triage filter.
+const STALE_AGE_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
 const REPORT_TIMEOUT: Duration = Duration::from_secs(20);
 const OUTCOME_CARDS: [(OutcomeFilter, &[LiveId]); 6] = [
     (OutcomeFilter::Complete, ids!(outcome_complete)),
@@ -35,331 +37,8 @@ const QUEUE_TOGGLES: [(OutcomeFilter, &[LiveId]); 2] = [
     (OutcomeFilter::FailedOrPartial, ids!(ops_outcome_failures)),
 ];
 
-script_mod! {
-    use mod.prelude.widgets.*
-    use mod.widgets.*
-
-    // Unselected face; `style_choice` swaps in the selected face. Focus keeps
-    // the resting face so a clicked card never falls back to the theme's grey
-    // focus fill.
-    mod.widgets.OperationsMetric = ButtonFlatter{
-        width: Fill height: Fill
-        align: Align{x: 0.0 y: 0.5}
-        padding: Inset{left: 14 right: 8 top: 0 bottom: 0}
-        text: ""
-        draw_bg +: {
-            color: #102735
-            color_hover: #153342
-            color_down: #19404b
-            color_focus: #102735
-            border_color: #25414d
-            border_color_hover: #3e777b
-            border_color_down: #55d9cb
-            border_color_focus: #25414d
-            border_radius: theme.radius_s
-        }
-        draw_text +: {
-            color: #c9d8dc
-            color_hover: #ffffff
-            color_down: #ffffff
-            color_focus: #c9d8dc
-            text_style: theme.font_body_s
-        }
-    }
-
-    mod.widgets.OperationsToggle = mod.widgets.OperationsMetric{
-        width: Fit height: 32
-        align: Align{x: 0.5 y: 0.5}
-        padding: Inset{left: 12 right: 12 top: 0 bottom: 0}
-    }
-
-    // An outcome tile: the whole card is the (text-less) filter button, with
-    // its count over a muted caption laid on top.
-    let OperationsTile = View{width: Fill height: 56 flow: Overlay}
-    let OperationsTileFace = View{
-        width: Fill height: Fill
-        flow: Down spacing: 1
-        align: Align{y: 0.5}
-        padding: Inset{left: 14 right: 8 top: 0 bottom: 0}
-    }
-    let OperationsTileCount = Label{
-        width: Fill height: Fit text: "0"
-        draw_text.color: #f0f7f7
-        draw_text.text_style: theme.font_title_s
-    }
-    let OperationsTileCaption = Label{
-        width: Fill height: Fit
-        draw_text.color: #8fa6b0
-        draw_text.text_style: theme.font_body_s
-    }
-
-    let OperationsScopeRow = View{
-        width: Fill height: 72
-        flow: Down spacing: 0
-        scope_card := RoundedView{
-            width: Fill height: 71
-            flow: Right spacing: 12
-            align: Align{y: 0.5}
-            padding: Inset{left: 13 right: 12 top: 7 bottom: 7}
-            draw_bg.color: #0e2330
-            draw_bg.border_color: #1e3947
-            draw_bg.border_radius: theme.radius_s
-            View{
-                width: Fill height: Fit
-                flow: Down spacing: 5
-                scope_title := Label{
-                    width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
-                    text: ""
-                    draw_text.color: #e4eff0
-                    draw_text.text_style: theme.font_body_s
-                }
-                scope_meta := Label{
-                    width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
-                    text: ""
-                    draw_text.color: #829ba5
-                    draw_text.text_style: theme.font_code
-                }
-            }
-            View{
-                width: 108 height: Fit
-                flow: Down spacing: 4
-                outcome_label := Label{
-                    width: Fill height: Fit max_lines: 1
-                    text: ""
-                    draw_text.color: #e6c48f
-                    draw_text.text_style: theme.font_body_s
-                }
-                age_label := Label{
-                    width: Fill height: Fit max_lines: 1
-                    text: ""
-                    draw_text.color: #b6c6cb
-                    draw_text.text_style: theme.font_body_s
-                }
-            }
-            open_scope := ButtonFlatter{
-                width: 94 height: 28
-                text: "Open region"
-                align: Align{x: 0.5 y: 0.5}
-                padding: Inset{left: 8 right: 8 top: 0 bottom: 0}
-                draw_bg +: {
-                    color: #122e3c
-                    color_hover: #1b4352
-                    color_down: #245d69
-                    border_color: #274957
-                    border_color_hover: #42d6c4
-                    border_color_down: #55d9cb
-                    border_radius: theme.radius_s
-                }
-                draw_text +: {
-                    color: #c2d5d9
-                    color_hover: #f3fbfa
-                    color_down: #ffffff
-                    text_style: theme.font_body_s
-                }
-            }
-        }
-    }
-
-    let OperationsEmpty = View{
-        width: Fill height: 112
-        align: Center
-        empty_message := Label{
-            width: Fill height: Fit
-            text: "Loading API checks…"
-            align: Align{x: 0.5 y: 0.5}
-            draw_text.color: #91a8b1
-            draw_text.text_style: theme.font_body_s
-        }
-    }
-
-    mod.widgets.OperationsPanelBase = #(OperationsPanel::register_widget(vm))
-    mod.widgets.OperationsPanel = set_type_default() do mod.widgets.OperationsPanelBase{
-        width: Fill height: Fill
-        flow: Down spacing: 15
-        padding: Inset{left: 24 right: 24 top: 22 bottom: 20}
-        draw_bg.color: #091923
-        View{
-            width: Fill height: Fit
-            flow: Right spacing: 16
-            align: Align{y: 0.5}
-            View{
-                width: Fill height: Fit
-                flow: Down spacing: 4
-                collection_title := Label{
-                    width: Fill height: Fit
-                    text: "Collection status"
-                    draw_text.color: #edf6f5
-                    draw_text.text_style: theme.font_title_m
-                }
-                Label{
-                    width: Fill height: Fit
-                    text: "Saved API results, not resources or pending work. Unobserved includes regional skips."
-                    draw_text.color: #8da5af
-                    draw_text.text_style: theme.font_body_s
-                }
-            }
-            refresh_ops := ButtonFlatter{
-                width: 116 height: 34
-                text: "Refresh"
-                align: Align{x: 0.5 y: 0.5}
-                padding: Inset{left: 14 right: 14 top: 0 bottom: 0}
-                draw_bg +: {
-                    color: #153742
-                    color_hover: #1d4b55
-                    color_down: #235f66
-                    border_color: #32616a
-                    border_color_hover: #55d9cb
-                    border_color_down: #71dcdb
-                    border_radius: theme.radius_s
-                }
-                draw_text +: {
-                    color: #ddf8f2
-                    color_hover: #ffffff
-                    color_down: #ffffff
-                    text_style: theme.font_body_s
-                }
-            }
-        }
-        View{
-            width: Fill height: Fit
-            flow: Right spacing: 9
-            OperationsTile{
-                outcome_complete := mod.widgets.OperationsMetric{}
-                OperationsTileFace{outcome_complete_count := OperationsTileCount{} OperationsTileCaption{text: "Complete"}}
-            }
-            OperationsTile{
-                outcome_partial := mod.widgets.OperationsMetric{}
-                OperationsTileFace{outcome_partial_count := OperationsTileCount{} OperationsTileCaption{text: "Partial"}}
-            }
-            OperationsTile{
-                outcome_inaccessible := mod.widgets.OperationsMetric{}
-                OperationsTileFace{outcome_inaccessible_count := OperationsTileCount{} OperationsTileCaption{text: "Inaccessible"}}
-            }
-            OperationsTile{
-                outcome_unsupported := mod.widgets.OperationsMetric{}
-                OperationsTileFace{outcome_unsupported_count := OperationsTileCount{} OperationsTileCaption{text: "Unsupported"}}
-            }
-            OperationsTile{
-                outcome_failed := mod.widgets.OperationsMetric{}
-                OperationsTileFace{outcome_failed_count := OperationsTileCount{} OperationsTileCaption{text: "Failed"}}
-            }
-            OperationsTile{
-                outcome_unobserved := mod.widgets.OperationsMetric{}
-                OperationsTileFace{outcome_unobserved_count := OperationsTileCount{} OperationsTileCaption{text: "Unobserved"}}
-            }
-        }
-        View{
-            width: Fill height: Fill
-            flow: Right spacing: 15
-            RoundedView{
-                width: Fill height: Fill
-                flow: Down spacing: 12
-                padding: Inset{left: 15 right: 15 top: 14 bottom: 12}
-                draw_bg.color: #0b1d29
-                draw_bg.border_color: #1b3644
-                draw_bg.border_radius: theme.radius_s
-                View{
-                    width: Fill height: Fit
-                    flow: Down spacing: 3
-                    Label{
-                        width: Fill height: Fit
-                        text: "API checks"
-                        draw_text.color: #e2eded
-                        draw_text.text_style: theme.font_title_s
-                    }
-                    ops_status := Label{
-                        width: Fill height: Fit
-                        text: "Loading API checks…"
-                        draw_text.color: #849ca6
-                        draw_text.text_style: theme.font_body_s
-                    }
-                }
-                View{
-                    width: Fill height: Fit
-                    flow: Right spacing: 8
-                    align: Align{y: 0.5}
-                    ops_search := TextInput{
-                        width: Fill height: 34
-                        empty_text: "Search account, region, service, operation, or sweep"
-                        padding: Inset{left: 10 right: 8 top: 6 bottom: 0}
-                        draw_bg +: {
-                            color: #0d2431
-                            color_hover: #122e3d
-                            color_focus: #0b1d2b
-                            color_empty: #0d2431
-                            border_color: #203d4c
-                            border_color_hover: #2d5663
-                            border_color_focus: #55d9cb
-                            border_color_empty: #203d4c
-                            border_radius: theme.radius_s
-                        }
-                        draw_text +: {
-                            color: #d2e0e3
-                            color_empty: #849aa3
-                            text_style: theme.font_body_s
-                        }
-                    }
-                    ops_outcome_all := mod.widgets.OperationsToggle{text: "All checks"}
-                    ops_outcome_failures := mod.widgets.OperationsToggle{text: "Failed or partial"}
-                }
-                View{
-                    width: Fill height: 23
-                    flow: Right spacing: 12
-                    Label{width: Fill height: Fit text: "API CHECK / SWEEP" draw_text.color: #78919a draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
-                    Label{width: 108 height: Fit text: "OUTCOME / AGE" draw_text.color: #78919a draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
-                    Label{width: 78 height: Fit text: ""}
-                }
-                queue := PortalList{
-                    width: Fill height: Fill
-                    spacing: 6
-                    scroll_bar: ScrollBar{}
-                    ScopeRow := CachedView{OperationsScopeRow{}}
-                    Empty := CachedView{OperationsEmpty{}}
-                }
-            }
-            RoundedView{
-                width: 290 height: Fill
-                flow: Down spacing: 14
-                padding: Inset{left: 16 right: 16 top: 15 bottom: 14}
-                draw_bg.color: #0d202d
-                draw_bg.border_color: #1d3947
-                draw_bg.border_radius: theme.radius_s
-                Label{
-                    width: Fill height: Fit text: "STORED RECORDS"
-                    draw_text.color: #83a0aa
-                    draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
-                }
-                View{width: Fill height: Fit flow: Right
-                    Label{width: Fill height: Fit text: "All records" draw_text.color: #a0b5bc draw_text.text_style: theme.font_body_s}
-                    ops_resources := Label{width: Fit height: Fit text: "—" draw_text.color: #eff6f5 draw_text.text_style: theme.font_bold}
-                }
-                View{width: Fill height: Fit flow: Right
-                    Label{width: Fill height: Fit text: "Accounts / regions" draw_text.color: #a0b5bc draw_text.text_style: theme.font_body_s}
-                    ops_accounts_regions := Label{width: Fit height: Fit text: "— / —" draw_text.color: #eff6f5 draw_text.text_style: theme.font_bold}
-                }
-                SolidView{width: Fill height: 1 draw_bg.color: #203a47}
-                Label{
-                    width: Fill height: Fit text: "RELATIONSHIP MODEL"
-                    draw_text.color: #83a0aa
-                    draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
-                }
-                View{width: Fill height: Fit flow: Right
-                    Label{width: Fill height: Fit text: "Relationships" draw_text.color: #a0b5bc draw_text.text_style: theme.font_body_s}
-                    ops_edges := Label{width: Fit height: Fit text: "—" draw_text.color: #eff6f5 draw_text.text_style: theme.font_bold}
-                }
-                View{width: Fill height: Fit flow: Right
-                    Label{width: Fill height: Fit text: "Records with relationships" draw_text.color: #a0b5bc draw_text.text_style: theme.font_body_s}
-                    ops_connected := Label{width: Fit height: Fit text: "—" draw_text.color: #eff6f5 draw_text.text_style: theme.font_bold}
-                }
-                View{width: Fill height: Fit flow: Right
-                    Label{width: Fill height: Fit text: "Records without" draw_text.color: #a0b5bc draw_text.text_style: theme.font_body_s}
-                    ops_isolated := Label{width: Fit height: Fit text: "—" draw_text.color: #eff6f5 draw_text.text_style: theme.font_bold}
-                }
-            }
-        }
-    }
-}
-
+mod ui;
+pub use ui::script_mod;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OutcomeFilter {
     All,
@@ -373,12 +52,12 @@ pub enum OutcomeFilter {
     Unobserved,
 }
 
-/// The queue the operator asked for: an outcome filter plus a search needle.
-/// Both run in PostgreSQL against every stored scope before the page is cut.
+/// PostgreSQL applies the outcome, search and age filters before pagination.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct QueueView {
     pub filter: OutcomeFilter,
     pub search: String,
+    pub stale_only: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -721,6 +400,15 @@ impl OperationsPanel {
                 },
             );
         }
+        if self.view.button(cx, ids!(ops_stale)).clicked(actions) {
+            self.set_view(
+                cx,
+                QueueView {
+                    stale_only: !self.queue_view.stale_only,
+                    ..self.queue_view.clone()
+                },
+            );
+        }
         let selected = OUTCOME_CARDS
             .iter()
             .chain(QUEUE_TOGGLES.iter())
@@ -859,6 +547,11 @@ impl OperationsPanel {
         for (filter, id) in QUEUE_TOGGLES {
             style_choice(cx, self.view.button(cx, id), filter == selected);
         }
+        style_choice(
+            cx,
+            self.view.button(cx, ids!(ops_stale)),
+            self.queue_view.stale_only,
+        );
         if let Some(report) = &self.report {
             self.sync_footprint(cx, report);
         }
@@ -926,15 +619,26 @@ impl OperationsPanel {
                     },
                 }));
             item.label(cx, ids!(scope_title)).set_text(cx, &row.scope);
-            item.label(cx, ids!(scope_meta)).set_text(
-                cx,
-                &format!(
-                    "recorded by sweep {} · last complete {}",
+            let meta = if row.last_complete == "never" {
+                format!("{} · Never completed", row.sweep_id)
+            } else {
+                format!(
+                    "{} · Last completed {} ago",
                     row.sweep_id, row.last_complete
-                ),
+                )
+            };
+            item.label(cx, ids!(scope_meta)).set_text(cx, &meta);
+            let outcome = item.label(cx, ids!(outcome_label));
+            outcome.set_text(cx, &sentence_case(row.outcome));
+            outcome.set_text_color(
+                cx,
+                Vec4f::from_u32(match row.outcome {
+                    "complete" => 0x82e1caff,
+                    "failed" => 0xff9a98ff,
+                    "partial" | "inaccessible" => 0xf1c587ff,
+                    _ => 0xb4c4d1ff,
+                }),
             );
-            item.label(cx, ids!(outcome_label))
-                .set_text(cx, &sentence_case(row.outcome));
             item.label(cx, ids!(age_label))
                 .set_text(cx, &format!("{} ago", row.age));
             item.draw_all_unscoped(cx);
@@ -1007,6 +711,11 @@ fn view_phrase(view: &QueueView, count: u64) -> String {
         unit.to_owned()
     } else {
         format!("{qualifier} {unit}")
+    };
+    let label = if view.stale_only {
+        format!("{label} older than 7 days")
+    } else {
+        label
     };
     if view.search.is_empty() {
         label
@@ -1100,7 +809,12 @@ async fn load_report(target: &str, view: QueueView) -> Result<OperationsReport, 
             .await
             .map_err(|error| error.to_string())?;
         let report = snapshot
-            .scope_freshness_matching(now_ms, SCOPE_LIMIT, &query)
+            .scope_freshness_matching_before(
+                now_ms,
+                SCOPE_LIMIT,
+                &query,
+                view.stale_only.then(|| now_ms.saturating_sub(STALE_AGE_MS)),
+            )
             .await
             .map_err(|error| error.to_string())?;
         Ok::<_, String>(OperationsReport {

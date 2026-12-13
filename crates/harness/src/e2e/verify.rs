@@ -17,6 +17,34 @@ use std::{
 
 type Keys = BTreeMap<String, BTreeSet<(String, String, String)>>;
 type Counts = BTreeMap<String, usize>;
+type StoredEdgeRow = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+);
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct EdgeEndpoint {
+    account: String,
+    region: String,
+    kind: String,
+    id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct SeedEdge {
+    from: EdgeEndpoint,
+    relation: String,
+    to: EdgeEndpoint,
+}
+
+type SeedEdges = BTreeSet<SeedEdge>;
 
 pub struct Baseline(Keys);
 
@@ -104,20 +132,25 @@ pub async fn counts(
     verify_keys(database, baseline, &expected).await
 }
 
-/// Verifies that every callable oracle identity was observed by the latest completed sweep.
-/// This prevents a no-op collector invocation from inheriting parity from an older sweep.
+/// Read the newest sweep first. Filtering out incomplete rows here would
+/// incorrectly let a failed invocation inherit evidence from an older sweep.
 pub async fn latest_sweep_id(database: &str) -> Result<String, HarnessError> {
     let mut connection = sqlx::postgres::PgConnection::connect(database).await?;
-    let result: Result<String, HarnessError> = sqlx::query_scalar(
-        "SELECT sweep_id FROM inventory.sweeps WHERE ended_at <> 0 ORDER BY started_at DESC,sweep_id DESC LIMIT 1",
+    let result = sqlx::query_as::<_, (String, bool)>(
+        "SELECT sweep_id, completed=1 AND ended_at<>0 FROM inventory.sweeps ORDER BY started_at DESC,sweep_id DESC LIMIT 1",
     )
-    .fetch_one(&mut connection)
-    .await
-    .map_err(HarnessError::from);
-    let closed = connection.close().await.map_err(HarnessError::from);
-    let sweep = result?;
+    .fetch_optional(&mut connection)
+    .await;
+    let closed = connection.close().await;
+    let latest = result?;
     closed?;
-    Ok(sweep)
+    match latest {
+        Some((sweep, true)) => Ok(sweep),
+        Some((_, false)) => Err(HarnessError::invalid(
+            "latest collector sweep is incomplete",
+        )),
+        None => Err(HarnessError::invalid("collector did not record a sweep")),
+    }
 }
 
 pub async fn observed_sweep(
@@ -126,10 +159,18 @@ pub async fn observed_sweep(
     coverage: &Coverage,
     sweep: &str,
 ) -> Result<(), HarnessError> {
-    let expected = verified_keys(oracle_keys(&read_text(oracle)?)?, coverage)?;
+    let oracle = read_text(oracle)?;
+    let resources = oracle_keys(&oracle)?;
+    let edges = oracle_edges(&oracle, &resources)?;
+    let expected = verified_keys(resources, coverage)?;
     let mut connection = sqlx::postgres::PgConnection::connect(database).await?;
     let outcome = async {
-        let kinds: Vec<_> = expected.required.keys().map(String::as_str).collect();
+        let mut kinds = expected.required.keys().cloned().collect::<BTreeSet<_>>();
+        edges.iter().for_each(|edge| {
+            kinds.insert(edge.from.kind.clone());
+            kinds.insert(edge.to.kind.clone());
+        });
+        let kinds = kinds.iter().map(String::as_str).collect::<Vec<_>>();
         let rows: Vec<(String, String, String, String)> = sqlx::query_as(
             "SELECT kind,account,region,id FROM inventory.resource_scopes WHERE observed_sweep=$1 AND kind=ANY($2) LIMIT 100001",
         )
@@ -148,6 +189,7 @@ pub async fn observed_sweep(
         if missing != 0 {
             return Err(HarnessError::invalid(format!("sweep did not observe {missing} seeded callable identities")));
         }
+        verify_observed_edges(&mut connection, &edges, &observed).await?;
         Ok(())
     }
     .await;
@@ -155,6 +197,158 @@ pub async fn observed_sweep(
     outcome?;
     closed?;
     Ok(())
+}
+
+async fn verify_observed_edges(
+    connection: &mut sqlx::PgConnection,
+    expected: &SeedEdges,
+    observed: &Keys,
+) -> Result<(), HarnessError> {
+    if expected.is_empty() {
+        return Ok(());
+    }
+    for edge in expected {
+        if !observed_endpoint(&edge.from, observed) || !observed_endpoint(&edge.to, observed) {
+            return Err(HarnessError::invalid(format!(
+                "seeded edge endpoint was not observed in this sweep: {} {} -> {} {}",
+                edge.from.kind, edge.from.id, edge.to.kind, edge.to.id
+            )));
+        }
+    }
+    // Filter by seeded IDs before applying the evidence cap. Unrelated
+    // relationships of the same kind can be numerous on a large account.
+    let from_ids: Vec<_> = expected.iter().map(|edge| edge.from.id.as_str()).collect();
+    let to_ids: Vec<_> = expected.iter().map(|edge| edge.to.id.as_str()).collect();
+    let rows: Vec<StoredEdgeRow> = sqlx::query_as(
+        "SELECT from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation FROM inventory.edges WHERE from_id=ANY($1) AND to_id=ANY($2) LIMIT 100001",
+    )
+    .bind(from_ids)
+    .bind(to_ids)
+    .fetch_all(connection)
+    .await?;
+    if rows.len() > 100_000 {
+        return Err(HarnessError::invalid(
+            "seeded edge evidence exceeds 100000 rows",
+        ));
+    }
+    let actual = rows
+        .into_iter()
+        .map(
+            |(
+                from_account,
+                from_region,
+                from_kind,
+                from_id,
+                to_account,
+                to_region,
+                to_kind,
+                to_id,
+                relation,
+            )| {
+                SeedEdge {
+                    from: EdgeEndpoint {
+                        account: from_account,
+                        region: from_region,
+                        kind: from_kind,
+                        id: from_id,
+                    },
+                    relation,
+                    to: EdgeEndpoint {
+                        account: to_account,
+                        region: to_region,
+                        kind: to_kind,
+                        id: to_id,
+                    },
+                }
+            },
+        )
+        .collect::<SeedEdges>();
+    let missing = missing_seed_edges(expected, &actual);
+    if missing.is_empty() {
+        return Ok(());
+    }
+    Err(HarnessError::invalid(format!(
+        "sweep did not persist {} seeded edges: {}",
+        missing.len(),
+        missing
+            .iter()
+            .take(5)
+            .map(|edge| format!(
+                "{}/{}/{}/{} -{}-> {}/{}/{}/{}",
+                edge.from.account,
+                edge.from.region,
+                edge.from.kind,
+                edge.from.id,
+                edge.relation,
+                edge.to.account,
+                edge.to.region,
+                edge.to.kind,
+                edge.to.id
+            ))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )))
+}
+
+fn observed_endpoint(endpoint: &EdgeEndpoint, observed: &Keys) -> bool {
+    observed.get(&endpoint.kind).is_some_and(|identities| {
+        identities.contains(&(
+            endpoint.account.clone(),
+            endpoint.region.clone(),
+            endpoint.id.clone(),
+        ))
+    })
+}
+
+fn missing_seed_edges(expected: &SeedEdges, actual: &SeedEdges) -> Vec<SeedEdge> {
+    expected.difference(actual).cloned().collect()
+}
+
+fn oracle_edges(text: &str, resources: &Keys) -> Result<SeedEdges, HarnessError> {
+    text.lines()
+        .filter(|line| line.starts_with("edge\t"))
+        .try_fold(SeedEdges::new(), |mut edges, line| {
+            let fields = line.split('\t').collect::<Vec<_>>();
+            let ["edge", from_kind, from_id, relation, to_kind, to_id] = fields.as_slice() else {
+                return Err(HarnessError::invalid("malformed seed edge oracle row"));
+            };
+            let from = oracle_endpoint(resources, from_kind, from_id)?;
+            let to = oracle_endpoint(resources, to_kind, to_id)?;
+            let edge = SeedEdge {
+                from,
+                relation: (*relation).to_owned(),
+                to,
+            };
+            if !edges.insert(edge) {
+                return Err(HarnessError::invalid("duplicate seed edge oracle row"));
+            }
+            Ok(edges)
+        })
+}
+
+fn oracle_endpoint(resources: &Keys, kind: &str, id: &str) -> Result<EdgeEndpoint, HarnessError> {
+    let identities = resources
+        .get(kind)
+        .ok_or_else(|| HarnessError::invalid("seed edge endpoint kind is absent from oracle"))?;
+    let mut matches = identities
+        .iter()
+        .filter(|(_, _, candidate_id)| candidate_id.as_str() == id);
+    let Some((account, region, _)) = matches.next() else {
+        return Err(HarnessError::invalid(
+            "seed edge endpoint identity is absent from oracle",
+        ));
+    };
+    if matches.next().is_some() {
+        return Err(HarnessError::invalid(
+            "seed edge endpoint identity is ambiguous in oracle",
+        ));
+    }
+    Ok(EdgeEndpoint {
+        account: account.clone(),
+        region: region.clone(),
+        kind: kind.to_owned(),
+        id: id.to_owned(),
+    })
 }
 
 fn missing_observed_keys(expected: &Keys, observed: &Keys) -> Result<usize, HarnessError> {

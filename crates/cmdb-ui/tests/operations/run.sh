@@ -58,3 +58,17 @@ if grep -En 'static_text "(ACCOUNTS|Resource explorer)"' "$map_snapshot"; then
     echo "map focus should hide the facet rail and resource-explorer header" >&2
     exit 1
 fi
+
+# Text assertions alone also match offscreen labels. Check the bottom metric
+# against the captured compact viewport after toggling the age filter.
+awk '
+    /static_text "1,131"/ && $4 ~ /^[0-9]+,[0-9]+$/ {
+        split($4, xy, ",")
+        split($5, wh, "x")
+        visible = (xy[1] + wh[1] <= 955 && xy[2] + wh[2] <= 519)
+    }
+    END { if (!visible) exit 1 }
+' "$MAKEPAD_HAL_SNAPSHOTS/stale-compact.txt" || {
+    echo "Compact collection status clips the isolated record count" >&2
+    exit 1
+}

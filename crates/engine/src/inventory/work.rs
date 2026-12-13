@@ -42,6 +42,7 @@ pub struct WorkSpec {
     pub(in crate::inventory) context: Vec<u8>,
     pub(in crate::inventory) scope_member: Option<ResourceId>,
     pub(in crate::inventory) region_unavailable: bool,
+    early_start: bool,
 }
 
 impl WorkSpec {
@@ -76,7 +77,18 @@ impl WorkSpec {
             context: Vec::new(),
             scope_member: None,
             region_unavailable: false,
+            early_start: false,
         })
+    }
+
+    /// Schedule a serial root before ordinary roots only when it has no
+    /// completion history. The hint never changes a scope key or its inputs.
+    pub fn prioritize_cold_start(&mut self) {
+        self.early_start = true;
+    }
+
+    pub(super) fn early_start(&self) -> bool {
+        self.early_start
     }
 
     pub fn mark_scope_member(&mut self, member: ResourceId) {

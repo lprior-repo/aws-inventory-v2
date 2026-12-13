@@ -186,7 +186,7 @@ async fn reject_continuation<'a, 'catalog>(
     let response =
         json!({(items):[row(field, fresh),row(field, "")],(token_field):"must-not-commit"});
     let error = scenario
-        .apply(catalog, callable, lease, &request, response)
+        .apply(catalog, callable, lease.clone(), &request, response)
         .await
         .err()
         .ok_or("empty correlated continuation was committed")?;
@@ -199,11 +199,9 @@ async fn reject_continuation<'a, 'catalog>(
     let scenario = scenario.reopen(catalog).await?;
     assert_eq!(boundary_snapshot(&scenario).await?, before);
     assert_eq!(scenario.stored(child_kind).await?, saved);
-    let retry = scenario
-        .store
-        .claim(&scenario.sweep, 20_000, 10_000)
-        .await?
-        .ok_or("rejected continuation checkpoint was lost")?;
+    // PostgreSQL uses its own clock. Reopening alone cannot expire this lease.
+    scenario.store.release_lease(lease).await?;
+    let retry = scenario.claim().await?;
     assert_eq!(
         retry.scope().operation().as_str(),
         callable.operation_name()

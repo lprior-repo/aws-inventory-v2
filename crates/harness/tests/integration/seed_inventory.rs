@@ -1,3 +1,5 @@
+#[path = "seed_inventory/benchmark.rs"]
+mod benchmark;
 #[path = "seed_inventory/collection.rs"]
 mod collection;
 #[path = "seed_inventory/compute.rs"]
@@ -135,6 +137,23 @@ const FIXTURES: [Fixture; 17] = [
     CLOUDFRONT,
 ];
 
+#[test]
+fn native_seed_operations_are_present_in_checked_dispatch() -> TestResult {
+    for fixture in FIXTURES {
+        for step in (fixture.build)()?.steps() {
+            assert!(
+                inventory_sdk_services_harness::supports(&step.service, &step.operation)
+                    || inventory_sdk_services::supports(&step.service, &step.operation),
+                "{} requires {}.{}",
+                fixture.name,
+                step.service,
+                step.operation,
+            );
+        }
+    }
+    Ok(())
+}
+
 macro_rules! native_case {
     ($name:ident, $fixture:ident) => {
         #[tokio::test(flavor = "current_thread")]
@@ -220,6 +239,18 @@ async fn run_fixture(fixture: Fixture) -> TestResult {
     native.stop()
 }
 
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "opt-in PostgreSQL/emulator comparison of grouped and direct page commits"]
+async fn given_seeded_ecs_when_writer_modes_sweep_then_durable_results_and_exits_match()
+-> TestResult {
+    let _permit = NATIVE_SLOT.acquire().await?;
+    let native = NativeRuntime::start()?;
+    let oracle = seed_checked(&native, ECS).await?;
+    let result = collection::compare_writer_modes(&native, &oracle).await;
+    native.stop()?;
+    result
+}
+
 async fn seed_checked(native: &NativeRuntime, fixture: Fixture) -> TestResult<ScenarioSeedOracle> {
     let scenario =
         (fixture.build)().map_err(|error| format!("{} fixture: {error}", fixture.name))?;
@@ -236,6 +267,10 @@ async fn seed_checked(native: &NativeRuntime, fixture: Fixture) -> TestResult<Sc
 #[ignore = "requires INVENTORY_POSTGRES_URL and the pinned AWS emulator"]
 async fn given_all_native_seed_oracles_when_collector_sweeps_then_postgres_contains_every_exact_key_and_edge()
 -> TestResult {
+    run_seeded_sweep().await.map(|_| ())
+}
+
+async fn run_seeded_sweep() -> TestResult<benchmark::Report> {
     let _permit = NATIVE_SLOT.acquire().await?;
     let native = NativeRuntime::start()?;
     let mut oracles = Vec::with_capacity(FIXTURES.len());
@@ -244,6 +279,22 @@ async fn given_all_native_seed_oracles_when_collector_sweeps_then_postgres_conta
     }
     let landing_zone = load(include_str!("../../seeds/controltower.toml"))?;
     native.seed(landing_zone).await?;
-    collection::compare(&native, &oracles).await?;
-    native.stop()
+    let report = collection::compare(&native, &oracles).await;
+    native.stop()?;
+    report
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "opt-in strict 12-second emulator benchmark; requires INVENTORY_POSTGRES_URL and pinned emulator"]
+async fn given_all_native_seed_oracles_when_benchmark_gate_runs_then_full_sweep_finishes_under_budget()
+-> TestResult {
+    let report = run_seeded_sweep().await?;
+    println!("{}", report.to_json()?);
+    if !report.collector_complete {
+        return Err("strict emulator benchmark has incomplete scopes".into());
+    }
+    if !report.passed {
+        return Err(format!("strict emulator benchmark exceeded {} ns", report.budget_ns).into());
+    }
+    Ok(())
 }

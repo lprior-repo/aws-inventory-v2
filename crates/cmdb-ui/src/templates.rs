@@ -4,6 +4,8 @@ script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
+    // Inventory controls use a flat face. A single distance evaluation preserves
+    // their rounded border and animated states at desktop scale.
     let InventoryButton = ButtonFlatter{
         draw_bg +: {
             pixel: fn() {
@@ -35,19 +37,19 @@ script_mod! {
 
     mod.widgets.SectionLabel = Label{
         height: Fit
-        draw_text.color: theme.color_text_meta
+        draw_text.color: #a6b8c8
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
 
     mod.widgets.ColumnHead = Label{
         height: Fit
-        draw_text.color: theme.color_text_meta
+        draw_text.color: #a9bdcd
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
 
     mod.widgets.FieldKey = Label{
         height: Fit
-        draw_text.color: theme.color_text_meta
+        draw_text.color: #a6b8c8
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
 
@@ -59,6 +61,9 @@ script_mod! {
         draw_text.text_style: theme.font_code
     }
 
+    // Detail values that act as filters. Their text starts on the same column as
+    // the FieldKey/FieldValue labels (Label padding is 3) and ellipsizes inside
+    // the inspector instead of running past its edge.
     mod.widgets.DetailLink = InventoryButton{
         width: Fill height: 22
         margin: 0
@@ -102,6 +107,8 @@ script_mod! {
         draw_bg.color: theme.color_focus
     }
 
+    // Rail facet chips fill their row exactly (no vertical margin, which used to
+    // push the bottom border out of the 26px row) and ellipsize long values.
     mod.widgets.FilterChip = InventoryButton{
         width: Fill height: 26
         margin: 0
@@ -130,6 +137,7 @@ script_mod! {
         }
     }
 
+    // A checkbox whose mark box reads clearly on the dark rail in both states.
     mod.widgets.RailCheck = CheckBoxFlat{
         width: Fill height: 26
         padding: Inset{left: 2 right: 2 top: 0 bottom: 0}
@@ -192,7 +200,7 @@ script_mod! {
         padding: Inset{left: 8 right: 8 top: 0 bottom: 0}
         align: Align{x: 0.5 y: 0.5}
         draw_text +: {
-            color: theme.color_text_meta
+            color: #c1d0dc
             color_hover: theme.color_white
             color_down: theme.color_white
             text_style +: {font_size: theme.font_size_p}

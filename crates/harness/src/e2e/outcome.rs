@@ -29,8 +29,8 @@ impl CollectorExit {
 
     fn verify(self, summary: &str) -> Result<(), HarnessError> {
         match self {
-            Self::Complete => completed(summary, false),
-            Self::CompletedWithOutcomes => completed(summary, true),
+            Self::Complete => completed(summary, false, true),
+            Self::CompletedWithOutcomes => completed(summary, true, true),
             other => Err(HarnessError::invalid(format!(
                 "collector exit {other:?}; see stage log"
             ))),
@@ -43,12 +43,33 @@ pub fn accept(code: Option<i32>, summary: &str) -> Result<(), HarnessError> {
     CollectorExit::parse(code).verify(summary)
 }
 
-fn completed(summary: &str, has_outcomes: bool) -> Result<(), HarnessError> {
+/// Checks process completion and durable database evidence without requiring
+/// graph delivery, which may remain pending when no graph endpoint is supplied.
+pub fn accept_database(code: Option<i32>, summary: &str) -> Result<(), HarnessError> {
+    match CollectorExit::parse(code) {
+        CollectorExit::Complete => completed(summary, false, false),
+        CollectorExit::CompletedWithOutcomes => completed(summary, true, false),
+        other => Err(HarnessError::invalid(format!(
+            "collector exit {other:?}; see stage log"
+        ))),
+    }
+}
+
+fn completed(
+    summary: &str,
+    has_outcomes: bool,
+    require_graph_empty: bool,
+) -> Result<(), HarnessError> {
     for field in ["resource_writes", "rows"] {
         metric_value(summary, field)?;
     }
-    for field in ["partial", "work_remaining", "graph_pending"] {
+    for field in ["partial", "work_remaining"] {
         zero(summary, field)?;
+    }
+    if require_graph_empty {
+        zero(summary, "graph_pending")?;
+    } else {
+        metric_value(summary, "graph_pending")?;
     }
     let complete = metric_value(summary, "complete")?;
     if complete == 0 {

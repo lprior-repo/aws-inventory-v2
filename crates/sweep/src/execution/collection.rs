@@ -6,7 +6,9 @@ use std::time::Instant;
 const REQUEST_DEADLINE: Duration = Duration::from_secs(30);
 
 mod fleet;
+mod standalone;
 pub(super) use fleet::collect_shared;
+pub use standalone::{BootstrapCatalog, PreparedSweep};
 
 pub(super) struct Resources {
     context: Context,
@@ -30,17 +32,35 @@ pub(super) struct ResourcesOptions {
     pub executor: Option<ApiExecutor>,
 }
 
-impl Resources {
-    pub(super) async fn new(
-        config: &SweepConfig,
+/// Local-only setup. Keep the exact options with the client so discovery
+/// cannot accidentally use another endpoint, trust bundle or pool settings.
+pub struct StandaloneTransport {
+    config: SweepConfig,
+    http_client: SharedHttpClient,
+}
+
+impl StandaloneTransport {
+    pub async fn new(config: SweepConfig) -> Result<Self, SweepError> {
+        config.validate()?;
+        let http_options = transport_options(&config).await?;
+        let http_client = shared_http_client(http_options).map_err(SweepError::Api)?;
+        Ok(Self {
+            config,
+            http_client,
+        })
+    }
+
+    async fn bind(
+        self,
         credentials: &impl CredentialSource,
         cancellation: tokio_util::sync::CancellationToken,
-    ) -> Result<Self, SweepError> {
-        config.validate()?;
-        let http_options = transport_options(config, descriptors::soft_open_files()).await?;
-        let http_client = shared_http_client(http_options).map_err(SweepError::Api)?;
-        Self::with_http_client(
+    ) -> Result<(SweepConfig, Resources), SweepError> {
+        let Self {
             config,
+            http_client,
+        } = self;
+        let resources = Resources::build(
+            &config,
             credentials,
             ResourcesOptions {
                 http_client,
@@ -51,7 +71,20 @@ impl Resources {
                 executor: None,
             },
         )
-        .await
+        .await?;
+        Ok((config, resources))
+    }
+}
+
+impl Resources {
+    pub(super) async fn new(
+        config: &SweepConfig,
+        credentials: &impl CredentialSource,
+        cancellation: tokio_util::sync::CancellationToken,
+    ) -> Result<Self, SweepError> {
+        let transport = StandaloneTransport::new(config.clone()).await?;
+        let (_, resources) = transport.bind(credentials, cancellation).await?;
+        Ok(resources)
     }
 
     pub(super) async fn with_http_client(
@@ -200,63 +233,11 @@ impl Resources {
     }
 }
 
-pub(super) async fn collect(
-    catalog: &RuntimeCatalog<'_>,
-    store: &impl InventoryStore,
-    config: &SweepConfig,
-    credentials: &impl CredentialSource,
-    resources: &Resources,
-    progress: &Progress,
-    graph_pending: impl Future<Output = Result<u64, inventory_engine::inventory::StoreError>> + Send,
-) -> Result<SweepSummary, SweepError> {
-    resources
-        .metrics
-        .begin_collection(config.catalog_loaded_ms, config.phase_origin);
-    resources.context.register_successful_api_latency_services(
-        catalog.plans().iter().map(|plan| plan.service_name()),
-    );
-    let bootstrap = resources.bootstrap(catalog, config, credentials);
-    store.validate_runtime_catalog(catalog).await?;
-    let started = Instant::now();
-    let (sweep, account) = initialize(&bootstrap, store).await?;
-    let mut metrics = crate::SweepMetrics {
-        bootstrap_ms: elapsed_ms(started),
-        ..Default::default()
-    };
-    let context = context(bootstrap, store, account, resources.lease_ms, progress)?;
-    let mut summary = seed_and_drain(
-        &context,
-        &sweep,
-        &mut metrics,
-        discover_regions(&context),
-        "region count exceeds progress range",
-    )
-    .await?;
-    // The outbox is global, not account-local. A fleet takes one snapshot after
-    // its accounts settle instead of rescanning a growing outbox N times.
-    metrics.endpoint_absent_scopes = resources.metrics.known_absent_endpoints.skipped_scopes();
-    summary.graph_pending = graph_pending.await?;
-    resources.metrics.finished();
-    resources.complete(&mut metrics);
-    summary.metrics = metrics;
-    Ok(summary)
-}
-
-async fn initialize(
-    bootstrap: &BootstrapContext<'_, '_, impl CredentialSource>,
-    store: &impl InventoryStore,
-) -> Result<(SweepId, AccountId), SweepError> {
-    let account = bootstrap_account(bootstrap).await?;
-    let sweep = sweep_id(store, bootstrap.config, &account).await?;
-    store.create_sweep_manifest(&sweep, &account).await?;
-    Ok((sweep, account))
-}
-
 fn context<'a, 'catalog, C: CredentialSource, S: InventoryStore>(
     bootstrap: BootstrapContext<'a, 'catalog, C>,
     store: &'a S,
     account: AccountId,
-    lease_ms: i64,
+    resources: &'a Resources,
     progress: &'a Progress,
 ) -> Result<RuntimeContext<'a, 'catalog, C, S>, SweepError> {
     let consumers =
@@ -268,7 +249,7 @@ fn context<'a, 'catalog, C: CredentialSource, S: InventoryStore>(
         bootstrap,
         store,
         account,
-        lease_ms,
+        lease_ms: resources.lease_ms,
         endpoints: discovery::EndpointCache::default(),
         consumers: consumers.into(),
         page_slots: None,

@@ -12,6 +12,7 @@ use aws_smithy_runtime_api::client::{
             FinalizerInterceptorContextRef,
         },
     },
+    orchestrator::Metadata,
     runtime_components::RuntimeComponents,
 };
 use aws_smithy_types::config_bag::ConfigBag;
@@ -136,6 +137,60 @@ fn loopback_https_override(endpoint: &str) -> bool {
         })
 }
 
+// Only fixed Smithy labels for services in the inventory catalog. Dynamic
+// prefixes (notably bucket names) must retain their routing semantics.
+fn fixed_prefix(service: &str, prefix: &str) -> bool {
+    matches!(
+        (service, prefix),
+        ("IoTSiteWise", "api." | "data." | "monitor.")
+            | ("IoTTwinMaker" | "MWAA" | "WorkSpaces Thin Client", "api.")
+            | ("deadline", "management.")
+            | ("DevOps Agent", "cp." | "dp.")
+            | ("HealthLake", "datatransformation.")
+            | (
+                "Omics",
+                "analytics-" | "control-storage-" | "tags-" | "workflows-"
+            )
+            | (
+                "Location",
+                "cp.geofencing."
+                    | "cp.maps."
+                    | "cp.metadata."
+                    | "cp.places."
+                    | "cp.routes."
+                    | "cp.tracking."
+                    | "geofencing."
+                    | "metadata."
+                    | "tracking."
+            )
+    )
+}
+
+// S3 Control resolves the account subdomain itself, outside EndpointPrefix.
+// The signed account header still identifies the account on the emulator.
+fn local_control_uri(endpoint: &str, request: &str, account: &str) -> Option<String> {
+    if account.len() != 12
+        || !account.bytes().all(|byte| byte.is_ascii_digit())
+        || !loopback_https_override(endpoint)
+    {
+        return None;
+    }
+    let base = endpoint.parse::<Uri>().ok()?;
+    let mut parts = request.parse::<Uri>().ok()?.into_parts();
+    let authority = base.authority()?;
+    let suffix = parts
+        .authority
+        .as_ref()?
+        .as_str()
+        .strip_prefix(account)?
+        .strip_prefix('.')?;
+    if parts.scheme != base.scheme().cloned() || suffix != authority.as_str() {
+        return None;
+    }
+    parts.authority = Some(authority.clone());
+    Some(Uri::from_parts(parts).ok()?.to_string())
+}
+
 impl Intercept for ResponseCaptureInterceptor {
     fn name(&self) -> &'static str {
         "inventory-response-metadata-capture"
@@ -147,14 +202,32 @@ impl Intercept for ResponseCaptureInterceptor {
         _runtime_components: &RuntimeComponents,
         cfg: &mut ConfigBag,
     ) -> Result<(), BoxError> {
-        if cfg
-            .load::<EndpointPrefix>()
-            .is_some_and(|prefix| prefix.as_str() == "monitor.")
+        if let (Some(prefix), Some(metadata)) =
+            (cfg.load::<EndpointPrefix>(), cfg.load::<Metadata>())
+            && fixed_prefix(metadata.service(), prefix.as_str())
             && cfg
                 .load::<EndpointUrl>()
                 .is_some_and(|endpoint| loopback_https_override(&endpoint.0))
         {
             cfg.interceptor_state().unset::<EndpointPrefix>();
+        }
+        Ok(())
+    }
+
+    fn modify_before_signing(
+        &self,
+        context: &mut BeforeTransmitInterceptorContextMut<'_>,
+        _runtime_components: &RuntimeComponents,
+        cfg: &mut ConfigBag,
+    ) -> Result<(), BoxError> {
+        if cfg
+            .load::<Metadata>()
+            .is_some_and(|metadata| metadata.service() == "S3 Control")
+            && let Some(endpoint) = cfg.load::<EndpointUrl>()
+            && let Some(account) = context.request().headers().get("x-amz-account-id")
+            && let Some(uri) = local_control_uri(&endpoint.0, context.request().uri(), account)
+        {
+            context.request_mut().set_uri(uri)?;
         }
         Ok(())
     }
@@ -411,7 +484,111 @@ mod tests {
 
 #[cfg(test)]
 mod loopback_endpoint_tests {
-    use super::loopback_https_override;
+    use super::*;
+    use aws_smithy_runtime_api::client::{
+        interceptors::context::{Input, InterceptorContext},
+        orchestrator::HttpRequest,
+        runtime_components::RuntimeComponentsBuilder,
+    };
+
+    #[test]
+    fn before_signing_preserves_account_evidence_and_non_emulator_routing() -> Result<(), BoxError>
+    {
+        let (_, interceptor) = response_capture();
+        let runtime = RuntimeComponentsBuilder::for_tests()
+            .build()
+            .map_err(std::io::Error::other)?;
+        let original = "https://123456789012.127.0.0.1:8443/jobs?token=%2B";
+        for (service, endpoint, expected) in [
+            (
+                "S3 Control",
+                "https://127.0.0.1:8443",
+                "https://127.0.0.1:8443/jobs?token=%2B",
+            ),
+            ("S3", "https://127.0.0.1:8443", original),
+            ("S3 Control", "https://example.org", original),
+        ] {
+            let mut cfg = ConfigBag::base();
+            cfg.interceptor_state()
+                .store_put(Metadata::new("ListJobs", service));
+            cfg.interceptor_state()
+                .store_put(EndpointUrl(endpoint.to_owned()));
+            let mut request = HttpRequest::empty();
+            request.set_uri(original)?;
+            request
+                .headers_mut()
+                .try_insert("x-amz-account-id", "123456789012")?;
+            let mut context = InterceptorContext::new(Input::erase(()));
+            context.set_request(request);
+            let mut request = BeforeTransmitInterceptorContextMut::from(&mut context);
+            interceptor.modify_before_signing(&mut request, &runtime, &mut cfg)?;
+            crate::check_eq(request.request().uri(), expected)?;
+            crate::check_eq(
+                request.request().headers().get("x-amz-account-id"),
+                Some("123456789012"),
+            )?;
+        }
+        Ok(())
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn only_valid_accounts_rewrite_and_preserve_the_exact_path(
+            account in "[0-9]{10,14}|[a-z]{12}",
+            token in "[a-zA-Z0-9_-]{1,32}",
+            port in 1024_u16..=65535,
+        ) {
+            let endpoint = format!("https://127.0.0.1:{port}");
+            let path = format!("/jobs/%2F?token={token}%2B");
+            let request = format!("https://{account}.127.0.0.1:{port}{path}");
+            let expected = (account.len() == 12 && account.parse::<u64>().is_ok())
+                .then(|| format!("{endpoint}{path}"));
+            proptest::prop_assert_eq!(local_control_uri(&endpoint, &request, &account), expected);
+        }
+    }
+
+    #[test]
+    fn fixed_prefix_requires_the_modeled_service_and_literal() {
+        for (service, prefix) in [
+            ("IoTSiteWise", "monitor."),
+            ("Location", "cp.maps."),
+            ("Omics", "workflows-"),
+            ("deadline", "management."),
+            ("MWAA", "api."),
+        ] {
+            assert!(fixed_prefix(service, prefix));
+            assert!(!fixed_prefix("S3", prefix));
+            assert!(!fixed_prefix(service, "bucket."));
+        }
+    }
+
+    #[test]
+    fn control_rewrites_only_the_exact_loopback_origin_and_matching_account() {
+        let endpoint = "https://127.0.0.1:8443";
+        let request = "https://123456789012.127.0.0.1:8443/jobs?token=%2B";
+        let account = "123456789012";
+        assert_eq!(
+            local_control_uri(endpoint, request, account).as_deref(),
+            Some("https://127.0.0.1:8443/jobs?token=%2B")
+        );
+        assert_eq!(local_control_uri(endpoint, request, "123456789013"), None);
+        assert_eq!(
+            local_control_uri("https://127.0.0.1:8444", request, account),
+            None
+        );
+        assert_eq!(
+            local_control_uri(
+                "https://example.org",
+                "https://123456789012.example.org/jobs",
+                account
+            ),
+            None
+        );
+        assert_eq!(
+            local_control_uri(endpoint, "http://123456789012.127.0.0.1:8443/jobs", account),
+            None
+        );
+    }
 
     #[test]
     fn only_explicit_https_loopback_endpoints_qualify() {

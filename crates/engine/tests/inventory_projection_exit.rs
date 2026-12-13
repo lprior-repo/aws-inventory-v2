@@ -105,3 +105,308 @@ async fn given_deleted_resource_when_projecting_then_deletion_entry_is_sent() ->
     })
     .await
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and a fresh local INVENTORY_TEST_FALKORDB_PORT"]
+async fn failed_batch_commit_replays_all_delivered_nodes_without_duplicates() -> TestResult {
+    use inventory_engine::inventory::{ProjectionError, run_projection};
+    use inventory_graph::{GraphBackend, falkor::FalkorDb};
+
+    let port = std::env::var("INVENTORY_TEST_FALKORDB_PORT")?.parse::<std::num::NonZeroU16>()?;
+    let endpoint = format!("redis://127.0.0.1:{port}");
+    let mut connection = redis::Client::open(endpoint.as_str())?
+        .get_multiplexed_async_connection()
+        .await?;
+    let graphs: Vec<String> = redis::cmd("GRAPH.LIST")
+        .query_async(&mut connection)
+        .await?;
+    if !graphs.is_empty() {
+        return Err("the test requires an empty disposable graph server".into());
+    }
+    let graph = FalkorDb::connect(&endpoint, "inventory_ack_replay")?;
+    pages::run(async |store, pool, _| {
+        let expected = vec![key("thing-a")?, key("thing-b")?];
+        commit_sweep(
+            store,
+            "ack-retry",
+            vec![
+                observation("thing-a", [], Default::default())?,
+                observation("thing-b", [], Default::default())?,
+            ],
+            101,
+        )
+        .await?;
+        let before = store.drain_projection(10).await?;
+        assert_eq!(before.len(), 2);
+        // Fire only for one statement deleting both rows. Two independent
+        // per-resource transactions would silently pass this trigger.
+        sqlx::raw_sql(
+            "CREATE FUNCTION inventory.reject_pair() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN
+               IF (SELECT count(*) FROM removed) = 2 THEN
+                 RAISE EXCEPTION 'injected pair failure';
+               END IF;
+               RETURN NULL;
+             END $$;
+             CREATE TRIGGER reject_pair AFTER DELETE ON inventory.projection_outbox
+               REFERENCING OLD TABLE AS removed FOR EACH STATEMENT
+               EXECUTE FUNCTION inventory.reject_pair();",
+        )
+        .execute(pool)
+        .await?;
+        let failed = run_projection(store, &graph, 10).await;
+        assert!(
+            matches!(failed, Err(ProjectionError::Store(_))),
+            "{failed:?}"
+        );
+        let mut actual = graph.node_keys(None, 10).await?;
+        actual.sort_unstable();
+        assert_eq!(actual, expected);
+        assert_eq!(store.drain_projection(10).await?, before);
+        sqlx::query("DROP TRIGGER reject_pair ON inventory.projection_outbox")
+            .execute(pool)
+            .await?;
+        let delivered = run_projection(store, &graph, 10).await?;
+        assert_eq!(delivered.acknowledged, 2);
+        assert_eq!(delivered.pending, 0);
+        let mut actual = graph.node_keys(None, 10).await?;
+        actual.sort_unstable();
+        assert_eq!(actual, expected);
+        check_failed_prefix(store, pool, &graph).await
+    })
+    .await?;
+    let scale = FalkorDb::connect(&endpoint, "inventory_isolated_scale")?;
+    let connection = tokio::sync::Mutex::new(connection);
+    pages::run(async |store, pool, _| {
+        let mut connection = connection.lock().await;
+        check_isolated_scale(store, pool, &scale, &mut connection).await
+    })
+    .await
+}
+
+// Break the second snapshot read after a real graph write. The third entry
+// must not reach the graph before a successful retry of the second.
+async fn check_failed_prefix(
+    store: &PgStore,
+    pool: &sqlx::PgPool,
+    graph: &inventory_graph::falkor::FalkorDb,
+) -> TestResult {
+    use inventory_engine::inventory::{ProjectionError, StoreError, run_projection};
+    use inventory_graph::GraphBackend;
+
+    let mut expected = vec![key("thing-a")?, key("thing-b")?];
+    let observations = ["new-a", "new-b", "new-c"]
+        .map(|id| observation(id, [], Default::default()))
+        .into_iter()
+        .collect::<TestResult<Vec<_>>>()?;
+    commit_sweep(store, "ack-prefix", observations, 201).await?;
+    let pending = store.drain_projection(10).await?;
+    let [first, second, third] = pending.as_slice() else {
+        return Err("expected three new projections".into());
+    };
+    let bad_id = second
+        .key
+        .as_ref()
+        .ok_or("missing resource key")?
+        .id
+        .as_str();
+    let hash: Vec<u8> =
+        sqlx::query_scalar("SELECT content_hash FROM inventory.resources WHERE id=$1")
+            .bind(bad_id)
+            .fetch_one(pool)
+            .await?;
+    sqlx::query("UPDATE inventory.resources SET content_hash=decode('00','hex') WHERE id=$1")
+        .bind(bad_id)
+        .execute(pool)
+        .await?;
+    let result = run_projection(store, graph, 10).await;
+    assert!(matches!(
+        result,
+        Err(ProjectionError::Store(StoreError::Invalid(
+            "resource content hash length"
+        )))
+    ));
+    assert_eq!(
+        store.drain_projection(10).await?,
+        [second.clone(), third.clone()]
+    );
+    expected.push(first.key.clone().ok_or("missing prefix key")?);
+    expected.sort_unstable();
+    let mut actual = graph.node_keys(None, 10).await?;
+    actual.sort_unstable();
+    assert_eq!(actual, expected);
+
+    sqlx::query("UPDATE inventory.resources SET content_hash=$2 WHERE id=$1")
+        .bind(bad_id)
+        .bind(hash)
+        .execute(pool)
+        .await?;
+    let report = run_projection(store, graph, 10).await?;
+    assert_eq!((report.acknowledged, report.pending), (2, 0));
+    expected.push(second.key.clone().ok_or("missing failed key")?);
+    expected.push(third.key.clone().ok_or("missing suffix key")?);
+    expected.sort_unstable();
+    let mut actual = graph.node_keys(None, 10).await?;
+    actual.sort_unstable();
+    assert_eq!(actual, expected);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "PostgreSQL diagnostic comparing durable acknowledgement costs"]
+async fn compare_single_and_grouped_projection_acknowledgements() -> TestResult {
+    use std::time::Instant;
+
+    pages::run(async |store, _, _| {
+        let observations = (0..1000)
+            .map(|n| observation(&format!("item-{n:04}"), [], Default::default()))
+            .collect::<TestResult<Vec<_>>>()?;
+        commit_sweep(store, "ack-cost", observations, 101).await?;
+        let pending = store.drain_projection(1000).await?;
+        let acks = pending
+            .into_iter()
+            .map(|entry| {
+                Ok(ProjectionAck::new(
+                    entry.key.ok_or("unexpected rebuild")?,
+                    entry.revision,
+                )?)
+            })
+            .collect::<TestResult<Vec<_>>>()?;
+        assert_eq!(acks.len(), 1000);
+        assert_eq!(store.ack_projection_batch(&[]).await?, 0);
+        let mut oversized = acks.clone();
+        oversized.push(acks.first().ok_or("missing first row")?.clone());
+        assert!(store.ack_projection_batch(&oversized).await.is_err());
+        assert_eq!(store.projection_state().await?.pending, 1000);
+        let (individual, grouped) = acks.split_at_checked(500).ok_or("missing cohort")?;
+        let start = Instant::now();
+        for ack in individual {
+            assert_eq!(store.ack_projection(ack.clone()).await?, 1);
+        }
+        let singles = start.elapsed();
+        let start = Instant::now();
+        assert_eq!(store.ack_projection_batch(grouped).await?, 500);
+        let batch = start.elapsed();
+        assert_eq!(store.projection_state().await?.pending, 0);
+        eprintln!(
+            "PostgreSQL acknowledgements per 500 rows, individual {singles:?}, grouped {batch:?}"
+        );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn isolated_projection_requires_clean_endpoints_in_the_same_snapshot() -> TestResult {
+    pages::run(async |store, pool, _| {
+        let observations = ["alone", "from", "to", "tagged"]
+            .map(|id| observation(id, [], Default::default()))
+            .into_iter()
+            .collect::<TestResult<Vec<_>>>()?;
+        commit_sweep(store, "isolation-guard", observations, 101).await?;
+        let (alone, from, to, tagged) = (key("alone")?, key("from")?, key("to")?, key("tagged")?);
+        let ordered = store.isolated_resources(&[&to, &from, &alone]).await?;
+        assert_eq!(
+            ordered.iter().map(|r| &r.key).collect::<Vec<_>>(),
+            [&to, &from, &alone]
+        );
+        sqlx::raw_sql(
+            "INSERT INTO inventory.tags SELECT account,region,kind,id,'team','cloud'
+             FROM inventory.resources WHERE id='tagged';
+             INSERT INTO inventory.edges SELECT a.account,a.region,a.kind,a.id,
+                 b.account,b.region,b.kind,b.id,'references','test'
+             FROM inventory.resources a CROSS JOIN inventory.resources b
+             WHERE a.id='from' AND b.id='to';",
+        )
+        .execute(pool)
+        .await?;
+        let absent = key("absent")?;
+        for other in [&from, &to, &tagged, &absent] {
+            assert!(store.isolated_resources(&[&alone, other]).await?.is_empty());
+        }
+        assert_eq!(store.isolated_resources(&[&alone]).await?.len(), 1);
+        assert!(store.isolated_resources(&[]).await.is_err());
+        assert!(store.isolated_resources(&[&alone; 65]).await.is_err());
+        Ok(())
+    })
+    .await
+}
+
+async fn check_isolated_scale(
+    store: &PgStore,
+    pool: &sqlx::PgPool,
+    graph: &inventory_graph::falkor::FalkorDb,
+    connection: &mut redis::aio::MultiplexedConnection,
+) -> TestResult {
+    use inventory_engine::inventory::run_projection;
+    use inventory_graph::{GraphBackend, NodeRow};
+    use std::time::Instant;
+
+    let observations = (0..1000)
+        .map(|n| observation(&format!("fast-{n:04}"), [], Default::default()))
+        .collect::<TestResult<Vec<_>>>()?;
+    commit_sweep(store, "isolated-scale", observations, 101).await?;
+    let name = "owner's db \\ λ";
+    sqlx::query("UPDATE inventory.resources SET name=$1 WHERE id='fast-0001'")
+        .bind(name)
+        .execute(pool)
+        .await?;
+    let start = Instant::now();
+    let delivered = run_projection(store, graph, 1000).await?;
+    eprintln!(
+        "1,000 isolated resources, projection through durable acknowledgement {:?}",
+        start.elapsed()
+    );
+    assert_eq!((delivered.acknowledged, delivered.pending), (1000, 0));
+    let mut actual = graph.node_keys(None, 1001).await?;
+    actual.sort_unstable();
+    let expected = (0..1000)
+        .map(|n| key(&format!("fast-{n:04}")))
+        .collect::<TestResult<Vec<_>>>()?;
+    assert_eq!(actual, expected);
+
+    let value: redis::Value = redis::cmd("GRAPH.RO_QUERY")
+        .arg("inventory_isolated_scale")
+        .arg("MATCH (n:Resource {id:'fast-0001'}) RETURN n.name,n.content_hash")
+        .query_async(connection)
+        .await?;
+    let digest: String = sqlx::query_scalar(
+        "SELECT encode(content_hash,'hex') FROM inventory.resources WHERE id='fast-0001'",
+    )
+    .fetch_one(pool)
+    .await?;
+    let redis::Value::Array(parts) = value else {
+        return Err("graph reply missing".into());
+    };
+    assert_eq!(
+        parts.get(1),
+        Some(&redis::Value::Array(vec![redis::Value::Array(vec![
+            redis::Value::BulkString(name.as_bytes().to_vec()),
+            redis::Value::BulkString(digest.into_bytes())
+        ])]))
+    );
+
+    // An existing key in either position must prevent the entire CREATE.
+    let old = NodeRow {
+        key: key("fast-0001")?,
+        name: None,
+        content_hash: [0; 32],
+    };
+    let new = NodeRow {
+        key: key("never-insert")?,
+        name: None,
+        content_hash: [1; 32],
+    };
+    assert!(
+        !graph
+            .try_create_isolated(&[old.clone(), new.clone()])
+            .await?
+    );
+    assert!(!graph.try_create_isolated(&[new.clone(), old]).await?);
+    assert!(!graph.try_create_isolated(&[new.clone(), new]).await?);
+    let mut unchanged = graph.node_keys(None, 1001).await?;
+    unchanged.sort_unstable();
+    assert_eq!(unchanged, expected);
+    Ok(())
+}

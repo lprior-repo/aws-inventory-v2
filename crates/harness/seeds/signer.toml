@@ -11,7 +11,7 @@ identity = "arn"
 "platformId" = "AWSLambda-SHA384-ECDSA"
 
 [[step]]
-id = "bucket"
+id = "setup_bucket"
 service = "s3"
 operation = "CreateBucket"
 kind = ""

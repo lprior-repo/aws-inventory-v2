@@ -1,4 +1,5 @@
 pub mod inspect;
+mod isolated;
 use crate::cypher::Direction;
 use crate::{
     EdgeKey, EdgeRow, GraphBackend, GraphError, GraphLimits, GraphNeighborhood, MAX_QUERY_BYTES,
@@ -198,6 +199,10 @@ impl GraphBackend for FalkorDb {
     ) -> Result<crate::TagAffiliations, GraphError> {
         let tags = crate::tags::TagRead::new(key, limit)?;
         tags.execute(&mut self.read_session().await?).await
+    }
+
+    async fn try_create_isolated(&self, nodes: &[NodeRow]) -> Result<bool, GraphError> {
+        self.create_new(nodes).await
     }
 
     async fn upsert_node(&self, row: &NodeRow) -> Result<(), GraphError> {

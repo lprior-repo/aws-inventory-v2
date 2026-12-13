@@ -95,6 +95,44 @@ fn decode(row: PgRow) -> Result<PendingProjection, StoreError> {
     })
 }
 
+/// One revision fence and durable commit per delivered prefix. A crash before
+/// commit replays the prefix. A writer that won the fence keeps its newer row.
+pub(super) async fn ack_batch(store: &PgStore, acks: &[ProjectionAck]) -> Result<u64, StoreError> {
+    if acks.is_empty() {
+        return Ok(0);
+    }
+    if acks.len() > usize::from(crate::inventory::MAX_PROJECTION_BATCH) {
+        return Err(StoreError::Invalid("projection ack batch exceeds bounds"));
+    }
+    let mut keys = Vec::with_capacity(acks.len());
+    let mut revisions = Vec::with_capacity(acks.len());
+    for ack in acks {
+        let key = ack.key.as_ref().ok_or(StoreError::Invalid(
+            "rebuild requires a separate acknowledgement",
+        ))?;
+        if ack.revision < 1 {
+            return Err(StoreError::Invalid("projection revision must be positive"));
+        }
+        keys.push(resource_bytes(key)?);
+        revisions.push(ack.revision);
+    }
+    let mut tx = store.pool.begin().await?;
+    lock_revision(&mut tx).await?;
+    let affected = sqlx::query(
+        "DELETE FROM projection_outbox AS p
+         USING UNNEST($1::bytea[], $2::bigint[]) AS sent(resource_key, revision)
+         WHERE NOT p.full_rebuild AND p.resource_key = sent.resource_key
+           AND p.revision = sent.revision",
+    )
+    .bind(keys)
+    .bind(revisions)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    tx.commit().await?;
+    Ok(affected)
+}
+
 pub(super) async fn ack(
     store: &PgStore,
     ack: ProjectionAck,

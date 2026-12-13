@@ -36,7 +36,6 @@ async fn execute(arguments: &[String]) -> Result<(), ProbeError> {
     let http_client = shared_http_client(HttpClientOptions {
         extra_ca_pem: Some(ca_bundle),
         connect_timeout: Duration::from_secs(10),
-        max_connections: 4_096,
         pool_idle_timeout: Some(Duration::from_secs(55)),
         max_idle_per_host: 64,
         ..HttpClientOptions::default()

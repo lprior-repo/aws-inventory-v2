@@ -301,27 +301,42 @@ fn started(event: &ProgressEvent) {
 }
 
 fn ordered_tail(events: &[ProgressEvent], summary: SweepSummary) {
+    // The two nonempty claims must report the parent and then both children.
+    // An empty refill probe only produces a snapshot while work is in flight.
+    // try_claim polls completions during the probe, and drain_ready can settle
+    // both children before the next probe, so snapshots can race the commits.
+    let complete = || ProgressEvent::Scope {
+        outcome: ScopeOutcome::Complete,
+    };
+    assert_eq!(events.first(), Some(&queue()));
+    let mut committed = Vec::new();
+    let mut children_admitted = false;
+    for event in events {
+        if matches!(event, ProgressEvent::Queue { .. }) {
+            if committed.len() == 3 {
+                assert_eq!(event, &queue_children());
+                children_admitted = true;
+            } else {
+                assert!(matches!(committed.len(), 0 | 1 | 5));
+                assert_eq!(event, &queue());
+            }
+        } else {
+            if committed.len() == 3 {
+                assert!(children_admitted);
+            }
+            committed.push(event.clone());
+        }
+    }
     assert_eq!(
-        events,
-        &[
-            queue(),
-            queue(),
+        committed,
+        [
             discovery_page(),
             discovery_page(),
-            ProgressEvent::Scope {
-                outcome: ScopeOutcome::Complete
-            },
-            queue_children(),
-            queue_children(),
+            complete(),
             page(),
-            ProgressEvent::Scope {
-                outcome: ScopeOutcome::Complete
-            },
-            queue(),
+            complete(),
             page(),
-            ProgressEvent::Scope {
-                outcome: ScopeOutcome::Complete
-            },
+            complete(),
             ProgressEvent::Finished {
                 summary: Box::new(summary),
             },
@@ -375,7 +390,21 @@ async fn control_unread_capacity_one_never_blocks_collection() -> TestResult {
     )
     .await??;
     assert_eq!(summary.rows, 2);
-    assert_eq!(summary.metrics.progress_dropped, 13);
+    assert_eq!(summary.outcomes.complete, 3);
+    // Started occupies the only slot. All pages, scopes, Finished and
+    // both admissions must be dropped, plus at most one report per empty
+    // probe. The exact per-send counter is exercised in the unit test.
+    assert_eq!(summary.metrics.pages, 4);
+    assert_eq!(
+        summary
+            .metrics
+            .claim_calls
+            .checked_sub(summary.metrics.claim_empty),
+        Some(2)
+    );
+    const MANDATORY: u64 = 4 + 3 + 1 + 2;
+    let possible = MANDATORY.saturating_add(summary.metrics.claim_empty);
+    assert!((MANDATORY..=possible).contains(&summary.metrics.progress_dropped));
     started(&receiver.try_recv()?);
     store.close().await;
     database.finish().await?;

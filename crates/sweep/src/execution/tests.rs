@@ -9,6 +9,17 @@ mod support;
 use super::*;
 
 #[test]
+fn missing_dispatch_reports_the_exact_catalog_operation() -> Result<(), SweepError> {
+    validate_sdk_operation("ec2", "DescribeInstances")?;
+    assert!(matches!(
+        validate_sdk_operation("ec2", "MissingOperation"),
+        Err(SweepError::MissingSdkOperation { service, operation })
+            if service == "ec2" && operation == "MissingOperation"
+    ));
+    Ok(())
+}
+
+#[test]
 fn account_scope_is_scheduled_once_at_home_region() -> Result<(), Box<dyn std::error::Error>> {
     let home = RegionId::parse("us-east-1")?;
     let regions = vec![

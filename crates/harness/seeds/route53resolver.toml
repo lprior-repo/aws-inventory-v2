@@ -11,7 +11,7 @@ identity = "FirewallDomainList.Arn"
 "Name" = "inventory-thin-route53resolver"
 
 [[step]]
-id = "vpc"
+id = "setup_vpc"
 service = "ec2"
 operation = "CreateVpc"
 kind = ""
@@ -19,34 +19,34 @@ kind = ""
 CidrBlock = "10.85.0.0/16"
 
 [[step]]
-id = "subnet_a"
+id = "setup_subnet_a"
 service = "ec2"
 operation = "CreateSubnet"
 kind = ""
 [step.input]
-VpcId = { from = "vpc", path = "Vpc.VpcId" }
+VpcId = { from = "setup_vpc", path = "Vpc.VpcId" }
 CidrBlock = "10.85.0.0/24"
 AvailabilityZone = "us-east-1a"
 
 [[step]]
-id = "subnet_b"
+id = "setup_subnet_b"
 service = "ec2"
 operation = "CreateSubnet"
 kind = ""
 [step.input]
-VpcId = { from = "vpc", path = "Vpc.VpcId" }
+VpcId = { from = "setup_vpc", path = "Vpc.VpcId" }
 CidrBlock = "10.85.1.0/24"
 AvailabilityZone = "us-east-1b"
 
 [[step]]
-id = "security_group"
+id = "setup_security_group"
 service = "ec2"
 operation = "CreateSecurityGroup"
 kind = ""
 [step.input]
 GroupName = "inventory-thin-resolver"
 Description = "Inventory seed resolver endpoint"
-VpcId = { from = "vpc", path = "Vpc.VpcId" }
+VpcId = { from = "setup_vpc", path = "Vpc.VpcId" }
 
 [[step]]
 id = "resolver_endpoint"
@@ -57,8 +57,8 @@ identity = "ResolverEndpoint.Arn"
 CreatorRequestId = "inventory-thin-resolver-endpoint"
 Name = "inventory-thin-endpoint"
 Direction = "OUTBOUND"
-SecurityGroupIds = [{ from = "security_group", path = "GroupId" }]
-IpAddresses = [{ SubnetId = { from = "subnet_a", path = "Subnet.SubnetId" } }, { SubnetId = { from = "subnet_b", path = "Subnet.SubnetId" } }]
+SecurityGroupIds = [{ from = "setup_security_group", path = "GroupId" }]
+IpAddresses = [{ SubnetId = { from = "setup_subnet_a", path = "Subnet.SubnetId" } }, { SubnetId = { from = "setup_subnet_b", path = "Subnet.SubnetId" } }]
 
 [[step]]
 id = "resolver_rule"
@@ -81,7 +81,7 @@ identity = "ResolverRuleAssociation.Id"
 [step.input]
 Name = "inventory-thin-rule-association"
 ResolverRuleId = { from = "resolver_rule", path = "ResolverRule.Id" }
-VPCId = { from = "vpc", path = "Vpc.VpcId" }
+VPCId = { from = "setup_vpc", path = "Vpc.VpcId" }
 
 [[step]]
 id = "firewall_group"
@@ -101,7 +101,7 @@ identity = "FirewallRuleGroupAssociation.Arn"
 CreatorRequestId = "inventory-thin-firewall-association"
 Name = "inventory-thin-firewall-association"
 FirewallRuleGroupId = { from = "firewall_group", path = "FirewallRuleGroup.Id" }
-VpcId = { from = "vpc", path = "Vpc.VpcId" }
+VpcId = { from = "setup_vpc", path = "Vpc.VpcId" }
 Priority = 110
 
 [[step]]
@@ -110,7 +110,7 @@ operation = "UpdateResolverDnssecConfig"
 kind = "AWS::Route53Resolver::ResolverDNSSECConfig"
 identity = "ResolverDNSSECConfig.Id"
 [step.input]
-ResourceId = { from = "vpc", path = "Vpc.VpcId" }
+ResourceId = { from = "setup_vpc", path = "Vpc.VpcId" }
 Validation = "ENABLE"
 
 [[step]]
@@ -146,7 +146,7 @@ kind = "AWS::Route53Resolver::ResolverQueryLoggingConfigAssociation"
 identity = "ResolverQueryLogConfigAssociation.Id"
 [step.input]
 ResolverQueryLogConfigId = { from = "query_log", path = "ResolverQueryLogConfig.Id" }
-ResourceId = { from = "vpc", path = "Vpc.VpcId" }
+ResourceId = { from = "setup_vpc", path = "Vpc.VpcId" }
 
 [[step]]
 id = "site"
@@ -157,7 +157,7 @@ kind = ""
 Name = "inventory-thin-resolver-site"
 
 [[step]]
-id = "outpost"
+id = "setup_outpost"
 service = "outposts"
 operation = "CreateOutpost"
 kind = ""
@@ -176,4 +176,4 @@ CreatorRequestId = "inventory-thin-outpost-resolver"
 Name = "inventory-thin-outpost"
 InstanceCount = 4
 PreferredInstanceType = "m5.large"
-OutpostArn = { from = "outpost", path = "Outpost.OutpostArn" }
+OutpostArn = { from = "setup_outpost", path = "Outpost.OutpostArn" }

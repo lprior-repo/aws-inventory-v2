@@ -368,7 +368,7 @@ fn route53_signing_key_joins_the_native_kms_arn_across_regions() -> TestResult {
 #[test]
 fn route53_dnssec_emits_distinct_dnssec_and_key_resources_with_exact_leased_parent_rules()
 -> TestResult {
-    let map = SOURCE.compile(&Exceptions::builtin())?;
+    let map = baseline_map()?;
     assert_eq!(
         map.operations()
             .iter()

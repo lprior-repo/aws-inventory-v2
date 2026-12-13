@@ -11,8 +11,7 @@ EXTENDS Naturals, FiniteSets, TLC
 
 CONSTANT MaxSweeps
 
-\* Guarded = FALSE: code as written. TRUE: hypothetical fix in which rows observed
-\* in the current sweep are survivors and are never forced to missing_complete=2.
+\* TRUE matches deletion.rs TREE and SOURCES. FALSE replays the old cascade.
 CONSTANT Guarded
 
 R  == {"r1", "r2"}                       \* resources (r1 is the parent of scope s1)
@@ -98,22 +97,21 @@ Drain(o, pre, ob) ==
         RootsP == {r \in R : resU[r] /\ \A s \in S : rowU[<<r, s>>] => missover[<<r, s>>] = 2}
         \* TREE (deletion.rs:19): candidates = roots + children linked to a candidate parent
         Cand == RootsP \cup {c \in R : \E s \in S : linkU[<<c, s>>] /\ ParentS[s] \in RootsP}
-        \* survivors (deletion.rs:18): live row, and no link to a candidate parent
+        \* survivors (deletion.rs:18): current observations and rows lacking complete prefix authority survive
         Base == {c \in Cand : \E s \in S :
                     rowU[<<c, s>>] /\ missover[<<c, s>>] < 2
-                    /\ (~linkU[<<c, s>>] \/ ParentS[s] \notin Cand \/ (Guarded /\ <<c, s>> \in ob))}
+                    /\ (~linkU[<<c, s>>] \/ ParentS[s] \notin Cand \/ (Guarded /\ (<<c, s>> \in ob \/ ~auth[s])))}
         Surv == Base \cup {c \in Cand : \E s \in S :
                     linkU[<<c, s>>] /\ ParentS[s] \in Base
                     /\ rowU[<<c, s>>] /\ missover[<<c, s>>] < 2}
         D == Cand \ Surv                               \* retire keys
         \* SOURCES (deletion.rs:22-23): first arm = missing>=2 completed this sweep
         \* (SQL also joins resource_facets on source_key; the join is not modeled,
-        \* see README); second arm = children of retired parents, regardless of their
-        \* own state (the SQL has no facet join and no observed/authority check).
+        \* see README). Second arm uses unobserved, authoritative child scopes.
         SRC1 == {p \in completed : missover[p] >= 2 /\ p[1] \notin D}
         SRC2 == {p \in LinkPairs : linkU[p] /\ ParentS[p[2]] \in D /\ p[1] \notin D /\ rowU[p]
                                    /\ ~(Guarded /\ p \in ob)
-                                   /\ (~Guarded \/ o[p[2]] = "complete")}
+                                   /\ (~Guarded \/ auth[p[2]])}
         SRC  == SRC1 \cup SRC2
         \* deletion.rs:65: greatest(missing_complete, 2) on every source row, no observed check
         missF == [p \in Pairs |->
@@ -138,7 +136,7 @@ Drain(o, pre, ob) ==
                  ELSE refRes
         \* safety ghost: a deleted resource that still had a live row in a non-complete scope
         blockedNew == {r \in D : \E s \in S :
-                          rowU[<<r, s>>] /\ o[s] /= "complete" /\ missover[<<r, s>>] < 2}
+                          rowU[<<r, s>>] /\ ~(o[s] = "complete" /\ pre[s]) /\ missover[<<r, s>>] < 2}
         doneNew == \A s \in S : o[s] /= "unworked" => o[s] = "complete"
     IN  /\ sweep < MaxSweeps
         /\ \A p \in ob : o[p[2]] /= "unworked"

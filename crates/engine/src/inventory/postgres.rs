@@ -37,14 +37,36 @@ pub struct PgStore {
     pub(crate) config: PgWriteConfig,
 }
 
+/// A read-only readiness check. Keep the connection for the later catalog
+/// check or initialization, once the caller has validated its inputs.
+pub struct PgStoreProbe {
+    pool: PgPool,
+    config: PgWriteConfig,
+    ready: bool,
+}
+
+impl PgStoreProbe {
+    pub fn is_ready(&self) -> bool {
+        self.ready
+    }
+
+    pub async fn open_or_create(
+        self,
+        catalog: &crate::inventory::CompleteCatalog<'_>,
+    ) -> Result<PgStore, StoreError> {
+        if self.ready {
+            return PgStore::open_pool(self.pool, self.config, catalog).await;
+        }
+        let registry = SchemaRegistry::from_complete(catalog)?;
+        PgStore::initialize(self.pool, registry, self.config).await
+    }
+}
+
 impl PgStore {
-    /// Returns the open store for a fully initialized schema. An interrupted
-    /// initialization returns `None` so callers `create` (which resumes it).
-    pub async fn is_ready(
+    pub async fn probe(
         url: &DatabaseUrl,
         config: PgWriteConfig,
-        local_catalog: &RuntimeCatalog<'_>,
-    ) -> Result<Option<Self>, StoreError> {
+    ) -> Result<PgStoreProbe, StoreError> {
         let pool = connection::connect(url, config).await?;
         let state = match schema::state(&pool).await {
             Ok(state) => state,
@@ -53,22 +75,28 @@ impl PgStore {
                 return Err(error);
             }
         };
-        if state != schema::SchemaState::Ready {
-            pool.close().await;
+        Ok(PgStoreProbe {
+            pool,
+            config,
+            ready: state == schema::SchemaState::Ready,
+        })
+    }
+
+    /// Returns the open store for a fully initialized schema. An interrupted
+    /// initialization returns `None` so callers `create` (which resumes it).
+    pub async fn is_ready(
+        url: &DatabaseUrl,
+        config: PgWriteConfig,
+        local_catalog: &RuntimeCatalog<'_>,
+    ) -> Result<Option<Self>, StoreError> {
+        let probe = Self::probe(url, config).await?;
+        if !probe.is_ready() {
+            probe.pool.close().await;
             return Ok(None);
         }
-        let registry = match reopen(&pool, local_catalog).await {
-            Ok(registry) => registry,
-            Err(error) => {
-                pool.close().await;
-                return Err(error);
-            }
-        };
-        Ok(Some(Self {
-            pool,
-            registry,
-            config,
-        }))
+        Self::open_pool(probe.pool, config, local_catalog)
+            .await
+            .map(Some)
     }
 
     pub async fn create(
@@ -76,7 +104,14 @@ impl PgStore {
         registry: SchemaRegistry,
         config: PgWriteConfig,
     ) -> Result<Self, StoreError> {
-        let pool = connection::connect(url, config).await?;
+        Self::initialize(connection::connect(url, config).await?, registry, config).await
+    }
+
+    async fn initialize(
+        pool: PgPool,
+        registry: SchemaRegistry,
+        config: PgWriteConfig,
+    ) -> Result<Self, StoreError> {
         match schema::initialize(&pool, &registry).await {
             Ok(()) => Ok(Self {
                 pool,
@@ -119,7 +154,19 @@ impl PgStore {
         config: PgWriteConfig,
         local_catalog: &RuntimeCatalog<'_>,
     ) -> Result<Self, StoreError> {
-        let pool = connection::connect(url, config).await?;
+        Self::open_pool(
+            connection::connect(url, config).await?,
+            config,
+            local_catalog,
+        )
+        .await
+    }
+
+    async fn open_pool(
+        pool: PgPool,
+        config: PgWriteConfig,
+        local_catalog: &RuntimeCatalog<'_>,
+    ) -> Result<Self, StoreError> {
         let registry = match reopen(&pool, local_catalog).await {
             Ok(registry) => registry,
             Err(error) => {

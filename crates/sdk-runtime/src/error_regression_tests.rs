@@ -67,13 +67,13 @@ fn raw_unmodeled_error_body_preserves_service_code_and_message()
     let error =
         SdkError::<TestModeledError, HttpResponse>::service_error(TestModeledError, response);
     let mapped = map_sdk_error(&error);
-    assert_eq!(mapped.service_code.as_deref(), Some("UnsupportedOperation"));
-    assert_eq!(mapped.service_message(), "not served");
-    assert_eq!(
-        mapped.message,
-        "AWS service failure: NotSupported (UnsupportedOperation): not served"
-    );
-    assert_eq!(mapped.kind, SdkErrorKind::UnsupportedType);
+    crate::check_eq(mapped.service_code.as_deref(), Some("UnsupportedOperation"))?;
+    crate::check_eq(mapped.service_message(), "not served")?;
+    crate::check_eq(
+        mapped.message.as_str(),
+        "AWS service failure: NotSupported (UnsupportedOperation): not served",
+    )?;
+    crate::check_eq(mapped.kind, SdkErrorKind::UnsupportedType)?;
     Ok(())
 }
 
@@ -89,17 +89,17 @@ fn malformed_forbidden_error_body_keeps_access_denied_classification()
         response,
     );
     let mapped = map_sdk_error(&error);
-    assert_eq!(mapped.kind, SdkErrorKind::Denied);
-    assert_eq!(
-        mapped.message,
-        "HTTP 403 Forbidden: invalid response: service error JSON is not an object"
-    );
-    assert_eq!(
+    crate::check_eq(mapped.kind, SdkErrorKind::Denied)?;
+    crate::check_eq(
+        mapped.message.as_str(),
+        "HTTP 403 Forbidden: invalid response: service error JSON is not an object",
+    )?;
+    crate::check_eq(
         mapped.into_api_error(),
         ApiError::Denied(
-            "HTTP 403 Forbidden: invalid response: service error JSON is not an object".to_owned()
-        )
-    );
+            "HTTP 403 Forbidden: invalid response: service error JSON is not an object".to_owned(),
+        ),
+    )?;
     Ok(())
 }
 
@@ -158,8 +158,10 @@ fn unmodeled_aws_route_rejections_are_unsupported_but_generic_not_found_is_not()
             response,
         );
         let mapped = map_sdk_error(&error);
-        assert_eq!(mapped.kind, kind, "{status} {body}");
-        assert_eq!(mapped.service_code.as_deref(), code, "{status} {body}");
+        crate::check_eq(mapped.kind, kind)
+            .map_err(|error| std::io::Error::other(format!("{status} {body} {error}")))?;
+        crate::check_eq(mapped.service_code.as_deref(), code)
+            .map_err(|error| std::io::Error::other(format!("{status} {body} {error}")))?;
     }
     Ok(())
 }
@@ -168,23 +170,26 @@ fn unmodeled_aws_route_rejections_are_unsupported_but_generic_not_found_is_not()
 fn malformed_retry_after_is_ignored_and_large_delay_is_clamped()
 -> Result<(), Box<dyn std::error::Error>> {
     let invalid = mapped_throttle("later")?;
-    assert_eq!(invalid.kind, SdkErrorKind::Throttled);
-    assert_eq!(invalid.retry_after, None);
-    assert!(matches!(invalid.into_api_error(), ApiError::Throttled(_)));
+    crate::check_eq(invalid.kind, SdkErrorKind::Throttled)?;
+    crate::check_eq(invalid.retry_after, None)?;
+    crate::check_eq(
+        matches!(invalid.into_api_error(), ApiError::Throttled(_)),
+        true,
+    )?;
 
     let large = mapped_throttle("301")?;
-    assert_eq!(
+    crate::check_eq(
         large.retry_after,
-        Some(RetryAfter::Delay(Duration::from_secs(300)))
-    );
+        Some(RetryAfter::Delay(Duration::from_secs(300))),
+    )?;
     match large.into_api_error() {
         ApiError::RetryAfter {
             kind,
             retry_after: RetryAfter::Delay(duration),
             ..
         } => {
-            assert_eq!(kind, RetryKind::Throttled);
-            assert_eq!(duration, Duration::from_secs(300));
+            crate::check_eq(kind, RetryKind::Throttled)?;
+            crate::check_eq(duration, Duration::from_secs(300))?;
         }
         other => return Err(format!("expected throttled retry, got {other:?}").into()),
     }
@@ -243,4 +248,42 @@ fn response_body_limit_failure_is_permanent() {
     let connector =
         ConnectorError::other(Box::new(crate::BodyLimitError::TooLarge { limit: 3 }), None);
     assert_eq!(dispatch_error(connector), SdkErrorKind::Permanent);
+}
+
+proptest::proptest! {
+    // Misclassifying a resource 404 as an undeployed API drops an entire scope.
+    // Only the exact one-field message envelope may identify a missing route.
+    #[test]
+    fn resource_context_prevents_route_inference(
+        id in "[A-Za-z0-9_-]{1,64}",
+        marker in proptest::sample::select(vec![
+            "Unknown Operation",
+            "No method found matching route.",
+            "<UnknownOperationException/>",
+        ]),
+    ) {
+        let body = serde_json::json!({"message": marker, "resourceId": id});
+        let response = HttpResponse::new(StatusCode::try_from(404_u16)?, SdkBody::from(body.to_string()));
+        let error = SdkError::<TestModeledError, HttpResponse>::response_error(
+            std::io::Error::other("decode failed"), response,
+        );
+        let mapped = map_sdk_error(&error);
+        proptest::prop_assert_eq!(mapped.kind, SdkErrorKind::Permanent);
+        proptest::prop_assert_eq!(mapped.service_code, None);
+    }
+
+    #[test]
+    fn near_miss_route_signatures_preserve_resource_failure(
+        suffix in "[A-Za-z0-9!./-]{1,32}",
+        prefix in proptest::bool::ANY,
+    ) {
+        let body = if prefix { format!("{suffix}Unknown Operation") } else { format!("Unknown Operation{suffix}") };
+        let response = HttpResponse::new(StatusCode::try_from(404_u16)?, SdkBody::from(body));
+        let error = SdkError::<TestModeledError, HttpResponse>::response_error(
+            std::io::Error::other("decode failed"), response,
+        );
+        let mapped = map_sdk_error(&error);
+        proptest::prop_assert_eq!(mapped.kind, SdkErrorKind::Permanent);
+        proptest::prop_assert_eq!(mapped.service_code, None);
+    }
 }

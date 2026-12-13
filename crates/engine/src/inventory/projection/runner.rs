@@ -8,8 +8,8 @@ mod tags;
 #[path = "runner/tests.rs"]
 mod tests;
 use crate::inventory::{
-    PendingProjection, ProjectionAck, ProjectionDelivery, ProjectionIdentity,
-    ProjectionSnapshotRead, ProjectionStore, StoreError,
+    MAX_PROJECTION_BATCH as MAX_BATCH, PendingProjection, ProjectionAck, ProjectionDelivery,
+    ProjectionIdentity, ProjectionSnapshotRead, ProjectionStore, StoreError,
 };
 use futures_util::{StreamExt, TryStreamExt, stream};
 use inventory_core::inventory::ResourceKey;
@@ -18,7 +18,6 @@ use rebuild::*;
 use tags::project_tags;
 use thiserror::Error;
 
-const MAX_BATCH: u16 = 1000;
 const MAX_REBUILD_PAGES: usize = 10_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,45 +148,98 @@ async fn deliver_entries<S: ProjectionStore, G: GraphBackend>(
     batch_limit: u16,
     acknowledged: u64,
 ) -> Result<ProjectionReport, ProjectionError> {
-    let (acknowledged, offline) = stream::iter(pending)
-        .filter(|entry| std::future::ready(!entry.full_rebuild))
-        .map(Ok::<_, ProjectionError>)
-        .try_fold(
-            (acknowledged, false),
-            |(acknowledged, offline), entry| async move {
-                if offline {
-                    return Ok((acknowledged, offline));
-                }
-                match deliver_entry(store, client, &entry, batch_limit).await {
-                    Ok(applied) => Ok((acknowledged.saturating_add(applied), false)),
-                    Err(EntryError::Offline) => Ok((acknowledged, true)),
-                    Err(EntryError::Projection(error)) => Err(error),
-                    Err(EntryError::Store(error)) => Err(ProjectionError::Store(error)),
-                }
-            },
-        )
-        .await?;
-    pending_report(store, acknowledged, offline, false).await
+    // Preserve graph order. A failed entry and its suffix must remain replayable.
+    // A crash before the single commit replays at most one bounded drain.
+    let mut sent = Vec::with_capacity(pending.len());
+    let result = deliver_groups(store, client, &pending, batch_limit, &mut sent).await;
+    let applied = store.ack_projection_batch(&sent).await?;
+    let offline = match result {
+        Ok(()) => false,
+        Err(EntryError::Offline) => true,
+        Err(EntryError::Projection(error)) => return Err(error),
+        Err(EntryError::Store(error)) => return Err(ProjectionError::Store(error)),
+    };
+    pending_report(store, acknowledged.saturating_add(applied), offline, false).await
+}
+
+async fn deliver_groups<S: ProjectionStore, G: GraphBackend>(
+    store: &S,
+    client: &G,
+    pending: &[PendingProjection],
+    batch_limit: u16,
+    sent: &mut Vec<ProjectionAck>,
+) -> Result<(), EntryError> {
+    for group in pending.chunks(inventory_graph::MAX_ISOLATED_NODES) {
+        if try_create_group(store, client, group).await? {
+            for entry in group {
+                let key = entry
+                    .key
+                    .clone()
+                    .ok_or(ProjectionError::InvalidConfiguration)?;
+                sent.push(ProjectionAck::new(key, entry.revision)?);
+            }
+        } else {
+            for entry in group.iter().filter(|entry| !entry.full_rebuild) {
+                sent.push(deliver_entry(store, client, entry.clone(), batch_limit).await?);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Fresh, unrelated nodes can be inserted together. No lookahead may cross
+/// a delete, a rebuild, a missing resource, or an entry needing reconciliation.
+async fn try_create_group<S: ProjectionStore, G: GraphBackend>(
+    store: &S,
+    client: &G,
+    entries: &[PendingProjection],
+) -> Result<bool, EntryError> {
+    if entries.len() < 2
+        || entries
+            .iter()
+            .any(|e| e.deleted || e.full_rebuild || e.revision < 1)
+    {
+        return Ok(false);
+    }
+    let keys = entries
+        .iter()
+        .map(|entry| {
+            entry
+                .key
+                .as_ref()
+                .ok_or(ProjectionError::InvalidConfiguration)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let resources = store.isolated_resources(&keys).await?;
+    if resources.is_empty() {
+        return Ok(false);
+    }
+    if resources.len() != keys.len() || resources.iter().zip(keys).any(|(row, key)| &row.key != key)
+    {
+        return Err(ProjectionError::Query.into());
+    }
+    let nodes = resources.into_iter().map(node_row).collect::<Vec<_>>();
+    client
+        .try_create_isolated(&nodes)
+        .await
+        .map_err(entry_graph_error)
 }
 
 async fn deliver_entry<S: ProjectionStore, G: GraphBackend>(
     store: &S,
     client: &G,
-    entry: &PendingProjection,
+    entry: PendingProjection,
     batch_limit: u16,
-) -> Result<u64, EntryError> {
-    let key = entry.key.as_ref().ok_or(EntryError::Projection(
+) -> Result<ProjectionAck, EntryError> {
+    let key = entry.key.ok_or(EntryError::Projection(
         ProjectionError::InvalidConfiguration,
     ))?;
     if entry.deleted {
-        client.delete_node(key).await.map_err(entry_graph_error)?;
+        client.delete_node(&key).await.map_err(entry_graph_error)?;
     } else {
-        deliver_resource(store, client, key, batch_limit).await?;
+        deliver_resource(store, client, &key, batch_limit).await?;
     }
-    store
-        .ack_projection(ProjectionAck::new(key.clone(), entry.revision)?)
-        .await
-        .map_err(EntryError::Store)
+    Ok(ProjectionAck::new(key, entry.revision)?)
 }
 
 async fn deliver_resource<S: ProjectionStore, G: GraphBackend>(

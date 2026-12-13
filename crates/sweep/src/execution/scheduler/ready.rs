@@ -116,6 +116,13 @@ async fn ready_error_stops_refill_and_all_admitted_pages_drain() {
 
 #[tokio::test(start_paused = true)]
 async fn claim_resolving_after_page_error_does_not_admit_more_work() -> Result<(), SweepError> {
+    verify_failed_refill(&[0, 1]).await?;
+    // A one-slot reservation while a successor occupies the other slot
+    // reproduces the shortest counterexample in the unguarded TLA+ model.
+    verify_failed_refill(&[1]).await
+}
+
+async fn verify_failed_refill(initial: &[u8]) -> Result<(), SweepError> {
     let claiming = &tokio::sync::Notify::new();
     let recorded = &tokio::sync::Notify::new();
     let claims = &Cell::new(0_usize);
@@ -133,7 +140,7 @@ async fn claim_resolving_after_page_error_does_not_admit_more_work() -> Result<(
                     match call {
                         0 => {
                             assert_eq!(limit, 2);
-                            Ok(vec![0_u8, 1])
+                            Ok(initial.to_vec())
                         }
                         1 => {
                             assert_eq!(limit, 1);
@@ -159,7 +166,7 @@ async fn claim_resolving_after_page_error_does_not_admit_more_work() -> Result<(
             |_| {
                 let count = completed.get() + 1;
                 completed.set(count);
-                if count == 2 {
+                if count == initial.len() {
                     recorded.notify_one();
                 }
             },
@@ -172,7 +179,42 @@ async fn claim_resolving_after_page_error_does_not_admit_more_work() -> Result<(
         Err(SweepError::Operation("first page error"))
     ));
     assert_eq!(claims.get(), 2);
-    assert_eq!(completed.get(), 2);
-    assert_eq!(*admitted.borrow(), vec![0, 1]);
+    assert_eq!(completed.get(), initial.len());
+    assert_eq!(*admitted.borrow(), initial);
+    Ok(())
+}
+
+#[tokio::test]
+async fn standalone_admits_all_ready_work_across_claim_batches() -> Result<(), SweepError> {
+    const READY: u16 = 4_097;
+    let issued = &Cell::new(0_u16);
+    let admitted = &Cell::new(0_u16);
+    let width = crate::execution::shared::scheduler_width(None);
+    let summary = run(
+        width,
+        || true,
+        |limit| {
+            assert_eq!(limit, 256);
+            let start = issued.get();
+            let end = start.saturating_add(limit).min(READY);
+            issued.set(end);
+            async move { Ok((start..end).collect()) }
+        },
+        |_| {
+            admitted.set(admitted.get().saturating_add(1));
+            async {
+                // Ready claims win the biased select over these completions.
+                // A page or socket ceiling would start draining too soon.
+                assert_eq!(admitted.get(), READY);
+                Ok(SweepSummary {
+                    resource_writes: 1,
+                    ..SweepSummary::default()
+                })
+            }
+        },
+        |_| {},
+    )
+    .await?;
+    assert_eq!(summary.resource_writes, u64::from(READY));
     Ok(())
 }

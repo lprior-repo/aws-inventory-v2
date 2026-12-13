@@ -100,7 +100,6 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
                 "fleet page slots exceed semaphore capacity",
             ));
         }
-        let connections = super::connection_limit(descriptors::soft_open_files());
         validate_shared_transport(
             options.response_body_limit,
             options.idle_timeout,
@@ -109,7 +108,6 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
         let http_options = http_client_options(
             options.idle_timeout,
             options.idle_per_host,
-            connections,
             options.ca_bundle.as_deref(),
         )
         .await?;
@@ -293,7 +291,7 @@ pub(super) struct PageSlots {
 }
 
 impl PageSlots {
-    fn new(capacity: usize) -> Self {
+    pub(in crate::execution) fn new(capacity: usize) -> Self {
         Self {
             semaphore: Arc::new(Semaphore::new(capacity)),
             capacity,
@@ -303,6 +301,12 @@ impl PageSlots {
     pub(super) fn semaphore(&self) -> &Arc<Semaphore> {
         &self.semaphore
     }
+}
+
+/// No allocation is sized from this value. Standalone workers claim until
+/// the queue is empty. Only fleet workers share a configured page budget.
+pub(super) fn scheduler_width(slots: Option<&PageSlots>) -> usize {
+    slots.map_or(usize::MAX, |pages| pages.capacity)
 }
 
 const CLAIM_BATCH: u16 = 16;
@@ -321,6 +325,9 @@ pub(super) async fn reserve(
         ));
     }
     let Some(slots) = slots else {
+        if executor.is_cancelled() {
+            return Err(inventory_engine::limiter::ApiError::Cancelled.into());
+        }
         return Ok(Reservation {
             permit: None,
             count: requested,
@@ -343,9 +350,8 @@ pub(super) async fn reserve(
     {
         permit.merge(more);
     }
-    // Each claim takes the store's global lease lock. Claiming one scope per
-    // freed slot made that lock the sweep's bottleneck, so a saturated budget
-    // briefly waits for a batch, capped at the fixed fleet capacity.
+    // A saturated fleet briefly coalesces claims to limit contention
+    // across accounts.
     let missing = target.saturating_sub(permit.num_permits());
     if missing != 0 {
         let missing = u32::try_from(missing)
@@ -439,6 +445,31 @@ mod tests {
         Ok(())
     }
 
+    #[tokio::test]
+    async fn account_cancellation_is_local_while_page_capacity_is_shared()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let slots = PageSlots::new(1);
+        let first_executor = ApiExecutor::new(ExecutorConfig::default())?;
+        let second_executor = ApiExecutor::new(ExecutorConfig::default())?;
+
+        let first = reserve(Some(&slots), 1, &first_executor).await?;
+        let waiting = reserve(Some(&slots), 1, &second_executor);
+        tokio::pin!(waiting);
+        assert!(futures_util::poll!(&mut waiting).is_pending());
+        assert_eq!(slots.semaphore().available_permits(), 0);
+
+        first_executor.cancel();
+        assert!(!second_executor.is_cancelled());
+        drop(first);
+
+        let second = waiting.await?;
+        assert_eq!(second.count, 1);
+        assert_eq!(slots.semaphore().available_permits(), 0);
+        drop(second);
+        assert_eq!(slots.semaphore().available_permits(), 1);
+        Ok(())
+    }
+
     #[tokio::test(start_paused = true)]
     async fn cancellation_returns_permits_held_during_coalescing()
     -> Result<(), Box<dyn std::error::Error>> {
@@ -495,6 +526,18 @@ mod tests {
             drop(reservation);
             assert_eq!(slots.semaphore().available_permits(), usize::from(capacity));
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn standalone_admission_keeps_the_full_claim_batch_without_a_semaphore()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let executor = ApiExecutor::new(ExecutorConfig::default())?;
+        let reservation = reserve(None, 256, &executor).await?;
+        assert_eq!(reservation.count, 256);
+        assert!(reservation.permit.is_none());
+        executor.cancel();
+        assert!(reserve(None, 1, &executor).await.is_err());
         Ok(())
     }
 }

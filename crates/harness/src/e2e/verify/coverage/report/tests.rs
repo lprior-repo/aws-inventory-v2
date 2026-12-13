@@ -61,3 +61,21 @@ fn given_seed_matrix_file_when_reported_then_rejection_is_joined_and_unknown_ste
     );
     Ok(())
 }
+
+#[test]
+fn full_seed_matrix_identifies_setup_and_observed_resources_unambiguously() -> TestResult {
+    let workspace = crate::e2e::workspace_root();
+    let catalog = workspace.join("catalog/aws-api.catalog");
+    let seeds = workspace.join("crates/harness/seeds");
+    let coverage = Coverage::load(&catalog, &seeds, &[])?;
+    let steps = &coverage.steps;
+    assert_eq!(
+        steps.get("ec2\tCreateVpc\tvpc").map(String::as_str),
+        Some("AWS::EC2::VPC")
+    );
+    assert_eq!(
+        steps.get("ec2\tCreateVpc\tsetup_vpc").map(String::as_str),
+        Some("")
+    );
+    Ok(())
+}

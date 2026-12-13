@@ -61,7 +61,7 @@ name = "inventory-thin-saml"
 samlOptions = { metadata = '<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://inventory.example.com/idp"><IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://inventory.example.com/sso"/></IDPSSODescriptor></EntityDescriptor>' }
 
 [[step]]
-id = "endpoint_vpc"
+id = "setup_endpoint_vpc"
 service = "ec2"
 operation = "CreateVpc"
 kind = ""
@@ -69,12 +69,12 @@ kind = ""
 CidrBlock = "10.77.0.0/16"
 
 [[step]]
-id = "endpoint_subnet"
+id = "setup_endpoint_subnet"
 service = "ec2"
 operation = "CreateSubnet"
 kind = ""
 [step.input]
-VpcId = { from = "endpoint_vpc", path = "Vpc.VpcId" }
+VpcId = { from = "setup_endpoint_vpc", path = "Vpc.VpcId" }
 CidrBlock = "10.77.0.0/24"
 AvailabilityZone = "us-east-1a"
 
@@ -85,5 +85,5 @@ kind = "AWS::OpenSearchServerless::VpcEndpoint"
 identity = "createVpcEndpointDetail.id"
 [step.input]
 name = "inventory-thin-endpoint"
-vpcId = { from = "endpoint_vpc", path = "Vpc.VpcId" }
-subnetIds = [{ from = "endpoint_subnet", path = "Subnet.SubnetId" }]
+vpcId = { from = "setup_endpoint_vpc", path = "Vpc.VpcId" }
+subnetIds = [{ from = "setup_endpoint_subnet", path = "Subnet.SubnetId" }]

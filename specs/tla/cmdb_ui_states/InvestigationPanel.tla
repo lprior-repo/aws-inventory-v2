@@ -2,31 +2,33 @@
 (***************************************************************************
 Model of the investigation record panel.
 
-Source: crates/cmdb-ui/src/investigate.rs
-  PanelState enum                              investigate.rs:329-338
-  InvestigationPanel fields                    investigate.rs:340-380
-  set_database_url (reload on change)          investigate.rs:383-394
-  set_resource (reload on change)              investigate.rs:396-406
-  reload (generation bump, state, request)     investigate.rs:408-430
-  poll (generation-gated event handling)       investigate.rs:432-486
-      Cleared 440-443, Loaded 444-463, Missing 464-471, Failed 472-480, stale 481
-  request_read (ensure_reader, Loading)        investigate.rs:536-551
-Source: crates/cmdb-ui/src/investigate/worker.rs
+Current source: crates/cmdb-ui/src/investigate.rs (state transitions) and investigate/ui.rs (DSL)
+  PanelState enum                              investigate.rs
+  InvestigationPanel fields                    investigate.rs
+  set_database_url (reload on change)          investigate.rs
+  set_resource (reload on change)              investigate.rs
+  reload (generation bump, state, request)     investigate.rs
+  poll (generation-gated event handling)       investigate.rs
+      Cleared, Loaded, Missing, Failed, and stale-generation branches in poll
+  request_read (ensure_reader, Loading)        investigate.rs
+Reader source: crates/cmdb-ui/src/investigate/worker.rs (worker protocol)
   ReaderEvent enum                             worker.rs:21-
-  InvestigationReader::start (spawn .ok())     worker.rs:45-57 (spawn 48-51)
+  InvestigationReader::start (spawn Result)    worker.rs:45-57
   request (watch::send_replace: latest wins)   worker.rs:59-68
   drain                                        worker.rs:70-72
-  run(): runtime build failure -> Failed{gen 0}, select! on receiver.changed()
-                                               worker.rs:150-303 (failure 155-164)
+  run(): runtime build failure -> Stopped; select! on receiver.changed()
+                                               worker.rs:150-303
   publish                                      worker.rs:305-309
 
-DeathMode "startup" models PR #259 (cdc4e05): each fresh reader can
-start, fail synchronously to spawn, or publish an unversioned startup Stop
+DeathMode "startup" models the current failure paths: reader creation can
+fail synchronously, or a started reader can publish an unversioned Stop
 before accepting requests. Poll consumes Stop from the current reader,
-clears that reader, and reports failure only if a node is selected.
-A later reload can try again. Later thread panic/disconnect is not modeled.
+clears that reader, and reports failure only if a node is selected. A later
+reload can try again. An unexpected thread panic/disconnect is handled by
+the code but is not represented as a separate transition here.
 
-Historical DeathMode values model two ways the reader can stop working before answering:
+Historical DeathMode values preserve two pre-fix failure traces; they are not
+reachable through the current startup API:
   "gen0"   : tokio runtime build fails inside the thread; it publishes
              Failed{generation: 0} and exits (worker.rs run(), first branch).
   "silent" : thread spawn fails (spawn(...).ok() -> join = None); nothing ever
@@ -80,7 +82,7 @@ ReaderStart(r) ==
   ELSE IF DeathMode = "silent" THEN "dead"
   ELSE "alive"
 
-(* reload(): investigate.rs:408-430, with request_read (536-551) *)
+(* reload(): investigate.rs, with request_read (536-551) *)
 ReloadWith(n, u) ==
   /\ gen < MaxGen
   /\ gen' = gen + 1
@@ -96,10 +98,10 @@ ReloadWith(n, u) ==
        /\ reader' = IF r = "spawn-error" THEN "none" ELSE r
   /\ UNCHANGED <<recNode, recValue, working, events>>
 
-(* set_database_url, investigate.rs:383-394: reload only on change *)
+(* set_database_url, investigate.rs: reload only on change *)
 SetUrl(u) == /\ u # url /\ ReloadWith(node, u)
 
-(* set_resource, investigate.rs:396-406: reload only on change *)
+(* set_resource, investigate.rs: reload only on change *)
 SetResource(n) == /\ n # node /\ ReloadWith(n, url)
 
 (* worker run(): picks up the newest request; a newer one replaces (cancels) the
@@ -128,7 +130,7 @@ RuntimeFail ==
                          gen |-> 0, node |-> "none"]}
   /\ UNCHANGED <<state, node, url, gen, hasRec, recNode, recValue, pending, working>>
 
-(* poll(): investigate.rs:432-486. Events whose generation is not current are ignored. *)
+(* poll(): investigate.rs. Events whose generation is not current are ignored. *)
 PollStop(e) ==
   /\ e \in events /\ e.kind = "Stopped"
   /\ reader = "dead"

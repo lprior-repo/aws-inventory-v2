@@ -44,12 +44,13 @@ mod test_store;
 
 pub use control::{ProgressEvent, SweepControl};
 pub use credentials::CredentialSource;
-pub use execution::{
-    AccountQuotaState, AccountSweepSummary, ResumeMode, SharedSweep, SharedSweepConfig,
-    SweepTarget, resolve_account, run, validate_sdk_catalog,
-};
 #[cfg(feature = "memory-shadow")]
 pub use execution::run_fresh_collection;
+pub use execution::{
+    AccountQuotaState, AccountSweepSummary, BootstrapCatalog, PreparedSweep, ResumeMode,
+    SharedSweep, SharedSweepConfig, StandaloneTransport, SweepTarget, resolve_account, run,
+    validate_sdk_catalog,
+};
 pub use inventory_engine::limiter::BucketLimit;
 pub use metrics::{SlowScopeMetric, SweepMetrics, SweepPhaseTiming};
 pub use probe::{
@@ -138,6 +139,10 @@ impl ScopeOutcomes {
 pub enum SweepError {
     #[error("invalid sweep configuration: {0}")]
     InvalidConfig(&'static str),
+    #[error(
+        "runtime catalog operation {service}:{operation} has no generated AWS SDK client. Rebuild the catalog and check the SDK dispatch sources against the same model revision"
+    )]
+    MissingSdkOperation { service: String, operation: String },
     #[error(
         "invalid sweep configuration: --idle-timeout-ms (INVENTORY_SWEEP_IDLE_TIMEOUT_MS) \
          was {millis}; allowed range is {min_ms}..={max_ms} ms"

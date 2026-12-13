@@ -446,3 +446,16 @@ fn region_exclusions_drain_without_counting_as_incomplete() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn cold_chain_precedes_hash_order_and_keeps_priority_on_expiry() -> TestResult {
+    let mut queue = fixture(4, 10, 8_192)?;
+    let mut chain = work(&queue, "AA", None)?;
+    chain.prioritize_cold_start();
+    let ordinary = work(&queue, "Z", None)?;
+    queue.seed(&[ordinary.clone(), chain.clone()])?;
+    assert_eq!(claim_one(&mut queue, 1)?.scope(), chain.scope());
+    assert_eq!(claim_one(&mut queue, 21)?.scope(), chain.scope());
+    assert_eq!(claim_one(&mut queue, 22)?.scope(), ordinary.scope());
+    Ok(())
+}

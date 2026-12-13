@@ -54,7 +54,7 @@ endpointConfiguration = { types = ["PRIVATE"] }
 securityPolicy = "TLS_1_2"
 
 [[step]]
-id = "vpc"
+id = "setup_vpc"
 service = "ec2"
 operation = "CreateVpc"
 kind = ""
@@ -62,17 +62,17 @@ kind = ""
 CidrBlock = "10.93.0.0/16"
 
 [[step]]
-id = "subnet"
+id = "setup_subnet"
 service = "ec2"
 operation = "CreateSubnet"
 kind = ""
 [step.input]
-VpcId = { from = "vpc", path = "Vpc.VpcId" }
+VpcId = { from = "setup_vpc", path = "Vpc.VpcId" }
 CidrBlock = "10.93.0.0/24"
 AvailabilityZone = "us-east-1a"
 
 [[step]]
-id = "load_balancer"
+id = "setup_load_balancer"
 service = "elastic-load-balancing-v2"
 operation = "CreateLoadBalancer"
 kind = ""
@@ -80,7 +80,7 @@ kind = ""
 Name = "inventory-seed-rest"
 Type = "network"
 Scheme = "internal"
-Subnets = [{ from = "subnet", path = "Subnet.SubnetId" }]
+Subnets = [{ from = "setup_subnet", path = "Subnet.SubnetId" }]
 
 [[step]]
 id = "vpc_link"
@@ -89,7 +89,7 @@ kind = "AWS::ApiGateway::VpcLink"
 identity = "id"
 [step.input]
 name = "inventory-seed-rest"
-targetArns = [{ from = "load_balancer", path = "LoadBalancers.0.LoadBalancerArn" }]
+targetArns = [{ from = "setup_load_balancer", path = "LoadBalancers.0.LoadBalancerArn" }]
 
 [[step]]
 id = "vpc_endpoint"
@@ -97,10 +97,10 @@ service = "ec2"
 operation = "CreateVpcEndpoint"
 kind = ""
 [step.input]
-VpcId = { from = "vpc", path = "Vpc.VpcId" }
+VpcId = { from = "setup_vpc", path = "Vpc.VpcId" }
 VpcEndpointType = "Interface"
 ServiceName = "com.amazonaws.us-east-1.execute-api"
-SubnetIds = [{ from = "subnet", path = "Subnet.SubnetId" }]
+SubnetIds = [{ from = "setup_subnet", path = "Subnet.SubnetId" }]
 
 [[step]]
 id = "domain_access"

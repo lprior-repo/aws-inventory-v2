@@ -1,5 +1,6 @@
 mod edges;
 mod resources;
+pub(super) use resources::isolated;
 mod tags;
 
 use super::PgStore;

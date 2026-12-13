@@ -244,6 +244,19 @@ impl DatabaseSnapshot {
         Ok(self.inner.lod_summary().await?)
     }
 
+    pub async fn scope_freshness_matching_before(
+        &mut self,
+        now_ms: i64,
+        limit: usize,
+        query: &ScopeFreshnessQuery,
+        before_ms: Option<i64>,
+    ) -> Result<ScopeFreshnessReport, ViewError> {
+        Ok(self
+            .inner
+            .scope_freshness_matching_before(now_ms, limit, query, before_ms)
+            .await?)
+    }
+
     pub async fn scope_freshness_matching(
         &mut self,
         now_ms: i64,

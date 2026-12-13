@@ -33,7 +33,11 @@ pub struct App {
     #[rust]
     view_mode: ViewMode,
     #[rust]
-    workspace_chrome_state: Option<(ViewMode, bool)>,
+    workspace_chrome_state: Option<(ViewMode, bool, bool, bool)>,
+    #[rust]
+    compact_layout: bool,
+    #[rust]
+    compact_inspector_open: bool,
     #[rust]
     map_focus: bool,
     #[rust]

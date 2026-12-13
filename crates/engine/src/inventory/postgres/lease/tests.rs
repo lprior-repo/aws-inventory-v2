@@ -34,7 +34,7 @@ async fn postgres_candidate_claim_uses_md5_uuid_priority_before_encoded_scope() 
                 bindings bytea NOT NULL, context bytea NOT NULL, state bigint NOT NULL,
                 generation bigint NOT NULL, authority_generation bigint NOT NULL,
                 authority_complete bigint NOT NULL, lease_until bigint NOT NULL,
-                last_complete bigint NOT NULL, PRIMARY KEY(sweep_id,scope_key))",
+                last_complete bigint NOT NULL, early_start boolean NOT NULL DEFAULT false, PRIMARY KEY(sweep_id,scope_key))",
         )
         .execute(&mut conn)
         .await?;

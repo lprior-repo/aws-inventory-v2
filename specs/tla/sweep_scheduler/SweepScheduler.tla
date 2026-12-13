@@ -10,7 +10,11 @@ Source (line numbers are the code as read):
                                                  test-only intent (page holds writer mutex)
 
 Modelled: one scheduler (one worker). The store queue is abstract: Q leases are
-available, Q = Q0 + enq - n. A claim returns min(want, Q) leases.
+available, Q = Q0 + enq - n. A positive page reservation may be smaller
+than want, including while another worker stages a continuation. A successful
+claim returns min(grant, Q) leases. Fleet workers use the shared page budget.
+Standalone has no semaphore or admission ceiling. It requests a store batch
+of up to 256 leases whenever work may remain. MaxPages bounds only the model.
 Pages run through run -> (fail | hold -> ok/err). A page holds the writer mutex
 from acquire to commit; a claim resolves only while the writer is free.
 Pages make progress only while the scheduler is polling them
@@ -20,12 +24,13 @@ inside try_claim's select and run's await / drain_ready.
 EXTENDS Naturals, FiniteSets, TLC
 
 CONSTANTS
+  Standalone,
   C,      \* concurrency (scheduler.rs:95 `concurrency`); model: 2
   Q0,     \* leases initially available in the store; model: 3
   RejectAfterError, \* reject a returned claim after the first recorded error
   MaxEnq  \* max new work items any page may enqueue in total (bounds the state space); model: 2
 
-ASSUME C \in Nat \ {0} /\ Q0 \in Nat /\ MaxEnq \in Nat /\ RejectAfterError \in BOOLEAN
+ASSUME Standalone \in BOOLEAN /\ C \in Nat \ {0} /\ Q0 \in Nat /\ MaxEnq \in Nat /\ RejectAfterError \in BOOLEAN
 
 MaxPages == Q0 + MaxEnq
 Pages    == 1..MaxPages
@@ -76,17 +81,17 @@ TryClaim ==
   /\ pc = "top"
   /\ ~errSet                              \* :56  !state.first_error.is_some()
   /\ ~qEmpty                              \* :57  !state.queue_empty
-  /\ InflightCnt < C                      \* :58  in_flight.len() < concurrency
+  /\ (Standalone \/ InflightCnt < C)
   /\ budgetOK                             \* :59  may_claim()
   /\ before' = InflightCnt                \* :61
-  /\ want' = C - InflightCnt              \* :62  (MAX_CLAIM=256 clamp is inert for C <= 256)
+  /\ want' = IF Standalone THEN 256 ELSE Min(256, C - InflightCnt)
   /\ pc' = "claiming"                     \* :67  claim(want) created and pinned
   /\ UNCHANGED <<phase, n, enq, writer, qEmpty, errSet, budgetOK, admitAfterErr>>
 
 \* try_claim loop guard false: leave try_claim (scheduler.rs:56-60 evaluated false).
 TopStop ==
   /\ pc = "top"
-  /\ ~(~errSet /\ ~qEmpty /\ InflightCnt < C /\ budgetOK)
+  /\ ~(~errSet /\ ~qEmpty /\ (Standalone \/ InflightCnt < C) /\ budgetOK)
   /\ pc' = "after_try"
   /\ UNCHANGED <<phase, n, enq, writer, before, want, qEmpty, errSet, budgetOK, admitAfterErr>>
 
@@ -115,23 +120,24 @@ DrainEnd ==
 
 (* ---------------- claim resolution (scheduler.rs:67-90) ---------------- *)
 
-\* Claim returns Ok (scheduler.rs:85-90). Store returns min(want, Q) leases.
+\* shared::reserve can grant any positive prefix before admission::claim_some.
 \* The claim resolves only while the writer mutex is free (writer_handoff.rs:26 intent).
 ClaimOk ==
   /\ pc = "claiming"
   /\ writer = 0
   /\ ~(RejectAfterError /\ errSet)
-  /\ LET k == Min(want, Q)
-         newIds == {p \in Pages : p > n /\ p <= n + k}
-     IN
-     /\ n' = n + k
-     /\ phase' = [p \in Pages |-> IF p \in newIds THEN "run" ELSE phase[p]]
-     \* scheduler.rs:86: queue_empty = leases.is_empty() && in_flight.len() == before
-     /\ qEmpty' = (k = 0 /\ InflightCnt = before)
-     \* scheduler.rs:87-89: push returned leases only in this accepted branch
-     /\ admitAfterErr' = (admitAfterErr \/ (k > 0 /\ errSet))
-     /\ pc' = "top"
-     /\ UNCHANGED <<enq, writer, before, want, errSet, budgetOK>>
+  /\ \E grant \in (IF Standalone THEN {want} ELSE 1..want) :
+       LET k == Min(grant, Q)
+           newIds == {p \in Pages : p > n /\ p <= n + k}
+       IN
+       /\ n' = n + k
+       /\ phase' = [p \in Pages |-> IF p \in newIds THEN "run" ELSE phase[p]]
+       \* scheduler.rs:86: queue_empty = leases.is_empty() && in_flight.len() == before
+       /\ qEmpty' = (k = 0 /\ InflightCnt = before)
+       \* scheduler.rs:87-89: push returned leases only in this accepted branch
+       /\ admitAfterErr' = (admitAfterErr \/ (k > 0 /\ errSet))
+       /\ pc' = "top"
+       /\ UNCHANGED <<enq, writer, before, want, errSet, budgetOK>>
 
 \* The scheduler drops returned admission permits; production settlement later
 \* releases the claimed work from its ownership ledger.
@@ -262,15 +268,16 @@ TypeOK ==
   /\ enq \in 0..MaxEnq
   /\ writer \in 0..MaxPages
   /\ pc \in PCs
-  /\ before \in 0..C
-  /\ want \in 0..C
+  /\ before \in 0..(IF Standalone THEN MaxPages ELSE C)
+  /\ want \in 0..256
   /\ qEmpty \in BOOLEAN
   /\ errSet \in BOOLEAN
   /\ budgetOK \in BOOLEAN
   /\ admitAfterErr \in BOOLEAN
 
-\* in_flight <= concurrency at all times.
-InflightBound == InflightCnt <= C
+\* Standalone drains every visible lease without host-based admission.
+InflightBound == InflightCnt <= (IF Standalone THEN MaxPages ELSE C)
+StandaloneBatch == (Standalone /\ pc = "claiming") => want = 256
 
 \* Every admitted page is observed as complete before the loop returns.
 AllAdmittedDoneAtExit == pc = "done" => \A p \in 1..n : phase[p] = "done"
@@ -288,7 +295,7 @@ ErrorSticky == [][errSet => errSet']_vars
 \* No claim is issued once an error is recorded (scheduler.rs:56).
 NoIssueAfterError == [][(pc = "top" /\ pc' = "claiming") => ~errSet]_vars
 
-\* Expected to FAIL: a claim issued before the error can resolve after it and its leases are admitted.
+\* The negative-control config disables rejection of post-error claim results.
 NoAdmitAfterError == ~admitAfterErr
 
 (* ---------------- liveness ---------------- *)

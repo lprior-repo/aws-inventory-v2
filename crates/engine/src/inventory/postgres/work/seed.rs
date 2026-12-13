@@ -61,15 +61,18 @@ pub(in crate::inventory::postgres) async fn insert(
     let bindings: Vec<_> = works.iter().map(|work| work.bindings.as_slice()).collect();
     let contexts: Vec<_> = works.iter().map(|work| work.context.as_slice()).collect();
     let unavailable: Vec<_> = works.iter().map(WorkSpec::is_region_unavailable).collect();
+    let priorities: Vec<_> = works.iter().map(WorkSpec::early_start).collect();
     sqlx::query(
         "WITH inserted AS (
-             INSERT INTO work_queue(sweep_id,scope_key,token,bindings,context,state,generation,lease_until,last_complete)
+             INSERT INTO work_queue(sweep_id,scope_key,token,bindings,context,state,generation,lease_until,last_complete,early_start)
              SELECT $1,k,t,b,c,CASE WHEN unavailable THEN 2 ELSE 0 END,0,0,
-                    CASE WHEN $7 AND NOT unavailable THEN COALESCE((
-                        SELECT MAX(observed_at) FROM scope_outcomes WHERE scope_key=k AND outcome='complete'
-                    ),-1) ELSE -1 END
-             FROM UNNEST($2::bytea[],$3::bytea[],$4::bytea[],$5::bytea[],$6::bool[])
-                 WITH ORDINALITY AS u(k,t,b,c,unavailable,ordinal)
+                    COALESCE(history.observed,-1),priority AND history.observed IS NULL
+             FROM UNNEST($2::bytea[],$3::bytea[],$4::bytea[],$5::bytea[],$6::bool[],$10::bool[])
+                 WITH ORDINALITY AS u(k,t,b,c,unavailable,priority,ordinal)
+             LEFT JOIN LATERAL (
+                 SELECT MAX(observed_at) AS observed FROM scope_outcomes
+                 WHERE $7 AND NOT unavailable AND scope_key=k AND outcome='complete'
+             ) history ON true
              ORDER BY ordinal
              ON CONFLICT DO NOTHING RETURNING scope_key,state
          )
@@ -86,6 +89,8 @@ pub(in crate::inventory::postgres) async fn insert(
     .bind(inherit_completion)
     .bind(observed_at)
     .bind(WorkSpec::REGION_UNAVAILABLE_DETAIL)
-        .execute(&mut **tx).await?;
+    .bind(&priorities)
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }

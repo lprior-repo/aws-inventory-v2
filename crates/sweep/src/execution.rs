@@ -2,7 +2,7 @@ pub(crate) mod availability;
 pub(crate) mod bootstrap;
 use bootstrap::{bootstrap_account, discover_regions};
 mod collection;
-mod descriptors;
+pub use collection::{BootstrapCatalog, PreparedSweep, StandaloneTransport};
 #[path = "execution/draining.rs"]
 mod draining;
 use draining::*;
@@ -41,15 +41,15 @@ use inventory_engine::{
     limiter::{ApiExecutor, ExecutorConfig},
 };
 use inventory_sdk_runtime::{
-    Context, ContextOptions, DEFAULT_MAX_CONNECTIONS, HttpClientOptions, IDLE_TIMEOUT_RANGE,
-    SharedHttpClient, Statistics, StatisticsHandle, shared_http_client,
+    Context, ContextOptions, HttpClientOptions, IDLE_TIMEOUT_RANGE, SharedHttpClient, Statistics,
+    StatisticsHandle, shared_http_client,
 };
 
 use super::{ScopeOutcomes, SweepConfig, SweepError, SweepSummary, call, input, record};
 
 const LEASE_MARGIN_MS: u64 = 30_000;
 const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
-const DEFAULT_POOL_IDLE_PER_HOST: usize = 16;
+const DEFAULT_POOL_IDLE_PER_HOST: usize = usize::MAX;
 const DEFAULT_RESPONSE_BODY_LIMIT: usize = 8_388_608;
 const MAX_RESPONSE_BODY_LIMIT: usize = 64 * 1_048_576;
 /// Validate the field registry and generated SDK coverage before creating clients.
@@ -66,7 +66,7 @@ where
 {
     validate_field_registry(catalog)?;
     for plan in plans {
-        validate_sdk_operation(plan)?;
+        validate_sdk_operation(plan.service_name(), plan.operation_name())?;
     }
     Ok(())
 }
@@ -76,7 +76,7 @@ pub(crate) fn validate_sdk_plan(
     plan: &CallablePlan<'_>,
 ) -> Result<(), SweepError> {
     validate_field_registry(catalog)?;
-    validate_sdk_operation(plan)
+    validate_sdk_operation(plan.service_name(), plan.operation_name())
 }
 
 fn validate_field_registry(catalog: &RuntimeCatalog<'_>) -> Result<(), SweepError> {
@@ -88,11 +88,12 @@ fn validate_field_registry(catalog: &RuntimeCatalog<'_>) -> Result<(), SweepErro
     Ok(())
 }
 
-fn validate_sdk_operation(plan: &CallablePlan<'_>) -> Result<(), SweepError> {
-    if !inventory_sdk_services::supports(plan.service_name(), plan.operation_name()) {
-        return Err(SweepError::InvalidConfig(
-            "runtime catalog operation has no generated AWS SDK client",
-        ));
+fn validate_sdk_operation(service: &str, operation: &str) -> Result<(), SweepError> {
+    if !inventory_sdk_services::supports(service, operation) {
+        return Err(SweepError::MissingSdkOperation {
+            service: service.to_owned(),
+            operation: operation.to_owned(),
+        });
     }
     Ok(())
 }
@@ -128,12 +129,13 @@ pub async fn run<S: InventoryStore + ProjectionStore>(
     credentials: &impl CredentialSource,
     control: crate::SweepControl,
 ) -> Result<SweepSummary, SweepError> {
-    run_collection(catalog, store, config, credentials, control, async {
-        // The outbox is global, not account-local. Only the durable path
-        // supplies this query; fleet takes its own snapshot after its accounts settle.
-        Ok(store.projection_state().await?.pending)
-    })
-    .await
+    // Existing callers already have a store. Reject a mismatched catalog
+    // before contacting AWS, as before.
+    store.validate_runtime_catalog(catalog).await?;
+    PreparedSweep::prepare(catalog, config, credentials, control)
+        .await?
+        .run_validated(store)
+        .await
 }
 
 /// Run a fresh sweep against a collection store without consulting graph
@@ -152,46 +154,11 @@ pub async fn run_fresh_collection<S: InventoryStore>(
             "fresh collection cannot resume an earlier sweep",
         ));
     }
-    run_collection(
-        catalog,
-        store,
-        config,
-        credentials,
-        control,
-        std::future::ready(Ok(0)),
-    )
-    .await
-}
-
-async fn run_collection<S: InventoryStore>(
-    catalog: &RuntimeCatalog<'_>,
-    store: &S,
-    config: SweepConfig,
-    credentials: &impl CredentialSource,
-    control: crate::SweepControl,
-    graph_pending: impl Future<Output = Result<u64, inventory_engine::inventory::StoreError>> + Send,
-) -> Result<SweepSummary, SweepError> {
-    validate_sdk_catalog(catalog)?;
-    let mut runtime =
-        collection::Resources::new(&config, credentials, control.cancel.clone()).await?;
-    runtime.executor = runtime.executor.with_cancellation_parent(&control.cancel);
-    runtime.set_shutdown_grace(control.shutdown_grace);
-    runtime.set_attempts(control.attempts);
-    let progress = crate::control::Progress::new(control.progress);
-    // One allocation per sweep keeps the collection frame out of every CLI and
-    // service future that supervises it; page jobs are still bounded separately.
-    let collection = Box::pin(collection::collect(
-        catalog,
-        store,
-        &config,
-        credentials,
-        &runtime,
-        &progress,
-        graph_pending,
-    ));
-    let mut summary = supervise(&runtime.executor, collection, control.cancel.cancelled()).await?;
-    summary.aws_limits = runtime.executor.bucket_limits();
-    Ok(progress.finish(summary))
+    store.validate_runtime_catalog(catalog).await?;
+    PreparedSweep::prepare(catalog, config, credentials, control)
+        .await?
+        .collect(store, std::future::ready(Ok(0)))
+        .await
 }
 
 /// Resolve the account identity behind `credentials` without touching the store.
@@ -230,25 +197,14 @@ impl SweepConfig {
     }
 }
 
-async fn transport_options(
-    config: &SweepConfig,
-    limit: Option<descriptors::SoftLimit>,
-) -> Result<HttpClientOptions, SweepError> {
-    let max_connections = connection_limit(limit);
+async fn transport_options(config: &SweepConfig) -> Result<HttpClientOptions, SweepError> {
     let (idle_timeout, max_idle_per_host) = pool_settings(config)?;
-    http_client_options(
-        idle_timeout,
-        max_idle_per_host,
-        max_connections,
-        config.ca_bundle.as_deref(),
-    )
-    .await
+    http_client_options(idle_timeout, max_idle_per_host, config.ca_bundle.as_deref()).await
 }
 
 pub(super) async fn http_client_options(
     idle_timeout: Duration,
     max_idle_per_host: usize,
-    max_connections: usize,
     ca_bundle: Option<&std::path::Path>,
 ) -> Result<HttpClientOptions, SweepError> {
     let extra_ca_pem = match ca_bundle {
@@ -272,62 +228,11 @@ pub(super) async fn http_client_options(
     Ok(HttpClientOptions {
         pool_idle_timeout: Some(idle_timeout),
         max_idle_per_host,
-        max_connections,
+        max_connections: None,
         connect_timeout: inventory_sdk_runtime::DEFAULT_CONNECT_TIMEOUT,
         native_roots: true,
         extra_ca_pem,
     })
-}
-
-fn connection_limit(limit: Option<descriptors::SoftLimit>) -> usize {
-    #[cfg(unix)]
-    let limit = raise_nofile_soft_limit(limit);
-    match limit {
-        None | Some(descriptors::SoftLimit::Unlimited) => DEFAULT_MAX_CONNECTIONS,
-        Some(descriptors::SoftLimit::Files(files)) => {
-            let available = files.saturating_sub(256);
-            match usize::try_from(available) {
-                Ok(count) => count.clamp(1, DEFAULT_MAX_CONNECTIONS),
-                Err(_) => DEFAULT_MAX_CONNECTIONS,
-            }
-        }
-    }
-}
-
-#[cfg(unix)]
-fn raise_nofile_soft_limit(
-    configured: Option<descriptors::SoftLimit>,
-) -> Option<descriptors::SoftLimit> {
-    use nix::sys::resource::{Resource, getrlimit, setrlimit};
-
-    let (soft, hard) = match getrlimit(Resource::RLIMIT_NOFILE) {
-        Ok(limits) => limits,
-        Err(error) => {
-            tracing::warn!(%error, "could not read NOFILE limits");
-            return configured;
-        }
-    };
-    let after = if soft < hard {
-        match setrlimit(Resource::RLIMIT_NOFILE, hard, hard) {
-            Ok(()) => hard,
-            Err(error) => {
-                tracing::warn!(%error, soft, hard, "could not raise soft NOFILE limit");
-                soft
-            }
-        }
-    } else {
-        soft
-    };
-    tracing::info!(before = soft, hard, after, "NOFILE limits");
-    match configured {
-        Some(descriptors::SoftLimit::Files(files)) if files != soft => {
-            Some(descriptors::SoftLimit::Files(files))
-        }
-        Some(descriptors::SoftLimit::Unlimited) if soft < hard => {
-            Some(descriptors::SoftLimit::Unlimited)
-        }
-        _ => Some(descriptors::SoftLimit::Files(after)),
-    }
 }
 
 fn pool_settings(config: &SweepConfig) -> Result<(Duration, usize), SweepError> {

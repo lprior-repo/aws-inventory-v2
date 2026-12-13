@@ -31,7 +31,7 @@ impl Factory {
             options: HttpClientOptions {
                 native_roots: false,
                 extra_ca_pem: ca_pem.map(<[u8]>::to_vec),
-                max_connections: case.connection_limit,
+                max_connections: Some(case.connection_limit),
                 max_idle_per_host: super::MAX_CONCURRENCY,
                 connect_timeout: Duration::from_secs(10),
                 ..HttpClientOptions::default()

@@ -9,8 +9,38 @@ use std::collections::BTreeMap;
 
 type Edge<'a> = (&'a UnresolvedReference, &'a ResourceKey);
 
-const CHANGES: &str = "CREATE TEMP TABLE inventory_reference_changes ON COMMIT DROP AS WITH deleted AS (DELETE FROM edges e USING inventory_reference_sources s WHERE (e.from_account,e.from_region,e.from_kind,e.from_id)=(s.account,s.region,s.kind,s.id) AND NOT EXISTS(SELECT 1 FROM inventory_reference_edges d WHERE (d.from_account,d.from_region,d.from_kind,d.from_id,d.to_account,d.to_region,d.to_kind,d.to_id,d.relation,d.source)=(e.from_account,e.from_region,e.from_kind,e.from_id,e.to_account,e.to_region,e.to_kind,e.to_id,e.relation,e.source)) RETURNING e.*), inserted AS (INSERT INTO edges SELECT * FROM inventory_reference_edges ON CONFLICT DO NOTHING RETURNING *) SELECT *,false AS inserted FROM deleted UNION ALL SELECT *,true FROM inserted";
-const ENDPOINTS: &str = "SELECT * FROM inventory_reference_endpoints WHERE $1::text IS NULL OR (account,region,kind,id)>($1,$2,$3,$4) ORDER BY account,region,kind,id LIMIT 1000";
+// Reconcile the exact edge set and stage distinct changed endpoints in
+// the same statement. RETURNING is the only source of outbox candidates.
+// Count only inserts, as required by ChangeStats::edges_changed.
+const CHANGES: &str = "
+    WITH deleted AS (
+        DELETE FROM edges e USING pg_temp.inventory_reference_sources s
+        WHERE (e.from_account,e.from_region,e.from_kind,e.from_id)=(s.account,s.region,s.kind,s.id)
+        AND NOT EXISTS (
+            SELECT 1 FROM pg_temp.inventory_reference_edges d
+            WHERE (d.from_account,d.from_region,d.from_kind,d.from_id,
+                   d.to_account,d.to_region,d.to_kind,d.to_id,d.relation,d.source)
+                = (e.from_account,e.from_region,e.from_kind,e.from_id,
+                   e.to_account,e.to_region,e.to_kind,e.to_id,e.relation,e.source)
+        ) RETURNING e.*
+    ), inserted AS (
+        INSERT INTO edges SELECT * FROM pg_temp.inventory_reference_edges
+        ON CONFLICT DO NOTHING RETURNING *
+    ), changed AS (
+        SELECT * FROM deleted UNION ALL SELECT * FROM inserted
+    ), endpoints AS (
+        INSERT INTO pg_temp.inventory_reference_endpoints
+        SELECT from_account,from_region,from_kind,from_id FROM changed
+        UNION SELECT to_account,to_region,to_kind,to_id FROM changed
+    )
+    SELECT count(*) FROM inserted";
+
+const CLEAR: &str = "
+    WITH sources AS (DELETE FROM pg_temp.inventory_reference_sources),
+         desired AS (DELETE FROM pg_temp.inventory_reference_edges)
+    DELETE FROM pg_temp.inventory_reference_endpoints";
+const ENDPOINT_PAGE: u16 = 1000;
+const ENDPOINTS: &str = "SELECT * FROM pg_temp.inventory_reference_endpoints WHERE $1::text IS NULL OR (account,region,kind,id)>($1,$2,$3,$4) ORDER BY account,region,kind,id LIMIT $5";
 
 pub(super) async fn batch(
     tx: &mut Transaction<'_, Postgres>,
@@ -36,7 +66,7 @@ pub(super) async fn batch(
 
 async fn persist(tx: &mut Transaction<'_, Postgres>, edges: &[Edge<'_>]) -> Result<(), StoreError> {
     let mut query =
-        QueryBuilder::new("INSERT INTO inventory_reference_edges SELECT * FROM UNNEST(");
+        QueryBuilder::new("INSERT INTO pg_temp.inventory_reference_edges SELECT * FROM UNNEST(");
     Keys::new(edges.iter().map(|(reference, _)| &reference.from)).bind_arrays(&mut query);
     query.push(",");
     Keys::new(edges.iter().map(|(_, target)| *target)).bind_arrays(&mut query);
@@ -139,21 +169,9 @@ pub(super) async fn finish(
     tx: &mut Transaction<'_, Postgres>,
     pending: &mut outbox::Pending,
 ) -> Result<u64, StoreError> {
-    sqlx::query(CHANGES).execute(&mut **tx).await?;
-    let inserted: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM inventory_reference_changes WHERE inserted")
-            .fetch_one(&mut **tx)
-            .await?;
-    sqlx::query("CREATE TEMP TABLE inventory_reference_endpoints ON COMMIT DROP AS SELECT from_account AS account,from_region AS region,from_kind AS kind,from_id AS id FROM inventory_reference_changes UNION SELECT to_account,to_region,to_kind,to_id FROM inventory_reference_changes")
-        .execute(&mut **tx).await?;
-    sqlx::query(
-        "ALTER TABLE inventory_reference_endpoints ADD PRIMARY KEY(account,region,kind,id)",
-    )
-    .execute(&mut **tx)
-    .await?;
+    let inserted: i64 = sqlx::query_scalar(CHANGES).fetch_one(&mut **tx).await?;
     enqueue(tx, pending).await?;
-    sqlx::query("DROP TABLE inventory_reference_sources,inventory_reference_edges,inventory_reference_changes,inventory_reference_endpoints")
-        .execute(&mut **tx).await?;
+    sqlx::query(CLEAR).execute(&mut **tx).await?;
     u64::try_from(inserted).map_err(|_| StoreError::Invalid("reference edge count exceeds bounds"))
 }
 
@@ -168,6 +186,7 @@ async fn enqueue(
             .bind(after.as_ref().map(|key| key.region.as_str()))
             .bind(after.as_ref().map(|key| key.kind.as_str()))
             .bind(after.as_ref().map(|key| key.id.as_str()))
+            .bind(i64::from(ENDPOINT_PAGE))
             .fetch_all(&mut **tx)
             .await?;
         if rows.is_empty() {
@@ -179,6 +198,9 @@ async fn enqueue(
             .collect::<Result<Vec<_>, _>>()?;
         let entries: BTreeMap<_, _> = keys.iter().map(|key| (key, false)).collect();
         pending.enqueue(&entries);
+        if rows.len() < usize::from(ENDPOINT_PAGE) {
+            break;
+        }
         after = keys.into_iter().last();
     }
     Ok(())

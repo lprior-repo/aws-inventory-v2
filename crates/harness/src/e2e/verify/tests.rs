@@ -131,6 +131,80 @@ fn given_edge_with_empty_endpoint_when_parsed_then_oracle_is_malformed() -> Test
 }
 
 #[test]
+fn given_seeded_edge_when_observed_then_only_exact_endpoint_edges_match() -> TestResult {
+    let oracle = concat!(
+        "resource\tAWS::EC2::Subnet\ta\tr-east\tsubnet-1\n",
+        "resource\tAWS::EC2::VPC\ta\tr-east\tvpc-1\n",
+        "edge\tAWS::EC2::Subnet\tsubnet-1\tIN_VPC\tAWS::EC2::VPC\tvpc-1\n",
+    );
+    let resources = oracle_keys(oracle)?;
+    let expected = oracle_edges(oracle, &resources)?;
+    let edge = expected
+        .iter()
+        .next()
+        .cloned()
+        .ok_or("seed edge oracle was empty")?;
+    assert!(missing_seed_edges(&expected, &BTreeSet::from([edge.clone()])).is_empty());
+    assert_eq!(
+        missing_seed_edges(&expected, &BTreeSet::new()),
+        vec![edge.clone()]
+    );
+    assert!(observed_endpoint(&edge.from, &resources));
+    assert!(observed_endpoint(&edge.to, &resources));
+
+    let wrong_region = SeedEdge {
+        from: EdgeEndpoint {
+            region: "r-west".into(),
+            ..edge.from.clone()
+        },
+        ..edge.clone()
+    };
+    assert_eq!(
+        missing_seed_edges(&expected, &BTreeSet::from([wrong_region.clone()])),
+        vec![edge.clone()]
+    );
+    assert!(!observed_endpoint(&wrong_region.from, &resources));
+
+    let wrong_identity = SeedEdge {
+        to: EdgeEndpoint {
+            id: "vpc-other".into(),
+            ..edge.to.clone()
+        },
+        ..edge.clone()
+    };
+    assert_eq!(
+        missing_seed_edges(&expected, &BTreeSet::from([wrong_identity.clone()])),
+        vec![edge]
+    );
+    assert!(!observed_endpoint(&wrong_identity.to, &resources));
+    Ok(())
+}
+
+#[test]
+fn given_seed_edge_endpoint_missing_or_ambiguous_when_resolved_then_oracle_fails_closed()
+-> TestResult {
+    let absent = concat!(
+        "resource\tsubnet\ta	r\tsubnet-1\n",
+        "edge\tsubnet\tsubnet-1\tIN_VPC\tvpc\tvpc-1\n",
+    );
+    let resources = oracle_keys(absent)?;
+    assert!(oracle_edges(absent, &resources).is_err());
+
+    let ambiguous = concat!(
+        "resource\tsubnet\ta	r-east\tsubnet-1\n",
+        "resource\tsubnet\ta\tr-west\tsubnet-1\n",
+        "resource\tvpc\ta\tr-east\tvpc-1\n",
+        "edge\tsubnet\tsubnet-1\tIN_VPC\tvpc\tvpc-1\n",
+    );
+    let resources = oracle_keys(ambiguous)?;
+    let error = oracle_edges(ambiguous, &resources)
+        .err()
+        .ok_or("ambiguous endpoint identity was accepted")?;
+    assert!(error.to_string().contains("ambiguous"));
+    Ok(())
+}
+
+#[test]
 fn given_unlisted_kind_in_delta_when_compared_then_first_five_unexpected_ids_are_named()
 -> TestResult {
     let expected = oracle_keys("resource\tlisted\ta\tr\tid\n")?;
@@ -325,4 +399,74 @@ async fn given_missing_resource_when_stages_run_then_report_precedes_failed_coun
         )
     );
     Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn latest_sweep_never_inherits_an_older_completed_run() -> TestResult {
+    use crate::postgres::{TestDatabase, admin_url};
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let check = async {
+        let mut connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
+        sqlx::raw_sql(
+            "CREATE SCHEMA inventory;
+             CREATE TABLE inventory.sweeps(sweep_id text, started_at bigint, ended_at bigint, completed bigint);",
+        ).execute(&mut connection).await?;
+        assert!(latest_sweep_id(database.url()).await.is_err());
+        sqlx::query("INSERT INTO inventory.sweeps VALUES ('older',1,2,1)")
+            .execute(&mut connection).await?;
+        assert_eq!(latest_sweep_id(database.url()).await?, "older");
+        sqlx::query("INSERT INTO inventory.sweeps VALUES ('newer',3,0,0)")
+            .execute(&mut connection).await?;
+        let error = latest_sweep_id(database.url()).await.err().ok_or("accepted an older completed sweep")?;
+        assert!(error.to_string().contains("latest collector sweep is incomplete"));
+        sqlx::query("UPDATE inventory.sweeps SET completed=1,ended_at=4 WHERE sweep_id='newer'")
+            .execute(&mut connection).await?;
+        assert_eq!(latest_sweep_id(database.url()).await?, "newer");
+        connection.close().await?;
+        Ok::<_,Box<dyn std::error::Error>>(())
+    }.await;
+    database.finish().await?;
+    check
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_seeded_edge_requires_current_endpoints_and_exact_relationship() -> TestResult {
+    use crate::postgres::{TestDatabase, admin_url};
+    let oracle = concat!(
+        "resource\tsubnet\ta\teast\ts1\n",
+        "resource\tvpc\ta\teast\tv1\n",
+        "edge\tsubnet\ts1\tIN_VPC\tvpc\tv1\n",
+    );
+    let observed = oracle_keys(oracle)?;
+    let edges = oracle_edges(oracle, &observed)?;
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let check = async {
+        let mut db = sqlx::postgres::PgConnection::connect(database.url()).await?;
+        sqlx::raw_sql(
+            "CREATE SCHEMA inventory;
+             CREATE TABLE inventory.edges(from_account text,from_region text,from_kind text,from_id text,
+                to_account text,to_region text,to_kind text,to_id text,relation text,source text);
+             INSERT INTO inventory.edges VALUES
+                ('a','east','subnet','s1','a','west','vpc','v1','IN_VPC','test'),
+                ('a','east','subnet','s1','a','east','vpc','v1','PEER','test'),
+                ('a','east','subnet','s1','b','east','vpc','v1','IN_VPC','test');"
+        ).execute(&mut db).await?;
+        let missing = verify_observed_edges(&mut db, &edges, &observed)
+            .await.err().ok_or("accepted mismatched relationships")?;
+        assert!(missing.to_string().contains("did not persist"));
+        sqlx::query("UPDATE inventory.edges SET to_region='east' WHERE to_region='west'")
+            .execute(&mut db).await?;
+        verify_observed_edges(&mut db, &edges, &observed).await?;
+        let mut stale = observed;
+        stale.remove("vpc");
+        let error = verify_observed_edges(&mut db, &edges, &stale)
+            .await.err().ok_or("accepted a stale edge endpoint")?;
+        assert!(error.to_string().contains("not observed in this sweep"));
+        db.close().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    }.await;
+    database.finish().await?;
+    check
 }

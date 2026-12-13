@@ -114,7 +114,7 @@ async fn settle(
     page_slots: Option<std::sync::Arc<tokio::sync::Semaphore>>,
 ) -> TestResult<Result<SweepSummary, SweepError>> {
     let lease = pager.fixture.seed().await?;
-    let id = owned.admit(&lease);
+    let id = owned.admit_batch(std::slice::from_ref(&lease))?.start;
     let permit = page_slots
         .as_ref()
         .and_then(|slots| std::sync::Arc::clone(slots).try_acquire_owned().ok());

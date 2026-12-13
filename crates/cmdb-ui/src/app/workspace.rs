@@ -7,6 +7,8 @@ use crate::topology_path::Endpoint;
 use crate::workflows::{WorkflowAction, WorkflowPanel};
 use inventory_read::model::GraphNode;
 
+pub(super) const COMPACT_INSPECTOR_BREAKPOINT: f64 = 1_100.0;
+
 const PRIMARY_TABS: [(ViewMode, &[LiveId]); 2] = [
     (ViewMode::Table, ids!(table_tab)),
     (ViewMode::Estate, ids!(estate_tab)),
@@ -25,7 +27,12 @@ impl App {
     pub(super) fn sync_workspace(&mut self, cx: &mut Cx) {
         let graph = self.view_mode == ViewMode::Graph;
         let focused = graph && self.map_focus;
-        let state = (self.view_mode, self.map_focus);
+        let state = (
+            self.view_mode,
+            self.map_focus,
+            self.compact_layout,
+            self.compact_inspector_open,
+        );
         if self.workspace_chrome_state == Some(state) {
             return;
         }
@@ -66,18 +73,41 @@ impl App {
                 "Map focus"
             },
         );
-        self.ui
-            .widget(cx, ids!(facet_rail))
-            .set_visible(cx, !focused && self.view_mode != ViewMode::Estate);
-        self.ui
-            .widget(cx, ids!(inspector_rail))
-            .set_visible(cx, !focused);
+        let inventory_view = matches!(
+            self.view_mode,
+            ViewMode::Table | ViewMode::Graph | ViewMode::Estate
+        );
+        self.ui.widget(cx, ids!(facet_rail)).set_visible(
+            cx,
+            !focused
+                && self.view_mode != ViewMode::Estate
+                && !(self.compact_layout && self.compact_inspector_open),
+        );
+        self.ui.widget(cx, ids!(inspector_rail)).set_visible(
+            cx,
+            !focused && (!self.compact_layout || self.compact_inspector_open),
+        );
+        let details_toggle = self.ui.button(cx, ids!(details_toggle));
+        details_toggle.set_visible(cx, inventory_view && self.compact_layout && !focused);
+        details_toggle.set_text(
+            cx,
+            if self.compact_inspector_open {
+                "Close details"
+            } else {
+                "Details"
+            },
+        );
         self.ui
             .widget(cx, ids!(analysis_strip))
             .set_visible(cx, !focused);
     }
 
     pub(super) fn handle_workspace_navigation(&mut self, cx: &mut Cx, actions: &Actions) {
+        if self.ui.button(cx, ids!(details_toggle)).clicked(actions) {
+            self.compact_inspector_open = !self.compact_inspector_open;
+            self.workspace_chrome_state = None;
+            self.sync_workspace(cx);
+        }
         let secondary: [(ViewMode, &[LiveId]); 2] = [
             (ViewMode::Fleet, ids!(collection_status)),
             (ViewMode::Saved, ids!(saved_views)),

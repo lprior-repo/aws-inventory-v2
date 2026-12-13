@@ -23,6 +23,8 @@ mod family_q_s;
 mod family_t_z;
 #[path = "builtin_operation.rs"]
 mod operation;
+#[path = "builtin_operation_part2.rs"]
+mod operation_remainder;
 #[path = "builtin_relation.rs"]
 mod relation;
 
@@ -137,6 +139,9 @@ pub(super) fn reviewed() -> Result<KindMap, KindMapError> {
 
 fn sources() -> impl Iterator<Item = super::MappingSource<'static>> + Clone {
     std::iter::once(SOURCE)
+        .chain(std::iter::once(MappingSource::only_operations(
+            operation_remainder::ENTRIES,
+        )))
         .chain(std::iter::once(EC2_NEW_OPERATIONS))
         .chain(family_a_c::SOURCES.iter().copied())
         .chain(family_d_f::SOURCES.iter().copied())

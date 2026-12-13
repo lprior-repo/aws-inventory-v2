@@ -56,7 +56,7 @@ WITH sample(account, region, service, operation, outcome, age_offset, sweep_id) 
     ('111111111111','eu-west-1','ec2','DescribeInstances','complete',30000,'sweep-24'),
     ('222222222222','eu-west-1','ec2','DescribeInstances','failed',910000,'sweep-24'),
     ('222222222222','us-east-1','ec2','DescribeInstances','inaccessible',410000,'sweep-24'),
-    ('222222222222','us-east-1','rds','DescribeDBInstances','unsupported',310000,'sweep-24'),
+    ('222222222222','us-east-1','rds','DescribeDBInstances','unsupported',700000000,'sweep-24'),
     ('222222222222','eu-west-1','lambda','ListFunctions','unobserved',510000,'sweep-24')
 )
 INSERT INTO inventory.scope_outcomes

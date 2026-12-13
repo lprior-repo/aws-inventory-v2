@@ -1,0 +1,1804 @@
+diff --git a/catalog/overlay/iam-reference-exceptions.tsv b/catalog/overlay/iam-reference-exceptions.tsv
+index 9699ce773..0118e6015 100644
+--- a/catalog/overlay/iam-reference-exceptions.tsv
++++ b/catalog/overlay/iam-reference-exceptions.tsv
+@@ -9,11 +9,6 @@ bedrock-agent	ListVpcConfigurations	bedrock	unconfirmed: absent from the service
+ braket	SearchSpendingLimits	braket	unconfirmed: absent from the service authorization reference at 2026-11-30
+ cloudextensions	ListProfileEntries	cloudextensions	unconfirmed: absent from the service authorization reference at 2026-11-30
+ cloudextensions	ListProfiles	cloudextensions	unconfirmed: absent from the service authorization reference at 2026-11-30
+-cloudhsm	DescribeHapg	cloudhsm	unconfirmed: absent from the service authorization reference at 2026-11-30
+-cloudhsm	DescribeHsm	cloudhsm	unconfirmed: absent from the service authorization reference at 2026-11-30
+-cloudhsm	ListHapgs	cloudhsm	unconfirmed: absent from the service authorization reference at 2026-11-30
+-cloudhsm	ListHsms	cloudhsm	unconfirmed: absent from the service authorization reference at 2026-11-30
+-cloudhsm	ListLunaClients	cloudhsm	unconfirmed: absent from the service authorization reference at 2026-11-30
+ ec2	DescribeMetricCategories	ec2	unconfirmed: absent from the service authorization reference at 2026-11-30
+ ec2	DescribeNetworkingFlexCostAllocationPolicies	ec2	unconfirmed: absent from the service authorization reference at 2026-11-30
+ ec2	DescribeNetworkingFlexCostAllocationPolicyAssociations	ec2	unconfirmed: absent from the service authorization reference at 2026-11-30
+diff --git a/crates/catalog-tool/src/overlay/builtin/family_a_c/cloudhsm_0.rs b/crates/catalog-tool/src/overlay/builtin/family_a_c/cloudhsm_0.rs
+index 31a394a1c..5100d8332 100644
+--- a/crates/catalog-tool/src/overlay/builtin/family_a_c/cloudhsm_0.rs
++++ b/crates/catalog-tool/src/overlay/builtin/family_a_c/cloudhsm_0.rs
+@@ -1,5 +1,7 @@
+ use super::support::*;
+ 
++const CLOUDHSM_CLASSIC_RETIRED: &str = "AWS CloudHSM Classic reached end of support on April 1, 2020; use CloudHSM v2 for current inventory.";
++
+ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+     Ok(vec![
+         reviewed_missing_binding(
+@@ -37,40 +39,8 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
+             &["ClientArn"],
+             "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
+         ),
+-        (
+-            "DescribeHapg",
+-            OperationOverlay {
+-                class: Some(OverlayClass::Expand),
+-                bind: [(
+-                    path("HapgArn")?,
+-                    Binding::From {
+-                        operation: name("ListHapgs")?,
+-                        path: path("$")?,
+-                    },
+-                )]
+-                .into_iter()
+-                .collect(),
+-                queryable: vec![path("HapgArn")?],
+-                ..super::regional_arn("$", "HapgArn", None)?
+-            },
+-        ),
+-        (
+-            "DescribeHsm",
+-            OperationOverlay {
+-                class: Some(OverlayClass::Expand),
+-                bind: [(
+-                    path("HsmArn")?,
+-                    Binding::From {
+-                        operation: name("ListHsms")?,
+-                        path: path("$")?,
+-                    },
+-                )]
+-                .into_iter()
+-                .collect(),
+-                queryable: vec![path("HsmArn")?],
+-                ..super::regional_arn("$", "HsmArn", None)?
+-            },
+-        ),
++        ("DescribeHapg", deferred(CLOUDHSM_CLASSIC_RETIRED)),
++        ("DescribeHsm", deferred(CLOUDHSM_CLASSIC_RETIRED)),
+         ("DescribeLunaClient", denied(DenyReason::Content)),
+         reviewed_missing_binding(
+             "GetConfig",
+@@ -83,32 +53,14 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
+                 "No safe resource collection plan is approved for this modeled operation. Its output is AZList; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…",
+             ),
+         ),
+-        (
+-            "ListHapgs",
+-            OperationOverlay {
+-                queryable: vec![path("$")?],
+-                ..super::regional_arn("HapgList", "$", Some(("NextToken", "NextToken")))?
+-            },
+-        ),
+-        (
+-            "ListHsms",
+-            OperationOverlay {
+-                queryable: vec![path("$")?],
+-                ..super::regional_arn("HsmList", "$", Some(("NextToken", "NextToken")))?
+-            },
+-        ),
++        ("ListHapgs", deferred(CLOUDHSM_CLASSIC_RETIRED)),
++        ("ListHsms", deferred(CLOUDHSM_CLASSIC_RETIRED)),
+     ])
+ }
+ 
+ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+     Ok(vec![
+-        (
+-            "ListLunaClients",
+-            OperationOverlay {
+-                queryable: vec![path("$")?],
+-                ..super::regional_arn("ClientList", "$", Some(("NextToken", "NextToken")))?
+-            },
+-        ),
++        ("ListLunaClients", deferred(CLOUDHSM_CLASSIC_RETIRED)),
+         reviewed_missing_binding(
+             "ListTagsForResource",
+             &["ResourceArn"],
+diff --git a/crates/catalog-tool/src/overlay/builtin/family_d_f/s_database_migration_service.rs b/crates/catalog-tool/src/overlay/builtin/family_d_f/s_database_migration_service.rs
+index 81c929e65..09086de61 100644
+--- a/crates/catalog-tool/src/overlay/builtin/family_d_f/s_database_migration_service.rs
++++ b/crates/catalog-tool/src/overlay/builtin/family_d_f/s_database_migration_service.rs
+@@ -139,24 +139,6 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
+                 )?,
+                 &["ResourceIdentifier"],
+             )?,
+-            queried(
+-                key_paged(
+-                    "DescribeFleetAdvisorCollectors",
+-                    "Collectors",
+-                    &["CollectorReferencedId"],
+-                    "NextToken",
+-                )?,
+-                &["CollectorReferencedId", "CollectorName"],
+-            )?,
+-            queried(
+-                key_paged(
+-                    "DescribeFleetAdvisorDatabases",
+-                    "Databases",
+-                    &["DatabaseId"],
+-                    "NextToken",
+-                )?,
+-                &["DatabaseId", "DatabaseName"],
+-            )?,
+         ],
+         &[
+             super::s_database_migration_service_decisions_0::ENTRIES,
+diff --git a/crates/catalog-tool/src/overlay/builtin/family_d_f/s_database_migration_service_decisions_1.rs b/crates/catalog-tool/src/overlay/builtin/family_d_f/s_database_migration_service_decisions_1.rs
+index 0d1ae4885..72ded6540 100644
+--- a/crates/catalog-tool/src/overlay/builtin/family_d_f/s_database_migration_service_decisions_1.rs
++++ b/crates/catalog-tool/src/overlay/builtin/family_d_f/s_database_migration_service_decisions_1.rs
+@@ -2,6 +2,8 @@ pub(super) const FLEET_ADVISOR_RETIRED: &str = "Not a reviewed resource-enumerat
+ pub(super) const SCHEMA_EXPORT_URL_NOT_SECRET_FREE: &str = "Whole SchemaConversionRequest output includes ExportSqlDetails.ObjectURL for exported DDL archives; the model does not guarantee a secret-free URL. Selected-field projection cannot authorize the whole response.";
+ 
+ pub(super) const ENTRIES: &[(&str, &str)] = &[
++    ("DescribeFleetAdvisorCollectors", FLEET_ADVISOR_RETIRED),
++    ("DescribeFleetAdvisorDatabases", FLEET_ADVISOR_RETIRED),
+     (
+         "DescribeEndpointTypes",
+         "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Returns information about the type of endpoints available.",
+diff --git a/crates/catalog-tool/src/overlay/builtin/family_g_k/inspector.rs b/crates/catalog-tool/src/overlay/builtin/family_g_k/inspector.rs
+index 79cc89cee..9d1dc5fa6 100644
+--- a/crates/catalog-tool/src/overlay/builtin/family_g_k/inspector.rs
++++ b/crates/catalog-tool/src/overlay/builtin/family_g_k/inspector.rs
+@@ -1,36 +1,22 @@
++use super::super::lowering::deferred;
+ use super::policy;
+ use crate::overlay::{NameError, ServiceOverlay};
+ 
++const INSPECTOR_CLASSIC_RETIRED: &str = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Amazon Inspector Classic reached full shutdown on May 20, 2026; assessment target and template listings are retired.";
++
+ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
+     let approved = vec![
+-        (
+-            "ListAssessmentTargets",
+-            policy::query(
+-                policy::enumerate(
+-                    "assessmentTargetArns",
+-                    policy::arn("$")?,
+-                    Some(("nextToken", "nextToken")),
+-                )?,
+-                &["$"],
+-            )?,
+-        ),
++        ("ListAssessmentTargets", deferred(INSPECTOR_CLASSIC_RETIRED)),
+         (
+             "ListAssessmentTemplates",
+-            policy::query(
+-                policy::enumerate(
+-                    "assessmentTemplateArns",
+-                    policy::arn("$")?,
+-                    Some(("nextToken", "nextToken")),
+-                )?,
+-                &["$"],
+-            )?,
++            deferred(INSPECTOR_CLASSIC_RETIRED),
+         ),
+     ];
+     policy::finish(
+         "inspector",
+         approved,
+         DEFERRED,
+-        "Assessment target/template ARN listings are metadata. Batch detail APIs report failedItems and need explicit completeness handling before approval; findings, exclusions and run traversal are not approved.",
++        "Amazon Inspector Classic reached full shutdown on May 20, 2026. Inventory for current Amazon Inspector is handled by Inspector2.",
+         &[(policy::DenyReason::Mutating, MUTATING)],
+     )
+ }
+diff --git a/crates/catalog-tool/src/overlay/builtin/family_g_k/iotsitewise.rs b/crates/catalog-tool/src/overlay/builtin/family_g_k/iotsitewise.rs
+index b0e5a987e..7155f6d9d 100644
+--- a/crates/catalog-tool/src/overlay/builtin/family_g_k/iotsitewise.rs
++++ b/crates/catalog-tool/src/overlay/builtin/family_g_k/iotsitewise.rs
+@@ -125,7 +125,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
+         "iotsitewise",
+         approved,
+         DEFERRED,
+-        "Pinned complete summary shapes are metadata, including nested status/error/enrichment metadata and policy identity references, not definitions, samples or credentials. Monitor projects/dashboards retain their bound parent in identity; workspace pipeline/task definitions use their own ARN, never execution identity. Dataset branches cover both KENDRA and SITEWISE without optional narrowing filters. Access-policy PORTAL and PROJECT branches bind only their corresponding producer, retaining resource type and bound resource identity; native resource IDs must equal the bound request parent and the opposite resource variant must be absent. Remaining detail/content families remain unapproved.",
++        "Pinned complete summary shapes are metadata, including nested status/error/enrichment metadata and policy identity references, not definitions, samples or credentials. Monitor projects/dashboards retain their bound parent in identity; workspace pipeline/task definitions use their own ARN, never execution identity. Dataset KENDRA lists are unscoped, while SITEWISE datasets bind each workspace from ListWorkspaces. Access-policy PORTAL and PROJECT branches bind only their corresponding producer, retaining resource type and bound resource identity; native resource IDs must equal the bound request parent and the opposite resource variant must be absent. Remaining detail/content families remain unapproved.",
+         &[
+             (policy::DenyReason::Mutating, MUTATING),
+             (policy::DenyReason::Content, CONTENT),
+@@ -263,6 +263,7 @@ fn datasets() -> Result<OperationOverlay, NameError> {
+         )?,
+         &["arn", "id", "sourceType"],
+     )?;
++    value.class = Some(OverlayClass::Expand);
+     value.branches = ["KENDRA", "SITEWISE"]
+         .into_iter()
+         .map(|source| {
+@@ -274,7 +275,19 @@ fn datasets() -> Result<OperationOverlay, NameError> {
+                 )]
+                 .into_iter()
+                 .collect(),
+-                bind: Default::default(),
++                bind: if source == "SITEWISE" {
++                    [(
++                        MemberPath::new("workspaceName")?,
++                        Binding::From {
++                            operation: OperationName::new("ListWorkspaces")?,
++                            path: MemberPath::new("name")?,
++                        },
++                    )]
++                    .into_iter()
++                    .collect()
++                } else {
++                    Default::default()
++                },
+                 emission: None,
+                 row_policy: None,
+                 scope: Scope::Region,
+diff --git a/crates/catalog-tool/src/overlay/builtin/family_l_p/lex_model_building_service.rs b/crates/catalog-tool/src/overlay/builtin/family_l_p/lex_model_building_service.rs
+index 9926d24bc..c8efcae02 100644
+--- a/crates/catalog-tool/src/overlay/builtin/family_l_p/lex_model_building_service.rs
++++ b/crates/catalog-tool/src/overlay/builtin/family_l_p/lex_model_building_service.rs
+@@ -1,5 +1,4 @@
+-use super::policy::{Group, Id, Resource, compile};
+-use crate::overlay::Scope;
++use super::policy::{Group, compile};
+ use crate::{
+     classes::DenyReason,
+     overlay::{NameError, ServiceOverlay},
+@@ -81,24 +80,16 @@ const GROUPS: &[Group] = &[
+         &["GetMigration"],
+         "Expansion requires request context (migrationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+     ),
++    Group::defer(
++        &["GetBots"],
++        "Amazon Lex V1 was retired on September 15, 2025; GetBots lists retired bots, so the operation remains noncallable.",
++    ),
+     Group::defer(
+         &["ListTagsForResource"],
+         "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+     ),
+ ];
+ 
+-const RESOURCES: &[Resource] = &[Resource {
+-    operation: "GetBots",
+-    items: "bots",
+-    id: Id::Key(&["name"]),
+-    scope: Scope::Region,
+-    tokens: Some(("nextToken", "nextToken")),
+-    query: &["name", "status"],
+-    tags: None,
+-    bindings: &[],
+-    fixed: &[],
+-}];
+-
+ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
+-    compile("lex-model-building-service", GROUPS, RESOURCES)
++    compile("lex-model-building-service", GROUPS, &[])
+ }
+diff --git a/crates/catalog-tool/src/overlay/builtin/family_l_p/notifications.rs b/crates/catalog-tool/src/overlay/builtin/family_l_p/notifications.rs
+index 3b333b162..da1e6e80b 100644
+--- a/crates/catalog-tool/src/overlay/builtin/family_l_p/notifications.rs
++++ b/crates/catalog-tool/src/overlay/builtin/family_l_p/notifications.rs
+@@ -1,5 +1,5 @@
+ use super::policy::{Group, Id, Resource, compile};
+-use crate::overlay::Scope;
++use crate::overlay::{RequestRouting, Scope};
+ use crate::{
+     classes::DenyReason,
+     overlay::{NameError, OverlayClass, ServiceOverlay},
+@@ -153,5 +153,18 @@ const RESOURCES: &[Resource] = &[
+ ];
+ 
+ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
+-    compile("notifications", GROUPS, RESOURCES)
++    let mut service = compile("notifications", GROUPS, RESOURCES)?;
++    // AWS User Notifications configuration and hub APIs are account-wide and
++    // their control plane is only available in us-east-1.
++    service
++        .operations
++        .values_mut()
++        .filter(|operation| operation.scope.is_some())
++        .for_each(|operation| {
++            operation.scope = Some(Scope::Account);
++            operation.routing = RequestRouting::FixedRegion {
++                region: "us-east-1".to_owned(),
++            };
++        });
++    Ok(service)
+ }
+diff --git a/crates/catalog-tool/src/overlay/builtin/family_q_s/construction.rs b/crates/catalog-tool/src/overlay/builtin/family_q_s/construction.rs
+index 0367dc049..f3fca6cbd 100644
+--- a/crates/catalog-tool/src/overlay/builtin/family_q_s/construction.rs
++++ b/crates/catalog-tool/src/overlay/builtin/family_q_s/construction.rs
+@@ -179,3 +179,18 @@ fn fixed_input(input: &Input) -> Result<Option<(&str, FixedValue)>, NameError> {
+     };
+     Ok(Some(value))
+ }
++
++pub(super) fn page_size(
++    service: &mut ServiceOverlay,
++    operation: &str,
++    size: i64,
++) -> Result<(), NameError> {
++    let plan = service
++        .operations
++        .get_mut(&OperationName::new(operation)?)
++        .ok_or_else(|| NameError {
++            value: format!("{}/{operation}: operation absent", service.service),
++        })?;
++    plan.page_size = Some(size);
++    Ok(())
++}
+diff --git a/crates/catalog-tool/src/overlay/builtin/family_q_s/sagemaker/calls_1.rs b/crates/catalog-tool/src/overlay/builtin/family_q_s/sagemaker/calls_1.rs
+index e12078a4a..5e7624520 100644
+--- a/crates/catalog-tool/src/overlay/builtin/family_q_s/sagemaker/calls_1.rs
++++ b/crates/catalog-tool/src/overlay/builtin/family_q_s/sagemaker/calls_1.rs
+@@ -52,16 +52,6 @@ pub(super) const CALLS: &[Inventory] = &[
+         tags: None,
+         queryable: &[],
+     },
+-    Inventory {
+-        operation: "ListDeviceFleets",
+-        items: "DeviceFleetSummaries",
+-        identity: ResourceIdentity::Arn("DeviceFleetArn"),
+-        token: Some(("NextToken", "NextToken")),
+-        scope: Scope::Region,
+-        input: &[],
+-        tags: None,
+-        queryable: &["DeviceFleetName"],
+-    },
+     Inventory {
+         operation: "ListMlflowTrackingServers",
+         items: "TrackingServerSummaries",
+diff --git a/crates/catalog-tool/src/overlay/builtin/family_q_s/sagemaker/calls_2.rs b/crates/catalog-tool/src/overlay/builtin/family_q_s/sagemaker/calls_2.rs
+index c0024036b..6a681d9fb 100644
+--- a/crates/catalog-tool/src/overlay/builtin/family_q_s/sagemaker/calls_2.rs
++++ b/crates/catalog-tool/src/overlay/builtin/family_q_s/sagemaker/calls_2.rs
+@@ -52,36 +52,6 @@ pub(super) const CALLS: &[Inventory] = &[
+         tags: None,
+         queryable: &[],
+     },
+-    Inventory {
+-        operation: "ListDevices",
+-        items: "DeviceSummaries",
+-        identity: ResourceIdentity::Arn("DeviceArn"),
+-        token: Some(("NextToken", "NextToken")),
+-        scope: Scope::Region,
+-        input: &[],
+-        tags: None,
+-        queryable: &["DeviceFleetName"],
+-    },
+-    Inventory {
+-        operation: "ListEdgeDeploymentPlans",
+-        items: "EdgeDeploymentPlanSummaries",
+-        identity: ResourceIdentity::Arn("EdgeDeploymentPlanArn"),
+-        token: Some(("NextToken", "NextToken")),
+-        scope: Scope::Region,
+-        input: &[],
+-        tags: None,
+-        queryable: &[],
+-    },
+-    Inventory {
+-        operation: "ListEdgePackagingJobs",
+-        items: "EdgePackagingJobSummaries",
+-        identity: ResourceIdentity::Arn("EdgePackagingJobArn"),
+-        token: Some(("NextToken", "NextToken")),
+-        scope: Scope::Region,
+-        input: &[],
+-        tags: None,
+-        queryable: &[],
+-    },
+     Inventory {
+         operation: "ListFlowDefinitions",
+         items: "FlowDefinitionSummaries",
+diff --git a/crates/catalog-tool/src/overlay/builtin/family_q_s/sagemaker/decisions_6.rs b/crates/catalog-tool/src/overlay/builtin/family_q_s/sagemaker/decisions_6.rs
+index f35b5cc9a..747adf03c 100644
+--- a/crates/catalog-tool/src/overlay/builtin/family_q_s/sagemaker/decisions_6.rs
++++ b/crates/catalog-tool/src/overlay/builtin/family_q_s/sagemaker/decisions_6.rs
+@@ -3,6 +3,22 @@ use crate::classes::DenyReason;
+ 
+ pub(super) const DECISIONS: Decisions = Decisions {
+     deferred: &[
++        (
++            "ListDeviceFleets",
++            "Amazon SageMaker Edge Manager reached end of life on April 26, 2024; its device fleet listing is retired, so the operation remains noncallable.",
++        ),
++        (
++            "ListDevices",
++            "Amazon SageMaker Edge Manager reached end of life on April 26, 2024; its device listing is retired, so the operation remains noncallable.",
++        ),
++        (
++            "ListEdgeDeploymentPlans",
++            "Amazon SageMaker Edge Manager reached end of life on April 26, 2024; its deployment plan listing is retired, so the operation remains noncallable.",
++        ),
++        (
++            "ListEdgePackagingJobs",
++            "Amazon SageMaker Edge Manager reached end of life on April 26, 2024; its packaging job listing is retired, so the operation remains noncallable.",
++        ),
+         (
+             "DescribeCapacityReservation",
+             "Requires a capacity-reservation ARN not emitted by a reviewed SageMaker inventory enumeration.",
+diff --git a/crates/catalog-tool/src/overlay/builtin/family_q_s/service_catalog.rs b/crates/catalog-tool/src/overlay/builtin/family_q_s/service_catalog.rs
+index 0fc818c21..30a219403 100644
+--- a/crates/catalog-tool/src/overlay/builtin/family_q_s/service_catalog.rs
++++ b/crates/catalog-tool/src/overlay/builtin/family_q_s/service_catalog.rs
+@@ -4,9 +4,11 @@ mod decisions_0;
+ mod decisions_1;
+ 
+ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
+-    construction::reviewed(
++    let mut service = construction::reviewed(
+         "service-catalog",
+         &[calls_0::CALLS],
+         &[decisions_0::DECISIONS, decisions_1::DECISIONS],
+-    )
++    )?;
++    construction::page_size(&mut service, "ListPortfolios", 20)?;
++    Ok(service)
+ }
+diff --git a/crates/catalog-tool/src/overlay/builtin/family_q_s/sesv2.rs b/crates/catalog-tool/src/overlay/builtin/family_q_s/sesv2.rs
+index 50486817a..5f6f8ded7 100644
+--- a/crates/catalog-tool/src/overlay/builtin/family_q_s/sesv2.rs
++++ b/crates/catalog-tool/src/overlay/builtin/family_q_s/sesv2.rs
+@@ -21,5 +21,8 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
+         "ListDeliverabilityTestReports",
+         &["DeliverabilityTestReports.FromEmailAddress"],
+     )?;
++    // The service accepts PageSize <= 100 for this operation, not the
++    // model's shared PageSizeV2 maximum of 1,000.
++    construction::page_size(&mut service, "ListMultiRegionEndpoints", 100)?;
+     Ok(service)
+ }
+diff --git a/crates/catalog-tool/src/overlay/builtin/family_q_s/tag_parents.rs b/crates/catalog-tool/src/overlay/builtin/family_q_s/tag_parents.rs
+index c5d34d756..75c43f027 100644
+--- a/crates/catalog-tool/src/overlay/builtin/family_q_s/tag_parents.rs
++++ b/crates/catalog-tool/src/overlay/builtin/family_q_s/tag_parents.rs
+@@ -15,7 +15,6 @@ pub(super) const SAGEMAKER: &[(&str, &str)] = &[
+     ("ListTrials", "TrialArn"),
+     ("ListImages", "ImageArn"),
+     ("ListClusters", "ClusterArn"),
+-    ("ListDeviceFleets", "DeviceFleetArn"),
+     ("ListMlflowTrackingServers", "TrackingServerArn"),
+     ("ListMlflowApps", "Arn"),
+     ("ListInferenceComponents", "InferenceComponentArn"),
+@@ -28,9 +27,6 @@ pub(super) const SAGEMAKER: &[(&str, &str)] = &[
+         "ListDataQualityJobDefinitions",
+         "MonitoringJobDefinitionArn",
+     ),
+-    ("ListDevices", "DeviceArn"),
+-    ("ListEdgeDeploymentPlans", "EdgeDeploymentPlanArn"),
+-    ("ListEdgePackagingJobs", "EdgePackagingJobArn"),
+     ("ListFlowDefinitions", "FlowDefinitionArn"),
+     ("ListHubs", "HubArn"),
+     ("ListHumanTaskUis", "HumanTaskUiArn"),
+@@ -52,7 +48,6 @@ pub(super) const SAGEMAKER: &[(&str, &str)] = &[
+     ("ListPartnerApps", "Arn"),
+     ("ListProcessingJobs", "ProcessingJobArn"),
+     ("ListProjects", "ProjectArn"),
+-    ("ListResourceCatalogs", "ResourceCatalogArn"),
+     ("ListStudioLifecycleConfigs", "StudioLifecycleConfigArn"),
+     ("ListTrainingJobs", "TrainingJobArn"),
+     ("ListTrainingPlans", "TrainingPlanArn"),
+diff --git a/crates/sdk-runtime/src/error.rs b/crates/sdk-runtime/src/error.rs
+index 2c1344c01..237dcf563 100644
+--- a/crates/sdk-runtime/src/error.rs
++++ b/crates/sdk-runtime/src/error.rs
+@@ -38,6 +38,7 @@ pub enum SdkErrorKind {
+ pub struct SdkServiceError {
+     pub status: Option<StatusCode>,
+     pub service_code: Option<String>,
++    service_message: Option<Box<str>>,
+     pub message: String,
+     pub headers: Box<HeaderMap>,
+     pub retry_after: Option<RetryAfter>,
+@@ -62,6 +63,7 @@ impl SdkServiceError {
+         Self {
+             status,
+             service_code,
++            service_message: None,
+             message: message.into(),
+             headers: Box::new(headers),
+             retry_after,
+@@ -70,6 +72,10 @@ impl SdkServiceError {
+         }
+     }
+ 
++    pub fn service_message(&self) -> &str {
++        self.service_message.as_deref().unwrap_or(&self.message)
++    }
++
+     pub fn decode_ns(&self) -> Option<u64> {
+         self.decode_ns
+     }
+@@ -115,6 +121,7 @@ impl SdkServiceError {
+         Self {
+             status: None,
+             service_code: None,
++            service_message: None,
+             message,
+             headers: Box::new(HeaderMap::new()),
+             retry_after,
+@@ -171,24 +178,28 @@ pub fn map_sdk_error<E>(error: &SdkError<E, HttpResponse>) -> SdkServiceError
+ where
+     E: ProvideErrorMetadata + ProvideErrorKind + Display + Error + Send + Sync + 'static,
+ {
+-    let (service_code, service_message, raw) = service_metadata(error);
++    let (service_code, mut service_message, raw) = service_metadata(error);
+     let (status, headers) = match error.raw_response() {
+         Some(response) => response_metadata(response),
+         None => (None, HeaderMap::new()),
+     };
+-    let message = match service_message.as_ref() {
+-        Some(message) => message.clone(),
+-        None => match sdk_error_detail(error) {
+-            Some(detail) => detail,
+-            None => fallback_status_message(status, error.to_string()),
+-        },
++    let message = if service_code.is_some() {
++        String::new()
++    } else {
++        service_message
++            .take()
++            .or_else(|| sdk_error_detail(error))
++            .unwrap_or_else(|| fallback_status_message(status, error.to_string()))
+     };
+     let mut mapped = SdkServiceError::new(status, service_code, message, headers);
+     apply_error_kind(error, &mut mapped);
+     if let Some(code) = mapped.service_code.as_deref() {
+         mapped.message = aws_service_error_message(mapped.kind, code, service_message.as_deref());
++        mapped.service_message = service_message.map(String::into_boxed_str);
+     }
+-    if let SdkError::ResponseError(_) = error {
++    if let SdkError::ResponseError(_) = error
++        && mapped.kind != SdkErrorKind::UnsupportedType
++    {
+         mapped.message = response_error_message(status, raw.as_ref(), mapped.message);
+     }
+     mapped
+@@ -206,20 +217,20 @@ fn service_metadata<E>(
+ where
+     E: ProvideErrorMetadata,
+ {
+-    let raw = raw_error_metadata(error);
++    let mut raw = raw_error_metadata(error);
+     let code = match error
+         .as_service_error()
+         .and_then(ProvideErrorMetadata::code)
+     {
+         Some(code) => Some(code.to_owned()),
+-        None => raw.as_ref().and_then(|metadata| metadata.code.clone()),
++        None => raw.as_mut().and_then(|metadata| metadata.code.take()),
+     };
+     let message = match error
+         .as_service_error()
+         .and_then(|service_error| service_error.message())
+     {
+         Some(message) => Some(message.to_owned()),
+-        None => raw.as_ref().and_then(|metadata| metadata.message.clone()),
++        None => raw.as_mut().and_then(|metadata| metadata.message.take()),
+     };
+     (code, message, raw)
+ }
+@@ -227,24 +238,52 @@ where
+ fn raw_error_metadata<E>(error: &SdkError<E, HttpResponse>) -> Option<RawErrorMetadata> {
+     let response = error.raw_response()?;
+     let body = response.body().bytes()?;
++    let status = response.status().as_u16();
+     let parsed = serde_json::from_slice::<serde_json::Value>(body);
+     let object = match parsed {
+         Ok(serde_json::Value::Object(object)) => object,
+         Ok(_) | Err(_) => {
++            let route_error = unmodeled_route_error(status, body.trim_ascii());
+             return Some(RawErrorMetadata {
+-                code: None,
+-                message: None,
++                code: route_error.map(|(code, _)| code.to_owned()),
++                message: route_error.map(|(_, message)| message.to_owned()),
+                 is_json_object: false,
+             });
+         }
+     };
++    let message = json_error_field(&object, &["message", "Message"]);
++    let code = json_error_field(&object, &["__type", "code", "Code"]).or_else(|| {
++        // Some REST gateways return only a message, without a modeled error code.
++        // Require the exact envelope and signature so a resource 404 stays an error.
++        if object.len() != 1 {
++            return None;
++        }
++        let message = object.get("message")?.as_str()?;
++        unmodeled_route_error(status, message.as_bytes()).map(|(code, _)| code.to_owned())
++    });
+     Some(RawErrorMetadata {
+-        code: json_error_field(&object, &["__type", "code", "Code"]),
+-        message: json_error_field(&object, &["message", "Message"]),
++        code,
++        message,
+         is_json_object: true,
+     })
+ }
+ 
++fn unmodeled_route_error(status: u16, body: &[u8]) -> Option<(&'static str, &'static str)> {
++    // AWS sometimes answers JSON APIs with an XML marker or plain text when
++    // the operation has not been deployed to the endpoint. A bare 404 is not
++    // enough: it can also mean that a particular resource was not found.
++    match (status, body) {
++        (404, b"<UnknownOperationException/>") => {
++            Some(("UnknownOperationException", "Unknown Operation"))
++        }
++        (400 | 404, b"Unknown Operation") => Some(("UnknownOperation", "Unknown Operation")),
++        (404, b"No method found matching route.") => {
++            Some(("UnknownOperation", "No method found matching route."))
++        }
++        _ => None,
++    }
++}
++
+ fn json_error_field(
+     object: &serde_json::Map<String, serde_json::Value>,
+     names: &[&str],
+diff --git a/crates/sdk-runtime/src/error_regression_tests.rs b/crates/sdk-runtime/src/error_regression_tests.rs
+index ab0646f78..f3e67202e 100644
+--- a/crates/sdk-runtime/src/error_regression_tests.rs
++++ b/crates/sdk-runtime/src/error_regression_tests.rs
+@@ -68,6 +68,7 @@ fn raw_unmodeled_error_body_preserves_service_code_and_message()
+         SdkError::<TestModeledError, HttpResponse>::service_error(TestModeledError, response);
+     let mapped = map_sdk_error(&error);
+     assert_eq!(mapped.service_code.as_deref(), Some("UnsupportedOperation"));
++    assert_eq!(mapped.service_message(), "not served");
+     assert_eq!(
+         mapped.message,
+         "AWS service failure: NotSupported (UnsupportedOperation): not served"
+@@ -102,6 +103,67 @@ fn malformed_forbidden_error_body_keeps_access_denied_classification()
+     Ok(())
+ }
+ 
++#[test]
++fn unmodeled_aws_route_rejections_are_unsupported_but_generic_not_found_is_not()
++-> Result<(), Box<dyn std::error::Error>> {
++    for (status, body, kind, code) in [
++        (
++            404,
++            "<UnknownOperationException/>\n",
++            SdkErrorKind::UnsupportedType,
++            Some("UnknownOperationException"),
++        ),
++        (
++            404,
++            "No method found matching route.",
++            SdkErrorKind::UnsupportedType,
++            Some("UnknownOperation"),
++        ),
++        (
++            400,
++            "Unknown Operation",
++            SdkErrorKind::UnsupportedType,
++            Some("UnknownOperation"),
++        ),
++        (
++            404,
++            r#"{"message":"Unknown Operation"}"#,
++            SdkErrorKind::UnsupportedType,
++            Some("UnknownOperation"),
++        ),
++        (
++            404,
++            r#"{"message":"No method found matching route."}"#,
++            SdkErrorKind::UnsupportedType,
++            Some("UnknownOperation"),
++        ),
++        (
++            404,
++            r#"{"code":"ResourceNotFoundException","message":"Unknown Operation"}"#,
++            SdkErrorKind::Permanent,
++            Some("ResourceNotFoundException"),
++        ),
++        (404, "Not Found", SdkErrorKind::Permanent, None),
++        (
++            403,
++            "<UnknownOperationException/>",
++            SdkErrorKind::Denied,
++            None,
++        ),
++        (503, "Unknown Operation", SdkErrorKind::Transient, None),
++    ] {
++        let response = HttpResponse::new(StatusCode::try_from(status)?, SdkBody::from(body));
++        let error = SdkError::<TestModeledError, HttpResponse>::response_error(
++            std::io::Error::other("decode failed"),
++            response,
++        );
++        let mapped = map_sdk_error(&error);
++        assert_eq!(mapped.kind, kind, "{status} {body}");
++        assert_eq!(mapped.service_code.as_deref(), code, "{status} {body}");
++    }
++    Ok(())
++}
++
+ #[test]
+ fn malformed_retry_after_is_ignored_and_large_delay_is_clamped()
+ -> Result<(), Box<dyn std::error::Error>> {
+diff --git a/crates/sweep/src/call/absence.rs b/crates/sweep/src/call/absence.rs
+index ea5809c62..e73ddb5ec 100644
+--- a/crates/sweep/src/call/absence.rs
++++ b/crates/sweep/src/call/absence.rs
+@@ -72,7 +72,14 @@ fn verdict(
+     if unsupported_code(service, operation, code) {
+         return Some(Verdict::Unsupported);
+     }
+-    messages::verdict(service, operation, code, &error.message, account, region)
++    messages::verdict(
++        service,
++        operation,
++        code,
++        error.service_message(),
++        account,
++        region,
++    )
+ }
+ 
+ fn unsupported_code(service: &str, operation: &str, code: &str) -> bool {
+@@ -101,6 +108,9 @@ fn known(service: &str, operation: &str, code: &str) -> bool {
+                 && code == "InvalidSpotDatafeed.NotFound"
+         }
+         "resource-explorer-2" => operation == "GetIndex" && code == "ResourceNotFoundException",
++        "application-discovery-service" => {
++            operation == "DescribeExportConfigurations" && code == "HomeRegionNotSetException"
++        }
+         "s3-control" => {
+             matches!(
+                 operation,
+diff --git a/crates/sweep/src/call/absence/messages.rs b/crates/sweep/src/call/absence/messages.rs
+index a0ca22b05..c2f0318b1 100644
+--- a/crates/sweep/src/call/absence/messages.rs
++++ b/crates/sweep/src/call/absence/messages.rs
+@@ -15,6 +15,7 @@ enum Rule {
+     Literal(&'static str),
+     Prefix(&'static str),
+     Any(&'static [&'static str]),
++    OrganizationNotFound,
+ }
+ 
+ impl Rule {
+@@ -99,6 +100,15 @@ impl Rule {
+             Self::Literal(expected) => message == expected,
+             Self::Prefix(expected) => message.starts_with(expected),
+             Self::Any(expected) => expected.contains(&message),
++            Self::OrganizationNotFound => message
++                .strip_prefix("Organization not found: 'o-")
++                .and_then(|rest| rest.strip_suffix("'."))
++                .is_some_and(|id| {
++                    !id.is_empty()
++                        && id
++                            .bytes()
++                            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
++                }),
+         }
+     }
+ }
+@@ -111,6 +121,16 @@ pub(super) fn verdict(
+     account: &str,
+     region: &str,
+ ) -> Option<Verdict> {
++    if (service, operation, code, message)
++        == (
++            "bedrock",
++            "ListPromptRouters",
++            "ValidationException",
++            BEDROCK_NOT_PERMITTED,
++        )
++    {
++        return Some(Verdict::Denied);
++    }
+     let (verdict, rule) = rule(service, operation, code)?;
+     rule.matches(operation, account, region, message)
+         .then_some(verdict)
+@@ -125,6 +145,11 @@ const TRANSCRIBE_NOT_AUTHORIZED: &str = "Your account isn't authorized to call t
+ const BEDROCK_NOT_PERMITTED: &str =
+     "You don't have the permissions to perform the requested operation.";
+ const UNKNOWN_OPERATION: &[&str] = &["Unknown Operation", "Unknown operation"];
++const CONTROL_TOWER_ADMIN_ROLE_MISSING: &[&str] = &[
++    "AWS Control Tower could not complete the operation because it could not assume the 'AWSControlTowerAdmin' role.",
++    "AWS Control Tower could not complete the operation because it could not assume the 'AWSControlTowerAdmin' role. Check the configuration for this role and try again.",
++];
++const BEDROCK_NOT_RECOGNIZED: &str = "The requested operation is not recognized by the service.";
+ const CODEGURU_SECURITY_RETIRED: &str = "Amazon CodeGuru Security is no longer supported.";
+ const VPCE_NOT_ALLOWLISTED: &str = "Account not allowlisted for VPCE usage";
+ const GLOBAL_TABLE_NOT_FOUND: &str = "Global table with name:";
+@@ -137,6 +162,10 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
+         ("account", "GetGovCloudAccountInformation", "ResourceNotFoundException") => {
+             Some((Absent, Rule::GovCloud))
+         }
++        ("account", "GetGovCloudAccountInformation", "GovCloudAccountDoesNotExist") => Some((
++            Absent,
++            Rule::ScopedAccount("GovCloud Account ID not found for Standard Account - ", "."),
++        )),
+         (
+             "billingconductor",
+             "ListBillingGroups" | "ListCustomLineItems" | "ListPricingPlans" | "ListPricingRules",
+@@ -171,6 +200,10 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
+             | "ListMembers",
+             "InvalidAccessException",
+         ) => Some((Absent, Rule::SecurityHub)),
++        ("securityhub", "ListMembers" | "ListInvitations", "BadRequestException") => Some((
++            Denied,
++            Rule::Literal("The request is rejected since no such resource found."),
++        )),
+         ("securityhub", "ListConnectors", "InvalidAccessException") => Some((
+             Absent,
+             Rule::AccountMessage(" is not subscribed to AWS Security Hub"),
+@@ -192,7 +225,7 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
+             Rule::ScopedAccount("Security Hub V2 is not enabled for ", ""),
+         )),
+         ("securityhub", "ListFreeTrialStatusesV2", "ValidationException") => {
+-            Some((Absent, Rule::Literal("Organization not found")))
++            Some((Denied, Rule::OrganizationNotFound))
+         }
+         ("snow-device-management", "ListDevices", "AccessDeniedException") => {
+             Some((Absent, Rule::Literal("No devices found in this region.")))
+@@ -244,7 +277,24 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
+             Unsupported,
+             Rule::Literal("This feature is not supported yet"),
+         )),
+-        ("iotsitewise", "ListComputationModels", "InvalidRequestException") => {
++        (
++            "guardduty",
++            "ListCustomDetectionRules" | "ListCustomDetectionRuleAssociations",
++            "BadRequestException",
++        ) => Some((
++            Absent,
++            Rule::Literal(
++                "The request is rejected because no detector was found for your account.",
++            ),
++        )),
++        ("iot", "DescribeDefaultAuthorizer", "ResourceNotFoundException") => {
++            Some((Absent, Rule::Literal("Default authorizer not found")))
++        }
++        ("route53resolver", "ListTagsForResource", "InvalidRequestException") => Some((
++            Unsupported,
++            Rule::Literal("[RSLVR-00903] Cannot tag Auto Defined Rule."),
++        )),
++        ("iotsitewise", "ListDatasets" | "ListComputationModels", "InvalidRequestException") => {
+             Some((Unsupported, Rule::Literal("Feature not supported yet.")))
+         }
+         ("chime-sdk-voice", "ListPhoneNumbers", "BadRequestException") => Some((
+@@ -266,7 +316,7 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
+             "ListCallAnalyticsJobs" | "ListCallAnalyticsCategories",
+             "BadRequestException",
+         ) => Some((Unsupported, Rule::Literal(CALL_ANALYTICS_UNSUPPORTED))),
+-        ("transcribe", "ListLanguageModels", "BadRequestException") => {
++        ("transcribe", "ListLanguageModels" | "ListMedicalScribeJobs", "BadRequestException") => {
+             Some((Denied, Rule::Literal(TRANSCRIBE_NOT_AUTHORIZED)))
+         }
+         ("memorydb", "DescribeMultiRegionClusters", "InvalidParameterValueException") => Some((
+@@ -288,6 +338,13 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
+         ("bedrock", "ListAdvancedPromptOptimizationJobs", "ValidationException") => {
+             Some((Denied, Rule::Literal(BEDROCK_NOT_PERMITTED)))
+         }
++        ("bedrock", "ListPromptRouters", "ValidationException") => {
++            Some((Unsupported, Rule::Literal(BEDROCK_NOT_RECOGNIZED)))
++        }
++        ("ec2", "DescribeTrunkInterfaceAssociations", "OperationNotPermitted") => Some((
++            Denied,
++            Rule::ScopedAccount("User ", " is not permitted to perform this operation"),
++        )),
+         ("codebuild", "ListFleets", "InvalidInputException") => {
+             Some((Unsupported, Rule::Literal("Unknown operation ListFleets")))
+         }
+@@ -317,10 +374,9 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
+                 "AWS Control Tower cannot complete the operation, because you must create a landing zone first. To continue, create your landing zone from the console, or call the CreateLandingZone API.",
+             ),
+         )),
+-        ("controltower", "ListEnabledBaselines", "ValidationException") => Some((
+-            Absent,
+-            Rule::Literal("could not assume the 'AWSControlTowerAdmin' role"),
+-        )),
++        ("controltower", "ListEnabledBaselines", "ValidationException") => {
++            Some((Denied, Rule::Any(CONTROL_TOWER_ADMIN_ROLE_MISSING)))
++        }
+         // Direct Connect not authorized
+         ("direct-connect", "DescribeInterconnects", "DirectConnectClientException") => {
+             Some((Absent, Rule::DirectConnectPartner))
+@@ -360,9 +416,10 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
+             Absent,
+             Rule::AccountMessage(" is not subscribed to QuickSight"),
+         )),
+-        ("quicksight", "ListNamespaces", "ResourceNotFoundException") => {
+-            Some((Absent, Rule::Literal("Account settings not found")))
+-        }
++        ("quicksight", "ListNamespaces", "ResourceNotFoundException") => Some((
++            Absent,
++            Rule::Any(&["Account settings not found", "Account settings not found "]),
++        )),
+         ("quicksight", "ListVPCConnections", "ResourceNotFoundException") => Some((
+             Absent,
+             Rule::ScopedAccount("Account information for account ", " is not found."),
+diff --git a/crates/sweep/src/call/absence/tests.rs b/crates/sweep/src/call/absence/tests.rs
+index 3ce54703e..dc7aece2a 100644
+--- a/crates/sweep/src/call/absence/tests.rs
++++ b/crates/sweep/src/call/absence/tests.rs
+@@ -95,6 +95,11 @@ const ABSENT: &[(&str, &str, &str)] = &[
+         "ListAccessGrantsLocations",
+         "AccessGrantsInstanceNotExistsError",
+     ),
++    (
++        "application-discovery-service",
++        "DescribeExportConfigurations",
++        "HomeRegionNotSetException",
++    ),
+ ];
+ const FAILURES: &[(&str, &str, &str)] = &[
+     ("iam", "GetLoginProfile", "AccessDenied"),
+@@ -139,6 +144,11 @@ const FAILURES: &[(&str, &str, &str)] = &[
+         "ListEnabledControls",
+         "ResourceNotFoundException",
+     ),
++    (
++        "application-discovery-service",
++        "DescribeExportConfigurations",
++        "AccessDeniedException",
++    ),
+ ];
+ 
+ #[test]
+diff --git a/crates/sweep/src/call/absence/tests/live_account.rs b/crates/sweep/src/call/absence/tests/live_account.rs
+index d35555749..ba1a8d9f2 100644
+--- a/crates/sweep/src/call/absence/tests/live_account.rs
++++ b/crates/sweep/src/call/absence/tests/live_account.rs
+@@ -1,5 +1,50 @@
+ use super::*;
+ 
++#[tokio::test]
++async fn given_real_macie_error_responses_when_classified_then_only_disabled_macie_is_absent()
++-> TestResult {
++    use crate::sdk_test_support::{ReplayResponse, SdkReplay};
++    use inventory_engine::limiter::ApiError;
++
++    let operation = "ListCustomDataIdentifiers";
++    let compiled = fixture::compile("macie2", "2020-01-01", &[operation])?;
++    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
++    let plan = catalog
++        .lookup("macie2", operation)
++        .ok_or("Macie plan missing")?;
++    for (provider_message, absent) in [("Macie is not enabled.", true), ("Access denied.", false)] {
++        let mut headers = HeaderMap::new();
++        headers.insert(
++            "x-amzn-errortype",
++            http::HeaderValue::from_static("AccessDeniedException"),
++        );
++        let body = serde_json::to_vec(&serde_json::json!({"message": provider_message}))?;
++        let replay =
++            SdkReplay::new([ReplayResponse::new(StatusCode::FORBIDDEN, headers, body)]).await?;
++        let context = replay.context(REGION, "macie2", operation).await?;
++        let error = crate::sdk_test_support::invoke(
++            &context,
++            "macie2",
++            operation,
++            inventory_core::record::Value::Map(Default::default()),
++        )
++        .await
++        .err()
++        .ok_or("SDK accepted forbidden response")?;
++        let reason = format!(
++            "AWS service failure: AccessDenied (AccessDeniedException): {provider_message}"
++        );
++        match validate_status(plan, error) {
++            Ok(response) if absent => assert!(
++                matches!(response.decode(), Err(SweepError::Absent(message)) if message == reason)
++            ),
++            Err(ApiError::Denied(message)) if !absent => assert_eq!(message, reason),
++            _ => return Err(format!("wrong scope outcome for {provider_message}").into()),
++        }
++    }
++    Ok(())
++}
++
+ #[test]
+ fn recorded_unconfigured_services_do_not_mask_other_errors() {
+     for (service, operation, code, message, expected) in [
+@@ -70,7 +115,7 @@ fn recorded_unconfigured_services_do_not_mask_other_errors() {
+             "quicksight",
+             "ListNamespaces",
+             "ResourceNotFoundException",
+-            "Account settings not found",
++            "Account settings not found ",
+             Verdict::Absent,
+         ),
+         (
+@@ -115,6 +160,104 @@ fn recorded_unconfigured_services_do_not_mask_other_errors() {
+             "The ListClusters operation is not available for this account.",
+             Verdict::Unsupported,
+         ),
++        (
++            "iotsitewise",
++            "ListDatasets",
++            "InvalidRequestException",
++            "Feature not supported yet.",
++            Verdict::Unsupported,
++        ),
++        (
++            "guardduty",
++            "ListCustomDetectionRules",
++            "BadRequestException",
++            "The request is rejected because no detector was found for your account.",
++            Verdict::Absent,
++        ),
++        (
++            "guardduty",
++            "ListCustomDetectionRuleAssociations",
++            "BadRequestException",
++            "The request is rejected because no detector was found for your account.",
++            Verdict::Absent,
++        ),
++        (
++            "iot",
++            "DescribeDefaultAuthorizer",
++            "ResourceNotFoundException",
++            "Default authorizer not found",
++            Verdict::Absent,
++        ),
++        (
++            "route53resolver",
++            "ListTagsForResource",
++            "InvalidRequestException",
++            "[RSLVR-00903] Cannot tag Auto Defined Rule.",
++            Verdict::Unsupported,
++        ),
++        (
++            "ec2",
++            "DescribeTrunkInterfaceAssociations",
++            "OperationNotPermitted",
++            "User 000000000000 is not permitted to perform this operation",
++            Verdict::Denied,
++        ),
++        (
++            "transcribe",
++            "ListMedicalScribeJobs",
++            "BadRequestException",
++            "Your account isn't authorized to call this operation. Check your account permissions and try your request again.",
++            Verdict::Denied,
++        ),
++        (
++            "bedrock",
++            "ListPromptRouters",
++            "ValidationException",
++            "You don't have the permissions to perform the requested operation.",
++            Verdict::Denied,
++        ),
++        (
++            "bedrock",
++            "ListPromptRouters",
++            "ValidationException",
++            "The requested operation is not recognized by the service.",
++            Verdict::Unsupported,
++        ),
++        (
++            "controltower",
++            "ListEnabledBaselines",
++            "ValidationException",
++            "AWS Control Tower could not complete the operation because it could not assume the 'AWSControlTowerAdmin' role. Check the configuration for this role and try again.",
++            Verdict::Denied,
++        ),
++        (
++            "securityhub",
++            "ListFreeTrialStatusesV2",
++            "ValidationException",
++            "Organization not found: 'o-abcdefghij'.",
++            Verdict::Denied,
++        ),
++        (
++            "securityhub",
++            "ListMembers",
++            "BadRequestException",
++            "The request is rejected since no such resource found.",
++            Verdict::Denied,
++        ),
++        (
++            "securityhub",
++            "ListInvitations",
++            "BadRequestException",
++            "The request is rejected since no such resource found.",
++            Verdict::Denied,
++        ),
++        (
++            "account",
++            "GetGovCloudAccountInformation",
++            "GovCloudAccountDoesNotExist",
++            "GovCloud Account ID not found for Standard Account - 000000000000.",
++            Verdict::Absent,
++        ),
+     ] {
+         assert_eq!(
+             messages::verdict(service, operation, code, message, ACCOUNT, REGION),
+@@ -160,3 +303,75 @@ fn missing_user_keyspaces_table_stays_a_failure() {
+         None
+     );
+ }
++
++#[test]
++fn near_miss_provider_messages_do_not_match_new_outcome_rules() {
++    for (service, operation, code, message) in [
++        (
++            "ec2",
++            "DescribeTrunkInterfaceAssociations",
++            "OperationNotPermitted",
++            "User 111111111111 is not permitted to perform this operation",
++        ),
++        (
++            "ec2",
++            "DescribeTrunkInterfaceAssociations",
++            "OperationNotPermitted",
++            "User 000000000000 is not permitted to perform this operation.",
++        ),
++        (
++            "transcribe",
++            "ListMedicalScribeJobs",
++            "BadRequestException",
++            "Access denied.",
++        ),
++        (
++            "bedrock",
++            "ListPromptRouters",
++            "ValidationException",
++            "The requested operation is not recognized by the service",
++        ),
++        (
++            "controltower",
++            "ListEnabledBaselines",
++            "ValidationException",
++            "AWS Control Tower could not complete the operation because it could not assume the 'AWSControlTowerReadOnlyRole' role.",
++        ),
++        (
++            "securityhub",
++            "ListFreeTrialStatusesV2",
++            "ValidationException",
++            "Organization not found: 'o-'.",
++        ),
++        (
++            "securityhub",
++            "ListFreeTrialStatusesV2",
++            "ValidationException",
++            "Organization not found: 'O-ytp452cksy'.",
++        ),
++        (
++            "securityhub",
++            "ListFreeTrialStatusesV2",
++            "ValidationException",
++            "Organization not found: 'ytp452cksy'.",
++        ),
++        (
++            "account",
++            "GetGovCloudAccountInformation",
++            "GovCloudAccountDoesNotExist",
++            "GovCloud Account ID not found for Standard Account - 111111111111.",
++        ),
++        (
++            "quicksight",
++            "ListNamespaces",
++            "ResourceNotFoundException",
++            "Account settings not found in this region",
++        ),
++    ] {
++        assert_eq!(
++            messages::verdict(service, operation, code, message, ACCOUNT, REGION),
++            None,
++            "{service}:{operation} {message}"
++        );
++    }
++}
+diff --git a/crates/sweep/src/execution/availability.rs b/crates/sweep/src/execution/availability.rs
+index 0cfdff2dc..0c5ca076c 100644
+--- a/crates/sweep/src/execution/availability.rs
++++ b/crates/sweep/src/execution/availability.rs
+@@ -95,7 +95,48 @@ pub(super) fn excludes(plan: &CallablePlan<'_>, scope: &ScopeKey) -> bool {
+ }
+ 
+ pub(super) fn unavailable_pair(scope: &ScopeKey) -> bool {
+-    matches!(scope.region(), Region::Regional(region) if unavailable(scope.service().as_str(), region.as_str()))
++    matches!(scope.region(), Region::Regional(region) if {
++        let service = scope.service().as_str();
++        let region = region.as_str();
++        unavailable(service, region)
++            || feature_unavailable(service, scope.operation().as_str(), region)
++    })
++}
++
++fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
++    let supported: &[&str] = match (service, operation) {
++        // https://docs.aws.amazon.com/sagemaker/latest/dg/generative-ai-inference-recommendations.html
++        (
++            "sagemaker",
++            "ListAIBenchmarkJobs" | "ListAIRecommendationJobs" | "ListAIWorkloadConfigs",
++        ) => &[
++            "ap-northeast-1",
++            "ap-southeast-1",
++            "eu-central-1",
++            "eu-west-1",
++            "us-east-1",
++            "us-east-2",
++            "us-west-2",
++        ],
++        // https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-hyperpod-model-deployment-global-inference-gateway.html
++        ("sagemaker", "ListGlobalInferenceGateways") => &[
++            "ap-northeast-1",
++            "ap-south-1",
++            "ap-southeast-1",
++            "ap-southeast-2",
++            "eu-central-1",
++            "eu-north-1",
++            "eu-west-1",
++            "eu-west-2",
++            "sa-east-1",
++            "us-east-1",
++            "us-east-2",
++            "us-west-1",
++            "us-west-2",
++        ],
++        _ => return false,
++    };
++    !supported.contains(&region)
+ }
+ 
+ fn parse_report(report: &'static str) -> Option<BTreeMap<&'static str, BTreeSet<&'static str>>> {
+@@ -145,6 +186,37 @@ mod tests {
+         assert!(!unavailable("unmapped-service", "us-east-1"));
+     }
+ 
++    #[test]
++    fn sagemaker_inference_features_have_distinct_region_coverage()
++    -> Result<(), Box<dyn std::error::Error>> {
++        use inventory_core::inventory::{AccountId, OperationId, RegionId, ServiceId};
++        let account = AccountId::parse("123456789012")?;
++        let service = ServiceId::parse("sagemaker")?;
++        for (region, operation, excluded) in [
++            ("us-west-1", "ListAIBenchmarkJobs", true),
++            ("us-west-1", "ListAIRecommendationJobs", true),
++            ("us-west-1", "ListAIWorkloadConfigs", true),
++            ("us-west-2", "ListAIBenchmarkJobs", false),
++            ("eu-west-1", "ListAIRecommendationJobs", false),
++            ("us-west-1", "ListGlobalInferenceGateways", false),
++            ("ap-northeast-2", "ListGlobalInferenceGateways", true),
++            ("ap-northeast-3", "ListGlobalInferenceGateways", true),
++            ("ca-central-1", "ListGlobalInferenceGateways", true),
++            ("eu-west-3", "ListGlobalInferenceGateways", true),
++            ("us-west-1", "ListModels", false),
++        ] {
++            let scope = ScopeKey::new(
++                account.clone(),
++                Region::Regional(RegionId::parse(region)?),
++                service.clone(),
++                OperationId::parse(operation)?,
++                None,
++            )?;
++            assert_eq!(unavailable_pair(&scope), excluded, "{region}:{operation}");
++        }
++        Ok(())
++    }
++
+     #[test]
+     fn valid_report_rows_create_mapped_region_data() {
+         let report = "# title\nforecast\tforecast\tus-east-1\n";
+diff --git a/crates/sweep/src/execution/page/assembly/selection.rs b/crates/sweep/src/execution/page/assembly/selection.rs
+index a493384af..4fc502d41 100644
+--- a/crates/sweep/src/execution/page/assembly/selection.rs
++++ b/crates/sweep/src/execution/page/assembly/selection.rs
+@@ -1,4 +1,5 @@
+ use super::*;
++use inventory_core::{catalog::runtime::IdentityPlan, record::ValueRef};
+ 
+ pub(super) struct Chunk {
+     pub(super) ordinals: [usize; ROWS_PER_CHECKPOINT],
+@@ -39,6 +40,9 @@ pub(super) fn select(
+             else {
+                 return Ok::<_, SweepError>(());
+             };
++            if provider_catalog_item(page, &row)? {
++                return Ok(());
++            }
+             if record::nested_foreign_owned(&row, page.plan.items(), page.context.account)? {
+                 return Ok(());
+             }
+@@ -64,6 +68,33 @@ pub(super) fn select(
+     Ok(chunk)
+ }
+ 
++fn provider_catalog_item(
++    page: &page::Page<'_, '_>,
++    row: &inventory_core::record::Record,
++) -> Result<bool, SweepError> {
++    let service = page.plan.service_name();
++    let operation = page.plan.operation_name();
++    if !matches!(
++        (service, operation),
++        ("sagemaker", "ListHubs")
++            | ("guardduty", "ListCustomDetectionRules")
++            | ("billingconductor", "ListPricingPlans")
++    ) {
++        return Ok(false);
++    }
++    let IdentityPlan::Arn(path) = page.plan.identity() else {
++        return Ok(false);
++    };
++    let Some(ValueRef::Text(arn)) = record::path_value(row.root(), path)? else {
++        return Ok(false);
++    };
++    let region = &page.request.region;
++    Ok(match service {
++        "sagemaker" => record::trusted_arn::is_sagemaker_public_hub(arn, region),
++        _ => record::trusted_arn::is_aws_catalog_arn(arn, service, region),
++    })
++}
++
+ pub(super) fn add_ordinal(offset: usize, count: usize) -> Result<usize, SweepError> {
+     offset.checked_add(count).ok_or(SweepError::Operation(
+         "discovery item ordinal exceeds bound",
+diff --git a/crates/sweep/src/execution/page/child/policy_qs_tests.rs b/crates/sweep/src/execution/page/child/policy_qs_tests.rs
+index 70a62193c..10c1398bd 100644
+--- a/crates/sweep/src/execution/page/child/policy_qs_tests.rs
++++ b/crates/sweep/src/execution/page/child/policy_qs_tests.rs
+@@ -4,7 +4,10 @@ mod fixture;
+ mod multi_emission;
+ mod quicksight;
+ mod regional;
++mod request_correctness;
++mod sagemaker_hubs;
+ mod scenario;
++mod service_catalog_page_size;
+ mod typed;
+ 
+ use super::super::{PageRequest, assembly, consumer_index::ConsumerIndex, cursor};
+diff --git a/crates/sweep/src/execution/page/child/policy_qs_tests/fixture.rs b/crates/sweep/src/execution/page/child/policy_qs_tests/fixture.rs
+index 342dd174b..f85bfa268 100644
+--- a/crates/sweep/src/execution/page/child/policy_qs_tests/fixture.rs
++++ b/crates/sweep/src/execution/page/child/policy_qs_tests/fixture.rs
+@@ -73,13 +73,30 @@ const SERVICES: &[(&str, &str, &[&str])] = &[
+     (
+         "sagemaker",
+         "2017-07-24",
+-        &["ListImages", "ListImageVersions"],
++        &["ListImages", "ListImageVersions", "ListHubs"],
+     ),
+     (
+         "sesv2",
+         "2019-09-27",
+-        &["ListEmailIdentities", "ListEmailIdentityCertificates"],
++        &[
++            "ListEmailIdentities",
++            "ListEmailIdentityCertificates",
++            "ListMultiRegionEndpoints",
++        ],
++    ),
++    (
++        "notifications",
++        "2018-05-10",
++        &[
++            "ListNotificationConfigurations",
++            "ListManagedNotificationConfigurations",
++            "ListNotificationHubs",
++            "ListEventRules",
++            "ListManagedNotificationChannelAssociations",
++        ],
+     ),
++    ("guardduty", "2017-11-28", &["ListCustomDetectionRules"]),
++    ("billingconductor", "2021-07-30", &["ListPricingPlans"]),
+     ("ram", "2018-01-04", &["ListPermissions"]),
+     (
+         "route53-recovery-control-config",
+diff --git a/crates/sweep/src/record/policy_dfgk_tests/final_sitewise/definitions.rs b/crates/sweep/src/record/policy_dfgk_tests/final_sitewise/definitions.rs
+index 21c0aed13..fb7878010 100644
+--- a/crates/sweep/src/record/policy_dfgk_tests/final_sitewise/definitions.rs
++++ b/crates/sweep/src/record/policy_dfgk_tests/final_sitewise/definitions.rs
+@@ -6,6 +6,7 @@ const IDS: [&str; 2] = [
+     "66666666-6666-4666-8666-666666666666",
+     "77777777-7777-4777-8777-777777777777",
+ ];
++const DATASET_IDS: [&str; 3] = [IDS[0], IDS[1], "88888888-8888-4888-8888-888888888888"];
+ 
+ #[tokio::test]
+ #[ignore = "requires INVENTORY_POSTGRES_URL"]
+@@ -39,12 +40,15 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
+                 .ok_or("dataset list branch absent")?
+                 .to_owned();
+             assert!(["KENDRA", "SITEWISE"].contains(&source.as_str()));
++            assert_eq!(lease.scope().parent().is_some(), source == "SITEWISE");
+             assert_eq!(lease.scope().branch(), Some(source.as_str()));
+             source
+         } else {
+             String::new()
+         };
+-        let workspace = if matches!(operation.as_str(), "ListPipelines" | "ListTasks") {
++        let workspace = if matches!(operation.as_str(), "ListPipelines" | "ListTasks")
++            || source == "SITEWISE"
++        {
+             let parent = lease.scope().parent().ok_or("definition lost workspace")?;
+             let name = parent
+                 .id
+@@ -79,9 +83,20 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
+         }
+         if operation == "ListDatasets" {
+             assert_eq!(query(&wire, "sourceType")?, source);
+-            assert!(wire.uri.query().is_none_or(
+-                |query| !query.contains("workspaceName=") && !query.contains("datasetType=")
+-            ));
++            assert!(
++                wire.uri
++                    .query()
++                    .is_none_or(|query| !query.contains("datasetType="))
++            );
++            if source == "SITEWISE" {
++                assert_eq!(query(&wire, "workspaceName")?, workspace);
++            } else {
++                assert!(
++                    wire.uri
++                        .query()
++                        .is_none_or(|query| !query.contains("workspaceName="))
++                );
++            }
+         }
+         if matches!(operation.as_str(), "ListPipelines" | "ListTasks") {
+             assert_eq!(
+@@ -117,7 +132,7 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
+             );
+         }
+     }
+-    assert_eq!(requests.len(), 18);
++    assert_eq!(requests.len(), 20);
+     assert!(
+         scenario
+             .store
+@@ -136,7 +151,7 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
+         vec![
+             ("AWS::ApiOnly::IoTSiteWiseTimeSeries".to_owned(), 2),
+             ("AWS::IoTSiteWise::Application".to_owned(), 2),
+-            ("AWS::IoTSiteWise::Dataset".to_owned(), 2),
++            ("AWS::IoTSiteWise::Dataset".to_owned(), 3),
+             ("AWS::IoTSiteWise::Pipeline".to_owned(), 2),
+             ("AWS::IoTSiteWise::Task".to_owned(), 2),
+             ("AWS::IoTSiteWise::Workspace".to_owned(), 2)
+@@ -149,7 +164,8 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
+     .await?;
+     assert_eq!(
+         dataset_ids,
+-        IDS.iter()
++        DATASET_IDS
++            .iter()
+             .map(|id| arn("iotsitewise", &format!("dataset/{id}")))
+             .collect::<Vec<_>>()
+     );
+@@ -168,7 +184,7 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
+         assert!(edge.from.id.as_str().contains(workspace));
+     }
+     let nodes = crate::test_store::projection_resources(&scenario.store, None, 30).await?;
+-    assert_eq!(nodes.len(), 12);
++    assert_eq!(nodes.len(), 13);
+     reader.close().await;
+     scenario.finish().await?;
+     Ok(())
+@@ -183,7 +199,12 @@ fn summaries(
+         "ListWorkspaces" => ("workspaceSummaries", WORKSPACES.iter().map(|name| json!({"name":name,"arn":arn("iotsitewise", &format!("workspace/{name}")),"status":{"state":"ACTIVE"},"createdAt":1.0,"updatedAt":2.0})).collect()),
+         "ListApplications" => ("applications", WORKSPACES.iter().zip(IDS).map(|(name, id)| json!({"id":id,"arn":arn("iotsitewise", &format!("application/app-{name}")),"name":format!("app-{name}"),"workspaceName":name,"status":"ACTIVE","createdAt":1.0})).collect()),
+         "ListDatasets" => {
+-            let id = match source { "KENDRA" => IDS.first(), "SITEWISE" => IDS.get(1), _ => None }.ok_or("unknown dataset source")?;
++            let id = match (source, workspace) {
++                ("KENDRA", "") => DATASET_IDS[0],
++                ("SITEWISE", "factory-a") => DATASET_IDS[1],
++                ("SITEWISE", "factory-b") => DATASET_IDS[2],
++                _ => return Err("unexpected source and workspace pair".into()),
++            };
+             ("datasetSummaries", vec![json!({"id":id,"arn":arn("iotsitewise", &format!("dataset/{id}")),"name":source,"description":"metadata only","sourceType":source,"creationDate":1.0,"lastUpdateDate":2.0,"status":{"state":"ACTIVE"},"enrichmentStatus":{"video":{"status":"NOT_ENRICHED","lastEnrichedAt":2.0}}})])
+         },
+         "ListPipelines" => ("pipelineSummaries", vec![json!({"pipelineName":"shared","pipelineArn":arn("iotsitewise", &format!("workspace/{workspace}/pipeline/shared")),"version":"1","status":{"state":"ACTIVE"},"createdAt":1.0,"updatedAt":2.0})]),
+diff --git a/crates/sweep/src/record/policy_dfgk_tests/final_sitewise/fixture.rs b/crates/sweep/src/record/policy_dfgk_tests/final_sitewise/fixture.rs
+index 41124ce6b..477fa6845 100644
+--- a/crates/sweep/src/record/policy_dfgk_tests/final_sitewise/fixture.rs
++++ b/crates/sweep/src/record/policy_dfgk_tests/final_sitewise/fixture.rs
+@@ -149,6 +149,9 @@ impl<'a, 'c> Scenario<'a, 'c> {
+                 .await?;
+         } else {
+             for branch in plan.branches() {
++                if input::requires_parent_branch(plan, Some(branch)) {
++                    continue;
++                }
+                 let base = routing::branch_bindings(plan, branch, &self.account, &region)?;
+                 self.store
+                     .seed_works(&[WorkSpec::new(
+diff --git a/crates/sweep/src/record/trusted_arn.rs b/crates/sweep/src/record/trusted_arn.rs
+index 80d596197..9775c8d45 100644
+--- a/crates/sweep/src/record/trusted_arn.rs
++++ b/crates/sweep/src/record/trusted_arn.rs
+@@ -62,6 +62,47 @@ pub(crate) fn validate_arn(
+     Ok(())
+ }
+ 
++pub(crate) fn is_sagemaker_public_hub(value: &str, region: &RegionId) -> bool {
++    let Some((expected_partition, _, _)) = partition(region.as_str()) else {
++        return false;
++    };
++    let mut parts = value.splitn(6, ':');
++    parts.next() == Some("arn")
++        && parts.next() == Some(expected_partition)
++        && parts.next() == Some("sagemaker")
++        && parts.next() == Some(region.as_str())
++        && parts.next() == Some("aws")
++        && parts.next() == Some("hub/SageMakerPublicHub")
++}
++
++pub(crate) fn is_aws_catalog_arn(value: &str, service: &str, request_region: &RegionId) -> bool {
++    let Some((expected_partition, _, _)) = partition(request_region.as_str()) else {
++        return false;
++    };
++    let mut parts = value.splitn(6, ':');
++    if parts.next() != Some("arn")
++        || parts.next() != Some(expected_partition)
++        || parts.next() != Some(service)
++        || parts.next() != Some("")
++        || parts.next() != Some("aws")
++    {
++        return false;
++    }
++    let (Some(resource), Some(prefix)) = (
++        parts.next(),
++        match service {
++            "guardduty" => Some("detection-rule/custom/"),
++            "billingconductor" => Some("pricingplan/"),
++            _ => None,
++        },
++    ) else {
++        return false;
++    };
++    resource
++        .strip_prefix(prefix)
++        .is_some_and(|id| valid_name(id, 256))
++}
++
+ pub(crate) fn validate_kind_arn(kind: &Kind, value: &str) -> Result<(), SweepError> {
+     match kind.as_str() {
+         "AWS::Wisdom::AIPrompt" => {
+diff --git a/crates/sweep/src/record/trusted_arn/tests.rs b/crates/sweep/src/record/trusted_arn/tests.rs
+index 635f87553..b4d02373c 100644
+--- a/crates/sweep/src/record/trusted_arn/tests.rs
++++ b/crates/sweep/src/record/trusted_arn/tests.rs
+@@ -1,5 +1,22 @@
+ use super::*;
+ type TestResult = Result<(), Box<dyn std::error::Error>>;
++
++#[test]
++fn aws_catalog_arn_requires_the_expected_partition_service_and_resource() -> TestResult {
++    let region = RegionId::parse("us-east-1")?;
++    for arn in [
++        "arn:aws-cn:guardduty::aws:detection-rule/custom/rule",
++        "arn:aws:guardduty:us-east-1:aws:detection-rule/custom/rule",
++        "arn:aws:guardduty::123456789012:detection-rule/custom/rule",
++        "arn:aws:guardduty::aws:detection-rule/custom/",
++        "arn:aws:guardduty::aws:detection-rule/unexpected/rule",
++        "arn:aws:billingconductor::aws:pricingplan/default",
++    ] {
++        assert!(!is_aws_catalog_arn(arn, "guardduty", &region), "{arn}");
++    }
++    Ok(())
++}
++
+ #[test]
+ fn official_queue_endpoint_families_retain_case_sensitive_names() -> TestResult {
+     let account = AccountId::parse("123456789012")?;
+diff --git a/crates/sweep/src/execution/page/child/policy_qs_tests/request_correctness.rs b/crates/sweep/src/execution/page/child/policy_qs_tests/request_correctness.rs
+new file mode 100644
+index 000000000..89d45b9b1
+--- /dev/null
++++ b/crates/sweep/src/execution/page/child/policy_qs_tests/request_correctness.rs
+@@ -0,0 +1,83 @@
++use super::*;
++
++#[tokio::test]
++async fn given_ses_endpoints_in_a_primary_region_when_pages_resume_then_both_calls_use_the_service_limit()
++-> TestResult {
++    let catalog = fixture::catalog()?;
++    let plan = fixture::plan(&catalog, "sesv2", "ListMultiRegionEndpoints")?;
++    let scenario = Scenario::new(&catalog, "ses-multi-region-page-size", "us-west-2").await?;
++    scenario.seed(plan).await?;
++    scenario
++        .run(&catalog, 2, |_, lease, wire| {
++            assert_eq!(wire.uri().path(), "/v2/email/multi-region-endpoints");
++            let query = wire.uri().query().ok_or("SES request missing query")?;
++            let second = lease.token().is_some();
++            assert!(query.split('&').any(|pair| pair == "PageSize=100"));
++            assert_eq!(
++                query.split('&').find(|pair| pair.starts_with("NextToken=")),
++                second.then_some("NextToken=page-two")
++            );
++            let id = if second { "endpoint-b" } else { "endpoint-a" };
++            paginated(
++                json!({"MultiRegionEndpoints":[{"EndpointId":id,"EndpointName":id}]}),
++                "NextToken",
++                second,
++            )
++        })
++        .await?;
++    assert_eq!(count(&scenario.saved().await?, plan.kind().as_str()), 2);
++    Ok(())
++}
++
++#[test]
++fn given_a_non_virginia_home_when_notifications_are_planned_then_all_metadata_uses_the_virginia_control_plane()
++-> TestResult {
++    let catalog = fixture::catalog()?;
++    let home = RegionId::parse("eu-west-1")?;
++    for operation in [
++        "ListNotificationConfigurations",
++        "ListManagedNotificationConfigurations",
++        "ListNotificationHubs",
++        "ListEventRules",
++        "ListManagedNotificationChannelAssociations",
++    ] {
++        let plan = fixture::plan(&catalog, "notifications", operation)?;
++        assert_eq!(plan.scope(), PlanScope::Account, "{operation}");
++        let request = routing::request_region(plan, &Region::Global, &home, None)?;
++        let endpoint = routing::resolve(plan, &request)?;
++        assert_eq!(endpoint.url, "https://notifications.us-east-1.api.aws");
++        assert_eq!(endpoint.signing_region, "us-east-1");
++    }
++    Ok(())
++}
++
++#[tokio::test]
++async fn given_default_and_owned_catalog_rows_when_collected_then_only_account_owned_resources_persist()
++-> TestResult {
++    let catalog = fixture::catalog()?;
++    let scenario = Scenario::new(&catalog, "provider-owned-catalog-rows", "us-east-1").await?;
++    let billing = fixture::plan(&catalog, "billingconductor", "ListPricingPlans")?;
++    let guardduty = fixture::plan(&catalog, "guardduty", "ListCustomDetectionRules")?;
++    scenario.seed(billing).await?;
++    scenario.seed(guardduty).await?;
++    let plan_arn = "arn:aws:billingconductor::123456789012:pricingplan/owned";
++    let rule_arn = "arn:aws:guardduty:us-east-1:123456789012:detection-rule/custom/owned";
++    scenario
++        .run(&catalog, 2, |plan, _, _| match plan.service_name() {
++            "billingconductor" => bytes(json!({"PricingPlans":[
++                {"Arn":"arn:aws:billingconductor::aws:pricingplan/BasicPricingPlan"},
++                {"Arn":plan_arn}
++            ]})),
++            "guardduty" => bytes(json!({"Rules":[
++                {"Arn":"arn:aws:guardduty::aws:detection-rule/custom/example","RuleId":"example"},
++                {"Arn":rule_arn,"RuleId":"owned"}
++            ]})),
++            other => Err(format!("unexpected service {other}").into()),
++        })
++        .await?;
++    let saved = scenario.saved().await?;
++    assert!(saved.iter().any(|(_, key, _)| key == plan_arn), "{saved:?}");
++    assert!(saved.iter().any(|(_, key, _)| key == rule_arn), "{saved:?}");
++    assert_eq!(saved.len(), 2);
++    Ok(())
++}
+diff --git a/crates/sweep/src/execution/page/child/policy_qs_tests/sagemaker_hubs.rs b/crates/sweep/src/execution/page/child/policy_qs_tests/sagemaker_hubs.rs
+new file mode 100644
+index 000000000..cdf18e397
+--- /dev/null
++++ b/crates/sweep/src/execution/page/child/policy_qs_tests/sagemaker_hubs.rs
+@@ -0,0 +1,67 @@
++use super::*;
++
++#[tokio::test]
++async fn given_public_and_owned_sagemaker_hubs_when_pages_execute_then_only_owned_hubs_are_stored()
++-> TestResult {
++    let catalog = fixture::catalog()?;
++    let scenario = Scenario::new(&catalog, "sagemaker-owned-hubs", "us-east-1").await?;
++    let plan = fixture::plan(&catalog, "sagemaker", "ListHubs")?;
++    scenario.seed(plan).await?;
++    let owned = "arn:aws:sagemaker:us-east-1:123456789012:hub/SageMakerPublicHub";
++    let public = "arn:aws:sagemaker:us-east-1:aws:hub/SageMakerPublicHub";
++    scenario
++        .run(&catalog, 2, |_, lease, wire| {
++            let second = lease.token().is_some();
++            assert_eq!(
++                body(wire)?.get("NextToken").and_then(Json::as_str),
++                second.then_some("page-two")
++            );
++            let arn = if second { owned } else { public };
++            paginated(
++                json!({"HubSummaries":[{
++                    "CreationTime": 0,
++                    "HubArn": arn,
++                    "HubName": "SageMakerPublicHub",
++                    "HubStatus": "InService",
++                    "LastModifiedTime": 0
++                }]}),
++                "NextToken",
++                second,
++            )
++        })
++        .await?;
++    assert_eq!(
++        scenario.saved().await?,
++        vec![(
++            plan.kind().as_str().to_owned(),
++            owned.to_owned(),
++            "us-east-1".to_owned()
++        )]
++    );
++    Ok(())
++}
++
++#[tokio::test]
++async fn given_a_public_sagemaker_hub_in_the_wrong_region_when_listed_then_the_page_still_fails()
++-> TestResult {
++    let catalog = fixture::catalog()?;
++    let scenario = Scenario::new(&catalog, "sagemaker-wrong-hub-region", "us-east-1").await?;
++    let plan = fixture::plan(&catalog, "sagemaker", "ListHubs")?;
++    scenario.seed(plan).await?;
++    let error = scenario
++        .step(&catalog, &mut |_, _, _| {
++            bytes(json!({"HubSummaries":[{
++                "HubArn": "arn:aws:sagemaker:us-west-2:aws:hub/SageMakerPublicHub",
++                "HubName": "SageMakerPublicHub"
++            }]}))
++        })
++        .await
++        .err()
++        .ok_or("accepted a public hub outside the requested region")?;
++    assert!(matches!(
++        error.downcast_ref::<SweepError>(),
++        Some(SweepError::Operation("modeled ARN is malformed"))
++    ));
++    assert!(scenario.saved().await?.is_empty());
++    Ok(())
++}
+diff --git a/crates/sweep/src/execution/page/child/policy_qs_tests/service_catalog_page_size.rs b/crates/sweep/src/execution/page/child/policy_qs_tests/service_catalog_page_size.rs
+new file mode 100644
+index 000000000..09b9aff02
+--- /dev/null
++++ b/crates/sweep/src/execution/page/child/policy_qs_tests/service_catalog_page_size.rs
+@@ -0,0 +1,53 @@
++use super::*;
++
++#[tokio::test]
++async fn given_service_catalog_portfolios_when_pages_execute_then_first_and_continuation_requests_send_the_service_maximum_page_size()
++-> TestResult {
++    let catalog = fixture::catalog()?;
++    let scenario = Scenario::new(
++        &catalog,
++        "service-catalog-list-portfolios-page-size",
++        "us-east-1",
++    )
++    .await?;
++    scenario
++        .seed(fixture::plan(
++            &catalog,
++            "service-catalog",
++            "ListPortfolios",
++        )?)
++        .await?;
++    scenario
++        .run(&catalog, 6, |plan, lease, wire| {
++            match plan.operation_name() {
++                "ListPrincipalsForPortfolio" => return bytes(json!({"Principals": []})),
++                "ListConstraintsForPortfolio" => return bytes(json!({"ConstraintDetails": []})),
++                "ListPortfolios" => {}
++                other => return Err(format!("unexpected operation {other}").into()),
++            }
++            let request = body(wire)?;
++            assert_eq!(request["PageSize"], json!(20));
++            let second = lease.token().is_some();
++            assert_eq!(
++                request.get("PageToken").and_then(Json::as_str),
++                second.then_some("page-two")
++            );
++            let id = if second { "port-2" } else { "port-1" };
++            paginated(
++                json!({"PortfolioDetails":[{
++                    "Id": id,
++                    "ARN": format!("arn:aws:catalog:us-east-1:123456789012:portfolio/{id}"),
++                    "DisplayName": id,
++                    "ProviderName": "p"
++                }]}),
++                "NextPageToken",
++                second,
++            )
++        })
++        .await?;
++    assert_eq!(
++        count(&scenario.saved().await?, "AWS::ServiceCatalog::Portfolio"),
++        2
++    );
++    Ok(())
++}

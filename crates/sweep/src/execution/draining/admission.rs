@@ -1,7 +1,7 @@
 use super::*;
 use inventory_engine::inventory::WorkLease;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub(in crate::execution) async fn claim_some(
@@ -36,8 +36,7 @@ pub(in crate::execution) const MAX_PAGES_PER_CLAIM: u16 = 64;
 
 #[derive(Default)]
 pub(in crate::execution) struct Owned {
-    leases: Mutex<BTreeMap<u64, WorkLease>>,
-    next: AtomicU64,
+    ledger: Mutex<Ledger>,
     in_flight: AtomicUsize,
 }
 
@@ -63,18 +62,36 @@ struct PageActions<'a, StageFn, CommitFn, RenewFn> {
     renew: &'a mut RenewFn,
 }
 
+#[derive(Default)]
+struct Ledger {
+    next: u64,
+    leases: BTreeMap<u64, WorkLease>,
+}
+
 impl Owned {
-    fn leases(&self) -> MutexGuard<'_, BTreeMap<u64, WorkLease>> {
-        self.leases.lock().unwrap_or_else(PoisonError::into_inner)
+    fn ledger(&self) -> MutexGuard<'_, Ledger> {
+        self.ledger.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(in crate::execution) fn admit(&self, lease: &WorkLease) -> u64 {
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
-        self.leases().insert(id, lease.clone());
-        let in_flight = self.in_flight.load(Ordering::Relaxed);
-        self.in_flight
-            .store(in_flight.saturating_add(1), Ordering::Relaxed);
-        id
+    // Publish the whole durable claim under one ledger lock. The returned
+    // range follows store order, including after previous leases are removed.
+    pub(in crate::execution) fn admit_batch(
+        &self,
+        batch: &[WorkLease],
+    ) -> Result<std::ops::Range<u64>, SweepError> {
+        let count = u64::try_from(batch.len())
+            .map_err(|_| SweepError::Operation("claim size exceeds lease identifier range"))?;
+        let mut ledger = self.ledger();
+        let start = ledger.next;
+        let end = start
+            .checked_add(count)
+            .ok_or(SweepError::Operation("lease identifier overflow"))?;
+        ledger
+            .leases
+            .extend((start..end).zip(batch.iter().cloned()));
+        ledger.next = end;
+        self.set_in_flight(ledger.leases.len());
+        Ok(start..end)
     }
 
     pub(in crate::execution) async fn settle<
@@ -287,10 +304,10 @@ impl Owned {
     }
 
     fn track(&self, id: u64, kept: Option<&WorkLease>) {
-        let mut leases = self.leases();
+        let mut ledger = self.ledger();
         match kept {
-            Some(lease) => leases.insert(id, lease.clone()),
-            None => leases.remove(&id),
+            Some(lease) => ledger.leases.insert(id, lease.clone()),
+            None => ledger.leases.remove(&id),
         };
     }
 
@@ -303,7 +320,9 @@ impl Owned {
     }
 
     pub(in crate::execution) fn take(&self) -> Vec<WorkLease> {
-        std::mem::take(&mut *self.leases()).into_values().collect()
+        std::mem::take(&mut self.ledger().leases)
+            .into_values()
+            .collect()
     }
 }
 
