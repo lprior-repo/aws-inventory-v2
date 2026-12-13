@@ -36,7 +36,6 @@
 # PARTIAL_POLICY=fail (default) rejects partial sweeps; set =allow explicitly to measure them.
 # Each run's mock counters (/__stats, with throttled responses per service and region) are kept
 # as stats_<run>.json in OUT.
-# The mock is loopback and its latency is simulated: see bench/fastpath/README.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${FASTPATH_MODELS:?set FASTPATH_MODELS to the models directory}"

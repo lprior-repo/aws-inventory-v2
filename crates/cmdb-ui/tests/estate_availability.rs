@@ -117,8 +117,6 @@ async fn run_offscreen(
     let mut report = String::new();
     let result = tokio::time::timeout(Duration::from_secs(45), async {
         while let Some(line) = lines.next_line().await? {
-            // Release the lock only after the real UI has rendered the timeout.
-            // Refresh can then succeed whether it starts before or after rollback.
             if line.contains("inventory query timed out after 10 seconds")
                 && line.contains("\"ok\":true")
                 && let Some(lock) = blocked.take()

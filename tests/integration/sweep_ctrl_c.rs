@@ -59,8 +59,6 @@ impl Fixture {
         })
     }
 
-    // No `--region`: region discovery yields both scopes so two account
-    // workers can each hold a distinct leased region at the same time.
     fn spawn(&self, peer: &Peer, resume: bool) -> Result<Child> {
         let mut command = Command::new(env!("CARGO_BIN_EXE_aws-inventory"));
         command

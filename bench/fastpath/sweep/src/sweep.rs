@@ -57,8 +57,6 @@ pub async fn run(cfg: Config) -> Result<Report> {
             let _ = stop.send(Stop::Deadline);
         }
     });
-    // The database handle lives outside the bounded future, so a sweep that overruns
-    // its grace period can still be marked failed.
     let mut slot: Option<Db> = None;
     let limit = deadline + GRACE;
     let result =
@@ -69,7 +67,6 @@ pub async fn run(cfg: Config) -> Result<Report> {
             )),
         };
     if let Err(error) = &result {
-        // Anything still running stops now and releases its writer sender.
         let _ = stop_tx.send(Stop::Aborted);
         if let Some(report) = fail_slot(&mut slot, error).await {
             timer.abort();
@@ -148,10 +145,6 @@ impl Db {
             task.abort();
         }
         let _ = join_writers(&mut self.writer_tasks).await;
-        // Setup may have left a transaction open. Roll it back while retaining the
-        // connection (and therefore the critical advisory lock) through cleanup.
-        // A transport black hole can outlive PostgreSQL's statement timeout; bound
-        // the diagnostic rollback while retaining the control connection and lock.
         let _ = tokio::time::timeout(FAIL_STEP, pg::rollback(&self.control)).await;
 
         let connected = tokio::time::timeout(
@@ -167,9 +160,6 @@ impl Db {
             return;
         };
         let fresh = Arc::new(fresh);
-        // Each writer holds a session fence until its PostgreSQL backend closes.
-        // Acquiring every fence proves no COPY backend can still commit before
-        // failure marking or row deletion.
         let fenced = tokio::time::timeout(FAIL_STEP * 2, async {
             for index in 0..self.writers.count {
                 fresh
@@ -186,8 +176,6 @@ impl Db {
         if !matches!(fenced, Ok(Ok(()))) {
             return;
         }
-        // Rows are deleted only if this call marked the sweep failed. If the final commit
-        // won the race, the sweep is complete and its rows stay.
         let marked = tokio::time::timeout(
             FAIL_STEP,
             pg::mark_failed(&fresh, self.sweep_id, &error.to_string()),
@@ -290,8 +278,6 @@ async fn load_tls(
 async fn open_database(cfg: &Config, slot: &mut Option<Db>) -> Result<Duration> {
     let started = Instant::now();
     if let Some(url) = &cfg.database_url {
-        // Publish the reserved handle before the other startup branches complete. If
-        // startup exceeds grace, run() can still fail this sweep and release its lock.
         *slot = Some(Db::open(url, cfg.pg_ca_file.as_deref(), cfg.writers).await?);
     }
     Ok(started.elapsed())
@@ -365,7 +351,6 @@ async fn sweep(
         )));
         sink = Some(tx);
     }
-    // Budget permits are KiB, so the budget bounds the memory of batches in flight.
     let budget_units = (cfg.max_buffer_bytes / 1024).max(1);
     let lanes = Arc::new(Lanes::default());
     let shared = Shared {
@@ -397,8 +382,6 @@ async fn sweep(
         verifier_budget: Some(Arc::new(VerifierBudget::new(
             budget_units
                 .saturating_mul(1024)
-                // Include transient overlap between the collection vector and
-                // the growing scope hash table, including small allocations.
                 .saturating_div(8 * 256)
                 .max(1),
         ))),
@@ -409,7 +392,6 @@ async fn sweep(
         include_list_resources: cfg.include_list_resources,
     };
     let collection_started = Instant::now();
-    // `collect` drops every batch sender, on success and on error alike, so the writers finish.
     let sharding = schedule::Sharding {
         shard_pages: cfg.shard_pages,
         shards: cfg.shards,
@@ -480,7 +462,6 @@ async fn sweep(
     let mut stale = 0_u64;
     if let Some(db) = slot.as_ref() {
         let account = collected.account.clone().unwrap_or_default();
-        // The stored report carries the timings known before the commit.
         let stored = Report::build(header(Duration::ZERO, None), &collected.results);
         let finish = Finish {
             sweep_id: db.sweep_id,
@@ -496,8 +477,6 @@ async fn sweep(
         };
         stale = pg::finalize(&db.control, &finish).await?;
     }
-    // Record publication before optional retention. If the grace timeout interrupts
-    // prune, run() can return this confirmed report instead of claiming failure.
     if slot.is_some() {
         let mut published =
             Report::build(header(commit_started.elapsed(), None), &collected.results);
@@ -505,7 +484,6 @@ async fn sweep(
         slot.as_mut().expect("database slot").published_report = Some(published);
     }
     if let Some(db) = slot.as_ref() {
-        // Retention runs after the commit. Its failure does not fail the sweep.
         let tables: Vec<&str> = ops.iter().map(|e| e.meta.table).collect();
         let forget = cfg
             .forget_scopes_older_than_days
@@ -535,9 +513,6 @@ async fn join_writers(tasks: &mut Vec<JoinHandle<Result<u64>>>) -> Result<u64> {
     let mut stored = 0_u64;
     let mut first_error = None;
     while let Some(task) = tasks.last_mut() {
-        // Keep the handle in `tasks` until its await completes. If our caller is
-        // cancelled while a COPY is in flight, dropping its future must not detach
-        // the task (and allow the server transaction to commit after cleanup).
         let result = task.await;
         tasks.pop();
         match result {
@@ -675,7 +650,6 @@ mod tests {
         drop(reset);
 
         let mut slot: Option<Db> = None;
-        // Opens the sweep, then never finishes: the timeout drops this future, as the grace bound does.
         let stuck = async {
             slot = Some(Db::open(&url, None, 1).await.expect("open"));
             std::future::pending::<()>().await;

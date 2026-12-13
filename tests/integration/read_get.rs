@@ -36,7 +36,6 @@ async fn exact_identity_returns_stored_bytes_without_partial_or_near_matches() -
 }
 
 async fn exercise(fixture: &Fixture) -> TestResult {
-    // The same ID exists in other Regions and accounts, but with different records.
     let found = get(fixture, "shared", "1024").await?;
     assert!(
         found.status.success(),

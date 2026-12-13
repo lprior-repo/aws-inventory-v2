@@ -88,7 +88,6 @@ impl Fixture {
                 Ok((crate::encoding::digest(&key)?, key))
             })
             .collect::<TestResult<Vec<_>>>()?;
-        // The ordered control must retain input order even when index order differs.
         ranked.sort_by(|left, right| right.0.cmp(&left.0));
         Ok(Self {
             root: key("root")?,
@@ -199,7 +198,6 @@ impl Case {
 
     fn check(&self, value: &redis::Value) -> TestResult {
         let edges = response::edges(value, self.limit)?;
-        // A one-row witness is unordered, so only its existence is stable.
         let stable = if self.limit == 1 {
             edges.is_empty() == self.expected.is_empty()
         } else {

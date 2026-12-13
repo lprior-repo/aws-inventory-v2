@@ -16,7 +16,6 @@ fn x_amz_target_names_the_operation() {
         .unwrap();
     assert_eq!(op.name, "ListTables");
     assert_eq!(op.id, "com.amazonaws.dynamodb#ListTables");
-    // A different service prefix does not name an operation of this service.
     assert!(
         ddb.operation_for_request("POST", "/", Some("OtherService.ListTables"), None)
             .is_err()
@@ -53,7 +52,6 @@ fn rest_path_and_query_name_the_operation() {
         .operation_for_request("GET", "/?x-id=ListBuckets", None, None)
         .unwrap();
     assert_eq!(list.name, "ListBuckets");
-    // A label segment matches a bucket name; the literal `acl` query pair selects GetBucketAcl.
     let acl = s3
         .operation_for_request("GET", "/my-bucket?acl", None, None)
         .unwrap();

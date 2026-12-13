@@ -44,12 +44,7 @@ pub(super) fn pattern(text: &str) -> String {
     pattern
 }
 
-// Keep the account equality visible to generic prepared plans. The optional
-// predicate still handles unscoped reads without changing bind positions.
 fn account_filter(filter: &ResourceFilter, c_seek: bool) -> &'static str {
-    // Account filters coming through QuerySpec are AccountId-validated (12 ASCII
-    // digits). Direct ResourceFilter users may supply arbitrary strings, for which
-    // changing collation could alter matching semantics; keep the old predicate then.
     let canonical = filter.account.as_deref().is_some_and(|account| {
         account.len() == 12 && account.bytes().all(|byte| byte.is_ascii_digit())
     });
@@ -79,7 +74,6 @@ pub(super) async fn count_filtered(
     let mut builder = sqlx::QueryBuilder::<Postgres>::new(
         "SELECT count(*) AS count FROM inventory.resources r WHERE ",
     );
-    // A bound equality lets generic plans use the existing kind index.
     let kind = if filter.kind.is_some() {
         " AND r.kind=$3"
     } else {
@@ -103,7 +97,6 @@ pub(super) async fn fetch_page(
     filter: &ResourceFilter,
     request: &PageRequest,
 ) -> Result<(Vec<PgRow>, bool), StoreError> {
-    // Cap the ordered page before its per-resource tag and observation lookups.
     let cursor = request.after.as_ref();
     let mut builder = sqlx::QueryBuilder::<Postgres>::new(METADATA_COLUMNS);
     builder
@@ -114,7 +107,6 @@ pub(super) async fn fetch_page(
         .push(REGION_FILTER)
         .push(FILTER_KIND_OPTIONAL)
         .push(TEXT_TAG_FILTER);
-    // A distinct continuation statement lets even a generic plan seek on the tuple.
     if cursor.is_some() {
         builder.push(RESOURCE_CURSOR);
     }
@@ -312,8 +304,6 @@ async fn fetch_node_edges_first(
     node: &GraphNode,
     limit: usize,
 ) -> Result<Vec<GraphEdge>, StoreError> {
-    // Bound each ordered direction before the final merge; a self-edge belongs
-    // to the outgoing leg only, including all its distinct provenance rows.
     let mut builder = sqlx::QueryBuilder::<Postgres>::new(EDGE_FIRST_OUT);
     builder
         .push(EDGE_FIRST_ORDER)

@@ -302,9 +302,6 @@ mod tests {
 
     #[test]
     fn fan_in_chips_spread_when_placed_towards_their_sources() {
-        // Two sources 20px apart converge on one target: at the midpoint
-        // their 12px chips sit 10px apart and crowd each other; nearer the
-        // sources (about 18px apart) they do not.
         let target = dvec2(300.0, 100.0);
         let chip = |t: f64, source_y: f64| {
             let start = dvec2(0.0, source_y);

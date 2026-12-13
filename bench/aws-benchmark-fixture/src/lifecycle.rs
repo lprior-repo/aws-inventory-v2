@@ -60,7 +60,6 @@ pub(crate) async fn run(
         "finish the interrupted destroy before applying the fixture again"
     );
     if ledger.has_ambiguous_create() {
-        // An interrupted request can still be settling on AWS after the process dies.
         eprintln!("waiting 60 seconds before reconciling interrupted creates");
         let settle = started
             .checked_add(Duration::from_secs(60))

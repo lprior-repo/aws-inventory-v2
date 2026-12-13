@@ -163,7 +163,6 @@ async fn writer(mut connection: Connection, mut queue: mpsc::Receiver<Pending>) 
         .await
         .context("joining SQLite checkpoint transaction")??;
         for event in batch.drain(..) {
-            // A cancelled waiter can drop its receiver; the checkpoint stays committed.
             let _ = event.committed.send(());
         }
     }

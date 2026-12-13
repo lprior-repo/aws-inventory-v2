@@ -120,7 +120,6 @@ pub(super) async fn fixture_config(region: &str, profile: &str) -> Result<SdkCon
         .load()
         .await;
     let credentials = ProfileCredentials::from_config(sdk.clone())?;
-    // Keep the SDK's shared runtime, not environment or profile endpoint overrides.
     let mut builder = SdkConfig::builder()
         .behavior_version(BehaviorVersion::latest())
         .region(region)

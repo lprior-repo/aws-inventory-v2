@@ -88,7 +88,6 @@ fn given_mixed_case_query_when_filtering_then_name_id_and_kind_match_ascii_case_
     assert_eq!(ids(&estate, &query("SUBNET-9")), ["subnet-9"]);
     assert_eq!(ids(&estate, &query("ec2::")), ["vpc-1", "subnet-9"]);
     assert!(ids(&estate, &query("rds")).is_empty());
-    // The text spans fields as `name id kind`, like the stored-row search.
     assert_eq!(ids(&estate, &query("vpc vpc-1 aws::ec2")), ["vpc-1"]);
     assert_eq!(ids(&estate, &query("logs AWS::S3")), ["logs"]);
 }
@@ -472,8 +471,6 @@ fn given_an_unavailable_classification_when_building_the_estate_then_nothing_is_
         let mut snapshot = snapshot_of(&fixture).await?;
         let revision = snapshot.revision().await?;
         let mut pass = Deployed::classify(&mut snapshot, everything_deployed, revision).await?;
-        // Stand in for a pass whose catalog was missing: the rule's verdict is
-        // unavailable, so rows read from the database must still not be shown.
         pass.unavailable = Some(NO_CATALOG);
         pass.replace_rows(vec![row(ACCOUNT, REGION, KIND, "shared", "root")]);
         let (estate, error) = pass.estate(&mut snapshot).await;

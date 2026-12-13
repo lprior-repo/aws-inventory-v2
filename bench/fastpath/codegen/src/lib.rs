@@ -520,7 +520,6 @@ mod tests {
 
     #[test]
     fn a_documented_override_wins_below_the_model_range_and_is_clamped_above_it() {
-        // A size below the model's range is the operation's documented maximum: it is sent, silently.
         let (code, below) = generate_with_warnings(
             &paged_model(Some(500)),
             "svc",
@@ -529,7 +528,6 @@ mod tests {
         .unwrap();
         assert!(code.contains("max_page_size: Some(250)"), "{code}");
         assert!(below.is_empty(), "{below:?}");
-        // A size above the model's maximum is clamped to it, with a warning.
         let (code, above) = generate_with_warnings(
             &paged_model(Some(500)),
             "svc",
@@ -735,7 +733,6 @@ mod tests {
             serde_json::json!({}),
             serde_json::json!({"Body": {"target": "t#Payload", "traits": {"smithy.api#httpPayload": {}}}}),
         );
-        // The model has no `t#Payload` shape, so give it one that holds a list.
         let mut root: serde_json::Value = serde_json::from_str(&model).unwrap();
         root["shapes"]["t#Payload"] = serde_json::json!({"type": "structure", "members": {
             "Items": {"target": "t#Items"}}});
@@ -744,7 +741,6 @@ mod tests {
         let model = root.to_string();
         let err = generate(&model, "svc", &op_spec(Some("Items"))).unwrap_err();
         assert!(err.contains("outside the httpPayload member Body"), "{err}");
-        // Below the payload member the same list is found.
         let ok = generate(&model, "svc", &op_spec(Some("Body.Items")));
         assert!(ok.is_ok(), "{ok:?}");
     }

@@ -85,8 +85,6 @@ impl Intercept for WirePresenceInterceptor {
             && self.names.iter().any(|name| name == "Tags")
             && context.output_or_error().is_ok()
         {
-            // The Query SDK can fill omitted required members with empty strings.
-            // Only a complete wire collection can replace the durable snapshot.
             let evidence = query_tags::scan(body)?;
             for (name, found) in self.names.iter().zip(&mut present) {
                 match name.as_str() {

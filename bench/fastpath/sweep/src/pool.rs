@@ -303,7 +303,6 @@ mod tests {
             addr,
             tls_name: Some("other.example".into()),
         };
-        // A later return to a different host drops the first host's stale connection.
         pool.put(
             other.clone(),
             conn(addr).await,

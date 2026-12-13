@@ -27,8 +27,6 @@ pub const MISMATCH: &str = "ShardMismatch";
 pub const DUPLICATE: &str = "ShardDuplicate";
 /// A page's name column does not decode.
 pub const MALFORMED: &str = "MalformedResponse";
-// The only ordered name listing is DescribeLogGroups. LogGroupName's modeled
-// alphabet is ASCII and its length is 1..=512.
 const MAX_ORDERED_NAME_BYTES: usize = 512;
 
 pub struct VerifierBudget {
@@ -126,7 +124,6 @@ impl ScopeNames {
     }
 
     fn lock(&self) -> MutexGuard<'_, HashSet<u128>> {
-        // A poisoned lock still holds plain hashes; keep using it.
         self.names
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -220,7 +217,6 @@ impl Verify {
                 failure = Some(MALFORMED);
                 return false;
             }
-            // A name is never empty, so an empty `last` means no name has been seen yet.
             if self.ordered && !seen.last.is_empty() && name <= seen.last.as_slice() {
                 failure = Some(ORDER);
                 return false;
@@ -268,7 +264,6 @@ impl Verify {
             return Err(DUPLICATE);
         }
         names.extend(mem::take(&mut seen.hashes));
-        // The scope now owns the allocated hashes and their credits.
         seen.reserved = 0;
         seen.scope = None;
         Ok(())
@@ -490,7 +485,6 @@ mod tests {
     fn an_exact_shard_keeps_only_its_name_and_requires_the_prefix_of_the_rest() {
         let v = verify(Matcher::Exact(b"/aws/lambda/".to_vec()), true);
         let mut seen = Seen::default();
-        // The page holds the exact name, or the next name under the prefix.
         v.check_page(&rows(&[Some(b"/aws/lambda/")]), &mut seen)
             .expect("exact");
         assert_eq!(seen.hashes.len(), 1);

@@ -86,7 +86,6 @@ fn json_secrets(list: &str) -> Vec<u8> {
 #[test]
 fn json_text_drops_nul_lone_surrogates_and_invalid_utf8() {
     let e = entry("secrets_manager_list_secrets");
-    // A raw invalid byte inside a string, then the rest of the element and the document.
     let mut body = secrets_prefix();
     body.extend_from_slice(br#"{"Name":"a\u0000b\ud800c\udc00d\ud83d\ude00e","Description":"bad "#);
     body.extend_from_slice(
@@ -139,7 +138,6 @@ fn json_jsonb_replaces_invalid_utf8_bytes_too() {
     body.extend_from_slice(b"\xc3\x28\xff\"}]}]}");
     let rows = decode(e, &body);
     let tags = jsonb_of(&rows[0], column(e, "tags"));
-    // c3 28 is an invalid pair (the 28 is kept), ff is invalid alone.
     assert_eq!(tags[0]["Key"], json!(format!("k{FFFD}({FFFD}")));
 }
 
@@ -238,7 +236,6 @@ fn a_bad_row_does_not_stop_the_good_rows_around_it() {
 
 #[test]
 fn a_bad_byte_is_caught_at_every_position_around_the_block_boundaries() {
-    // Lengths straddle the 32-byte blocks of the copy and its 256-byte fast-path limit.
     let e = entry("secrets_manager_list_secrets");
     let lengths = [
         1usize, 7, 8, 9, 31, 32, 33, 40, 63, 64, 65, 255, 256, 257, 300,
@@ -281,7 +278,6 @@ fn a_bad_byte_is_caught_at_every_position_around_the_block_boundaries() {
 
 #[test]
 fn xml_bad_byte_is_caught_at_every_position_around_the_scan_windows() {
-    // The XML text scanner looks at 32-byte windows before the `<` that ends the text.
     let e = entry("ec2_describe_vpcs");
     for len in [1usize, 7, 31, 32, 33, 40, 63, 64, 65, 70] {
         for at in 0..len {
@@ -307,7 +303,6 @@ fn xml_bad_byte_is_caught_at_every_position_around_the_scan_windows() {
 
 #[test]
 fn jsonb_container_bad_byte_is_caught_at_every_position_around_the_skip_blocks() {
-    // The Tags array is captured as one container: its bytes are scanned in 64-byte blocks.
     let e = entry("secrets_manager_list_secrets");
     for len in [1usize, 7, 8, 40, 63, 64, 65, 100, 127, 128, 129, 200] {
         for at in 0..len {
@@ -369,7 +364,6 @@ fn whitespace_between_container_tokens_is_kept_and_text_keeps_control_bytes() {
     let body =
         json_secrets("{\"Name\":\"a\u{1}b\",\n\"Tags\":[\n\t{\"Key\":\"k\",\n\"Value\":\"v\"}\n]}");
     let rows = decode(e, &body);
-    // Text columns keep raw control bytes, which PostgreSQL accepts.
     assert_eq!(text_of(&rows[0], column(e, "name")), "a\u{1}b");
     assert_eq!(
         jsonb_of(&rows[0], column(e, "tags")),
@@ -431,8 +425,6 @@ fn random_string(rng: &mut Rng, len: usize) -> (String, String) {
 
 #[test]
 fn random_strings_with_escapes_and_bad_bytes_decode_at_every_length() {
-    // Lengths straddle the 8-byte words, the 32-byte windows and the 64-byte blocks, and the
-    // string position moves the escapes and bad bytes across those boundaries.
     let e = entry("secrets_manager_list_secrets");
     let (name, tags) = (column(e, "name"), column(e, "tags"));
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);

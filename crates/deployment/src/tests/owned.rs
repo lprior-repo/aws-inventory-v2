@@ -23,7 +23,6 @@ fn inline_role_policies_and_keys_follow_their_role_and_alias() -> Result<()> {
     ]);
     let orphan_policy = composite(&["deleted-role", "inline"]);
     let (counts, rows) = run(&[
-        // Dependents first: evidence is gathered from the whole snapshot.
         (
             "AWS::IAM::RolePolicy",
             &reserved_policy,

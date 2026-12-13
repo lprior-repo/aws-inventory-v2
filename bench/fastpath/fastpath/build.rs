@@ -198,8 +198,6 @@ const SERVICES: &[Service] = &[
     Service {
         dir: "kms",
         module: "kms",
-        // KMS documents Limit as 1-1000 for ListKeys and 1-100 for ListAliases. The model's
-        // LimitType is 1-1000 for both, so ListAliases sets its own maximum.
         ops: &[
             sized("ListKeys", "Limit", 1000),
             sized("ListAliases", "Limit", 100),
@@ -327,7 +325,6 @@ const SERVICES: &[Service] = &[
     Service {
         dir: "api-gateway",
         module: "api_gateway",
-        // Documented: limit defaults to 25 and its maximum is 500.
         ops: &[sized("GetRestApis", "limit", 500)],
     },
 ];

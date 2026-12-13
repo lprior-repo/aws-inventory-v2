@@ -28,8 +28,6 @@ async fn run_owned(options: FleetE2eArgs) -> Result<ExitCode> {
     let mut report = E2eReport::new(&options, &prepared)?;
     files::write_json(&prepared.directory, "invocation.json", &report).await?;
     let cancel = CancellationToken::new();
-    // Keep the large orchestration state behind one allocation per E2E command
-    // so the signal supervisor retains only the owned pointer.
     let work = Box::pin(execute(options, &prepared, &cancel, started, &mut report));
     let result = super::with_signal(&cancel, work).await;
     report.phases.total_ms = super::elapsed_ms(started);
@@ -48,8 +46,6 @@ async fn run_owned(options: FleetE2eArgs) -> Result<ExitCode> {
     files::finish(&prepared.directory, &report).await?;
     super::write_json(&report)?;
     if let Err(error) = result {
-        // The durable receipt uses a stable phase label and never includes the
-        // connection URL, credentials, response bodies, or arbitrary error text.
         if !cancel.is_cancelled() {
             return Err(error.context("end-to-end run failed; e2e.json contains completed phases"));
         }
@@ -99,8 +95,6 @@ impl Prepared {
         let database_url = std::env::var(&options.run.database_env)
             .with_context(|| format!("set {} to the PostgreSQL URL", options.run.database_env))?;
         super::DatabaseUrl::parse(&database_url)?;
-        // Reserve a fresh private destination before opening a database or AWS
-        // connection. An existing directory is never silently reused.
         files::create_directory(&options.output_dir).await?;
         let directory = tokio::fs::canonicalize(&options.output_dir).await?;
         Ok(Self {
@@ -152,7 +146,6 @@ async fn execute(
         report,
     )
     .await;
-    // All scoped read/export futures have completed before this pool closes.
     let closed = tokio::time::timeout(prepared.reader.acquire_timeout, reader.close()).await;
     verified?;
     report.failed_phase = Some("reader_close");

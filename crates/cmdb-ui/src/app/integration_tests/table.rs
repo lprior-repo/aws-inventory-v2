@@ -107,11 +107,9 @@ fn given_a_selection_when_the_page_is_replaced_then_it_is_kept_only_while_presen
         table.apply_selection_result(cx, third, Ok(()))
     })?);
 
-    // The same search keeps the operator's pick.
     snapshot(&app, &mut cx, &["x", "c", "y"], false)?;
     assert_eq!(selected_key(&app, &mut cx).as_deref(), Some("key-c"));
 
-    // A page without the key falls back to the first row.
     snapshot(&app, &mut cx, &["x", "y", "z"], false)?;
     assert_eq!(selected_key(&app, &mut cx).as_deref(), Some("key-x"));
     Ok(())
@@ -149,7 +147,6 @@ fn given_a_failed_filter_result_then_the_current_filter_and_page_stay() -> TestR
         })?,
         (before.clone(), Some("database offline".to_owned()))
     );
-    // A retried request that is enqueued moves to the new filter and clears the error.
     assert!(with_table(&app, &mut cx, |table, cx| {
         table.apply_filter_result(cx, wanted.clone(), Ok(()))
     })?);
@@ -342,7 +339,6 @@ fn given_an_unrequested_or_stale_next_page_then_it_is_ignored() -> TestResult {
         with_table(&app, &mut cx, |table, _| table.visible_len())?,
         1
     );
-    // The request is still open: the matching answer is still taken.
     assert!(with_table(&app, &mut cx, |table, cx| {
         table.apply_more(cx, &filter, rows(&["b"]), false, None)
     })?);

@@ -320,9 +320,6 @@ mod tests {
                 counts(&ui, &mut cx),
                 "PostgreSQL · Graph offline · fixture outage"
             );
-            // The selected resource stays on screen and highlighted. It is the
-            // only resource left: the graph view shows it under its account,
-            // region and kind, with no relationship to any other resource.
             let (nodes, edges, selected) = dag(&ui, &mut cx, |dag| {
                 (
                     dag.node_count(),
@@ -412,9 +409,6 @@ mod tests {
                 counts(&ui, &mut cx),
                 "PostgreSQL · 3 nodes · 2 relationships · model(2) · showing 0 matching edges"
             );
-            // No relationship matches, so none is shown. The selected resource
-            // stays, so the user can see what was filtered: it is the only
-            // resource left, under its account, region and kind.
             let (nodes, edges, selected) = dag(&ui, &mut cx, |dag| {
                 (
                     dag.node_count(),

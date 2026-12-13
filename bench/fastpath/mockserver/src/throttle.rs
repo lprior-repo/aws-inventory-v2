@@ -250,7 +250,6 @@ impl Throttles {
 }
 
 fn lock(m: &Mutex<State>) -> MutexGuard<'_, State> {
-    // A poisoned lock only means another request panicked mid-update; the counts stay usable.
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
@@ -362,7 +361,6 @@ fn filtered_table(op: &str) -> Option<Filtered> {
 /// Whether the request filters only on resource IDs: a filter named in `names`, up to 1000
 /// values, and no wildcard in any value.
 fn id_filter_applies(pairs: &[(String, String)], names: &[&str]) -> bool {
-    // The indexes N of the `Filter.N` entries that name an ID filter.
     let mut numbers = Vec::new();
     for (key, value) in pairs {
         let Some(number) = key
@@ -451,11 +449,9 @@ mod tests {
     #[test]
     fn refill_never_exceeds_capacity_and_ignores_time_going_back() {
         let mut b = Bucket::new(2.0, 100.0);
-        // A long idle period refills to capacity, not beyond it.
         assert!(b.take(secs(60.0)));
         assert!(b.take(secs(60.0)));
         assert!(!b.take(secs(60.0)));
-        // An earlier instant adds nothing and does not rewind the clock.
         assert!(!b.take(secs(10.0)));
         assert!(b.take(secs(60.01)));
     }
@@ -504,7 +500,6 @@ mod tests {
             .capacity,
             50.0
         );
-        // Not on the unfiltered list: the standard non-mutating bucket.
         assert_eq!(
             ec2("DescribeRouteTables", "Action=DescribeRouteTables").capacity,
             100.0
@@ -525,7 +520,6 @@ mod tests {
         assert_eq!(c.key, "ec2:DescribeInstances:pagination");
         let c = ec2("DescribeVolumes", "Action=DescribeVolumes&NextToken=abc");
         assert_eq!((c.capacity, c.rate), (100.0, 100.0));
-        // A paginated action without a filtered table has no such bucket: standard.
         let c = ec2(
             "DescribeSecurityGroups",
             "Action=DescribeSecurityGroups&MaxResults=5",
@@ -545,7 +539,6 @@ mod tests {
             "Action=DescribeInstances&InstanceId.1=i-1&InstanceId.2=i-2",
         );
         assert_eq!((many.capacity, many.rate), (250.0, 250.0));
-        // The single ID bucket wins over pagination, as the page orders them.
         let paged = ec2(
             "DescribeInstances",
             "Action=DescribeInstances&InstanceId.1=i-1&MaxResults=5",
@@ -562,7 +555,6 @@ mod tests {
             "Action=DescribeVolumes&Filter.1.Name=volume-id&Filter.1.Value.1=vol-1",
         );
         assert_eq!(exact.key, "ec2:DescribeVolumes:id-filter");
-        // A wildcard ID filter (what the sweep's shards send) is an ordinary filter.
         let wild = ec2(
             "DescribeInstances",
             "Action=DescribeInstances&Filter.1.Name=instance-id&Filter.1.Value.1=i-a%2A",
@@ -570,7 +562,6 @@ mod tests {
         assert_eq!(wild.key, "ec2:DescribeInstances:standard");
         assert_eq!(wild.capacity, 100.0);
         assert_eq!(wild.rate, 20.0);
-        // A tag filter is a filter on another attribute: standard, and not unfiltered.
         let tag = ec2(
             "DescribeInstances",
             "Action=DescribeInstances&Filter.1.Name=tag%3Aenv&Filter.1.Value.1=prod",

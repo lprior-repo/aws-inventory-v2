@@ -115,7 +115,6 @@ impl Rate {
         let earliest = next
             .checked_sub(self.burst_window)
             .map_or(now, |value| value.max(now));
-        // The next nominal slot stays in the future while this bucket is busy.
         *next = (*next)
             .max(now)
             .checked_add(self.spacing)

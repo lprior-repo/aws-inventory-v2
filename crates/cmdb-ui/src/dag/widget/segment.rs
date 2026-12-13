@@ -7,7 +7,6 @@ use super::DrawDagLine;
 
 /// Draw `a → b` as a `width`-pixel quad in straight-alpha `color`, clipped to
 /// `rect` (DrawAffineQuad ignores the standard draw clip).
-// Bounded screen-space graphics arithmetic on already-finite coordinates.
 #[allow(clippy::arithmetic_side_effects)]
 pub(crate) fn draw_segment(
     draw_line: &mut DrawDagLine,

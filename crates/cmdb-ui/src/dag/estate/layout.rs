@@ -180,7 +180,6 @@ impl EstateLayout {
             *flag = true;
         }
         let mut head = 0;
-        // Each node enters `members` once, so `head` passes at most n nodes.
         while let Some(&node) = members.get(head) {
             let level = depth.get(head).copied().unwrap_or(0).saturating_add(1);
             for &next in self.neighbours_of(node) {
@@ -524,7 +523,6 @@ fn repel(points: &[[f64; 2]], displacement: &mut [[f64; 2]], grid: &Grid) -> usi
                 return;
             }
             if distance2 < 1e-6 {
-                // Coincident dots split along a stable axis.
                 total[0] += if index < other_index { -LINK } else { LINK };
                 return;
             }
@@ -596,7 +594,6 @@ fn separate(points: &mut [[f64; 2]], radii: &[f64]) -> usize {
                 } else {
                     (1.0, 0.0)
                 };
-                // Slight over-push so the pass converges in few rounds.
                 let amount = (need - distance) * 0.52;
                 total[0] += ux * amount;
                 total[1] += uy * amount;
@@ -642,8 +639,6 @@ impl Grid {
             (min_x, min_y, max_x, max_y) = (0.0, 0.0, 0.0, 0.0);
         }
         let (span_x, span_y) = ((max_x - min_x).max(0.0), (max_y - min_y).max(0.0));
-        // Wider cells when the points are sparse, so the cell count stays
-        // within a few per point however far the group spreads.
         let budget = count_f64(points.len().saturating_mul(GRID_CELLS_PER_POINT).max(1));
         let sparse = ((span_x + reach) * (span_y + reach) / budget).sqrt();
         self.cell = reach.max(sparse).max(1e-6);
@@ -667,7 +662,6 @@ impl Grid {
             running = running.saturating_add(*start);
             *start = running;
         }
-        // Counting sort: `fill[c]` is the next free slot of cell `c`.
         self.members.clear();
         self.members.resize(points.len(), 0);
         let mut fill = self.starts.clone();
@@ -726,7 +720,6 @@ fn whole(value: f64) -> usize {
     let bits = value.to_bits();
     let exponent = (bits >> 52) & 0x7ff;
     let mantissa = (bits & 0x000f_ffff_ffff_ffff) | 0x0010_0000_0000_0000;
-    // 1 <= value < 2^32, so 1023 <= exponent < 1055 and the shift is < 52.
     let shift = 1075_u64.saturating_sub(exponent);
     usize::try_from(
         mantissa

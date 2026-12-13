@@ -530,7 +530,6 @@ fn counts_present_vpc_connections_but_not_terminal_or_unknown_states() -> Result
             value,
         )])))
     };
-    // These numeric fields match the generated EC2 SDK record emission.
     let endpoint = |state| field(26130, text_value(state));
     let peering = |state| field(26218, field(4497, text_value(state))?);
     let (counts, rows) = run(&[
@@ -651,7 +650,6 @@ fn excludes_aws_created_network_defaults_but_keeps_owner_created_ones() -> Resul
                 ("IsDefault", Value::Bool(false)),
             ]),
         ),
-        // A record missing the deciding field is never guessed.
         (
             "AWS::EC2::VPC",
             "vpc-no-flag",
@@ -775,7 +773,6 @@ fn network_and_service_defaults_follow_their_owning_evidence() -> Result<()> {
             "igw-detached",
             map(vec![("Attachments", Value::List(vec![]))]),
         ),
-        // Attached to a VPC the snapshot does not hold: no evidence either way.
         (
             "AWS::EC2::InternetGateway",
             "igw-unknown-vpc",
@@ -943,7 +940,6 @@ fn defaults_of_one_account_and_region_never_decide_records_elsewhere() -> Result
         ])
     };
     let (counts, rows) = run_in(&[
-        // us-east-1 holds the Region's default VPC and default security group.
         (
             ACCOUNT,
             "us-east-1",
@@ -965,7 +961,6 @@ fn defaults_of_one_account_and_region_never_decide_records_elsewhere() -> Result
             "igw-default",
             gateway(),
         ),
-        // The same ids in another Region or account belong to owned resources.
         (
             ACCOUNT,
             "eu-west-1",
@@ -1025,7 +1020,6 @@ fn defaults_of_one_account_and_region_never_decide_records_elsewhere() -> Result
             "sgr-owned",
             rule(OTHER_ACCOUNT),
         ),
-        // No VPC evidence in this account and Region: never borrowed from us-east-1.
         (
             OTHER_ACCOUNT,
             "us-east-1",

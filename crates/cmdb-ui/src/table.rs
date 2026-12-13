@@ -18,9 +18,6 @@ script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
-    // Name first, then the id only where it says something the name does
-    // not, the readable kind, and the scope. The account column sits last and
-    // hides while the inventory spans a single account.
     mod.widgets.cmdb_col_kind = 184
     mod.widgets.cmdb_col_region = 104
     mod.widgets.cmdb_col_account = 104
@@ -33,20 +30,13 @@ script_mod! {
             flow: Right spacing: 0
             align: Align{y: 0.5}
             draw_bg.color: theme.color_u_hidden
-            // A View only reports finger/hover actions when it has a cursor; without
-            // it row clicks and hover never reached `click_index`/`track_hover`.
             cursor: MouseCursor.Hand
-            // One always-present 3px mark, recoloured for selected/hovered rows, so
-            // the cells keep the header's columns whatever the row state.
             row_mark := SolidView{width: 3 height: 36 draw_bg.color: theme.color_u_hidden}
             View{
                 width: Fill height: Fill
                 flow: Right spacing: 0
                 align: Align{y: 0.5}
                 padding: Inset{left: 21 right: 24 top: 0 bottom: 0}
-                // Every cell is a Fill-width label inside a sized View: Makepad lays
-                // out Fill-width and fixed-width labels with different line boxes, so
-                // mixing them put the ID/NAME text 2px above ACCOUNT/REGION/KIND.
                 View{width: Fill height: Fit padding: Inset{right: 16}
                     name := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text_hl draw_text.text_style: theme.font_body_s}
                 }

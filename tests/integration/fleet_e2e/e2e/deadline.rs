@@ -18,17 +18,12 @@ async fn fleet_parallel_worker_deadline_releases_claims_and_preserves_resume_cur
 }
 
 async fn exercise(session: &mut Session, script: &Script) -> Result<()> {
-    // Keep the selected roots stable across baseline and deadline runs. The deadline
-    // scenario intentionally gates only the EC2 continuation; changing selectors after
-    // baseline would make the sibling outcome depend on a different plan.
     parallel_budget(session, 40)?;
     let baseline = session
         .fixture
         .collect(&session.peer, session.database.url())
         .await?;
     ensure!(baseline.code == Some(0), "deadline baseline failed");
-    // Leave enough room for debug ARM worker scheduling while staying inside
-    // the test's bounded cancellation/reporting budget.
     parallel_budget(session, 4)?;
     script.set_phase(Phase::Blocked)?;
     let directory = session.fixture.root.path().join("deadline-partial-e2e");

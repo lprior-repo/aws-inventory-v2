@@ -116,8 +116,6 @@ async fn postgres_separates_unfinished_work_from_observed_history() -> TestResul
     .bind(key("111111111111", "DescribeRouteTables")?)
     .execute(&writer)
     .await?;
-    // Writer scope seeding can precede the manifest; no observations exist yet
-    // for that account. Neither the old history nor the settled row is pending.
     sqlx::query(
         "INSERT INTO inventory.work_queue(sweep_id,scope_key,bindings,state,generation,lease_until)
         VALUES ('old',$1,''::bytea,2,0,0),('current',$1,''::bytea,0,0,0),

@@ -213,8 +213,6 @@ fn manifest_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBu
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
-    // Bootstrap also writes a catalog-only receipt with a comment header. That
-    // receipt is not a source archive manifest and must not truncate exports.
     if manifest.lines().any(|line| line.starts_with('#')) {
         return Ok(None);
     }

@@ -76,7 +76,6 @@ fn search_page_selects_the_deployed_resource_over_an_api_only_record_with_the_sa
         Some("AWS::EC2::VPC")
     );
 
-    // An explicit choice survives a refresh of the same search.
     assert!(data.select_visible(0));
     data.replace_page(page(), 3, false);
     assert_eq!(
@@ -84,7 +83,6 @@ fn search_page_selects_the_deployed_resource_over_an_api_only_record_with_the_sa
         Some("AWS::ApiOnly::Ec2ClassicLinkDnsSupport")
     );
 
-    // A different search that still shows that row keeps it (no exact match)...
     data.set_filter(Filter {
         query: "vpc".to_owned(),
         ..Filter::default()
@@ -94,7 +92,6 @@ fn search_page_selects_the_deployed_resource_over_an_api_only_record_with_the_sa
         data.selected_row().map(|value| value.kind.as_str()),
         Some("AWS::ApiOnly::Ec2ClassicLinkDnsSupport")
     );
-    // ...but a new exact-ID search moves off it to the deployed resource.
     data.set_filter(Filter {
         query: "vpc-064".to_owned(),
         ..Filter::default()
@@ -105,7 +102,6 @@ fn search_page_selects_the_deployed_resource_over_an_api_only_record_with_the_sa
         Some("AWS::EC2::VPC")
     );
 
-    // Without an exact match the first row in keyset order stays the default.
     let mut partial = Data::default();
     partial.set_filter(Filter {
         query: "vpc-0".to_owned(),
@@ -651,7 +647,6 @@ fn facet_counts_cover_every_loaded_page_and_reset_on_a_new_search() -> Result<()
     assert_eq!(data.facet_count(Facet::Account, "222222222222"), Some(1));
     assert_eq!(data.facet_count(Facet::Kind, "AWS::Lambda::Function"), None);
 
-    // A replaced page starts the count over instead of accumulating stale rows.
     data.replace_page(vec![first], 1, false);
     assert_eq!(data.facet_count(Facet::Kind, "AWS::EC2::VPC"), Some(1));
     assert_eq!(data.facet_count(Facet::Kind, "AWS::S3::Bucket"), None);

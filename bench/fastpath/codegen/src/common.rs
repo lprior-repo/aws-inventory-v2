@@ -108,7 +108,6 @@ pub(crate) fn emit_input_struct(w: &mut String, plan: &Plan) {
         .ok();
         writeln!(w, "            pub extra: Option<&'a [u8]>,").ok();
     }
-    // The lifetime is used by a reference field; only an input without one needs a marker.
     let uses_lifetime = query
         || fields(plan)
             .iter()
@@ -408,7 +407,6 @@ pub(crate) fn value_writer(kind: InKind, json: bool, ident: &str) -> String {
         (InKind::Bool, _) => {
             "out.extend_from_slice(if v { b\"true\" } else { b\"false\" })".to_owned()
         }
-        // Query lists are written element by element by `encode_get`, never here.
         (InKind::Raw | InKind::StrList, _) => format!("out.extend_from_slice(v) /* {ident} */"),
     }
 }

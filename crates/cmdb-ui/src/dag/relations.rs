@@ -66,10 +66,8 @@ pub fn relation_labels(graph: &DagGraph, related: &[bool]) -> Vec<EdgeLabel> {
 /// Collapses each fan of at least `BUNDLE_MIN` same-text labels sharing a
 /// target (first) or, among the rest, a source into its first label, counted.
 fn bundled(labels: Vec<EdgeLabel>) -> Vec<EdgeLabel> {
-    // Per label: the fan it joined, as (anchor, first member, members).
     let mut groups: Vec<Option<(LabelAnchor, usize, usize)>> = vec![None; labels.len()];
     for anchor in [LabelAnchor::Target, LabelAnchor::Source] {
-        // (shared end, text) → (members, first member)
         let mut fans: BTreeMap<(usize, &str), (usize, usize)> = BTreeMap::new();
         for (index, label) in labels.iter().enumerate() {
             if groups.get(index).is_some_and(Option::is_some) {
@@ -139,8 +137,6 @@ pub fn lineage(graph: &DagGraph, root: usize) -> Vec<bool> {
         }
     }
     walk(&outgoing, root, &mut marked);
-    // Fresh marks: the downstream walk already marked the root, which would
-    // stop the upstream walk before it left the root.
     let mut upstream = vec![false; count];
     walk(&incoming, root, &mut upstream);
     for (mark, up) in marked.iter_mut().zip(upstream) {
@@ -268,7 +264,6 @@ mod tests {
 
     #[test]
     fn fan_in_of_same_named_edges_shares_one_counted_label_by_the_target() {
-        // Members 1..=4 are IN_VPC of 0; 5 is something else; 6 → 7 is unrelated.
         let mut labels: Vec<EdgeLabel> = (1..=4).map(|from| label(from, 0, "IN_VPC")).collect();
         labels.push(label(5, 0, "ASSOCIATED_WITH"));
         labels.push(label(6, 7, "IN_VPC"));
@@ -287,9 +282,6 @@ mod tests {
 
     #[test]
     fn fan_out_bundles_only_edges_no_fan_in_claimed() {
-        // 0 → {1,2,3} "contains" fans out; 1 also receives two more
-        // "contains", so 0 → 1 joins 1's fan-in and the fan-out keeps two,
-        // below the bundle size: they stay single labels.
         let labels = vec![
             label(0, 1, "contains"),
             label(0, 2, "contains"),

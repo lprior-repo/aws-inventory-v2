@@ -224,9 +224,6 @@ impl Lane {
         };
         s.pause_until = s.pause_until.max(now.checked_add(pause).unwrap_or(now));
         s.last_throttle_rate = Some(base);
-        // The ceiling is the rate before the first cut of this episode. Additive growth can carry
-        // a limited lane past it, so a throttle above it raises it; a throttle below it never
-        // lowers it, so recovery keeps aiming at the level it reached.
         s.ceiling = Some(match (limited, s.ceiling) {
             (true, Some(ceiling)) => ceiling.max(base),
             _ => base,
@@ -569,7 +566,6 @@ mod tests {
         lane.on_throttle(Admission { generation: 1 }, now, None, 0);
         assert!((lane.rate().unwrap_or(0.0) - 5.95).abs() < 1e-9, "0.85 x 7");
         assert_eq!(lock(&lane.state).ceiling, Some(10.0));
-        // Recovery aims at 0.9 x the first ceiling (9), not 0.9 x the second cut (5.355).
         let mut successes = 0;
         while lane.rate().unwrap_or(0.0) < 9.0 - 1e-9 && successes < 1_000 {
             lane.on_success(Admission { generation: 2 }, now);
@@ -583,7 +579,6 @@ mod tests {
         let now = t0();
         let lane = Lane::new(Some(10.0), now);
         lane.on_throttle(Admission { generation: 0 }, now, None, 0);
-        // 0.9 x ceiling (10) is 9. From 7, one step of 1.25 reaches the cap.
         for _ in 0..7 {
             lane.on_success(Admission { generation: 1 }, now);
         }
@@ -772,7 +767,6 @@ mod tests {
     #[test]
     fn a_limited_throttle_without_retry_after_pauses_one_to_two_intervals() {
         let now = t0();
-        // Each roll gets a fresh lane: every throttle cuts again, so the interval is per cut.
         let pause_at = |roll: u64| {
             let lane = Lane::new(Some(10.0), now);
             lane.on_throttle(Admission { generation: 0 }, now, None, 0);
@@ -803,7 +797,6 @@ mod tests {
         let lane = Lane::new(Some(10.0), now);
         lane.on_throttle(Admission { generation: 0 }, now, None, 0);
         assert_eq!(lane.ceiling(), Some(10.0));
-        // Additive growth carries the limited lane past its ceiling.
         for _ in 0..10_000 {
             if lane.rate().unwrap_or(0.0) > 10.0 {
                 break;

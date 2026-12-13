@@ -264,7 +264,5 @@ pub fn legend_width(model: &EstateModel) -> f64 {
         .map(|entry| entry.text.chars().count())
         .max()
         .unwrap_or(0);
-    // Legend text is 8.5pt (about 5.4px a character) plus dot, gaps and
-    // plate padding.
     (count_f64(longest) * 5.6 + 44.0).clamp(0.0, 200.0)
 }

@@ -81,7 +81,6 @@ async fn native_reader_pool_and_snapshot_lifetimes_are_bounded() -> TestResult {
         .fetch_one(&fixture.pool)
         .await?;
     assert_eq!(alive, 42);
-    // Keep real I/O under the normal clock; advance only the client-side expiry.
     tokio::time::pause();
     tokio::time::advance(max_snapshot_age).await;
     let expired = held.page(None, page_size(1), &cancel).now_or_never();
@@ -92,7 +91,6 @@ async fn native_reader_pool_and_snapshot_lifetimes_are_bounded() -> TestResult {
             inventory_read::native::NativeReadError::SnapshotExpired
         )))
     ));
-    // Expiry must release the transaction while the snapshot wrapper remains alive.
     assert_eq!(collect_keys(&reader).await?.len(), 4);
     drop(held);
     reader.close().await;
@@ -137,8 +135,6 @@ async fn native_statement_deadline_releases_a_blocked_read() -> TestResult {
 #[ignore = "requires INVENTORY_POSTGRES_URL; run through tooling/with-postgres.sh"]
 async fn native_detail_budget_is_checked_before_large_tags_are_loaded() -> TestResult {
     let fixture = support::Fixture::new().await?;
-    // Bypass the value index only in this private database to inject malformed
-    // persisted data and exercise the reader's budget check.
     sqlx::query("DROP INDEX IF EXISTS inventory.tags_key_value")
         .execute(&fixture.pool)
         .await?;

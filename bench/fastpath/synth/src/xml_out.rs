@@ -131,7 +131,6 @@ impl XmlWriter<'_> {
                     }
                 }
                 V::Map(entries) if is_flattened(member) => {
-                    // Each entry is its own element named after the member.
                     let parts = map_parts(self.model, target)?;
                     let (key_t, value_t) = (target_of(parts.key)?, target_of(parts.value)?);
                     for (k, val) in entries {
@@ -205,7 +204,6 @@ pub(crate) fn body(
         }
         Protocol::RestXml => {
             let Some(out_id) = out_shape else {
-                // restXml sends an empty body for an operation without output.
                 return Ok(Vec::new());
             };
             w.out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
@@ -222,9 +220,6 @@ pub(crate) fn body(
                 Some((payload_name, payload)) => {
                     let target = target_of(payload)?;
                     if let Some((_, v)) = fields.iter().find(|(n, _)| n == payload_name) {
-                        // Root element name: the member's xmlName, else the target's xmlName,
-                        // else the target shape name. Real services sometimes differ, so
-                        // decoders must not validate the root name.
                         let root = str_trait(payload, "smithy.api#xmlName")
                             .map_or_else(|| shape_xml_name(model, target), str::to_owned);
                         w.element(&root, target, Some(payload), v, &attrs)?;

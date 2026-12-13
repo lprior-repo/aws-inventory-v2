@@ -42,7 +42,6 @@ pub fn resources(out: &mut CopyBuf, prefix: &[u8], resources: &[Resource], scrat
         text(out, r.service());
         text(out, r.cfn_resource_type());
         timestamp(out, r.last_reported_at());
-        // The SDK collapses a missing list and an empty one; fixtures always send it.
         scratch.clear();
         scratch.push(1); // jsonb version byte
         properties_json(scratch, r.properties());

@@ -268,8 +268,6 @@ fn raw_error_metadata<E>(error: &SdkError<E, HttpResponse>) -> Option<RawErrorMe
     };
     let message = json_error_field(&object, &["message", "Message"]);
     let code = json_error_field(&object, &["__type", "code", "Code"]).or_else(|| {
-        // Some REST gateways return only a message, without a modeled error code.
-        // Require the exact envelope and signature so a resource 404 stays an error.
         if object.len() != 1 {
             return None;
         }
@@ -284,9 +282,6 @@ fn raw_error_metadata<E>(error: &SdkError<E, HttpResponse>) -> Option<RawErrorMe
 }
 
 fn unmodeled_route_error(status: u16, body: &[u8]) -> Option<(&'static str, &'static str)> {
-    // AWS sometimes answers JSON APIs with an XML marker or plain text when
-    // the operation has not been deployed to the endpoint. A bare 404 is not
-    // enough: it can also mean that a particular resource was not found.
     match (status, body) {
         (404, b"<UnknownOperationException/>") => {
             Some(("UnknownOperationException", "Unknown Operation"))

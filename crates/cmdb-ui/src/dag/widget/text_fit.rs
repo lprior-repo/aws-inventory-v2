@@ -178,7 +178,6 @@ mod tests {
         let label = "AWS::ApiOnly::Ec2ClassicLinkDnsSupport";
         let (glyphs, width) = run(label, 6.0);
         let (max_width, ellipsis) = (146.0, 7.0);
-        // 139px leaves room for 23 whole 6px glyphs before the ellipsis.
         let fit = fit_label(glyphs, width, max_width, ellipsis);
         assert_eq!(
             fit,
@@ -193,7 +192,6 @@ mod tests {
 
     #[test]
     fn cut_never_splits_a_multi_glyph_cluster() {
-        // "ab" then one cluster at byte 2 shaped as two glyphs, then "d".
         let glyphs = [
             GlyphSpan {
                 cluster: 0,

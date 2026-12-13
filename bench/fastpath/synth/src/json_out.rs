@@ -62,7 +62,6 @@ pub(crate) fn body(
     out: &V,
 ) -> Result<Vec<u8>> {
     let Some(shape) = out_shape else {
-        // restJson1 sends an empty body for an operation without output.
         return Ok(if proto == Protocol::RestJson1 {
             Vec::new()
         } else {

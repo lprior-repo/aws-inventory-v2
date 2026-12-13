@@ -76,8 +76,6 @@ fn sigv4_matches_the_get_vanilla_test_vector() {
 
 #[test]
 fn sigv4_matches_the_query_order_key_case_test_vector() {
-    // "get-vanilla-query-order-key-case": the query arrives unsorted; the canonical
-    // request (and so the signature) uses the sorted, encoded form.
     let mut query = Query::default();
     query.push("Param2", Value::Bytes(b"value2"));
     query.push("Param1", Value::Bytes(b"value1"));
@@ -112,7 +110,6 @@ fn s3_requests_sign_the_empty_payload_hash() {
 
 #[test]
 fn query_pairs_are_sorted_and_rfc3986_encoded() {
-    // `~` is unreserved and stays; `/`, `&` and `+` are encoded; the empty pair list adds nothing.
     let mut query = Query::default();
     query.push("b", Value::Bytes(b"x y"));
     query.push("a", Value::Bytes(b"~/&+"));
@@ -149,7 +146,6 @@ fn labels_are_percent_encoded_and_greedy_labels_keep_slashes() {
 
 #[test]
 fn get_encodes_labels_static_and_bound_query_and_headers() {
-    // Operations with labels get no registry entry; the module carries META and encode_get.
     use fastpath::synth_rest::get_thing;
     assert_eq!(get_thing::META.method, "GET");
     let mut parts = RequestParts::default();
@@ -171,7 +167,6 @@ fn get_encodes_labels_static_and_bound_query_and_headers() {
     assert_eq!(parts.headers.len(), 1);
     assert_eq!(parts.headers.get(0), Some(("x-tag", &b"t"[..])));
 
-    // An empty label still encodes to an empty segment; the static pair stays.
     let mut empty = RequestParts::default();
     get_thing::encode_get(&get_thing::Input::default(), &mut empty);
     assert_eq!(String::from_utf8(empty.path).unwrap(), "/things/?fixed=yes");
@@ -195,8 +190,6 @@ fn restxml_root_is_the_output_and_wrapped_lists_are_items() {
 
 #[test]
 fn restxml_payload_root_is_the_body_and_paths_start_below_it() {
-    // CloudFront: the httpPayload member DistributionList is the root element, so the
-    // pagination paths (`DistributionList.NextMarker`, `DistributionList.Items`) start inside it.
     let entry = find("cloudfront_list_distributions");
     let body = b"<DistributionList xmlns=\"http://cloudfront.amazonaws.com/doc/2020-05-31/\"><Marker>m1</Marker><NextMarker>n2</NextMarker><MaxItems>1</MaxItems><IsTruncated>true</IsTruncated><Quantity>2</Quantity><Items><DistributionSummary><Id>E1</Id></DistributionSummary><DistributionSummary><Id>E2</Id></DistributionSummary></Items></DistributionList>";
     let mut out = CopyBuf::with_capacity(1024);

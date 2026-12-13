@@ -457,8 +457,6 @@ impl IdleRegistry {
         factory: &ClientFactory,
     ) -> (HyperClient, Arc<RequestActivity>) {
         let mut state = lock(&self.state);
-        // New-origin admission also reclaims expired pools. Reused-origin
-        // admission stays O(1), apart from protecting that origin's sockets.
         let removed = if state.clients.contains_key(&host) {
             Vec::new()
         } else {
@@ -472,8 +470,6 @@ impl IdleRegistry {
             }
         });
         let client = client.client.clone();
-        // Selecting the pool and protecting its origin are atomic with
-        // eviction. A request admitted after eviction cannot see its pool.
         protect_origin(&mut state, &host);
         drop(state);
         drop(removed);
@@ -499,15 +495,10 @@ impl IdleRegistry {
     fn register_connection(&self, host: Box<str>, connection: &Arc<ConnectionState>) {
         let mut guard = lock(&self.state);
         let state = &mut *guard;
-        // A losing speculative connect can finish after its entire Hyper
-        // pool was retired. It cannot join or pin the replacement generation.
         if connection.pool.as_ref().is_some_and(|pool| pool.retired()) {
             connection.request_close();
             return;
         }
-        // Hyper can finish a speculative connect after the request already
-        // obtained another pooled socket. Register that unused socket as idle
-        // under the same lock used by begin_request and evict_one.
         let idle = !state.active_requests.contains_key(&host);
         connection.idle.store(idle, Ordering::Release);
         if state.connections.len() >= state.prune_at {
@@ -572,16 +563,10 @@ impl IdleRegistry {
     ) -> io::Result<bool> {
         let mut evicted = None;
         let mut registry = lock(&self.state);
-        // A connect that lost Hyper's pool-checkout race can outlive all
-        // requests for its origin. It must not evict an idle pooled socket
-        // merely to replace it with an unused speculative connection.
         if requested_origin.is_some_and(|host| !registry.active_requests.contains_key(host))
             || requested_pool.is_some_and(PoolGeneration::retired)
         {
             drop(registry);
-            // This waiter may have consumed the sole idle notification. Pass
-            // it on so a different origin with live demand can reclaim the
-            // socket instead of waiting forever for another completion.
             self.idle_notify.notify_one();
             return Err(io::Error::new(
                 io::ErrorKind::Interrupted,
@@ -620,9 +605,6 @@ impl IdleRegistry {
         } else {
             None
         };
-        // Invalidate the origin's pool before waking its I/O driver. Merely
-        // closing TCP leaves a ready HTTP/2 sender visible until another task
-        // notices, and can fail a newly admitted application request.
         if let Some(connection) = &evicted {
             connection.request_close();
         }
@@ -652,7 +634,6 @@ fn protect_origin(state: &mut IdleRegistryState, host: &str) {
 
 fn has_live_pool_connection(state: &IdleRegistryState, host: &str) -> bool {
     let Some(client) = state.clients.get(host) else {
-        // Registry-only tests have no Hyper client entry.
         return state
             .by_host
             .get(host)
@@ -757,9 +738,6 @@ async fn acquire_permit(
     loop {
         if idle.evict_one(Some(host), pool)? {
             telemetry.evicted_idle_connection();
-            // The evicted socket returns its permit only after it closes. This
-            // waiter may have consumed the last completion notification, so pass
-            // it on: if it is still short of permits, it reclaims the next idle socket.
             idle.idle_notify.notify_one();
         }
         tokio::select! {
@@ -868,8 +846,6 @@ impl Service<Uri> for LimitedTcpConnector {
                 _permit: permit,
                 telemetry,
             };
-            // Pair every completed TCP connect with its close counter even
-            // when retirement happened while the socket was connecting.
             ensure_pool_current(lifecycle.pool.as_deref())?;
             Ok(connection)
         })

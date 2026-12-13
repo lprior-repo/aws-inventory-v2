@@ -240,7 +240,6 @@ fn network_interface(
 ) -> Result<Deployment, ClassifyError> {
     Ok(match flag(root, "RequesterManaged", catalog)? {
         Some(false) => Deployment::Deployed,
-        // A requester-managed interface endpoint ENI is a real network resource in its owner account.
         Some(true)
             if text(root, &["InterfaceType"], catalog)? == Some("vpc_endpoint")
                 && AccountId::parse(account).is_ok()
