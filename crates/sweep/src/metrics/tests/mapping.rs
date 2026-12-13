@@ -32,6 +32,9 @@ fn given_sdk_statistics_when_snapshotted_then_supported_counts_are_reported() {
         executor,
         Some(transport),
     );
+    assert_eq!(metrics.network_timeouts, Some(2));
+    assert_eq!(metrics.connection_admission_wait_ns, Some(5));
+    assert_eq!(metrics.handshake_p99_ns, Some(3));
     assert_eq!(
         (
             metrics.api_attempts,

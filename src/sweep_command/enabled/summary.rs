@@ -176,6 +176,13 @@ fn write_network(output: &mut impl Write, metrics: &SweepMetrics) -> Result<()> 
     write_transport_metric(output, "bytes_read", metrics.bytes_read)?;
     write_transport_metric(output, "handshake_ns", metrics.handshake_ns)?;
     write_transport_metric(output, "hosts", metrics.hosts)?;
+    write_transport_metric(output, "network_timeouts", metrics.network_timeouts)?;
+    write_transport_metric(
+        output,
+        "connection_admission_wait_ns",
+        metrics.connection_admission_wait_ns,
+    )?;
+    write_transport_metric(output, "handshake_p99_ns", metrics.handshake_p99_ns)?;
     write_transport_metric(output, "request_errors", metrics.request_errors)
 }
 

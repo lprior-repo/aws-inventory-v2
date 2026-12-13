@@ -20,6 +20,10 @@ pub struct SweepMetrics {
     pub requests_sent: Option<u64>,
     pub bytes_read: Option<u64>,
     pub request_errors: Option<u64>,
+    /// Network timeouts returned by the connector, counted per attempt.
+    pub network_timeouts: Option<u64>,
+    pub connection_admission_wait_ns: Option<u64>,
+    pub handshake_p99_ns: Option<u64>,
     pub connections_opened: Option<u64>,
     pub requests_reused: Option<u64>,
     pub http2_requests: Option<u64>,
@@ -331,6 +335,9 @@ pub(crate) fn complete(
         metrics.requests_sent = Some(transport.requests_sent);
         metrics.bytes_read = Some(transport.bytes_read);
         metrics.request_errors = Some(transport.request_errors);
+        metrics.network_timeouts = Some(transport.timeouts);
+        metrics.connection_admission_wait_ns = Some(transport.connection_admission_wait_ns);
+        metrics.handshake_p99_ns = Some(transport.handshake_p99_ns);
         metrics.connections_opened = Some(transport.connections_opened);
         metrics.requests_reused = Some(transport.requests_reused);
         metrics.http2_requests = Some(transport.http2_requests);

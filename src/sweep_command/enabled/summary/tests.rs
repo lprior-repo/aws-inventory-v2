@@ -29,6 +29,9 @@ fn given_available_process_metrics_when_printed_then_values_and_availability_are
     summary.metrics.http2_requests = Some(4);
     summary.metrics.handshake_ns = Some(5);
     summary.metrics.hosts = Some(6);
+    summary.metrics.network_timeouts = Some(11);
+    summary.metrics.connection_admission_wait_ns = Some(12);
+    summary.metrics.handshake_p99_ns = Some(13);
     let mut output = Vec::new();
     write_summary(&mut output, summary, None)?;
     let text = std::str::from_utf8(&output)?;
@@ -41,6 +44,9 @@ fn given_available_process_metrics_when_printed_then_values_and_availability_are
         "http2_requests=4",
         "handshake_ns=5",
         "hosts=6",
+        "network_timeouts=11",
+        "connection_admission_wait_ns=12",
+        "handshake_p99_ns=13",
         "decode_ns=0",
     ] {
         assert!(text.contains(metric), "missing {metric}");
