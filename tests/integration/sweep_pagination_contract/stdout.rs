@@ -138,6 +138,9 @@ fn write_metrics(golden: &mut String, actual: &str, expected: &Summary) -> Resul
                     if name == "bytes_read" {
                         ensure!(value > 0, "TLS responses must contribute bytes_read");
                     }
+                    if name == "handshake_p99_ns" {
+                        ensure!(value > 0, "loopback TLS must record a handshake");
+                    }
                 }
                 Err(_)
                     if expected_value.is_none()
@@ -190,7 +193,7 @@ fn is_transport_metric(name: &str) -> bool {
     )
 }
 
-fn expectations(expected: &Summary) -> [Field; 24] {
+fn expectations(expected: &Summary) -> [Field; 30] {
     [
         ("bootstrap_ms", None),
         ("seed_ms", None),
@@ -205,6 +208,12 @@ fn expectations(expected: &Summary) -> [Field; 24] {
         ("bytes_read", None),
         ("handshake_ns", None),
         ("hosts", None),
+        ("network_timeouts", Some(0)),
+        ("dns_deadlines", Some(0)),
+        ("tcp_deadlines", Some(0)),
+        ("tls_deadlines", Some(0)),
+        ("connection_admission_wait_ns", Some(0)),
+        ("handshake_p99_ns", None),
         ("request_errors", Some(0)),
         ("pages", Some(expected.pages)),
         ("decode_ns", None),

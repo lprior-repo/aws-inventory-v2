@@ -99,15 +99,30 @@ async fn observe_reads(
             && !checkpoint.token.is_empty(),
         "concurrent sweep must reach a native continuation request"
     );
+    // A continuation can start while its predecessor is still committing.
+    // Wait for a real commit before putting the insert barrier in its path.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM inventory.resources)")
+            .fetch_one(&mut *owner)
+            .await?
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        Ok::<(), sqlx::Error>(())
+    })
+    .await
+    .context("first sweep page was not committed before reader checks")??;
+    let reader = prepare_reader(owner, owner_url, role).await?;
+    install_writer_pause(owner).await?;
+    // CREATE TRIGGER waits for earlier writers. Only now is the committed
+    // prefix stable, with every subsequent insert gated by our session lock.
     let expected: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.resources")
         .fetch_one(&mut *owner)
         .await?;
     ensure!(
         expected > 0,
-        "first sweep page must be committed before reader checks"
+        "committed inventory disappeared before the pause"
     );
-    let reader = prepare_reader(owner, owner_url, role).await?;
-    install_writer_pause(owner).await?;
     proxy.release()?;
     let writer = observe_writer(owner).await?;
     for _ in 0..3 {
@@ -126,7 +141,8 @@ async fn observe_reads(
         .context("reader blocked behind the sweep's open page transaction")??;
         ensure!(
             output.rows == vec![vec![SqlValue::Int(expected)]],
-            "reader must see exactly the committed pages, never the in-flight page"
+            "reader must see exactly the {expected} committed rows, got {:?}",
+            output.rows
         );
         ensure!(
             writer_blocked(owner, writer).await?,
@@ -154,13 +170,13 @@ async fn install_writer_pause(owner: &mut PgConnection) -> Result<()> {
     sqlx::query(
         "CREATE FUNCTION inventory.sql_reader_pause() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM set_config('lock_timeout', '15s', true); PERFORM pg_advisory_xact_lock(73148592::bigint); RETURN NEW; END; $$"
     ).execute(&mut *owner).await?;
-    sqlx::query(
-        "CREATE TRIGGER sql_reader_pause AFTER INSERT ON inventory.resources FOR EACH ROW EXECUTE FUNCTION inventory.sql_reader_pause()"
-    ).execute(&mut *owner).await?;
     sqlx::query("SELECT pg_advisory_lock($1)")
         .bind(WRITER_PAUSE_KEY)
         .execute(&mut *owner)
         .await?;
+    sqlx::query(
+        "CREATE TRIGGER sql_reader_pause AFTER INSERT ON inventory.resources FOR EACH ROW EXECUTE FUNCTION inventory.sql_reader_pause()"
+    ).execute(&mut *owner).await?;
     Ok(())
 }
 
