@@ -99,7 +99,7 @@ impl Peer {
                             bytes.extend_from_slice(buffer.get(..count).ok_or_else(|| anyhow::anyhow!("read length"))?);
                             anyhow::ensure!(bytes.len() < 32_768, "oversized fixture request");
                             if let Some(offset) = bytes.windows(4).position(|part| part == b"\r\n\r\n") {
-                                break offset + 4;
+                                break offset.checked_add(4).ok_or_else(|| anyhow::anyhow!("header delimiter offset overflow"))?;
                             }
                         };
                         let headers = std::str::from_utf8(bytes.get(..header_end).ok_or_else(|| anyhow::anyhow!("headers missing"))?)?;
@@ -381,6 +381,8 @@ async fn iam_response(
             }
             return Ok(None);
         }
+        // A speculative third request receives a successful terminal page.
+        // The collector must discard it when the repeated marker commits.
         if matches!(mode, Mode::Repeat) && earlier_tag_calls == 1 {
             return Ok(Some((
                 "200 OK",

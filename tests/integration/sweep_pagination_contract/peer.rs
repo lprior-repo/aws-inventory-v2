@@ -120,13 +120,13 @@ async fn timed_out_peer_shutdown_drops_the_serving_owner_before_returning() -> R
             "the pending owner must hit the shutdown deadline"
         ));
     };
-    assert!(
+    anyhow::ensure!(
         error
             .downcast_ref::<tokio::time::error::Elapsed>()
             .is_some(),
         "{error:#}"
     );
-    assert_eq!(released.try_recv(), Ok(()));
+    check_eq!(released.try_recv(), Ok(()));
     Ok(())
 }
 
@@ -221,10 +221,10 @@ fn request_tally(request: &Request, route53: bool, tuple: Tuple<'_>) -> Result<R
             |(zone, name, kind)| (zone.map(str::to_owned), name.to_owned(), kind.to_owned()),
         )));
     }
-    if request.method == "POST" {
-        if let Some(action) = form_fields(&request.body)?.get("Action") {
-            return Ok(RequestTally::QueryAction((*action).to_owned()));
-        }
+    if request.method == "POST"
+        && let Some(action) = form_fields(&request.body)?.get("Action")
+    {
+        return Ok(RequestTally::QueryAction((*action).to_owned()));
     }
     Ok(RequestTally::Other {
         method: request.method.clone(),

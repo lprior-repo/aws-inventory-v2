@@ -1,5 +1,5 @@
 #[path = "../../../engine/tests/postgres_support/mod.rs"]
-mod catalog;
+pub(crate) mod catalog;
 
 use inventory_core::inventory::{
     AccountId, Kind, Observation, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ServiceId,

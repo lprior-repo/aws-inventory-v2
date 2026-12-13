@@ -54,7 +54,7 @@ fn scalar_decoder_preserves_each_native_scalar_in_an_independently_encoded_envel
         let actual = scalar_item(record.root())?
             .map(|value| value.to_value())
             .transpose()?;
-        assert_eq!(actual, Some(expected.to_value()?));
+        check_eq!(actual, Some(expected.to_value()?));
     }
     Ok(())
 }
@@ -63,8 +63,8 @@ fn scalar_decoder_preserves_each_native_scalar_in_an_independently_encoded_envel
 fn scalar_encoder_emits_exactly_one_dollar_entry_with_independently_expected_bytes() -> TestResult {
     for (value, expected) in scalar_cases()? {
         let record = scalar_record(value)?;
-        assert_eq!(record.as_bytes(), expected.as_slice());
-        assert_eq!(
+        check_eq!(record.as_bytes(), expected.as_slice());
+        check_eq!(
             record.root().iter()?.collect::<Result<Vec<_>, _>>()?.len(),
             1
         );
@@ -96,7 +96,7 @@ fn scalar_decoder_refuses_extra_entries_containers_and_non_dollar_structures() -
     ];
     for (name, bytes) in cases {
         let record = Record::from_bytes(bytes.to_vec())?;
-        assert_eq!(
+        check_eq!(
             scalar_item(record.root())?
                 .map(|value| value.to_value())
                 .transpose()?,
@@ -120,17 +120,17 @@ where
         .ok_or("compiled plan missing")?;
     let response = response(100_000)?;
     let rows = extract(&response, plan.items())?;
-    assert_eq!(rows.len(), 100_000);
+    check_eq!(rows.len(), 100_000);
     for (index, row) in rows.iter().enumerate() {
         let actual = scalar_item(row.root())?
             .map(|value| value.to_value())
             .transpose()?;
-        assert_eq!(
+        check_eq!(
             actual,
             Some(Value::Int(i64::try_from(index)?)),
             "row {index}"
         );
-        assert_eq!(row.root().iter()?.collect::<Result<Vec<_>, _>>()?.len(), 1);
+        check_eq!(row.root().iter()?.collect::<Result<Vec<_>, _>>()?.len(), 1);
     }
     Ok(())
 }
@@ -149,11 +149,11 @@ where
     let response = response(100_001)?;
     match extract(&response, plan.items()) {
         Err(error) => {
-            assert_eq!(
+            check_eq!(
                 format!("{error:?}"),
                 "Operation(\"page exceeds the atomic observation bound\")"
             );
-            assert_eq!(
+            check_eq!(
                 error.to_string(),
                 "sweep operation failed: page exceeds the atomic observation bound"
             );

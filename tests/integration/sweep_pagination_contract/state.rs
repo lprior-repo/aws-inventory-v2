@@ -18,7 +18,7 @@ pub(super) struct Summary {
 }
 
 pub(super) fn assert_summary(output: &Output, expected: &Summary) -> Result<()> {
-    assert_eq!(
+    check_eq!(
         output.status.code(),
         Some(expected.code),
         "{}",
@@ -65,9 +65,9 @@ pub(super) async fn assert_resources(
     expected: &[(&str, &str, &str)],
 ) -> Result<()> {
     let page = page(database).await?;
-    assert_eq!(page.total_matching, u64::try_from(expected.len())?);
-    assert_eq!(page.next, None);
-    assert_eq!(page.resources.len(), expected.len());
+    check_eq!(page.total_matching, u64::try_from(expected.len())?);
+    check_eq!(page.next, None);
+    check_eq!(page.resources.len(), expected.len());
     let id_field = catalog::committed_field("Id")?;
     let name_field = catalog::committed_field("Name")?;
     let type_field = catalog::committed_field("TrafficPolicyType")?;
@@ -88,17 +88,17 @@ pub(super) async fn assert_resources(
             type_field,
             "traffic-policy instance type",
         )?;
-        assert_eq!(resource.key.id.as_str(), id);
-        assert_eq!(resource.key.account.as_str(), ACCOUNT);
-        assert_eq!(resource.key.region.as_str(), GLOBAL_REGION);
-        assert_eq!(resource.key.kind.as_str(), KIND);
+        check_eq!(resource.key.id.as_str(), id);
+        check_eq!(resource.key.account.as_str(), ACCOUNT);
+        check_eq!(resource.key.region.as_str(), GLOBAL_REGION);
+        check_eq!(resource.key.kind.as_str(), KIND);
         actual.push((id.to_owned(), name.to_owned(), kind.to_owned()));
     }
     let expected = expected
         .iter()
         .map(|(id, name, kind)| ((*id).to_owned(), (*name).to_owned(), (*kind).to_owned()))
         .collect::<Vec<_>>();
-    assert_eq!(actual, expected);
+    check_eq!(actual, expected);
     Ok(())
 }
 
@@ -115,7 +115,7 @@ fn text_field<'a>(
 
 pub(super) async fn assert_nested_resources(database: &TestDatabase, owner: FieldId) -> Result<()> {
     let page = page(database).await?;
-    assert_eq!(page.total_matching, 3);
+    check_eq!(page.total_matching, 3);
     let actual = page
         .resources
         .iter()
@@ -133,7 +133,7 @@ pub(super) async fn assert_nested_resources(database: &TestDatabase, owner: Fiel
             ))
         })
         .collect::<Result<Vec<_>>>()?;
-    assert_eq!(
+    check_eq!(
         actual,
         vec![
             (ACCOUNT, REGION, EC2_KIND, "i-owned-one", ACCOUNT),
@@ -152,7 +152,7 @@ async fn assert_owned_tags(database: &TestDatabase) -> Result<()> {
     .fetch_all(&pool)
     .await?;
     pool.close().await;
-    assert_eq!(
+    check_eq!(
         tags,
         vec![
             (
@@ -212,11 +212,11 @@ pub(super) async fn assert_queue(
         .fetch_one(&pool)
         .await?;
     pool.close().await;
-    assert_eq!(
+    check_eq!(
         (pending, cursor_count, token_count),
         (active, active, digests)
     );
-    assert_eq!(
+    check_eq!(
         stored,
         outcomes
             .iter()
@@ -253,7 +253,7 @@ pub(super) async fn assert_no_publication(database: &TestDatabase) -> Result<()>
     .fetch_one(&pool)
     .await?;
     pool.close().await;
-    assert_eq!(counts, (0, 0, 0, 0, 0, 0, 0, 0, 0));
+    check_eq!(counts, (0, 0, 0, 0, 0, 0, 0, 0, 0));
     Ok(())
 }
 
@@ -272,7 +272,7 @@ pub(super) async fn assert_published_effect_counts(database: &TestDatabase) -> R
     .fetch_one(&pool)
     .await?;
     pool.close().await;
-    assert_eq!(counts, (6, 6, 6, 1, 0, 1, 3, 6));
+    check_eq!(counts, (6, 6, 6, 1, 0, 1, 3, 6));
     Ok(())
 }
 

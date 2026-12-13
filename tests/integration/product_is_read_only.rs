@@ -32,7 +32,7 @@ fn metadata() -> Result<Value, Box<dyn std::error::Error>> {
         ])
         .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")))
         .output()?;
-    assert!(
+    check!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
@@ -45,9 +45,12 @@ fn excludes_harness(package: &Value) -> TestResult {
         .get("dependencies")
         .and_then(Value::as_array)
         .ok_or("metadata dependencies missing")?;
-    assert!(!dependencies.iter().any(|dependency| {
-        dependency.get("name").and_then(Value::as_str) == Some("inventory-harness")
-            && dependency.get("kind").is_none_or(Value::is_null)
-    }));
+    check!(
+        !dependencies.iter().any(|dependency| {
+            dependency.get("name").and_then(Value::as_str) == Some("inventory-harness")
+                && dependency.get("kind").is_none_or(Value::is_null)
+        }),
+        "inventory-harness must not be a normal product dependency"
+    );
     Ok(())
 }

@@ -1,6 +1,6 @@
 #[test]
 fn catalog_models_reports_embedded_bytes_without_json() -> Result<(), Box<dyn std::error::Error>> {
-    assert!(
+    check!(
         !include_bytes!("../../catalog/aws-api.catalog").is_empty(),
         "generate catalog first: moon run aws-inventory:catalog-bootstrap"
     );
@@ -8,16 +8,19 @@ fn catalog_models_reports_embedded_bytes_without_json() -> Result<(), Box<dyn st
         .args(["catalog", "--models"])
         .env("TOKIO_WORKER_THREADS", "0")
         .output()?;
-    assert_eq!(
-        output.status.code(),
-        Some(0),
+    check!(
+        output.status.code() == Some(0),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(output.stderr, b"");
-    assert_eq!(
-        output.stdout,
-        include_bytes!("../../catalog/aws-models.report")
+    check!(
+        output.stderr.is_empty(),
+        "stderr was not empty: {:?}",
+        output.stderr
+    );
+    check!(
+        output.stdout == include_bytes!("../../catalog/aws-models.report"),
+        "catalog models output differs from report"
     );
     Ok(())
 }

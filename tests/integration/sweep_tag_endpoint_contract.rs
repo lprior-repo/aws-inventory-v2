@@ -37,18 +37,18 @@ async fn assert_identity_isolation(
     expected: &[(&str, &str)],
 ) -> Result<()> {
     let pool = connect(database).await?;
-    assert_eq!(
+    check_eq!(
         tags(&pool, PARENT).await?,
         expected
             .iter()
             .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
             .collect::<Vec<_>>()
     );
-    assert_eq!(
+    check_eq!(
         tags(&pool, OTHER).await?,
         vec![("other".into(), "kept".into())]
     );
-    assert_eq!(
+    check_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM inventory.resources")
             .fetch_one(&pool)
             .await?,
@@ -74,13 +74,13 @@ async fn given_signed_paginated_tags_when_collected_then_all_pages_replace_only_
         let fixture = Fixture::create(map).await?;
         let peer = Peer::start(fixture.root.path(), mode).await?;
         let output = fixture.collect(&peer, false, 20).await?;
-        assert!(
+        anyhow::ensure!(
             output.status.success(),
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        assert_eq!(peer.root_calls(), 1);
-        assert_eq!(
+        check_eq!(peer.root_calls(), 1);
+        check_eq!(
             peer.tag_calls(),
             if map { 1 } else { 2 },
             "child scheduling and signed continuation must both execute"
@@ -114,7 +114,7 @@ async fn given_malformed_absent_or_partial_tags_when_collected_then_previous_kno
         let fixture = Fixture::create(map).await?;
         let peer = Peer::start(fixture.root.path(), mode).await?;
         let output = fixture.collect(&peer, false, max_pages).await?;
-        assert_eq!(
+        check_eq!(
             output.status.code(),
             Some(code),
             "{mode:?}: stdout={} stderr={}",
@@ -127,12 +127,12 @@ async fn given_malformed_absent_or_partial_tags_when_collected_then_previous_kno
             // previous page's repeated-token result is committed. That
             // bounded request is harmless; the repeated token still yields a
             // partial outcome and preserves the prior snapshot.
-            assert!(
+            anyhow::ensure!(
                 (2..=3).contains(&tag_calls),
                 "{mode:?}: tag calls={tag_calls}"
             );
         } else {
-            assert_eq!(tag_calls, expected_calls, "{mode:?}: tag calls={tag_calls}");
+            check_eq!(tag_calls, expected_calls, "{mode:?}: tag calls={tag_calls}");
         }
         assert_identity_isolation(&fixture.database, &[("known", "old")]).await?;
         let pool = connect(&fixture.database).await?;
@@ -141,7 +141,7 @@ async fn given_malformed_absent_or_partial_tags_when_collected_then_previous_kno
         )
         .fetch_all(&pool)
         .await?;
-        assert_eq!(
+        check_eq!(
             outcomes,
             outcome.into_iter().map(str::to_owned).collect::<Vec<_>>()
         );
@@ -152,7 +152,7 @@ async fn given_malformed_absent_or_partial_tags_when_collected_then_previous_kno
             )
             .fetch_one(&pool)
             .await?;
-            assert_eq!(stored, (1, 0), "only the first marker must be recorded");
+            check_eq!(stored, (1, 0), "only the first marker must be recorded");
         }
         pool.close().await;
         peer.stop().await?;
@@ -168,12 +168,12 @@ async fn given_kind_colliding_parent_tags_when_explicit_empty_snapshot_commits_t
     let fixture = Fixture::create(false).await?;
     let peer = Peer::start(fixture.root.path(), Mode::Empty).await?;
     let output = fixture.collect(&peer, false, 20).await?;
-    assert!(
+    anyhow::ensure!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(peer.tag_calls(), 1);
+    check_eq!(peer.tag_calls(), 1);
     assert_identity_isolation(&fixture.database, &[]).await?;
     peer.stop().await?;
     Ok(fixture.database.finish().await?)
@@ -189,6 +189,8 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
     let pool = connect(&fixture.database).await?;
     let checkpoint = tokio::time::timeout(DEADLINE, async {
         peer.wait_for_checkpoint().await?;
+        // The next wire request can start while the current page is committing.
+        // Prove publication independently before interrupting the process.
         loop {
             let pending = pending_tag_checkpoints(&pool).await?;
             if !pending.is_empty() {
@@ -210,17 +212,17 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
         }
     };
     child.kill().await?;
-    assert_eq!(
+    check_eq!(
         pending_tag_checkpoints(&pool).await?,
         vec![(sweep.clone(), scope.clone(), token.clone())],
         "SIGKILL must preserve the complete committed cursor"
     );
     let scope_key = inventory_engine::inventory::decode_scope_key(&scope)?;
-    assert_eq!(scope_key.operation().as_str(), "ListRoleTags");
+    check_eq!(scope_key.operation().as_str(), "ListRoleTags");
     let owner = scope_key
         .parent()
         .context("checkpoint scope has no tag owner")?;
-    assert_eq!((owner.kind.as_str(), owner.id.as_str()), (PARENT, OWNER));
+    check_eq!((owner.kind.as_str(), owner.id.as_str()), (PARENT, OWNER));
     let value = inventory_core::record::Record::from_bytes(token)?;
     let Some(inventory_core::record::ValueRef::Map(accumulation)) = value
         .root()
@@ -228,7 +230,7 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
     else {
         anyhow::bail!("pending tag snapshot absent from durable cursor");
     };
-    assert!(matches!(
+    anyhow::ensure!(matches!(
         accumulation.get_field(inventory_core::record::FieldId::new(1)?)?,
         Some(inventory_core::record::ValueRef::Bytes(digest)) if digest == owner.digest().as_bytes()
     ));
@@ -237,7 +239,7 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
     else {
         anyhow::bail!("pending tag pairs absent");
     };
-    assert_eq!(
+    check_eq!(
         pairs.count()?,
         1,
         "pending pairs must be durable work, not authoritative tags"
@@ -250,7 +252,7 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
         anyhow::bail!("checkpoint tag pair is not a list");
     };
     let values = pair.iter()?.collect::<std::result::Result<Vec<_>, _>>()?;
-    assert!(matches!(
+    anyhow::ensure!(matches!(
         values.as_slice(),
         [
             inventory_core::record::ValueRef::Text("alpha"),
@@ -260,11 +262,11 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
     pool.close().await;
     assert_identity_isolation(&fixture.database, &[("known", "old")]).await?;
     let refused = fixture.collect(&peer, true, 20).await?;
-    assert!(
+    anyhow::ensure!(
         !refused.status.success(),
         "resume must wait for the killed run's leases to expire"
     );
-    assert!(
+    anyhow::ensure!(
         String::from_utf8_lossy(&refused.stderr).contains("live leases"),
         "{}",
         String::from_utf8_lossy(&refused.stderr)
@@ -278,7 +280,7 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
     .bind(&scope)
     .execute(&pool)
     .await?;
-    assert_eq!(
+    check_eq!(
         expired.rows_affected(),
         1,
         "resumption requires an expired checkpoint lease"
@@ -286,13 +288,13 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
     pool.close().await;
     peer.allow_resume();
     let output = fixture.collect(&peer, true, 20).await?;
-    assert!(
+    anyhow::ensure!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(peer.root_calls(), 1);
-    assert_eq!(peer.tag_calls(), 3);
+    check_eq!(peer.root_calls(), 1);
+    check_eq!(peer.tag_calls(), 3);
     assert_identity_isolation(&fixture.database, &[("alpha", "one"), ("omega", "")]).await?;
     peer.stop().await?;
     Ok(fixture.database.finish().await?)

@@ -68,9 +68,15 @@ async fn connect_timeout_override_covers_discovery_and_both_regional_handshakes(
         "DescribeInstances",
         "DescribeInstances",
     ] {
-        assert_eq!(arrivals.recv().await.as_deref(), Some(action));
+        ensure!(
+            arrivals.recv().await.as_deref() == Some(action),
+            "unexpected action while exercising timeout override: {action}"
+        );
     }
-    assert_eq!(arrivals.recv().await, None);
+    ensure!(
+        arrivals.recv().await.is_none(),
+        "unexpected extra AWS action"
+    );
     let stdout = String::from_utf8(output.stdout)?;
     for metric in [
         "api_attempts=4",
@@ -114,7 +120,10 @@ async fn blocked_readiness(fixture: &Fixture, args: &[&str]) -> Result<()> {
     let child = fixture.spawn_with(&peer, args)?;
     for expected in ["GetCallerIdentity", "DescribeRegions"] {
         let action = tokio::time::timeout(DEADLINE, arrivals.recv()).await?;
-        assert_eq!(action.as_deref(), Some(expected));
+        ensure!(
+            action.as_deref() == Some(expected),
+            "expected {expected}, got {action:?}"
+        );
     }
     tokio::time::timeout(DEADLINE, async {
         loop {
@@ -136,8 +145,11 @@ async fn blocked_readiness(fixture: &Fixture, args: &[&str]) -> Result<()> {
     let manifests: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM inventory.sweeps")
         .fetch_one(&mut *gate)
         .await?;
-    assert_eq!(manifests, 0);
-    assert!(arrivals.try_recv().is_err());
+    ensure!(manifests == 0, "expected no manifests, got {manifests}");
+    ensure!(
+        arrivals.try_recv().is_err(),
+        "AWS action arrived before readiness"
+    );
     gate.rollback().await?;
     let output = tokio::time::timeout(DEADLINE, child.wait_with_output()).await??;
     peer.stop().await?;
@@ -147,10 +159,19 @@ async fn blocked_readiness(fixture: &Fixture, args: &[&str]) -> Result<()> {
         String::from_utf8_lossy(&output.stderr)
     );
     for _ in REGIONS {
-        assert_eq!(arrivals.recv().await.as_deref(), Some("DescribeInstances"));
+        ensure!(
+            arrivals.recv().await.as_deref() == Some("DescribeInstances"),
+            "expected regional instance collection"
+        );
     }
-    assert_eq!(arrivals.recv().await, None);
-    assert_eq!(std::fs::read_to_string(calls)?, "called\n");
+    ensure!(
+        arrivals.recv().await.is_none(),
+        "unexpected extra AWS action"
+    );
+    ensure!(
+        std::fs::read_to_string(calls)? == "called\n",
+        "credential provider call count changed"
+    );
     let stdout = String::from_utf8(output.stdout)?;
     for metric in [
         "api_attempts=4",
@@ -177,7 +198,10 @@ async fn blocked_readiness(fixture: &Fixture, args: &[&str]) -> Result<()> {
     .bind(ACCOUNT)
     .fetch_one(&pool)
     .await?;
-    assert_eq!(completed, 1);
+    ensure!(
+        completed == 1,
+        "expected one completed collection, got {completed}"
+    );
     pool.close().await;
     Ok(())
 }
@@ -202,7 +226,10 @@ async fn invalid_selector_or_missing_resume_schema_never_starts_aws_or_initializ
             output.status.code() == Some(code) && diagnostic.contains(message),
             "unexpected failure for {args:?}: {diagnostic}"
         );
-        assert!(!calls.exists());
+        ensure!(
+            !calls.exists(),
+            "invalid selector unexpectedly invoked credential provider"
+        );
     }
     let child = fixture.spawn(&peer, false)?;
     let output = tokio::time::timeout(DEADLINE, child.wait_with_output()).await??;
@@ -211,9 +238,12 @@ async fn invalid_selector_or_missing_resume_schema_never_starts_aws_or_initializ
         output.status.code() == Some(1) && diagnostic.contains("AWS credential provider failed"),
         "unexpected credential failure: {diagnostic}"
     );
-    assert_eq!(std::fs::read_to_string(calls)?, "called\n");
+    ensure!(
+        std::fs::read_to_string(calls)? == "called\n",
+        "credential provider call count changed"
+    );
     peer.stop().await?;
-    assert_eq!(arrivals.recv().await, None);
+    ensure!(arrivals.recv().await.is_none(), "unexpected AWS action");
     let pool = PgPoolOptions::new()
         .max_connections(1)
         .connect(fixture.database.url())
@@ -221,7 +251,10 @@ async fn invalid_selector_or_missing_resume_schema_never_starts_aws_or_initializ
     let created: bool = sqlx::query_scalar("SELECT to_regnamespace('inventory') IS NOT NULL")
         .fetch_one(&pool)
         .await?;
-    assert!(!created);
+    ensure!(
+        !created,
+        "missing resume schema was unexpectedly initialized"
+    );
     pool.close().await;
     fixture.database.finish().await?;
     Ok(())
@@ -259,13 +292,22 @@ async fn resume_cannot_adopt_another_accounts_pending_work() -> Result<()> {
         output.status.code() == Some(1) && diagnostic.contains("no pending sweep to resume"),
         "unexpected resume result for {ACCOUNT}: {diagnostic}"
     );
-    assert_eq!(arrivals.recv().await.as_deref(), Some("GetCallerIdentity"));
-    assert_eq!(arrivals.recv().await.as_deref(), Some("DescribeRegions"));
-    assert_eq!(arrivals.recv().await, None);
-    assert_eq!(store.discover_active_sweep_for(&owner).await?, Some(sweep));
-    assert_eq!(
-        fixture.pending_work_and_instance_records().await?,
-        (1, 0, 0)
+    ensure!(
+        arrivals.recv().await.as_deref() == Some("GetCallerIdentity"),
+        "identity discovery did not run first"
+    );
+    ensure!(
+        arrivals.recv().await.as_deref() == Some("DescribeRegions"),
+        "region discovery did not run second"
+    );
+    ensure!(arrivals.recv().await.is_none(), "unexpected AWS action");
+    ensure!(
+        store.discover_active_sweep_for(&owner).await? == Some(sweep),
+        "resume selected a different sweep"
+    );
+    ensure!(
+        fixture.pending_work_and_instance_records().await? == (1, 0, 0),
+        "foreign account work or instances changed"
     );
     store.close().await;
     fixture.database.finish().await?;

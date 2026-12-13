@@ -22,14 +22,17 @@ fn rebuild_graph_rejects_existing_file_without_changing_it() -> anyhow::Result<(
             "inventory",
         ])
         .output()?;
-    assert!(!output.status.success());
+    anyhow::ensure!(!output.status.success(), "rebuild unexpectedly succeeded");
     let text = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(text.contains("invalid PostgreSQL database URL"), "{text}");
-    assert_eq!(std::fs::read(database)?, existing);
+    anyhow::ensure!(text.contains("invalid PostgreSQL database URL"), "{text}");
+    anyhow::ensure!(
+        std::fs::read(database)? == existing,
+        "existing database file changed"
+    );
     Ok(())
 }
 
@@ -50,7 +53,10 @@ async fn offline_rebuild(database: &str) -> anyhow::Result<()> {
     let registry = SchemaRegistry::new(&bytes, runtime.schemas().to_vec())?;
     let config = PgWriteConfig::default();
     let store = PgStore::create(&DatabaseUrl::parse(database)?, registry, config).await?;
-    assert_eq!(store.projection_state().await?.pending, 0);
+    anyhow::ensure!(
+        store.projection_state().await?.pending == 0,
+        "unexpected pending projection work"
+    );
 
     let result = async {
         let directory = tempfile::tempdir()?;
@@ -64,11 +70,14 @@ async fn offline_rebuild(database: &str) -> anyhow::Result<()> {
             .args(["--graph-url", &graph_url, "--graph-name", "inventory"])
             .output()
             .await?;
-        assert!(!output.status.success());
+        anyhow::ensure!(
+            !output.status.success(),
+            "offline graph rebuild unexpectedly succeeded"
+        );
         let error = String::from_utf8_lossy(&output.stderr);
-        assert!(error.contains("FalkorDB is offline"), "{error}");
+        anyhow::ensure!(error.contains("FalkorDB is offline"), "{error}");
         let pending = store.drain_projection(2).await?;
-        assert!(
+        anyhow::ensure!(
             matches!(pending.as_slice(), [marker] if marker.full_rebuild && marker.key.is_none())
         );
         Ok(())

@@ -472,10 +472,10 @@ async fn read_request(stream: &mut TlsStream<TcpStream>) -> Result<Request> {
         let read = stream.read(&mut buffer).await?;
         ensure!(read > 0, "incomplete AWS Query request");
         bytes.extend_from_slice(buffer.get(..read).context("HTTP read length overflow")?);
-        if let Some(header_end) = bytes.windows(4).position(|window| window == b"\r\n\r\n") {
-            if let Some(request) = parse_request(&bytes, header_end)? {
-                return Ok(request);
-            }
+        if let Some(header_end) = bytes.windows(4).position(|window| window == b"\r\n\r\n")
+            && let Some(request) = parse_request(&bytes, header_end)?
+        {
+            return Ok(request);
         }
     }
     anyhow::bail!("AWS Query request exceeds the fixed 32-KiB bound")

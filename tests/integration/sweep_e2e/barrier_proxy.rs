@@ -147,11 +147,8 @@ impl Drop for BarrierProxy {
 }
 
 fn signal_shutdown(sender: oneshot::Sender<()>) {
-    match sender.send(()) {
-        Ok(()) => {}
-        // A dropped receiver means the proxy task already returned, so there is nothing left to stop.
-        Err(()) => {}
-    }
+    // A dropped receiver means the proxy task already returned, so there is nothing left to stop.
+    let _already_stopped = sender.send(()).is_err();
 }
 
 fn validate_upstream(endpoint: &str) -> Result<()> {

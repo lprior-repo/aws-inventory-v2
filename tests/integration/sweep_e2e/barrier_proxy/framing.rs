@@ -84,7 +84,10 @@ pub(super) fn continuation_checkpoint(body: &[u8]) -> Option<ContinuationCheckpo
 fn checkpoint_decodes_the_opaque_ec2_token_once() -> Result<()> {
     let observed = continuation_checkpoint(b"Action=DescribeVpcs&NextToken=a%2Bb%2Fc%3D%2520")
         .context("missing EC2 continuation")?;
-    assert_eq!(observed.token, b"a+b/c=%20");
+    anyhow::ensure!(
+        observed.token == b"a+b/c=%20",
+        "opaque EC2 token was decoded incorrectly"
+    );
     Ok(())
 }
 

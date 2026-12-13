@@ -23,7 +23,7 @@ pub(super) fn assert(actual: &str, expected: &Summary) -> Result<()> {
         lines.next().is_none(),
         "unexpected stdout after diagnostics"
     );
-    assert_eq!(actual, golden);
+    check_eq!(actual, golden);
     ensure!(
         summary.starts_with("resource_writes_scope=invocation "),
         "summary scope missing"
@@ -133,7 +133,7 @@ fn write_metrics(golden: &mut String, actual: &str, expected: &Summary) -> Resul
             match text.parse::<u64>() {
                 Ok(value) => {
                     if let Some(expected_value) = expected_value {
-                        assert_eq!(value, expected_value, "{name}");
+                        check_eq!(value, expected_value, "{name}");
                     }
                     if name == "bytes_read" {
                         ensure!(value > 0, "TLS responses must contribute bytes_read");
@@ -159,7 +159,11 @@ fn write_metrics(golden: &mut String, actual: &str, expected: &Summary) -> Resul
         "invalid process_metrics status"
     );
     ensure!(
-        fields.len() == expectations(expected).len() + 1,
+        fields.len()
+            == expectations(expected)
+                .len()
+                .checked_add(1)
+                .context("metrics field count overflow")?,
         "unexpected metrics field"
     );
     writeln!(golden, " process_metrics={status}")?;
