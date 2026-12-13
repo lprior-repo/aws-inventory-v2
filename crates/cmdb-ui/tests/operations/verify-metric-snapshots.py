@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Check collection outcome metric layout in Makepad text snapshots."""
+
+from __future__ import annotations
+
+import re
+import sys
+from dataclasses import dataclass
+from itertools import combinations
+from pathlib import Path
+from typing import NoReturn
+
+
+CAPTIONS = ("Complete", "Partial", "Inaccessible", "Unsupported", "Failed", "Unobserved")
+BUTTON = re.compile(r'^#\S+ button(?: "([^"]*)")? focusable (\d+),(\d+) (\d+)x(\d+)')
+TEXT = re.compile(r'^#\S+ static_text "([^"]*)" (\d+),(\d+) (\d+)x(\d+)')
+WINDOW = re.compile(r'^#\S+ window .* (\d+)x(\d+)$')
+
+
+@dataclass(frozen=True)
+class Box:
+    x: int
+    y: int
+    width: int
+    height: int
+
+    @property
+    def right(self) -> int:
+        return self.x + self.width
+
+    @property
+    def bottom(self) -> int:
+        return self.y + self.height
+
+    def contains(self, other: Box) -> bool:
+        return (
+            self.x <= other.x < other.right <= self.right
+            and self.y <= other.y < other.bottom <= self.bottom
+        )
+
+
+def fail(path: Path, message: str) -> NoReturn:
+    raise ValueError(f"{path}: {message}")
+
+
+def verify(path: Path, expected_size: tuple[int, int]) -> None:
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError as error:
+        fail(path, f"cannot read snapshot: {error}")
+
+    window_sizes = [tuple(map(int, match.groups())) for line in lines if (match := WINDOW.match(line))]
+    if window_sizes != [expected_size]:
+        fail(path, f"expected one {expected_size[0]}x{expected_size[1]} window, found {window_sizes}")
+
+    buttons: list[tuple[str | None, Box]] = []
+    texts: list[tuple[str, Box]] = []
+    for line in lines:
+        if match := BUTTON.match(line):
+            name, *coords = match.groups()
+            buttons.append((name, Box(*map(int, coords))))
+        elif match := TEXT.match(line):
+            label, *coords = match.groups()
+            texts.append((label, Box(*map(int, coords))))
+
+    viewport = Box(0, 0, *expected_size)
+    for caption in CAPTIONS:
+        named_buttons = [box for name, box in buttons if name == caption]
+        if len(named_buttons) != 1:
+            fail(path, f"expected exactly one button named {caption!r}, found {len(named_buttons)}")
+        button = named_buttons[0]
+        if not viewport.contains(button):
+            fail(path, f"{caption!r} button extends outside the viewport")
+        caption_boxes = [box for label, box in texts if label == caption and button.contains(box)]
+        if len(caption_boxes) != 1:
+            fail(path, f"{caption!r} button should contain exactly one matching caption, found {len(caption_boxes)}")
+        caption_box = caption_boxes[0]
+
+        count_boxes = [
+            box for label, box in texts
+            if label == "1" and button.contains(box) and box.x == caption_box.x
+        ]
+        if len(count_boxes) != 1:
+            fail(path, f"{caption!r} tile should contain exactly one aligned count of 1, found {len(count_boxes)}")
+        count = count_boxes[0]
+        gap = caption_box.y - count.bottom
+        if not 1 <= gap <= 12:
+            fail(path, f"{caption!r} count/caption spacing is {gap}px; expected 1-12px with no overlap")
+        if count.x - button.x < 4 or button.right - max(count.right, caption_box.right) < 4:
+            fail(path, f"{caption!r} count or caption lacks a practical in-card inset")
+
+    tiles = [box for name, box in buttons if name in CAPTIONS]
+    for first, second in combinations(tiles, 2):
+        if (first.x < second.right and second.x < first.right
+                and first.y < second.bottom and second.y < first.bottom):
+            fail(path, "collection metric buttons overlap")
+
+    print(f"{path.name}: all six collection metrics fit with readable spacing")
+
+
+def main() -> int:
+    if len(sys.argv) != 3:
+        print(f"usage: {Path(sys.argv[0]).name} COMPACT.txt WIDE.txt", file=sys.stderr)
+        return 2
+    try:
+        verify(Path(sys.argv[1]), (1100, 760))
+        verify(Path(sys.argv[2]), (1440, 900))
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

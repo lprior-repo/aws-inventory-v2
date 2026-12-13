@@ -192,27 +192,27 @@ script_mod! {
             width: Fill height: Fit
             flow: Right spacing: 9
             OperationsTile{
-                outcome_complete := mod.widgets.OperationsMetric{}
+                outcome_complete := mod.widgets.OperationsMetric{a11y_name: "Complete"}
                 OperationsTileFace{outcome_complete_count := OperationsTileCount{} OperationsTileCaption{text: "Complete"}}
             }
             OperationsTile{
-                outcome_partial := mod.widgets.OperationsMetric{}
+                outcome_partial := mod.widgets.OperationsMetric{a11y_name: "Partial"}
                 OperationsTileFace{outcome_partial_count := OperationsTileCount{} OperationsTileCaption{text: "Partial"}}
             }
             OperationsTile{
-                outcome_inaccessible := mod.widgets.OperationsMetric{}
+                outcome_inaccessible := mod.widgets.OperationsMetric{a11y_name: "Inaccessible"}
                 OperationsTileFace{outcome_inaccessible_count := OperationsTileCount{} OperationsTileCaption{text: "Inaccessible"}}
             }
             OperationsTile{
-                outcome_unsupported := mod.widgets.OperationsMetric{}
+                outcome_unsupported := mod.widgets.OperationsMetric{a11y_name: "Unsupported"}
                 OperationsTileFace{outcome_unsupported_count := OperationsTileCount{} OperationsTileCaption{text: "Unsupported"}}
             }
             OperationsTile{
-                outcome_failed := mod.widgets.OperationsMetric{}
+                outcome_failed := mod.widgets.OperationsMetric{a11y_name: "Failed"}
                 OperationsTileFace{outcome_failed_count := OperationsTileCount{} OperationsTileCaption{text: "Failed"}}
             }
             OperationsTile{
-                outcome_unobserved := mod.widgets.OperationsMetric{}
+                outcome_unobserved := mod.widgets.OperationsMetric{a11y_name: "Unobserved"}
                 OperationsTileFace{outcome_unobserved_count := OperationsTileCount{} OperationsTileCaption{text: "Unobserved"}}
             }
         }
