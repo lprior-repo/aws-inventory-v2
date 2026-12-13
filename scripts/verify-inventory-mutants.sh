@@ -23,6 +23,9 @@ if [[ ${1:-all} != engine ]]; then
 fi
 if [[ ${1:-all} != transport ]]; then
     : "${INVENTORY_POSTGRES_URL:?Missing PostgreSQL fixture}"
+    # A broken schema can leave other tests waiting for PostgreSQL locks after
+    # the first assertion fails. Allow the suite to report those failures.
+    export CARGO_MUTANTS_MINIMUM_TEST_TIMEOUT="${CARGO_MUTANTS_MINIMUM_TEST_TIMEOUT:-180}"
     run_suite engine 9 -p inventory-engine \
         -f crates/engine/src/inventory/postgres/commit.rs \
         -f crates/engine/src/inventory/postgres/commit/locking.rs \
