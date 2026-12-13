@@ -1,4 +1,4 @@
-const MAX_CLAIM: usize = 256;
+pub(in crate::execution) const MAX_CLAIM: usize = 256;
 
 #[cfg_attr(flux, flux::sig(fn(concurrency: usize, before: usize) -> bool[before < concurrency]))]
 pub(super) fn has_claim_capacity(concurrency: usize, before: usize) -> bool {

@@ -4,6 +4,7 @@ use std::future::Future;
 use super::{SweepError, SweepSummary, add_writes};
 
 mod claim_capacity;
+pub(super) use claim_capacity::MAX_CLAIM;
 use claim_capacity::{claim_limit, has_claim_capacity};
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -38,6 +38,8 @@ cmdb_ui_states/InvestigationPanel_gen0.cfg	13	Temporal property LiveLoading was 
 cmdb_ui_states/InvestigationPanel_silent.cfg	13	Temporal property LiveLoading was violated.
 cmdb_ui_states/OperationsPanel.cfg	12	Invariant NoRefusal is violated.
 cmdb_ui_states/OperationsPanel_no_retry.cfg	13	Temporal property LiveLoading was violated.
+cold_start_priority/ColdStartPriority.expect-violation.cfg	12	Invariant HistoryFirst is violated.
+cold_start_priority/ColdStartPriority.no-focus.expect-violation.cfg	12	Invariant FreshLongChains is violated.
 commit-locking/CommitGate.bug_lock_order.expect-violation.cfg	11	Deadlock reached.
 commit-locking/CommitGate.bug_no_settle_recheck.expect-violation.cfg	12	Invariant NoLostDrain is violated.
 commit-locking/CommitGate.detector_reachable.expect-violation.cfg	12	Invariant NoAbortReached is violated.
