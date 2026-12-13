@@ -13,10 +13,10 @@ async fn flush_timer_is_measured_from_first_page_and_remains_bounded() -> TestRe
     let (owner, backend) = actor(Mode::Success, 1, configured)?;
     let ticket = owner.producer.enqueue(page).await?;
     tokio::task::yield_now().await;
-    assert!(backend.calls()?.is_empty());
+    check!(backend.calls()?.is_empty());
     tokio::time::advance(Duration::from_micros(999)).await;
     tokio::task::yield_now().await;
-    assert!(backend.calls()?.is_empty());
+    check!(backend.calls()?.is_empty());
     tokio::time::advance(Duration::from_micros(1)).await;
     backend.started(1).await?;
     ticket.wait().await?;
@@ -48,16 +48,16 @@ async fn admission_timeout_proves_page_was_not_enqueued() -> TestResult {
         .producer
         .enqueue(pages.next().ok_or("missing page")?)
         .await;
-    assert!(matches!(
+    check!(matches!(
         result,
         Err(StoreError::Invalid(message)) if message.ends_with("page was not enqueued")
     ));
     backend.release(2);
-    assert_eq!(acknowledged(vec![first, second]).await?, vec![1, 2]);
+    check_eq!(acknowledged(vec![first, second]).await?, vec![1, 2]);
     let stats = owner.drain(GRACE).await?;
-    assert_eq!(stats.accepted_pages, 2);
-    assert_eq!(stats.ambiguous_pages, 0);
-    assert_eq!(stats.payload_bytes_reserved, 0);
+    check_eq!(stats.accepted_pages, 2);
+    check_eq!(stats.ambiguous_pages, 0);
+    check_eq!(stats.payload_bytes_reserved, 0);
     Ok(())
 }
 
@@ -76,9 +76,9 @@ async fn close_drains_accepted_pages_and_barrier_but_rejects_new_admission() -> 
         .await?;
     let barrier = producer.flush_lane(0);
     tokio::pin!(barrier);
-    assert!(futures_util::poll!(barrier.as_mut()).is_pending());
+    check!(futures_util::poll!(barrier.as_mut()).is_pending());
     producer.close();
-    assert!(
+    check!(
         producer
             .enqueue(pages.next().ok_or("missing page")?)
             .await
@@ -86,14 +86,14 @@ async fn close_drains_accepted_pages_and_barrier_but_rejects_new_admission() -> 
     );
     let drain = owner.drain(GRACE);
     tokio::pin!(drain);
-    assert!(futures_util::poll!(drain.as_mut()).is_pending());
+    check!(futures_util::poll!(drain.as_mut()).is_pending());
     backend.release(2);
-    assert_eq!(acknowledged(vec![one, two]).await?, vec![1, 2]);
+    check_eq!(acknowledged(vec![one, two]).await?, vec![1, 2]);
     barrier.await?;
     let stats = drain.await?;
-    assert_eq!(stats.barriers_completed, 1);
-    assert_eq!(stats.payload_bytes_reserved, 0);
-    assert_eq!(backend.active(), 0);
+    check_eq!(stats.barriers_completed, 1);
+    check_eq!(stats.payload_bytes_reserved, 0);
+    check_eq!(backend.active(), 0);
     Ok(())
 }
 
@@ -119,14 +119,14 @@ async fn close_wakes_a_producer_waiting_for_lane_admission() -> TestResult {
         .await?;
     let pending = producer.enqueue(pages.next().ok_or("missing page")?);
     tokio::pin!(pending);
-    assert!(futures_util::poll!(pending.as_mut()).is_pending());
+    check!(futures_util::poll!(pending.as_mut()).is_pending());
     producer.close();
-    assert!(matches!(pending.await, Err(StoreError::Invalid(_))));
+    check!(matches!(pending.await, Err(StoreError::Invalid(_))));
     backend.release(2);
     acknowledged(vec![one, two]).await?;
     let stats = owner.drain(GRACE).await?;
-    assert_eq!(stats.accepted_pages, 2);
-    assert_eq!(stats.payload_bytes_reserved, 0);
+    check_eq!(stats.accepted_pages, 2);
+    check_eq!(stats.payload_bytes_reserved, 0);
     Ok(())
 }
 
@@ -151,13 +151,13 @@ async fn forced_drain_aborts_joins_and_releases_all_retained_payload() -> TestRe
     else {
         return Err("expected bounded drain failure".into());
     };
-    assert!(deadline_exceeded);
-    assert_eq!(statistics.aborted_pages, 2);
-    assert_eq!(statistics.ambiguous_pages, 2);
-    assert_eq!(statistics.payload_bytes_reserved, 0);
-    assert_eq!(backend.active(), 0);
+    check!(deadline_exceeded);
+    check_eq!(statistics.aborted_pages, 2);
+    check_eq!(statistics.ambiguous_pages, 2);
+    check_eq!(statistics.payload_bytes_reserved, 0);
+    check_eq!(backend.active(), 0);
     for ticket in tickets {
-        assert!(matches!(ticket.wait().await, Err(StoreError::Postgres(_))));
+        check!(matches!(ticket.wait().await, Err(StoreError::Postgres(_))));
     }
     Ok(())
 }
@@ -173,12 +173,12 @@ async fn cancelling_drain_aborts_owned_workers_instead_of_detaching_them() -> Te
     {
         let drain = owner.drain(GRACE);
         tokio::pin!(drain);
-        assert!(futures_util::poll!(drain.as_mut()).is_pending());
+        check!(futures_util::poll!(drain.as_mut()).is_pending());
     }
-    assert!(matches!(ticket.wait().await, Err(StoreError::Postgres(_))));
-    assert_eq!(backend.active(), 0);
-    assert_eq!(producer.statistics().payload_bytes_reserved, 0);
-    assert!(producer.shared.closing.is_cancelled());
+    check!(matches!(ticket.wait().await, Err(StoreError::Postgres(_))));
+    check_eq!(backend.active(), 0);
+    check_eq!(producer.statistics().payload_bytes_reserved, 0);
+    check!(producer.shared.closing.is_cancelled());
     Ok(())
 }
 
@@ -190,8 +190,8 @@ async fn dropped_owner_aborts_inflight_call_and_unblocks_ticket() -> TestResult 
     let ticket = owner.producer.enqueue(page).await?;
     backend.started(1).await?;
     drop(owner);
-    assert!(matches!(ticket.wait().await, Err(StoreError::Postgres(_))));
-    assert_eq!(backend.active(), 0);
+    check!(matches!(ticket.wait().await, Err(StoreError::Postgres(_))));
+    check_eq!(backend.active(), 0);
     Ok(())
 }
 
@@ -207,15 +207,15 @@ async fn barrier_timeout_does_not_cancel_or_claim_rollback_of_inflight_commit() 
     let (owner, backend) = actor(Mode::Success, 0, configured)?;
     let ticket = owner.producer.enqueue(page).await?;
     backend.started(1).await?;
-    assert!(matches!(
+    check!(matches!(
         owner.producer.flush_lane(0).await,
         Err(StoreError::Postgres(_))
     ));
-    assert_eq!(backend.active(), 1);
-    assert!(owner.producer.statistics().payload_bytes_reserved > 0);
+    check_eq!(backend.active(), 1);
+    check!(owner.producer.statistics().payload_bytes_reserved > 0);
     backend.release(1);
     ticket.wait().await?;
-    assert_eq!(owner.drain(GRACE).await?.committed_pages, 1);
+    check_eq!(owner.drain(GRACE).await?.committed_pages, 1);
     Ok(())
 }
 
@@ -244,9 +244,9 @@ async fn one_account_scopes_progress_on_independent_lanes() -> TestResult {
     let one = owner.producer.enqueue(support::page(first, 1)).await?;
     let two = owner.producer.enqueue(support::page(other, 2)).await?;
     backend.started(2).await?;
-    assert_eq!(backend.active(), 2);
+    check_eq!(backend.active(), 2);
     backend.release(2);
-    assert_eq!(acknowledged(vec![one, two]).await?, vec![1, 2]);
+    check_eq!(acknowledged(vec![one, two]).await?, vec![1, 2]);
     owner.drain(GRACE).await?;
     Ok(())
 }
@@ -289,11 +289,11 @@ async fn account_barrier_completes_while_an_unrelated_writer_lane_is_blocked() -
         .enqueue_page_tracked(support::page(healthy, 2), Arc::clone(&healthy_barrier))
         .await?;
     let healthy_ack = tokio::time::timeout(GRACE, healthy_ticket.wait()).await??;
-    assert_eq!(healthy_ack.0.stats.resources_inserted, 2);
+    check_eq!(healthy_ack.0.stats.resources_inserted, 2);
     owner.producer.flush_account(&healthy_barrier).await?;
-    assert_eq!(backend.active(), 1);
-    assert_eq!(backend.durable()?, vec![2]);
-    assert!(
+    check_eq!(backend.active(), 1);
+    check_eq!(backend.durable()?, vec![2]);
+    check!(
         tokio::time::timeout(
             Duration::from_millis(10),
             owner.producer.flush_account(&blocked_barrier),
@@ -304,7 +304,7 @@ async fn account_barrier_completes_while_an_unrelated_writer_lane_is_blocked() -
     backend.release(1);
     blocked_ticket.wait().await?;
     owner.producer.flush_account(&blocked_barrier).await?;
-    assert_eq!(owner.drain(GRACE).await?.committed_pages, 2);
+    check_eq!(owner.drain(GRACE).await?.committed_pages, 2);
     Ok(())
 }
 
@@ -321,8 +321,8 @@ async fn raw_submission_reuses_live_account_tracker() -> TestResult {
     backend.started(1).await?;
     let tracker = owner.producer.account_barrier(&account);
     let reused = owner.producer.account_barrier(&account);
-    assert!(Arc::ptr_eq(&tracker, &reused));
-    assert!(
+    check!(Arc::ptr_eq(&tracker, &reused));
+    check!(
         tokio::time::timeout(
             Duration::from_millis(20),
             owner.producer.flush_account(&tracker),
@@ -333,7 +333,7 @@ async fn raw_submission_reuses_live_account_tracker() -> TestResult {
     backend.release(1);
     ticket.wait().await?;
     owner.producer.flush_account(&reused).await?;
-    assert_eq!(backend.durable()?, vec![1]);
+    check_eq!(backend.durable()?, vec![1]);
     owner.drain(GRACE).await?;
     Ok(())
 }
@@ -342,7 +342,7 @@ async fn raw_submission_reuses_live_account_tracker() -> TestResult {
 fn starting_without_runtime_returns_error_without_spawning() -> TestResult {
     let backend = Controlled::new(Mode::Success, 0);
     let result = Owner::start(Arc::clone(&backend), options(1).checked()?);
-    assert!(matches!(result, Err(crate::WriterError::Runtime)));
-    assert!(backend.calls()?.is_empty());
+    check!(matches!(result, Err(crate::WriterError::Runtime)));
+    check!(backend.calls()?.is_empty());
     Ok(())
 }

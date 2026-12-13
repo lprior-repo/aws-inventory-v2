@@ -13,21 +13,21 @@ async fn acknowledgements_and_fifo_barrier_wait_for_durable_batch() -> TestResul
     }
     let flush = producer.flush_lane(0);
     tokio::pin!(flush);
-    assert!(futures_util::poll!(flush.as_mut()).is_pending());
+    check!(futures_util::poll!(flush.as_mut()).is_pending());
     backend.started(1).await?;
     let acknowledgements = acknowledged(tickets);
     tokio::pin!(acknowledgements);
-    assert!(futures_util::poll!(acknowledgements.as_mut()).is_pending());
-    assert!(backend.durable()?.is_empty());
-    assert_eq!(producer.statistics().committed_pages, 0);
+    check!(futures_util::poll!(acknowledgements.as_mut()).is_pending());
+    check!(backend.durable()?.is_empty());
+    check_eq!(producer.statistics().committed_pages, 0);
     backend.release(1);
-    assert_eq!(acknowledgements.await?, vec![1, 2, 3]);
+    check_eq!(acknowledgements.await?, vec![1, 2, 3]);
     flush.await?;
     let stats = owner.drain(GRACE).await?;
-    assert_eq!(stats.committed_pages, 3);
-    assert_eq!(stats.successful_batches, 1);
-    assert_eq!(stats.barriers_completed, 1);
-    assert_eq!(stats.payload_bytes_reserved, 0);
+    check_eq!(stats.committed_pages, 3);
+    check_eq!(stats.successful_batches, 1);
+    check_eq!(stats.barriers_completed, 1);
+    check_eq!(stats.payload_bytes_reserved, 0);
     Ok(())
 }
 
@@ -41,8 +41,8 @@ async fn full_batches_preserve_page_and_acknowledgement_order() -> TestResult {
         tickets.push(owner.producer.enqueue(page).await?);
     }
     owner.producer.flush_lane(0).await?;
-    assert_eq!(acknowledged(tickets).await?, vec![1, 2, 3, 4, 5]);
-    assert_eq!(
+    check_eq!(acknowledged(tickets).await?, vec![1, 2, 3, 4, 5]);
+    check_eq!(
         backend
             .calls()?
             .iter()
@@ -51,8 +51,8 @@ async fn full_batches_preserve_page_and_acknowledgement_order() -> TestResult {
         vec![vec![1, 2], vec![3, 4], vec![5]]
     );
     let stats = owner.drain(GRACE).await?;
-    assert_eq!(stats.max_batch_pages, 2);
-    assert_eq!(stats.commit_attempts, 3);
+    check_eq!(stats.max_batch_pages, 2);
+    check_eq!(stats.commit_attempts, 3);
     Ok(())
 }
 
@@ -86,17 +86,17 @@ async fn arrivals_inside_the_flush_window_share_one_durable_commit() -> TestResu
         .await?;
     tokio::time::advance(Duration::from_millis(6)).await;
     backend.started(1).await?;
-    assert_eq!(
+    check_eq!(
         backend.calls()?.first().ok_or("missing commit")?.sequences,
         vec![1, 2, 3]
     );
-    assert_eq!(producer.statistics().committed_pages, 0);
+    check_eq!(producer.statistics().committed_pages, 0);
     backend.release(1);
-    assert_eq!(
+    check_eq!(
         acknowledged(vec![first, second, third]).await?,
         vec![1, 2, 3]
     );
-    assert_eq!(owner.drain(GRACE).await?.successful_batches, 1);
+    check_eq!(owner.drain(GRACE).await?.successful_batches, 1);
     Ok(())
 }
 
@@ -113,10 +113,10 @@ async fn individual_keep_intervals_survive_grouping() -> TestResult {
     }
     let results = futures_util::future::join_all(tickets.into_iter().map(CommitTicket::wait)).await;
     for (result, expected) in results.into_iter().zip([true, true, false]) {
-        assert_eq!(result?.1.is_some(), expected);
+        check_eq!(result?.1.is_some(), expected);
     }
     let calls = backend.calls()?;
-    assert_eq!(
+    check_eq!(
         calls.first().ok_or("missing call")?.keep,
         vec![Some(1), Some(77_777), None]
     );
@@ -136,10 +136,10 @@ async fn definitely_rolled_back_stale_or_validation_failure_isolates_valid_sibli
             tickets.push(owner.producer.enqueue(page).await?);
         }
         for (ticket, expected) in tickets.into_iter().zip([true, false, true]) {
-            assert_eq!(ticket.wait().await.is_ok(), expected);
+            check_eq!(ticket.wait().await.is_ok(), expected);
         }
-        assert_eq!(backend.durable()?, vec![1, 3]);
-        assert_eq!(
+        check_eq!(backend.durable()?, vec![1, 3]);
+        check_eq!(
             backend
                 .calls()?
                 .iter()
@@ -148,10 +148,10 @@ async fn definitely_rolled_back_stale_or_validation_failure_isolates_valid_sibli
             vec![vec![1, 2, 3], vec![1], vec![2], vec![3]]
         );
         let stats = owner.drain(GRACE).await?;
-        assert_eq!(stats.rejected_pages, 1);
-        assert_eq!(stats.committed_pages, 2);
-        assert_eq!(stats.fallback_batches, 1);
-        assert_eq!(stats.ambiguous_pages, 0);
+        check_eq!(stats.rejected_pages, 1);
+        check_eq!(stats.committed_pages, 2);
+        check_eq!(stats.fallback_batches, 1);
+        check_eq!(stats.ambiguous_pages, 0);
     }
     Ok(())
 }
@@ -166,15 +166,15 @@ async fn lost_commit_acknowledgement_never_triggers_replay() -> TestResult {
         tickets.push(owner.producer.enqueue(page).await?);
     }
     for ticket in tickets {
-        assert!(matches!(ticket.wait().await, Err(StoreError::Postgres(_))));
+        check!(matches!(ticket.wait().await, Err(StoreError::Postgres(_))));
     }
-    assert_eq!(backend.calls()?.len(), 1);
-    assert_eq!(backend.durable()?, vec![1, 2, 3]);
+    check_eq!(backend.calls()?.len(), 1);
+    check_eq!(backend.durable()?, vec![1, 2, 3]);
     let stats = owner.drain(GRACE).await?;
-    assert_eq!(stats.fallback_batches, 0);
-    assert_eq!(stats.ambiguous_pages, 3);
-    assert_eq!(stats.committed_pages, 0);
-    assert_eq!(stats.rejected_pages, 0);
+    check_eq!(stats.fallback_batches, 0);
+    check_eq!(stats.ambiguous_pages, 3);
+    check_eq!(stats.committed_pages, 0);
+    check_eq!(stats.rejected_pages, 0);
     Ok(())
 }
 
@@ -185,14 +185,14 @@ async fn invalid_backend_ack_count_closes_admission_and_reports_join_error() -> 
     let rejected = pages.pop().ok_or("missing page")?;
     let first = pages.pop().ok_or("missing page")?;
     let (owner, backend) = actor(Mode::WrongCount, 1, options(1))?;
-    assert!(matches!(
+    check!(matches!(
         owner.producer.enqueue(first).await?.wait().await,
         Err(StoreError::Postgres(_))
     ));
-    assert!(owner.producer.enqueue(rejected).await.is_err());
-    assert_eq!(backend.calls()?.len(), 1);
+    check!(owner.producer.enqueue(rejected).await.is_err());
+    check_eq!(backend.calls()?.len(), 1);
     let result = owner.drain(GRACE).await;
-    assert!(matches!(
+    check!(matches!(
         result,
         Err(crate::WriterError::Shutdown {
             deadline_exceeded: false,

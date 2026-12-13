@@ -138,17 +138,18 @@ mod tests {
         let (release, wait) = std::sync::mpsc::channel();
         let (finished, stopped) = tokio::sync::oneshot::channel();
         owner.tasks.spawn(async move {
-            let _ = started.send(());
+            started.send(()).map_err(|_| "start receiver dropped")?;
             // Deliberately hold a runtime thread in one poll. A finite fallback
             // keeps a regression from hanging the test binary.
-            let _ = wait.recv_timeout(Duration::from_secs(3));
+            wait.recv_timeout(Duration::from_secs(3))
+                .map_err(|_| "release not received")?;
             drop(retained);
-            let _ = finished.send(());
+            finished.send(()).map_err(|_| "finish receiver dropped")?;
             Ok(())
         });
         ready.await?;
         let drained = owner.drain(Duration::from_millis(100)).await;
-        assert!(matches!(
+        check!(matches!(
             drained,
             Err(WriterError::Shutdown {
                 deadline_exceeded: true,
@@ -156,10 +157,10 @@ mod tests {
                 ..
             })
         ));
-        assert!(Arc::strong_count(&backend) >= 2);
+        check!(Arc::strong_count(&backend) >= 2);
         release.send(())?;
         stopped.await?;
-        assert_eq!(Arc::strong_count(&backend), 1);
+        check_eq!(Arc::strong_count(&backend), 1);
         Ok(())
     }
 }

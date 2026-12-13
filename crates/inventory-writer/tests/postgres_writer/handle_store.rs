@@ -27,27 +27,27 @@ async fn inventory_store_handle_claims_commits_and_finishes_with_durable_ack() -
             Some("AccessDenied"),
         );
         let (result, finish_stats) = tokio::try_join!(page, finish)?;
-        assert_eq!(result.stats.resources_inserted, 0);
-        assert_eq!(finish_stats.resources_deleted, 0);
+        check_eq!(result.stats.resources_inserted, 0);
+        check_eq!(finish_stats.resources_deleted, 0);
 
         // A completed call is a durable acknowledgement from the writer actor.
-        assert_eq!(fixture.counts().await?, (0, 0, 2, 0));
+        check_eq!(fixture.counts().await?, (0, 0, 2, 0));
         let outcomes: Vec<String> =
             sqlx::query_scalar("SELECT outcome FROM inventory.scope_outcomes ORDER BY observed_at")
                 .fetch_all(&fixture.pool)
                 .await?;
-        assert_eq!(outcomes, ["complete", "inaccessible"]);
+        check_eq!(outcomes, ["complete", "inaccessible"]);
         let summary = InventoryStore::sweep_summary(&handle, sweep).await?;
-        assert_eq!(summary.complete_scopes, 1);
-        assert_eq!(summary.inaccessible_scopes, 1);
-        assert_eq!(summary.work_pending, 0);
+        check_eq!(summary.complete_scopes, 1);
+        check_eq!(summary.inaccessible_scopes, 1);
+        check_eq!(summary.work_pending, 0);
 
         let stats = writer.drain(GRACE).await?;
-        assert_eq!(stats.accepted_pages, 1);
-        assert_eq!(stats.committed_pages, 1);
-        assert_eq!(stats.accepted_finishes, 1);
-        assert_eq!(stats.committed_finishes, 1);
-        assert_eq!((stats.successful_batches, stats.max_batch_items), (1, 2));
+        check_eq!(stats.accepted_pages, 1);
+        check_eq!(stats.committed_pages, 1);
+        check_eq!(stats.accepted_finishes, 1);
+        check_eq!(stats.committed_finishes, 1);
+        check_eq!((stats.successful_batches, stats.max_batch_items), (1, 2));
         Ok(())
     })
     .await
@@ -67,7 +67,7 @@ async fn inventory_store_handle_release_fences_old_lease_generation() -> TestRes
             .pop()
             .ok_or("lease absent")?;
         InventoryStore::release_lease(&handle, lease.clone()).await?;
-        assert!(matches!(
+        check!(matches!(
             InventoryStore::release_lease(&handle, lease).await,
             Err(StoreError::StaleLease)
         ));
@@ -75,11 +75,11 @@ async fn inventory_store_handle_release_fences_old_lease_generation() -> TestRes
             .await?
             .pop()
             .ok_or("released work was not claimable")?;
-        assert!(reclaimed.generation() > 1);
+        check!(reclaimed.generation() > 1);
         InventoryStore::release_lease(&handle, reclaimed).await?;
 
         let stats = writer.drain(GRACE).await?;
-        assert_eq!(stats.accepted_pages, 0);
+        check_eq!(stats.accepted_pages, 0);
         Ok(())
     })
     .await
@@ -91,12 +91,12 @@ async fn standalone_full_lane_and_tail_preserve_every_durable_result() -> TestRe
     run(async |fixture| {
         let options = WriterOptions::standalone().validate()?;
         let defaults = WriterOptions::default();
-        assert_eq!(options.max_batch_pages, 128);
-        assert_eq!(options.queue_pages_per_lane, options.max_batch_pages);
-        assert_eq!(options.lanes, defaults.lanes);
-        assert_eq!(options.max_pending_bytes, defaults.max_pending_bytes);
-        assert_eq!(options.max_batch_bytes, defaults.max_batch_bytes);
-        assert_eq!(options.flush_interval_us, defaults.flush_interval_us);
+        check_eq!(options.max_batch_pages, 128);
+        check_eq!(options.queue_pages_per_lane, options.max_batch_pages);
+        check_eq!(options.lanes, defaults.lanes);
+        check_eq!(options.max_pending_bytes, defaults.max_pending_bytes);
+        check_eq!(options.max_batch_bytes, defaults.max_batch_bytes);
+        check_eq!(options.flush_interval_us, defaults.flush_interval_us);
         // Keep all pages on one lane and let the barrier flush the tail
         // without depending on how the fixture's scope keys are hashed.
         let pages = fixture.pages(ACCOUNT, 129).await?;
@@ -115,13 +115,13 @@ async fn standalone_full_lane_and_tail_preserve_every_durable_result() -> TestRe
         }
         handle.flush().await?;
         for ticket in tickets {
-            assert_eq!(ticket.wait().await?.0.stats.resources_inserted, 1);
+            check_eq!(ticket.wait().await?.0.stats.resources_inserted, 1);
         }
-        assert_eq!(fixture.counts().await?, (129, 129, 129, 129));
+        check_eq!(fixture.counts().await?, (129, 129, 129, 129));
         let stats = writer.drain(GRACE).await?;
-        assert_eq!((stats.successful_batches, stats.max_batch_items), (2, 128));
-        assert_eq!((stats.accepted_pages, stats.committed_pages), (129, 129));
-        assert_eq!(stats.payload_bytes_reserved, 0);
+        check_eq!((stats.successful_batches, stats.max_batch_items), (2, 128));
+        check_eq!((stats.accepted_pages, stats.committed_pages), (129, 129));
+        check_eq!(stats.payload_bytes_reserved, 0);
         Ok(())
     })
     .await

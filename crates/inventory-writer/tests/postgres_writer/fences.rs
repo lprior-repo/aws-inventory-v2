@@ -15,7 +15,7 @@ async fn runtime_catalog_validation_survives_fleet_and_writer_wrappers() -> Test
         let fleet = fixture.fleet(1).await?;
         let direct = fixture.store.fleet_store(&fleet);
         direct.validate_runtime_catalog(&catalog).await?;
-        assert!(matches!(
+        check!(matches!(
             direct.validate_runtime_catalog(&wrong_catalog).await,
             Err(StoreError::CatalogMismatch)
         ));
@@ -23,12 +23,12 @@ async fn runtime_catalog_validation_survives_fleet_and_writer_wrappers() -> Test
         let handle = writer.handle();
         let buffered = handle.fleet_store(&fleet);
         buffered.validate_runtime_catalog(&catalog).await?;
-        assert!(matches!(
+        check!(matches!(
             buffered.validate_runtime_catalog(&wrong_catalog).await,
             Err(StoreError::CatalogMismatch)
         ));
-        assert_eq!(writer.drain(GRACE).await?.accepted_pages, 0);
-        assert_eq!(fixture.counts().await?, (0, 0, 0, 0));
+        check_eq!(writer.drain(GRACE).await?.accepted_pages, 0);
+        check_eq!(fixture.counts().await?, (0, 0, 0, 0));
         Ok(())
     })
     .await
@@ -50,44 +50,44 @@ async fn coordinator_takeover_rejects_old_admission_and_page_settlement() -> Tes
             .ok_or("work absent")?;
         fixture.store.release_fleet(&old).await?;
         let current = fixture.fleet(2).await?;
-        assert!(current.epoch() > old.epoch());
-        assert!(matches!(
+        check!(current.epoch() > old.epoch());
+        check!(matches!(
             guarded.seed_works(&[support::work(ACCOUNT, 99)?]).await,
             Err(StoreError::FleetLeaseLost)
         ));
-        assert!(matches!(
+        check!(matches!(
             guarded.claim(work.sweep(), 100, 60_000).await,
             Err(StoreError::FleetLeaseLost)
         ));
-        assert!(matches!(
+        check!(matches!(
             guarded.claim_batch(work.sweep(), 100, 60_000, 8).await,
             Err(StoreError::FleetLeaseLost)
         ));
-        assert!(matches!(
+        check!(matches!(
             guarded.claim_with_depth(work.sweep(), 100, 60_000).await,
             Err(StoreError::FleetLeaseLost)
         ));
-        assert!(matches!(
+        check!(matches!(
             guarded.resume_sweep(work.sweep(), old.account()).await,
             Err(StoreError::FleetLeaseLost)
         ));
         let item = page(leased.clone(), 0)?.page;
         let direct = fixture.store.fleet_store(&old);
-        assert!(matches!(
+        check!(matches!(
             direct.commit_page(page(leased, 0)?.page).await,
             Err(StoreError::FleetLeaseLost)
         ));
-        assert!(matches!(
+        check!(matches!(
             guarded.commit_page(item).await,
             Err(StoreError::FleetLeaseLost)
         ));
-        assert_eq!(
+        check_eq!(
             guarded.sweep_summary(work.sweep()).await?.complete_scopes,
             0
         );
-        assert_eq!(fixture.counts().await?, (0, 0, 0, 0));
+        check_eq!(fixture.counts().await?, (0, 0, 0, 0));
         let stats = writer.drain(GRACE).await?;
-        assert_eq!((stats.committed_pages, stats.rejected_pages), (0, 1));
+        check_eq!((stats.committed_pages, stats.rejected_pages), (0, 1));
         Ok(())
     })
     .await
@@ -135,7 +135,7 @@ async fn guarded_claims_share_the_lifecycle_fence_that_draining_commits_hold_exc
         let pending = tokio::time::timeout(GRACE, guarded.commit_page(page(first, 0)?.page))
             .await
             .map_err(|_| "terminal commit that leaves work pending waited behind a claim")??;
-        assert_eq!(pending.stats.resources_inserted, 1);
+        check_eq!(pending.stats.resources_inserted, 1);
 
         let draining = guarded.commit_page(page(second, 1)?.page);
         tokio::pin!(draining);
@@ -145,8 +145,8 @@ async fn guarded_claims_share_the_lifecycle_fence_that_draining_commits_hold_exc
             waiting = wait_for_lock(&fixture.pool) => waiting?,
         }
         claiming.rollback().await?;
-        assert_eq!(draining.await?.stats.resources_inserted, 1);
-        assert_eq!(guarded.sweep_summary(&sweep).await?.complete_scopes, 2);
+        check_eq!(draining.await?.stats.resources_inserted, 1);
+        check_eq!(guarded.sweep_summary(&sweep).await?.complete_scopes, 2);
         Ok(())
     })
     .await
@@ -166,22 +166,22 @@ async fn wrapper_rejects_foreign_account_before_queueing_or_cleanup() -> TestRes
         let writer = fixture.writer(1)?;
         let handle = writer.handle();
         let guarded = handle.fleet_store(&fleet);
-        assert!(matches!(
+        check!(matches!(
             guarded.commit_page(item.page).await,
             Err(StoreError::AccountMismatch(_, _))
         ));
-        assert!(matches!(
+        check!(matches!(
             guarded.release_lease(lease.clone()).await,
             Err(StoreError::AccountMismatch(_, _))
         ));
-        assert!(matches!(
+        check!(matches!(
             guarded
                 .finish_scope(lease, ScopeOutcome::Partial, 101, None)
                 .await,
             Err(StoreError::AccountMismatch(_, _))
         ));
-        assert_eq!(fixture.counts().await?, (0, 0, 0, 0));
-        assert_eq!(writer.drain(GRACE).await?.accepted_pages, 0);
+        check_eq!(fixture.counts().await?, (0, 0, 0, 0));
+        check_eq!(writer.drain(GRACE).await?.accepted_pages, 0);
         Ok(())
     })
     .await
@@ -196,12 +196,12 @@ async fn handle_identifies_exact_pool_owner_and_debug_redacts_database_url() -> 
                 .await?;
         let writer = fixture.writer(1)?;
         let handle = writer.handle();
-        assert!(handle.uses_store(fixture.store.as_ref()));
-        assert!(!handle.uses_store(&other));
+        check!(handle.uses_store(fixture.store.as_ref()));
+        check!(!handle.uses_store(&other));
         let debug = format!("{handle:?}");
-        assert!(!debug.contains(fixture.database.url()));
-        assert!(!debug.contains("postgres://"));
-        assert!(!debug.contains("postgresql://"));
+        check!(!debug.contains(fixture.database.url()));
+        check!(!debug.contains("postgres://"));
+        check!(!debug.contains("postgresql://"));
         other.close().await;
         writer.drain(GRACE).await?;
         Ok(())

@@ -47,13 +47,13 @@ async fn blocked_bulk_write_allows_chain_ack_and_scope_flush_while_global_flush_
         .find(|lease| lease.scope().operation().as_str() == "ListThings1")
         .ok_or("missing bulk lease")?;
     let options = Options::standalone(&[("example", "ListThings0")])?;
-    assert_eq!(options.lanes, 3);
+    check_eq!(options.lanes, 3);
     let backend = Controlled::new(Mode::BlockSequence(1), 0);
     let owner = Owner::start(backend.clone(), options)?;
     let chain_lane = owner.producer.lane(chain.scope())?;
     let bulk_lane = owner.producer.lane(bulk.scope())?;
-    assert_eq!(chain_lane, 2);
-    assert!(bulk_lane < 2);
+    check_eq!(chain_lane, 2);
+    check!(bulk_lane < 2);
 
     let handle = crate::WriterHandle {
         producer: owner.producer.clone(),
@@ -67,27 +67,27 @@ async fn blocked_bulk_write_allows_chain_ack_and_scope_flush_while_global_flush_
 
     // The designated chain commit bypasses the blocked bulk backend permit.
     let (ack, _) = tokio::time::timeout(Duration::from_secs(2), chain_ticket.wait()).await??;
-    assert_eq!(ack.stats.resources_inserted, 2);
+    check_eq!(ack.stats.resources_inserted, 2);
     tokio::time::timeout(Duration::from_secs(2), handle.flush_scope(&chain_scope)).await??;
-    assert_eq!(backend.durable()?, vec![2]);
-    assert_eq!(backend.active(), 1);
+    check_eq!(backend.durable()?, vec![2]);
+    check_eq!(backend.active(), 1);
 
     {
         let global_flush = handle.flush();
         tokio::pin!(global_flush);
         let bulk_ack = bulk_ticket.wait();
         tokio::pin!(bulk_ack);
-        assert!(futures_util::poll!(global_flush.as_mut()).is_pending());
-        assert!(futures_util::poll!(bulk_ack.as_mut()).is_pending());
+        check!(futures_util::poll!(global_flush.as_mut()).is_pending());
+        check!(futures_util::poll!(bulk_ack.as_mut()).is_pending());
 
         backend.release(1);
         let (ack, _) = tokio::time::timeout(Duration::from_secs(2), bulk_ack).await??;
-        assert_eq!(ack.stats.resources_inserted, 1);
+        check_eq!(ack.stats.resources_inserted, 1);
         tokio::time::timeout(Duration::from_secs(2), global_flush).await??;
     }
     let stats = owner.drain(GRACE).await?;
-    assert_eq!((stats.accepted_pages, stats.committed_pages), (2, 2));
-    assert_eq!(
+    check_eq!((stats.accepted_pages, stats.committed_pages), (2, 2));
+    check_eq!(
         (
             stats.rejected_pages,
             stats.ambiguous_pages,
@@ -95,13 +95,13 @@ async fn blocked_bulk_write_allows_chain_ack_and_scope_flush_while_global_flush_
         ),
         (0, 0, 0)
     );
-    assert_eq!(stats.barriers_completed, 4);
-    assert_eq!(stats.payload_bytes_reserved, 0);
-    assert_eq!(stats.queued_commands, 0);
-    assert_eq!(backend.active(), 0);
+    check_eq!(stats.barriers_completed, 4);
+    check_eq!(stats.payload_bytes_reserved, 0);
+    check_eq!(stats.queued_commands, 0);
+    check_eq!(backend.active(), 0);
     let mut durable = backend.durable()?;
     durable.sort_unstable();
-    assert_eq!(durable, vec![1, 2]);
+    check_eq!(durable, vec![1, 2]);
     Arc::try_unwrap(handle.store)
         .map_err(|_| "writer retained store")?
         .close()

@@ -32,25 +32,25 @@ async fn terminal_outcomes_group_without_barriers_and_preserve_exact_details() -
             );
         }
         for ticket in tickets {
-            assert_eq!(ticket.wait().await?.resources_deleted, 0);
+            check_eq!(ticket.wait().await?.resources_deleted, 0);
         }
         let rows: Vec<(String, Option<String>)> = sqlx::query_as(
             "SELECT outcome,detail FROM inventory.scope_outcomes ORDER BY scope_key",
         )
         .fetch_all(&fixture.pool)
         .await?;
-        assert_eq!(
+        check_eq!(
             rows,
             ["inaccessible", "unsupported", "partial", "failed"]
                 .into_iter()
                 .map(|text| (text.to_owned(), Some(text.to_owned())))
                 .collect::<Vec<_>>()
         );
-        assert_eq!(fixture.counts().await?, (0, 0, 4, 0));
+        check_eq!(fixture.counts().await?, (0, 0, 4, 0));
         let stats = writer.drain(GRACE).await?;
-        assert_eq!((stats.accepted_pages, stats.committed_pages), (0, 0));
-        assert_eq!((stats.accepted_finishes, stats.committed_finishes), (4, 4));
-        assert_eq!(
+        check_eq!((stats.accepted_pages, stats.committed_pages), (0, 0));
+        check_eq!((stats.accepted_finishes, stats.committed_finishes), (4, 4));
+        check_eq!(
             (
                 stats.successful_batches,
                 stats.barriers_completed,
@@ -82,11 +82,11 @@ async fn guarded_page_and_finish_share_a_batch_with_live_coordinator() -> TestRe
             guarded.commit_page(page(one, 0)?.page),
             guarded.finish_scope(two, ScopeOutcome::Inaccessible, 101, Some("AccessDenied"))
         );
-        assert_eq!(page?.stats.resources_inserted, 1);
-        assert_eq!(terminal?.resources_deleted, 0);
-        assert_eq!(fixture.counts().await?, (1, 1, 2, 1));
+        check_eq!(page?.stats.resources_inserted, 1);
+        check_eq!(terminal?.resources_deleted, 0);
+        check_eq!(fixture.counts().await?, (1, 1, 2, 1));
         let stats = writer.drain(GRACE).await?;
-        assert_eq!(
+        check_eq!(
             (
                 stats.committed_pages,
                 stats.committed_finishes,
@@ -94,7 +94,7 @@ async fn guarded_page_and_finish_share_a_batch_with_live_coordinator() -> TestRe
             ),
             (1, 1, 1)
         );
-        assert_eq!(stats.barriers_completed, 0);
+        check_eq!(stats.barriers_completed, 0);
         Ok(())
     })
     .await
@@ -121,13 +121,13 @@ async fn a_stale_finish_rolls_back_the_group_then_isolates_valid_mixed_siblings(
         let last = handle
             .enqueue_finish(finish(last, ScopeOutcome::Unsupported, "unsupported"))
             .await?;
-        assert_eq!(good.wait().await?.0.stats.resources_inserted, 1);
-        assert!(matches!(stale.wait().await, Err(StoreError::StaleLease)));
+        check_eq!(good.wait().await?.0.stats.resources_inserted, 1);
+        check!(matches!(stale.wait().await, Err(StoreError::StaleLease)));
         last.wait().await?;
-        assert_eq!(fixture.counts().await?, (1, 1, 2, 1));
+        check_eq!(fixture.counts().await?, (1, 1, 2, 1));
         let stats = writer.drain(GRACE).await?;
-        assert_eq!((stats.committed_pages, stats.rejected_pages), (1, 0));
-        assert_eq!(
+        check_eq!((stats.committed_pages, stats.rejected_pages), (1, 0));
+        check_eq!(
             (
                 stats.committed_finishes,
                 stats.rejected_finishes,
@@ -135,7 +135,7 @@ async fn a_stale_finish_rolls_back_the_group_then_isolates_valid_mixed_siblings(
             ),
             (1, 1, 0)
         );
-        assert_eq!(stats.fallback_batches, 1);
+        check_eq!(stats.fallback_batches, 1);
         Ok(())
     })
     .await
@@ -160,15 +160,15 @@ async fn cancelling_a_finish_receiver_does_not_cancel_its_database_obligation() 
             .enqueue_finish(finish(item, ScopeOutcome::Inaccessible, "AccessDenied"))
             .await?;
         wait_for_lock(&fixture.pool).await?;
-        assert!(handle.statistics().payload_bytes_reserved > 0);
+        check!(handle.statistics().payload_bytes_reserved > 0);
         drop(ticket);
-        assert_eq!(handle.statistics().committed_finishes, 0);
-        assert_eq!(fixture.counts().await?, (0, 0, 0, 0));
+        check_eq!(handle.statistics().committed_finishes, 0);
+        check_eq!(fixture.counts().await?, (0, 0, 0, 0));
         guard.rollback().await?;
         handle.flush().await?;
-        assert_eq!(fixture.counts().await?, (0, 0, 1, 0));
+        check_eq!(fixture.counts().await?, (0, 0, 1, 0));
         let stats = writer.drain(GRACE).await?;
-        assert_eq!(
+        check_eq!(
             (
                 stats.accepted_finishes,
                 stats.committed_finishes,
@@ -176,7 +176,7 @@ async fn cancelling_a_finish_receiver_does_not_cancel_its_database_obligation() 
             ),
             (1, 1, 1)
         );
-        assert_eq!(stats.payload_bytes_reserved, 0);
+        check_eq!(stats.payload_bytes_reserved, 0);
         Ok(())
     })
     .await
@@ -229,31 +229,31 @@ async fn durable_mixed_batch_flushes_only_adjacent_queue_transitions() -> TestRe
             .await
             .map_err(|failure| failure.into_parts().1)?;
         let expected = [(false, 0), (true, 0), (false, 1), (false, 0), (true, 0), (false, 0)];
-        let actual: Vec<_> = receipts
-            .iter()
-            .map(|receipt| match receipt {
+        let mut actual = Vec::with_capacity(receipts.len());
+        for receipt in &receipts {
+            actual.push(match receipt {
                 WorkCommitResult::Page { result, kept } => {
-                    assert!(kept.is_none());
-                    assert!(!result.repeated_token);
-                    assert!(result.next_generation.is_none());
+                    check!(kept.is_none());
+                    check!(!result.repeated_token);
+                    check!(result.next_generation.is_none());
                     (false, result.stats.resources_inserted)
                 }
                 WorkCommitResult::Finish(stats) => (true, stats.resources_inserted),
-            })
-            .collect();
-        assert_eq!(actual, expected);
+            });
+        }
+        check_eq!(actual, expected);
         let groups = sqlx::query_scalar::<_, i64>(
             "SELECT settled FROM inventory.writer_test_flushes WHERE settled>0 ORDER BY position",
         )
         .fetch_all(&fixture.pool)
         .await?;
-        assert_eq!(groups, [2, 1, 3]);
+        check_eq!(groups, [2, 1, 3]);
         let rows: Vec<(String, i64, Option<String>, i64)> = sqlx::query_as(
             "SELECT s.outcome,s.observed_at,s.detail,w.last_complete FROM inventory.scope_outcomes s             JOIN inventory.work_queue w USING(sweep_id,scope_key)             WHERE w.state=2 AND w.lease_until=0 AND w.token IS NULL ORDER BY w.scope_key",
         )
         .fetch_all(&fixture.pool)
         .await?;
-        assert_eq!(rows.len(), 6);
+        check_eq!(rows.len(), 6);
         let denied = |row: &(String, i64, Option<String>, i64)| {
             row.0 == "inaccessible" && row.1 == 101 && row.2.as_deref() == Some("denied") && row.3 == -1
         };
@@ -261,10 +261,10 @@ async fn durable_mixed_batch_flushes_only_adjacent_queue_transitions() -> TestRe
             row.0 == "complete" && row.1 == 101 && row.2.as_deref() == Some("complete")
                 && row.3 == 101
         };
-        assert_eq!(rows.iter().filter(|row| denied(row)).count(), 1);
-        assert_eq!(rows.iter().filter(|row| complete(row)).count(), 1);
-        assert_eq!(rows.iter().filter(|row| row.0 == "complete" && row.1 == 101 && row.2.is_none() && row.3 == -1).count(), 4);
-        assert_eq!(fixture.counts().await?, (1, 1, 6, 1));
+        check_eq!(rows.iter().filter(|row| denied(row)).count(), 1);
+        check_eq!(rows.iter().filter(|row| complete(row)).count(), 1);
+        check_eq!(rows.iter().filter(|row| row.0 == "complete" && row.1 == 101 && row.2.is_none() && row.3 == -1).count(), 4);
+        check_eq!(fixture.counts().await?, (1, 1, 6, 1));
         Ok(())
     })
     .await
@@ -290,22 +290,22 @@ async fn durable_mixed_batch_late_resource_failure_rolls_back_prior_queue_flush(
             Err(failure) => failure,
         };
         let (items, error) = failure.into_parts();
-        assert_eq!(items.len(), 6);
+        check_eq!(items.len(), 6);
         let StoreError::Postgres(sqlx::Error::Database(error)) = error else {
             return Err("expected database error".into());
         };
-        assert_eq!(error.message(), "reject after prior queue flush");
-        assert_eq!(fixture.counts().await?, (0, 0, 0, 0));
+        check_eq!(error.message(), "reject after prior queue flush");
+        check_eq!(fixture.counts().await?, (0, 0, 0, 0));
         let scope_outcomes: i64 =
             sqlx::query_scalar("SELECT count(*) FROM inventory.scope_outcomes")
                 .fetch_one(&fixture.pool)
                 .await?;
-        assert_eq!(scope_outcomes, 0);
+        check_eq!(scope_outcomes, 0);
         let still_leased: i64 =
             sqlx::query_scalar("SELECT count(*) FROM inventory.work_queue WHERE state=1")
                 .fetch_one(&fixture.pool)
                 .await?;
-        assert_eq!(still_leased, 6);
+        check_eq!(still_leased, 6);
         Ok(())
     })
     .await
@@ -335,8 +335,8 @@ async fn durable_mixed_batch_preserves_resumed_tokens_and_continuation_barrier()
         let (_, finish_lease) = fixture.store.commit_page_keeping(resume_finish.page, 80_000).await?;
         let page_lease = page_lease.ok_or("previous page token not retained")?;
         let finish_lease = finish_lease.ok_or("previous finish token not retained")?;
-        assert_eq!(page_lease.token(), Some(b"page-old".as_slice()));
-        assert_eq!(finish_lease.token(), Some(b"finish-old".as_slice()));
+        check_eq!(page_lease.token(), Some(b"page-old".as_slice()));
+        check_eq!(finish_lease.token(), Some(b"finish-old".as_slice()));
 
         let mut barrier = support::page(pages.next().ok_or("barrier absent")?.page.lease, 112);
         let barrier_generation = barrier.page.lease.generation();
@@ -370,26 +370,27 @@ async fn durable_mixed_batch_preserves_resumed_tokens_and_continuation_barrier()
             let WorkCommitResult::Page { result, kept: None } = receipt else {
                 return Err("terminal page returned a nonterminal receipt".into());
             };
-            assert!(result.next_generation.is_none());
-            assert!(!result.repeated_token);
+            check!(result.next_generation.is_none());
+            check!(!result.repeated_token);
         }
-        assert!(matches!(prior_finish, WorkCommitResult::Finish(_)));
-        assert!(matches!(last_finish, WorkCommitResult::Finish(_)));
+        check!(matches!(prior_finish, WorkCommitResult::Finish(_)));
+        check!(matches!(last_finish, WorkCommitResult::Finish(_)));
         let WorkCommitResult::Page { result, kept: Some(lease) } = continued else {
             return Err("continuing page lost its lease".into());
         };
-        assert_eq!(result.next_generation, Some(barrier_generation));
-        assert!(!result.repeated_token);
-        assert_eq!(lease.token(), Some(b"barrier-next".as_slice()));
+        check_eq!(result.next_generation, Some(barrier_generation));
+        check!(!result.repeated_token);
+        check_eq!(lease.token(), Some(b"barrier-next".as_slice()));
         let states: Vec<Vec<i64>> = sqlx::query_scalar(
             "SELECT states FROM inventory.writer_test_phases ORDER BY position",
         ).fetch_all(&fixture.pool).await?;
-        assert_eq!(states, [vec![2, 2], vec![1], vec![2, 2]]);
+        check_eq!(states, [vec![2, 2], vec![1], vec![2, 2]]);
 
-        let rows: Vec<(i64, String, Option<Vec<u8>>, i64, i64)> = sqlx::query_as(
+        type SettledScope = (i64, String, Option<Vec<u8>>, i64, i64);
+        let rows: Vec<SettledScope> = sqlx::query_as(
             "SELECT o.observed_at,o.outcome,w.token,w.last_complete,w.lease_until             FROM inventory.scope_outcomes o JOIN inventory.work_queue w USING(sweep_id,scope_key)             WHERE w.state=2 ORDER BY o.observed_at",
         ).fetch_all(&fixture.pool).await?;
-        assert_eq!(rows, [
+        check_eq!(rows, [
             (110, "complete".into(), None, -1, 0),
             (111, "complete".into(), Some(b"finish-old".to_vec()), 111, 0),
             (113, "complete".into(), None, -1, 0),
@@ -398,7 +399,7 @@ async fn durable_mixed_batch_preserves_resumed_tokens_and_continuation_barrier()
         let live: (i64, i64, i64, bool) = sqlx::query_as(
             "SELECT w.generation,w.lease_until,w.last_complete, o.scope_key IS NULL             FROM inventory.work_queue w LEFT JOIN inventory.scope_outcomes o USING(sweep_id,scope_key)             WHERE w.state=1 AND w.token=$1",
         ).bind(b"barrier-next".as_slice()).fetch_one(&fixture.pool).await?;
-        assert_eq!(live, (barrier_generation, kept_deadline, -1, true));
+        check_eq!(live, (barrier_generation, kept_deadline, -1, true));
         let mut expected: Vec<Vec<u8>> = [b"page-old".as_slice(), b"finish-old", b"barrier-next"]
             .into_iter()
             .map(|token| sha2::Sha256::digest(token).to_vec())
@@ -407,19 +408,19 @@ async fn durable_mixed_batch_preserves_resumed_tokens_and_continuation_barrier()
         let history = || sqlx::query_scalar::<_, Vec<u8>>(
             "SELECT digest FROM inventory.work_tokens ORDER BY digest",
         ).fetch_all(&fixture.pool);
-        assert_eq!(history().await?, expected);
+        check_eq!(history().await?, expected);
 
         let mut repeat = support::page(*lease, 115);
         continuation(&mut repeat, b"barrier-next");
         let (duplicate, kept) = fixture.store.commit_page_keeping(repeat.page, 90_000).await?;
-        assert!(duplicate.repeated_token);
-        assert!(duplicate.next_generation.is_none());
-        assert!(kept.is_none());
-        assert_eq!(history().await?, expected);
+        check!(duplicate.repeated_token);
+        check!(duplicate.next_generation.is_none());
+        check!(kept.is_none());
+        check_eq!(history().await?, expected);
         let repeated: (String, i64, Option<Vec<u8>>, i64) = sqlx::query_as(
             "SELECT o.outcome,w.state,w.token,w.lease_until             FROM inventory.scope_outcomes o JOIN inventory.work_queue w USING(sweep_id,scope_key)             WHERE o.observed_at=115",
         ).fetch_one(&fixture.pool).await?;
-        assert_eq!(repeated, ("partial".into(), 2, None, 0));
+        check_eq!(repeated, ("partial".into(), 2, None, 0));
         Ok(())
     }).await
 }
@@ -459,10 +460,10 @@ async fn exercise_dedicated_tag_barrier(reject: bool) -> TestResult {
         let tag_scope = ScopeKey::new(owner.account.clone(), owner.region.clone(),
             ServiceId::parse("example")?, OperationId::parse("ListThings1")?, Some(owner.clone()))?;
         owner_page.page.children.push(WorkSpec::new(sweep.clone(), tag_scope.clone(), None, Vec::new())?);
-        assert_eq!(fixture.store.commit_page(owner_page.page).await?.stats.resources_inserted, 1);
+        check_eq!(fixture.store.commit_page(owner_page.page).await?.stats.resources_inserted, 1);
         let tag_lease = fixture.store.claim(sweep, 102, 60_000).await?.ok_or("missing dedicated tag lease")?;
-        assert_eq!(tag_lease.scope(), &tag_scope);
-        assert_eq!(tag_lease.scope().parent(), Some(&owner));
+        check_eq!(tag_lease.scope(), &tag_scope);
+        check_eq!(tag_lease.scope().parent(), Some(&owner));
 
         let make_empty = |lease, at| WorkCommit::Page(support::page(lease, at));
         let make_finish = |lease, at, detail: &str| WorkCommit::Finish(ScopeFinish {
@@ -499,20 +500,20 @@ async fn exercise_dedicated_tag_barrier(reject: bool) -> TestResult {
         }
         let receipts = fixture.store.commit_work_batch(batch)
             .await.map_err(|failure| failure.into_parts().1)?;
-        assert_eq!(receipts.len(), 6);
+        check_eq!(receipts.len(), 6);
         let trace: Vec<String> = sqlx::query_scalar(
             "SELECT event FROM inventory.writer_test_tag_barrier ORDER BY position",
         ).fetch_all(&fixture.pool).await?;
-        assert_eq!(trace, ["queue:2:2", "tags", "queue:1:2", "queue:2:2", "queue:1:1"]);
+        check_eq!(trace, ["queue:2:2", "tags", "queue:1:2", "queue:2:2", "queue:1:1"]);
         let observation: (String, i64, Option<i64>, String, String) = sqlx::query_as(
             "SELECT coverage,observed_at,last_complete_at,dedicated_sweep,dedicated_coverage                 FROM inventory.tag_observations WHERE id=$1",
         ).bind(owner.id.as_str()).fetch_one(&fixture.pool).await?;
-        assert_eq!(observation, ("failed".into(), 112, Some(101), sweep.as_str().to_owned(), "failed".into()));
+        check_eq!(observation, ("failed".into(), 112, Some(101), sweep.as_str().to_owned(), "failed".into()));
         let tags: Vec<(String, String)> = sqlx::query_as(
             "SELECT tag_key,tag_value FROM inventory.tags WHERE id=$1",
         ).bind(owner.id.as_str()).fetch_all(&fixture.pool).await?;
-        assert_eq!(tags, [("known".into(), "retained".into())]);
-        assert_eq!(fixture.counts().await?, (1, 1, 6, 1));
+        check_eq!(tags, [("known".into(), "retained".into())]);
+        check_eq!(fixture.counts().await?, (1, 1, 6, 1));
         Ok(())
     }).await
 }
@@ -535,17 +536,17 @@ async fn reject_dedicated_tag_finish(fixture: &Fixture, batch: Vec<WorkCommit>) 
         Err(failure) => failure,
     };
     let (items, error) = failure.into_parts();
-    assert_eq!(items.len(), 6);
+    check_eq!(items.len(), 6);
     let StoreError::Postgres(sqlx::Error::Database(error)) = error else {
         return Err("expected PostgreSQL failpoint result".into());
     };
-    assert_eq!(error.code().as_deref(), Some("P0001"));
-    assert_eq!(error.message(), "reject after dedicated tag write");
+    check_eq!(error.code().as_deref(), Some("P0001"));
+    check_eq!(error.message(), "reject after dedicated tag write");
 
     let fresh = PgPool::connect(fixture.database.url()).await?;
     let after = tag_barrier_state(&fresh).await;
     fresh.close().await;
-    assert_eq!(after?, before);
+    check_eq!(after?, before);
     Ok(())
 }
 

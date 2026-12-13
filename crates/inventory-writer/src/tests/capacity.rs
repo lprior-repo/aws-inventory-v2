@@ -21,22 +21,22 @@ async fn cancelled_ack_receiver_does_not_release_inflight_payload() -> TestResul
     {
         let waiting = owner.producer.enqueue(second);
         tokio::pin!(waiting);
-        assert!(futures_util::poll!(waiting.as_mut()).is_pending());
+        check!(futures_util::poll!(waiting.as_mut()).is_pending());
         let reserved = owner.producer.statistics().payload_bytes_reserved;
-        assert!(reserved >= u64::try_from(first_bytes)?);
-        assert!(reserved <= 1_024);
+        check!(reserved >= u64::try_from(first_bytes)?);
+        check!(reserved <= 1_024);
     }
-    assert_eq!(
+    check_eq!(
         owner.producer.statistics().payload_bytes_reserved,
         u64::try_from(first_bytes)?
     );
     backend.release(1);
     owner.producer.flush_lane(0).await?;
     let stats = owner.drain(GRACE).await?;
-    assert_eq!(stats.accepted_pages, 1);
-    assert_eq!(stats.committed_pages, 1);
-    assert_eq!(stats.acknowledgement_receivers_dropped, 1);
-    assert_eq!(stats.payload_bytes_reserved, 0);
+    check_eq!(stats.accepted_pages, 1);
+    check_eq!(stats.committed_pages, 1);
+    check_eq!(stats.acknowledgement_receivers_dropped, 1);
+    check_eq!(stats.payload_bytes_reserved, 0);
     Ok(())
 }
 
@@ -62,21 +62,21 @@ async fn a_full_queue_waiter_never_reserves_global_payload_bytes() -> TestResult
     {
         let pending = owner.producer.enqueue(third);
         tokio::pin!(pending);
-        assert!(futures_util::poll!(pending.as_mut()).is_pending());
-        assert_eq!(
+        check!(futures_util::poll!(pending.as_mut()).is_pending());
+        check_eq!(
             owner.producer.statistics().payload_bytes_reserved,
             u64::try_from(retained)?
         );
     }
-    assert_eq!(
+    check_eq!(
         owner.producer.statistics().payload_bytes_reserved,
         u64::try_from(retained)?
     );
     backend.release(2);
-    assert_eq!(acknowledged(vec![one, two]).await?, vec![1, 2]);
+    check_eq!(acknowledged(vec![one, two]).await?, vec![1, 2]);
     let stats = owner.drain(GRACE).await?;
-    assert_eq!(stats.accepted_pages, 2);
-    assert_eq!(stats.payload_bytes_reserved, 0);
+    check_eq!(stats.accepted_pages, 2);
+    check_eq!(stats.payload_bytes_reserved, 0);
     Ok(())
 }
 
@@ -96,15 +96,15 @@ async fn payload_limit_flushes_before_oversized_combination() -> TestResult {
     }
     owner.producer.flush_lane(0).await?;
     acknowledged(tickets).await?;
-    assert!(
+    check!(
         backend
             .calls()?
             .iter()
             .all(|call| call.bytes <= 1_024 && call.sequences.len() == 1)
     );
     let stats = owner.drain(GRACE).await?;
-    assert_eq!(stats.commit_attempts, 3);
-    assert!(stats.max_batch_bytes <= 1_024);
+    check_eq!(stats.commit_attempts, 3);
+    check!(stats.max_batch_bytes <= 1_024);
     Ok(())
 }
 
@@ -120,9 +120,9 @@ async fn shared_child_row_bound_splits_batches_without_rejecting_valid_pages() -
         tickets.push(owner.producer.enqueue(page).await?);
     }
     owner.producer.flush_lane(0).await?;
-    assert_eq!(acknowledged(tickets).await?, vec![1, 2]);
-    assert_eq!(backend.calls()?.len(), 2);
-    assert_eq!(owner.drain(GRACE).await?.rejected_pages, 0);
+    check_eq!(acknowledged(tickets).await?, vec![1, 2]);
+    check_eq!(backend.calls()?.len(), 2);
+    check_eq!(owner.drain(GRACE).await?.rejected_pages, 0);
     Ok(())
 }
 
@@ -140,8 +140,8 @@ async fn duplicate_scope_is_not_placed_twice_in_one_atomic_batch() -> TestResult
         .await?;
     let two = owner.producer.enqueue(support::page(lease, 2)).await?;
     owner.producer.flush_lane(0).await?;
-    assert_eq!(acknowledged(vec![one, two]).await?, vec![1, 2]);
-    assert_eq!(backend.calls()?.len(), 2);
+    check_eq!(acknowledged(vec![one, two]).await?, vec![1, 2]);
+    check_eq!(backend.calls()?.len(), 2);
     owner.drain(GRACE).await?;
     Ok(())
 }
@@ -160,11 +160,11 @@ async fn oversized_or_invalid_keep_page_is_rejected_before_admission() -> TestRe
     )?;
     let mut oversized = pages.pop().ok_or("missing page")?;
     oversized.page.next_token = Some(vec![0; 1_024]);
-    assert!(owner.producer.enqueue(oversized).await.is_err());
+    check!(owner.producer.enqueue(oversized).await.is_err());
     let mut bad_keep = pages.pop().ok_or("missing page")?;
     bad_keep.keep_ms = Some(0);
-    assert!(owner.producer.enqueue(bad_keep).await.is_err());
-    assert!(backend.calls()?.is_empty());
-    assert_eq!(owner.drain(GRACE).await?.accepted_pages, 0);
+    check!(owner.producer.enqueue(bad_keep).await.is_err());
+    check!(backend.calls()?.is_empty());
+    check_eq!(owner.drain(GRACE).await?.accepted_pages, 0);
     Ok(())
 }

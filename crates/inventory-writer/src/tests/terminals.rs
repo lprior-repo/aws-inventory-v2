@@ -39,11 +39,11 @@ async fn mixed_work_has_one_durable_batch_ordered_typed_acks_and_separate_counte
         ))
     };
     tokio::pin!(waiting);
-    assert!(futures_util::poll!(waiting.as_mut()).is_pending());
-    assert!(backend.durable()?.is_empty());
+    check!(futures_util::poll!(waiting.as_mut()).is_pending());
+    check!(backend.durable()?.is_empty());
     backend.release(1);
     let (first, second, third, fourth) = waiting.await?;
-    assert_eq!(
+    check_eq!(
         [
             first.0.stats.resources_inserted,
             second.resources_inserted,
@@ -52,15 +52,15 @@ async fn mixed_work_has_one_durable_batch_ordered_typed_acks_and_separate_counte
         ],
         [1, 2, 3, 4]
     );
-    assert_eq!(
+    check_eq!(
         backend.calls()?.first().ok_or("call absent")?.sequences,
         [1, 2, 3, 4]
     );
     let stats = owner.drain(GRACE).await?;
-    assert_eq!((stats.accepted_pages, stats.committed_pages), (2, 2));
-    assert_eq!((stats.accepted_finishes, stats.committed_finishes), (2, 2));
-    assert_eq!((stats.max_batch_pages, stats.max_batch_items), (2, 4));
-    assert_eq!(
+    check_eq!((stats.accepted_pages, stats.committed_pages), (2, 2));
+    check_eq!((stats.accepted_finishes, stats.committed_finishes), (2, 2));
+    check_eq!((stats.max_batch_pages, stats.max_batch_items), (2, 4));
+    check_eq!(
         (
             stats.successful_batches,
             stats.barriers_completed,
@@ -89,9 +89,9 @@ async fn page_and_finish_split_at_the_batch_byte_limit() -> TestResult {
     )?;
     let page = owner.producer.enqueue(page).await?;
     let terminal = owner.producer.enqueue_finish(terminal).await?;
-    assert_eq!(page.wait().await?.0.stats.resources_inserted, 1);
-    assert_eq!(terminal.wait().await?.resources_inserted, 2);
-    assert_eq!(
+    check_eq!(page.wait().await?.0.stats.resources_inserted, 1);
+    check_eq!(terminal.wait().await?.resources_inserted, 2);
+    check_eq!(
         backend
             .calls()?
             .into_iter()
@@ -100,8 +100,8 @@ async fn page_and_finish_split_at_the_batch_byte_limit() -> TestResult {
         [vec![1], vec![2]]
     );
     let stats = owner.drain(GRACE).await?;
-    assert_eq!(stats.max_batch_bytes, cap);
-    assert_eq!(
+    check_eq!(stats.max_batch_bytes, cap);
+    check_eq!(
         (stats.successful_batches, stats.payload_bytes_reserved),
         (2, 0)
     );
@@ -126,11 +126,11 @@ async fn rejected_terminal_isolated_without_losing_valid_page_or_finish() -> Tes
             .producer
             .enqueue_finish(finish(inputs.next().ok_or("finish absent")?))
             .await?;
-        assert_eq!(first.wait().await?.0.stats.resources_inserted, 1);
-        assert!(rejected.wait().await.is_err());
-        assert_eq!(last.wait().await?.resources_inserted, 3);
-        assert_eq!(backend.durable()?, [1, 3]);
-        assert_eq!(
+        check_eq!(first.wait().await?.0.stats.resources_inserted, 1);
+        check!(rejected.wait().await.is_err());
+        check_eq!(last.wait().await?.resources_inserted, 3);
+        check_eq!(backend.durable()?, [1, 3]);
+        check_eq!(
             backend
                 .calls()?
                 .iter()
@@ -139,8 +139,8 @@ async fn rejected_terminal_isolated_without_losing_valid_page_or_finish() -> Tes
             [vec![1, 2, 3], vec![1], vec![2], vec![3]]
         );
         let stats = owner.drain(GRACE).await?;
-        assert_eq!((stats.committed_pages, stats.rejected_pages), (1, 0));
-        assert_eq!(
+        check_eq!((stats.committed_pages, stats.rejected_pages), (1, 0));
+        check_eq!(
             (
                 stats.committed_finishes,
                 stats.rejected_finishes,
@@ -162,12 +162,12 @@ async fn ambiguous_terminal_batch_is_never_replayed_or_acknowledged_as_rejected(
         tickets.push(owner.producer.enqueue_finish(finish(item)).await?);
     }
     for ticket in tickets {
-        assert!(matches!(ticket.wait().await, Err(StoreError::Postgres(_))));
+        check!(matches!(ticket.wait().await, Err(StoreError::Postgres(_))));
     }
-    assert_eq!(backend.calls()?.len(), 1);
-    assert_eq!(backend.durable()?, [1, 2, 3]);
+    check_eq!(backend.calls()?.len(), 1);
+    check_eq!(backend.durable()?, [1, 2, 3]);
     let stats = owner.drain(GRACE).await?;
-    assert_eq!(
+    check_eq!(
         (
             stats.ambiguous_finishes,
             stats.rejected_finishes,
@@ -175,7 +175,7 @@ async fn ambiguous_terminal_batch_is_never_replayed_or_acknowledged_as_rejected(
         ),
         (3, 0, 0)
     );
-    assert_eq!(
+    check_eq!(
         (
             stats.fallback_batches,
             stats.accepted_pages,
@@ -199,12 +199,12 @@ async fn wrong_ack_kind_closes_admission_and_is_ambiguous_for_every_input() -> T
         .producer
         .enqueue_finish(finish(inputs.next().ok_or("finish absent")?))
         .await?;
-    assert!(matches!(page.wait().await, Err(StoreError::Postgres(_))));
-    assert!(matches!(
+    check!(matches!(page.wait().await, Err(StoreError::Postgres(_))));
+    check!(matches!(
         terminal.wait().await,
         Err(StoreError::Postgres(_))
     ));
-    assert_eq!(backend.calls()?.len(), 1);
+    check_eq!(backend.calls()?.len(), 1);
     let Err(crate::WriterError::Shutdown {
         statistics,
         failed_workers: 1,
@@ -213,11 +213,11 @@ async fn wrong_ack_kind_closes_admission_and_is_ambiguous_for_every_input() -> T
     else {
         return Err("incorrect backend kind did not fail the worker".into());
     };
-    assert_eq!(
+    check_eq!(
         (statistics.ambiguous_pages, statistics.ambiguous_finishes),
         (1, 1)
     );
-    assert_eq!(
+    check_eq!(
         (statistics.committed_pages, statistics.committed_finishes),
         (0, 0)
     );
@@ -249,20 +249,20 @@ async fn canceled_terminal_receiver_retains_payload_until_the_owned_commit_finis
     {
         let waiting = owner.producer.enqueue_finish(next);
         tokio::pin!(waiting);
-        assert!(futures_util::poll!(waiting.as_mut()).is_pending());
+        check!(futures_util::poll!(waiting.as_mut()).is_pending());
         let reserved = owner.producer.statistics().payload_bytes_reserved;
-        assert!(reserved >= u64::try_from(bytes)?);
-        assert!(reserved <= 1_024);
+        check!(reserved >= u64::try_from(bytes)?);
+        check!(reserved <= 1_024);
     }
-    assert_eq!(
+    check_eq!(
         owner.producer.statistics().payload_bytes_reserved,
         u64::try_from(bytes)?
     );
     backend.release(1);
     owner.producer.flush_lane(0).await?;
     let stats = owner.drain(GRACE).await?;
-    assert_eq!((stats.accepted_finishes, stats.committed_finishes), (1, 1));
-    assert_eq!(
+    check_eq!((stats.accepted_finishes, stats.committed_finishes), (1, 1));
+    check_eq!(
         (
             stats.acknowledgement_receivers_dropped,
             stats.payload_bytes_reserved
@@ -279,18 +279,18 @@ async fn terminal_utf8_detail_and_item_count_bounds_are_atomic_before_admission(
     let (owner, backend) = actor(Mode::Success, 1, options(1))?;
     let mut invalid = finish(inputs.next().ok_or("finish absent")?);
     invalid.detail = Some("é".repeat(513));
-    assert!(matches!(
+    check!(matches!(
         owner.producer.enqueue_finish(invalid).await,
         Err(StoreError::Invalid(_))
     ));
-    assert!(backend.calls()?.is_empty());
+    check!(backend.calls()?.is_empty());
     let mut valid = finish(inputs.next().ok_or("finish absent")?);
     let base = valid
         .payload_bytes()?
         .checked_sub(valid.detail.as_ref().ok_or("detail absent")?.len())
         .ok_or("base underflow")?;
     valid.detail = Some("é".repeat(512));
-    assert_eq!(
+    check_eq!(
         valid.payload_bytes()?,
         base.checked_add(1_024).ok_or("size overflow")?
     );
@@ -301,23 +301,23 @@ async fn terminal_utf8_detail_and_item_count_bounds_are_atomic_before_admission(
     }
     let mut counts = half;
     counts.try_merge(&half)?;
-    assert_eq!(counts.items(), 256);
+    check_eq!(counts.items(), 256);
     let before = counts;
     let mut extra = BatchCounts::default();
     extra.try_add_work(&item)?;
-    assert!(matches!(
+    check!(matches!(
         counts.try_merge(&extra),
         Err(StoreError::Invalid(
             "commit batch payload or row counts exceed bounds"
         ))
     ));
-    assert_eq!(counts, before);
+    check_eq!(counts, before);
     let WorkCommit::Finish(valid) = item else {
         return Err("fixture kind changed".into());
     };
     owner.producer.enqueue_finish(valid).await?.wait().await?;
     let stats = owner.drain(GRACE).await?;
-    assert_eq!((stats.accepted_finishes, stats.accepted_pages), (1, 0));
+    check_eq!((stats.accepted_finishes, stats.accepted_pages), (1, 0));
     Ok(())
 }
 
@@ -340,17 +340,17 @@ async fn forced_shutdown_settles_terminal_obligations_and_releases_every_permit(
     else {
         return Err("terminal drain did not report bounded timeout".into());
     };
-    assert_eq!(
+    check_eq!(
         (statistics.aborted_finishes, statistics.ambiguous_finishes),
         (2, 2)
     );
-    assert_eq!(
+    check_eq!(
         (statistics.aborted_pages, statistics.payload_bytes_reserved),
         (0, 0)
     );
-    assert_eq!(backend.active(), 0);
+    check_eq!(backend.active(), 0);
     for ticket in tickets {
-        assert!(matches!(ticket.wait().await, Err(StoreError::Postgres(_))));
+        check!(matches!(ticket.wait().await, Err(StoreError::Postgres(_))));
     }
     Ok(())
 }

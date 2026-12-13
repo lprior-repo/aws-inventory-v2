@@ -1,6 +1,11 @@
 #![forbid(unsafe_code)]
 #![deny(unused_must_use)]
 
+#[cfg(test)]
+#[macro_use]
+#[path = "../tests/support/checks.rs"]
+mod checks;
+
 mod admission;
 mod backend;
 mod batch;

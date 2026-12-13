@@ -26,7 +26,7 @@ async fn a_full_lane_cannot_reserve_bytes_needed_by_an_idle_lane() -> TestResult
             .ok_or("idle lease missing")?,
         4,
     ));
-    assert!(idle.payload_bytes()? <= third.payload_bytes()?);
+    check!(idle.payload_bytes()? <= third.payload_bytes()?);
     tokio::time::pause();
     let (owner, backend) = actor(
         Mode::BlockSequence(1),
@@ -47,26 +47,26 @@ async fn a_full_lane_cannot_reserve_bytes_needed_by_an_idle_lane() -> TestResult
     {
         let waiting = owner.producer.enqueue(third);
         tokio::pin!(waiting);
-        assert!(futures_util::poll!(waiting.as_mut()).is_pending());
+        check!(futures_util::poll!(waiting.as_mut()).is_pending());
         let idle_ack = tokio::time::timeout(Duration::from_millis(10), async {
             owner.producer.enqueue(idle).await?.wait().await
         })
         .await??;
-        assert_eq!(idle_ack.0.stats.resources_inserted, 4);
-        assert_eq!(backend.durable()?, vec![4]);
-        assert_eq!(backend.active(), 1);
-        assert_eq!(
+        check_eq!(idle_ack.0.stats.resources_inserted, 4);
+        check_eq!(backend.durable()?, vec![4]);
+        check_eq!(backend.active(), 1);
+        check_eq!(
             owner.producer.statistics().payload_bytes_reserved,
             u64::try_from(retained)?
         );
     }
     backend.release(1);
-    assert_eq!(acknowledged(vec![first, second]).await?, vec![1, 2]);
+    check_eq!(acknowledged(vec![first, second]).await?, vec![1, 2]);
     let stats = owner.drain(GRACE).await?;
-    assert_eq!(stats.accepted_pages, 3);
-    assert_eq!(stats.committed_pages, 3);
-    assert_eq!(stats.payload_bytes_reserved, 0);
-    assert_eq!(stats.queued_commands, 0);
+    check_eq!(stats.accepted_pages, 3);
+    check_eq!(stats.committed_pages, 3);
+    check_eq!(stats.payload_bytes_reserved, 0);
+    check_eq!(stats.queued_commands, 0);
     Ok(())
 }
 
@@ -93,13 +93,13 @@ async fn drain_does_not_wait_for_an_unpolled_unaccepted_byte_waiter() -> TestRes
     backend.started(1).await?;
     let unaccepted = producer.enqueue(second);
     tokio::pin!(unaccepted);
-    assert!(futures_util::poll!(unaccepted.as_mut()).is_pending());
+    check!(futures_util::poll!(unaccepted.as_mut()).is_pending());
     backend.release(1);
     accepted.wait().await?;
     let report = owner.drain(Duration::from_millis(10)).await?;
-    assert_eq!((report.accepted_pages, report.committed_pages), (1, 1));
-    assert_eq!(report.queued_commands, 0);
-    assert!(unaccepted.await.is_err());
-    assert_eq!(producer.statistics().payload_bytes_reserved, 0);
+    check_eq!((report.accepted_pages, report.committed_pages), (1, 1));
+    check_eq!(report.queued_commands, 0);
+    check!(unaccepted.await.is_err());
+    check_eq!(producer.statistics().payload_bytes_reserved, 0);
     Ok(())
 }

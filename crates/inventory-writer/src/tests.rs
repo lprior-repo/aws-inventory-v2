@@ -152,10 +152,10 @@ fn options_reject_unbounded_queues_bytes_lanes_and_waits() {
 fn options_json_has_defaults_and_rejects_unknown_fields() -> Result<(), Box<dyn std::error::Error>>
 {
     let defaults: WriterOptions = serde_json::from_str("{}")?;
-    assert_eq!(defaults.lanes, 2);
-    assert_eq!(defaults.max_batch_pages, 32);
-    assert_eq!(defaults.flush_interval_us, 5_000);
-    assert!(serde_json::from_str::<WriterOptions>("{\"unbounded\":true}").is_err());
+    check_eq!(defaults.lanes, 2);
+    check_eq!(defaults.max_batch_pages, 32);
+    check_eq!(defaults.flush_interval_us, 5_000);
+    check!(serde_json::from_str::<WriterOptions>("{\"unbounded\":true}").is_err());
     defaults.validate()?;
     Ok(())
 }
