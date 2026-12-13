@@ -72,13 +72,20 @@ pub(super) fn continuation_checkpoint(body: &[u8]) -> Option<ContinuationCheckpo
     } else {
         return None;
     };
-    let token = body
-        .split(|byte| *byte == b'&')
-        .find_map(|field| field.strip_prefix(b"NextToken="))?;
+    let token = form_urlencoded::parse(body)
+        .find_map(|(name, value)| (name == "NextToken").then_some(value))?;
     (!token.is_empty()).then(|| ContinuationCheckpoint {
         action,
-        token: token.to_vec(),
+        token: token.as_bytes().to_vec(),
     })
+}
+
+#[test]
+fn checkpoint_decodes_the_opaque_ec2_token_once() -> Result<()> {
+    let observed = continuation_checkpoint(b"Action=DescribeVpcs&NextToken=a%2Bb%2Fc%3D%2520")
+        .context("missing EC2 continuation")?;
+    assert_eq!(observed.token, b"a+b/c=%20");
+    Ok(())
 }
 
 pub(super) fn contains(bytes: &[u8], needle: &[u8]) -> bool {

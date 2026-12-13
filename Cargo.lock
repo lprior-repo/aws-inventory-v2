@@ -251,6 +251,7 @@ dependencies = [
  "catalog-tool",
  "clap",
  "cmdb-view",
+ "form_urlencoded",
  "futures-util",
  "http",
  "http-body-util",

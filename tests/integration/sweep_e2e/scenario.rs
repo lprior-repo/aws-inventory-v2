@@ -37,26 +37,68 @@ async fn wait_for_page_commit(
     ensure!(!checkpoint.token.is_empty(), "empty EC2 continuation token");
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
-            let committed: bool = sqlx::query_scalar(
-                "SELECT EXISTS (
-                    SELECT FROM inventory.work_queue q
-                    JOIN inventory.work_tokens t USING (sweep_id, scope_key)
-                    JOIN inventory.resource_scopes r
-                      ON r.observed_sweep=q.sweep_id AND r.scope_key=q.scope_key
-                    WHERE q.state IN (0,1) AND q.token IS NOT NULL AND r.kind=$1
-                )",
+            let committed: Vec<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
+                "SELECT q.token,t.digest FROM inventory.work_queue q
+                 JOIN inventory.work_tokens t USING (sweep_id, scope_key)
+                 WHERE q.state IN (0,1) AND q.token IS NOT NULL AND EXISTS (
+                    SELECT FROM inventory.resource_scopes r
+                    WHERE r.observed_sweep=q.sweep_id AND r.scope_key=q.scope_key AND r.kind=$1
+                 )",
             )
             .bind(kind)
-            .fetch_one(&mut *connection)
+            .fetch_all(&mut *connection)
             .await?;
-            if committed {
-                return Ok::<(), sqlx::Error>(());
+            if let [(cursor, digest)] = committed.as_slice() {
+                return verify_first_continuation(cursor, digest, &checkpoint.token);
             }
+            ensure!(committed.is_empty(), "ambiguous first {kind} continuation");
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
     })
     .await
     .with_context(|| format!("missing committed {kind} page and pending continuation"))??;
+    Ok(())
+}
+
+// The proxy holds the very first successor in a fresh, single-region sweep.
+// EC2 supplies exactly one text field for these two operations.
+fn verify_first_continuation(cursor: &[u8], digest: &[u8], expected: &[u8]) -> Result<()> {
+    use inventory_core::record::{Exclusions, FieldId, Record, ValueRef};
+    let wrapper = Record::from_bytes(cursor.to_vec())?;
+    let Some(ValueRef::Bytes(current)) = wrapper.root().get_field(FieldId::new(65_532)?)? else {
+        anyhow::bail!("missing current request in the committed pagination cursor");
+    };
+    let request = Record::from_bytes(current.to_vec())?;
+    let mut fields = request.root().iter()?;
+    ensure!(
+        matches!(fields.next().transpose()?, Some((_, ValueRef::Text(text))) if text.as_bytes() == expected)
+            && fields.next().is_none(),
+        "EC2 continuation sent to the proxy differs from the durable cursor"
+    );
+    ensure!(
+        request.content_hash(&Exclusions::none())?.as_bytes() == digest,
+        "EC2 continuation history does not match the durable cursor"
+    );
+    Ok(())
+}
+
+#[test]
+fn checkpoint_rejects_substituted_token_and_unrelated_history() -> Result<()> {
+    use inventory_core::record::{Exclusions, FieldId, Key, Record, Value};
+    let request = Record::encode(&Value::Map(
+        [(Key::Field(FieldId::new(1)?), Value::Text("a+b/c=".into()))].into(),
+    ))?;
+    let digest = request.content_hash(&Exclusions::none())?;
+    let cursor = Record::encode(&Value::Map(
+        [(
+            Key::Field(FieldId::new(65_532)?),
+            Value::Bytes(request.into_bytes()),
+        )]
+        .into(),
+    ))?;
+    verify_first_continuation(cursor.as_bytes(), digest.as_bytes(), b"a+b/c=")?;
+    ensure!(verify_first_continuation(cursor.as_bytes(), digest.as_bytes(), b"other").is_err());
+    ensure!(verify_first_continuation(cursor.as_bytes(), &[0; 32], b"a+b/c=").is_err());
     Ok(())
 }
 
