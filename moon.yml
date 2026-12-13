@@ -12,7 +12,7 @@ tasks:
   perf-smoke:
     command: [cargo, run, --locked, --release, -p, cmdb-bench, --no-default-features, --, suite, run, --profile, smoke, --family, 'cpu,network', --out, target/perf-smoke]
   catalog-inputs:
-    command: [python3, scripts/prepare-catalog-inputs.py]
+    command: [cargo, run, --locked, --manifest-path, scripts/catalog-inputs/Cargo.toml, --target-dir, target/catalog-inputs]
   catalog-inputs-check:
     deps: [catalog-inputs]
     command: [cargo, test, --locked, -p, catalog-tool, --test, classes]
