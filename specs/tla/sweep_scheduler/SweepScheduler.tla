@@ -19,7 +19,10 @@ Pages run through run -> (fail | hold -> ok/err). A page holds the writer mutex
 from acquire to commit; a claim resolves only while the writer is free.
 Pages make progress only while the scheduler is polling them
 (pc in {claiming, await, drain}), mirroring FuturesUnordered being polled
-inside try_claim's select and run's await / drain_ready.
+inside try_claim's select, run's await and both calls to drain_ready.
+A nonempty refill with older pages and no intervening completion gives
+the page set a nonblocking poll before the next claim. A drain may end
+with every page pending, so this never requires a page to complete.
 *)
 EXTENDS Naturals, FiniteSets, TLC
 
@@ -126,7 +129,9 @@ ClaimOk ==
   /\ pc = "claiming"
   /\ writer = 0
   /\ ~(RejectAfterError /\ errSet)
-  /\ \E grant \in (IF Standalone THEN {want} ELSE 1..want) :
+  \* A store can return a short batch even for a standalone 256-lease
+  \* request. Larger grants than Q produce the same k; retain one for Q=0.
+  /\ \E grant \in 1..Min(want, Q + 1) :
        LET k == Min(grant, Q)
            newIds == {p \in Pages : p > n /\ p <= n + k}
        IN
@@ -136,7 +141,8 @@ ClaimOk ==
        /\ qEmpty' = (k = 0 /\ InflightCnt = before)
        \* scheduler.rs:87-89: push returned leases only in this accepted branch
        /\ admitAfterErr' = (admitAfterErr \/ (k > 0 /\ errSet))
-       /\ pc' = "top"
+       /\ pc' = IF before > 0 /\ InflightCnt = before /\ k > 0
+                THEN "drain" ELSE "top"
        /\ UNCHANGED <<enq, writer, before, want, errSet, budgetOK>>
 
 \* The scheduler drops returned admission permits; production settlement later
@@ -294,6 +300,11 @@ ErrorSticky == [][errSet => errSet']_vars
 
 \* No claim is issued once an error is recorded (scheduler.rs:56).
 NoIssueAfterError == [][(pc = "top" /\ pc' = "claiming") => ~errSet]_vars
+
+\* Without a page completion, successive accepted batches must give
+\* the poll set a turn. This checks scheduling, not network response time.
+ReadyTurn == [][(pc = "claiming" /\ before > 0 /\ InflightCnt = before /\ n' > n)
+                => pc' = "drain"]_vars
 
 \* The negative-control config disables rejection of post-error claim results.
 NoAdmitAfterError == ~admitAfterErr

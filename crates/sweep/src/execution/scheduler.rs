@@ -124,9 +124,17 @@ async fn try_claim<L, ClaimFut, PageFut>(
             Err(error) => state.fail(error),
             Ok(_) if state.failed() => break,
             Ok(leases) => {
-                state.record_claim(leases.is_empty() && in_flight.len() == before);
+                let no_completion = in_flight.len() == before;
+                state.record_claim(leases.is_empty() && no_completion);
+                // Start the next store request alongside the first batch. If a
+                // ready claim keeps winning select, give those pages (including
+                // woken continuations) a turn before claiming yet another batch.
+                let poll_pages = before > 0 && no_completion && !leases.is_empty();
                 for lease in leases {
                     in_flight.push(process(lease));
+                }
+                if poll_pages {
+                    drain_ready(in_flight, state, completed);
                 }
             }
         }
@@ -182,3 +190,6 @@ mod ready;
 #[cfg(test)]
 #[path = "scheduler/tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "scheduler/writer_handoff.rs"]
+mod writer_handoff;

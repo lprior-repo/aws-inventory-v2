@@ -2,7 +2,7 @@ use super::{SweepError, SweepSummary, run};
 use std::cell::{Cell, RefCell};
 
 #[tokio::test]
-async fn ready_pages_refill_with_one_batched_claim() -> Result<(), SweepError> {
+async fn ready_pages_refill_with_one_batched_claim() {
     let next = &Cell::new(0_u16);
     let claims = &RefCell::new(Vec::new());
     let completions = &RefCell::new(Vec::new());
@@ -25,16 +25,161 @@ async fn ready_pages_refill_with_one_batched_claim() -> Result<(), SweepError> {
         },
         |remaining| completions.borrow_mut().push(remaining),
     )
-    .await?;
-    assert_eq!(summary.resource_writes, 16);
+    .await;
+    assert!(
+        matches!(&summary, Ok(page) if page.resource_writes == 16),
+        "{summary:?}"
+    );
     assert_eq!(*claims.borrow(), vec![8, 8, 8]);
     let expected: Vec<_> = (0..8).rev().chain((0..8).rev()).collect();
     assert_eq!(*completions.borrow(), expected);
-    Ok(())
 }
 
 #[tokio::test]
-async fn cancellation_during_ready_drain_stops_refill() -> Result<(), SweepError> {
+async fn ready_page_is_polled_before_immediate_claims_exhaust_the_queue() {
+    let claims = &Cell::new(0_usize);
+    let first_poll_after_claims = &Cell::new(None);
+    let summary = run(
+        8,
+        || true,
+        |_| {
+            let call = claims.get();
+            claims.set(call.saturating_add(1));
+            async move {
+                if call < 4 {
+                    Ok(vec![call])
+                } else {
+                    Ok(Vec::new())
+                }
+            }
+        },
+        |_| async {
+            if first_poll_after_claims.get().is_none() {
+                first_poll_after_claims.set(Some(claims.get()));
+            }
+            Ok(SweepSummary {
+                resource_writes: 1,
+                ..SweepSummary::default()
+            })
+        },
+        |_| {},
+    )
+    .await;
+
+    assert!(
+        matches!(&summary, Ok(page) if page.resource_writes == 4),
+        "{summary:?}"
+    );
+    assert!(
+        first_poll_after_claims
+            .get()
+            .is_some_and(|count| count <= 2),
+        "first page was not polled until the immediate claim stream drained: {first_poll_after_claims:?}"
+    );
+    assert_eq!(claims.get(), 5, "four work batches and one empty claim");
+}
+
+#[tokio::test]
+async fn continuation_woken_by_next_claim_is_polled_before_queue_exhaustion() {
+    let claims = &Cell::new(0_usize);
+    let first_started = &tokio::sync::Notify::new();
+    let continuation_ready = &tokio::sync::Notify::new();
+    let continuation_poll_after_claims = &Cell::new(None);
+
+    let summary = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        run(
+            8,
+            || true,
+            |_| {
+                let call = claims.get();
+                claims.set(call.saturating_add(1));
+                async move {
+                    match call {
+                        0 => Ok(vec![0_usize]),
+                        1 => {
+                            first_started.notified().await;
+                            continuation_ready.notify_one();
+                            Ok(vec![1_usize])
+                        }
+                        2 => Ok(vec![2_usize]),
+                        3 => Ok(vec![3_usize]),
+                        _ => Ok(Vec::new()),
+                    }
+                }
+            },
+            |lease| async move {
+                if lease == 0 {
+                    let notified = continuation_ready.notified();
+                    tokio::pin!(notified);
+                    notified.as_mut().enable();
+                    first_started.notify_one();
+                    notified.await;
+                    continuation_poll_after_claims.set(Some(claims.get()));
+                }
+                Ok(SweepSummary {
+                    resource_writes: 1,
+                    ..SweepSummary::default()
+                })
+            },
+            |_| {},
+        ),
+    )
+    .await;
+    assert!(
+        summary.is_ok(),
+        "continuation was not polled before scheduler timeout"
+    );
+
+    assert!(
+        matches!(&summary, Ok(Ok(page)) if page.resource_writes == 4),
+        "{summary:?}"
+    );
+    assert!(
+        continuation_poll_after_claims
+            .get()
+            .is_some_and(|count| count <= 3),
+        "continuation was not polled promptly after its wake: {continuation_poll_after_claims:?}"
+    );
+    assert_eq!(claims.get(), 5, "four work batches and one empty claim");
+}
+
+#[tokio::test]
+async fn cancellation_during_claim_drain_settles_both_batches_without_refilling() {
+    let claims = &Cell::new(0_usize);
+    let settled = &RefCell::new(Vec::new());
+    let summary = run(
+        crate::execution::shared::scheduler_width(None),
+        || settled.borrow().is_empty(),
+        |_| {
+            let batch = claims.get();
+            claims.set(batch.saturating_add(1));
+            async move {
+                if batch >= 2 {
+                    return Err(SweepError::Operation("claim after ready cancellation"));
+                }
+                Ok(vec![batch])
+            }
+        },
+        |_| async {
+            Ok(SweepSummary {
+                resource_writes: 1,
+                ..SweepSummary::default()
+            })
+        },
+        |remaining| settled.borrow_mut().push(remaining),
+    )
+    .await;
+    assert_eq!(claims.get(), 2);
+    assert_eq!(*settled.borrow(), [1, 0]);
+    assert!(
+        matches!(&summary, Ok(page) if page.resource_writes == 2),
+        "{summary:?}"
+    );
+}
+
+#[tokio::test]
+async fn cancellation_during_ready_drain_stops_refill() {
     let next = &Cell::new(0_u16);
     let cancelled = &Cell::new(false);
     let completed = &Cell::new(0_u16);
@@ -63,11 +208,13 @@ async fn cancellation_during_ready_drain_stops_refill() -> Result<(), SweepError
             }
         },
     )
-    .await?;
-    assert_eq!(summary.resource_writes, 8);
+    .await;
+    assert!(
+        matches!(&summary, Ok(page) if page.resource_writes == 8),
+        "{summary:?}"
+    );
     assert_eq!(completed.get(), 8);
     assert_eq!(claims.get(), 1);
-    Ok(())
 }
 
 #[tokio::test]
@@ -135,7 +282,7 @@ async fn verify_failed_refill(initial: &[u8]) -> Result<(), SweepError> {
             || true,
             |limit| {
                 let call = claims.get();
-                claims.set(call + 1);
+                claims.set(call.saturating_add(1));
                 async move {
                     match call {
                         0 => {
@@ -164,7 +311,7 @@ async fn verify_failed_refill(initial: &[u8]) -> Result<(), SweepError> {
                 }
             },
             |_| {
-                let count = completed.get() + 1;
+                let count = completed.get().saturating_add(1);
                 completed.set(count);
                 if count == initial.len() {
                     recorded.notify_one();
@@ -185,36 +332,62 @@ async fn verify_failed_refill(initial: &[u8]) -> Result<(), SweepError> {
 }
 
 #[tokio::test]
-async fn standalone_admits_all_ready_work_across_claim_batches() -> Result<(), SweepError> {
+async fn standalone_admits_all_ready_work_across_claim_batches() {
     const READY: u16 = 4_097;
     let issued = &Cell::new(0_u16);
     let admitted = &Cell::new(0_u16);
+    let completed = &Cell::new(0_u16);
+    let all_admitted = &tokio::sync::Notify::new();
     let width = crate::execution::shared::scheduler_width(None);
-    let summary = run(
-        width,
-        || true,
-        |limit| {
-            assert_eq!(limit, 256);
-            let start = issued.get();
-            let end = start.saturating_add(limit).min(READY);
-            issued.set(end);
-            async move { Ok((start..end).collect()) }
-        },
-        |_| {
-            admitted.set(admitted.get().saturating_add(1));
-            async {
-                // Ready claims win the biased select over these completions.
-                // A page or socket ceiling would start draining too soon.
-                assert_eq!(admitted.get(), READY);
-                Ok(SweepSummary {
-                    resource_writes: 1,
-                    ..SweepSummary::default()
-                })
-            }
-        },
-        |_| {},
+    let summary = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        run(
+            width,
+            || true,
+            |limit| {
+                assert_eq!(limit, 256);
+                let start = issued.get();
+                let end = start.saturating_add(limit).min(READY);
+                issued.set(end);
+                async move { Ok((start..end).collect()) }
+            },
+            |_| {
+                admitted.set(admitted.get().saturating_add(1));
+                if admitted.get() == READY {
+                    all_admitted.notify_waiters();
+                }
+                async {
+                    loop {
+                        let notified = all_admitted.notified();
+                        tokio::pin!(notified);
+                        notified.as_mut().enable();
+                        if admitted.get() == READY {
+                            break;
+                        }
+                        notified.await;
+                    }
+                    completed.set(completed.get().saturating_add(1));
+                    // Every page may be polled early, but none may complete
+                    // until the unbounded standalone queue has been admitted.
+                    assert_eq!(admitted.get(), READY);
+                    Ok(SweepSummary {
+                        resource_writes: 1,
+                        ..SweepSummary::default()
+                    })
+                }
+            },
+            |_| {},
+        ),
     )
-    .await?;
-    assert_eq!(summary.resource_writes, u64::from(READY));
-    Ok(())
+    .await;
+    assert!(
+        summary.is_ok(),
+        "standalone admission cap blocked complete queue"
+    );
+    assert!(
+        matches!(&summary, Ok(Ok(page)) if page.resource_writes == u64::from(READY)),
+        "{summary:?}"
+    );
+    assert_eq!(admitted.get(), READY);
+    assert_eq!(completed.get(), READY);
 }

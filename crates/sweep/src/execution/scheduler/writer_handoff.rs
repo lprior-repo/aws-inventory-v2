@@ -1,10 +1,9 @@
-use super::{SweepError, SweepSummary, run};
+use super::{SweepSummary, run};
 use std::{cell::Cell, time::Duration};
 use tokio::sync::{Mutex, Notify};
 
 #[tokio::test(start_paused = true)]
-async fn given_an_in_flight_page_owns_the_writer_when_a_claim_waits_then_both_complete()
--> Result<(), SweepError> {
+async fn given_an_in_flight_page_owns_the_writer_when_a_claim_waits_then_both_complete() {
     let writer = &Mutex::new(());
     let page_has_writer = &Notify::new();
     let claim_waiting = &Notify::new();
@@ -48,8 +47,10 @@ async fn given_an_in_flight_page_owns_the_writer_when_a_claim_waits_then_both_co
             |_| {},
         ),
     )
-    .await
-    .map_err(|_| SweepError::Operation("claim and page stalled on the same writer"))??;
-    assert_eq!(summary.resource_writes, 3);
-    Ok(())
+    .await;
+    assert!(summary.is_ok(), "claim and page stalled on the same writer");
+    assert!(
+        matches!(&summary, Ok(Ok(page)) if page.resource_writes == 3),
+        "{summary:?}"
+    );
 }
