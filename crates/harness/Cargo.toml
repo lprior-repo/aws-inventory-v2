@@ -51,6 +51,11 @@ runtime = [
 ]
 native-graph-integration = ["runtime"]
 native-emulator-tests = ["runtime"]
+ec2-benchmark = ["dep:tokio", "dep:aws-config", "aws-config/credentials-login"]
+
+[[example]]
+name = "ec2_group_shards"
+required-features = ["ec2-benchmark"]
 
 [[test]]
 name = "integration"
