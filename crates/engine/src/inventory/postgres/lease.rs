@@ -95,11 +95,16 @@ impl PgStore {
         let mut tx = self.pool.begin().await?;
         authorize(&mut tx, sweep, guard).await?;
         let mut leases = claim_rows(&mut tx, sweep, lease_ms, i64::from(limit), guard).await?;
-        leases.sort_unstable_by(|left, right| left.scope().cmp(right.scope()));
-        if with_depth {
-            populate_depth(&mut tx, leases.first_mut()).await?;
-        }
+        let pending_work = if with_depth {
+            populate_depth(&mut tx, sweep, !leases.is_empty()).await?
+        } else {
+            None
+        };
         tx.commit().await?;
+        leases.sort_unstable_by(|left, right| left.scope().cmp(right.scope()));
+        if let (Some(pending_work), Some(first)) = (pending_work, leases.first_mut()) {
+            first.pending_work = Some(pending_work);
+        }
         Ok(leases)
     }
 
@@ -125,8 +130,11 @@ impl PgStore {
         authorize(&mut tx, sweep, guard).await?;
         let rows = claim_rows(&mut tx, sweep, lease_ms, 1, guard).await?;
         let mut lease = rows.into_iter().next();
-        populate_depth(&mut tx, lease.as_mut()).await?;
+        let pending_work = populate_depth(&mut tx, sweep, lease.is_some()).await?;
         tx.commit().await?;
+        if let (Some(pending_work), Some(lease)) = (pending_work, lease.as_mut()) {
+            lease.pending_work = Some(pending_work);
+        }
         Ok(lease)
     }
 }
@@ -178,19 +186,20 @@ async fn claim_rows(
 
 async fn populate_depth(
     tx: &mut Transaction<'_, Postgres>,
-    lease: Option<&mut WorkLease>,
-) -> Result<(), StoreError> {
-    let Some(lease) = lease else {
-        return Ok(());
-    };
+    sweep: &SweepId,
+    has_lease: bool,
+) -> Result<Option<u64>, StoreError> {
+    if !has_lease {
+        return Ok(None);
+    }
     let count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM work_queue WHERE sweep_id=$1 AND state IN(0,1)")
-            .bind(lease.sweep.as_str())
+            .bind(sweep.as_str())
             .fetch_one(&mut **tx)
             .await?;
-    lease.pending_work =
-        Some(u64::try_from(count).map_err(|_| StoreError::Invalid("negative queue depth"))?);
-    Ok(())
+    Ok(Some(u64::try_from(count).map_err(|_| {
+        StoreError::Invalid("negative queue depth")
+    })?))
 }
 
 // Keep validation of the legacy clock argument without using it for eligibility.
