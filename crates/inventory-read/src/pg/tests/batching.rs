@@ -158,6 +158,7 @@ async fn postgres_given_five_hundred_rows_over_three_kinds_when_paging_then_stat
     probes::reset_queries();
     let rows = snapshot.page_rows(&filter, request()).await?;
     assert_eq!(rows.rows.len(), 500);
+    assert_eq!(rows.total_matching, 500);
     assert!(
         rows.rows
             .iter()
@@ -177,7 +178,20 @@ async fn postgres_given_five_hundred_rows_over_three_kinds_when_paging_then_stat
             },
         )
         .await?;
+    assert_eq!(first.total_matching, 500);
     let after = first.next.ok_or("missing keyset continuation")?;
+    let last = snapshot
+        .page_rows(
+            &filter,
+            PageRequest {
+                limit: 499,
+                after: Some(after.clone()),
+            },
+        )
+        .await?;
+    assert_eq!(last.rows.len(), 1);
+    assert_eq!(last.total_matching, 500);
+    assert_eq!(last.next, None);
     probes::reset_queries();
     let tail = snapshot
         .page_row_slice(

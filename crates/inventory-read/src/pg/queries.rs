@@ -479,19 +479,21 @@ fn decode_edge(row: PgRow) -> Result<GraphEdge, StoreError> {
     })
 }
 
+const OUTGOING: (&str, &str) = (
+    "(from_account,from_region,from_kind,from_id)",
+    "to_account,to_region,to_kind,to_id,relation,source",
+);
+const INCOMING: (&str, &str) = (
+    "(to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\")",
+    "from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\"",
+);
+
 pub(super) async fn fetch_outgoing_edges(
     tx: &mut Transaction<'_, Postgres>,
     node: &GraphNode,
     limit: usize,
 ) -> Result<(Vec<GraphEdge>, bool), StoreError> {
-    fetch_endpoint_edges(
-        tx,
-        node,
-        limit,
-        "(from_account,from_region,from_kind,from_id)",
-        "to_account,to_region,to_kind,to_id,relation,source",
-    )
-    .await
+    fetch_endpoint_edges(tx, node, limit, OUTGOING).await
 }
 
 pub(super) async fn fetch_incoming_edges(
@@ -499,14 +501,7 @@ pub(super) async fn fetch_incoming_edges(
     node: &GraphNode,
     limit: usize,
 ) -> Result<(Vec<GraphEdge>, bool), StoreError> {
-    fetch_endpoint_edges(
-        tx,
-        node,
-        limit,
-        "(to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\")",
-        "from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\"",
-    )
-    .await
+    fetch_endpoint_edges(tx, node, limit, INCOMING).await
 }
 
 #[cfg(test)]
@@ -535,8 +530,7 @@ async fn fetch_endpoint_edges(
     tx: &mut Transaction<'_, Postgres>,
     node: &GraphNode,
     limit: usize,
-    endpoint: &str,
-    order: &str,
+    (endpoint, order): (&str, &str),
 ) -> Result<(Vec<GraphEdge>, bool), StoreError> {
     let mut builder = sqlx::QueryBuilder::<Postgres>::new("SELECT * FROM inventory.edges WHERE ");
     builder
@@ -554,6 +548,62 @@ async fn fetch_endpoint_edges(
             .collect::<Result<_, _>>()?,
         has_more,
     ))
+}
+
+// Limit each endpoint before combining results. The outer sort is required even
+// when the planner happens to keep nested-loop input and index order.
+pub(super) async fn fetch_frontier(
+    tx: &mut Transaction<'_, Postgres>,
+    nodes: &[GraphNode],
+    limit: usize,
+    direction: EdgeDirection,
+) -> Result<Vec<(Vec<GraphEdge>, bool)>, StoreError> {
+    let (endpoint, order) = match direction {
+        EdgeDirection::Outgoing => OUTGOING,
+        EdgeDirection::Incoming => INCOMING,
+    };
+    let mut pages = vec![(Vec::new(), false); nodes.len()];
+    if nodes.is_empty() {
+        return Ok(pages);
+    }
+    if let [node] = nodes {
+        return Ok(vec![
+            fetch_endpoint_edges(tx, node, limit, (endpoint, order)).await?,
+        ]);
+    }
+    let mut builder = sqlx::QueryBuilder::<Postgres>::new(
+        "SELECT n.ord, e.* FROM unnest($1::text[], $2::text[], $3::text[], $4::text[])
+         WITH ORDINALITY AS n(acct, region, kind, id, ord)
+         CROSS JOIN LATERAL (SELECT * FROM inventory.edges WHERE ",
+    );
+    builder
+        .push(endpoint)
+        .push("=(n.acct,n.region,n.kind,n.id) ORDER BY ")
+        .push(order)
+        .push(" LIMIT $5) e ORDER BY n.ord, ")
+        .push(order);
+    let rows = builder
+        .build()
+        .bind(nodes.iter().map(|n| n.account.as_str()).collect::<Vec<_>>())
+        .bind(nodes.iter().map(|n| n.region.as_str()).collect::<Vec<_>>())
+        .bind(nodes.iter().map(|n| n.kind.as_str()).collect::<Vec<_>>())
+        .bind(nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>())
+        .bind(page_limit(limit)?)
+        .fetch_all(&mut **tx)
+        .await?;
+    for row in rows {
+        let index = usize::try_from(unsigned(&row, "ord")?)
+            .ok()
+            .and_then(|ordinal| ordinal.checked_sub(1))
+            .ok_or(StoreError::StoredRow)?;
+        let (edges, more) = pages.get_mut(index).ok_or(StoreError::StoredRow)?;
+        if edges.len() == limit {
+            *more = true;
+        } else {
+            edges.push(decode_edge(row)?);
+        }
+    }
+    Ok(pages)
 }
 
 pub(super) fn unsigned(row: &PgRow, column: &str) -> Result<u64, StoreError> {

@@ -1,12 +1,12 @@
 use crate::ViewError;
 
 use inventory_core::inventory::ResourceKey;
-use inventory_read::model::GraphEdge;
 use inventory_read::model::{
     DatabaseCounts, EdgePage, EdgePageRequest, GraphNode, LodSummary, PageRequest, ResourceFilter,
     ResourcePage, ResourceRow, ResourceRowPage, ResourceRowSlice, ScopeFreshnessQuery,
     ScopeFreshnessReport, StoredResource,
 };
+use inventory_read::model::{EdgeDirection, GraphEdge};
 use inventory_read::{StoreError, pg};
 
 pub struct Database {
@@ -95,6 +95,17 @@ impl Database {
 }
 
 impl DatabaseSnapshot {
+    /// One ordered page and truncation flag for every input, including missing
+    /// and repeated nodes. Accepts up to 16 nodes with up to 100 edges each.
+    pub async fn edge_frontier(
+        &mut self,
+        nodes: &[GraphNode],
+        limit: usize,
+        direction: EdgeDirection,
+    ) -> Result<Vec<(Vec<GraphEdge>, bool)>, ViewError> {
+        Ok(self.inner.edge_frontier(nodes, limit, direction).await?)
+    }
+
     pub async fn finish(self) -> Result<(), ViewError> {
         Ok(self.inner.finish().await?)
     }

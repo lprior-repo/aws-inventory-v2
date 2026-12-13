@@ -13,6 +13,20 @@ fn validate_bounded_edge_limit(limit: usize) -> Result<(), StoreError> {
 }
 
 impl Snapshot {
+    /// One ordered page and truncation flag for every input, including missing
+    /// and repeated nodes. Accepts up to 16 nodes with up to 100 edges each.
+    pub async fn edge_frontier(
+        &mut self,
+        nodes: &[GraphNode],
+        limit: usize,
+        direction: EdgeDirection,
+    ) -> Result<Vec<(Vec<GraphEdge>, bool)>, StoreError> {
+        if nodes.len() > FRONTIER_BATCH || !(1..=100).contains(&limit) {
+            return Err(StoreError::PageLimit);
+        }
+        super::queries::fetch_frontier(&mut self.tx, nodes, limit, direction).await
+    }
+
     pub async fn finish(self) -> Result<(), StoreError> {
         self.tx.commit().await?;
         Ok(())
@@ -50,8 +64,15 @@ impl Snapshot {
         filter: &ResourceFilter,
         request: PageRequest,
     ) -> Result<ResourceRowPage, StoreError> {
+        let first = request.after.is_none();
         let page = self.page_row_slice(filter, request).await?;
-        let total_matching = count_filtered(&mut self.tx, filter).await?;
+        // An untruncated first page without a continuation already contains
+        // every match in the snapshot, including when the result is empty.
+        let total_matching = if first && page.next.is_none() && !page.truncated {
+            u64::try_from(page.rows.len()).map_err(|_| StoreError::StoredRow)?
+        } else {
+            count_filtered(&mut self.tx, filter).await?
+        };
         Ok(ResourceRowPage {
             rows: page.rows,
             next: page.next,

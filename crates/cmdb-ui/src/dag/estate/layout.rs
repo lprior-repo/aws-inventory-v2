@@ -144,8 +144,18 @@ fn hit_cell_bounds(x: f32, y: f32, reach: f64) -> Option<(i32, i32, i32, i32)> {
     let max_x = hit_axis_cell_f64(f64::from(x) + reach)?;
     let min_y = hit_axis_cell_f64(f64::from(y) - reach)?;
     let max_y = hit_axis_cell_f64(f64::from(y) + reach)?;
-    let width = usize::try_from(i64::from(max_x) - i64::from(min_x) + 1).ok()?;
-    let height = usize::try_from(i64::from(max_y) - i64::from(min_y) + 1).ok()?;
+    let width = usize::try_from(
+        i64::from(max_x)
+            .checked_sub(i64::from(min_x))?
+            .checked_add(1)?,
+    )
+    .ok()?;
+    let height = usize::try_from(
+        i64::from(max_y)
+            .checked_sub(i64::from(min_y))?
+            .checked_add(1)?,
+    )
+    .ok()?;
     (width.saturating_mul(height) <= MAX_HIT_QUERY_CELLS).then_some((min_x, max_x, min_y, max_y))
 }
 
@@ -932,9 +942,7 @@ fn pack_spatial(radii: &[f64]) -> Option<Vec<[f64; 2]>> {
             free_spot_spatial(&placed, &cells, cell_size, first, radius)
         });
         let centre = centre.unwrap_or_else(|| beyond(&placed, radius));
-        let Some(cell) = pack_cell(centre, cell_size) else {
-            return None;
-        };
+        let cell = pack_cell(centre, cell_size)?;
         cells.entry(cell).or_default().push(placed.len());
         placed.push((centre, radius));
     }

@@ -1,4 +1,5 @@
-use std::collections::{HashSet, VecDeque};
+use inventory_read::model::{EdgeDirection, FRONTIER_BATCH};
+use std::collections::HashSet;
 use std::fmt::Write;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
@@ -163,37 +164,43 @@ async fn trace(database: &str, root: &GraphNode) -> Result<ImpactReport, String>
         return Err("The starting resource no longer exists in this inventory snapshot".to_owned());
     }
     let mut seen = HashSet::from([root_key]);
-    let mut frontier = VecDeque::from([(root.clone(), 0_usize)]);
+    let mut frontier = vec![root.clone()];
     let mut witnesses = Vec::new();
     let mut hops = [0_usize; MAX_HOPS];
     let mut limited = false;
-    'traverse: while let Some((node, depth)) = frontier.pop_front() {
-        let Some(layer) = hops.get_mut(depth) else {
-            continue;
-        };
-        let (edges, more) = snapshot
-            .incoming_edges(&node, MAX_EDGES_PER_NODE)
-            .await
-            .map_err(|error| error.to_string())?;
-        limited |= more;
-        for edge in edges {
-            let from = edge
-                .from
-                .resource_key()
-                .map_err(|error| error.to_string())?;
-            if seen.contains(&from) {
-                continue;
-            }
-            if witnesses.len() >= MAX_DEPENDENTS {
-                limited = true;
-                break 'traverse;
-            }
-            seen.insert(from);
-            *layer = layer.saturating_add(1);
-            let distance = depth.saturating_add(1);
-            frontier.push_back((edge.from.clone(), distance));
-            witnesses.push((distance, edge));
+    'traverse: for (depth, layer) in hops.iter_mut().enumerate() {
+        if frontier.is_empty() {
+            break;
         }
+        let mut next = Vec::new();
+        for group in frontier.chunks(FRONTIER_BATCH) {
+            let pages = snapshot
+                .edge_frontier(group, MAX_EDGES_PER_NODE, EdgeDirection::Incoming)
+                .await
+                .map_err(|error| error.to_string())?;
+            for (edges, more) in pages {
+                limited |= more;
+                for edge in edges {
+                    let from = edge
+                        .from
+                        .resource_key()
+                        .map_err(|error| error.to_string())?;
+                    if seen.contains(&from) {
+                        continue;
+                    }
+                    if witnesses.len() >= MAX_DEPENDENTS {
+                        limited = true;
+                        break 'traverse;
+                    }
+                    seen.insert(from);
+                    *layer = layer.saturating_add(1);
+                    let distance = depth.saturating_add(1);
+                    next.push(edge.from.clone());
+                    witnesses.push((distance, edge));
+                }
+            }
+        }
+        frontier = next;
     }
 
     let describe =

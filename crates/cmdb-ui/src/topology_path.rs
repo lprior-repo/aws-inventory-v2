@@ -1,4 +1,5 @@
-use std::collections::{HashMap, VecDeque};
+use inventory_read::model::{EdgeDirection, FRONTIER_BATCH};
+use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
@@ -208,37 +209,42 @@ async fn trace(database: &str, from: &GraphNode, to: &GraphNode) -> Result<PathR
         return Err("The start or target no longer exists in this inventory snapshot".to_owned());
     }
     let mut discovered = HashMap::from([(source.clone(), None)]);
-    let mut pending = VecDeque::from([(source, 0_u8)]);
+    let mut frontier = vec![from.clone()];
     let mut limited = false;
-    'traversal: while !discovered.contains_key(&target) {
-        let Some((current, depth)) = pending.pop_front() else {
+    'traversal: for _ in 0..MAX_HOPS {
+        if frontier.is_empty() || discovered.contains_key(&target) {
             break;
-        };
-        if depth >= MAX_HOPS {
-            limited = true;
-            continue;
         }
-        let (edges, more) = snapshot
-            .outgoing_edges(&GraphNode::from(&current), MAX_BRANCH)
-            .await
-            .map_err(|error| error.to_string())?;
-        limited |= more;
-        for edge in edges {
-            let neighbor = edge.to.resource_key().map_err(|error| error.to_string())?;
-            if discovered.contains_key(&neighbor) {
-                continue;
-            }
-            if discovered.len() >= MAX_RESOURCES {
-                limited = true;
-                break;
-            }
-            let found = neighbor == target;
-            pending.push_back((neighbor.clone(), depth.saturating_add(1)));
-            discovered.insert(neighbor, Some(edge));
-            if found {
-                break 'traversal;
+        let mut next = Vec::new();
+        for group in frontier.chunks(FRONTIER_BATCH) {
+            let pages = snapshot
+                .edge_frontier(group, MAX_BRANCH, EdgeDirection::Outgoing)
+                .await
+                .map_err(|error| error.to_string())?;
+            for (edges, more) in pages {
+                limited |= more;
+                for edge in edges {
+                    let neighbor = edge.to.resource_key().map_err(|error| error.to_string())?;
+                    if discovered.contains_key(&neighbor) {
+                        continue;
+                    }
+                    if discovered.len() >= MAX_RESOURCES {
+                        limited = true;
+                        break;
+                    }
+                    let found = neighbor == target;
+                    next.push(edge.to.clone());
+                    discovered.insert(neighbor, Some(edge));
+                    if found {
+                        break 'traversal;
+                    }
+                }
             }
         }
+        frontier = next;
+    }
+    if !frontier.is_empty() && !discovered.contains_key(&target) {
+        limited = true;
     }
     if discovered.contains_key(&target) {
         let edges = path_edges(target, &discovered)?;
@@ -657,6 +663,72 @@ mod tests {
             assert!(
                 evidence.contains("[model]"),
                 "evidence cites provenance: {evidence}"
+            );
+            fixture.finish().await
+        })
+    }
+
+    #[test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+    fn frontier_batches_preserve_tie_order_and_depth_cutoff() -> TestResult {
+        supervised_async(|| async {
+            let fixture = fixtures::Fixture::new().await?;
+            let ids: Vec<_> = (0..=FRONTIER_BATCH)
+                .map(|i| format!("branch-{i:02}"))
+                .collect();
+            let mut rows: Vec<_> = ids.iter().map(|id| (id.as_str(), id.as_str())).collect();
+            rows.push(("start", "Start"));
+            for id in ["tie", "unique", "a", "b", "c", "d", "e"] {
+                rows.push((id, id));
+            }
+            let edge = |from: &str, to: &str| {
+                fixtures::edge(
+                    &endpoint(from).node,
+                    &endpoint(to).node,
+                    "references",
+                    "model",
+                )
+            };
+            let mut edges: Vec<_> = ids.iter().rev().map(|id| edge("start", id)).collect();
+            edges.extend([
+                edge("branch-16", "tie"),
+                edge("branch-15", "tie"),
+                edge("branch-16", "unique"),
+                edge("unique", "a"),
+                edge("a", "b"),
+                edge("b", "c"),
+                edge("c", "d"),
+                edge("d", "e"),
+            ]);
+            fixture
+                .commit(
+                    "topo-path-frontier",
+                    fixtures::ACCOUNT,
+                    fixtures::REGION,
+                    &rows,
+                    &edges,
+                    1,
+                )
+                .await?;
+            let mut path = TopologyPath::default();
+            both(&mut path, endpoint("start"), endpoint("tie"));
+            assert_eq!(
+                finished(&mut path, fixture.url()),
+                "Directed path found · 2 hops"
+            );
+            assert_eq!(
+                path.chain(),
+                "start  — references →  branch-15  — references →  tie"
+            );
+            both(&mut path, endpoint("start"), endpoint("d"));
+            assert_eq!(
+                finished(&mut path, fixture.url()),
+                "Directed path found · 6 hops"
+            );
+            both(&mut path, endpoint("start"), endpoint("e"));
+            assert_eq!(
+                finished(&mut path, fixture.url()),
+                "No directed path found before reaching the search limits"
             );
             fixture.finish().await
         })

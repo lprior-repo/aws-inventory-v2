@@ -75,7 +75,7 @@ fn update_dag(
     ui: &WidgetRef,
     cx: &mut Cx,
     graph: &Graph,
-    filtered: Option<crate::map_filter::Filtered<'_>>,
+    filtered: Option<crate::data::FilteredGraph<'_>>,
     selected: Option<&str>,
     evidence: bool,
 ) -> (usize, usize) {

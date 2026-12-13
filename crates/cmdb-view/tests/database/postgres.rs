@@ -228,6 +228,35 @@ async fn postgres_given_many_incoming_edges_when_reading_bounded_set_then_direct
             ("source-b", "sink", "replica", "reviewed"),
         ]
     );
+    use inventory_read::model::{EdgeDirection, FRONTIER_BATCH};
+    let source = pg::node("111111111111", "us-east-1", 0, "source-b");
+    let missing = pg::node("111111111111", "global", 1, "absent");
+    let nodes = [source, target.clone(), missing, target.clone()];
+    for direction in [EdgeDirection::Incoming, EdgeDirection::Outgoing] {
+        let batch = snapshot.edge_frontier(&nodes, 2, direction).await?;
+        assert_eq!(batch.len(), nodes.len());
+        for (node, actual) in nodes.iter().zip(batch) {
+            let expected = match direction {
+                EdgeDirection::Incoming => snapshot.incoming_edges(node, 2).await?,
+                EdgeDirection::Outgoing => snapshot.outgoing_edges(node, 2).await?,
+            };
+            assert_eq!(actual, expected);
+        }
+        assert!(snapshot.edge_frontier(&[], 2, direction).await?.is_empty());
+        assert!(snapshot.edge_frontier(&nodes, 0, direction).await.is_err());
+        assert!(
+            snapshot
+                .edge_frontier(&nodes, 101, direction)
+                .await
+                .is_err()
+        );
+        assert!(
+            snapshot
+                .edge_frontier(&vec![target.clone(); FRONTIER_BATCH + 1], 2, direction)
+                .await
+                .is_err()
+        );
+    }
     snapshot.finish().await?;
     drop(db);
     fixture.finish().await
