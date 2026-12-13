@@ -61,6 +61,7 @@ impl Fixture {
         })
     }
 
+    // Omitting --region exercises discovery of both regional scopes.
     fn spawn(&self, peer: &Peer, resume: bool) -> Result<Child> {
         self.spawn_with(peer, if resume { &["--resume"] } else { &[] })
     }
@@ -383,7 +384,9 @@ async fn serve_connection(
         // closes its socket, so both discovery and collection must reconnect.
         let mut record = [0_u8];
         ensure!(stream.peek(&mut record).await? == 1 && record == [22]);
-        tokio::time::sleep(Duration::from_millis(3_250)).await;
+        // Cross both the three-second setup default and Smithy's five-second
+        // stall grace, while staying inside the requested ten-second window.
+        tokio::time::sleep(Duration::from_millis(7_250)).await;
     }
     let mut tls = acceptor.accept(stream).await?;
     let request = read_request(&mut tls).await?;

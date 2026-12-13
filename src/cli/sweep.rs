@@ -40,7 +40,7 @@ pub struct SweepArgs {
     #[arg(
         long,
         value_parser = clap::value_parser!(u64).range(1..=30_000),
-        help = "Combined DNS, TCP and TLS setup deadline in milliseconds (1 to 30000, default 3000). The 30-second operation deadline still applies"
+        help = "Combined DNS, TCP and TLS setup deadline in milliseconds (1 to 30000, default 3000). Values above 5000 also extend the default SDK upload and download stall grace. The 30-second operation deadline still applies"
     )]
     pub connect_timeout_ms: Option<u64>,
     #[arg(

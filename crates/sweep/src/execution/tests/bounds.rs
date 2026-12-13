@@ -140,6 +140,41 @@ fn default_idle_pool_size_is_independent_of_machine_connection_capacity() -> Tes
     Ok(())
 }
 
+#[test]
+fn standalone_setup_deadline_extends_only_the_default_stream_grace() -> TestResult {
+    use aws_types::{SdkConfig, sdk_config::StalledStreamProtectionConfig};
+    for timeout in [None, Some(Duration::from_secs(5))] {
+        let sdk = collection::standalone_sdk_config(SdkConfig::builder().build(), timeout);
+        assert!(sdk.stalled_stream_protection().is_none());
+    }
+    let timeout = Duration::from_millis(5_001);
+    let sdk = collection::standalone_sdk_config(SdkConfig::builder().build(), Some(timeout));
+    let policy = sdk
+        .stalled_stream_protection()
+        .ok_or("missing stall policy")?;
+    assert!(policy.upload_enabled() && policy.download_enabled());
+    assert_eq!(policy.grace_period(), timeout);
+    for custom in [
+        StalledStreamProtectionConfig::disabled(),
+        StalledStreamProtectionConfig::enabled()
+            .upload_enabled(false)
+            .grace_period(Duration::from_secs(2))
+            .build(),
+    ] {
+        let sdk = SdkConfig::builder()
+            .stalled_stream_protection(custom.clone())
+            .build();
+        let bound = collection::standalone_sdk_config(sdk, Some(timeout));
+        let policy = bound
+            .stalled_stream_protection()
+            .ok_or("lost custom policy")?;
+        assert_eq!(policy.upload_enabled(), custom.upload_enabled());
+        assert_eq!(policy.download_enabled(), custom.download_enabled());
+        assert_eq!(policy.grace_period(), custom.grace_period());
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn standalone_setup_deadline_is_independent_of_idle_reuse_and_admission() -> TestResult {
     let settings = SweepConfig {

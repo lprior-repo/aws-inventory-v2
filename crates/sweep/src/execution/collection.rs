@@ -37,6 +37,29 @@ pub(super) struct ResourcesOptions {
 pub struct StandaloneTransport {
     config: SweepConfig,
     http_client: SharedHttpClient,
+    connect_timeout: Option<Duration>,
+}
+
+// Smithy starts monitoring the upload *before* the connector finishes TLS.
+// Its default five-second grace can otherwise expire inside an explicitly
+// longer setup window. Preserve caller-specified policies, including opt-outs.
+pub(super) fn standalone_sdk_config(
+    sdk: aws_types::SdkConfig,
+    connect_timeout: Option<Duration>,
+) -> aws_types::SdkConfig {
+    use aws_types::sdk_config::StalledStreamProtectionConfig;
+    let Some(timeout) = connect_timeout.filter(|t| *t > Duration::from_secs(5)) else {
+        return sdk;
+    };
+    if sdk.stalled_stream_protection().is_some() {
+        return sdk;
+    }
+    let protection = StalledStreamProtectionConfig::enabled()
+        .grace_period(timeout)
+        .build();
+    sdk.to_builder()
+        .stalled_stream_protection(protection)
+        .build()
 }
 
 impl StandaloneTransport {
@@ -56,6 +79,7 @@ impl StandaloneTransport {
         Ok(Self {
             config,
             http_client,
+            connect_timeout,
         })
     }
 
@@ -67,10 +91,12 @@ impl StandaloneTransport {
         let Self {
             config,
             http_client,
+            connect_timeout,
         } = self;
         let resources = Resources::build(
             &config,
             credentials,
+            standalone_sdk_config(credentials.sdk_config(), connect_timeout),
             ResourcesOptions {
                 http_client,
                 cancellation,
@@ -102,12 +128,13 @@ impl Resources {
         options: ResourcesOptions,
     ) -> Result<Self, SweepError> {
         config.validate()?;
-        Self::build(config, credentials, options).await
+        Self::build(config, credentials, credentials.sdk_config(), options).await
     }
 
     async fn build(
         config: &SweepConfig,
         credentials: &impl CredentialSource,
+        sdk_config: aws_types::SdkConfig,
         options: ResourcesOptions,
     ) -> Result<Self, SweepError> {
         let ResourcesOptions {
@@ -141,7 +168,7 @@ impl Resources {
                 statistics: Some(statistics.clone()),
                 http_client: Some(http_client),
             },
-            credentials.sdk_config(),
+            sdk_config,
         )
         .await
         .map_err(SweepError::Api)?;
