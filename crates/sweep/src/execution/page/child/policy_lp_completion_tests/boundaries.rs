@@ -186,7 +186,7 @@ async fn reject_continuation<'a, 'catalog>(
     let response =
         json!({(items):[row(field, fresh),row(field, "")],(token_field):"must-not-commit"});
     let error = scenario
-        .apply(catalog, callable, lease, &request, response)
+        .apply(catalog, callable, lease.clone(), &request, response)
         .await
         .err()
         .ok_or("empty correlated continuation was committed")?;
@@ -199,6 +199,8 @@ async fn reject_continuation<'a, 'catalog>(
     let scenario = scenario.reopen(catalog).await?;
     assert_eq!(boundary_snapshot(&scenario).await?, before);
     assert_eq!(scenario.stored(child_kind).await?, saved);
+    // A future caller timestamp cannot expire a database-clock lease.
+    scenario.store.release_lease(lease).await?;
     let retry = scenario
         .store
         .claim(&scenario.sweep, 20_000, 10_000)

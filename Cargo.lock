@@ -12826,6 +12826,7 @@ dependencies = [
  "http",
  "inventory-core",
  "inventory-engine",
+ "inventory-fleet-core",
  "inventory-harness",
  "inventory-sdk-runtime",
  "inventory-sdk-services",

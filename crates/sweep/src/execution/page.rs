@@ -20,7 +20,7 @@ use inventory_engine::inventory::{InventoryStore, PageCommit, StoreError, WorkLe
 use settlement::{finalize, finish_error, summary};
 
 use super::{RuntimeContext, discovery, now_ms};
-use crate::{CredentialSource, ScopeOutcomes, SweepError, SweepSummary, call, input};
+use crate::{CredentialSource, ScopeOutcomes, SweepError, SweepSummary, call};
 
 pub(super) struct Paged {
     pub(super) summary: SweepSummary,
@@ -248,13 +248,12 @@ async fn execute_page(
     lease: &WorkLease,
     prepared: preparation::Prepared,
 ) -> Result<(call::DecodedResponse, PageRequest), SweepError> {
-    let request = input::merge_input(&prepared.base, &prepared.fields)?;
     let base = request_base(
         &prepared.endpoint,
         context.bootstrap.config.endpoint.as_deref(),
     );
     let identity = known_absence_identity(plan, base);
-    let response = match prepared.send(context, plan).await {
+    let (response, request) = match prepared.send(context, plan).await {
         Ok(response) => response,
         Err(error) => {
             if matches!(

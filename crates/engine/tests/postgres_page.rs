@@ -1,7 +1,7 @@
 #[path = "postgres_support/catalog_store.rs"]
 mod catalog_store;
 #[path = "postgres_support/pages.rs"]
-mod pages;
+pub(super) mod pages;
 mod postgres_support;
 
 #[path = "postgres_page/authority_pages.rs"]

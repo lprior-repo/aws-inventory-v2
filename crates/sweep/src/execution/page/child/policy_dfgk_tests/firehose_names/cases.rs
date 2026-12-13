@@ -75,7 +75,25 @@ async fn given_a_durable_firehose_marker_when_true_page_has_empty_or_missing_nam
         let resumed = reopen(scenario).await?;
         let reader = resumed.reader().await?;
         assert_eq!(state(&reader).await?, before);
-        let lease = claim(&resumed, 12_000).await?;
+        // PostgreSQL claim eligibility uses statement_timestamp(), so the
+        // synthetic client timestamp passed to claim() cannot expire this
+        // lease. Expire the fixture row with the database clock semantics
+        // before reclaiming the durable cursor.
+        let scope_key = before
+            .queue
+            .first()
+            .ok_or("Firehose work queue entry absent")?
+            .0
+            .clone();
+        let expired = sqlx::query(
+            "UPDATE inventory.work_queue SET lease_until=0 WHERE sweep_id=$1 AND scope_key=$2 AND state=1",
+        )
+        .bind(resumed.sweep.as_str())
+        .bind(scope_key)
+        .execute(&reader)
+        .await?;
+        assert_eq!(expired.rows_affected(), 1);
+        let lease = claim(&resumed, 1001).await?;
         assert_eq!(lease.token(), Some(saved_cursor.as_slice()));
         assert_eq!(
             native_request(

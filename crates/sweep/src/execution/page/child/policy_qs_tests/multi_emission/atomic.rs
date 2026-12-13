@@ -45,7 +45,8 @@ impl Driver {
             page::preparation::prepare(&context, &lease, plan, &cursor::Cursor::default()).await?;
         let record = input::merge_input(&prepared.base, &prepared.fields)?;
         let region = prepared.region.clone();
-        let response = prepared.send(&context, plan).await?;
+        let (response, canonical) = prepared.send(&context, plan).await?;
+        assert_eq!(canonical, record);
         let captured = replay
             .captured_requests()?
             .into_iter()

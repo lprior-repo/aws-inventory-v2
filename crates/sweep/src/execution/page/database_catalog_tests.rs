@@ -1,5 +1,5 @@
-use super::*;
 use crate::execution::test_transport::{Resources, TestResult};
+use crate::input;
 use catalog_tool::{classes::DenyList, endpoints, kind_map, overlay, runtime_catalog, smithy};
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,

@@ -288,7 +288,7 @@ async fn control_started_precedes_claims_and_finished_follows_committed_scopes()
     assert_eq!(summary.outcomes.complete, 3);
     assert_eq!(summary.metrics.progress_dropped, 0);
     started(events.first().ok_or("Started absent")?);
-    ordered_tail(events.get(1..).ok_or("events absent")?, summary);
+    ordered_tail(events.get(1..).ok_or("events absent")?, summary)?;
     store.close().await;
     database.finish().await?;
     environment.peer.stop().await
@@ -300,60 +300,56 @@ fn started(event: &ProgressEvent) {
     } if account == "123456789012"));
 }
 
-fn ordered_tail(events: &[ProgressEvent], summary: SweepSummary) {
+fn ordered_tail(events: &[ProgressEvent], summary: SweepSummary) -> TestResult {
+    let (finished, progress) = events.split_last().ok_or("Finished absent")?;
     assert_eq!(
-        events,
-        &[
-            queue(),
-            queue(),
-            discovery_page(),
-            discovery_page(),
-            ProgressEvent::Scope {
-                outcome: ScopeOutcome::Complete
-            },
-            queue_children(),
-            queue_children(),
-            page(),
-            ProgressEvent::Scope {
-                outcome: ScopeOutcome::Complete
-            },
-            queue(),
-            page(),
-            ProgressEvent::Scope {
-                outcome: ScopeOutcome::Complete
-            },
-            ProgressEvent::Finished {
-                summary: Box::new(summary),
-            },
-        ]
+        finished,
+        &ProgressEvent::Finished {
+            summary: Box::new(summary)
+        }
     );
-}
+    assert_eq!(
+        progress.first(),
+        Some(&ProgressEvent::Queue {
+            pending: 0,
+            in_flight: 1
+        })
+    );
 
-fn queue() -> ProgressEvent {
-    ProgressEvent::Queue {
-        pending: 0,
-        in_flight: 1,
+    // A child can finish before the second discovery page. Check the
+    // committed pages and terminal events without imposing a worker schedule.
+    let mut pages = Vec::new();
+    let mut scopes = 0;
+    for event in progress {
+        match event {
+            ProgressEvent::Queue { pending, in_flight } => {
+                assert_eq!(*pending, 0);
+                assert!((1..=2).contains(in_flight));
+            }
+            ProgressEvent::Page {
+                rows,
+                resource_writes,
+            } => {
+                assert_eq!(rows, resource_writes);
+                pages.push(*rows);
+            }
+            ProgressEvent::Scope {
+                outcome: ScopeOutcome::Complete,
+            } => {
+                scopes += 1;
+                assert!(
+                    pages.len() > scopes,
+                    "scope completed before its terminal page"
+                );
+            }
+            unexpected => return Err(format!("unexpected progress event {unexpected:?}").into()),
+        }
     }
-}
-
-fn page() -> ProgressEvent {
-    ProgressEvent::Page {
-        rows: 1,
-        resource_writes: 1,
-    }
-}
-fn queue_children() -> ProgressEvent {
-    ProgressEvent::Queue {
-        pending: 0,
-        in_flight: 2,
-    }
-}
-
-fn discovery_page() -> ProgressEvent {
-    ProgressEvent::Page {
-        rows: 0,
-        resource_writes: 0,
-    }
+    assert_eq!(pages.first(), Some(&0));
+    pages.sort_unstable();
+    assert_eq!(pages, [0, 0, 1, 1]);
+    assert_eq!(scopes, 3);
+    Ok(())
 }
 
 fn listener(sender: tokio::sync::mpsc::Sender<ProgressEvent>) -> SweepControl {

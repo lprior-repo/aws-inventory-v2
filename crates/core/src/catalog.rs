@@ -17,7 +17,7 @@ pub const CATALOG_VERSION: i64 = 4;
 
 pub const MAX_CATALOG_BYTES: usize = 67_108_864;
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Clone, Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum CatalogError {
     #[error("empty catalog; run `moon run aws-inventory:catalog-bootstrap`")]

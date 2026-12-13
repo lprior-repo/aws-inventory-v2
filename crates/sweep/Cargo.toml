@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 inventory-core.workspace = true
 inventory-engine.workspace = true
+inventory-fleet-core.workspace = true
 inventory-sdk-runtime = { path = "../sdk-runtime" }
 inventory-sdk-services = { path = "../sdk-services" }
 aws-types = "1.7.0"

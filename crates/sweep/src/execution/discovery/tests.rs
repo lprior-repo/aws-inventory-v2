@@ -1,5 +1,6 @@
 use super::lease::trusted_url;
 use super::*;
+use std::collections::BTreeMap;
 #[test]
 fn service_discovery_never_accepts_url_authority_injection() {
     let suffix = ".timestream.us-east-1.amazonaws.com";
@@ -14,51 +15,6 @@ fn service_discovery_never_accepts_url_authority_injection() {
     ] {
         assert!(trusted_url(address, suffix).is_err(), "{address}");
     }
-}
-#[tokio::test]
-async fn leases_expire_and_are_service_account_region_isolated()
--> Result<(), Box<dyn std::error::Error>> {
-    let cache = EndpointCache::default();
-    let now = Instant::now();
-    let key = (
-        "timestream-write".to_owned(),
-        "123456789012".to_owned(),
-        "us-east-1".to_owned(),
-    );
-    let expected = Arc::<str>::from("https://ingest-cell1.timestream.us-east-1.amazonaws.com");
-    cache
-        .insert(
-            key.clone(),
-            Arc::clone(&expected),
-            Duration::from_secs(60),
-            now,
-        )
-        .await?;
-    let first = cache.get(&key, now).await.ok_or("live lease absent")?;
-    let again = cache.get(&key, now).await.ok_or("cached lease absent")?;
-    assert_eq!(
-        first.as_ref(),
-        "https://ingest-cell1.timestream.us-east-1.amazonaws.com"
-    );
-    assert!(Arc::ptr_eq(&expected, &first));
-    assert!(Arc::ptr_eq(&first, &again));
-    assert!(
-        cache
-            .get(
-                &key,
-                now.checked_add(Duration::from_secs(60))
-                    .ok_or("clock overflow")?
-            )
-            .await
-            .is_none()
-    );
-    let query = ("timestream-query".to_owned(), key.1.clone(), key.2.clone());
-    assert!(cache.get(&query, now).await.is_none());
-    let account = (key.0.clone(), "999999999999".to_owned(), key.2.clone());
-    assert!(cache.get(&account, now).await.is_none());
-    let region = (key.0.clone(), key.1.clone(), "us-west-2".to_owned());
-    assert!(cache.get(&region, now).await.is_none());
-    Ok(())
 }
 #[test]
 fn endpoint_leases_require_bounded_count_ttl_and_every_trusted_address()

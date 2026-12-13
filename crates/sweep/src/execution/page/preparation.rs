@@ -86,7 +86,7 @@ impl Prepared {
         &self,
         context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
         plan: &CallablePlan<'_>,
-    ) -> Result<crate::call::DecodedResponse, SweepError> {
+    ) -> Result<(crate::call::DecodedResponse, Record), SweepError> {
         crate::call::Call {
             context: context.bootstrap.client,
             executor: context.bootstrap.executor,
@@ -100,7 +100,7 @@ impl Prepared {
             account: context.account.as_str(),
             scope: &self.scope,
         }
-        .run()
+        .run_page()
         .await
     }
 }

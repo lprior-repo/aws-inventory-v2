@@ -119,28 +119,21 @@ async fn given_two_wickr_networks_when_bot_summary_pages_execute_then_challenge_
 }
 
 #[tokio::test]
-async fn given_voice_id_domains_when_swept_then_denied_directory_operations_are_never_called()
+async fn given_retired_voice_id_when_compiled_then_domains_and_directories_are_not_callable()
 -> TestResult {
     let catalog = RuntimeCatalog::from_bytes(catalog::bytes()?)?;
     let scenario = Scenario::new(&catalog, "tz-voiceid-completion").await?;
+    // The reviewed overlay defers the retired domain APIs and denies
+    // directory contents. Neither class can start a collection.
+    for operation in ["ListDomains", "DescribeDomain"] {
+        assert!(
+            catalog.lookup("voice-id", operation).is_none(),
+            "{operation}"
+        );
+        assert!(!inventory_sdk_services::supports("voice-id", operation));
+    }
     scenario
-        .seed(&catalog, "voice-id", &["ListDomains"])
-        .await?;
-    let (scenario, seen) = scenario.drain(&catalog, "voice-id", |plan, _, _, _| {
-        assert_eq!(plan.operation_name(), "ListDomains");
-        Ok(json!({"DomainSummaries":[
-            {"DomainId":"domain-one","Arn":"arn:aws:voiceid:us-east-1:123456789012:domain/domain-one","Name":"one"},
-            {"DomainId":"domain-two","Arn":"arn:aws:voiceid:us-east-1:123456789012:domain/domain-two","Name":"two"}
-        ]}))
-    }).await?;
-    assert_eq!(seen.get("ListDomains"), Some(&1));
-    scenario
-        .assert_ids(
-            "AWS::VoiceID::Domain",
-            ["domain-one", "domain-two"]
-                .map(|id| format!("arn:aws:voiceid:us-east-1:123456789012:domain/{id}"))
-                .into(),
-        )
+        .assert_ids("AWS::VoiceID::Domain", Vec::new())
         .await?;
     for (operation, kind) in [
         ("ListWatchlists", "VoiceIDWatchlist"),

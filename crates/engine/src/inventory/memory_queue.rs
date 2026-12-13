@@ -209,11 +209,13 @@ impl Queue {
                 key,
                 WorkLease {
                     sweep: self.sweep.clone(),
-                    scope: entry.work.scope().clone(),
+                    payload: super::work::LeasePayload::shared(
+                        entry.work.scope().clone(),
+                        entry.work.bindings.clone(),
+                        entry.work.context.clone(),
+                    ),
                     generation,
-                    token: entry.work.token.clone(),
-                    bindings: entry.work.bindings.clone(),
-                    context: entry.work.context.clone(),
+                    token: entry.work.token.as_deref().map(Arc::from),
                     lease_until_ms: until,
                     pending_work: depth,
                     coordinator: None,
@@ -440,9 +442,9 @@ impl Queue {
         let current_until = self.leased.get(key).copied();
         if current_until.is_none()
             || entry.generation != lease.generation
-            || entry.work.token != lease.token
-            || entry.work.bindings != lease.bindings
-            || entry.work.context != lease.context
+            || entry.work.token.as_deref() != lease.token()
+            || entry.work.bindings != lease.bindings()
+            || entry.work.context != lease.context()
             || at.is_some_and(|at| current_until.is_some_and(|until| at >= until))
         {
             return Err(StoreError::StaleLease);

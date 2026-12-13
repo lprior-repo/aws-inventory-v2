@@ -244,13 +244,25 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
         .await?
         .ok_or("independently owned child deleted")?;
     assert_eq!(first_seen(&pool).await?, original_seen);
+    // Listing the parent cannot prove absence for the independent detail
+    // scope. Keep its facet until two complete misses of that scope.
+    assert_eq!(child.name.as_deref(), Some("parent-two"));
+    parent_detail(&reopened, &catalog, &two, "two-miss-once", 2, None, 8).await?;
+    assert_eq!(
+        field(&state(&pool, &catalog).await?.0, 3)?,
+        Some(Value::Text("parent-two".to_owned()))
+    );
+    parent_detail(&reopened, &catalog, &two, "two-miss-twice", 3, None, 10).await?;
+    let child = crate::test_store::projection_resource(&reopened, &key()?)
+        .await?
+        .ok_or("independently owned child deleted after detail misses")?;
     assert_eq!(child.name.as_deref(), Some("parent-one"));
     assert_eq!(
         field(&state(&pool, &catalog).await?.0, 3)?,
         Some(Value::Text("parent-one".to_owned()))
     );
-    parent_detail(&reopened, &catalog, &one, "one-miss-once", 2, None, 8).await?;
-    parent_detail(&reopened, &catalog, &one, "one-miss-twice", 3, None, 10).await?;
+    parent_detail(&reopened, &catalog, &one, "one-miss-once", 4, None, 12).await?;
+    parent_detail(&reopened, &catalog, &one, "one-miss-twice", 5, None, 14).await?;
     assert_eq!(
         crate::test_store::projection_resource(&reopened, &key()?)
             .await?
@@ -276,8 +288,8 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
         1
     );
     let child_only = json!({"portals":[{"portalArn":PORTAL,"displayName":"root"}]});
-    persist(&reopened, &catalog, "ListPortals", child_only.clone(), 12).await?;
-    persist(&reopened, &catalog, "ListPortals", child_only, 13).await?;
+    persist(&reopened, &catalog, "ListPortals", child_only.clone(), 16).await?;
+    persist(&reopened, &catalog, "ListPortals", child_only, 17).await?;
     assert!(
         crate::test_store::projection_resource(&reopened, &one)
             .await?

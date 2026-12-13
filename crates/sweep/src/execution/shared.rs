@@ -1,6 +1,8 @@
 //! Resources that are shared by a bounded fleet while cancellation and quota
 //! feedback remain local to each account.
 use super::*;
+mod capacity;
+pub(super) use capacity::{CapacityInputs, CapacityPlan, DEFAULT_WORKING_FACTOR, plan_capacity};
 use inventory_core::catalog::runtime::ExecutionIndex;
 use std::sync::Arc;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -152,7 +154,7 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
         self.pages.capacity
     }
     pub fn available_pages(&self) -> usize {
-        self.pages.semaphore.available_permits()
+        self.pages.available_permits()
     }
     pub fn statistics(&self) -> Statistics {
         self.statistics.snapshot()
@@ -183,6 +185,7 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
                 statistics: self.statistics.clone(),
                 report_transport_statistics: false,
                 executor: None,
+                page_slots: None,
             },
         )
         .await?;
@@ -227,6 +230,7 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
                 statistics: self.statistics.clone(),
                 report_transport_statistics: false,
                 executor: Some(executor),
+                page_slots: None,
             },
         )
         .await?;
@@ -288,20 +292,68 @@ fn validate_target(config: &SweepConfig, target: SweepTarget<'_>) -> Result<(), 
 }
 
 pub(super) struct PageSlots {
-    semaphore: Arc<Semaphore>,
+    primary: Arc<Semaphore>,
+    successor: Option<Arc<Semaphore>>,
     capacity: usize,
+    primary_capacity: usize,
 }
 
 impl PageSlots {
     fn new(capacity: usize) -> Self {
         Self {
-            semaphore: Arc::new(Semaphore::new(capacity)),
+            primary: Arc::new(Semaphore::new(capacity)),
+            successor: None,
             capacity,
+            primary_capacity: capacity,
         }
     }
 
-    pub(super) fn semaphore(&self) -> &Arc<Semaphore> {
-        &self.semaphore
+    pub(super) fn from_plan(plan: CapacityPlan) -> Self {
+        Self {
+            primary: Arc::new(Semaphore::new(plan.primary_slots)),
+            successor: (plan.successor_slots != 0)
+                .then(|| Arc::new(Semaphore::new(plan.successor_slots))),
+            capacity: plan.page_slots,
+            primary_capacity: plan.primary_slots,
+        }
+    }
+
+    pub(super) fn available_permits(&self) -> usize {
+        self.primary.available_permits().saturating_add(
+            self.successor
+                .as_ref()
+                .map_or(0, |semaphore| semaphore.available_permits()),
+        )
+    }
+
+    fn primary(&self) -> &Arc<Semaphore> {
+        &self.primary
+    }
+
+    pub(super) fn permit_pools(&self) -> PagePermitPools {
+        PagePermitPools {
+            primary: Arc::clone(&self.primary),
+            successor: self.successor.as_ref().map(Arc::clone),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct PagePermitPools {
+    primary: Arc<Semaphore>,
+    successor: Option<Arc<Semaphore>>,
+}
+
+impl PagePermitPools {
+    pub(super) fn try_acquire_primary(&self) -> Option<OwnedSemaphorePermit> {
+        Arc::clone(&self.primary).try_acquire_owned().ok()
+    }
+
+    pub(super) fn try_acquire_successor(&self) -> Option<OwnedSemaphorePermit> {
+        self.successor
+            .as_ref()
+            .and_then(|semaphore| Arc::clone(semaphore).try_acquire_owned().ok())
+            .or_else(|| self.try_acquire_primary())
     }
 }
 
@@ -326,8 +378,8 @@ pub(super) async fn reserve(
             count: requested,
         });
     };
-    let target = usize::from(requested.min(CLAIM_BATCH)).min(slots.capacity);
-    let slots = slots.semaphore();
+    let target = usize::from(requested.min(CLAIM_BATCH)).min(slots.primary_capacity);
+    let slots = slots.primary();
     let mut permit = tokio::select! {
         biased;
         () = executor.cancelled() => return Err(inventory_engine::limiter::ApiError::Cancelled.into()),
@@ -383,6 +435,10 @@ impl Reservation {
 mod tests {
     use super::*;
 
+    fn bounded_slots(capacity: usize, cpus: usize) -> PageSlots {
+        PageSlots::from_plan(CapacityPlan::partition(capacity, cpus))
+    }
+
     #[test]
     fn response_body_limit_enforces_inclusive_bounds() -> Result<(), SweepError> {
         for limit in [1, MAX_RESPONSE_BODY_LIMIT] {
@@ -425,62 +481,72 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn fleet_page_slots_keep_the_configured_single_semaphore() {
+        let slots = PageSlots::new(4);
+        assert_eq!(slots.capacity, 4);
+        assert_eq!(slots.primary_capacity, 4);
+        assert!(slots.successor.is_none());
+        assert_eq!(slots.available_permits(), 4);
+    }
+
     #[tokio::test]
     async fn cancellation_interrupts_admission_without_taking_a_slot()
     -> Result<(), Box<dyn std::error::Error>> {
-        let slots = PageSlots::new(1);
-        let held = Arc::clone(slots.semaphore()).acquire_owned().await?;
+        let slots = bounded_slots(1, 1);
+        let held = Arc::clone(slots.primary()).acquire_owned().await?;
         let executor = ApiExecutor::new(ExecutorConfig::default())?;
         executor.cancel();
         assert!(reserve(Some(&slots), 8, &executor).await.is_err());
-        assert_eq!(slots.semaphore().available_permits(), 0);
+        assert_eq!(slots.available_permits(), 0);
         drop(held);
-        assert_eq!(slots.semaphore().available_permits(), 1);
+        assert_eq!(slots.available_permits(), 1);
         Ok(())
     }
 
     #[tokio::test(start_paused = true)]
     async fn cancellation_returns_permits_held_during_coalescing()
     -> Result<(), Box<dyn std::error::Error>> {
-        let slots = PageSlots::new(3);
-        let held = Arc::clone(slots.semaphore()).acquire_many_owned(2).await?;
+        let slots = bounded_slots(3, 1);
+        let held = Arc::clone(slots.primary()).acquire_many_owned(2).await?;
         let executor = ApiExecutor::new(ExecutorConfig::default())?;
         let (reservation, ()) = tokio::join!(reserve(Some(&slots), 64, &executor), async {
             tokio::time::sleep(Duration::from_millis(2)).await;
-            assert_eq!(slots.semaphore().available_permits(), 0);
+            assert_eq!(slots.primary().available_permits(), 0);
             executor.cancel();
         });
         assert!(reservation.is_err());
-        assert_eq!(slots.semaphore().available_permits(), 1);
+        assert_eq!(slots.available_permits(), 1);
         drop(held);
-        assert_eq!(slots.semaphore().available_permits(), 3);
+        assert_eq!(slots.available_permits(), 3);
         Ok(())
     }
 
     #[tokio::test(start_paused = true)]
     async fn unused_and_completed_reservations_return_capacity()
     -> Result<(), Box<dyn std::error::Error>> {
-        let slots = PageSlots::new(3);
+        let slots = bounded_slots(3, 1);
         let executor = ApiExecutor::new(ExecutorConfig::default())?;
         let start = tokio::time::Instant::now();
         let mut reservation = reserve(Some(&slots), 8, &executor).await?;
         assert_eq!(start.elapsed(), Duration::ZERO);
-        assert_eq!(reservation.count, 3);
+        assert_eq!(reservation.count, 2);
         let page = reservation.split().ok_or("missing page permit")?;
         drop(reservation);
-        assert_eq!(slots.semaphore().available_permits(), 2);
+        assert_eq!(slots.available_permits(), 2);
         drop(page);
-        assert_eq!(slots.semaphore().available_permits(), 3);
+        assert_eq!(slots.available_permits(), 3);
         Ok(())
     }
 
     #[tokio::test(start_paused = true)]
     async fn saturated_reservation_collects_slots_freed_within_the_window()
     -> Result<(), Box<dyn std::error::Error>> {
-        for capacity in [3_u16, CLAIM_BATCH] {
-            let slots = PageSlots::new(usize::from(capacity));
-            let held = Arc::clone(slots.semaphore())
-                .acquire_many_owned(u32::from(capacity.saturating_sub(1)))
+        for capacity in [3_usize, usize::from(CLAIM_BATCH)] {
+            let slots = bounded_slots(capacity, 1);
+            let primary_capacity = capacity.saturating_sub(1);
+            let held = Arc::clone(slots.primary())
+                .acquire_many_owned(u32::try_from(primary_capacity.saturating_sub(1))?)
                 .await?;
             let executor = ApiExecutor::new(ExecutorConfig::default())?;
             let start = tokio::time::Instant::now();
@@ -491,10 +557,47 @@ mod tests {
                 });
             let reservation = reservation?;
             assert_eq!(start.elapsed(), Duration::from_millis(2));
-            assert_eq!(reservation.count, capacity);
+            assert_eq!(usize::from(reservation.count), primary_capacity);
             drop(reservation);
-            assert_eq!(slots.semaphore().available_permits(), usize::from(capacity));
+            assert_eq!(slots.available_permits(), capacity);
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn primary_admission_cannot_consume_the_successor_reservation()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let slots = bounded_slots(4, 2);
+        let executor = ApiExecutor::new(ExecutorConfig::default())?;
+        let reservation = reserve(Some(&slots), 64, &executor).await?;
+        assert_eq!(reservation.count, 2);
+        assert_eq!(
+            slots
+                .successor
+                .as_ref()
+                .map(|semaphore| semaphore.available_permits()),
+            Some(2)
+        );
+        assert_eq!(slots.available_permits(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn successors_borrow_idle_primary_capacity_and_fall_back_when_saturated()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let slots = bounded_slots(4, 1);
+        let pools = slots.permit_pools();
+        let mut held = vec![
+            pools
+                .try_acquire_successor()
+                .ok_or("successor reserve missing")?,
+        ];
+        while let Some(permit) = pools.try_acquire_successor() {
+            held.push(permit);
+        }
+        assert_eq!(held.len(), 4);
+        drop(held);
+        assert_eq!(slots.available_permits(), 4);
         Ok(())
     }
 }

@@ -73,12 +73,12 @@ async fn given_large_valid_ancestry_and_many_small_rows_when_prepared_then_aggre
         ))
     ));
     scenario.assert_atomic().await?;
-    let after_expiry = now_ms()?
-        .checked_add(3_600_001)
-        .ok_or("test timestamp overflow")?;
+    // Release and reclaim to verify the failed preparation left the durable
+    // work and its original cursor/context available without faking DB time.
+    scenario.store.release_lease(lease).await?;
     let resumed = scenario
         .store
-        .claim(&scenario.sweep, after_expiry, 3_600_000)
+        .claim(&scenario.sweep, now_ms()?, 3_600_000)
         .await?
         .ok_or("rejected page ownership disappeared")?;
     assert!(

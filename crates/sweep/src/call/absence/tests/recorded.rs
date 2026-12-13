@@ -906,7 +906,8 @@ async fn given_apigatewayv2_json_tags_when_present_empty_or_populated_then_wire_
 -> TestResult {
     use inventory_core::record::{FieldId, Key, Record, Value, ValueRef};
 
-    let compiled = fixture::compile("apigatewayv2", "2018-11-29", &["GetApi"])?;
+    // GetApi's reviewed binding references the source operation GetApis.
+    let compiled = fixture::compile("apigatewayv2", "2018-11-29", &["GetApi", "GetApis"])?;
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
     let plan = catalog
         .lookup("apigatewayv2", "GetApi")

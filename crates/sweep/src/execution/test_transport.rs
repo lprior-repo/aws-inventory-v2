@@ -47,6 +47,7 @@ async fn http_endpoint_override_is_rejected_before_any_request() -> TestResult {
             statistics: StatisticsHandle::default(),
             report_transport_statistics: false,
             executor: None,
+            page_slots: None,
         },
     )
     .await;

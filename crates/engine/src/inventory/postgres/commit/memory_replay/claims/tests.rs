@@ -23,11 +23,13 @@ fn scope(index: usize) -> TestResult<ScopeKey> {
 fn lease(index: usize, token: Option<Vec<u8>>) -> TestResult<WorkLease> {
     Ok(WorkLease {
         sweep: SweepId::new("shadow-window".into())?,
-        scope: scope(index)?,
+        payload: crate::inventory::work::LeasePayload::shared(
+            scope(index)?,
+            vec![1, 2],
+            Vec::new(),
+        ),
         generation: 999, // RAM generation is never the PostgreSQL fence.
-        token,
-        bindings: vec![1, 2],
-        context: Vec::new(),
+        token: token.map(Into::into),
         lease_until_ms: 999,
         pending_work: None,
         coordinator: None,
@@ -143,7 +145,7 @@ async fn claim_fixture(url: &str) -> TestResult {
     sqlx::query("CREATE SCHEMA inventory")
         .execute(&mut conn)
         .await?;
-    sqlx::query("CREATE TABLE inventory.work_queue (sweep_id text, scope_key bytea, token bytea, bindings bytea NOT NULL, context bytea NOT NULL, state bigint, generation bigint, authority_generation bigint, authority_complete bigint, lease_until bigint, PRIMARY KEY(sweep_id,scope_key))")
+    sqlx::query("CREATE TABLE inventory.work_queue (sweep_id text, scope_key bytea, token bytea, bindings bytea NOT NULL, context bytea NOT NULL, state bigint, generation bigint, authority_generation bigint, authority_complete bigint, lease_until bigint, authority_key bytea, PRIMARY KEY(sweep_id,scope_key))")
         .execute(&mut conn).await?;
     let mut tx = conn.begin().await?;
     let WorkCommit::Finish(mut retained) = finish(10, Some(vec![7]))? else {
@@ -157,7 +159,7 @@ async fn claim_fixture(url: &str) -> TestResult {
         (work.last().ok_or("retained work missing")?, 1, 4, 77),
     ] {
         let lease = item.lease();
-        sqlx::query("INSERT INTO inventory.work_queue VALUES($1,$2,$3,$4,$5,$6,$7,$7,0,$8)")
+        sqlx::query("INSERT INTO inventory.work_queue(sweep_id,scope_key,token,bindings,context,state,generation,authority_generation,authority_complete,lease_until) VALUES($1,$2,$3,$4,$5,$6,$7,$7,0,$8)")
             .bind(sweep.as_str())
             .bind(encode_scope(lease.scope())?)
             .bind(lease.token())

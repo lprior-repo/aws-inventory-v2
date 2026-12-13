@@ -37,10 +37,10 @@ impl PgStore {
              AND lease_until > (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint",
         )
         .bind(lease.sweep.as_str())
-        .bind(encode_scope(&lease.scope)?)
+        .bind(encode_scope(lease.scope())?)
         .bind(lease_ms)
         .bind(lease.generation)
-        .bind(lease.token.as_deref())
+        .bind(lease.token())
         .execute(&self.pool)
         .await?;
         if result.rows_affected() != 1 {
@@ -55,10 +55,10 @@ impl PgStore {
             .ok_or(StoreError::LeaseGenerationOverflow)?;
         let result = sqlx::query("UPDATE work_queue SET state=0,generation=$3,lease_until=0 WHERE sweep_id=$1 AND scope_key=$2 AND state=1 AND generation=$4 AND token IS NOT DISTINCT FROM $5")
             .bind(lease.sweep.as_str())
-            .bind(encode_scope(&lease.scope)?)
+            .bind(encode_scope(lease.scope())?)
             .bind(generation)
             .bind(lease.generation)
-            .bind(lease.token.as_deref())
+            .bind(lease.token())
             .execute(&self.pool)
             .await?;
         if result.rows_affected() != 1 {

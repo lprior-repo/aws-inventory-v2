@@ -31,9 +31,14 @@ impl PgStore {
         let completed =
             accounts::seed_state(&mut tx, first.sweep(), first.scope().account(), false).await?;
         accounts::active(&mut tx, first.scope().account(), Some(first.sweep())).await?;
+        let mode = if completed {
+            seed::SeedMode::ExistingSeedRetry
+        } else {
+            seed::classify(&mut tx, first.scope().account()).await?
+        };
         // Completion uses this same lease fence. Once published, a sweep's
         // work-set is immutable: allow existing-key retries, never new roots.
-        if completed {
+        if matches!(mode, seed::SeedMode::ExistingSeedRetry) {
             for batch in works.chunks(SEED_CHUNK) {
                 seed::require_existing(&mut tx, first.sweep(), batch).await?;
             }
@@ -42,7 +47,7 @@ impl PgStore {
         }
         let observed_at = now()?;
         for batch in works.chunks(SEED_CHUNK) {
-            seed::insert(&mut tx, first.sweep(), batch, observed_at, true).await?;
+            seed::insert_mode(&mut tx, first.sweep(), batch, observed_at, mode).await?;
         }
         // Duplicate scopes keep their first spec. A later runnable duplicate
         // cannot make an excluded root pending; decide completion from the

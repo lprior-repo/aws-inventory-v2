@@ -82,22 +82,15 @@ pub(super) async fn seed_state(
     Ok(identity.completed)
 }
 
-/// The first and last scope delimit all account prefixes in a canonical sweep.
-/// Two primary-key seeks detect mixed legacy accounts without rescanning every
-/// work row on every claim. Both boundary scopes are fully decoded and checked.
-pub(super) async fn for_sweep(
-    tx: &mut Transaction<'_, Postgres>,
-    sweep: &SweepId,
-) -> Result<Option<AccountId>, StoreError> {
-    Ok(identity(tx, sweep).await?.owner)
-}
-
 struct Identity {
     owner: Option<AccountId>,
     manifest: Option<AccountId>,
     completed: bool,
 }
 
+/// The first and last scope delimit all account prefixes in a canonical sweep.
+/// Two primary-key seeks detect mixed legacy accounts without rescanning every
+/// work row on every claim. Both boundary scopes are fully decoded and checked.
 async fn identity(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
@@ -113,12 +106,23 @@ async fn identity(
     .bind(sweep.as_str())
     .fetch_one(&mut **tx)
     .await?;
-    let manifest = row
-        .try_get::<Option<&str>, _>("manifest")?
-        .map(AccountId::parse)
-        .transpose()?;
-    let first = scope_account(row.try_get("first")?)?;
-    let last = scope_account(row.try_get("last")?)?;
+    identity_from_scopes(
+        row.try_get("first")?,
+        row.try_get("last")?,
+        row.try_get("manifest")?,
+        row.try_get("completed")?,
+    )
+}
+
+fn identity_from_scopes(
+    first_scope: Option<&[u8]>,
+    last_scope: Option<&[u8]>,
+    manifest_account: Option<&str>,
+    completed: bool,
+) -> Result<Identity, StoreError> {
+    let manifest = manifest_account.map(AccountId::parse).transpose()?;
+    let first = scope_account(first_scope)?;
+    let last = scope_account(last_scope)?;
     let owner = manifest.as_ref().or(first.as_ref()).cloned();
     for actual in [first, last].into_iter().flatten() {
         if let Some(expected) = &owner
@@ -130,8 +134,22 @@ async fn identity(
     Ok(Identity {
         owner,
         manifest,
-        completed: row.try_get("completed")?,
+        completed,
     })
+}
+
+pub(super) fn validate_claim_snapshot(
+    first_scope: Option<&[u8]>,
+    last_scope: Option<&[u8]>,
+    manifest_account: Option<&str>,
+    active_sweeps: Vec<String>,
+    expected: &SweepId,
+) -> Result<(), StoreError> {
+    let identity = identity_from_scopes(first_scope, last_scope, manifest_account, false)?;
+    if identity.owner.is_some() {
+        unique_active_sweep(active_sweeps, Some(expected))?;
+    }
+    Ok(())
 }
 
 fn scope_account(bytes: Option<&[u8]>) -> Result<Option<AccountId>, StoreError> {
@@ -139,14 +157,4 @@ fn scope_account(bytes: Option<&[u8]>) -> Result<Option<AccountId>, StoreError> 
         .map(crate::inventory::work::transitions::decode_scope)
         .transpose()
         .map(|scope| scope.map(|scope| scope.account().clone()))
-}
-
-pub(super) async fn active_for_sweep(
-    tx: &mut Transaction<'_, Postgres>,
-    sweep: &SweepId,
-) -> Result<(), StoreError> {
-    if let Some(account) = for_sweep(tx, sweep).await? {
-        active(tx, &account, Some(sweep)).await?;
-    }
-    Ok(())
 }

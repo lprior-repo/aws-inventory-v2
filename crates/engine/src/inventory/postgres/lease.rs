@@ -3,6 +3,10 @@ use crate::inventory::work::transitions::{decode_scope, encode_scope};
 use crate::inventory::{StoreError, SweepId, WorkLease};
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
 
+mod claim;
+#[cfg(test)]
+pub(in crate::inventory::postgres) use claim::STANDALONE_CLAIM;
+
 // The materialized candidate already bounds eligibility and owns the row locks.
 // An explicit primary-key lookup keeps PostgreSQL from scanning the whole
 // queue when it plans a small parameterized claim as a hash join. Larger
@@ -93,8 +97,12 @@ impl PgStore {
         }
         validate_interval(now_ms, lease_ms)?;
         let mut tx = self.pool.begin().await?;
-        authorize(&mut tx, sweep, guard).await?;
-        let mut leases = claim_rows(&mut tx, sweep, lease_ms, i64::from(limit), guard).await?;
+        let mut leases = if let Some(guard) = guard {
+            authorize_fleet(&mut tx, sweep, guard).await?;
+            claim_rows(&mut tx, sweep, lease_ms, i64::from(limit), guard).await?
+        } else {
+            claim::standalone_rows(&mut tx, sweep, lease_ms, i64::from(limit)).await?
+        };
         leases.sort_unstable_by(|left, right| left.scope().cmp(right.scope()));
         if with_depth {
             populate_depth(&mut tx, leases.first_mut()).await?;
@@ -120,33 +128,25 @@ impl PgStore {
         lease_ms: i64,
         guard: Option<&fleet::FleetLease>,
     ) -> Result<Option<WorkLease>, StoreError> {
-        validate_interval(now_ms, lease_ms)?;
-        let mut tx = self.pool.begin().await?;
-        authorize(&mut tx, sweep, guard).await?;
-        let rows = claim_rows(&mut tx, sweep, lease_ms, 1, guard).await?;
-        let mut lease = rows.into_iter().next();
-        populate_depth(&mut tx, lease.as_mut()).await?;
-        tx.commit().await?;
-        Ok(lease)
+        let mut leases = self
+            .claim_batch_inner(sweep, now_ms, lease_ms, 1, guard, true)
+            .await?;
+        Ok(leases.pop())
     }
 }
 
 #[cfg(test)]
 mod tests;
 
-async fn authorize(
+async fn authorize_fleet(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
-    guard: Option<&fleet::FleetLease>,
+    guard: &fleet::FleetLease,
 ) -> Result<(), StoreError> {
-    if let Some(guard) = guard {
-        lock_shared(tx).await?;
-        fleet::validate_shared(tx, guard).await?;
-        accounts::validate(tx, sweep, guard.account(), false).await?;
-        accounts::active(tx, guard.account(), Some(sweep)).await?;
-    } else {
-        accounts::active_for_sweep(tx, sweep).await?;
-    }
+    lock_shared(tx).await?;
+    fleet::validate_shared(tx, guard).await?;
+    accounts::validate(tx, sweep, guard.account(), false).await?;
+    accounts::active(tx, guard.account(), Some(sweep)).await?;
     Ok(())
 }
 
@@ -155,7 +155,7 @@ async fn claim_rows(
     sweep: &SweepId,
     lease_ms: i64,
     limit: i64,
-    guard: Option<&fleet::FleetLease>,
+    guard: &fleet::FleetLease,
 ) -> Result<Vec<WorkLease>, StoreError> {
     let statement = if limit <= INDEXED_CLAIM_LIMIT {
         CLAIM
@@ -168,7 +168,7 @@ async fn claim_rows(
         .bind(limit)
         .fetch_all(&mut **tx)
         .await?;
-    let coordinator = guard.cloned().map(std::sync::Arc::new);
+    let coordinator = Some(std::sync::Arc::new(guard.clone()));
     let mut leases = Vec::with_capacity(rows.len());
     for row in rows {
         leases.push(decode(row, sweep, coordinator.clone())?);
@@ -213,11 +213,15 @@ fn decode(
         .ok_or(StoreError::LeaseGenerationOverflow)?;
     Ok(WorkLease {
         sweep: sweep.clone(),
-        scope: decode_scope(&row.try_get::<Vec<u8>, _>("scope_key")?)?,
+        payload: crate::inventory::work::LeasePayload::shared(
+            decode_scope(row.try_get("scope_key")?)?,
+            row.try_get("bindings")?,
+            row.try_get("context")?,
+        ),
         generation: row.try_get("generation")?,
-        token: row.try_get("token")?,
-        bindings: row.try_get("bindings")?,
-        context: row.try_get("context")?,
+        token: row
+            .try_get::<Option<&[u8]>, _>("token")?
+            .map(std::sync::Arc::from),
         lease_until_ms: row.try_get("lease_until")?,
         pending_work: None,
         coordinator,

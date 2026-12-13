@@ -1,6 +1,8 @@
 use std::any::{Any, TypeId};
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::collections::{HashMap, HashSet};
+mod client;
+use client::{Claim, ClientCell};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use aws_config::{
@@ -23,46 +25,27 @@ pub const DEFAULT_MAX_BODY_BYTES: usize = inventory_core::record::MAX_RECORD_BYT
 struct ClientCacheKey {
     service: &'static str,
     client_type: TypeId,
-    region: Arc<str>,
+    region: Arc<Region>,
     endpoint_url: Option<Arc<str>>,
     max_body_bytes: usize,
 }
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct ScopedConfigKey {
-    region: Arc<str>,
-    endpoint_url: Arc<str>,
-    max_body_bytes: usize,
-}
+type RegionalConfigs = HashMap<usize, Arc<OnceLock<Regional>>>;
 
-struct ClientFlightGuard {
-    shared: Arc<Shared>,
-    key: ClientCacheKey,
-    signal: Arc<tokio::sync::watch::Sender<bool>>,
-}
-
-impl Drop for ClientFlightGuard {
-    fn drop(&mut self) {
-        if let Ok(mut flights) = self.shared.sdk_client_flights.entries.lock()
-            && matches!(
-                flights.get(&self.key),
-                Some(flight) if Arc::ptr_eq(flight, &self.signal)
-            )
-        {
-            drop(flights.remove(&self.key));
-        }
-        self.signal.send_replace(true);
-    }
-}
-
-enum ClientFlight<T> {
-    Cached(T),
-    Leader(ClientFlightGuard),
-    Waiter(tokio::sync::watch::Receiver<bool>),
+struct Regional {
+    region: Arc<Region>,
+    config: Arc<SdkConfig>,
 }
 
 #[derive(Default)]
-struct ClientFlightCache {
-    entries: Mutex<HashMap<ClientCacheKey, Arc<tokio::sync::watch::Sender<bool>>>>,
+struct ScopedConfigCache {
+    regions: HashMap<String, RegionalConfigs>,
+    endpoints: HashSet<Arc<str>>,
+}
+
+struct CallScope {
+    config: Arc<SdkConfig>,
+    region: Arc<Region>,
+    endpoint: Arc<str>,
 }
 
 pub struct ContextOptions {
@@ -103,16 +86,15 @@ struct Shared {
     credentials_provider: SharedCredentialsProvider,
     timeout: Duration,
     cancellation: CancellationToken,
-    sdk_clients: Mutex<HashMap<ClientCacheKey, Box<dyn Any + Send + Sync>>>,
-    sdk_client_flights: ClientFlightCache,
-    scoped_configs: Mutex<Vec<(ScopedConfigKey, Arc<SdkConfig>)>>,
+    sdk_clients: Mutex<HashMap<ClientCacheKey, Arc<ClientCell>>>,
+    scoped_configs: Mutex<ScopedConfigCache>,
 }
 
 #[derive(Clone)]
 pub struct Context {
     shared: Arc<Shared>,
     sdk_config: Arc<SdkConfig>,
-    region: Region,
+    region: Arc<Region>,
     base_endpoint_url: Option<Arc<str>>,
     scoped_endpoint_url: Option<Arc<str>>,
     max_body_bytes: usize,
@@ -168,13 +150,12 @@ impl Context {
             timeout: options.timeout,
             cancellation: options.cancellation,
             sdk_clients: Mutex::new(HashMap::new()),
-            sdk_client_flights: ClientFlightCache::default(),
-            scoped_configs: Mutex::new(Vec::new()),
+            scoped_configs: Mutex::default(),
         });
         Ok(Self {
             shared,
             sdk_config: Arc::new(sdk_config),
-            region: options.region,
+            region: Arc::new(options.region),
             base_endpoint_url: configured_endpoint,
             scoped_endpoint_url: None,
             max_body_bytes: options.max_body_bytes,
@@ -194,6 +175,13 @@ impl Context {
         self.scoped_endpoint_url
             .as_deref()
             .or(self.base_endpoint_url.as_deref())
+    }
+
+    fn endpoint_url_arc(&self) -> Option<Arc<str>> {
+        self.scoped_endpoint_url
+            .as_ref()
+            .or(self.base_endpoint_url.as_ref())
+            .map(Arc::clone)
     }
 
     pub fn timeout(&self) -> Duration {
@@ -240,88 +228,27 @@ impl Context {
         let key = ClientCacheKey {
             service,
             client_type: TypeId::of::<T>(),
-            region: Arc::from(self.region.as_ref()),
-            endpoint_url: self.endpoint_url().map(Arc::from),
+            region: Arc::clone(&self.region),
+            endpoint_url: self.endpoint_url_arc(),
             max_body_bytes: http_body_limit,
         };
-        let mut clients = self
-            .shared
-            .sdk_clients
-            .lock()
-            .map_err(|_| SdkServiceError::internal("SDK client cache is unavailable"))?;
-        if let Some(client) = clients.get(&key) {
-            return client
-                .downcast_ref::<T>()
-                .cloned()
-                .ok_or_else(|| SdkServiceError::internal("SDK client cache type mismatch"));
-        }
-        let client = build();
-        clients.insert(key, Box::new(client.clone()));
-        Ok(client)
-    }
-    fn claim_discovery_flight<T>(
-        &self,
-        key: &ClientCacheKey,
-    ) -> Result<ClientFlight<T>, SdkServiceError>
-    where
-        T: Clone + 'static,
-    {
-        let clients = self
-            .shared
-            .sdk_clients
-            .lock()
-            .map_err(|_| SdkServiceError::internal("SDK client cache is unavailable"))?;
-        if let Some(client) = clients.get(key) {
-            return client
-                .downcast_ref::<T>()
-                .cloned()
-                .map(ClientFlight::Cached)
-                .ok_or_else(|| SdkServiceError::internal("SDK client cache type mismatch"));
-        }
-        let mut flights = self
-            .shared
-            .sdk_client_flights
-            .entries
-            .lock()
-            .map_err(|_| SdkServiceError::internal("SDK client cache is unavailable"))?;
-        match flights.get(key) {
-            Some(signal) => Ok(ClientFlight::Waiter(signal.subscribe())),
-            None => {
-                let (signal, receiver) = tokio::sync::watch::channel(false);
-                drop(receiver);
-                let signal = Arc::new(signal);
-                flights.insert(key.clone(), signal.clone());
-                Ok(ClientFlight::Leader(ClientFlightGuard {
-                    shared: self.shared.clone(),
-                    key: key.clone(),
-                    signal,
-                }))
-            }
+        let cell = self.client_cell(key)?;
+        match cell.claim(false)? {
+            Claim::Cached(client) => Ok(client),
+            Claim::Leader(guard) => guard.publish(build()),
+            Claim::Waiter(_) => Err(SdkServiceError::internal(
+                "unexpected asynchronous client waiter",
+            )),
         }
     }
 
-    fn cache_discovered_client<T>(
-        &self,
-        key: ClientCacheKey,
-        client: T,
-    ) -> Result<(T, bool), SdkServiceError>
-    where
-        T: Clone + Send + Sync + 'static,
-    {
+    fn client_cell(&self, key: ClientCacheKey) -> Result<Arc<ClientCell>, SdkServiceError> {
         let mut clients = self
             .shared
             .sdk_clients
             .lock()
             .map_err(|_| SdkServiceError::internal("SDK client cache is unavailable"))?;
-        if let Some(cached) = clients.get(&key) {
-            return cached
-                .downcast_ref::<T>()
-                .cloned()
-                .map(|cached| (cached, false))
-                .ok_or_else(|| SdkServiceError::internal("SDK client cache type mismatch"));
-        }
-        clients.insert(key, Box::new(client.clone()));
-        Ok((client, true))
+        Ok(Arc::clone(clients.entry(key).or_default()))
     }
 
     pub async fn sdk_client_with_reloader<T, Build, Fut, Reload>(
@@ -349,28 +276,22 @@ impl Context {
         let key = ClientCacheKey {
             service,
             client_type: TypeId::of::<T>(),
-            region: Arc::from(self.region.as_ref()),
+            region: Arc::clone(&self.region),
             endpoint_url: None,
             max_body_bytes: http_body_limit,
         };
-        let mut build = Some(build);
+        let cell = self.client_cell(key)?;
         loop {
-            match self.claim_discovery_flight::<T>(&key)? {
-                ClientFlight::Cached(client) => return Ok(client),
-                ClientFlight::Waiter(mut ready) => ready
-                    .changed()
-                    .await
-                    .map_err(|_| SdkServiceError::internal("SDK client cache flight closed"))?,
-                ClientFlight::Leader(guard) => {
-                    let build = build.take().ok_or_else(|| {
-                        SdkServiceError::internal("SDK client cache flight lost its builder")
-                    })?;
+            match cell.claim(true)? {
+                Claim::Cached(client) => return Ok(client),
+                Claim::Waiter(mut ready) => tokio::select! {
+                    () = self.cancellation().cancelled() => return Err(SdkServiceError::from_api_error(ApiError::Cancelled)),
+                    result = ready.changed() => result.map_err(|_| SdkServiceError::internal("SDK client cache flight closed"))?,
+                },
+                Claim::Leader(guard) => {
                     let (client, reloader) = self.await_sdk(build()).await?;
-                    let (client, inserted) = self.cache_discovered_client(key.clone(), client)?;
-                    drop(guard);
-                    if inserted {
-                        tokio::spawn(reloader);
-                    }
+                    let client = guard.publish(client)?;
+                    tokio::spawn(reloader);
                     return Ok(client);
                 }
             }
@@ -382,7 +303,7 @@ impl Context {
         Self {
             shared: self.shared.clone(),
             sdk_config: Arc::new(sdk_config),
-            region,
+            region: Arc::new(region),
             base_endpoint_url: self.base_endpoint_url.clone(),
             scoped_endpoint_url: endpoint_url.map(Arc::from),
             max_body_bytes: self.max_body_bytes,
@@ -393,7 +314,7 @@ impl Context {
     /// Reuses regional SDK transport configuration for identical sweep call scopes.
     pub fn with_call_scope(
         &self,
-        region: Region,
+        region: impl AsRef<str>,
         endpoint_url: &str,
         exclusions: MemberExclusions,
         max_body_bytes: usize,
@@ -403,14 +324,13 @@ impl Context {
                 "maximum SDK response body must be non-zero".into(),
             ));
         }
-        let (sdk_config, scoped_endpoint_url) =
-            self.scoped_config(&region, endpoint_url, max_body_bytes)?;
+        let scope = self.scoped_config(region.as_ref(), endpoint_url, max_body_bytes)?;
         Ok(Self {
             shared: self.shared.clone(),
-            sdk_config,
-            region,
+            sdk_config: scope.config,
+            region: scope.region,
             base_endpoint_url: self.base_endpoint_url.clone(),
-            scoped_endpoint_url: Some(scoped_endpoint_url),
+            scoped_endpoint_url: Some(scope.endpoint),
             max_body_bytes,
             exclusions,
         })
@@ -418,62 +338,59 @@ impl Context {
 
     fn scoped_config(
         &self,
-        region: &Region,
+        region: &str,
         endpoint_url: &str,
         max_body_bytes: usize,
-    ) -> Result<(Arc<SdkConfig>, Arc<str>), ApiError> {
-        let mut configs = self
-            .shared
-            .scoped_configs
-            .lock()
-            .map_err(|_| ApiError::Permanent("SDK context cache poisoned".into()))?;
-        let requested = (region.as_ref(), endpoint_url, max_body_bytes);
-        match configs.binary_search_by(|(key, _)| {
+    ) -> Result<CallScope, ApiError> {
+        // Endpoint overrides are applied by the service builder. Only region
+        // and body limit change the transport held by the SDK config.
+        let (endpoint, cell) = {
+            let mut configs = self
+                .shared
+                .scoped_configs
+                .lock()
+                .map_err(|_| ApiError::Permanent("SDK context cache poisoned".into()))?;
+            let endpoint = match configs.endpoints.get(endpoint_url) {
+                Some(url) => Arc::clone(url),
+                None => {
+                    let url = Arc::<str>::from(endpoint_url);
+                    configs.endpoints.insert(Arc::clone(&url));
+                    url
+                }
+            };
+            let limits = match configs.regions.get_mut(region) {
+                Some(limits) => limits,
+                None => configs.regions.entry(region.to_owned()).or_default(),
+            };
             (
-                key.region.as_ref(),
-                key.endpoint_url.as_ref(),
-                key.max_body_bytes,
+                endpoint,
+                Arc::clone(limits.entry(max_body_bytes).or_default()),
             )
-                .cmp(&requested)
-        }) {
-            Ok(index) => {
-                let (key, config) = configs.get(index).ok_or_else(|| {
-                    ApiError::Permanent("SDK scope cache index out of range".into())
-                })?;
-                Ok((Arc::clone(config), Arc::clone(&key.endpoint_url)))
-            }
-            Err(index) => {
-                configs.try_reserve(1).map_err(|_| {
-                    ApiError::Exhausted("SDK context cache allocation failed".into())
-                })?;
-                let regional = self
-                    .sdk_config
-                    .to_builder()
-                    .region(region.clone())
-                    .use_fips(false)
-                    .use_dual_stack(false)
-                    .build();
-                let configured = Arc::new(configure_transport(
+        };
+        let configured = cell.get_or_init(|| {
+            let region = Region::new(region.to_owned());
+            let regional = self
+                .sdk_config
+                .to_builder()
+                .region(region.clone())
+                .use_fips(false)
+                .use_dual_stack(false)
+                .build();
+            Regional {
+                region: Arc::new(region),
+                config: Arc::new(configure_transport(
                     &regional,
                     self.shared.base_http_client.clone(),
                     max_body_bytes,
                     self.shared.stats.clone(),
-                ));
-                let scoped_endpoint_url: Arc<str> = Arc::from(endpoint_url);
-                configs.insert(
-                    index,
-                    (
-                        ScopedConfigKey {
-                            region: Arc::from(region.as_ref()),
-                            endpoint_url: Arc::clone(&scoped_endpoint_url),
-                            max_body_bytes,
-                        },
-                        Arc::clone(&configured),
-                    ),
-                );
-                Ok((configured, scoped_endpoint_url))
+                )),
             }
-        }
+        });
+        Ok(CallScope {
+            config: Arc::clone(&configured.config),
+            region: Arc::clone(&configured.region),
+            endpoint,
+        })
     }
 
     pub fn with_max_body_bytes(&self, max_body_bytes: usize) -> Result<Self, ApiError> {
@@ -578,7 +495,7 @@ mod tests {
     use inventory_core::record::{FieldId, MemberExclusions};
     use tokio_util::sync::CancellationToken;
 
-    use super::{ClientCacheKey, ClientFlight, Context, ContextOptions};
+    use super::{Claim, ClientCacheKey, Context, ContextOptions};
     use std::fmt::Debug;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -690,6 +607,171 @@ mod tests {
         Ok(())
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn unrelated_sdk_clients_build_outside_the_cache_lock() -> TestResult {
+        let context = create_context(options(credentials("parallel-cache"), 64)?).await?;
+        // Rendezvous inside both builders. If construction ever becomes
+        // serialized, fail the assertion instead of hanging the test suite.
+        let (first_entered, wait_first) = std::sync::mpsc::channel();
+        let (second_entered, wait_second) = std::sync::mpsc::channel();
+        let timeout = Duration::from_secs(5);
+        let (first, second) = std::thread::scope(|scope| {
+            let first_context = context.clone();
+            let first = scope.spawn(move || {
+                first_context.sdk_client("parallel-a", 64, || {
+                    first_entered.send(()).ok()?;
+                    wait_second.recv_timeout(timeout).ok()?;
+                    Some(1_u8)
+                })
+            });
+            let second_context = context.clone();
+            let second = scope.spawn(move || {
+                second_context.sdk_client("parallel-b", 64, || {
+                    second_entered.send(()).ok()?;
+                    wait_first.recv_timeout(timeout).ok()?;
+                    Some(2_u8)
+                })
+            });
+            (first.join(), second.join())
+        });
+        let first = first.map_err(|_| std::io::Error::other("first builder panicked"))??;
+        let second = second.map_err(|_| std::io::Error::other("second builder panicked"))??;
+        ensure_eq(first, Some(1), "first concurrent client")?;
+        ensure_eq(second, Some(2), "second concurrent client")?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn cold_call_scopes_share_config_but_isolate_clients() -> TestResult {
+        let context = create_context(options(credentials("fixture"), 64)?).await?;
+        for n in [1, 16, 256, 4376, 10000] {
+            for i in 0..n {
+                let url = format!("https://service-{i}.example");
+                let call = || {
+                    context.with_call_scope(
+                        Region::new("us-east-1"),
+                        &url,
+                        MemberExclusions::default(),
+                        64,
+                    )
+                };
+                let first = call()?;
+                let second = call()?;
+                ensure(Arc::ptr_eq(&first.region, &second.region), "shared region")?;
+                ensure(
+                    Arc::ptr_eq(
+                        &first.endpoint_url_arc().ok_or("missing url")?,
+                        &second.endpoint_url_arc().ok_or("missing url")?,
+                    ),
+                    "shared endpoint",
+                )?;
+                ensure_eq(first.sdk_client("test", 64, || i)?, i, "initial client")?;
+                ensure_eq(second.sdk_client("test", 64, || -1)?, i, "cached client")?;
+            }
+            let configs = context.shared.scoped_configs.lock().map_err(|_| "lock")?;
+            ensure_eq(configs.regions.len(), 1, "region count")?;
+            ensure_eq(
+                configs.endpoints.len(),
+                usize::try_from(n)?,
+                "endpoint count",
+            )?;
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn client_identity_covers_every_scope_dimension() -> TestResult {
+        let context = create_context(options(credentials("identity"), 64)?).await?;
+        let mut id = 0_u32;
+        for service in ["a", "b", "c", "d"] {
+            for region in ["us-west-1", "us-west-2", "us-east-1", "us-east-2"] {
+                for endpoint in [
+                    "https://a.example",
+                    "https://b.example",
+                    "https://c.example",
+                    "https://d.example",
+                ] {
+                    for limit in [16, 32, 64, 128] {
+                        let scope = context.with_call_scope(
+                            region,
+                            endpoint,
+                            MemberExclusions::default(),
+                            limit,
+                        )?;
+                        id = id.checked_add(1).ok_or("fixture overflow")?;
+                        ensure_eq(
+                            scope.sdk_client(service, limit, || id)?,
+                            id,
+                            "unsigned client",
+                        )?;
+                        ensure_eq(
+                            scope.sdk_client(service, limit, || u64::from(id))?,
+                            u64::from(id),
+                            "wide client",
+                        )?;
+                        ensure_eq(
+                            scope.sdk_client(service, limit, || i64::from(id))?,
+                            i64::from(id),
+                            "signed client",
+                        )?;
+                        ensure_eq(
+                            scope.sdk_client(service, limit, || Some(id))?,
+                            Some(id),
+                            "optional client",
+                        )?;
+                    }
+                }
+            }
+        }
+        ensure_eq(
+            context
+                .shared
+                .sdk_clients
+                .lock()
+                .map_err(|_| "cache")?
+                .len(),
+            1024,
+            "unique client identities",
+        )
+    }
+
+    #[tokio::test]
+    async fn ordinary_clients_coalesce_and_recover_from_unwind() -> TestResult {
+        let context = create_context(options(credentials("concurrent"), 64)?).await?;
+        let attempts = std::sync::atomic::AtomicUsize::new(0);
+        let start = std::sync::Barrier::new(16);
+        std::thread::scope(|scope| -> TestResult {
+            let mut workers = Vec::new();
+            for _ in 0..16 {
+                workers.push(scope.spawn(|| {
+                    start.wait();
+                    context.sdk_client("same-key", 64, || attempts.fetch_add(1, Ordering::SeqCst))
+                }));
+            }
+            for worker in workers {
+                ensure_eq(
+                    worker.join().map_err(|_| "builder panic")??,
+                    0,
+                    "concurrent client",
+                )?;
+            }
+            Ok(())
+        })?;
+        ensure_eq(attempts.load(Ordering::SeqCst), 1, "initialization count")?;
+        let aborted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            context.sdk_client("retry", 64, || -> u8 {
+                std::panic::resume_unwind(Box::new(()))
+            })
+        }));
+        ensure(aborted.is_err(), "expected builder unwind")?;
+        ensure_eq(
+            context.sdk_client("retry", 64, || 7_u8)?,
+            7,
+            "initialization retry",
+        )?;
+        Ok(())
+    }
+
     #[tokio::test]
     async fn repeated_scoped_context_reuses_configured_transport() -> TestResult {
         let options = options(credentials("scoped-cache"), 64)?;
@@ -740,6 +822,10 @@ mod tests {
             !std::ptr::eq(other_region.sdk_config(), first.sdk_config()),
             "transport config was incorrectly shared across regions",
         )?;
+        ensure(
+            std::ptr::eq(other_endpoint.sdk_config(), first.sdk_config()),
+            "regional transport config was duplicated for another endpoint",
+        )?;
         ensure_eq(
             reordered.endpoint_url(),
             first.endpoint_url(),
@@ -786,9 +872,12 @@ mod tests {
                 .scoped_configs
                 .lock()
                 .map_err(|_| std::io::Error::other("scoped cache poisoned"))?
-                .len(),
-            4,
-            "distinct scope keys",
+                .regions
+                .values()
+                .map(std::collections::HashMap::len)
+                .sum::<usize>(),
+            3,
+            "distinct regional transport configs",
         )?;
         Ok(())
     }
@@ -840,7 +929,7 @@ mod tests {
                 }))
             })
             .await?;
-        refresh_started.notified().await;
+        tokio::time::timeout(Duration::from_secs(5), refresh_started.notified()).await?;
         let cached = context
             .sdk_client_with_reloader("reload-service", 64, || async {
                 Ok((2_u8, std::future::ready(())))
@@ -920,23 +1009,21 @@ mod tests {
         let key = ClientCacheKey {
             service: "race-service",
             client_type: std::any::TypeId::of::<u8>(),
-            region: Arc::from(context.region().as_ref()),
+            region: Arc::clone(&context.region),
             endpoint_url: None,
             max_body_bytes: 64,
         };
-        let leader = context.claim_discovery_flight::<u8>(&key)?;
-        let guard = match leader {
-            ClientFlight::Leader(guard) => guard,
-            _ => return Err(std::io::Error::other("expected discovery leader").into()),
+        let cell = context.client_cell(key)?;
+        let Claim::Leader(guard) = cell.claim::<u8>(true)? else {
+            return Err("expected discovery leader".into());
         };
-        context.cache_discovered_client(key.clone(), 9_u8)?;
-        drop(guard);
-
-        match context.claim_discovery_flight::<u8>(&key)? {
-            ClientFlight::Cached(client) => ensure_eq(client, 9, "cached discovery client")?,
-            _ => return Err(std::io::Error::other("late claim missed the cached client").into()),
-        }
-        Ok(())
+        ensure(
+            context.sdk_client("race-service", 64, || 3_u8).is_err(),
+            "ordinary builder raced discovery",
+        )?;
+        guard.publish(9_u8)?;
+        let client = context.sdk_client("race-service", 64, || 3_u8)?;
+        ensure_eq(client, 9, "cached discovery client")
     }
 
     #[tokio::test]

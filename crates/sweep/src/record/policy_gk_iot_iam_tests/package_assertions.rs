@@ -44,7 +44,7 @@ async fn given_bound_package_when_native_duplicate_owner_is_equal_absent_or_host
             {"packageName":"owner","versionName":"v1","status":"DRAFT"}, second
         ]}))?;
         let result = scenario
-            .apply(&catalog, child, lease, &request, &body)
+            .apply(&catalog, child, lease.clone(), &request, &body)
             .await;
         if let Ok(wire) = &result {
             request_contains(wire, "owner")?;
@@ -77,6 +77,9 @@ async fn given_bound_package_when_native_duplicate_owner_is_equal_absent_or_host
                 .all(|(kind, id)| kind == "AWS::IoT::SoftwarePackage" && id == "owner")
         );
         reader.close().await;
+        if !accepted {
+            scenario.store.release_lease(lease).await?;
+        }
         let pending = scenario.store.claim(&scenario.sweep, 20000, 10000).await?;
         if accepted {
             assert!(pending.is_none(), "unexpected detail or credential work");

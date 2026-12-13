@@ -1,4 +1,4 @@
-use super::{CLAIM, TestResult, shared};
+use super::{CLAIM, STANDALONE_CLAIM, TestResult, shared};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use serde_json::Value;
 use sqlx::{AssertSqlSafe, Connection, PgConnection, Row};
@@ -30,34 +30,29 @@ async fn dense_claims_examine_a_bounded_candidate_prefix() -> TestResult {
 }
 
 async fn inspect(rows: i64, mixed: bool, enforce: bool) -> TestResult {
-    let database = TestDatabase::create(&admin_url()?).await?;
-    let result = explain(database.url(), rows, mixed).await;
-    database.finish().await?;
-    let plan = result?;
-    let candidate = plan
-        .pointer("/0/Plan/Plans")
-        .and_then(Value::as_array)
-        .and_then(|nodes| {
-            nodes
-                .iter()
-                .find(|node| node["Subplan Name"] == "CTE candidate")
-        })
-        .ok_or("missing claim candidate subplan")?;
-    let (examined, sorts) = candidate_work(candidate)?;
-    let (total_examined, _) = candidate_work(plan.pointer("/0/Plan").ok_or("missing claim plan")?)?;
-    eprintln!(
-        "DENSE_CLAIM_PLAN rows={rows} mixed={mixed} examined={examined} sorts={sorts} plan={plan}"
-    );
-    if enforce {
-        assert!(
-            examined <= 1_024.0,
-            "claim scanned {examined} candidates: {candidate}"
+    for statement in [CLAIM, STANDALONE_CLAIM] {
+        let database = TestDatabase::create(&admin_url()?).await?;
+        let result = explain(database.url(), rows, mixed, statement).await;
+        database.finish().await?;
+        let plan = result?;
+        let candidate = super::find_candidate(&plan).ok_or("missing claim candidate subplan")?;
+        let (examined, sorts) = candidate_work(candidate)?;
+        let (total_examined, _) =
+            candidate_work(plan.pointer("/0/Plan").ok_or("missing claim plan")?)?;
+        eprintln!(
+            "DENSE_CLAIM_PLAN rows={rows} mixed={mixed} examined={examined} sorts={sorts} plan={plan}"
         );
-        assert_eq!(sorts, 0, "claim sorted its candidate queue: {candidate}");
-        assert!(
-            total_examined <= 1_280.0,
-            "claim rescanned the queue after finding candidates: {total_examined} rows: {plan}"
-        );
+        if enforce {
+            assert!(
+                examined <= 1_024.0,
+                "claim scanned {examined} candidates: {candidate}"
+            );
+            assert_eq!(sorts, 0, "claim sorted its candidate queue: {candidate}");
+            assert!(
+                total_examined <= 1_280.0,
+                "claim rescanned the queue after finding candidates: {total_examined} rows: {plan}"
+            );
+        }
     }
     Ok(())
 }
@@ -86,7 +81,7 @@ fn candidate_work(candidate: &Value) -> TestResult<(f64, usize)> {
     Ok((examined, sorts))
 }
 
-async fn explain(url: &str, count: i64, mixed: bool) -> TestResult<Value> {
+async fn explain(url: &str, count: i64, mixed: bool, statement: &str) -> TestResult<Value> {
     let mut connection = PgConnection::connect(url).await?;
     let mut tx = connection.begin().await?;
     sqlx::query("CREATE SCHEMA inventory")
@@ -100,8 +95,13 @@ async fn explain(url: &str, count: i64, mixed: bool) -> TestResult<Value> {
         .execute(&mut *tx)
         .await?;
     sqlx::query(
+        "INSERT INTO sweeps(sweep_id,account,started_at) VALUES('dense-claim','123456789012',0)",
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
         "INSERT INTO work_queue(sweep_id,scope_key,bindings,state,generation,lease_until,last_complete) \
-         SELECT 'dense-claim',convert_to(lpad(i::text,8,'0'),'UTF8'),''::bytea,\
+         SELECT 'dense-claim',decode('0000000c','hex') || convert_to('123456789012' || lpad(i::text,8,'0'),'UTF8'),''::bytea,\
          CASE WHEN NOT $2::bool THEN 0 WHEN i%4=0 THEN 2 WHEN i%4=1 THEN 0 ELSE 1 END,0,\
          CASE WHEN NOT $2::bool THEN 0 WHEN i%4=3 THEN 9223372036854775807 WHEN i%4=2 THEN 10 ELSE 0 END,\
          i%17 FROM generate_series(1,$1::bigint) g(i)",
@@ -113,7 +113,7 @@ async fn explain(url: &str, count: i64, mixed: bool) -> TestResult<Value> {
          AND (state=0 OR (state=1 AND lease_until<=1000)) ORDER BY last_complete,md5(scope_key)::uuid,scope_key LIMIT $1",
     ).bind(LIMIT).fetch_all(&mut *tx).await?;
     let row = sqlx::query(AssertSqlSafe(format!(
-        "EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) {CLAIM}"
+        "EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) {statement}"
     )))
     .bind("dense-claim")
     .bind(60_000_i64)

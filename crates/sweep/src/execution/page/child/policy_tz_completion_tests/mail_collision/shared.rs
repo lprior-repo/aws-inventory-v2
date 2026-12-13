@@ -8,6 +8,7 @@ async fn given_identical_workmail_native_child_ids_when_one_actual_producer_reti
         "m-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "m-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     ];
+    let mut user_facets = Vec::new();
     for round in 0..3 {
         scenario.sweep = SweepId::new(format!("tz-mail-shared-native-identities-{round}"))?;
         scenario
@@ -108,15 +109,18 @@ async fn given_identical_workmail_native_child_ids_when_one_actual_producer_reti
             }
             scenario.assert_edges(&kind, "FOR_ENTITY", edges).await?;
         }
-        assert_shared_facets(&scenario, &organizations, retired).await?;
+        assert_shared_facets(&scenario, &organizations, retired, &mut user_facets).await?;
     }
     Ok(())
 }
+
+type FacetSnapshot = (String, String, String, String, Vec<u8>, Vec<u8>);
 
 async fn assert_shared_facets(
     scenario: &Scenario<'_, '_>,
     organizations: &[&str],
     retired: bool,
+    user_facets: &mut Vec<FacetSnapshot>,
 ) -> TestResult {
     let reader = scenario.reader().await?;
     type Row = (String, String, String, String, String, String, Vec<u8>);
@@ -221,13 +225,25 @@ async fn assert_shared_facets(
         expected_keys.sort();
         assert_eq!(keys, expected_keys);
     }
-    let orphaned: Vec<(String,String,String,String)> = sqlx::query_as(
-        "SELECT f.account,f.region,f.kind,f.id FROM resource_facets f WHERE f.kind IN ('AWS::ApiOnly::WorkMailAlias','AWS::ApiOnly::WorkMailEntityGroup','AWS::ApiOnly::WorkMailMailboxPermission') AND NOT EXISTS (SELECT 1 FROM resource_parents p WHERE p.child_account=f.account AND p.child_region=f.region AND p.child_kind=f.kind AND p.child_id=f.id AND p.scope_key=f.source_key) ORDER BY f.account,f.region,f.kind,f.id"
-    ).fetch_all(&reader).await?;
-    assert!(
-        orphaned.is_empty(),
-        "child facets survived without their actual producer authority: {orphaned:?}"
-    );
+    // Retiring a user removes the parent link. The independent child
+    // scopes received no further complete observations, so only the exact
+    // previously recorded user facets may remain detached.
+    let facets: Vec<FacetSnapshot> = sqlx::query_as(
+        "SELECT f.account,f.region,f.kind,f.id,f.source_key,f.record
+         FROM resource_facets f LEFT JOIN resource_parents p
+           ON (p.child_account,p.child_region,p.child_kind,p.child_id,p.scope_key)
+            = (f.account,f.region,f.kind,f.id,f.source_key)
+         WHERE f.kind IN ('AWS::ApiOnly::WorkMailAlias','AWS::ApiOnly::WorkMailEntityGroup','AWS::ApiOnly::WorkMailMailboxPermission')
+           AND (p.parent_kind IS NULL OR (NOT $1 AND p.parent_kind='AWS::ApiOnly::WorkMailUser'))
+         ORDER BY f.account,f.region,f.kind,f.id,f.source_key"
+    ).bind(retired).fetch_all(&reader).await?;
+    if user_facets.is_empty() {
+        assert!(!retired);
+        assert_eq!(facets.len(), organizations.len() * 3);
+        *user_facets = facets;
+    } else {
+        assert_eq!(&facets, user_facets);
+    }
     reader.close().await;
     Ok(())
 }

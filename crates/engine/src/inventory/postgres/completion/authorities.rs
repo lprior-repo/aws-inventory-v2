@@ -4,13 +4,24 @@ use futures_util::TryStreamExt;
 use sqlx::{Postgres, Row, Transaction};
 use std::collections::BTreeMap;
 
+// Empty is an explicit identity marker for canonical, non-contextual roots.
+// Derived keys are computed by the same Rust encoder used for observations.
+// NULL is reserved for older writers; never infer identity from a legacy row.
+const AGGREGATE: &str = "INSERT INTO inventory_complete_authorities(source,complete,prefix)
+    SELECT coalesce(nullif(w.authority_key,''::bytea),w.scope_key) AS source,
+           bool_and(coalesce(o.outcome='complete',false)),bool_and(w.authority_complete<>0)
+    FROM work_queue w LEFT JOIN scope_outcomes o USING (sweep_id,scope_key)
+    WHERE w.sweep_id=$1 AND w.generation>0 AND w.authority_generation=w.generation
+      AND w.authority_key IS NOT NULL
+    GROUP BY 1";
+
 // Fetch the outcome by primary key for each returned row. The inclusive index
 // bound also covers the first page; IS DISTINCT FROM excludes the cursor itself.
-const WORK: &str = "SELECT w.scope_key,w.bindings,w.authority_complete, \
+const LEGACY_WORK: &str = "SELECT w.scope_key,w.bindings,w.authority_complete, \
     coalesce((SELECT o.outcome FROM scope_outcomes o \
               WHERE o.sweep_id=w.sweep_id AND o.scope_key=w.scope_key),'partial') AS outcome \
     FROM work_queue w WHERE w.sweep_id=$1 AND w.authority_generation=w.generation AND w.generation>0 \
-    AND w.scope_key>=coalesce($2::bytea,''::bytea) AND w.scope_key IS DISTINCT FROM $2 \
+    AND w.authority_key IS NULL AND w.scope_key>=coalesce($2::bytea,''::bytea) AND w.scope_key IS DISTINCT FROM $2 \
     ORDER BY w.scope_key LIMIT 1000";
 const MISSES: &str = "UPDATE resource_scopes s SET missing_complete=CASE WHEN missing_complete<2 THEN missing_complete+1 ELSE missing_complete END,last_seen=$2,completed_sweep=$1 FROM inventory_complete_authorities a WHERE s.scope_key=a.source AND a.complete AND a.prefix AND s.observed_sweep<>$1 AND s.completed_sweep<>$1";
 const MEMBER_MISSES: &str = "UPDATE inventory.scope_members sm SET missing_complete=CASE WHEN missing_complete<2 THEN missing_complete+1 ELSE missing_complete END,completed_sweep=$1 FROM inventory_complete_authorities a WHERE sm.scope_key=a.source AND a.complete AND a.prefix AND sm.observed_sweep<>$1 AND sm.completed_sweep<>$1 AND sm.missing_complete<2";
@@ -21,11 +32,17 @@ pub(super) async fn stage(
 ) -> Result<(), StoreError> {
     sqlx::query("CREATE TEMP TABLE inventory_complete_authorities(source bytea PRIMARY KEY,complete boolean NOT NULL,prefix boolean NOT NULL) ON COMMIT DROP")
         .execute(&mut **tx).await?;
+    sqlx::query(AGGREGATE)
+        .bind(sweep.as_str())
+        .execute(&mut **tx)
+        .await?;
+    // Older rows can share an authority with new rows. The conflict merge
+    // below ANDs both flags across all batches, including the SQL reduction.
     let mut after: Option<Vec<u8>> = None;
     loop {
         let mut authorities = BTreeMap::new();
         let mut last = None;
-        let mut rows = sqlx::query(WORK)
+        let mut rows = sqlx::query(LEGACY_WORK)
             .bind(sweep.as_str())
             .bind(after.as_deref())
             .fetch(&mut **tx);
@@ -101,3 +118,6 @@ pub(super) async fn member_misses(
         .await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

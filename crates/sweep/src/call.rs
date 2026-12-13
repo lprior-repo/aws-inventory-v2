@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use inventory_core::catalog::runtime::{CallablePlan, ResolvedEndpoint};
-use inventory_core::record::Record;
+use inventory_core::record::{Record, Value};
 use inventory_engine::limiter::{ApiError, ApiExecutor};
 use inventory_sdk_runtime::Context;
 use inventory_sdk_services::invoke;
@@ -47,20 +47,70 @@ fn endpoint_url<'a>(
         .unwrap_or(routed_endpoint)
 }
 
+/// Move the initial value into the first invocation. Only a real retry
+/// reads the immutable bindings and cursor again.
+struct AttemptInputs<'a> {
+    base: &'a Record,
+    fields: &'a [InputField],
+    initial: Option<Value>,
+}
+
+impl<'a> AttemptInputs<'a> {
+    fn prepare(base: &'a Record, fields: &'a [InputField]) -> Result<Self, SweepError> {
+        Ok(Self {
+            base,
+            fields,
+            initial: Some(merge_input_value(base, fields)?),
+        })
+    }
+
+    fn page(base: &'a Record, fields: &'a [InputField]) -> Result<(Record, Self), SweepError> {
+        let inputs = Self::prepare(base, fields)?;
+        let initial = inputs
+            .initial
+            .as_ref()
+            .ok_or(SweepError::Operation("missing prepared input"))?;
+        Ok((Record::encode(initial)?, inputs))
+    }
+
+    fn next_attempt(&mut self) -> Result<Value, ApiError> {
+        if let Some(value) = self.initial.take() {
+            return Ok(value);
+        }
+        merge_input_value(self.base, self.fields)
+            .map_err(|error| ApiError::Permanent(error.to_string()))
+    }
+}
+
 impl Call<'_, '_> {
     pub(super) async fn run(&self) -> Result<DecodedResponse, SweepError> {
-        self.run_with_body_limit(self.context.max_body_bytes())
-            .await
+        self.run_prepared(
+            self.context.max_body_bytes(),
+            AttemptInputs::prepare(self.base, self.fields)?,
+        )
+        .await
     }
 
     pub(super) async fn run_raw(&self) -> Result<DecodedResponse, SweepError> {
-        self.run_with_body_limit(self.context.max_body_bytes().min(MAX_RAW_RESPONSE_BYTES))
-            .await
+        self.run_prepared(
+            self.context.max_body_bytes().min(MAX_RAW_RESPONSE_BYTES),
+            AttemptInputs::prepare(self.base, self.fields)?,
+        )
+        .await
     }
 
-    async fn run_with_body_limit(
+    pub(super) async fn run_page(&self) -> Result<(DecodedResponse, Record), SweepError> {
+        let (canonical, inputs) = AttemptInputs::page(self.base, self.fields)?;
+        let response = self
+            .run_prepared(self.context.max_body_bytes(), inputs)
+            .await?;
+        Ok((response, canonical))
+    }
+
+    async fn run_prepared(
         &self,
         max_body_bytes: usize,
+        mut inputs: AttemptInputs<'_>,
     ) -> Result<DecodedResponse, SweepError> {
         let endpoint_url = endpoint_url(
             self.endpoint_override,
@@ -68,7 +118,7 @@ impl Call<'_, '_> {
             &self.endpoint.url,
         );
         let scoped = self.context.with_call_scope(
-            aws_types::region::Region::new(self.endpoint.signing_region.clone()),
+            &self.endpoint.signing_region,
             endpoint_url,
             self.plan.excluded_members(),
             max_body_bytes,
@@ -76,20 +126,12 @@ impl Call<'_, '_> {
         let scoped = &scoped;
         let bucket = crate::bucket::plan_key(self.account, self.scope, self.plan);
         let started = Instant::now();
-        let mut input: Option<inventory_core::record::Value> = None;
         let mut attempts = 0_u64;
         let response = self
             .executor
             .execute(&bucket, || {
                 attempts = attempts.saturating_add(1);
-                let attempt_input = match input.as_ref() {
-                    Some(input) => Ok(input.clone()),
-                    None => merge_input_value(self.base, self.fields)
-                        .inspect(|value| {
-                            input = Some(value.clone());
-                        })
-                        .map_err(|error| ApiError::Permanent(error.to_string())),
-                };
+                let attempt_input = inputs.next_attempt();
                 async move {
                     match attempt_input {
                         Ok(input) => self.send_attempt(scoped, input).await,
@@ -180,10 +222,28 @@ impl Call<'_, '_> {
 mod tests {
     use super::*;
     use crate::credentials::{CredentialSource, TestCredentials};
+    use inventory_core::record::{FieldId, Key, Value};
     use inventory_sdk_runtime::{ContextOptions, HttpClientOptions, shared_http_client};
     use std::time::Duration;
 
     type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+    #[test]
+    fn prepared_value_encodes_to_the_same_canonical_record_as_merge_input() -> TestResult {
+        let base = crate::input::empty_record()?;
+        let fields = [InputField {
+            path: vec![FieldId::new(17)?].into_boxed_slice(),
+            value: Value::Map(std::collections::BTreeMap::from([(
+                Key::Name("nested".to_owned()),
+                Value::List(vec![Value::Int(23)]),
+            )])),
+        }];
+        let value = merge_input_value(&base, &fields)?;
+        let prepared = Record::encode(&value)?;
+        let canonical = crate::input::merge_input(&base, &fields)?;
+        assert_eq!(prepared.as_bytes(), canonical.as_bytes());
+        Ok(())
+    }
 
     type EndpointCase = (
         Option<&'static str>,

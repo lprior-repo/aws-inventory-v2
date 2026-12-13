@@ -1,4 +1,5 @@
 use super::*;
+use crate::execution::shared::PagePermitPools;
 use inventory_engine::inventory::WorkLease;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -46,7 +47,7 @@ pub(in crate::execution) struct SettleRequest {
     pub(in crate::execution) lease: WorkLease,
     pub(in crate::execution) heartbeat: std::time::Duration,
     pub(in crate::execution) permit: Option<tokio::sync::OwnedSemaphorePermit>,
-    pub(in crate::execution) page_slots: Option<std::sync::Arc<tokio::sync::Semaphore>>,
+    pub(in crate::execution) page_slots: Option<PagePermitPools>,
 }
 struct PageState {
     lease: WorkLease,
@@ -56,7 +57,7 @@ struct PageState {
 
 struct PageActions<'a, StageFn, CommitFn, RenewFn> {
     heartbeat: std::time::Duration,
-    page_slots: Option<&'a std::sync::Arc<tokio::sync::Semaphore>>,
+    page_slots: Option<&'a PagePermitPools>,
     total: &'a mut SweepSummary,
     stage_page: &'a mut StageFn,
     commit_page: &'a mut CommitFn,
@@ -181,7 +182,7 @@ impl Owned {
     {
         let next_permit = actions
             .page_slots
-            .and_then(|slots| std::sync::Arc::clone(slots).try_acquire_owned().ok());
+            .and_then(PagePermitPools::try_acquire_successor);
         if actions.page_slots.is_some() && next_permit.is_none() {
             return self.advance_sequential(id, state, next_keep, actions).await;
         }
@@ -251,7 +252,7 @@ impl Owned {
                 let Some(lease) = paged.next else {
                     return Ok(None);
                 };
-                let permit = next_permit.or(state.permit);
+                let permit = transfer_permit(state.permit, next_permit);
                 let stage =
                     stage_with_heartbeat(future, &lease, actions.heartbeat, actions.renew).await?;
                 Ok(Some(PageState {
@@ -266,7 +267,7 @@ impl Owned {
                 let Some(lease) = paged.next else {
                     return Ok(None);
                 };
-                let permit = next_permit.or(state.permit);
+                let permit = transfer_permit(state.permit, next_permit);
                 Ok(Some(PageState {
                     lease,
                     stage,
@@ -305,6 +306,13 @@ impl Owned {
     pub(in crate::execution) fn take(&self) -> Vec<WorkLease> {
         std::mem::take(&mut *self.leases()).into_values().collect()
     }
+}
+
+fn transfer_permit(
+    current: Option<tokio::sync::OwnedSemaphorePermit>,
+    successor: Option<tokio::sync::OwnedSemaphorePermit>,
+) -> Option<tokio::sync::OwnedSemaphorePermit> {
+    current.or(successor)
 }
 
 enum PageRace<'a, C, S, T, U, E> {
@@ -373,6 +381,58 @@ mod tests {
     use super::*;
     use std::sync::atomic::AtomicU8;
     use tokio::sync::oneshot;
+
+    #[test]
+    fn successor_transfer_releases_old_capacity_once_and_preserves_fallback()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let slots = crate::execution::shared::PageSlots::from_plan(
+            crate::execution::shared::CapacityPlan::partition(2, 1),
+        );
+        let pools = slots.permit_pools();
+        let current = pools
+            .try_acquire_primary()
+            .ok_or("primary permit missing")?;
+        let successor = pools
+            .try_acquire_successor()
+            .ok_or("successor permit missing")?;
+        assert_eq!(slots.available_permits(), 0);
+        let transferred = transfer_permit(Some(current), Some(successor));
+        assert_eq!(slots.available_permits(), 1);
+        let successor = pools
+            .try_acquire_successor()
+            .ok_or("successor reserve was not returned")?;
+        let transferred = transfer_permit(transferred, Some(successor));
+        assert_eq!(slots.available_permits(), 1);
+        drop(transferred);
+        assert_eq!(slots.available_permits(), 2);
+
+        let current = pools
+            .try_acquire_primary()
+            .ok_or("primary permit missing")?;
+        let fallback = transfer_permit(Some(current), None);
+        assert_eq!(slots.available_permits(), 1);
+        drop(fallback);
+        assert_eq!(slots.available_permits(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn cancellation_drop_returns_each_owned_permit() -> Result<(), Box<dyn std::error::Error>> {
+        let slots = crate::execution::shared::PageSlots::from_plan(
+            crate::execution::shared::CapacityPlan::partition(3, 1),
+        );
+        let pools = slots.permit_pools();
+        let current = pools
+            .try_acquire_primary()
+            .ok_or("primary permit missing")?;
+        let successor = pools
+            .try_acquire_successor()
+            .ok_or("successor permit missing")?;
+        assert_eq!(slots.available_permits(), 1);
+        drop((current, successor));
+        assert_eq!(slots.available_permits(), 3);
+        Ok(())
+    }
 
     #[tokio::test]
     async fn given_a_staged_next_page_when_current_commit_fails_then_next_is_never_committed() {

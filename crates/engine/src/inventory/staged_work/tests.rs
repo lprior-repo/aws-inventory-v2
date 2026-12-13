@@ -7,17 +7,19 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 fn lease(account: &str) -> Result<WorkLease, Box<dyn std::error::Error>> {
     Ok(WorkLease {
         sweep: SweepId::new("isolated".into())?,
-        scope: ScopeKey::new(
-            AccountId::parse(account)?,
-            Region::parse("us-east-1")?,
-            ServiceId::parse("ec2")?,
-            OperationId::parse("DescribeVpcs")?,
-            None,
-        )?,
+        payload: crate::inventory::work::LeasePayload::shared(
+            ScopeKey::new(
+                AccountId::parse(account)?,
+                Region::parse("us-east-1")?,
+                ServiceId::parse("ec2")?,
+                OperationId::parse("DescribeVpcs")?,
+                None,
+            )?,
+            Vec::new(),
+            Vec::new(),
+        ),
         generation: 1,
         token: None,
-        bindings: Vec::new(),
-        context: Vec::new(),
         lease_until_ms: 10_000,
         pending_work: None,
         coordinator: None,

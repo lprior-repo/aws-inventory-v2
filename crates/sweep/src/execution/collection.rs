@@ -18,6 +18,7 @@ pub(super) struct Resources {
     lease_ms: i64,
     metrics: Accumulators,
     resolved_endpoints: super::resolved_endpoints::ResolvedEndpoints,
+    page_slots: Option<super::shared::PageSlots>,
     pub(super) cooperative_pages: bool,
     shutdown_grace: Duration,
 }
@@ -28,6 +29,7 @@ pub(super) struct ResourcesOptions {
     pub statistics: StatisticsHandle,
     pub report_transport_statistics: bool,
     pub executor: Option<ApiExecutor>,
+    pub page_slots: Option<super::shared::PageSlots>,
 }
 
 impl Resources {
@@ -38,6 +40,28 @@ impl Resources {
     ) -> Result<Self, SweepError> {
         config.validate()?;
         let http_options = transport_options(config, descriptors::soft_open_files()).await?;
+        let host = inventory_fleet_core::Host::probe();
+        let available_memory_bytes = host.memory.bytes;
+        let cpu_parallelism = inventory_fleet_core::resolve_account_workers(None, host.parallelism);
+        let plan = super::shared::plan_capacity(super::shared::CapacityInputs {
+            available_memory_bytes,
+            cpu_parallelism,
+            connection_capacity: http_options.max_connections,
+            response_limit_bytes: u64::try_from(DEFAULT_RESPONSE_BODY_LIMIT).map_err(|_| {
+                SweepError::InvalidConfig("default response body limit is too large")
+            })?,
+            response_working_factor: super::shared::DEFAULT_WORKING_FACTOR,
+            writer_budget_bytes: 0,
+            explicit_headroom_bytes: 0,
+            configured_slots: tokio::sync::Semaphore::MAX_PERMITS,
+        })
+        .map_err(|_| SweepError::InvalidConfig("page memory capacity arithmetic overflow"))?;
+        if plan.page_slots == 0 {
+            return Err(SweepError::InvalidConfig(
+                "available memory cannot reserve one bounded page",
+            ));
+        }
+        let page_slots = Some(super::shared::PageSlots::from_plan(plan));
         let http_client = shared_http_client(http_options).map_err(SweepError::Api)?;
         Self::with_http_client(
             config,
@@ -49,6 +73,7 @@ impl Resources {
                 statistics: StatisticsHandle::default(),
                 report_transport_statistics: true,
                 executor: None,
+                page_slots,
             },
         )
         .await
@@ -75,6 +100,7 @@ impl Resources {
             statistics,
             report_transport_statistics,
             executor,
+            page_slots,
         } = options;
         let settings = executor_config();
         let lease_ms = lease_budget(settings)?;
@@ -113,6 +139,7 @@ impl Resources {
             lease_ms,
             metrics: Accumulators::default(),
             resolved_endpoints: Default::default(),
+            page_slots,
             cooperative_pages: false,
             shutdown_grace: Duration::from_millis(LEASE_MARGIN_MS),
         })
@@ -223,7 +250,14 @@ pub(super) async fn collect(
         bootstrap_ms: elapsed_ms(started),
         ..Default::default()
     };
-    let context = context(bootstrap, store, account, resources.lease_ms, progress)?;
+    let context = context(
+        bootstrap,
+        store,
+        account,
+        resources.lease_ms,
+        resources.page_slots.as_ref(),
+        progress,
+    )?;
     let mut summary = seed_and_drain(
         &context,
         &sweep,
@@ -257,6 +291,7 @@ fn context<'a, 'catalog, C: CredentialSource, S: InventoryStore>(
     store: &'a S,
     account: AccountId,
     lease_ms: i64,
+    page_slots: Option<&'a super::shared::PageSlots>,
     progress: &'a Progress,
 ) -> Result<RuntimeContext<'a, 'catalog, C, S>, SweepError> {
     let consumers =
@@ -271,7 +306,7 @@ fn context<'a, 'catalog, C: CredentialSource, S: InventoryStore>(
         lease_ms,
         endpoints: discovery::EndpointCache::default(),
         consumers: consumers.into(),
-        page_slots: None,
+        page_slots,
         progress,
     })
 }

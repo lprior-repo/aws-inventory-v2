@@ -143,7 +143,7 @@ pub(super) fn item_selection<'a>(
 
 fn item_record(value: ValueRef<'_>) -> Result<Record, SweepError> {
     match value {
-        ValueRef::Map(_) => Ok(Record::encode(&value.to_value()?)?),
+        ValueRef::Map(map) => Ok(Record::from_map_ref(map)?),
         ValueRef::List(_) => Err(SweepError::Operation(
             "enumeration item is neither a structure nor a scalar",
         )),

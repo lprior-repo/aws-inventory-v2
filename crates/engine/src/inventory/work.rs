@@ -133,14 +133,32 @@ impl WorkSpec {
     }
 }
 
+// Scope, bindings and discovery context have the same lifetime, even across
+// cursor changes. Move the decoded Vecs here, including allocation-free empty
+// contexts. Only a continuation token has independent shared ownership.
+#[derive(Debug)]
+pub(crate) struct LeasePayload {
+    scope: ScopeKey,
+    bindings: Vec<u8>,
+    context: Vec<u8>,
+}
+
+impl LeasePayload {
+    pub(crate) fn shared(scope: ScopeKey, bindings: Vec<u8>, context: Vec<u8>) -> Arc<Self> {
+        Arc::new(Self {
+            scope,
+            bindings,
+            context,
+        })
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct WorkLease {
     pub(crate) sweep: SweepId,
-    pub(crate) scope: ScopeKey,
+    pub(crate) payload: Arc<LeasePayload>,
     pub(crate) generation: i64,
-    pub(crate) token: Option<Vec<u8>>,
-    pub(crate) bindings: Vec<u8>,
-    pub(crate) context: Vec<u8>,
+    pub(crate) token: Option<Arc<[u8]>>,
     pub(crate) lease_until_ms: i64,
     pub(crate) pending_work: Option<u64>,
     pub(crate) coordinator: Option<std::sync::Arc<super::FleetLease>>,
@@ -151,7 +169,7 @@ impl WorkLease {
         &self.sweep
     }
     pub fn scope(&self) -> &ScopeKey {
-        &self.scope
+        &self.payload.scope
     }
     pub fn generation(&self) -> i64 {
         self.generation
@@ -160,10 +178,10 @@ impl WorkLease {
         self.token.as_deref()
     }
     pub fn bindings(&self) -> &[u8] {
-        &self.bindings
+        &self.payload.bindings
     }
     pub fn context(&self) -> &[u8] {
-        &self.context
+        &self.payload.context
     }
     pub fn pending_work(&self) -> Option<u64> {
         self.pending_work
@@ -173,14 +191,14 @@ impl WorkLease {
     /// preceding successful commit for either operation.
     pub fn provisional_continuation(&self, token: Vec<u8>) -> Self {
         Self {
-            token: Some(token),
+            token: Some(token.into()),
             pending_work: None,
             ..self.clone()
         }
     }
     pub(crate) fn continued(self, token: Option<Vec<u8>>, lease_until_ms: i64) -> Self {
         Self {
-            token,
+            token: token.map(Arc::from),
             lease_until_ms,
             pending_work: None,
             ..self
@@ -266,3 +284,6 @@ pub(crate) fn kept_until_from(
     )
     .ok_or(StoreError::Invalid("lease interval overflow"))
 }
+
+#[cfg(test)]
+mod lease_tests;

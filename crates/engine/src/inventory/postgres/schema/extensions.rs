@@ -64,7 +64,9 @@ const READY: &str = "SELECT \
     WHERE indexrelid=to_regclass('inventory.edges_to_ordered_endpoint')),false), \
     NOT EXISTS(SELECT 1 FROM inventory.kind_schemas s WHERE NOT EXISTS( \
         SELECT 1 FROM pg_class c WHERE c.relnamespace='inventory'::regnamespace \
-        AND c.relname=s.table_name::name AND c.relkind='r')) AS kinds_ready";
+        AND c.relname=s.table_name::name AND c.relkind='r')) AS kinds_ready, \
+    EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.work_queue') \
+    AND attname='authority_key' AND NOT attisdropped) AS authority_ready";
 
 /// Schema-14 additive upgrades keep established installations compatible.
 /// Kind tables only receive safe column removal for the unused, NULL-only JSONB.
@@ -77,7 +79,8 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
         cursor_ready,
         edge_order_ready,
         kinds_ready,
-    ): (bool, bool, bool, bool, bool, bool) = sqlx::query_as(READY).fetch_one(pool).await?;
+        authority_ready,
+    ): (bool, bool, bool, bool, bool, bool, bool) = sqlx::query_as(READY).fetch_one(pool).await?;
     // A definition without its physical table may represent lost inventory.
     // Never silently replace it with an empty table or publish this schema.
     if !kinds_ready {
@@ -85,6 +88,15 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
     }
     if !legacy_ready {
         ensure_legacy(pool).await?;
+    }
+    if !authority_ready {
+        // No backfill or default. Old writers can still insert rows, which
+        // the completion compatibility path recognizes by their NULL key.
+        sqlx::query(
+            "ALTER TABLE inventory.work_queue ADD COLUMN IF NOT EXISTS authority_key bytea",
+        )
+        .execute(pool)
+        .await?;
     }
     if !tag_source_ready {
         ensure_tag_source(pool).await?;

@@ -48,7 +48,7 @@ pub fn compiled_inputs_sha256(
     decode::compiled_inputs_sha256(extension)
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Clone, Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum RuntimeCatalogError {
     #[error(transparent)]

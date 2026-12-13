@@ -163,11 +163,9 @@ pub(super) async fn acquire(
             let expected = work.lease();
             Ok(WorkLease {
                 sweep: sweep.clone(),
-                scope: expected.scope().clone(),
+                payload: expected.payload.clone(),
                 generation: row.try_get("generation")?,
                 token: expected.token.clone(),
-                bindings: expected.bindings.clone(),
-                context: expected.context.clone(),
                 lease_until_ms: row.try_get("lease_until")?,
                 pending_work: None,
                 coordinator: None,

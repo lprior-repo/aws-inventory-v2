@@ -20,15 +20,18 @@ async fn lease_renewal_prevents_reclaim_and_rejects_a_finished_lease() -> TestRe
     let fixture = Fixture::new("lease-heartbeat").await?;
     let claimed = fixture.seed().await?;
     fixture.store.release_lease(claimed).await?;
-    let lease_ms = 5_000;
+    // Keep the initial lease short enough to cross during this test, then
+    // renew it well beyond that deadline.
+    let lease_ms = 1_000;
     let now = now_ms()?;
     let lease = fixture
         .store
         .claim(&fixture.sweep, now, lease_ms)
         .await?
         .ok_or("short lease absent")?;
-    fixture.store.renew_lease(&lease, 20_000).await?;
-    let expired_at = now.checked_add(10_001).ok_or("test timestamp overflow")?;
+    fixture.store.renew_lease(&lease, 5_000).await?;
+    tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
+    let expired_at = now_ms()?;
     assert!(
         fixture
             .store

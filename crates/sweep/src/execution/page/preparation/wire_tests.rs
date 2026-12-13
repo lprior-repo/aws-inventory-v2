@@ -56,7 +56,11 @@ async fn given_scope_region_differs_from_home_when_page_prepared_then_wire_url_a
         )
     })
     .await?;
-    let response = response?;
+    let (response, canonical) = response?;
+    assert_eq!(
+        canonical,
+        input::merge_input(&prepared.base, &prepared.fields)?
+    );
     let captured = captured?;
     captured.assert_route(address, "us-west-2", "cognito-idp")?;
     captured.assert_operation("AWSCognitoIdentityProviderService", "ListUserPools")?;

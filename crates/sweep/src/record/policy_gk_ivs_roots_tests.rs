@@ -18,6 +18,7 @@ use inventory_core::{
 };
 use scenario::Scenario;
 use serde_json::{Value as Json, json};
+use sqlx::{Connection, PgConnection};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -37,6 +38,16 @@ async fn resume_root(case: &cases::Case) -> TestResult {
         .to_vec();
     let bindings = abandoned.bindings().to_vec();
     drop(abandoned);
+    // Freeze the abandoned lease against PostgreSQL's clock so store reopen
+    // time cannot make the first reclaim check expire it by accident.
+    let mut connection = PgConnection::connect(scenario.database.url()).await?;
+    sqlx::query(
+        "UPDATE inventory.work_queue SET lease_until=(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint + 60000 WHERE sweep_id=$1",
+    )
+    .bind(scenario.sweep.as_str())
+    .execute(&mut connection)
+    .await?;
+    connection.close().await?;
     scenario = scenario.reopen().await?;
     assert!(
         scenario
@@ -46,6 +57,15 @@ async fn resume_root(case: &cases::Case) -> TestResult {
             .is_none(),
         "unexpired lease must not be stolen"
     );
+    // Expire it using the same clock that claim eligibility now uses.
+    let mut connection = PgConnection::connect(scenario.database.url()).await?;
+    sqlx::query(
+        "UPDATE inventory.work_queue SET lease_until=(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint - 1 WHERE sweep_id=$1",
+    )
+    .bind(scenario.sweep.as_str())
+    .execute(&mut connection)
+    .await?;
+    connection.close().await?;
     let reclaimed = scenario.claim(case, 12).await?;
     assert_eq!(reclaimed.token(), Some(token.as_slice()));
     assert_eq!(reclaimed.bindings(), bindings);

@@ -8,7 +8,7 @@ use bounds::{entry_buffer_size, key_size, key_size_ref, owned_key, validate_limi
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Clone, Debug, thiserror::Error)]
 pub enum BuildError {
     #[error(transparent)]
     Record(#[from] RecordError),

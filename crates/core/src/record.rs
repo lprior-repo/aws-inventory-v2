@@ -3,6 +3,7 @@ mod containers;
 mod encode;
 mod error;
 mod exclusions;
+mod extract;
 mod hash;
 mod iter;
 mod member_exclusions;
@@ -59,6 +60,15 @@ impl Record {
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, RecordError> {
         validate(&bytes)?;
         Ok(Self(bytes))
+    }
+
+    /// Copies only the selected map when its encoding is already canonical.
+    /// Other inputs use the regular conversion, including its validation errors.
+    pub fn from_map_ref(map: MapRef<'_>) -> Result<Self, RecordError> {
+        if let Some(bytes) = extract::canonical_bytes(map) {
+            return Ok(Self(bytes.to_vec()));
+        }
+        Self::encode(&ValueRef::Map(map).to_value()?)
     }
 
     pub fn as_bytes(&self) -> &[u8] {
