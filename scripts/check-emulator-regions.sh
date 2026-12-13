@@ -18,6 +18,8 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
+# The first poll can run before the child opens its redirection.
+: >"$work/start.log"
 env -i PATH=/usr/bin:/bin HOME="$work" EMULATOR_TELEMETRY=off \
     "$INVENTORY_EMULATOR_BINARY" --port 0 --bind 127.0.0.1 --auth on \
     --telemetry off --idle-timeout 120 </dev/null >"$work/start.log" 2>&1 &
@@ -25,7 +27,7 @@ pid=$!
 endpoint=
 for ((attempt=0; attempt<200; attempt++)); do
     kill -0 "$pid" || { echo "Emulator exited during startup" >&2; exit 2; }
-    endpoint=$(jq -Rr 'fromjson? | .fields.endpoint_url // empty' "$work/start.log" | head -n 1)
+    endpoint=$(jq -Rnr 'first(inputs | fromjson? | .fields.endpoint_url | strings | select(length > 0)) // empty' "$work/start.log")
     [[ -n "$endpoint" ]] && break
     sleep 0.1
 done
@@ -51,7 +53,10 @@ ecs() {
 
 arn=$(ecs us-east-1 create-cluster --cluster-name inventory-region-check |
     jq -er '.cluster.clusterArn | select(contains(":ecs:us-east-1:"))')
-contains_cluster='(.clusterArns | arrays | index($arn)) != null'
+contains_cluster='
+    .clusterArns | arrays |
+    if all(.[]; type == "string") then index($arn) != null
+    else error("invalid cluster ARN list") end'
 east=$(ecs us-east-1 list-clusters | jq -r --arg arn "$arn" "$contains_cluster")
 west=$(ecs us-west-2 list-clusters | jq -r --arg arn "$arn" "$contains_cluster")
 [[ "$east" == true && "$west" =~ ^(true|false)$ ]] || {
