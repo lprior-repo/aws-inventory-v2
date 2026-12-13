@@ -13,7 +13,7 @@ for filter in ready- grouped- scheduled; do
     "$bin" suite run --family database --profile standard --filter "$filter" \
     --catalog "$PWD/catalog/aws-api.catalog" --warmup 0 --samples 1 \
     --timeout-secs 180 --out "$out" 2>"$out/sync.log"
-  python3 crates/cmdb-bench/scripts/check-journal.py "$out"
+  cargo run --locked --no-default-features -p cmdb-bench --example check-journal -- "$out"
 done
 ```
 
@@ -71,14 +71,20 @@ prefixes report their synced counts and exit unsuccessfully. Hard interruption
 may lose the final receipt. Unverified lines are never accepted. Keep worker
 ledgers for investigation. Ledger pairing alone cannot verify database cleanup.
 
-Run the ignored PostgreSQL creation-gap test for cleanup semantics. Run
-`python3 crates/cmdb-bench/scripts/test-check-journal.py` for torn, missing,
-reordered, corrupt and pending-registration checks. To compare devices, use
-two fresh output directories on known durable volumes, with identical suite
-arguments, then pass both paths to the verifier. It prints the filesystem
-device ID and sync statistics. A different filesystem device ID alone does
-not establish independent hardware or power-loss durability. Avoid tmpfs for
-the output-device experiment.
+Run the ignored PostgreSQL creation-gap test for cleanup semantics. The Rust
+example tests include torn, missing, reordered, corrupt and pending-registration
+checks. Each input file must be a regular file of at most 256 MiB.
+
+```bash
+cargo test --locked --no-default-features -p cmdb-bench --example check-journal
+cargo run --locked --no-default-features -p cmdb-bench --example check-journal -- "$first" "$second"
+```
+
+For the device comparison use two fresh output directories on known durable
+volumes with identical suite arguments. The checker requires matching cases
+and prints sync statistics and the Unix filesystem device ID per run.
+Independent hardware and power-loss durability require separate verification.
+Avoid tmpfs for the output-device experiment.
 
 ## Comparing versions with different catalogue lengths
 

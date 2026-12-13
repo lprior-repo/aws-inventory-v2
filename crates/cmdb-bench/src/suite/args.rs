@@ -2,7 +2,7 @@ use super::{Profile, SuiteResult};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, path::PathBuf};
 
-pub(super) const USAGE: &str = "cmdb-bench suite list|run [--profile smoke|standard|full|soak] [--family cpu,network,database|all] [--filter TEXT] [--shard-index N --shard-count N] [--seed N] [--samples 1..100] [--warmup 0..10] [--workers 1..128] [--timeout-secs 1..3600] [--catalog PATH] [--out DIRECTORY] | suite compare --baseline REPORT --candidate REPORT [--baseline-manifest PATH] [--max-regression-percent 0..1000] [--min-absolute-ns N] [--min-samples 3..100] [--advisory] [--out DIRECTORY] | suite postgres-fixture -- PROGRAM [ARG ...]";
+pub(super) const USAGE: &str = "cmdb-bench suite list|run [--profile smoke|standard|full|soak] [--family cpu,network,database|all] [--filter TEXT] [--shard-index N --shard-count N] [--seed N] [--samples 1..100] [--warmup 0..10] [--workers 1..128] [--timeout-secs 1..3600] [--catalog PATH] [--out DIRECTORY] | suite compare --baseline REPORT --candidate REPORT [--baseline-manifest PATH] [--max-regression-percent 0..1000] [--min-absolute-ns N] [--min-samples 3..100] [--advisory] [--out DIRECTORY] | suite postgres-settings | suite postgres-fixture -- PROGRAM [ARG ...]";
 
 #[derive(Debug)]
 pub(crate) enum Command {
@@ -11,6 +11,7 @@ pub(crate) enum Command {
     Run(Options),
     Worker(WorkerOptions),
     Compare(CompareOptions),
+    PostgresSettings,
     PostgresFixture(Vec<String>),
 }
 
@@ -75,6 +76,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = String>) -> SuiteResult<Comma
         Some("run") => Ok(Command::Run(options(args)?)),
         Some("compare") => Ok(Command::Compare(compare(args)?)),
         Some("worker") => Ok(Command::Worker(worker(args)?)),
+        Some("postgres-settings") if args.next().is_none() => Ok(Command::PostgresSettings),
         Some("postgres-fixture") => {
             let values: Vec<_> = args.take(257).collect();
             if values.len() < 2

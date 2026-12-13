@@ -11,11 +11,12 @@ export INVENTORY_TEST_PG_STAT_STATEMENTS=1
 # The provenance check includes the whole Cargo.lock digest. Rebuild both
 # sources with one compatible lockfile or treat the samples as incomparable.
 # --paired BASELINE_CMDB_BENCH NEW_RESULT_DIRECTORY
-# --paired-db BASELINE_CMDB_BENCH NEW_RESULT_DIRECTORY [SCENARIO_FILTER]
+# --paired-db BASELINE_CMDB_BENCH NEW_RESULT_DIRECTORY [SCENARIO_FILTER] (requires jq)
 # --emulator RELEASE_COLLECTOR RESULT_FILE
 case ${1:-} in
     --paired-db)
-        : "${INVENTORY_POSTGRES_URL:?Set a disposable PostgreSQL fixture URL}"
+        [[ -n ${INVENTORY_POSTGRES_URL:+set} ]] || { echo "Set INVENTORY_POSTGRES_URL to a disposable PostgreSQL fixture URL" >&2; exit 2; }
+        command -v jq >/dev/null || { echo "--paired-db requires jq to read Cargo's JSON build output" >&2; exit 2; }
         [[ ( $# == 3 || $# == 4 ) && -x $2 && ! -e $3 ]] || { echo "Expected a baseline executable, a new result directory and an optional scenario filter" >&2; exit 2; }
         mkdir -p "$3"
         # The baseline may itself be in Cargo's release target directory.
@@ -23,18 +24,16 @@ case ${1:-} in
         # Build before either measured round. No build overlaps the samples.
         cargo build --release --locked -p cmdb-bench --no-default-features \
             --message-format=json-render-diagnostics > "$3/build.jsonl"
-        candidate=$(python3 - "$3/build.jsonl" <<'PY'
-import json, sys
-with open(sys.argv[1], encoding="utf-8") as source:
-    paths = [entry["executable"] for line in source
-             if (entry := json.loads(line)).get("reason") == "compiler-artifact"
-             and entry.get("target", {}).get("name") == "cmdb-bench"
-             and entry.get("executable")]
-if len(paths) != 1:
-    raise SystemExit("Expected exactly one cmdb-bench executable from Cargo")
-print(paths[0])
-PY
-        )
+        candidate=$(jq -ern '
+            [inputs | select(.reason == "compiler-artifact" and
+                             .target.name == "cmdb-bench" and .executable != null)
+                    | .executable]
+            | if length == 1 and
+                 (.[0] | type == "string" and length > 0 and (test("[\\x00\\r\\n]") | not))
+              then .[0]
+              else error("Expected exactly one cmdb-bench executable from Cargo")
+              end
+        ' < "$3/build.jsonl")
         cp -- "$candidate" "$3/candidate-bin"
         sha256sum "$3/baseline-bin" "$3/candidate-bin" > "$3/binaries.sha256"
         bench=("$3/candidate-bin")
@@ -52,7 +51,7 @@ PY
             done
         } > "$3/host.txt"
         # The connection URL is deliberately omitted from the evidence.
-        python3 scripts/benchmark-postgres-settings.py > "$3/postgres-settings.tsv"
+        "${bench[@]}" suite postgres-settings > "$3/postgres-settings.tsv"
         data_directory=$(awk -F '\t' '$1 == "data_directory" {print $2}' "$3/postgres-settings.tsv")
         if [[ -d $data_directory && -e $data_directory/PG_VERSION ]]; then
             {
@@ -97,7 +96,7 @@ PY
             --candidate "$3/candidate/report.json" --min-samples 7 --out "$3/comparison"
         ;;
     --emulator)
-        : "${INVENTORY_POSTGRES_URL:?Set a disposable PostgreSQL fixture URL for the emulator}"
+        [[ -n ${INVENTORY_POSTGRES_URL:+set} ]] || { echo "Set INVENTORY_POSTGRES_URL to a disposable PostgreSQL fixture URL for the emulator" >&2; exit 2; }
         [[ $# == 3 && -x $2 && ! -e $3 ]] || { echo "Expected a release collector and a new result file" >&2; exit 2; }
         exec cargo run --release --locked -p cmdb-bench --no-default-features --features collector -- \
             sweep --collector "$2" --profile full --build release --runs 3 \
@@ -106,7 +105,7 @@ PY
 esac
 
 if [[ ${1:-} == --fixture ]]; then
-    : "${INVENTORY_POSTGRES_URL:?Missing disposable PostgreSQL fixture}"
+    [[ -n ${INVENTORY_POSTGRES_URL:+set} ]] || { echo "Missing disposable PostgreSQL fixture in INVENTORY_POSTGRES_URL" >&2; exit 2; }
     cargo test --locked -p inventory-sdk-runtime
     cargo test --locked -p inventory-engine -p inventory-writer
     cargo test --locked -p inventory-engine --test it -- --ignored --test-threads=1 --nocapture \
