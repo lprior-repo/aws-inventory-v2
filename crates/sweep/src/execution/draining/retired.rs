@@ -24,14 +24,25 @@ fn shutdown_overrides_published_endpoints_only_for_the_retired_service() {
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn retired_roots_stay_durable_and_only_custom_endpoints_can_claim_them() -> TestResult {
-    let bytes = crate::execution::test_catalog::compile(
-        SERVICE,
-        "2020-12-15",
-        &OPERATIONS,
-        None,
-        |_, _| Ok(()),
-    )?;
-    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    // Exercise the same regional routing metadata the release CLI loads.
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../catalog/aws-api.catalog"
+    ))?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?.select_services(&[SERVICE.to_owned()])?;
+    for operation in OPERATIONS {
+        let plan = catalog
+            .lookup(SERVICE, operation)
+            .ok_or("missing retired plan")?;
+        assert_eq!(
+            plan.endpoint_class(),
+            inventory_core::catalog::runtime::EndpointClass::Regional
+        );
+        assert!(matches!(
+            plan.routing(),
+            inventory_core::catalog::runtime::RequestRouting::Regional
+        ));
+    }
     let regions = [
         Region::parse("ap-northeast-2")?,
         Region::parse("eu-west-1")?,
@@ -86,6 +97,42 @@ async fn retired_roots_stay_durable_and_only_custom_endpoints_can_claim_them() -
         pool.close().await;
         store.close().await;
         database.finish().await?;
+    }
+    Ok(())
+}
+
+#[test]
+fn compiled_publisher_plans_keep_supported_regions_and_exclude_only_reviewed_gaps() -> TestResult {
+    use super::super::super::availability;
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../catalog/aws-api.catalog"
+    ))?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let home = RegionId::parse("us-east-1")?;
+    let account = AccountId::parse("123456789012")?;
+    for op in ["ListPublishers", "ListPublisherAssociations"] {
+        let plan = catalog
+            .lookup("agent-registry-control", op)
+            .ok_or("missing publisher plan")?;
+        for (region, excluded) in [
+            ("us-east-1", false),
+            ("eu-west-1", false),
+            ("ap-northeast-1", false),
+            ("ca-central-1", false),
+            ("ap-northeast-2", true),
+            ("ap-south-1", true),
+            ("ap-southeast-1", true),
+            ("eu-north-1", true),
+            ("sa-east-1", true),
+        ] {
+            let (scope, _) = root_input(&account, &home, plan, None, Region::parse(region)?)?;
+            assert_eq!(
+                availability::excludes(plan, &scope),
+                excluded,
+                "{op} in {region}"
+            );
+        }
     }
     Ok(())
 }
