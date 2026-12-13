@@ -29,7 +29,11 @@ async fn retained_executor_reuses_cooldown_and_refuses_overlapping_jobs() -> Tes
             })
         })
         .await;
-    assert!(matches!(result, Err(ApiError::Exhausted(_))));
+    assert!(matches!(
+        result,
+        Err(ApiError::RetryExhausted { kind: RetryKind::Transient, message })
+            if message.contains("server retry directive")
+    ));
     assert!(matches!(quota.begin_job(), Err(ApiError::Exhausted(_))));
     drop(first);
 
@@ -100,7 +104,11 @@ async fn valid_retry_after_retains_quota_until_its_cooldown_expires() -> TestRes
             })
         })
         .await;
-    assert!(matches!(result, Err(ApiError::Exhausted(_))));
+    assert!(matches!(
+        result,
+        Err(ApiError::RetryExhausted { kind: RetryKind::Transient, message })
+            if message.contains("server retry directive")
+    ));
     drop(executor);
 
     tokio::time::advance(Duration::from_secs(299)).await;

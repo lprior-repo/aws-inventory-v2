@@ -1,5 +1,6 @@
 mod terminal;
 
+pub(super) use terminal::advance_pages;
 pub(super) use terminal::{advance_empty, advance_terminal_run};
 
 use super::super::work::seed;

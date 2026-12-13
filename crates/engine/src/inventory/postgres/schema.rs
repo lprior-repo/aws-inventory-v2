@@ -11,7 +11,7 @@ use crate::inventory::{SchemaRegistry, StoreError};
 use codec::decode_schema;
 use futures_util::{TryStreamExt, stream};
 use inventory_core::inventory::KindSchema;
-use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
+use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use std::sync::Arc;
 
 /// Publication state of the `inventory` schema.
@@ -52,41 +52,55 @@ fn plan(
 }
 
 pub async fn state(pool: &PgPool) -> Result<SchemaState, StoreError> {
-    let namespace: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='inventory')")
-            .fetch_one(pool)
-            .await?;
+    Ok(read_state(pool).await?.0)
+}
+
+async fn read_state(pool: &PgPool) -> Result<(SchemaState, Option<Vec<u8>>), StoreError> {
+    let mut connection = pool.acquire().await?;
+    read_state_connection(&mut connection).await
+}
+
+async fn read_state_connection(
+    connection: &mut PgConnection,
+) -> Result<(SchemaState, Option<Vec<u8>>), StoreError> {
+    let row = sqlx::query(
+        "SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='inventory') AS namespace, \
+         to_regclass('inventory.metadata') IS NOT NULL AS metadata",
+    )
+    .fetch_one(&mut *connection)
+    .await?;
+    let namespace: bool = row.try_get("namespace")?;
     if !namespace {
-        return Ok(SchemaState::Absent);
+        return Ok((SchemaState::Absent, None));
     }
-    let metadata: bool = sqlx::query_scalar("SELECT to_regclass('inventory.metadata') IS NOT NULL")
-        .fetch_one(pool)
-        .await?;
+    let metadata: bool = row.try_get("metadata")?;
     if !metadata {
         return Err(StoreError::Invalid(
             "inventory schema exists without metadata",
         ));
     }
-    let ready: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM inventory.metadata WHERE key='schema_version')",
+    let row = sqlx::query(
+        "SELECT EXISTS(SELECT 1 FROM inventory.metadata WHERE key='schema_version') AS ready, \
+         (SELECT value FROM inventory.metadata WHERE key='catalog_digest' LIMIT 1) AS digest",
     )
-    .fetch_one(pool)
+    .fetch_one(&mut *connection)
     .await?;
-    Ok(if ready {
-        SchemaState::Ready
-    } else {
-        SchemaState::Incomplete
-    })
+    let ready: bool = row.try_get("ready")?;
+    let digest: Option<Vec<u8>> = row.try_get("digest")?;
+    Ok((
+        if ready {
+            SchemaState::Ready
+        } else {
+            SchemaState::Incomplete
+        },
+        digest,
+    ))
 }
 
 pub async fn initialize(pool: &PgPool, registry: &SchemaRegistry) -> Result<(), StoreError> {
-    let state = state(pool).await?;
-    let stored = match state {
-        SchemaState::Incomplete => Some(metadata(pool, "catalog_digest").await?),
-        SchemaState::Absent | SchemaState::Ready => None,
-    };
+    let (state, stored) = read_state(pool).await?;
     if plan(state, stored.as_deref(), registry.digest())? == Plan::Fresh {
-        initialize_shared(pool, registry).await?;
+        initialize_shared(pool, registry, true).await?;
     }
     populate(pool, registry).await
 }
@@ -95,7 +109,7 @@ pub async fn create_fresh(pool: &PgPool, registry: &SchemaRegistry) -> Result<()
     if state(pool).await? != SchemaState::Absent {
         return Err(StoreError::Invalid("inventory schema already exists"));
     }
-    initialize_shared(pool, registry).await?;
+    initialize_shared(pool, registry, false).await?;
     populate(pool, registry).await
 }
 
@@ -104,7 +118,7 @@ pub(super) async fn ensure_extensions(pool: &PgPool) -> Result<(), StoreError> {
 }
 
 async fn populate(pool: &PgPool, registry: &SchemaRegistry) -> Result<(), StoreError> {
-    stream::iter(registry.schemas().chunks(200).map(Ok))
+    stream::iter(registry.schemas().chunks(kinds::BATCH_SIZE).map(Ok))
         .try_for_each(|batch| kinds::create_batch(pool, batch))
         .await?;
     ensure_extensions(pool).await?;
@@ -122,8 +136,35 @@ async fn publish(pool: &PgPool) -> Result<(), StoreError> {
     Ok(())
 }
 
-async fn initialize_shared(pool: &PgPool, registry: &SchemaRegistry) -> Result<(), StoreError> {
+async fn initialize_shared(
+    pool: &PgPool,
+    registry: &SchemaRegistry,
+    concurrent_ok: bool,
+) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
+    kinds::lock(&mut tx).await?;
+    let (current, stored) = read_state_connection(&mut tx).await?;
+    if current != SchemaState::Absent {
+        if concurrent_ok && stored.as_deref() == Some(registry.digest().as_slice()) {
+            tx.commit().await?;
+            return Ok(());
+        }
+        if concurrent_ok
+            && stored.is_some()
+            && stored.as_deref() != Some(registry.digest().as_slice())
+        {
+            return Err(StoreError::CatalogMismatch);
+        }
+        return Err(match (current, stored.as_deref()) {
+            (SchemaState::Incomplete, None) => {
+                StoreError::Invalid("incomplete inventory schema has no catalog digest")
+            }
+            (SchemaState::Incomplete, Some(digest)) if digest != registry.digest() => {
+                StoreError::CatalogMismatch
+            }
+            _ => StoreError::Invalid("inventory schema already exists"),
+        });
+    }
     sqlx::query("CREATE SCHEMA inventory")
         .execute(&mut *tx)
         .await?;
@@ -255,6 +296,35 @@ mod tests {
     use super::*;
 
     const DIGEST: [u8; 32] = [7; 32];
+
+    proptest::proptest! {
+        #![proptest_config(proptest::test_runner::Config::with_cases(1024))]
+        #[test]
+        fn resume_requires_the_entire_original_digest(
+            expected in proptest::arbitrary::any::<[u8; 32]>(),
+            byte in 0usize..32,
+            change in 1u8..=255,
+        ) {
+            let mut changed = expected;
+            let Some(target) = changed.get_mut(byte) else {
+                return Err(proptest::test_runner::TestCaseError::fail("digest offset out of bounds"));
+            };
+            *target ^= change;
+            let prefix = expected.split_at_checked(byte).ok_or_else(||
+                proptest::test_runner::TestCaseError::fail("invalid prefix length"))?.0;
+            proptest::prop_assert_eq!(
+                plan(SchemaState::Incomplete, Some(&expected), &expected).ok(),
+                Some(Plan::Resume),
+            );
+            for stored in [changed.as_slice(), prefix] {
+                proptest::prop_assert!(matches!(
+                    plan(SchemaState::Incomplete, Some(stored), &expected),
+                    Err(StoreError::CatalogMismatch)
+                ));
+            }
+            proptest::prop_assert!(plan(SchemaState::Ready, Some(&expected), &expected).is_err());
+        }
+    }
 
     #[test]
     fn given_absent_schema_when_planned_then_fresh() {

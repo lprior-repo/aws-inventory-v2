@@ -4,13 +4,15 @@ use inventory_core::inventory::{KindSchema, ScalarType};
 use sqlx::{PgPool, Postgres, Transaction};
 use std::sync::Arc;
 
+pub(super) const BATCH_SIZE: usize = 500;
+
 pub(super) async fn create_batch(
     pool: &PgPool,
     schemas: &[Arc<KindSchema>],
 ) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
     lock(&mut tx).await?;
-    let present: Vec<String> =
+    let mut present: Vec<String> =
         sqlx::query_scalar("SELECT kind FROM inventory.kind_schemas WHERE kind=ANY($1)")
             .bind(
                 schemas
@@ -20,14 +22,16 @@ pub(super) async fn create_batch(
             )
             .fetch_all(&mut *tx)
             .await?;
+    present.sort_unstable();
     let mut ddl = sqlx::QueryBuilder::new("");
     let mut kinds = Vec::new();
     let mut tables = Vec::new();
     let mut definitions = Vec::new();
-    for schema in schemas
-        .iter()
-        .filter(|schema| !present.iter().any(|kind| kind == schema.kind().as_str()))
-    {
+    for schema in schemas.iter().filter(|schema| {
+        present
+            .binary_search_by(|kind| kind.as_str().cmp(schema.kind().as_str()))
+            .is_err()
+    }) {
         append_definition(&mut ddl, schema)?;
         kinds.push(schema.kind().as_str());
         tables.push(schema.table().as_str());

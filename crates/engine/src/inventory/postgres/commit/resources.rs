@@ -1,7 +1,7 @@
 mod retained;
 
 pub(in crate::inventory::postgres) use retained::load as retained;
-pub(super) use retained::load_changed;
+pub(super) use retained::{load_changed, load_single};
 
 use super::facets::{self, Context, Facet};
 use super::keys::Keys;
