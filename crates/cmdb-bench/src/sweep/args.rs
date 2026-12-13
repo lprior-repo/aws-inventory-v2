@@ -24,6 +24,7 @@ pub(crate) struct ProxySpec {
 pub(crate) struct SweepArgs {
     pub collector: PathBuf,
     pub profile: Profile,
+    pub performance_gate: bool,
     pub runs: usize,
     pub proxy: Option<ProxySpec>,
     pub out: Option<PathBuf>,
@@ -80,10 +81,24 @@ pub(crate) fn parse(args: &mut impl Iterator<Item = String>) -> Result<SweepArgs
         return Err("--runs must be in 1..=100".into());
     }
     let settings = parse_settings(&mut options, profile)?;
+    let performance_gate = match options.remove("--gate") {
+        None => false,
+        Some("performance")
+            if profile == Profile::Full && services.is_empty() && settings.proxy.is_some() =>
+        {
+            true
+        }
+        _ => {
+            return Err(
+                "--gate performance requires --profile full, --proxy and no --service filter"
+                    .into(),
+            );
+        }
+    };
     let out = options.remove("--out").map(PathBuf::from);
     let work = options.remove("--work").map(PathBuf::from);
     let catalog = options.remove("--catalog").map_or_else(
-        || inventory_harness::e2e::workspace_root().join("catalog/aws-api.catalog"),
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
         PathBuf::from,
     );
     let server = choice(
@@ -101,6 +116,7 @@ pub(crate) fn parse(args: &mut impl Iterator<Item = String>) -> Result<SweepArgs
     Ok(SweepArgs {
         collector,
         profile,
+        performance_gate,
         runs,
         proxy: settings.proxy,
         out,
@@ -243,6 +259,42 @@ fn choice(value: Option<&str>, allowed: &[&str]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn performance_gate_requires_unfiltered_full_proxy_runs() -> Result<(), String> {
+        let gated = |profile, extra: &[&str]| {
+            parse(
+                &mut [
+                    "--collector",
+                    "c",
+                    "--profile",
+                    profile,
+                    "--gate",
+                    "performance",
+                ]
+                .into_iter()
+                .chain(extra.iter().copied())
+                .map(str::to_owned),
+            )
+        };
+        let proxy = ["--proxy", "rps=3000,latency_ms=0"];
+        let full = gated("full", &proxy)?;
+        assert!(full.performance_gate);
+        assert_eq!(full.collector, PathBuf::from("c"));
+        assert!(full.out.is_none() && full.work.is_none());
+        assert!(full.catalog.ends_with("catalog/aws-api.catalog"));
+        assert_eq!(setting_text(full.pool_idle_per_host), "default");
+        assert!(gated("thin", &proxy).is_err());
+        assert!(gated("proxy", &proxy).is_err());
+        assert!(gated("full", &[]).is_err());
+        assert!(
+            gated(
+                "full",
+                &["--proxy", "rps=3000,latency_ms=0", "--service", "s3"]
+            )
+            .is_err()
+        );
+        Ok(())
+    }
     #[test]
     fn runs_are_positive_and_bounded() {
         ["0", "101", "x"].iter().for_each(|runs| {

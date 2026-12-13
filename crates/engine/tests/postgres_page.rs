@@ -12,6 +12,10 @@ mod exclusions;
 mod facet_load;
 #[path = "postgres_page/facets.rs"]
 mod facets;
+#[path = "postgres_page/grouped_persistence.rs"]
+mod grouped_persistence;
+#[path = "postgres_page/locking.rs"]
+mod locking;
 #[cfg(feature = "memory-shadow")]
 #[path = "postgres_page/memory_shadow.rs"]
 mod memory_shadow;

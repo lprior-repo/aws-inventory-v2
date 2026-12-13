@@ -36,6 +36,29 @@ impl Input<'_> {
             Item::Finish(_) => self.tag_finish.is_none(),
         }
     }
+
+    /// Independent terminal observations can share reads, ownership writes,
+    /// kind upserts and queue advancement. Keep effects that are sensitive to page
+    /// order (references, tags, children, continuations, and keeps) on the
+    /// existing sequential path.
+    pub fn can_group_page_writes(&self, copy_min_rows: usize) -> bool {
+        match self.item {
+            Item::Page(item) => {
+                let page = &item.page;
+                page.done
+                    && page.edges.is_empty()
+                    && page.unresolved.is_empty()
+                    && page.tags.is_empty()
+                    && page.children.is_empty()
+                    && page.next_token.is_none()
+                    && page.continuation_digest.is_none()
+                    && item.keep_ms.is_none()
+                    && self.direct.is_empty()
+                    && page.observations.len() < copy_min_rows
+            }
+            Item::Finish(_) => false,
+        }
+    }
 }
 
 pub(super) struct Prepared<'a> {

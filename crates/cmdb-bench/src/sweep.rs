@@ -1,6 +1,7 @@
 pub(crate) mod args;
 mod bounded;
 mod collector;
+mod gate;
 mod machine;
 mod plan;
 mod proxy;
@@ -205,6 +206,17 @@ impl Session<'_> {
                     )
                 },
             );
+        let acceptance = self.args.performance_gate.then(|| {
+            runs.iter().enumerate().try_for_each(|(index, run)| {
+                let admitted = run
+                    .extras
+                    .iter()
+                    .find(|(key, _)| *key == "proxy.peak_admissions_10s")
+                    .and_then(|(_, value)| *value);
+                gate::check(&run.sample.cold, run.sample.cold_wall_ms, admitted)
+                    .map_err(|reason| format!("cold run {index} failed: {reason}"))
+            })
+        });
         let extras = extra_rows(&runs)?;
         let unavailable = unavailable_headers(&runs);
         let samples = runs.into_iter().map(|run| run.sample).collect::<Vec<_>>();
@@ -253,8 +265,24 @@ impl Session<'_> {
         if machine::sha256_file(&self.args.catalog)? != self.catalog_sha256 {
             return Err("catalog snapshot changed during benchmark".into());
         }
+        let passed = match acceptance {
+            None => success,
+            Some(result) => {
+                let verdict = result.and_then(|()| {
+                    publishable.then_some(()).ok_or_else(|| {
+                        "unverified durability, provenance or fixture parity".to_owned()
+                    })
+                });
+                let passed = verdict.is_ok();
+                headers.push((
+                    "performance_gate".into(),
+                    verdict.err().unwrap_or_else(|| "passed".into()),
+                ));
+                passed
+            }
+        };
         table::publish(&Table { headers, rows }, self.args.out.as_deref()).await?;
-        Ok(success)
+        Ok(passed)
     }
     async fn run_once(&self, admin: &str, index: usize) -> Result<Run, String> {
         let database = TestDatabase::create(admin).await.map_err(text)?;
@@ -377,7 +405,12 @@ impl Session<'_> {
                     &self.work.join(format!("run-{index}-{phase}-proxy")),
                     async |front| {
                         front
-                            .sweep(self.command(database, Some(front)), &log, self.cancel)
+                            .sweep(
+                                self.command(database, Some(front)),
+                                &log,
+                                self.cancel,
+                                self.args.performance_gate && phase == "cold",
+                            )
                             .await
                     },
                 )

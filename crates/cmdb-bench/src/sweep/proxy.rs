@@ -85,11 +85,21 @@ impl Front {
         command: tokio::process::Command,
         log: &Path,
         shutdown: &CancellationToken,
+        complete_window: bool,
     ) -> Result<(Finished, Extra), String> {
         let proxy = self.proxy.as_ref().ok_or("proxy missing")?;
         let cancel = CancellationToken::new();
         let collect = async {
+            let started = Instant::now();
             let outcome = collector::sweep(command, log, shutdown).await;
+            // Keep observing an exceptionally fast run through the ten-second
+            // boundary. The collector has already recorded its own wall time.
+            if complete_window && outcome.is_ok() {
+                tokio::select! {
+                    () = shutdown.cancelled() => (),
+                    () = tokio::time::sleep_until(started + Duration::from_millis(10_100)) => (),
+                }
+            }
             cancel.cancel();
             outcome
         };

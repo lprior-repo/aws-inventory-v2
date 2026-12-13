@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# No AWS account, credentials or profiler required. Run in a clean checkout
+# with the catalog bootstrapped and PostgreSQL 18 binaries on PATH.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PROPTEST_CASES=1024
+export INVENTORY_TEST_PG_STAT_STATEMENTS=1
+
+if [[ ${1:-} == --fixture ]]; then
+    : "${INVENTORY_POSTGRES_URL:?Missing disposable PostgreSQL fixture}"
+    cargo test --locked -p inventory-sdk-runtime
+    cargo test --locked -p inventory-engine -p inventory-writer
+    cargo test --locked -p inventory-engine --test it -- --ignored --test-threads=1 --nocapture \
+        postgres_interrupted_init:: postgres_page:: postgres_work:: postgres_schema_upgrade:: postgres_references::
+    cargo test --locked -p inventory-writer --test postgres_writer -- --ignored --test-threads=1
+    scripts/verify-inventory-mutants.sh
+    exit 0
+fi
+
+rustfmt --check --edition 2024 --config skip_children=true \
+    crates/sdk-runtime/src/transport{,_tests}.rs \
+    crates/engine/src/inventory/postgres/{schema,schema/extensions,schema/kinds,references,references/guard,commit}.rs \
+    crates/engine/src/inventory/postgres/commit/{grouped,batching,facet_write,locking,locking/discovery,queue,queue/terminal,resource_write,resources,resources/retained}.rs \
+    crates/engine/tests/{postgres_page,postgres_page/grouped_persistence,postgres_page/locking,postgres_interrupted_init,postgres_schema_upgrade,postgres_work/success,retained_quota}.rs \
+    crates/harness/src/postgres/fixture.rs \
+    crates/cmdb-bench/src/{main,sweep,sweep/args,sweep/gate,sweep/proxy,sweep/proxy/series}.rs
+
+packages=(-p inventory-sdk-runtime -p inventory-engine -p inventory-writer)
+cargo clippy --locked "${packages[@]}" --lib --no-deps -- -D warnings
+cargo test --locked -p cmdb-bench --no-default-features sweep::
+cargo run --locked -p cmdb-bench --no-default-features -- suite postgres-fixture -- \
+    "$PWD/scripts/verify-inventory-performance.sh" --fixture
+if [[ ${1:-} == --focused ]]; then
+    exec scripts/verify-tla.sh --bounded
+fi
+scripts/verify-tla.sh
+cargo test --locked -p inventory-sweep
+cargo test --locked -p cmdb-bench --no-default-features --features collector sweep::

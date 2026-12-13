@@ -32,7 +32,7 @@ memory-shadow = []
 
 [dev-dependencies]
 inventory-graph = { workspace = true, features = ["test-fixtures"] }
-inventory-harness = { path = "../harness" }
+inventory-harness = { path = "../harness", default-features = false, features = ["postgres"] }
 tempfile = "3.27.0"
 proptest.workspace = true
 

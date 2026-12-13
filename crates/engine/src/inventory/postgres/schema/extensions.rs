@@ -61,19 +61,28 @@ const READY: &str = "SELECT \
     COALESCE((SELECT indisvalid FROM pg_index \
     WHERE indexrelid=to_regclass('inventory.resources_cursor_order')),false), \
     COALESCE((SELECT indisvalid FROM pg_index \
-    WHERE indexrelid=to_regclass('inventory.edges_to_ordered_endpoint')),false)";
+    WHERE indexrelid=to_regclass('inventory.edges_to_ordered_endpoint')),false), \
+    NOT EXISTS(SELECT 1 FROM inventory.kind_schemas s WHERE NOT EXISTS( \
+        SELECT 1 FROM pg_class c WHERE c.relnamespace='inventory'::regnamespace \
+        AND c.relname=s.table_name::name AND c.relkind='r')) AS kinds_ready";
 
 /// Schema-14 additive upgrades keep established installations compatible.
 /// Kind tables only receive safe column removal for the unused, NULL-only JSONB.
 /// Existing databases install these once; later opens only inspect the catalog.
 pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
-    let (legacy_ready, tag_source_ready, dispersed_ready, cursor_ready, edge_order_ready): (
-        bool,
-        bool,
-        bool,
-        bool,
-        bool,
-    ) = sqlx::query_as(READY).fetch_one(pool).await?;
+    let (
+        legacy_ready,
+        tag_source_ready,
+        dispersed_ready,
+        cursor_ready,
+        edge_order_ready,
+        kinds_ready,
+    ): (bool, bool, bool, bool, bool, bool) = sqlx::query_as(READY).fetch_one(pool).await?;
+    // A definition without its physical table may represent lost inventory.
+    // Never silently replace it with an empty table or publish this schema.
+    if !kinds_ready {
+        return Err(StoreError::Invalid("inventory kind table is missing"));
+    }
     if !legacy_ready {
         ensure_legacy(pool).await?;
     }

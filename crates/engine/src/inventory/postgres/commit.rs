@@ -3,6 +3,7 @@ mod batching;
 mod facet_write;
 pub(super) mod facets;
 mod grants;
+mod grouped;
 pub(super) mod keys;
 pub(super) mod kind_rows;
 pub(super) mod lifecycle;
@@ -32,6 +33,8 @@ use lifecycle::Drain;
 use resources::State;
 use sqlx::{Acquire, Postgres, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
+
+const MAX_GROUPED_OBSERVATIONS: usize = 256;
 
 impl PgStore {
     pub async fn commit_page(&self, page: PageCommit) -> Result<CommitResult, StoreError> {
@@ -283,7 +286,24 @@ async fn persist_batch(
     mode: TerminalMode,
 ) -> Result<Option<Vec<batching::Outcome>>, StoreError> {
     let empty_terminal = prepared.empty_terminal();
+    if matches!(mode, TerminalMode::Durable)
+        && empty_terminal
+        && prepared
+            .inputs
+            .iter()
+            .all(|input| matches!(input.item, batching::Item::Page(_)))
+    {
+        return persist_empty_terminal_pages(store, tx, prepared).await;
+    }
     let mixed_durable = matches!(mode, TerminalMode::Durable) && !empty_terminal;
+    let groupable_page_batch = mixed_durable
+        && prepared.inputs.len() > 1
+        && groupable_page_batch(prepared, store.config.copy_min_rows());
+    if groupable_page_batch
+        && let Some(outcomes) = grouped::persist(store, tx, prepared, pending).await?
+    {
+        return Ok(Some(outcomes));
+    }
     let mut outcomes = Vec::with_capacity(prepared.inputs.len());
     // Keep barriers, including tag finishes and continuing pages, in their
     // original position. Never combine separated runs or move queue effects
@@ -308,6 +328,53 @@ async fn persist_batch(
         }
     }
     Ok(Some(outcomes))
+}
+
+async fn persist_empty_terminal_pages(
+    store: &PgStore,
+    tx: &mut Transaction<'_, Postgres>,
+    prepared: &batching::Prepared<'_>,
+) -> Result<Option<Vec<batching::Outcome>>, StoreError> {
+    let mut outcomes = Vec::with_capacity(prepared.inputs.len());
+    for input in &prepared.inputs {
+        let batching::Item::Page(item) = input.item else {
+            return Err(StoreError::Invalid(
+                "empty terminal page batch contains a finish",
+            ));
+        };
+        // The normal persistence path checks page authority even when there
+        // are no observations. Keep that validation while skipping the empty
+        // resource maps, projection maps, and per-page write orchestration.
+        crate::inventory::work::ownership_scope_bytes(
+            item.page.lease.scope(),
+            item.page.lease.bindings(),
+        )?;
+        let _authority = page_authority(&store.registry, &item.page.lease)?;
+        outcomes.push(batching::Outcome {
+            stats: ChangeStats::default(),
+            repeated_token: false,
+            keep_until: None,
+        });
+    }
+    queue::advance_empty(tx, prepared).await?;
+    Ok(Some(outcomes))
+}
+
+fn groupable_page_batch(prepared: &batching::Prepared<'_>, copy_min_rows: usize) -> bool {
+    let mut observation_count = 0_usize;
+    for input in &prepared.inputs {
+        if !input.can_group_page_writes(copy_min_rows) {
+            return false;
+        }
+        let Some(page) = input.item.page() else {
+            return false;
+        };
+        observation_count = match observation_count.checked_add(page.observations.len()) {
+            Some(count) if count <= MAX_GROUPED_OBSERVATIONS => count,
+            _ => return false,
+        };
+    }
+    true
 }
 
 async fn persist_one(
@@ -545,8 +612,13 @@ fn projection<'a>(
 }
 
 fn stats(states: &BTreeMap<&ResourceKey, State<'_>>) -> Result<ChangeStats, StoreError> {
+    stats_for(states.values())
+}
+
+fn stats_for<'a, 'b: 'a>(
+    states: impl Iterator<Item = &'a State<'b>>,
+) -> Result<ChangeStats, StoreError> {
     states
-        .values()
         .filter_map(|state| state.prepared.as_ref())
         .filter(|row| row.content_changed)
         .try_fold(ChangeStats::default(), |mut stats, row| {

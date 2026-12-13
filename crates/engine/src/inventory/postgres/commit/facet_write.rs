@@ -106,3 +106,20 @@ fn presentation(query: &mut QueryBuilder<Postgres>, rows: &[Row<'_>]) {
     query.push_bind(names).push("::text[],");
     query.push_bind(owned).push("::bigint[]");
 }
+
+pub(super) async fn single_source(
+    tx: &mut Transaction<'_, Postgres>,
+    states: &BTreeMap<&ResourceKey, State<'_>>,
+) -> Result<(), StoreError> {
+    let mut rows = Vec::with_capacity(states.len());
+    for state in states.values().filter(|state| state.facet_changed) {
+        let [facet] = state.facets.as_slice() else {
+            return Err(StoreError::Invalid("expected a single source facet"));
+        };
+        rows.push((state.key, facet));
+    }
+    if !rows.is_empty() {
+        statement(&rows).build().execute(&mut **tx).await?;
+    }
+    Ok(())
+}

@@ -227,10 +227,9 @@ async fn concurrent_reopen_does_not_deadlock_index_upgrade() -> TestResult {
         // Both openers must converge while each index is built concurrently. A
         // blocking advisory-lock waiter retains a snapshot and deadlocks the
         // owner's CREATE INDEX CONCURRENTLY on affected PostgreSQL versions.
-        tokio::time::timeout(
-            Duration::from_secs(30),
-            async { tokio::try_join!(reopen(url), reopen(url)) },
-        )
+        tokio::time::timeout(Duration::from_secs(30), async {
+            tokio::try_join!(reopen(url), reopen(url))
+        })
         .await
         .map_err(|_| "concurrent schema upgrade timed out")??;
         assert_preserved(pool, expected).await
@@ -257,4 +256,21 @@ async fn legacy_null_column_is_removed_without_changing_kind_rows() -> TestResul
         assert_idempotent_reopen(pool, url, expected).await
     })
     .await
+}
+
+#[tokio::test]
+async fn invalid_cursor_index_is_rebuilt_once_without_losing_data() -> TestResult {
+    run(async |pool, url, expected| {
+        sqlx::query("DROP INDEX inventory.resources_cursor_order").execute(pool).await?;
+        // A concurrent build that fails during the scan leaves an invalid index.
+        let failed = sqlx::query("CREATE INDEX CONCURRENTLY resources_cursor_order ON inventory.resources ((1 / (length(id) - length(id))))").execute(pool).await;
+        if !matches!(failed, Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("22012")) {return Err("expected injected index build error".into());}
+        let invalid: bool = sqlx::query_scalar("SELECT NOT indisvalid FROM pg_index WHERE indexrelid='inventory.resources_cursor_order'::regclass").fetch_one(pool).await?;
+        if !invalid {return Err("expected an invalid cursor index".into());}
+        reopen(url).await?;
+        let rebuilt = cursor_index(pool).await?;
+        reopen(url).await?;
+        if cursor_index(pool).await? != rebuilt {return Err("valid index was rebuilt twice".into());}
+        assert_preserved(pool, expected).await
+    }).await
 }

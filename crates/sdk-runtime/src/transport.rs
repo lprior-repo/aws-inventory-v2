@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::future::{Future, poll_fn};
 use std::io;
@@ -46,6 +46,7 @@ use crate::response_metadata::ResponseBodyEof;
 use crate::stats::{SharedStatistics, SocketTelemetry};
 
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+pub const DEFAULT_ADMISSION_TIMEOUT: Duration = Duration::from_secs(30);
 pub const DEFAULT_MAX_CONNECTIONS: usize = 4096;
 const H2_STREAM_WINDOW_BYTES: u32 = 4 * 1024 * 1024;
 const H2_CONNECTION_WINDOW_BYTES: u32 = 16 * 1024 * 1024;
@@ -111,6 +112,7 @@ fn build_sdk_client(options: HttpClientOptions) -> Result<SdkHttpClient, ApiErro
         pool_idle_timeout: options.pool_idle_timeout,
         max_idle_per_host: options.max_idle_per_host,
         connect_timeout: options.connect_timeout,
+        admission_timeout: DEFAULT_ADMISSION_TIMEOUT,
     });
     Ok(SdkHttpClient {
         factory,
@@ -129,6 +131,7 @@ struct ClientFactory {
     pool_idle_timeout: Option<Duration>,
     max_idle_per_host: usize,
     connect_timeout: Duration,
+    admission_timeout: Duration,
 }
 
 impl ClientFactory {
@@ -138,10 +141,9 @@ impl ClientFactory {
         inner.enforce_http(false);
         let tcp = LimitedTcpConnector {
             inner,
-            permits: Arc::clone(&self.permits),
             telemetry: Arc::clone(&self.telemetry),
-            idle,
-            pool: Some(pool),
+            idle: idle.clone(),
+            pool: Some(Arc::clone(&pool)),
         };
         let connector = HttpsConnectorBuilder::new()
             .with_tls_config(self.tls_config.clone())
@@ -151,7 +153,11 @@ impl ClientFactory {
             .wrap_connector(tcp);
         let connector = MetadataConnector {
             inner: connector,
+            permits: Arc::clone(&self.permits),
+            idle,
+            pool,
             connect_timeout: self.connect_timeout,
+            admission_timeout: self.admission_timeout,
             origins: Arc::clone(&self.origins),
             telemetry: Arc::clone(&self.telemetry),
         };
@@ -305,14 +311,7 @@ impl HttpConnector for SdkConnector {
                 if is_origin_circuit_open(&error) {
                     return ConnectorError::user(Box::new(error));
                 }
-                let root: &(dyn std::error::Error + 'static) = &error;
-                let has_timeout =
-                    std::iter::successors(Some(root), |source| source.source()).any(|source| {
-                        source
-                            .downcast_ref::<io::Error>()
-                            .is_some_and(|source| source.kind() == io::ErrorKind::TimedOut)
-                    });
-                if has_timeout {
+                if is_network_timeout(&error) {
                     telemetry.timeout();
                     ConnectorError::timeout(Box::new(error))
                 } else {
@@ -337,7 +336,6 @@ impl HttpConnector for SdkConnector {
 }
 
 struct ConnectionState {
-    idle: AtomicBool,
     closing: AtomicBool,
     protocol: AtomicU64,
     read_waker: Mutex<Option<Waker>>,
@@ -352,17 +350,10 @@ impl ConnectionState {
 
     fn in_pool(pool: Option<Arc<PoolGeneration>>) -> Self {
         Self {
-            idle: AtomicBool::new(false),
             closing: AtomicBool::new(false),
             protocol: AtomicU64::new(0),
             read_waker: Mutex::new(None),
             pool,
-        }
-    }
-
-    fn mark_active(&self) {
-        if !self.pool.as_ref().is_some_and(|pool| pool.retired()) {
-            self.idle.store(false, Ordering::Release);
         }
     }
 
@@ -437,11 +428,34 @@ struct OriginClient {
 
 #[derive(Default)]
 struct IdleRegistryState {
-    connections: Vec<Weak<ConnectionState>>,
-    by_host: std::collections::HashMap<Box<str>, Vec<Weak<ConnectionState>>>,
-    active_requests: std::collections::HashMap<Box<str>, usize>,
+    origins: HashMap<Box<str>, usize>,
+    origin_states: Vec<OriginRegistryState>,
+    free_origin_states: Vec<usize>,
+    idle_head: Option<usize>,
+    idle_tail: Option<usize>,
+    prune_candidates: VecDeque<usize>,
+    retired_batches: VecDeque<VecDeque<Weak<ConnectionState>>>,
+    retired_candidate_count: usize,
+    retired_prune_at: usize,
     clients: HashMap<Box<str>, OriginClient>,
+    #[cfg(test)]
+    entries_inspected: usize,
+    #[cfg(test)]
+    socket_entries_inspected: usize,
+}
+
+#[derive(Default)]
+struct OriginRegistryState {
+    host: Option<Box<str>>,
+    connections: VecDeque<Weak<ConnectionState>>,
+    active_requests: usize,
+    previous: Option<usize>,
+    next: Option<usize>,
+    linked: bool,
+    prune_queued: bool,
     prune_at: usize,
+    #[cfg(test)]
+    queue_inspected: usize,
 }
 
 #[derive(Default)]
@@ -458,9 +472,9 @@ impl IdleRegistry {
     ) -> (HyperClient, Arc<RequestActivity>) {
         let mut state = lock(&self.state);
         let removed = if state.clients.contains_key(&host) {
-            Vec::new()
+            None
         } else {
-            prune_clients(&mut state)
+            prune_one_client(&mut state)
         };
         let client = state.clients.entry(host.clone()).or_insert_with(|| {
             let pool = Arc::new(PoolGeneration::new(host.clone()));
@@ -499,16 +513,44 @@ impl IdleRegistry {
             connection.request_close();
             return;
         }
-        let idle = !state.active_requests.contains_key(&host);
-        connection.idle.store(idle, Ordering::Release);
-        if state.connections.len() >= state.prune_at {
-            state.connections.retain(|entry| entry.strong_count() > 0);
-            state.prune_at = state.connections.len().saturating_mul(2).max(1024);
+        let origin = ensure_origin(state, host.as_ref());
+        let idle = state
+            .origin_states
+            .get(origin)
+            .is_some_and(|entry| entry.active_requests == 0);
+        #[cfg(test)]
+        let mut inspected = 0_usize;
+        {
+            let Some(origin_state) = state.origin_states.get_mut(origin) else {
+                return;
+            };
+            if origin_state.connections.len() >= origin_state.prune_at {
+                #[cfg(test)]
+                {
+                    inspected = origin_state.connections.len();
+                }
+                origin_state
+                    .connections
+                    .retain(|entry| entry.strong_count() > 0);
+                origin_state.prune_at = origin_state.connections.len().saturating_mul(2).max(1024);
+                #[cfg(test)]
+                {
+                    origin_state.queue_inspected =
+                        origin_state.queue_inspected.saturating_add(inspected);
+                }
+            }
+            origin_state
+                .connections
+                .push_back(Arc::downgrade(connection));
         }
-        state.connections.push(Arc::downgrade(connection));
-        let host_connections = state.by_host.entry(host).or_default();
-        host_connections.retain(|entry| entry.strong_count() > 0);
-        host_connections.push(Arc::downgrade(connection));
+        #[cfg(test)]
+        {
+            state.socket_entries_inspected =
+                state.socket_entries_inspected.saturating_add(inspected);
+        }
+        if idle {
+            link_idle_origin(state, origin);
+        }
         drop(guard);
         if idle {
             self.idle_notify.notify_one();
@@ -517,34 +559,38 @@ impl IdleRegistry {
 
     fn finish_request(&self, host: &str) {
         let mut state = lock(&self.state);
-        let last_request = match state.active_requests.get(host).copied() {
-            Some(active) if active > 1 => {
-                if let Some(active) = state.active_requests.get_mut(host) {
-                    *active = active.saturating_sub(1);
-                }
-                false
-            }
-            Some(_) => {
-                state.active_requests.remove(host);
-                true
-            }
-            None => false,
-        };
-        if last_request && let Some(connections) = state.by_host.get(host) {
-            for connection in connections {
-                if let Some(connection) = connection.upgrade()
-                    && !connection.closing.load(Ordering::Acquire)
-                {
-                    connection.idle.store(true, Ordering::Release);
-                }
-            }
+        let origin = state.origins.get(host).copied();
+        let last_request = origin.is_some_and(|index| {
+            let Some(entry) = state.origin_states.get_mut(index) else {
+                return false;
+            };
+            entry.active_requests = entry.active_requests.saturating_sub(1);
+            entry.active_requests == 0
+        });
+        if last_request && let Some(origin) = origin {
+            link_idle_origin(&mut state, origin);
         }
-        let removed = if last_request && !has_live_pool_connection(&state, host) {
+        let no_connections = origin.is_none_or(|index| {
+            state
+                .origin_states
+                .get(index)
+                .is_none_or(|entry| entry.connections.is_empty())
+        });
+        if last_request
+            && !no_connections
+            && let Some(origin) = origin
+        {
+            enqueue_prune_candidate(&mut state, origin);
+        }
+        let removed = if last_request && no_connections {
             let removed = state.clients.remove(host);
             if let Some(client) = &removed {
                 client.pool.retire();
             }
-            state.by_host.remove(host);
+            if let Some(origin) = origin {
+                unlink_idle_origin(&mut state, origin);
+                remove_origin(&mut state, origin);
+            }
             removed
         } else {
             None
@@ -563,8 +609,13 @@ impl IdleRegistry {
     ) -> io::Result<bool> {
         let mut evicted = None;
         let mut registry = lock(&self.state);
-        if requested_origin.is_some_and(|host| !registry.active_requests.contains_key(host))
-            || requested_pool.is_some_and(PoolGeneration::retired)
+        if requested_origin.is_some_and(|host| {
+            registry
+                .origins
+                .get(host)
+                .and_then(|origin| registry.origin_states.get(*origin))
+                .is_none_or(|origin| origin.active_requests == 0)
+        }) || requested_pool.is_some_and(PoolGeneration::retired)
         {
             drop(registry);
             self.idle_notify.notify_one();
@@ -573,23 +624,74 @@ impl IdleRegistry {
                 "speculative connection no longer has an active request",
             ));
         }
-        registry.connections.retain(|entry| {
-            let Some(connection) = entry.upgrade() else {
-                return false;
+        while let Some(mut batch) = registry.retired_batches.pop_front() {
+            let Some(entry) = batch.pop_front() else {
+                continue;
             };
-            if connection.closing.load(Ordering::Acquire) {
-                return false;
+            registry.retired_candidate_count = registry.retired_candidate_count.saturating_sub(1);
+            if !batch.is_empty() {
+                registry.retired_batches.push_front(batch);
             }
-            if evicted.is_none() && connection.idle.swap(false, Ordering::AcqRel) {
+            #[cfg(test)]
+            {
+                registry.entries_inspected = registry.entries_inspected.saturating_add(1);
+                registry.socket_entries_inspected =
+                    registry.socket_entries_inspected.saturating_add(1);
+            }
+            if let Some(connection) = entry.upgrade()
+                && !connection.closing.load(Ordering::Acquire)
+            {
                 evicted = Some(connection);
-                false
-            } else {
-                true
+                break;
             }
-        });
+        }
+        while evicted.is_none()
+            && let Some(origin) = registry.idle_head
+        {
+            #[cfg(test)]
+            {
+                registry.entries_inspected = registry.entries_inspected.saturating_add(1);
+            }
+            unlink_idle_origin(&mut registry, origin);
+            let Some(origin_state) = registry.origin_states.get_mut(origin) else {
+                continue;
+            };
+            #[cfg(test)]
+            let mut socket_inspected = 0_usize;
+            while let Some(entry) = origin_state.connections.pop_front() {
+                #[cfg(test)]
+                {
+                    origin_state.queue_inspected = origin_state.queue_inspected.saturating_add(1);
+                    socket_inspected = socket_inspected.saturating_add(1);
+                }
+                let Some(connection) = entry.upgrade() else {
+                    continue;
+                };
+                if !connection.closing.load(Ordering::Acquire) {
+                    evicted = Some(connection);
+                    break;
+                }
+            }
+            let has_candidates = !origin_state.connections.is_empty();
+            #[cfg(test)]
+            {
+                registry.socket_entries_inspected = registry
+                    .socket_entries_inspected
+                    .saturating_add(socket_inspected);
+            }
+            if has_candidates {
+                link_idle_origin(&mut registry, origin);
+            }
+            if evicted.is_some() {
+                break;
+            }
+        }
         let removed = if let Some(pool) = evicted.as_ref().and_then(|socket| socket.pool.as_ref()) {
             if evicted.as_ref().is_some_and(|socket| !socket.is_http1()) {
-                pool.retire();
+                if !pool.retired() {
+                    pool.retire();
+                    retire_pool_connections(&mut registry, pool);
+                }
                 if registry
                     .clients
                     .get(&pool.origin)
@@ -617,70 +719,230 @@ impl IdleRegistry {
     }
 }
 
-fn protect_origin(state: &mut IdleRegistryState, host: &str) {
-    if let Some(active) = state.active_requests.get_mut(host) {
-        *active = active.saturating_add(1);
-    } else {
-        state.active_requests.insert(host.into(), 1);
+fn retire_pool_connections(state: &mut IdleRegistryState, pool: &Arc<PoolGeneration>) {
+    let Some(origin) = state.origins.get(pool.origin.as_ref()).copied() else {
+        return;
+    };
+    let retired = {
+        let Some(origin_state) = state.origin_states.get_mut(origin) else {
+            return;
+        };
+        std::mem::take(&mut origin_state.connections)
+    };
+    let incoming = retired.len();
+    if incoming == 0 {
+        unlink_idle_origin(state, origin);
+        return;
     }
-    if let Some(connections) = state.by_host.get(host) {
-        for connection in connections {
-            if let Some(connection) = connection.upgrade() {
-                connection.mark_active();
-            }
+    if state.retired_candidate_count.saturating_add(incoming) >= state.retired_prune_at {
+        compact_retired_batches(state);
+    }
+    state.retired_candidate_count = state.retired_candidate_count.saturating_add(incoming);
+    state.retired_batches.push_back(retired);
+    unlink_idle_origin(state, origin);
+}
+
+fn compact_retired_batches(state: &mut IdleRegistryState) {
+    #[cfg(test)]
+    let inspected = state.retired_candidate_count;
+    let mut live_count = 0_usize;
+    for batch in &mut state.retired_batches {
+        batch.retain(|entry| entry.strong_count() > 0);
+        live_count = live_count.saturating_add(batch.len());
+    }
+    state.retired_batches.retain(|batch| !batch.is_empty());
+    state.retired_candidate_count = live_count;
+    state.retired_prune_at = live_count.saturating_mul(2).max(1024);
+    #[cfg(test)]
+    {
+        state.socket_entries_inspected = state.socket_entries_inspected.saturating_add(inspected);
+    }
+}
+
+fn ensure_origin(state: &mut IdleRegistryState, host: &str) -> usize {
+    if let Some(origin) = state.origins.get(host) {
+        return *origin;
+    }
+    let key: Box<str> = host.into();
+    let origin = match state.free_origin_states.pop() {
+        Some(origin) => origin,
+        None => {
+            state.origin_states.push(OriginRegistryState::default());
+            state.origin_states.len().saturating_sub(1)
+        }
+    };
+    if let Some(entry) = state.origin_states.get_mut(origin) {
+        *entry = OriginRegistryState {
+            host: Some(key.clone()),
+            ..OriginRegistryState::default()
+        };
+    }
+    state.origins.insert(key, origin);
+    origin
+}
+
+fn protect_origin(state: &mut IdleRegistryState, host: &str) {
+    let origin = ensure_origin(state, host);
+    let Some(entry) = state.origin_states.get_mut(origin) else {
+        return;
+    };
+    let was_idle = entry.active_requests == 0;
+    entry.active_requests = entry.active_requests.saturating_add(1);
+    if was_idle {
+        unlink_idle_origin(state, origin);
+    }
+}
+
+fn link_idle_origin(state: &mut IdleRegistryState, origin: usize) {
+    let Some(entry) = state.origin_states.get(origin) else {
+        return;
+    };
+    if entry.active_requests != 0 || entry.connections.is_empty() || entry.linked {
+        return;
+    }
+    let tail = state.idle_tail;
+    {
+        let Some(entry) = state.origin_states.get_mut(origin) else {
+            return;
+        };
+        entry.previous = tail;
+        entry.next = None;
+        entry.linked = true;
+    }
+    if let Some(tail) = tail {
+        if let Some(entry) = state.origin_states.get_mut(tail) {
+            entry.next = Some(origin);
+        }
+    } else {
+        state.idle_head = Some(origin);
+    }
+    state.idle_tail = Some(origin);
+}
+
+fn unlink_idle_origin(state: &mut IdleRegistryState, origin: usize) {
+    if !state
+        .origin_states
+        .get(origin)
+        .is_some_and(|entry| entry.linked)
+    {
+        return;
+    }
+    let Some(entry) = state.origin_states.get(origin) else {
+        return;
+    };
+    let previous = entry.previous;
+    let next = entry.next;
+    if let Some(previous) = previous {
+        if let Some(entry) = state.origin_states.get_mut(previous) {
+            entry.next = next;
+        }
+    } else {
+        state.idle_head = next;
+    }
+    if let Some(next) = next {
+        if let Some(entry) = state.origin_states.get_mut(next) {
+            entry.previous = previous;
+        }
+    } else {
+        state.idle_tail = previous;
+    }
+    let Some(entry) = state.origin_states.get_mut(origin) else {
+        return;
+    };
+    entry.previous = None;
+    entry.next = None;
+    entry.linked = false;
+}
+
+fn enqueue_prune_candidate(state: &mut IdleRegistryState, origin: usize) {
+    let Some(entry) = state.origin_states.get_mut(origin) else {
+        return;
+    };
+    if !entry.prune_queued {
+        entry.prune_queued = true;
+        state.prune_candidates.push_back(origin);
+    }
+}
+
+fn prune_one_client(state: &mut IdleRegistryState) -> Option<OriginClient> {
+    let origin = state.prune_candidates.pop_front()?;
+    let entry = state.origin_states.get_mut(origin)?;
+    entry.prune_queued = false;
+    if entry.host.is_none() {
+        state.free_origin_states.push(origin);
+        return None;
+    }
+    if entry.active_requests != 0 {
+        return None;
+    }
+    #[cfg(test)]
+    let mut inspected = 0_usize;
+    while entry
+        .connections
+        .front()
+        .is_some_and(|connection| connection.strong_count() == 0)
+    {
+        entry.connections.pop_front();
+        #[cfg(test)]
+        {
+            inspected = inspected.saturating_add(1);
         }
     }
-}
-
-fn has_live_pool_connection(state: &IdleRegistryState, host: &str) -> bool {
-    let Some(client) = state.clients.get(host) else {
-        return state
-            .by_host
-            .get(host)
-            .is_some_and(|connections| connections.iter().any(|entry| entry.strong_count() > 0));
-    };
-    live_connection_for_pool(state.by_host.get(host), &client.pool)
-}
-
-fn live_connection_for_pool(
-    connections: Option<&Vec<Weak<ConnectionState>>>,
-    pool: &Arc<PoolGeneration>,
-) -> bool {
-    connections.is_some_and(|connections| {
-        connections.iter().any(|entry| {
-            entry.upgrade().is_some_and(|connection| {
-                !connection.closing.load(Ordering::Acquire)
-                    && connection
-                        .pool
-                        .as_ref()
-                        .is_some_and(|owner| Arc::ptr_eq(owner, pool))
-            })
-        })
-    })
-}
-
-fn prune_clients(state: &mut IdleRegistryState) -> Vec<OriginClient> {
-    let IdleRegistryState {
-        clients,
-        by_host,
-        active_requests,
-        ..
-    } = state;
-    let removed = clients
-        .extract_if(|host, client| {
-            !active_requests.contains_key(host)
-                && !live_connection_for_pool(by_host.get(host), &client.pool)
-        })
-        .map(|(_, client)| {
-            client.pool.retire();
-            client
-        })
-        .collect();
-    by_host.retain(|host, connections| {
-        connections.retain(|entry| entry.strong_count() > 0);
-        !connections.is_empty() || active_requests.contains_key(host)
-    });
+    let has_connections = !entry.connections.is_empty();
+    #[cfg(test)]
+    {
+        entry.queue_inspected = entry.queue_inspected.saturating_add(inspected);
+    }
+    #[cfg(test)]
+    {
+        state.socket_entries_inspected = state.socket_entries_inspected.saturating_add(inspected);
+    }
+    if has_connections {
+        enqueue_prune_candidate(state, origin);
+        return None;
+    }
+    let host = state.origin_states.get_mut(origin)?.host.take()?;
+    state.origins.remove(host.as_ref());
+    unlink_idle_origin(state, origin);
+    let removed = state.clients.remove(host.as_ref());
+    if let Some(client) = &removed {
+        client.pool.retire();
+    }
+    if let Some(entry) = state.origin_states.get_mut(origin) {
+        *entry = OriginRegistryState::default();
+    }
+    state.free_origin_states.push(origin);
     removed
+}
+
+fn remove_origin(state: &mut IdleRegistryState, origin: usize) {
+    let Some(entry) = state.origin_states.get(origin) else {
+        return;
+    };
+    if entry.active_requests != 0 || !entry.connections.is_empty() {
+        return;
+    }
+    if let Some(host) = state
+        .origin_states
+        .get_mut(origin)
+        .and_then(|entry| entry.host.take())
+    {
+        state.origins.remove(host.as_ref());
+    }
+    unlink_idle_origin(state, origin);
+    let prune_queued = state
+        .origin_states
+        .get(origin)
+        .is_some_and(|entry| entry.prune_queued);
+    if let Some(entry) = state.origin_states.get_mut(origin) {
+        *entry = OriginRegistryState {
+            prune_queued,
+            ..OriginRegistryState::default()
+        };
+    }
+    if !prune_queued {
+        state.free_origin_states.push(origin);
+    }
 }
 
 pub(crate) struct RequestActivity {
@@ -723,7 +985,45 @@ impl Drop for AdmissionWaitGuard {
     }
 }
 
+#[cfg(test)]
 async fn acquire_permit(
+    permits: Arc<Semaphore>,
+    idle: Arc<IdleRegistry>,
+    telemetry: Arc<SocketTelemetry>,
+    host: &str,
+    pool: Option<&PoolGeneration>,
+) -> io::Result<tokio::sync::OwnedSemaphorePermit> {
+    acquire_permit_with_timeout(
+        permits,
+        idle,
+        telemetry,
+        host,
+        pool,
+        DEFAULT_ADMISSION_TIMEOUT,
+    )
+    .await
+}
+
+async fn acquire_permit_with_timeout(
+    permits: Arc<Semaphore>,
+    idle: Arc<IdleRegistry>,
+    telemetry: Arc<SocketTelemetry>,
+    host: &str,
+    pool: Option<&PoolGeneration>,
+    admission_timeout: Duration,
+) -> io::Result<tokio::sync::OwnedSemaphorePermit> {
+    match timeout(
+        admission_timeout,
+        acquire_permit_until_available(permits, idle, telemetry, host, pool),
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(_) => Err(io::Error::new(io::ErrorKind::TimedOut, AdmissionTimeout)),
+    }
+}
+
+async fn acquire_permit_until_available(
     permits: Arc<Semaphore>,
     idle: Arc<IdleRegistry>,
     telemetry: Arc<SocketTelemetry>,
@@ -750,6 +1050,17 @@ async fn acquire_permit(
     }
 }
 
+#[derive(Debug)]
+struct AdmissionTimeout;
+
+impl fmt::Display for AdmissionTimeout {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("connection admission deadline elapsed")
+    }
+}
+
+impl std::error::Error for AdmissionTimeout {}
+
 fn ensure_pool_current(pool: Option<&PoolGeneration>) -> io::Result<()> {
     if pool.is_some_and(PoolGeneration::retired) {
         Err(io::Error::new(
@@ -774,7 +1085,6 @@ struct ConnInfo {
 #[derive(Clone)]
 struct LimitedTcpConnector {
     inner: HyperTcpConnector,
-    permits: Arc<Semaphore>,
     telemetry: Arc<SocketTelemetry>,
     idle: Weak<IdleRegistry>,
     pool: Option<Arc<PoolGeneration>>,
@@ -803,7 +1113,6 @@ impl Service<Uri> for LimitedTcpConnector {
 
     fn call(&mut self, uri: Uri) -> Self::Future {
         let mut inner = self.inner.clone();
-        let permits = Arc::clone(&self.permits);
         let telemetry = Arc::clone(&self.telemetry);
         let idle = self.idle.clone();
         let pool = self.pool.clone();
@@ -813,14 +1122,6 @@ impl Service<Uri> for LimitedTcpConnector {
             })?;
             let host = origin_key(&uri)
                 .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "URI has no origin"))?;
-            let permit = acquire_permit(
-                Arc::clone(&permits),
-                Arc::clone(&idle),
-                Arc::clone(&telemetry),
-                &host,
-                pool.as_deref(),
-            )
-            .await?;
             poll_fn(|context| inner.poll_ready(context))
                 .await
                 .map_err(io::Error::other)?;
@@ -843,7 +1144,6 @@ impl Service<Uri> for LimitedTcpConnector {
                     lifecycle: Arc::clone(&lifecycle),
                     marker: Some(marker),
                 }),
-                _permit: permit,
                 telemetry,
             };
             ensure_pool_current(lifecycle.pool.as_deref())?;
@@ -941,7 +1241,6 @@ impl AsyncWrite for CountingStream {
 
 struct PermittedIo<T> {
     inner: T,
-    _permit: tokio::sync::OwnedSemaphorePermit,
     telemetry: Arc<SocketTelemetry>,
 }
 
@@ -1052,6 +1351,21 @@ pub(crate) fn is_origin_circuit_open(error: &(dyn std::error::Error + 'static)) 
     })
 }
 
+fn is_admission_timeout(error: &(dyn std::error::Error + 'static)) -> bool {
+    io_chain_any(error, &|io_error| {
+        io_error
+            .get_ref()
+            .is_some_and(|inner| inner.is::<AdmissionTimeout>())
+    })
+}
+
+fn is_network_timeout(error: &(dyn std::error::Error + 'static)) -> bool {
+    !is_admission_timeout(error)
+        && io_chain_any(error, &|io_error| {
+            io_error.kind() == io::ErrorKind::TimedOut
+        })
+}
+
 #[derive(Clone, Copy)]
 struct OriginCircuit {
     open_until: Instant,
@@ -1097,6 +1411,10 @@ impl OriginCircuits {
 #[derive(Clone)]
 struct MetadataConnector<C> {
     inner: C,
+    permits: Arc<Semaphore>,
+    idle: Weak<IdleRegistry>,
+    pool: Arc<PoolGeneration>,
+    admission_timeout: Duration,
     connect_timeout: Duration,
     telemetry: Arc<SocketTelemetry>,
     origins: Arc<OriginCircuits>,
@@ -1122,16 +1440,16 @@ where
     type Error = io::Error;
     type Future = ConnectFuture<Self::Response>;
 
-    fn poll_ready(&mut self, context: &mut TaskContext<'_>) -> Poll<Result<(), Self::Error>> {
-        match self.inner.poll_ready(context) {
-            Poll::Ready(Ok(())) => Poll::Ready(Ok(())),
-            Poll::Ready(Err(error)) => Poll::Ready(Err(into_io_error(error))),
-            Poll::Pending => Poll::Pending,
-        }
+    fn poll_ready(&mut self, _context: &mut TaskContext<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
     }
 
     fn call(&mut self, uri: Uri) -> Self::Future {
         let mut inner = self.inner.clone();
+        let permits = Arc::clone(&self.permits);
+        let idle = self.idle.clone();
+        let pool = Arc::clone(&self.pool);
+        let admission_timeout = self.admission_timeout;
         let connect_timeout = self.connect_timeout;
         let telemetry = Arc::clone(&self.telemetry);
         let origins = Arc::clone(&self.origins);
@@ -1142,6 +1460,19 @@ where
                 .to_owned();
             let origin = origin_key(&uri)
                 .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "URI has no origin"))?;
+            let idle = idle.upgrade().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::Interrupted, "HTTP client was dropped")
+            })?;
+            let permit = acquire_permit_with_timeout(
+                permits,
+                idle,
+                Arc::clone(&telemetry),
+                &origin,
+                Some(&pool),
+                admission_timeout,
+            )
+            .await?;
+            ensure_pool_current(Some(&pool))?;
             origins.admit(&origin, Instant::now(), connect_timeout)?;
             let tls = uri.scheme_str() == Some("https");
             let started = Instant::now();
@@ -1199,6 +1530,7 @@ where
             Ok(ConnectionWithInfo {
                 inner: connection,
                 info,
+                _permit: permit,
             })
         })
     }
@@ -1219,6 +1551,7 @@ fn into_io_error<E: Into<BoxError>>(error: E) -> io::Error {
 struct ConnectionWithInfo<T> {
     inner: T,
     info: ConnInfo,
+    _permit: tokio::sync::OwnedSemaphorePermit,
 }
 
 impl<T: Connection> Connection for ConnectionWithInfo<T> {

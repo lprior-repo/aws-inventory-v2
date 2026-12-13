@@ -1,3 +1,4 @@
+pub(super) use guard::has_related_rows;
 mod authorization;
 mod guard;
 mod matching;

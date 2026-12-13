@@ -13,6 +13,21 @@ pub(in crate::inventory::postgres) async fn load(
     tx: &mut Transaction<'_, Postgres>,
     states: &mut BTreeMap<&ResourceKey, State<'_>>,
 ) -> Result<(), StoreError> {
+    load_facets(tx, states, false).await.map(|_| ())
+}
+
+pub(in crate::inventory::postgres::commit) async fn load_single(
+    tx: &mut Transaction<'_, Postgres>,
+    states: &mut BTreeMap<&ResourceKey, State<'_>>,
+) -> Result<bool, StoreError> {
+    load_facets(tx, states, true).await
+}
+
+async fn load_facets(
+    tx: &mut Transaction<'_, Postgres>,
+    states: &mut BTreeMap<&ResourceKey, State<'_>>,
+    single: bool,
+) -> Result<bool, StoreError> {
     let ordered: Vec<_> = states.keys().copied().collect();
     let keys = Keys::new(ordered.iter().copied());
     let mut rows = sqlx::query(LOAD)
@@ -28,9 +43,12 @@ pub(in crate::inventory::postgres) async fn load(
         let state = states
             .get_mut(key)
             .ok_or(StoreError::Invalid("resource key is absent"))?;
+        if single && !state.facets.is_empty() {
+            return Ok(false);
+        }
         append(state, &row, None)?;
     }
-    Ok(())
+    Ok(true)
 }
 
 // Only changed existing resources need the other sources' payloads. The caller

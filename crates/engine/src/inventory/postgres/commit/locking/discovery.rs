@@ -17,20 +17,29 @@ const DOMAINS: &str = concat!(
     "SELECT account,region,kind,scope FROM domains LIMIT 129"
 );
 
+pub(super) struct Request<'a> {
+    arrays: Arrays<'a>,
+    scopes: Vec<Vec<u8>>,
+}
+
+impl<'a> Request<'a> {
+    pub(super) fn new(base: &'a BTreeSet<Group>) -> Result<Self, StoreError> {
+        Ok(Self {
+            arrays: Arrays::new(base),
+            scopes: base.iter().map(Group::scope).collect::<Result<_, _>>()?,
+        })
+    }
+}
+
 pub(super) async fn required(
     tx: &mut Transaction<'_, Postgres>,
-    base: &BTreeSet<Group>,
+    request: &Request<'_>,
 ) -> Result<Option<BTreeSet<Group>>, StoreError> {
-    let arrays = Arrays::new(base);
-    let scopes = base
-        .iter()
-        .map(Group::scope)
-        .collect::<Result<Vec<_>, _>>()?;
     let rows = sqlx::query(DOMAINS)
-        .bind(arrays.accounts)
-        .bind(arrays.regions)
-        .bind(arrays.kinds)
-        .bind(scopes)
+        .bind(&request.arrays.accounts)
+        .bind(&request.arrays.regions)
+        .bind(&request.arrays.kinds)
+        .bind(&request.scopes)
         .fetch_all(&mut **tx)
         .await?;
     let mut groups = BTreeSet::new();
@@ -46,4 +55,39 @@ pub(super) async fn required(
         return Ok(None);
     }
     Ok(Some(groups))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use inventory_core::inventory::{AccountId, Kind, Region};
+    use proptest::prelude::*;
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(1024))]
+        #[test]
+        fn discovery_arrays_preserve_each_distinct_lock_domain(
+            domains in proptest::collection::vec((0u8..8, any::<bool>(), 0u8..8), 0..=MAX_GROUPS),
+        ) {
+            let mut base = BTreeSet::new();
+            for (account, west, kind) in domains {
+                base.insert(Group {
+                    account: AccountId::parse(&format!("{account:012}"))?,
+                    region: Region::parse(if west { "us-west-2" } else { "us-east-1" })?,
+                    kind: Kind::parse(&format!("AWS::Example::Kind{kind}"))?,
+                });
+            }
+            let request = Request::new(&base)?;
+            prop_assert_eq!(request.arrays.accounts.len(), base.len());
+            prop_assert_eq!(request.arrays.regions.len(), base.len());
+            prop_assert_eq!(request.arrays.kinds.len(), base.len());
+            prop_assert_eq!(request.scopes.len(), base.len());
+            for (index, group) in base.iter().enumerate() {
+                prop_assert_eq!(request.arrays.accounts.get(index).copied(), Some(group.account.as_str()));
+                prop_assert_eq!(request.arrays.regions.get(index).copied(), Some(group.region.as_str()));
+                prop_assert_eq!(request.arrays.kinds.get(index).copied(), Some(group.kind.as_str()));
+                prop_assert_eq!(request.scopes.get(index), Some(&group.scope()?));
+            }
+        }
+    }
 }

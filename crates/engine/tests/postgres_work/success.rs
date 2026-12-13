@@ -1,7 +1,7 @@
 use super::postgres_support::TestResult;
 use super::{claim, run, work};
 use inventory_core::inventory::ScopeOutcome;
-use inventory_engine::inventory::{PageCommit, PgStore, SweepId};
+use inventory_engine::inventory::{PageCommit, PgStore, StoreError, SweepId};
 use sqlx::PgPool;
 
 const ACCOUNT: &str = "123456789012";
@@ -20,11 +20,19 @@ async fn complete_sweep(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
         .finish_scope(lease, ScopeOutcome::Complete, 101, None)
         .await?;
     assert_eq!(freshness(pool, "s").await?, (1, 101));
-    store.seed_works(&[work("s", "us-west-2")?]).await?;
-    let lease = claim(store, "s", 500).await?;
-    store
-        .finish_scope(lease, ScopeOutcome::Complete, 501, None)
-        .await?;
+    // The completion fence admits idempotent retries only. Neither replay
+    // nor a rejected new scope may move the published freshness timestamp.
+    store.seed_works(&[work("s", "us-east-1")?]).await?;
+    assert!(matches!(
+        store.seed_works(&[work("s", "us-west-2")?]).await,
+        Err(StoreError::Invalid("completed sweep cannot admit new work"))
+    ));
+    assert!(
+        store
+            .claim(&SweepId::new("s".to_owned())?, 500, 10_000)
+            .await?
+            .is_none()
+    );
     assert_eq!(freshness(pool, "s").await?, (1, 101));
     Ok(())
 }

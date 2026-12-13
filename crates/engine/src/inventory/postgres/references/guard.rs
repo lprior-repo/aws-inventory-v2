@@ -21,7 +21,7 @@ const RELATED: &str = concat!(
 /// no outgoing references or old edges, there is nothing to resolve or delete.
 /// Old edges must be checked: removing the last reference still needs cleanup.
 /// Group-prefix checks may conservatively include unrelated source resources.
-pub(super) async fn has_related_rows(
+pub(in crate::inventory::postgres) async fn has_related_rows(
     tx: &mut Transaction<'_, Postgres>,
     changed: &[&ResourceKey],
 ) -> Result<bool, StoreError> {
