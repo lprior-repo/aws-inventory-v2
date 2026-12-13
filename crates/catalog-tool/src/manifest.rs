@@ -19,6 +19,7 @@ const GENERATED_CATALOG_FILES: &[&str] = &[
     "catalog/aws-endpoints.report",
     "catalog/aws-classes.report",
     "catalog/aws-plans.report",
+    "catalog/aws-relations.report",
     "catalog/aws-overlay.report",
     "catalog/aws-kinds-generated.report",
     "catalog/aws-names.report",

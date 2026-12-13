@@ -110,3 +110,63 @@ async fn seed_pair(store: &PgStore, sweep: &str) -> TestResult {
         .await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn grouped_empty_pages_retire_only_children_with_two_complete_misses() -> TestResult {
+    pages::run(async |store, pool, _| {
+        for (name, at, observed) in [
+            ("initial", 10, true),
+            ("first-miss", 20, false),
+            ("second-miss", 30, false),
+        ] {
+            let root = pages::seed(store, name).await?;
+            let mut page = pages::terminal_page(root, Vec::new(), at - 1);
+            for id in ["a", "b", "unverified"] {
+                page.observations.push(pages::observation(id, [], Exclusions::none())?);
+                page.children.push(pages::work(name, Some(pages::key(id)?))?);
+            }
+            store.commit_page(page).await?;
+            let mut batch = Vec::new();
+            for _ in 0..3 {
+                let lease = pages::claim(store, name, at).await?;
+                let parent = lease.scope().parent().ok_or("expected parent scope")?;
+                if observed {
+                    let id = format!("child-{}", parent.id);
+                    let child = pages::observation(&id, [], Exclusions::none())?;
+                    batch.push(pages::terminal_page(lease, vec![child], at + 1));
+                } else if parent.id.as_str() == "unverified" {
+                    store
+                        .finish_scope(lease, ScopeOutcome::Partial, at + 1, None)
+                        .await?;
+                } else {
+                    batch.push(pages::terminal_page(lease, Vec::new(), at + 1));
+                }
+            }
+            let count = if observed { 3 } else { 2 };
+            assert_eq!(batch.len(), count);
+            assert_eq!(store.commit_pages(batch).await?.len(), count);
+            let scopes: Vec<(String, i64)> = sqlx::query_as(
+                "SELECT id, missing_complete FROM inventory.resource_scopes WHERE id LIKE 'child-%' ORDER BY id",
+            )
+            .fetch_all(pool)
+            .await?;
+            let mut expected = vec![("child-unverified".to_owned(), 0)];
+            if name != "second-miss" {
+                let misses = i64::from(!observed);
+                expected.insert(0, ("child-b".to_owned(), misses));
+                expected.insert(0, ("child-a".to_owned(), misses));
+            }
+            assert_eq!(scopes, expected, "{name}");
+        }
+        for query in [
+            "SELECT id FROM inventory.resources ORDER BY id",
+            "SELECT id FROM inventory.resource_facets ORDER BY id",
+        ] {
+            let ids: Vec<String> = sqlx::query_scalar(query).fetch_all(pool).await?;
+            assert_eq!(ids, ["a", "b", "child-unverified", "unverified"]);
+        }
+        Ok(())
+    })
+    .await
+}

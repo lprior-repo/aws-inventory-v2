@@ -34,7 +34,7 @@ const CREDENTIAL_NAMES: [&str; 6] = [
 
 pub(super) const MANIFEST_NAME: &str = "MANIFEST.sha256";
 
-const GENERATED_PACKAGE_FILES: [&str; 15] = [
+const GENERATED_PACKAGE_FILES: [&str; 16] = [
     "catalog/aws-api.catalog",
     "catalog/aws-classes.report",
     "catalog/aws-endpoints.report",
@@ -43,6 +43,7 @@ const GENERATED_PACKAGE_FILES: [&str; 15] = [
     "catalog/aws-names.report",
     "catalog/aws-overlay.report",
     "catalog/aws-plans.report",
+    "catalog/aws-relations.report",
     "catalog/cloudcontrol-parent-candidates.json",
     "catalog/cloudcontrol-universal.json",
     "catalog/coverage-denominator.report",

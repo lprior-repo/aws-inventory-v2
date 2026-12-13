@@ -239,3 +239,6 @@ async fn stalled_shared_lookup_reaches_hyper_as_a_dns_deadline() -> TestResult {
         (1, 0, 0),
     )
 }
+
+#[path = "confirmation_tests.rs"]
+mod confirmation;

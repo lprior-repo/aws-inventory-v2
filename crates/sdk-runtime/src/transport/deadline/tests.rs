@@ -88,3 +88,22 @@ async fn stalled_tls_after_client_hello_is_counted_once_through_hyper() -> TestR
     crate::check_eq(counts.tls_deadlines, 1)?;
     Ok(())
 }
+
+#[tokio::test(start_paused = true)]
+async fn recovery_is_per_attempt_and_cannot_delay_both_dns_and_route_retries() {
+    const HOST: &str = "example.us-west-1.api.aws";
+    let budget = Duration::from_secs(25);
+    let begin = Instant::now();
+    let retry = || {
+        connect(budget, async {
+            super::before_retry(HOST).await;
+            super::before_retry(HOST).await;
+            begin.elapsed()
+        })
+    };
+    let (first, second) = tokio::join!(retry(), retry());
+    assert_eq!(first, Ok(Duration::from_millis(5_250)));
+    assert_eq!(second, first);
+    super::before_retry(HOST).await;
+    assert_eq!(begin.elapsed(), Duration::from_millis(5_250));
+}

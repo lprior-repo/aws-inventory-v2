@@ -121,7 +121,7 @@ mod tests {
                 assert_eq!(code, "EndpointAbsent");
                 assert_eq!(
                     message,
-                    "AWS service endpoint does not exist in this Region (DNS NXDOMAIN)"
+                    "The system resolver returned no address for the AWS service endpoint"
                 );
             }
             _ => return Err("kind fallback must be a rejected seed".into()),

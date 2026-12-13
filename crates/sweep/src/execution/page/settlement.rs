@@ -37,7 +37,7 @@ pub(super) async fn finish_error(
         &error,
         SweepError::Api(inventory_engine::limiter::ApiError::EndpointAbsent)
     ) {
-        "AWS service endpoint does not exist in this Region (DNS NXDOMAIN)".to_owned()
+        inventory_engine::limiter::ApiError::EndpointAbsent.to_string()
     } else {
         crate::error_detail::detail(&error, output_shape)
     };

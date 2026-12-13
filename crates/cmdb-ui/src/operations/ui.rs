@@ -44,18 +44,20 @@ script_mod! {
     let OperationsTile = View{width: Fill height: 56 flow: Overlay}
     let OperationsTileFace = View{
         width: Fill height: Fill
-        flow: Down spacing: 1
+        flow: Down spacing: 3
         align: Align{y: 0.5}
-        padding: Inset{left: 14 right: 8 top: 0 bottom: 0}
+        padding: Inset{left: 16 right: 8 top: 0 bottom: 0}
     }
     let OperationsTileCount = Label{
+        padding: Inset{left: 0 right: 0 top: 0 bottom: 0}
         width: Fill height: Fit text: "0"
         draw_text.color: #f0f7f7
         draw_text.text_style: theme.font_title_s
     }
     let OperationsTileCaption = Label{
+        padding: Inset{left: 0 right: 0 top: 0 bottom: 0}
         width: Fill height: Fit
-        draw_text.color: #8fa6b0
+        draw_text.color: #b1c6ce
         draw_text.text_style: theme.font_body_s
     }
 

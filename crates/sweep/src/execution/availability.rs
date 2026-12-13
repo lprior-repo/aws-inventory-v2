@@ -26,7 +26,7 @@ static SERVICE_REGIONS: LazyLock<BTreeMap<&'static str, BTreeSet<&'static str>>>
     });
 
 pub(super) const ENDPOINT_ABSENT_DETAIL: &str =
-    "AWS service endpoint was proven absent earlier in this sweep";
+    "Skipped after an earlier lookup returned no address for this AWS service endpoint";
 
 #[derive(Default)]
 pub(crate) struct KnownAbsentEndpoints {

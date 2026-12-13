@@ -1,17 +1,56 @@
 use super::codec::encode_schema;
 use crate::inventory::StoreError;
+use futures_util::{TryStreamExt, stream};
 use inventory_core::inventory::{KindSchema, ScalarType};
 use sqlx::{PgPool, Postgres, Transaction};
 use std::sync::Arc;
 
-pub(super) const BATCH_SIZE: usize = 500;
+const BATCH_SIZE: usize = 500;
+const LANES: [i32; 4] = [0, 1, 2, 3];
+const LANE_BATCH: usize = BATCH_SIZE / LANES.len();
 
-pub(super) async fn create_batch(
+/// Split each 500-kind window into four independently restartable transactions.
+/// Registry order is canonical for a catalog digest. Each kind therefore gets
+/// the same lane even when a competing installer has already created some.
+/// The database-wide lane locks bound concurrent DDL to 500 kinds in total.
+pub(super) async fn create_all(
     pool: &PgPool,
     schemas: &[Arc<KindSchema>],
 ) -> Result<(), StoreError> {
+    let batches = schemas.chunks(BATCH_SIZE);
+    if batches.len() < LANES.len() || pool.options().get_max_connections() < 4 {
+        return stream::iter(batches.map(Ok))
+            .try_for_each(|batch| create_batch(pool, batch, None))
+            .await;
+    }
+    stream::iter(LANES.into_iter().enumerate().map(Ok))
+        .try_for_each_concurrent(LANES.len(), |(offset, lane)| {
+            let chunks = schemas.chunks(LANE_BATCH).skip(offset).step_by(LANES.len());
+            stream::iter(chunks.map(Ok))
+                .try_for_each(move |batch| create_batch(pool, batch, Some(lane)))
+        })
+        .await
+}
+
+async fn create_batch(
+    pool: &PgPool,
+    schemas: &[Arc<KindSchema>],
+    lane: Option<i32>,
+) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
-    lock(&mut tx).await?;
+    if let Some(lane) = lane {
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock_shared(hashtextextended('inventory.schema_init',0))",
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext('inventory.schema_kind_lane'), $1)")
+            .bind(lane)
+            .execute(&mut *tx)
+            .await?;
+    } else {
+        lock(&mut tx).await?;
+    }
     let mut present: Vec<String> =
         sqlx::query_scalar("SELECT kind FROM inventory.kind_schemas WHERE kind=ANY($1)")
             .bind(
@@ -60,8 +99,8 @@ pub(super) async fn create_batch(
     Ok(())
 }
 
-/// Serializes concurrent creators/resumers; batches are atomic, so a kind is
-/// either fully created or absent and resumption skips exactly the present ones.
+/// Exclusive for serial installers, shared DDL setup, upgrades and publication.
+/// Each parallel batch takes the shared form first, then exactly one lane lock.
 pub(super) async fn lock(tx: &mut Transaction<'_, Postgres>) -> Result<(), StoreError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('inventory.schema_init',0))")
         .execute(&mut **tx)

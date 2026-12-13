@@ -25,24 +25,31 @@ pub(in crate::inventory) struct SourceAuthority<'source, 'lease> {
 pub(in crate::inventory) fn page_authority<'a>(
     registry: &'a SchemaRegistry,
     lease: &'a WorkLease,
+    source_facet: &[u8],
 ) -> Result<Option<PageAuthority<'a>>, StoreError> {
     let (rules, output) = registry.permissions.checked_stage(lease)?;
     if output != stages::Output::Metadata {
         return Ok(None);
     }
-    let source_facet =
-        crate::inventory::work::ownership_scope_bytes(lease.scope(), lease.bindings())?;
-    let mut hash = Sha256::new();
-    hash.update(b"aws-inventory/page-authority/v3\0");
-    hash.update(registry.digest());
-    bytes(&mut hash, &source_facet)?;
-    hash.update(Sha256::digest(lease.bindings()));
     Ok(Some(PageAuthority {
         registry,
         lease,
         rules,
-        base: hash.finalize().into(),
+        base: page_authority_base(registry.digest(), source_facet, lease.bindings())?,
     }))
+}
+
+fn page_authority_base(
+    registry_digest: &[u8; 32],
+    source_facet: &[u8],
+    bindings: &[u8],
+) -> Result<[u8; 32], StoreError> {
+    let mut hash = Sha256::new();
+    hash.update(b"aws-inventory/page-authority/v3\0");
+    hash.update(registry_digest);
+    bytes(&mut hash, source_facet)?;
+    hash.update(Sha256::digest(bindings));
+    Ok(hash.finalize().into())
 }
 
 impl<'lease> PageAuthority<'lease> {

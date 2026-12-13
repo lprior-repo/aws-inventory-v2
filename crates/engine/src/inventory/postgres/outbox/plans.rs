@@ -1,4 +1,4 @@
-use super::{ACK, INSERT, MAX_PROJECTION_ROWS};
+use super::{ACK, ACK_BATCH, INSERT, MAX_PROJECTION_ROWS};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use serde_json::Value;
 use sqlx::{AssertSqlSafe, Connection, PgConnection, Row};
@@ -31,11 +31,13 @@ async fn verify(url: &str) -> TestResult {
     .execute(&mut *tx)
     .await?;
     let key = 9_i64.to_be_bytes().to_vec();
-    for statement in [INSERT, ACK] {
+    for statement in [INSERT, ACK, ACK_BATCH] {
         let sql = format!("EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) {statement}");
         let query = sqlx::query(AssertSqlSafe(sql)).bind(MAX_PROJECTION_ROWS);
         let row = if statement == INSERT {
             query.bind(vec![key.clone()]).bind(vec![false])
+        } else if statement == ACK_BATCH {
+            query.bind(vec![key.clone()]).bind(vec![100000_i64])
         } else {
             query.bind(&key).bind(100000_i64)
         }

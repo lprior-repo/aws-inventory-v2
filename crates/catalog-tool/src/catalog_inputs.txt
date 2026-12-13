@@ -1,7 +1,6 @@
 catalog/.gitignore
 catalog/aws-operations.toml
 catalog/aws-relations-remap.report
-catalog/aws-relations.report
 catalog/aws-service-regions.report
 catalog/cloudcontrol-capabilities.toml
 catalog/cloudcontrol-differences.tsv

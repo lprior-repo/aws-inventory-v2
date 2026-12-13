@@ -69,10 +69,12 @@ async fn cleanup_priority(admin: &PgPool) -> TestResult {
         Err("fixture check failed".into())
     })
     .await;
-    let (name, role) = observed
+    let Some((name, role)) = observed
         .into_inner()
         .map_err(|_| "fixture name lock poisoned")?
-        .ok_or("fixture check did not run")?;
+    else {
+        return missing_check(actual);
+    };
     let remaining = presence(admin, &name, &role).await;
     let schema = sqlx::query(sqlx::AssertSqlSafe(format!(
         "DROP SCHEMA IF EXISTS \"{role}\" CASCADE"
@@ -170,10 +172,12 @@ async fn panic_cleanup(admin: &PgPool) -> TestResult {
     }))
     .catch_unwind()
     .await;
-    let (name, role) = observed
+    let Some((name, role)) = observed
         .into_inner()
         .map_err(|_| "fixture name lock poisoned")?
-        .ok_or("fixture check did not run")?;
+    else {
+        return missing_check(actual.map_err(|_| "fixture panic escaped cleanup")?);
+    };
     let remaining = presence(admin, &name, &role).await;
     let cleanup = drop_role(&role).await;
     let remaining = after_cleanup(remaining, cleanup)?;
@@ -183,5 +187,34 @@ async fn panic_cleanup(admin: &PgPool) -> TestResult {
         "SQL fixture check panicked: assertion `left == right` failed: injected fixture assertion failure\n  left: 1\n right: 2"
     );
     assert_eq!(remaining, (false, false));
+    Ok(())
+}
+
+// Setup can fail before the closure records a role. Keep its original
+// error so a database failure is distinguishable from a skipped check.
+fn missing_check(result: TestResult) -> TestResult {
+    result?;
+    Err("fixture check did not run".into())
+}
+
+#[test]
+fn missing_check_preserves_the_setup_error_and_rejects_silent_success() -> TestResult {
+    let cause = std::io::Error::from(std::io::ErrorKind::ConnectionRefused);
+    let error = missing_check(Err(cause.into()))
+        .err()
+        .ok_or("setup error was accepted")?;
+    if error
+        .downcast_ref::<std::io::Error>()
+        .map(std::io::Error::kind)
+        != Some(std::io::ErrorKind::ConnectionRefused)
+    {
+        return Err("setup error lost its type or cause".into());
+    }
+    let skipped = missing_check(Ok(()))
+        .err()
+        .ok_or("skipped check was accepted")?;
+    if skipped.to_string() != "fixture check did not run" {
+        return Err(skipped);
+    }
     Ok(())
 }

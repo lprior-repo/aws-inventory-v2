@@ -55,6 +55,7 @@ pub const IDLE_TIMEOUT_RANGE: std::ops::RangeInclusive<Duration> =
 static NEXT_CONNECTION_ID: AtomicU64 = AtomicU64::new(1);
 
 mod deadline;
+mod demand;
 mod dns;
 mod socket;
 type HyperTcpConnector = hyper_util::client::legacy::connect::HttpConnector<
@@ -372,7 +373,13 @@ impl HttpConnector for SdkConnector {
                 .headers_mut()
                 .entry(ACCEPT_ENCODING)
                 .or_insert(HeaderValue::from_static("gzip"));
-            let mut response = client.request(request).await.map_err(|error| {
+            let response = client.request(request);
+            let response = if activity.is_none() {
+                demand::request(response).await
+            } else {
+                response.await
+            };
+            let mut response = response.map_err(|error| {
                 if let Some(activity) = &activity {
                     activity.finish();
                 }

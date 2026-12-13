@@ -9,6 +9,7 @@ pub(super) const TABLES: &[&str] = &[
     "CREATE SEQUENCE inventory.projection_revision_seq AS bigint MINVALUE 1 NO CYCLE",
     "CREATE SEQUENCE inventory.projection_delivery_generation_seq AS bigint MINVALUE 1 NO CYCLE",
     "CREATE TABLE inventory.metadata(key text PRIMARY KEY,value bytea NOT NULL)",
+    "INSERT INTO inventory.metadata(key,value) VALUES('projection_batch_accounting',convert_to('1','UTF8'))",
     "CREATE TABLE inventory.kinds(kind text PRIMARY KEY,table_name text NOT NULL UNIQUE)",
     "CREATE TABLE inventory.kind_schemas(kind text PRIMARY KEY,table_name text NOT NULL,definition bytea NOT NULL)",
     "CREATE TABLE inventory.resources(account text NOT NULL,region text NOT NULL,kind text NOT NULL,id text NOT NULL,name text,content_hash bytea NOT NULL,first_seen bigint NOT NULL,last_changed bigint NOT NULL,PRIMARY KEY(account,region,kind,id))",

@@ -12,14 +12,22 @@ tasks:
   perf-smoke:
     command: [cargo, run, --locked, --release, -p, cmdb-bench, --no-default-features, --, suite, run, --profile, smoke, --family, 'cpu,network', --out, target/perf-smoke]
   catalog-inputs:
+    inputs: ['scripts/catalog-inputs/**/*', crates/catalog-tool/src/catalog_inputs.txt, .gitattributes]
     command: [cargo, run, --locked, --manifest-path, scripts/catalog-inputs/Cargo.toml, --target-dir, target/catalog-inputs]
   catalog-inputs-check:
-    deps: [catalog-inputs]
+    deps: [catalog-inputs-regression]
+    inputs: ['crates/catalog-tool/**/*', Cargo.toml, Cargo.lock]
     command: [cargo, test, --locked, -p, catalog-tool, --test, classes]
+  catalog-inputs-regression:
+    deps: [catalog-inputs]
+    inputs: ['scripts/catalog-inputs/**/*', crates/catalog-tool/src/catalog_inputs.txt, .gitattributes]
+    command: [cargo, test, --locked, --manifest-path, scripts/catalog-inputs/Cargo.toml, --target-dir, target/catalog-inputs, --test, historical_checkout, --, --ignored]
   catalog-models:
+    inputs: [.gitmodules, models.lock]
     command: [git, submodule, update, --init, --depth, '1', --, .local/aws-models]
   catalog-bootstrap:
     deps: [catalog-inputs, catalog-models]
+    inputs: ['crates/catalog-tool/**/*', 'crates/harness/**/*', 'crates/core/**/*', Cargo.toml, Cargo.lock, models.lock]
     command: [cargo, run, --locked, --release, -p, inventory-harness, --no-default-features, --bin, inventory-catalog-bootstrap, --, --root, '.']
   check:
     command: [cargo, check, --locked, --workspace, --all-targets, --all-features]

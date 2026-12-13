@@ -427,7 +427,7 @@ fn dispatch_failure_kind(
     SdkErrorKind::Transient
 }
 
-fn is_name_resolution_error(source: &(dyn Error + 'static)) -> bool {
+pub(crate) fn is_name_resolution_error(source: &(dyn Error + 'static)) -> bool {
     // A connector can also report NotFound for a local file. Only a missing
     // host warrants marking a scope unobserved and skipping retries.
     std::iter::successors(Some(source), |&cause| cause.source())

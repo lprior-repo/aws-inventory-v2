@@ -9,7 +9,6 @@ mod shared;
 
 use crate::inventory::{SchemaRegistry, StoreError};
 use codec::decode_schema;
-use futures_util::{TryStreamExt, stream};
 use inventory_core::inventory::KindSchema;
 use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use std::sync::Arc;
@@ -118,9 +117,7 @@ pub(super) async fn ensure_extensions(pool: &PgPool) -> Result<(), StoreError> {
 }
 
 async fn populate(pool: &PgPool, registry: &SchemaRegistry) -> Result<(), StoreError> {
-    stream::iter(registry.schemas().chunks(kinds::BATCH_SIZE).map(Ok))
-        .try_for_each(|batch| kinds::create_batch(pool, batch))
-        .await?;
+    kinds::create_all(pool, registry.schemas()).await?;
     ensure_extensions(pool).await?;
     publish(pool).await
 }

@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 
 use rustix::fd::OwnedFd;
-use rustix::fs::{Mode, OFlags, mkdirat, openat};
+use rustix::fs::{AtFlags, FileType, Mode, OFlags, mkdirat, openat, statat};
 use rustix::io::Errno;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
@@ -16,7 +16,8 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const REVISION: &str = "fabcbd702dad135aace124ae477add0685afc99e";
 const TREE: &str = "6277fb72dfe8544e3f9135ee0fdf788b2af48f17";
 const MANIFEST: &str = "crates/catalog-tool/src/catalog_inputs.txt";
-const INPUT_COUNT: usize = 25;
+const INPUT_COUNT: usize = 24;
+const GENERATED_REPORT: &str = "catalog/aws-relations.report";
 const LFS_PREFIX: &str = "version https://git-lfs.github.com/spec/v1";
 const DIR_FLAGS: OFlags = OFlags::RDONLY
     .union(OFlags::DIRECTORY)
@@ -81,12 +82,12 @@ fn reviewed_entries(
     let paths = manifest.lines().collect::<BTreeSet<_>>();
     if manifest.lines().count() != INPUT_COUNT
         || paths.len() != INPUT_COUNT
-        || paths
-            .iter()
-            .any(|path| !safe_path(path) || !path.starts_with("catalog/"))
+        || paths.iter().any(|path| {
+            !safe_path(path) || !path.starts_with("catalog/") || *path == GENERATED_REPORT
+        })
     {
         return Err(invalid(
-            "Catalog input manifest must contain exactly 25 unique paths",
+            "Catalog input manifest must contain exactly 24 unique source paths",
         ));
     }
 
@@ -97,6 +98,7 @@ fn reviewed_entries(
     })?;
     let listing = std::str::from_utf8(&listing)?;
     let mut entries = BTreeMap::new();
+    let mut report_seen = false;
     for record in listing
         .strip_suffix('\0')
         .ok_or_else(|| invalid("Missing reviewed tree entries"))?
@@ -110,15 +112,23 @@ fn reviewed_entries(
         let Some(oid) = oid.filter(|oid| is_lower_hex(oid, 40) && safe_path(name)) else {
             return Err(invalid(format!("Unexpected catalog entry {name}")));
         };
+        if path == GENERATED_REPORT {
+            if report_seen {
+                return Err(invalid("Duplicate generated catalog report"));
+            }
+            report_seen = true;
+            reject_symlink(root, &path)?;
+            continue;
+        }
         if !paths.contains(path.as_str()) || entries.insert(path, oid.to_owned()).is_some() {
             return Err(invalid(format!(
                 "Unlisted or duplicate reviewed source {name}"
             )));
         }
     }
-    if entries.len() != INPUT_COUNT {
+    if !report_seen || entries.len() != INPUT_COUNT {
         return Err(invalid(
-            "Reviewed tree is missing one or more manifest paths",
+            "Reviewed tree is missing one or more manifest paths or its generated report",
         ));
     }
     Ok(entries)
@@ -153,6 +163,19 @@ fn open_parent<'a>(
         };
     }
     Err(invalid("Missing catalog filename"))
+}
+
+fn reject_symlink(root: &OwnedFd, path: &str) -> Result<()> {
+    let Some((dir, name)) = open_parent(root, path, false)? else {
+        return Ok(());
+    };
+    match statat(&dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(stat) if FileType::from_raw_mode(stat.st_mode) == FileType::Symlink => {
+            Err(invalid(format!("Refusing symlink at {path}")))
+        }
+        Ok(_) | Err(Errno::NOENT) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn read_local(root: &OwnedFd, path: &str, limit: u64) -> Result<Option<Vec<u8>>> {

@@ -45,7 +45,7 @@ async fn measure(pool: &PgPool, schemas: &[Arc<KindSchema>], batch: usize) -> Te
         let mut times = Vec::new();
         for chunk in schemas.chunks(batch) {
             let start = Instant::now();
-            create_batch(pool, chunk).await?;
+            create_batch(pool, chunk, None).await?;
             times.push(start.elapsed().as_micros());
         }
         println!("KIND_DDL {phase} batch={batch} txn_us={times:?}");
