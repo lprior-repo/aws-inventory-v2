@@ -199,10 +199,11 @@ impl DiscoveryContext {
         frames: &mut [Option<&'a DiscoveryFrame>; MAX_DISCOVERY_FRAMES],
     ) {
         let mut current = self.tail.as_deref();
-        let mut index = self.depth;
-        while let Some(node) = current {
-            index -= 1;
-            frames[index] = Some(&node.frame);
+        for slot in frames.iter_mut().take(self.depth).rev() {
+            let Some(node) = current else {
+                break;
+            };
+            *slot = Some(&node.frame);
             current = node.previous.as_deref();
         }
     }

@@ -20,9 +20,15 @@ impl Statistics {
             return Ok(());
         }
         let covered = self.committed.load(Ordering::Relaxed);
-        analyze.await?;
-        *analyzed = covered;
-        Ok(())
+        let result = analyze.await;
+        // A failed optional refresh should not trigger serial retries by
+        // already queued callers. A new seed can retry immediately.
+        *analyzed = if result.is_ok() {
+            covered
+        } else {
+            self.committed.load(Ordering::Relaxed)
+        };
+        result
     }
 }
 
@@ -30,6 +36,24 @@ impl Statistics {
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[tokio::test]
+    async fn a_failed_attempt_releases_waiters_and_allows_a_later_retry() {
+        let stats = Statistics::default();
+        let run = || {
+            stats.refresh(async {
+                tokio::task::yield_now().await;
+                Err::<(), _>("failed")
+            })
+        };
+        let mut first = std::pin::pin!(run());
+        let mut waiting = std::pin::pin!(run());
+        assert!(futures_util::poll!(&mut first).is_pending());
+        assert!(futures_util::poll!(&mut waiting).is_pending());
+        assert_eq!(first.await, Err("failed"));
+        assert_eq!(waiting.await, Ok(()));
+        assert_eq!(run().await, Err("failed"));
+    }
 
     #[tokio::test]
     async fn only_coalesces_seeds_committed_before_the_refresh_started() {

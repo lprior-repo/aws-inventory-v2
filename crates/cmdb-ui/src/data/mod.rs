@@ -556,3 +556,10 @@ pub enum Facet {
 
 #[cfg(test)]
 mod tests;
+
+/// The widget consumes a selection synchronously. Only its final DAG owns
+/// strings, and no borrowed resource detail survives a graph revision.
+pub struct FilteredGraph<'a> {
+    pub nodes: Vec<&'a Row>,
+    pub edges: Vec<&'a Edge>,
+}

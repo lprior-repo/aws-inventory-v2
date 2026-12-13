@@ -134,16 +134,21 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
                 "fresh collection cannot resume an earlier sweep",
             ));
         }
-        self.run_deferred_projection(store).await
+        store.validate_runtime_catalog(self.catalog).await?;
+        self.collect(store, std::future::ready(Ok(0))).await
     }
 
     /// Collect or resume when the caller will read the outbox after publication
     /// or graph work. The caller must replace the summary's zero graph_pending.
+    /// With progress enabled, report the actual count to observers instead.
     pub async fn run_deferred_projection(
         self,
-        store: &impl InventoryStore,
+        store: &(impl InventoryStore + ProjectionStore),
     ) -> Result<SweepSummary, SweepError> {
         store.validate_runtime_catalog(self.catalog).await?;
+        if self.progress.enabled() {
+            return self.run_validated(store).await;
+        }
         self.collect(store, std::future::ready(Ok(0))).await
     }
 

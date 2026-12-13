@@ -50,7 +50,7 @@ pub(super) fn convert_create_app_monitor(output: &aws_sdk_rum::operation::create
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_app_monitor();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[1379, 6249, 6387, 7448, 8254, 8290, 17136, 19455, 27120])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[1379, 6249, 6387, 7448, 8254, 8290, 17136, 19455, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1379).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_app_monitor_configuration(Some(convert_appmonitorconfiguration_4170704d6f6e69746f72436f6e66696775726174696f6e_23(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6249).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_custom_events(Some(convert_customevents_437573746f6d4576656e7473_12(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6387).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_cw_log_enabled(Some(convert_boolean_426f6f6c65616e_7(field_value)?)), None => builder, };

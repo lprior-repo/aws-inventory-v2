@@ -31,7 +31,7 @@ pub(super) fn convert_create_device(output: &aws_sdk_networkmanager::operation::
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_device();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[66, 7534, 11433, 15273, 16766, 24372, 25091, 27120, 28770, 29714])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[66, 7534, 11433, 15273, 16766, 24372, 25091, 27120, 28770, 29714])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(66).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_aws_location(Some(convert_awslocation_4157534c6f636174696f6e_11(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7534).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_description(Some(convert_constrainedstring_436f6e73747261696e6564537472696e67_17(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(11433).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_global_network_id(Some(convert_globalnetworkid_476c6f62616c4e6574776f726b4964_15(field_value)?)), None => return Err(input_value_error("missing required field GlobalNetworkId")), };

@@ -46,7 +46,7 @@ pub(super) fn convert_create_meeting(output: &aws_sdk_chimesdkmeetings::operatio
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_meeting();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[4283, 10133, 16259, 16260, 16305, 16306, 17696, 19984, 27120, 27577])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[4283, 10133, 16259, 16260, 16305, 16306, 17696, 19984, 27120, 27577])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4283).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_request_token(Some(convert_clientrequesttoken_436c69656e7452657175657374546f6b656e_18(field_value)?)), None => return Err(input_value_error("missing required field ClientRequestToken")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(10133).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_external_meeting_id(Some(convert_externalmeetingid_45787465726e616c4d656574696e674964_17(field_value)?)), None => return Err(input_value_error("missing required field ExternalMeetingId")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(16259).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_media_placement_network_type(Some(convert_mediaplacementnetworktype_4d65646961506c6163656d656e744e6574776f726b54797065_25(field_value)?)), None => builder, };

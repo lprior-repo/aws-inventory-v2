@@ -173,7 +173,7 @@ struct DragState {
 }
 
 impl DagView {
-    pub(crate) fn set_filtered(&mut self, cx: &mut Cx, view: crate::map_filter::Filtered<'_>) {
+    pub fn set_filtered(&mut self, cx: &mut Cx, view: crate::data::FilteredGraph<'_>) {
         let (dag, relationships) = builder::from_filtered(view);
         let mode = if relationships {
             Presentation::Relationships

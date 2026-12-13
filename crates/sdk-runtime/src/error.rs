@@ -13,6 +13,8 @@ use inventory_engine::limiter::{ApiError, RetryAfter, RetryKind};
 #[cfg(test)]
 #[path = "error_regression_tests.rs"]
 mod error_regression_tests;
+#[cfg(test)]
+pub(crate) use error_regression_tests::map_dispatch_error;
 
 // Ensure SdkServiceError fits in clippy's result_large_err threshold (128 bytes).
 // This is checked at compile time and will fail if the struct grows too large.
@@ -369,9 +371,17 @@ where
         SdkError::DispatchFailure(failure) => {
             mapped.kind = dispatch_failure_kind(failure);
             mapped.retry_after = match mapped.kind {
-                SdkErrorKind::Transient | SdkErrorKind::Timeout => {
-                    retry_after_from_headers(&mapped.headers)
-                }
+                SdkErrorKind::Timeout => failure
+                    .as_connector_error()
+                    .and_then(|connector| connector.source())
+                    .and_then(crate::transport::origin_retry_delay)
+                    .map(|delay| {
+                        let limit =
+                            Duration::from_millis(inventory_engine::limiter::MAX_RETRY_AFTER_MS);
+                        RetryAfter::Delay(delay.min(limit))
+                    })
+                    .or_else(|| retry_after_from_headers(&mapped.headers)),
+                SdkErrorKind::Transient => retry_after_from_headers(&mapped.headers),
                 _ => None,
             };
         }

@@ -23,6 +23,7 @@ def prepare():
         raise SystemExit(f"Missing reviewed sources. Run git fetch --no-tags origin {REVISION}") from error
 
     pending = {}
+    inputs = set(Path("crates/catalog-tool/src/catalog_inputs.txt").read_text().splitlines())
     for entry in entries.rstrip(b"\0").split(b"\0"):
         header, name = entry.decode().split("\t", 1)
         mode, kind, oid = header.split()
@@ -30,6 +31,9 @@ def prepare():
         if mode != "100644" or kind != "blob" or relative.is_absolute() or ".." in relative.parts:
             raise SystemExit(f"Unexpected catalog entry {name}")
         path = Path("catalog") / relative
+        if str(path) not in inputs:
+            raise SystemExit(f"Unlisted reviewed source {path}")
+        inputs.remove(str(path))
         if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
             raise SystemExit(f"Refusing symlink at {path}")
         data = git("cat-file", "blob", oid)
@@ -49,6 +53,8 @@ def prepare():
         else:
             pending[path] = data
 
+    if inputs:
+        raise SystemExit(f"Reviewed tree is missing {sorted(inputs)}")
     # Complete verification before creating anything. Never overwrite local work.
     for path, data in pending.items():
         path.parent.mkdir(parents=True, exist_ok=True)

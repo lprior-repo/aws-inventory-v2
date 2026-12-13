@@ -26,7 +26,7 @@ pub(super) fn convert_create_relational_database(output: &aws_sdk_lightsail::ope
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_relational_database();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[32430, 40436, 40438, 40439, 42759, 42761, 43224, 43844, 43845, 43848, 46936])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[32430, 40436, 40438, 40439, 42759, 42761, 43224, 43844, 43845, 43848, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32430).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_availability_zone(Some(convert_string_737472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40436).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_master_database_name(Some(convert_string_737472696e67_6(field_value)?)), None => return Err(input_value_error("missing required field masterDatabaseName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40438).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_master_user_password(Some(convert_sensitivestring_53656e736974697665537472696e67_15(field_value)?)), None => builder, };

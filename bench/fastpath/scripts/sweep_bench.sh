@@ -129,7 +129,8 @@ fi
 MOCK_ARGS=(synth --models "$FASTPATH_MODELS" --listen "127.0.0.1:$MOCK_PORT" \
   --cert-out "$WORK/ca.pem" --resources "$RESOURCES" --regions-count "$REGIONS" \
   --latency-ms "$LATENCY_MS" --jitter-ms "$JITTER_MS" --accept-delay-ms "$ACCEPT_DELAY_MS" \
-  --stats "${MOCK_EXTRA[@]}")
+  --stats --expected-out "$WORK/expected.json" "${MOCK_EXTRA[@]}")
+fixture_saved=0
 mock_stop() {
   if [ -n "$MOCK_PID" ]; then
     kill "$MOCK_PID" 2>/dev/null || true
@@ -149,6 +150,13 @@ mock_start() {
   grep -q listening "$stdout" || { echo "mock $name did not start; see $stderr" >&2; exit 1; }
   end_ms=$(date +%s%3N)
   startup_ms=$((end_ms - start_ms))
+  # Keep the mock's own expected rows. Cold restarts must serve the same fixture.
+  if [ "$fixture_saved" = 0 ]; then
+    cp "$WORK/expected.json" "$OUT/expected.json"
+    fixture_saved=1
+  else
+    cmp "$WORK/expected.json" "$OUT/expected.json"
+  fi
   stats=$(curl -fsS --max-time 10 --cacert "$WORK/ca.pem" "https://127.0.0.1:$MOCK_PORT/__stats")
   read -r entries misses < <(python3 -c 'import json,sys; c=json.load(sys.stdin)["cache"]; print(c["entries"], c["misses"])' <<<"$stats")
   if [ "$MOCK_MODE" = cold ] && { [ "$entries" != 0 ] || [ "$misses" != 0 ]; }; then

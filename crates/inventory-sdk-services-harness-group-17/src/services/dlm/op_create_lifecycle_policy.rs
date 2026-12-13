@@ -176,7 +176,7 @@ pub(super) fn convert_create_lifecycle_policy(output: &aws_sdk_dlm::operation::c
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_lifecycle_policy();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[5631, 5907, 6077, 7190, 7534, 9779, 9840, 10089, 19550, 22647, 26130, 27120])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[5631, 5907, 6077, 7190, 7534, 9779, 9840, 10089, 19550, 22647, 26130, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(5631).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_copy_tags(Some(convert_copytagsnullable_436f7079546167734e756c6c61626c65_16(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(5907).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_create_interval(Some(convert_createinterval_437265617465496e74657276616c_14(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6077).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_cross_region_copy_targets(Some(convert_crossregioncopytargetlist_43726f7373526567696f6e436f70795461726765744c697374_25(field_value)?)), None => builder, };

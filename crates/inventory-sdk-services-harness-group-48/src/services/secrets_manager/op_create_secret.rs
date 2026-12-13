@@ -47,7 +47,7 @@ pub(super) fn convert_create_secret(output: &aws_sdk_secretsmanager::operation::
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_secret();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[564, 4283, 6062, 7534, 10971, 14305, 17136, 24059, 24070, 27120, 28770])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[564, 4283, 6062, 7534, 10971, 14305, 17136, 24059, 24070, 27120, 28770])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(564).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_add_replica_regions(Some(convert_addreplicaregionlisttype_4164645265706c696361526567696f6e4c69737454797065_24(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4283).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_request_token(Some(convert_clientrequesttokentype_436c69656e7452657175657374546f6b656e54797065_22(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6062).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_cross_account_primary_arn(Some(convert_secretarntype_53656372657441524e54797065_13(field_value)?)), None => builder, };

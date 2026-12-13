@@ -47,13 +47,9 @@ impl RuntimeCatalog<'_> {
         );
         let plans = plans.into_boxed_slice();
         let index = self.index.clone().with_plans(&plans)?;
-        let source_digest = std::sync::OnceLock::new();
-        if let Some(digest) = self.source_digest.get() {
-            let _ = source_digest.set(*digest);
-        }
         Ok(Self {
             bytes: self.bytes,
-            source_digest,
+            source_digest: self.source_digest.clone(),
             catalog: self.catalog,
             plans,
             schemas: self.schemas.clone(),

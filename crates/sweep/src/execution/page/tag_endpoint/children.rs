@@ -1,5 +1,7 @@
 use super::*;
-use inventory_core::catalog::runtime::{TagEndpointParentPlan, TagEndpointRequestPlan};
+use inventory_core::catalog::runtime::{
+    TagEndpointParentPlan, TagEndpointRequestPlan, TagEndpointSource,
+};
 use inventory_core::record::ContentHash;
 
 pub(in crate::execution::page) struct ChildContext<'a, 'catalog> {

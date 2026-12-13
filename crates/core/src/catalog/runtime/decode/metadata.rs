@@ -36,7 +36,9 @@ impl<'a, const N: usize> IndexedFields<'a, N> {
                         has_out_of_range_field = true;
                         continue;
                     };
-                    positions[index] =
+                    *positions
+                        .get_mut(index)
+                        .ok_or(RuntimeCatalogError::Bounds)? =
                         u32::try_from(position).map_err(|_| RuntimeCatalogError::Bounds)?;
                 }
                 KeyRef::Name(_) => has_other_key = true,

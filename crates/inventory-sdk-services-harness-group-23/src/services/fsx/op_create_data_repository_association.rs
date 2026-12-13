@@ -34,7 +34,7 @@ pub(super) fn convert_create_data_repository_association(output: &aws_sdk_fsx::o
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_data_repository_association();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[2853, 4283, 6730, 10552, 10556, 12606, 23273, 27120])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[2853, 4283, 6730, 10552, 10556, 12606, 23273, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2853).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_batch_import_meta_data_on_create(Some(convert_batchimportmetadataoncreate_4261746368496d706f72744d657461446174614f6e437265617465_27(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4283).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_request_token(Some(convert_clientrequesttoken_436c69656e7452657175657374546f6b656e_18(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6730).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_data_repository_path(Some(convert_archivepath_4172636869766550617468_11(field_value)?)), None => return Err(input_value_error("missing required field DataRepositoryPath")), };

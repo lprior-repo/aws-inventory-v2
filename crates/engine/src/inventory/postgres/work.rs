@@ -72,10 +72,13 @@ impl PgStore {
             && let Err(error) = self
                 .statistics
                 .refresh(async {
-                    sqlx::query("ANALYZE inventory.work_queue")
-                        .execute(&self.pool)
-                        .await
-                        .map(|_| ())
+                    tokio::time::timeout(
+                        std::time::Duration::from_secs(5),
+                        sqlx::query("ANALYZE inventory.work_queue").execute(&self.pool),
+                    )
+                    .await
+                    .map_err(|_| sqlx::Error::PoolTimedOut)?
+                    .map(|_| ())
                 })
                 .await
         {

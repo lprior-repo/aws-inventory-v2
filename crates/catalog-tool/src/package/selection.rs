@@ -139,7 +139,10 @@ fn tracked_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf
     if paths.is_empty() && !root_prefix.as_os_str().is_empty() {
         return Ok(None);
     }
-    for generated in GENERATED_PACKAGE_FILES {
+    for generated in GENERATED_PACKAGE_FILES
+        .into_iter()
+        .chain(crate::manifest::REVIEWED_INPUTS.lines())
+    {
         add_checkout_file(
             root,
             &canonical_root,

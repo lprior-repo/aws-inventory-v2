@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::data::{Edge, Graph, Row};
+use crate::data::{FilteredGraph as Filtered, Graph};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Direction {
@@ -26,13 +26,6 @@ impl Direction {
             Self::Outgoing => "Outgoing from selection",
         }
     }
-}
-
-/// The widget consumes a selection synchronously. Only its final DAG owns
-/// strings, and no borrowed resource detail survives a graph revision.
-pub(crate) struct Filtered<'a> {
-    pub nodes: Vec<&'a Row>,
-    pub edges: Vec<&'a Edge>,
 }
 
 pub(crate) fn filtered<'a>(

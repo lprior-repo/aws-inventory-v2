@@ -351,12 +351,12 @@ impl RecordBuilder {
 }
 
 fn contains_key(frame: &mut Frame, key: &Key) -> bool {
-    for index in 0..frame.entries.len() {
+    for entry in &frame.entries {
         #[cfg(test)]
         {
             frame.comparisons += 1;
         }
-        if frame.entries[index].key.as_ref() == Some(key) {
+        if entry.key.as_ref() == Some(key) {
             return true;
         }
     }

@@ -432,6 +432,9 @@ fn validate_pairs<'a, T>(
                 .ok_or_else(|| format!("missing SDK arm for {pair:?} round {round}"))?;
             let (fast_work, fast_rows) = counts(fast);
             let (sdk_work, sdk_rows) = counts(sdk);
+            if fast_work == 0 || fast_rows == 0 {
+                return Err(format!("pair {pair:?} round {round} completed no work").into());
+            }
             if fast_work != sdk_work || fast_rows != sdk_rows {
                 return Err(format!(
                     "pair {pair:?} round {round} completed work differs: generated={fast_work} requests/{fast_rows} rows, SDK={sdk_work} requests/{sdk_rows} rows"
@@ -530,6 +533,9 @@ fn render_bench(dir: &Path) -> Result<String> {
         let (case, client) = key(&row)?;
         let tls = row["tls"].as_bool().ok_or_else(|| missing("tls"))?;
         let transport = if tls { "https" } else { "http" };
+        if uint(&row, "concurrency")? != 16 {
+            return Err("end-to-end runs require concurrency 16".into());
+        }
         let pair = format!("{transport}:{}:{}", case.0, case.1);
         let logged_pair = string(&row, "pair")?;
         if logged_pair != pair.as_str() {
@@ -586,7 +592,9 @@ fn render_bench(dir: &Path) -> Result<String> {
         return Err("CPU and end-to-end inputs have different round counts".into());
     }
 
-    let mut out = String::new();
+    let mut out = String::from(
+        "For ListRoles and DescribeInstances, the XML SDK baseline writes only scalar fields. The generated decoder also writes nested data. Matching page and row counts do not establish equivalent outputs for those cases.\n\n",
+    );
     writeln!(
         out,
         "### Client CPU per request, in-process (paired median across {round_count} rounds; speedup spread is min–max)\n\n| case | protocol | iterations / round | generated median | SDK median | paired speedup median [min–max] |"
@@ -842,7 +850,7 @@ mod tests {
                             e2e,
                             "{}",
                             serde_json::json!({"tls":tls,"op":op,"items":items,"client":client,
-                            "req_per_s":rate,"requests":requests,"rows":700,"cpu_us_per_req":4.0,
+                            "req_per_s":rate,"requests":requests,"rows":700,"concurrency":16,"cpu_us_per_req":4.0,
                             "user_us_per_req":3.0,"sys_us_per_req":1.0,"p50_us":5.0,"p99_us":9.0,
                             "round":round,"pair":pair,"pair_order":order})
                         )?;

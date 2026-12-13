@@ -126,7 +126,7 @@ fn longest_path_depths(parents: &[Vec<usize>]) -> Result<Vec<u16>, RuntimeCatalo
         .map_err(|_| RuntimeCatalogError::Bounds)?;
     for (index, indegree) in indegrees.iter().enumerate() {
         if *indegree == 0 {
-            depths[index] = Some(0_u16);
+            *depths.get_mut(index).ok_or(RuntimeCatalogError::Bounds)? = Some(0_u16);
             queue.push_back(index);
         }
     }

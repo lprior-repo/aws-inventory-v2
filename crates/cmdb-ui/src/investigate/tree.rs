@@ -469,7 +469,8 @@ fn search_contains(text: &str, search: &str, scratch: &mut String) -> bool {
         scratch.push_str(text);
         scratch.make_ascii_lowercase();
     } else {
-        scratch.extend(text.chars().flat_map(char::to_lowercase));
+        // Full-string conversion handles context-sensitive Greek final sigma.
+        *scratch = text.to_lowercase();
     }
     scratch.contains(search)
 }

@@ -48,7 +48,7 @@ pub(super) fn convert_describe_savings_plans_offerings(output: &aws_sdk_savingsp
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.describe_savings_plans_offerings();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[34666, 35472, 35937, 37288, 40582, 41342, 41706, 41822, 42330, 42541, 42955, 45418, 48287])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[34666, 35472, 35937, 37288, 40582, 41342, 41706, 41822, 42330, 42541, 42955, 45418, 48287])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34666).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_currencies(Some(convert_currencylist_43757272656e63794c697374_12(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35472).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_descriptions(Some(convert_savingsplandescriptionslist_536176696e6773506c616e4465736372697074696f6e734c697374_27(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35937).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_durations(Some(convert_durationslist_4475726174696f6e734c697374_13(field_value)?)), None => builder, };

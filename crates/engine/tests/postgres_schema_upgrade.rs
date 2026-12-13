@@ -228,6 +228,8 @@ async fn concurrent_reopen_does_not_deadlock_index_upgrade() -> TestResult {
             .execute(pool)
             .await?;
 
+        sqlx::query("INSERT INTO inventory.metadata(key,value) VALUES('projection_outbox_pending_count',convert_to('99998','UTF8')) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value")
+            .execute(pool).await?;
         // Both openers must converge while each index is built concurrently. A
         // blocking advisory-lock waiter retains a snapshot and deadlocks the
         // owner's CREATE INDEX CONCURRENTLY on affected PostgreSQL versions.
@@ -240,6 +242,8 @@ async fn concurrent_reopen_does_not_deadlock_index_upgrade() -> TestResult {
             "SELECT indisvalid FROM pg_index WHERE indexrelid='inventory.projection_drain_order'::regclass",
         ).fetch_one(pool).await?;
         assert!(valid);
+        let counts: (i64,i64) = sqlx::query_as("SELECT convert_from(value,'UTF8')::bigint, (SELECT count(*) FROM inventory.projection_outbox) FROM inventory.metadata WHERE key='projection_outbox_pending_count'").fetch_one(pool).await?;
+        assert_eq!(counts.0, counts.1);
         assert_preserved(pool, expected).await
     })
     .await

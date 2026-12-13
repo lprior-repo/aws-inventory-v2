@@ -95,13 +95,24 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
         .await?;
         let store = Arc::new(store);
         let result = collect(&store, options, prepared, &cancel, cli_started).await;
-        let store = Arc::try_unwrap(store).map_err(|_| {
-            anyhow::anyhow!("inventory store still borrowed after sweep writer drain")
-        })?;
+        let (store, result) = release_store(store, result)?;
         store.close().await;
         result
     })
     .await
+}
+
+fn release_store<S, T>(store: Arc<S>, result: Result<T>) -> Result<(S, Result<T>)> {
+    match Arc::try_unwrap(store) {
+        Ok(store) => Ok((store, result)),
+        Err(_) => {
+            const MESSAGE: &str = "inventory store still borrowed after sweep writer drain";
+            Err(match result {
+                Ok(_) => anyhow::anyhow!(MESSAGE),
+                Err(error) => error.context(MESSAGE),
+            })
+        }
+    }
 }
 
 type Input<T> = AbortOnDropHandle<Result<T>>;

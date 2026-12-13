@@ -75,7 +75,7 @@ pub(super) fn convert_create_command(output: &aws_sdk_iot::operation::create_com
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_command();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[33782, 35469, 35743, 40382, 41197, 42303, 42311, 42780, 44603, 46936])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[33782, 35469, 35743, 40382, 41197, 42303, 42311, 42780, 44603, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33782).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_command_id(Some(convert_commandid_436f6d6d616e644964_9(field_value)?)), None => return Err(input_value_error("missing required field commandId")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35469).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_description(Some(convert_commanddescription_436f6d6d616e644465736372697074696f6e_18(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35743).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_display_name(Some(convert_displayname_446973706c61794e616d65_11(field_value)?)), None => builder, };

@@ -8,6 +8,8 @@ export INVENTORY_TEST_PG_STAT_STATEMENTS=1
 
 # Run these lanes separately from correctness checks. Prepare both binaries
 # from release builds with matching dependencies, features and catalog inputs.
+# The provenance check includes the whole Cargo.lock digest. Rebuild both
+# sources with one compatible lockfile or treat the samples as incomparable.
 # --paired BASELINE_CMDB_BENCH NEW_RESULT_DIRECTORY
 # --emulator RELEASE_COLLECTOR RESULT_FILE
 case ${1:-} in
@@ -23,6 +25,7 @@ case ${1:-} in
             --candidate "$3/candidate/report.json" --min-samples 7 --out "$3/comparison"
         ;;
     --emulator)
+        : "${INVENTORY_POSTGRES_URL:?Set a disposable PostgreSQL fixture URL for the emulator}"
         [[ $# == 3 && -x $2 && ! -e $3 ]] || { echo "Expected a release collector and a new result file" >&2; exit 2; }
         exec cargo run --release --locked -p cmdb-bench --no-default-features --features collector -- \
             sweep --collector "$2" --profile full --build release --runs 3 \

@@ -79,6 +79,7 @@ fn open_export(input: &Path) -> Result<BufReader<File>> {
 /// second pass needs to tell AWS-created resources from the owner's.
 fn snapshot_evidence(input: impl BufRead, catalog: Catalog<'_>, digest: &str) -> Result<Observed> {
     let mut observed = Observed::default();
+    let mut unreadable = std::collections::BTreeSet::new();
     let mut scratch = Vec::new();
     for_each_row(input, digest, |row, _| {
         if Evidence::observes(row.kind) {
@@ -91,13 +92,12 @@ fn snapshot_evidence(input: impl BufRead, catalog: Catalog<'_>, digest: &str) ->
                         .is_ok()
                 });
             if !read {
-                observed.unreadable.push(row.identity().map(str::to_owned));
+                unreadable.insert(row.identity().map(str::to_owned));
             }
         }
         Ok(())
     })?;
-    observed.unreadable.sort_unstable();
-    observed.unreadable.dedup();
+    observed.unreadable = unreadable.into_iter().collect();
     Ok(observed)
 }
 

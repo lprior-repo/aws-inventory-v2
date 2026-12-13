@@ -88,7 +88,7 @@ pub(super) fn convert_create_managed_thing(output: &aws_sdk_iotmanagedintegratio
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_managed_thing();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[2151, 2152, 3152, 3599, 3603, 3604, 4211, 4299, 6018, 16419, 16766, 17136, 18665, 22842, 24372, 27120, 30360])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[2151, 2152, 3152, 3599, 3603, 3604, 4211, 4299, 6018, 16419, 16766, 17136, 18665, 22842, 24372, 27120, 30360])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2151).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_authentication_material(Some(convert_authmaterialstring_417574684d6174657269616c537472696e67_18(field_value)?)), None => return Err(input_value_error("missing required field AuthenticationMaterial")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2152).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_authentication_material_type(Some(convert_authmaterialtype_417574684d6174657269616c54797065_16(field_value)?)), None => return Err(input_value_error("missing required field AuthenticationMaterialType")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3152).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_brand(Some(convert_brand_4272616e64_5(field_value)?)), None => builder, };

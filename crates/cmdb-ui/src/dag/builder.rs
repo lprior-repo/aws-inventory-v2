@@ -16,7 +16,7 @@ pub fn from_relationship_graph(source: &DataGraph) -> DagGraph {
     dag
 }
 
-pub(crate) fn from_filtered(view: crate::map_filter::Filtered<'_>) -> (DagGraph, bool) {
+pub fn from_filtered(view: crate::data::FilteredGraph<'_>) -> (DagGraph, bool) {
     let relationships = has_relationship(view.nodes.iter().copied(), view.edges.iter().copied());
     (
         project(view.nodes, view.edges.into_iter(), relationships),

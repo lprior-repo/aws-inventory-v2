@@ -60,9 +60,10 @@ mod socket;
 type HyperTcpConnector = hyper_util::client::legacy::connect::HttpConnector<
     dns::SharedResolver<hyper_util::client::legacy::connect::dns::GaiResolver>,
 >;
-pub(crate) use socket::is_origin_circuit_open;
+pub(crate) use socket::origin_retry_delay;
 use socket::{
     ConnInfo, LimitedTcpConnector, MetadataConnector, OriginCircuits, is_network_timeout,
+    is_origin_circuit_open,
 };
 #[cfg(test)]
 use socket::{
@@ -353,16 +354,7 @@ impl HttpConnector for SdkConnector {
                 if let Some(activity) = &activity {
                     activity.finish();
                 }
-                if is_origin_circuit_open(&error) {
-                    return ConnectorError::user(Box::new(error));
-                }
-                if is_network_timeout(&error) {
-                    telemetry.timeout();
-                    deadline::record(&telemetry, &error);
-                    ConnectorError::timeout(Box::new(error))
-                } else {
-                    ConnectorError::other(Box::new(error), None)
-                }
+                connection_error(Box::new(error), &telemetry)
             })?;
             if let Some(activity) = &activity {
                 response.extensions_mut().insert(Arc::clone(activity));
@@ -382,6 +374,24 @@ impl HttpConnector for SdkConnector {
             }
             Ok(response)
         })
+    }
+}
+
+fn connection_error(error: BoxError, telemetry: &SocketTelemetry) -> ConnectorError {
+    if is_origin_circuit_open(error.as_ref()) {
+        // A blocked retry did no network work. Preserve its cause without
+        // counting another network timeout or another phase deadline.
+        if is_network_timeout(error.as_ref()) {
+            return ConnectorError::timeout(error);
+        }
+        return ConnectorError::user(error);
+    }
+    if is_network_timeout(error.as_ref()) {
+        telemetry.timeout();
+        deadline::record(telemetry, error.as_ref());
+        ConnectorError::timeout(error)
+    } else {
+        ConnectorError::other(error, None)
     }
 }
 

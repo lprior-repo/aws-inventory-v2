@@ -23,7 +23,7 @@ record_arm() {
   raw=$("${P0[@]}" "$tool" "$@")
   [[ "$raw" == *'}' ]] || { echo "benchmark emitted invalid JSON for $pair" >&2; exit 1; }
   printf '%s,"round":%s,"pair":"%s","pair_order":"%s"}\n' \
-    "${raw%}}" "$round" "$pair" "$pair_order" >> "$file"
+    "${raw%?}" "$round" "$pair" "$pair_order" >> "$file"
 }
 
 run_pair() {

@@ -33,8 +33,7 @@ pub(super) async fn enrich_graph(
 
 pub(super) enum PreparedRefresh {
     Reclassified(Box<(Deployed, WorkerEvent)>),
-    /// The stored revision includes all displayed row metadata and is unchanged.
-    Unchanged,
+    Reloaded(Vec<Row>),
 }
 
 /// Apply a refresh only after the runner accepts its page revision.
@@ -49,7 +48,10 @@ pub(super) fn apply_refresh(
             state.deployed = deployed;
             Some(estate)
         }
-        Ok(PreparedRefresh::Unchanged) => None,
+        Ok(PreparedRefresh::Reloaded(rows)) => {
+            state.deployed.replace_rows(rows);
+            None
+        }
         Err(error) => {
             state.page = PageState::new(filter, None, 0, 0);
             return (database_error(error), None);
@@ -106,7 +108,13 @@ pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefre
         if stale {
             reclassify(&mut snapshot, state.deployment, revision).await
         } else {
-            Ok(PreparedRefresh::Unchanged)
+            // The classification revision excludes tag observation timestamps
+            // and raw record lengths. Refresh them even when membership is stable.
+            state
+                .deployed
+                .read_rows(&mut snapshot)
+                .await
+                .map(PreparedRefresh::Reloaded)
         }
     })
     .await;

@@ -134,6 +134,14 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
         .await?;
     }
     if !drain_ready {
+        // Older batch acknowledgements could leave a plausible positive but
+        // inflated count. Reconcile before publishing the new index so that
+        // interruption retries safely. Writers use this same revision fence.
+        let mut tx = pool.begin().await?;
+        super::super::outbox::lock_revision(&mut tx).await?;
+        sqlx::query("UPDATE inventory.metadata SET value=convert_to(                     (SELECT count(*) FROM inventory.projection_outbox)::text,'UTF8')                      WHERE key='projection_outbox_pending_count'")
+            .execute(&mut *tx).await?;
+        tx.commit().await?;
         ensure_concurrent_index(
             pool,
             "inventory.projection_drain_order",

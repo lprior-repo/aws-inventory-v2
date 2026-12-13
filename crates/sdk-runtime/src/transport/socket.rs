@@ -265,17 +265,26 @@ impl fmt::Display for OriginCircuitOpen {
 
 impl std::error::Error for OriginCircuitOpen {}
 
+// Carry the original deadline through Hyper, including on the first failure.
+// Reading the registry again after dispatch could pick up a newer probe.
+#[derive(Debug, thiserror::Error)]
+#[error("{source}")]
+struct OriginTimeout {
+    until: Instant,
+    source: io::Error,
+}
+
 /// Walks the error chain. `io::Error::source` skips the wrapped payload, so an `io::Error`
 /// is inspected through `get_ref` as well.
-pub(super) fn io_chain_any(
+fn io_chain_find<T>(
     error: &(dyn std::error::Error + 'static),
-    predicate: &dyn Fn(&io::Error) -> bool,
-) -> bool {
+    find: impl Fn(&io::Error) -> Option<T>,
+) -> Option<T> {
     let mut current = Some(error);
     while let Some(node) = current {
         if let Some(io_error) = node.downcast_ref::<io::Error>() {
-            if predicate(io_error) {
-                return true;
+            if let Some(value) = find(io_error) {
+                return Some(value);
             }
             current = io_error.get_ref().map(|inner| {
                 let inner: &(dyn std::error::Error + 'static) = inner;
@@ -285,7 +294,21 @@ pub(super) fn io_chain_any(
             current = node.source();
         }
     }
-    false
+    None
+}
+
+pub(super) fn io_chain_any(
+    error: &(dyn std::error::Error + 'static),
+    predicate: &dyn Fn(&io::Error) -> bool,
+) -> bool {
+    io_chain_find(error, |cause| predicate(cause).then_some(())).is_some()
+}
+
+pub(crate) fn origin_retry_delay(error: &(dyn std::error::Error + 'static)) -> Option<Duration> {
+    io_chain_find(error, |cause| {
+        let timeout = cause.get_ref()?.downcast_ref::<OriginTimeout>()?;
+        Some(timeout.until.saturating_duration_since(Instant::now()))
+    })
 }
 
 pub(super) fn is_unreachable(error: &io::Error) -> bool {
@@ -322,22 +345,44 @@ pub(super) fn is_network_timeout(error: &(dyn std::error::Error + 'static)) -> b
 
 const MAX_FAILED_ORIGINS: usize = 4096;
 
+#[derive(Clone, Copy)]
+struct Failure {
+    until: Instant,
+    timed_out: bool,
+}
+
+impl Failure {
+    fn wrap(self, source: io::Error) -> io::Error {
+        if self.timed_out {
+            io::Error::new(
+                io::ErrorKind::TimedOut,
+                OriginTimeout {
+                    until: self.until,
+                    source,
+                },
+            )
+        } else {
+            source
+        }
+    }
+}
+
 #[derive(Default)]
 struct Failures {
-    until: HashMap<Arc<str>, Instant>,
+    by_origin: HashMap<Arc<str>, Failure>,
     by_expiry: std::collections::BTreeSet<(Instant, Arc<str>)>,
 }
 
 impl Failures {
     fn remove(&mut self, origin: &str) {
-        if let Some((name, until)) = self.until.remove_entry(origin) {
-            self.by_expiry.remove(&(until, name));
+        if let Some((name, failure)) = self.by_origin.remove_entry(origin) {
+            self.by_expiry.remove(&(failure.until, name));
         }
     }
 
-    fn insert(&mut self, origin: Arc<str>, until: Instant) {
-        self.by_expiry.insert((until, Arc::clone(&origin)));
-        self.until.insert(origin, until);
+    fn insert(&mut self, origin: Arc<str>, failure: Failure) {
+        self.by_expiry.insert((failure.until, Arc::clone(&origin)));
+        self.by_origin.insert(origin, failure);
     }
 }
 
@@ -357,19 +402,29 @@ impl OriginCircuits {
         probe_lease: Duration,
     ) -> io::Result<()> {
         let mut failures = lock(&self.origins);
-        let Some((name, until)) = failures.until.get_key_value(origin) else {
+        let Some((name, &failure)) = failures.by_origin.get_key_value(origin) else {
             return Ok(());
         };
-        if now < *until {
-            return Err(io::Error::other(OriginCircuitOpen));
+        if now < failure.until {
+            return Err(failure.wrap(io::Error::other(OriginCircuitOpen)));
         }
         let name = Arc::clone(name);
         failures.remove(origin);
-        failures.insert(name, now.checked_add(probe_lease).unwrap_or(now));
+        failures.insert(
+            name,
+            Failure {
+                until: now.checked_add(probe_lease).unwrap_or(now),
+                ..failure
+            },
+        );
         Ok(())
     }
 
-    pub(super) fn record_failure(&self, origin: &str, now: Instant) {
+    fn record_failure(&self, origin: &str, now: Instant, error: io::Error) -> io::Error {
+        let failure = Failure {
+            until: now.checked_add(ORIGIN_FAILURE_COOLDOWN).unwrap_or(now),
+            timed_out: is_network_timeout(&error),
+        };
         let mut failures = lock(&self.origins);
         failures.remove(origin);
         // Retain expired entries for another cooldown so returning origins
@@ -379,22 +434,21 @@ impl OriginCircuits {
                 break;
             };
             if *until > now
-                || (failures.until.len() < MAX_FAILED_ORIGINS
+                || (failures.by_origin.len() < MAX_FAILED_ORIGINS
                     && now.duration_since(*until) < ORIGIN_FAILURE_COOLDOWN)
             {
                 break;
             }
             if let Some((_, name)) = failures.by_expiry.pop_first() {
-                failures.until.remove(&name);
+                failures.by_origin.remove(&name);
             }
         }
         // At saturation additional distinct failures remain uncached.
-        if failures.until.len() < MAX_FAILED_ORIGINS {
-            failures.insert(
-                origin.into(),
-                now.checked_add(ORIGIN_FAILURE_COOLDOWN).unwrap_or(now),
-            );
+        if failures.by_origin.len() < MAX_FAILED_ORIGINS {
+            failures.insert(origin.into(), failure);
+            return failure.wrap(error);
         }
+        error
     }
 
     pub(super) fn record_success(&self, origin: &str) {
@@ -403,12 +457,12 @@ impl OriginCircuits {
 
     #[cfg(test)]
     pub(super) fn seed_failure(&self, origin: &str, now: Instant) {
-        self.record_failure(origin, now);
+        self.record_failure(origin, now, io::ErrorKind::ConnectionRefused.into());
     }
 
     #[cfg(test)]
     pub(super) fn is_empty(&self) -> bool {
-        lock(&self.origins).until.is_empty()
+        lock(&self.origins).by_origin.is_empty()
     }
 }
 
@@ -418,21 +472,21 @@ fn failed_origin_churn_is_bounded_and_preserves_live_probes() -> io::Result<()> 
     let registry = OriginCircuits::default();
     let now = Instant::now();
     for index in 0..10_000 {
-        registry.record_failure(&index.to_string(), now);
+        registry.seed_failure(&index.to_string(), now);
     }
     let check = |expected| {
         let failures = lock(&registry.origins);
-        assert_eq!(failures.until.len(), expected);
+        assert_eq!(failures.by_origin.len(), expected);
         assert_eq!(failures.by_expiry.len(), expected);
     };
     check(MAX_FAILED_ORIGINS);
     assert!(registry.admit("0", now, Duration::from_secs(1)).is_err());
     let later = now + ORIGIN_FAILURE_COOLDOWN;
     registry.admit("0", later, Duration::from_secs(3))?;
-    registry.record_failure("new", later);
+    registry.seed_failure("new", later);
     check(MAX_FAILED_ORIGINS);
     assert!(registry.admit("0", later, Duration::from_secs(3)).is_err());
-    registry.record_failure("other", later + ORIGIN_FAILURE_COOLDOWN);
+    registry.seed_failure("other", later + ORIGIN_FAILURE_COOLDOWN);
     check(MAX_FAILED_ORIGINS - 7);
     registry.record_success("other");
     check(MAX_FAILED_ORIGINS - 8);
@@ -522,25 +576,22 @@ where
                 inner.call(uri).await.map_err(into_io_error)
             })
             .await;
-            let connection = match attempt {
-                Ok(Ok(connection)) => {
+            let connection = match attempt
+                .unwrap_or_else(|phase| Err(io::Error::new(io::ErrorKind::TimedOut, phase)))
+            {
+                Ok(connection) => {
                     if let Some(origin) = origin.as_deref() {
                         origins.record_success(origin);
                     }
                     connection
                 }
-                Ok(Err(error)) if !is_unreachable(&error) => return Err(error),
-                Ok(Err(error)) => {
-                    if let Some(origin) = origin.as_deref() {
-                        origins.record_failure(origin, Instant::now());
+                Err(error) => {
+                    if let Some(origin) = origin.as_deref()
+                        && is_unreachable(&error)
+                    {
+                        return Err(origins.record_failure(origin, Instant::now(), error));
                     }
                     return Err(error);
-                }
-                Err(phase) => {
-                    if let Some(origin) = origin.as_deref() {
-                        origins.record_failure(origin, Instant::now());
-                    }
-                    return Err(io::Error::new(io::ErrorKind::TimedOut, phase));
                 }
             };
             let connected = connection.connected();

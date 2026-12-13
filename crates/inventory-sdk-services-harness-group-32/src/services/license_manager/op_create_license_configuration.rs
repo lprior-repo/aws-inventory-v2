@@ -32,7 +32,7 @@ pub(super) fn convert_create_license_configuration(output: &aws_sdk_licensemanag
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_license_configuration();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[7534, 7994, 14975, 14976, 14977, 14979, 14991, 17136, 20177, 27120])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[7534, 7994, 14975, 14976, 14977, 14979, 14991, 17136, 20177, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7534).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_description(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7994).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_disassociate_when_not_found(Some(convert_boxboolean_426f78426f6f6c65616e_10(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(14975).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_license_count(Some(convert_boxlong_426f784c6f6e67_7(field_value)?)), None => builder, };

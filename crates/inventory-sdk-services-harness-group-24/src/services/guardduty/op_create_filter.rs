@@ -54,7 +54,7 @@ pub(super) fn convert_create_filter(output: &aws_sdk_guardduty::operation::creat
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_filter();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[350, 4299, 7534, 7768, 10684, 17136, 20926, 27120])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[350, 4299, 7534, 7768, 10684, 17136, 20926, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(350).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_action(Some(convert_filteraction_46696c746572416374696f6e_12(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4299).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_token(Some(convert_clienttoken_436c69656e74546f6b656e_11(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7534).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_description(Some(convert_filterdescription_46696c7465724465736372697074696f6e_17(field_value)?)), None => builder, };

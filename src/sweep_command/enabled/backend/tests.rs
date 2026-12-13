@@ -555,3 +555,16 @@ async fn synchronous_store_work_cannot_block_the_next_aws_poll() -> Result<()> {
     assert_eq!(result, ("discovery", "store"));
     Ok(())
 }
+
+#[test]
+fn retained_store_preserves_shutdown_error() -> Result<()> {
+    let store = Arc::new(());
+    let cause = std::io::Error::other("drain expired");
+    let error = release_store(Arc::clone(&store), Err::<(), _>(cause.into()))
+        .err()
+        .context("retained store")?;
+    assert!(error.downcast_ref::<std::io::Error>().is_some());
+    assert!(release_store(Arc::clone(&store), Ok(())).is_err());
+    assert!(release_store(store, Ok(())).is_ok());
+    Ok(())
+}

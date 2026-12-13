@@ -58,7 +58,7 @@ pub(super) fn convert_create_application_version(output: &aws_sdk_elasticbeansta
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_application_version();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[1464, 2244, 3253, 7534, 12459, 20106, 25442, 25443, 27120, 29796])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[1464, 2244, 3253, 7534, 12459, 20106, 25442, 25443, 27120, 29796])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1464).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_application_name(Some(convert_applicationname_4170706c69636174696f6e4e616d65_15(field_value)?)), None => return Err(input_value_error("missing required field ApplicationName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2244).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_auto_create_application(Some(convert_autocreateapplication_4175746f4372656174654170706c69636174696f6e_21(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3253).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_build_configuration(Some(convert_buildconfiguration_4275696c64436f6e66696775726174696f6e_18(field_value)?)), None => builder, };

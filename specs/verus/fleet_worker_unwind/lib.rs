@@ -11,7 +11,7 @@ pub struct FleetReport {
 }
 use inventory_fleet_core::{AccountReport, FleetPlan, FleetTotals, Shard};
 impl FleetReport {
-    fn from_settled_accounts(
+    fn from_ordered_accounts(
         _: &FleetPlan,
         _: Shard,
         _: usize,

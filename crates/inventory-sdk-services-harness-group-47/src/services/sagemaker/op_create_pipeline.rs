@@ -37,7 +37,7 @@ pub(super) fn convert_create_pipeline(output: &aws_sdk_sagemaker::operation::cre
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_pipeline();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[4283, 18788, 19371, 19372, 19373, 19375, 19392, 19402, 22845, 27120])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[4283, 18788, 19371, 19372, 19373, 19375, 19392, 19402, 22845, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4283).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_request_token(Some(convert_idempotencytoken_4964656d706f74656e6379546f6b656e_16(field_value)?)), None => return Err(input_value_error("missing required field ClientRequestToken")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(18788).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_parallelism_configuration(Some(convert_parallelismconfiguration_506172616c6c656c69736d436f6e66696775726174696f6e_24(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(19371).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_pipeline_definition(Some(convert_pipelinedefinition_506970656c696e65446566696e6974696f6e_18(field_value)?)), None => builder, };

@@ -38,10 +38,6 @@ impl Totals {
             .bytes
             .checked_add(call.bytes)
             .ok_or("byte counter overflow")?;
-        self.commit_ack_ns = self
-            .commit_ack_ns
-            .checked_add(call.elapsed)
-            .ok_or("commit/ack duration overflow")?;
         self.transaction_calls = self
             .transaction_calls
             .checked_add(1)
@@ -395,7 +391,14 @@ async fn rounds(
                 .decode_ns
                 .checked_add(prepared.decode_ns)
                 .ok_or("decode duration overflow")?;
+            // Concurrent calls share a wall-clock interval. Retain their
+            // individual latencies separately from the elapsed phase.
+            let round_started = Instant::now();
             let calls = commit_round(case.strategy, prepared.pages, store, handle).await?;
+            totals.commit_ack_ns = totals
+                .commit_ack_ns
+                .checked_add(elapsed(round_started)?)
+                .ok_or("commit/ack duration overflow")?;
             for call in calls {
                 totals.add(call)?;
             }

@@ -32,7 +32,7 @@ pub(super) fn convert_put_composite_alarm() -> Result<inventory_core::record::Re
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.put_composite_alarm();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[356, 394, 399, 400, 401, 890, 897, 903, 907, 13337, 17897, 27120])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[356, 394, 399, 400, 401, 890, 897, 903, 907, 13337, 17897, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(356).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_action_configuration(Some(convert_actionconfiguration_416374696f6e436f6e66696775726174696f6e_19(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(394).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_actions_enabled(Some(convert_actionsenabled_416374696f6e73456e61626c6564_14(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(399).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_actions_suppressor(Some(convert_alarmarn_416c61726d41726e_8(field_value)?)), None => builder, };

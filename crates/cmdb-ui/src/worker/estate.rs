@@ -181,14 +181,17 @@ impl Deployed {
                 rows.push(row_from_row(row)?);
             }
         }
-        rows.sort_unstable_by(|left, right| {
+        let compare = |left: &Row, right: &Row| {
             (&left.account, &left.region, &left.kind, &left.id).cmp(&(
                 &right.account,
                 &right.region,
                 &right.kind,
                 &right.id,
             ))
-        });
+        };
+        if !rows.is_sorted_by(|a, b| !compare(a, b).is_gt()) {
+            rows.sort_unstable_by(compare);
+        }
         Ok(rows)
     }
 

@@ -131,7 +131,7 @@ fn program(root: &Path, scratch: &Path) -> Result<String> {
     pin(
         scratch,
         &service.join("execution.rs"),
-        "0a6cfa915d09d529a29345be081b2716116aecc4da666b6e0862de9302550935",
+        "37e3b0801453ed342b9748ae31ccee589ede89cee1612ccfd83d210213f2e724",
     )?;
     let monitor = service.join("monitor.rs");
     pin(

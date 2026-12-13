@@ -78,7 +78,7 @@ pub(super) fn convert_create_domain(output: &aws_sdk_datazone::operation::create
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_domain();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[33496, 35469, 35860, 35894, 39483, 41185, 45503, 45737, 46936])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[33496, 35469, 35860, 35894, 39483, 41185, 45503, 45737, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33496).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_token(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35469).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_description(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35860).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_domain_execution_role(Some(convert_rolearn_526f6c6541726e_7(field_value)?)), None => builder, };

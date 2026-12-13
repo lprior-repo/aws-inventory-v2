@@ -52,9 +52,13 @@ impl std::error::Error for HyperDnsConnectError {
     }
 }
 
-fn dispatch_error(connector: ConnectorError) -> SdkErrorKind {
+pub(crate) fn map_dispatch_error(connector: ConnectorError) -> super::SdkServiceError {
     let error = SdkError::<TestModeledError, HttpResponse>::dispatch_failure(connector);
-    map_sdk_error(&error).kind
+    map_sdk_error(&error)
+}
+
+fn dispatch_error(connector: ConnectorError) -> SdkErrorKind {
+    map_dispatch_error(connector).kind
 }
 
 #[test]

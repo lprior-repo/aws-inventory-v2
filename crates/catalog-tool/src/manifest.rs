@@ -7,6 +7,10 @@ use thiserror::Error;
 use crate::hash::sha256_hex;
 use crate::report::{ReportError, ReportMode};
 
+// These reviewed inputs are materialized before a clean bootstrap. Only
+// include known paths, never arbitrary files in the local catalog directory.
+pub(crate) const REVIEWED_INPUTS: &str = include_str!("catalog_inputs.txt");
+
 const MODELS_LOCK_PATH: &str = "models.lock";
 const MANIFEST_PATH: &str = "MANIFEST.sha256";
 const GENERATED_CATALOG_FILES: &[&str] = &[
@@ -108,6 +112,12 @@ fn tracked_catalog_files(root: &Path) -> Result<Vec<(PathBuf, String)>, Error> {
         .map(|line| (root.join(line), line.to_string()))
         .collect::<Vec<(PathBuf, String)>>();
 
+    for relative in REVIEWED_INPUTS.lines().filter(|path| !is_dotfile(path)) {
+        let path = root.join(relative);
+        if path.is_file() {
+            files.push((path, relative.to_owned()));
+        }
+    }
     for relative in GENERATED_CATALOG_FILES {
         let path = root.join(relative);
         if !path.is_file() {
@@ -120,6 +130,7 @@ fn tracked_catalog_files(root: &Path) -> Result<Vec<(PathBuf, String)>, Error> {
         return Err(Error::NoCatalogFiles);
     }
     files.sort_by(|left, right| left.1.cmp(&right.1));
+    files.dedup();
 
     Ok(files)
 }

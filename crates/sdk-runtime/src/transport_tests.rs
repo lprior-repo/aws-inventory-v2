@@ -504,15 +504,29 @@ async fn deterministic_connector_covers_protocol_and_network_outcomes() -> TestR
     let stats = SharedStatistics::default();
     let telemetry = Arc::new(SocketTelemetry::default());
     stats.track_socket_telemetry(&telemetry);
-    super::deadline::record(&telemetry, &timeout_error);
-    let counts = stats.snapshot();
-    crate::check_eq(counts.tcp_deadlines, 1)?;
-    crate::check_eq(counts.dns_deadlines, 0)?;
-    crate::check_eq(counts.tls_deadlines, 0)?;
     ensure(
         timeout_error.kind() == std::io::ErrorKind::TimedOut,
         "stalled TCP produced a non-timeout error",
     )?;
+    let check_timeout = |error: std::io::Error| -> TestResult {
+        use inventory_engine::limiter::{RetryAfter, RetryKind};
+
+        let connector = connection_error(Box::new(error), &telemetry);
+        let mapped = crate::error::map_dispatch_error(connector);
+        crate::check_eq(mapped.kind, crate::SdkErrorKind::Timeout)?;
+        ensure(
+            matches!(
+                mapped.into_api_error(),
+                ApiError::RetryAfter {
+                    kind: RetryKind::Timeout,
+                    retry_after: RetryAfter::Delay(delay),
+                    ..
+                } if !delay.is_zero() && delay <= ORIGIN_FAILURE_COOLDOWN
+            ),
+            "timeout should defer retries until the origin can be probed",
+        )
+    };
+    check_timeout(timeout_error)?;
     ensure(
         stalled_connector
             .permits
@@ -528,7 +542,14 @@ async fn deterministic_connector_covers_protocol_and_network_outcomes() -> TestR
     ensure(
         super::is_origin_circuit_open(&rejected),
         "network timeout did not open the circuit",
-    )
+    )?;
+    check_timeout(rejected)?;
+    let counts = stats.snapshot();
+    crate::check_eq(counts.timeouts, 1)?;
+    crate::check_eq(counts.tcp_deadlines, 1)?;
+    crate::check_eq(counts.dns_deadlines, 0)?;
+    crate::check_eq(counts.tls_deadlines, 0)?;
+    Ok(())
 }
 
 fn loopback_metadata_connector(
@@ -814,6 +835,10 @@ async fn refused_origin_fails_fast_while_its_circuit_is_open() -> TestResult {
         super::is_origin_circuit_open(&second),
         "second connect should fail on the open circuit",
     )?;
+    let rejected = connection_error(Box::new(second), &connector.telemetry);
+    let mapped = crate::error::map_dispatch_error(rejected);
+    crate::check_eq(mapped.kind, crate::SdkErrorKind::Permanent)?;
+    crate::check_eq(mapped.retry_after, None)?;
     ensure(
         started.elapsed() < Duration::from_millis(500),
         "open circuit should fail without connecting",
@@ -829,7 +854,7 @@ fn origin_circuit_admits_single_probe_after_cooldown() -> TestResult {
     let origin = "https://ec2.us-east-1.amazonaws.com";
     let start = Instant::now();
     let probe_lease = Duration::from_secs(3);
-    circuits.record_failure(origin, start);
+    circuits.seed_failure(origin, start);
     ensure(
         circuits
             .admit(origin, start + Duration::from_secs(1), probe_lease)

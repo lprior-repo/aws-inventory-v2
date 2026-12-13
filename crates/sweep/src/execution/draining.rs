@@ -105,7 +105,17 @@ async fn run_worker(
     let work = scheduler::run(
         worker.concurrency,
         || may_claim(executor, budget, slice_exhausted),
-        |limit| claim(context, sweep, owned, worker.all, limit),
+        |limit| {
+            claim(
+                context,
+                sweep,
+                owned,
+                worker.all,
+                limit,
+                budget,
+                slice_exhausted,
+            )
+        },
         |admitted: Admitted| async move {
             let permit = admitted.permit;
             let lease = admitted.lease;
@@ -178,10 +188,16 @@ async fn claim(
     owned: &admission::Owned,
     all_owned: &[admission::Owned],
     limit: u16,
+    budget: SliceBudget,
+    slice_exhausted: &std::sync::atomic::AtomicBool,
 ) -> Result<Vec<Admitted>, SweepError> {
     let waiting = std::time::Instant::now();
     let mut reservation =
         super::shared::reserve(context.page_slots, limit, context.bootstrap.executor).await?;
+    // The slice may have ended while another worker held the last slot.
+    if !may_claim(context.bootstrap.executor, budget, slice_exhausted) {
+        return Ok(Vec::new());
+    }
     let claiming = std::time::Instant::now();
     let mut admitted = Vec::new();
     admitted.try_reserve_exact(usize::from(reservation.count))?;
