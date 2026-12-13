@@ -32,24 +32,31 @@ pub(super) fn distribution(values: &[u64]) -> SuiteResult<Distribution> {
     let mut sorted = values.to_vec();
     sorted.sort_unstable();
     let median = quantile(&sorted, 50)?;
-    let mut deviations: Vec<_> = sorted.iter().map(|value| value.abs_diff(median)).collect();
-    deviations.sort_unstable();
+    let observations = sorted.len();
+    let minimum_ns = *sorted.first().ok_or("empty observations")?;
+    let maximum_ns = *sorted.last().ok_or("empty observations")?;
+    let p95_ns = if observations >= 20 {
+        Some(quantile(&sorted, 95)?)
+    } else {
+        None
+    };
+    let p99_ns = if observations >= 100 {
+        Some(quantile(&sorted, 99)?)
+    } else {
+        None
+    };
+    for value in &mut sorted {
+        *value = value.abs_diff(median);
+    }
+    sorted.sort_unstable();
     Ok(Distribution {
-        observations: sorted.len(),
-        minimum_ns: *sorted.first().ok_or("empty observations")?,
+        observations,
+        minimum_ns,
         median_ns: median,
-        p95_ns: if sorted.len() >= 20 {
-            Some(quantile(&sorted, 95)?)
-        } else {
-            None
-        },
-        p99_ns: if sorted.len() >= 100 {
-            Some(quantile(&sorted, 99)?)
-        } else {
-            None
-        },
-        maximum_ns: *sorted.last().ok_or("empty observations")?,
-        median_absolute_deviation_ns: quantile(&deviations, 50)?,
+        p95_ns,
+        p99_ns,
+        maximum_ns,
+        median_absolute_deviation_ns: quantile(&sorted, 50)?,
     })
 }
 
@@ -115,4 +122,59 @@ pub(super) fn rate(count: u64, nanos: u64) -> SuiteResult<u64> {
         .and_then(|value| value.checked_div(u128::from(nanos)))
         .ok_or("invalid throughput duration")?;
     Ok(u64::try_from(rate)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{distribution, Distribution};
+
+    fn reference_distribution(values: &[u64]) -> Option<Distribution> {
+        if values.is_empty() {
+            return None;
+        }
+        let mut sorted = values.to_vec();
+        sorted.sort_unstable();
+        let quantile = |percent: usize| {
+            let rank = sorted.len() * percent;
+            sorted[rank.div_ceil(100) - 1]
+        };
+        let median = quantile(50);
+        let mut deviations: Vec<_> = sorted.iter().map(|value| value.abs_diff(median)).collect();
+        deviations.sort_unstable();
+        Some(Distribution {
+            observations: sorted.len(),
+            minimum_ns: sorted[0],
+            median_ns: median,
+            p95_ns: (sorted.len() >= 20).then(|| quantile(95)),
+            p99_ns: (sorted.len() >= 100).then(|| quantile(99)),
+            maximum_ns: *sorted.last().expect("nonempty"),
+            median_absolute_deviation_ns: deviations[deviations.len().div_ceil(2) - 1],
+        })
+    }
+
+    #[test]
+    fn distribution_matches_reference_at_quantile_cutoffs() {
+        for len in [1, 2, 19, 20, 21, 99, 100, 101, 257] {
+            let values: Vec<_> = (0..len)
+                .map(|index| ((index * 37 + len * 11) % 53) as u64)
+                .collect();
+            assert_eq!(
+                distribution(&values).unwrap(),
+                reference_distribution(&values).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn distribution_does_not_mutate_input_and_rejects_empty_input() {
+        let values = [u64::MAX, 0, 7, 7, 1];
+        let original = values;
+        let actual = distribution(&values).unwrap();
+        assert_eq!(values, original);
+        assert_eq!(Some(actual), reference_distribution(&values));
+        assert_eq!(
+            distribution(&[]).unwrap_err().to_string(),
+            "cannot summarize empty observations"
+        );
+    }
 }

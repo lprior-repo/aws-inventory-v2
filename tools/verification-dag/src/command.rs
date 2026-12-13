@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{bail, ensure, Context, Result};
 use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::io::{Read, Seek};
@@ -65,8 +65,32 @@ pub fn run(
     let mut data = Vec::new();
     output.take(32 * 1024 * 1024 + 1).read_to_end(&mut data)?;
     ensure!(data.len() <= 32 * 1024 * 1024, "tool output exceeds 32 MiB");
-    let text = String::from_utf8_lossy(&data).into_owned();
+    let text = decode_output(data);
     writeln!(log, "exit={status}\n{text}")?;
     let code = status.code().context("tool terminated by signal")?;
     Ok(Run { code, text })
+}
+
+fn decode_output(data: Vec<u8>) -> String {
+    match String::from_utf8(data) {
+        Ok(text) => text,
+        Err(error) => String::from_utf8_lossy(error.as_bytes()).into_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode_output;
+
+    #[test]
+    fn output_decoding_preserves_valid_utf8() {
+        let text = String::from("tool output: café\n");
+        assert_eq!(decode_output(text.clone().into_bytes()), text);
+    }
+
+    #[test]
+    fn output_decoding_replaces_invalid_utf8_lossily() {
+        let data = b"before\xffafter".to_vec();
+        assert_eq!(decode_output(data), "before�after");
+    }
 }
