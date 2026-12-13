@@ -53,12 +53,14 @@ async fn connect_timeout_override_covers_discovery_and_both_regional_handshakes(
     let peer = Peer::start(fixture.root.path(), events, PeerBehavior::SlowHandshake).await?;
     let child = fixture.spawn_with(&peer, &["--connect-timeout-ms", "10000"])?;
     let output = tokio::time::timeout(Duration::from_secs(40), child.wait_with_output()).await??;
-    peer.stop().await?;
+    let served = peer.stop().await;
     fixture.database.finish().await?;
     ensure!(
-        output.status.success(),
-        "delayed TLS sweep failed: {}",
-        String::from_utf8_lossy(&output.stderr)
+        output.status.success() && served.is_ok(),
+        "delayed TLS sweep exited with {}. Peer {served:?}. stderr {}. stdout {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.stdout)
     );
     for action in [
         "GetCallerIdentity",

@@ -94,24 +94,7 @@ async fn observe_reads(
     role: &str,
 ) -> Result<()> {
     let checkpoint = proxy.wait_for_continuation().await?;
-    ensure!(
-        matches!(checkpoint.action, "DescribeVpcs" | "DescribeSubnets")
-            && !checkpoint.token.is_empty(),
-        "concurrent sweep must reach a native continuation request"
-    );
-    // A continuation can start while its predecessor is still committing.
-    // Wait for a real commit before putting the insert barrier in its path.
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM inventory.resources)")
-            .fetch_one(&mut *owner)
-            .await?
-        {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        Ok::<(), sqlx::Error>(())
-    })
-    .await
-    .context("first sweep page was not committed before reader checks")??;
+    wait_for_page_commit(owner, &checkpoint).await?;
     let reader = prepare_reader(owner, owner_url, role).await?;
     install_writer_pause(owner).await?;
     // CREATE TRIGGER waits for earlier writers. Only now is the committed

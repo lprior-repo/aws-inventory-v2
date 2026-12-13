@@ -22,6 +22,44 @@ use std::io::Read;
 use std::net::TcpListener;
 use std::path::Path;
 
+// The successor request can reach the proxy before its predecessor commits.
+// Require a durable continuation and an observation for that very scope, not
+// just an arbitrary resource from another concurrently executing EC2 root.
+async fn wait_for_page_commit(
+    connection: &mut sqlx::PgConnection,
+    checkpoint: &super::barrier_proxy::ContinuationCheckpoint,
+) -> Result<()> {
+    let kind = match checkpoint.action {
+        "DescribeVpcs" => "AWS::EC2::VPC",
+        "DescribeSubnets" => "AWS::EC2::Subnet",
+        other => anyhow::bail!("unexpected continuation operation {other}"),
+    };
+    ensure!(!checkpoint.token.is_empty(), "empty EC2 continuation token");
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let committed: bool = sqlx::query_scalar(
+                "SELECT EXISTS (
+                    SELECT FROM inventory.work_queue q
+                    JOIN inventory.work_tokens t USING (sweep_id, scope_key)
+                    JOIN inventory.resource_scopes r
+                      ON r.observed_sweep=q.sweep_id AND r.scope_key=q.scope_key
+                    WHERE q.state IN (0,1) AND q.token IS NOT NULL AND r.kind=$1
+                )",
+            )
+            .bind(kind)
+            .fetch_one(&mut *connection)
+            .await?;
+            if committed {
+                return Ok::<(), sqlx::Error>(());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .with_context(|| format!("missing committed {kind} page and pending continuation"))??;
+    Ok(())
+}
+
 pub(super) async fn run_live() -> Result<()> {
     let stack = Stack::start().await?;
     let oracle = seed_live(stack.environment(), stack.credentials()).await?;
