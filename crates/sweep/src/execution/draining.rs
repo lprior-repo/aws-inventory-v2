@@ -243,9 +243,16 @@ pub(super) fn add_writes(
     summary: &mut SweepSummary,
     other: SweepSummary,
 ) -> Result<(), SweepError> {
+    add_resource_writes(summary, other.resource_writes)
+}
+
+pub(super) fn add_resource_writes(
+    summary: &mut SweepSummary,
+    resource_writes: u64,
+) -> Result<(), SweepError> {
     summary.resource_writes = summary
         .resource_writes
-        .checked_add(other.resource_writes)
+        .checked_add(resource_writes)
         .ok_or(SweepError::Operation("resource counter overflow"))?;
     Ok(())
 }

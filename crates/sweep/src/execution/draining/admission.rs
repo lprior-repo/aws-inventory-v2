@@ -300,7 +300,7 @@ impl Owned {
         paged: &crate::execution::page::Paged,
     ) -> Result<(), SweepError> {
         self.track(id, paged.next.as_ref());
-        add_writes(total, paged.summary.clone())
+        add_resource_writes(total, paged.summary.resource_writes)
     }
 
     fn track(&self, id: u64, kept: Option<&WorkLease>) {

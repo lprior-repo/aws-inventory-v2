@@ -172,34 +172,65 @@ pub(in crate::execution) struct PlannedRegion {
     pub(in crate::execution) request: Region,
 }
 
-#[cfg(test)]
-fn planned_region(scope: Region, request: Region) -> PlannedRegion {
-    PlannedRegion { scope, request }
-}
-#[cfg(not(test))]
-fn planned_region(scope: Region, _request: Region) -> PlannedRegion {
-    PlannedRegion { scope }
+pub(in crate::execution) fn plan_regions<'a>(
+    scope: PlanScope,
+    regions: &'a [Region],
+    home: &RegionId,
+) -> impl Iterator<Item = PlannedRegion> + 'a {
+    let regional = if scope == PlanScope::Region {
+        regions
+    } else {
+        &[]
+    };
+    regional
+        .iter()
+        .map(planned_region_ref)
+        .chain(single_planned_region(scope, home))
 }
 
-pub(in crate::execution) fn plan_regions(
-    scope: PlanScope,
-    regions: &[Region],
-    home: &RegionId,
-) -> Vec<PlannedRegion> {
+#[cfg(test)]
+fn single_planned_region(scope: PlanScope, home: &RegionId) -> Option<PlannedRegion> {
     match scope {
-        PlanScope::Region => regions
-            .iter()
-            .cloned()
-            .map(|region| planned_region(region.clone(), region))
-            .collect(),
-        PlanScope::Account => vec![planned_region(
-            Region::Global,
-            Region::Regional(home.clone()),
-        )],
-        PlanScope::HomeRegion => vec![planned_region(
-            Region::Regional(home.clone()),
-            Region::Regional(home.clone()),
-        )],
+        PlanScope::Region => None,
+        PlanScope::Account => Some(PlannedRegion {
+            scope: Region::Global,
+            request: Region::Regional(home.clone()),
+        }),
+        PlanScope::HomeRegion => {
+            let home = Region::Regional(home.clone());
+            Some(PlannedRegion {
+                scope: home.clone(),
+                request: home,
+            })
+        }
+    }
+}
+
+#[cfg(not(test))]
+fn single_planned_region(scope: PlanScope, home: &RegionId) -> Option<PlannedRegion> {
+    match scope {
+        PlanScope::Region => None,
+        PlanScope::Account => Some(PlannedRegion {
+            scope: Region::Global,
+        }),
+        PlanScope::HomeRegion => Some(PlannedRegion {
+            scope: Region::Regional(home.clone()),
+        }),
+    }
+}
+
+#[cfg(test)]
+fn planned_region_ref(region: &Region) -> PlannedRegion {
+    PlannedRegion {
+        scope: region.clone(),
+        request: region.clone(),
+    }
+}
+
+#[cfg(not(test))]
+fn planned_region_ref(region: &Region) -> PlannedRegion {
+    PlannedRegion {
+        scope: region.clone(),
     }
 }
 
@@ -235,6 +266,31 @@ mod tests {
             |_, _| Ok(()),
         )?;
         Ok(bytes)
+    }
+
+    #[test]
+    fn planned_regions_preserve_order_and_scope_routing() -> TestResult {
+        let regions = [Region::parse("us-east-1")?, Region::parse("us-west-2")?];
+        let home = RegionId::parse("us-east-1")?;
+        let planned = |scope| {
+            plan_regions(scope, &regions, &home)
+                .map(|region| (region.scope, region.request))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            planned(PlanScope::Region),
+            regions.clone().map(|region| (region.clone(), region))
+        );
+        let home_region = Region::Regional(home.clone());
+        assert_eq!(
+            planned(PlanScope::Account),
+            [(Region::Global, home_region.clone())]
+        );
+        assert_eq!(
+            planned(PlanScope::HomeRegion),
+            [(home_region.clone(), home_region)]
+        );
+        Ok(())
     }
 
     #[test]

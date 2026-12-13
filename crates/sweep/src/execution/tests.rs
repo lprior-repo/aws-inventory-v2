@@ -26,9 +26,9 @@ fn account_scope_is_scheduled_once_at_home_region() -> Result<(), Box<dyn std::e
         Region::Regional(home.clone()),
         Region::Regional(RegionId::parse("us-west-2")?),
     ];
-    let planned = plan_regions(PlanScope::Account, &regions, &home);
-    assert_eq!(planned.len(), 1);
-    let only = planned.first().ok_or("account scope missing")?;
+    let mut planned = plan_regions(PlanScope::Account, &regions, &home);
+    let only = planned.next().ok_or("account scope missing")?;
+    assert!(planned.next().is_none());
     assert_eq!(only.scope, Region::Global);
     assert_eq!(only.request, Region::Regional(home));
     Ok(())

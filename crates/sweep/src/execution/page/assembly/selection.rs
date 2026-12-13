@@ -61,7 +61,9 @@ pub(super) fn select(
             *retained.next().ok_or(SweepError::Operation(
                 "discovery item ordinal exceeds bound",
             ))? = ordinal;
-            chunk.items.try_reserve(1)?;
+            if chunk.items.is_empty() {
+                chunk.items.try_reserve(ROWS_PER_CHECKPOINT)?;
+            }
             chunk.items.push(row);
             Ok(())
         })?;

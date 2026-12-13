@@ -8,54 +8,103 @@ use inventory_core::{
 pub(crate) use lease::lease;
 use std::{
     collections::BTreeMap,
+    future::Future,
     sync::Arc,
     time::{Duration, Instant},
 };
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OnceCell};
 
 const MAX_LEASES: usize = 256;
 const MAX_ENDPOINTS: usize = 16;
 const MAX_TTL_MINUTES: i64 = 1440;
 
 #[derive(Default)]
-pub(crate) struct EndpointCache(Mutex<BTreeMap<(String, String, String), Lease>>);
+pub(crate) struct EndpointCache(Mutex<BTreeMap<EndpointKey, Arc<EndpointEntry>>>);
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct EndpointKey {
+    account: String,
+    service: String,
+    region: String,
+}
+
 struct Lease {
     endpoint: Arc<str>,
     expires: Instant,
 }
 
+struct EndpointEntry {
+    lease: OnceCell<Lease>,
+    created: Instant,
+}
+
 impl EndpointCache {
-    async fn get(&self, key: &(String, String, String), now: Instant) -> Option<Arc<str>> {
-        self.0
-            .lock()
-            .await
-            .get(key)
-            .filter(|lease| lease.expires > now)
-            .map(|lease| Arc::clone(&lease.endpoint))
-    }
-    async fn insert(
+    async fn get_or_discover<F, Fut>(
         &self,
-        key: (String, String, String),
-        endpoint: Arc<str>,
-        ttl: Duration,
+        key: EndpointKey,
         now: Instant,
-    ) -> Result<(), SweepError> {
-        let expires = now
-            .checked_add(ttl)
-            .ok_or(SweepError::Operation("endpoint lease expiry overflow"))?;
+        discover: F,
+    ) -> Result<Arc<str>, SweepError>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<(Arc<str>, Duration), SweepError>>,
+    {
+        let Some(entry) = self.entry(key, now).await else {
+            let (endpoint, ttl) = discover().await?;
+            now.checked_add(ttl)
+                .ok_or(SweepError::Operation("endpoint lease expiry overflow"))?;
+            return Ok(endpoint);
+        };
+        let lease = entry
+            .lease
+            .get_or_try_init(|| async move {
+                let (endpoint, ttl) = discover().await?;
+                let expires = now
+                    .checked_add(ttl)
+                    .ok_or(SweepError::Operation("endpoint lease expiry overflow"))?;
+                Ok::<_, SweepError>(Lease { endpoint, expires })
+            })
+            .await?;
+        Ok(Arc::clone(&lease.endpoint))
+    }
+
+    async fn entry(&self, key: EndpointKey, now: Instant) -> Option<Arc<EndpointEntry>> {
         let mut cache = self.0.lock().await;
-        cache.retain(|_, lease| lease.expires > now);
-        if cache.len() >= MAX_LEASES && !cache.contains_key(&key) {
+        if let Some(entry) = cache.get(&key).cloned() {
+            if entry.lease.get().is_some_and(|lease| lease.expires <= now) {
+                if Arc::strong_count(&entry) == 2 {
+                    cache.remove(&key);
+                } else {
+                    return None;
+                }
+            } else {
+                return Some(entry);
+            }
+        }
+
+        if cache.len() >= MAX_LEASES {
             let oldest = cache
                 .iter()
-                .min_by_key(|(_, lease)| lease.expires)
+                .filter(|(_, entry)| Arc::strong_count(entry) == 1)
+                .min_by_key(|(_, entry)| {
+                    entry
+                        .lease
+                        .get()
+                        .map_or(entry.created, |lease| lease.expires)
+                })
                 .map(|(key, _)| key.clone());
             if let Some(oldest) = oldest {
                 cache.remove(&oldest);
+            } else {
+                return None;
             }
         }
-        cache.insert(key, Lease { endpoint, expires });
-        Ok(())
+        let entry = Arc::new(EndpointEntry {
+            lease: OnceCell::new(),
+            created: now,
+        });
+        cache.insert(key, Arc::clone(&entry));
+        Some(entry)
     }
 }
 
@@ -83,18 +132,13 @@ pub(super) async fn resolve(
     };
     let key = cache_key(context, plan, &endpoint);
     let now = Instant::now();
-    if let Some(url) = context.endpoints.get(&key, now).await {
-        return Ok(RequestEndpoint {
-            modeled: endpoint,
-            discovered_url: Some(url),
-        });
-    }
-    let response = discover(context, plan, operation, &endpoint).await?;
-    let (url, ttl) = endpoint_lease(plan, &response.record, &endpoint.signing_region)?;
-    let url = Arc::<str>::from(url);
-    context
+    let url = context
         .endpoints
-        .insert(key, Arc::clone(&url), ttl, now)
+        .get_or_discover(key, now, || async {
+            let response = discover(context, plan, operation, &endpoint).await?;
+            let (url, ttl) = endpoint_lease(plan, &response.record, &endpoint.signing_region)?;
+            Ok((Arc::<str>::from(url), ttl))
+        })
         .await?;
     Ok(RequestEndpoint {
         modeled: endpoint,
@@ -106,12 +150,12 @@ fn cache_key(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     plan: &CallablePlan<'_>,
     endpoint: &ResolvedEndpoint,
-) -> (String, String, String) {
-    (
-        plan.service_name().to_owned(),
-        context.account.as_str().to_owned(),
-        endpoint.signing_region.clone(),
-    )
+) -> EndpointKey {
+    EndpointKey {
+        account: context.account.as_str().to_owned(),
+        service: plan.service_name().to_owned(),
+        region: endpoint.signing_region.clone(),
+    }
 }
 
 async fn discover(
