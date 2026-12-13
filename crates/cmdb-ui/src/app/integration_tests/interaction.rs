@@ -641,6 +641,41 @@ fn switch_selection(app: &mut App, cx: &mut Cx, row: Row) {
 }
 
 #[test]
+fn reset_control_reflects_active_filters_and_clears_them_together() -> TestResult {
+    supervised(|| {
+        let (mut cx, mut app) = app()?;
+        let selected = selected_row(&mut app, &mut cx)?;
+        load_matching_rows(&mut app, &mut cx, &selected)?;
+        assert!(app.ui.widget(&mut cx, ids!(all_mark)).visible());
+        assert_eq!(
+            app.ui.button(&mut cx, ids!(all_button)).text(),
+            "All resources"
+        );
+        click(&mut app, &mut cx, ids!(detail_kind));
+        click(&mut app, &mut cx, ids!(detail_region));
+        assert!(!app.ui.widget(&mut cx, ids!(all_mark)).visible());
+        assert_eq!(
+            app.ui.button(&mut cx, ids!(all_button)).text(),
+            "Clear filters"
+        );
+        assert!(app.ui.widget(&mut cx, ids!(ec2_mark)).visible());
+        assert!(app.ui.widget(&mut cx, ids!(useast_mark)).visible());
+        click(&mut app, &mut cx, ids!(all_button));
+        assert_eq!(app.filter(&mut cx), Filter::default());
+        assert!(app.ui.widget(&mut cx, ids!(all_mark)).visible());
+        assert_eq!(
+            app.ui.button(&mut cx, ids!(all_button)).text(),
+            "All resources"
+        );
+        for mark in [ids!(ec2_mark), ids!(useast_mark)] {
+            assert!(!app.ui.widget(&mut cx, mark).visible());
+        }
+        shutdown(&mut app, &mut cx);
+        Ok(())
+    })
+}
+
+#[test]
 fn detail_links_filter_the_rail_and_leave_other_facets_alone() -> TestResult {
     supervised(|| {
         let (mut cx, mut app) = app()?;

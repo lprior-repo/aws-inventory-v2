@@ -96,25 +96,26 @@ script_mod! {
                             ScrollYView{
                             width: Fill height: Fill
                             flow: Down spacing: theme.space_1
-                            account_heading := SectionLabel{text: "ACCOUNTS"}
                             View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
-                                all_mark := RailMark{}
-                                all_button := FilterChip{text: "All"}
+                                View{width: 3 height: 18 all_mark := RailMark{}}
+                                all_button := FilterChip{text: "All resources"}
                             }
+                            View{width: Fill height: theme.space_4}
+                            account_heading := SectionLabel{text: "ACCOUNTS"}
                             account_option_0_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
-                                prod_mark := RailMark{}
+                                View{width: 3 height: 18 prod_mark := RailMark{}}
                                 prod_button := FilterChip{text: "prod"}
                             }
                             account_option_1_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
-                                staging_mark := RailMark{}
+                                View{width: 3 height: 18 staging_mark := RailMark{}}
                                 staging_button := FilterChip{text: "staging"}
                             }
                             account_option_2_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
-                                sandbox_mark := RailMark{}
+                                View{width: 3 height: 18 sandbox_mark := RailMark{}}
                                 sandbox_button := FilterChip{text: "sandbox"}
                             }
 
@@ -122,12 +123,12 @@ script_mod! {
                             region_heading := SectionLabel{text: "REGIONS"}
                             region_option_0_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
-                                useast_mark := RailMark{}
+                                View{width: 3 height: 18 useast_mark := RailMark{}}
                                 useast_button := FilterChip{text: "us-east-1"}
                             }
                             region_option_1_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
-                                euwest_mark := RailMark{}
+                                View{width: 3 height: 18 euwest_mark := RailMark{}}
                                 euwest_button := FilterChip{text: "eu-west-1"}
                             }
 
@@ -135,22 +136,22 @@ script_mod! {
                             kind_heading := SectionLabel{text: "KINDS"}
                             kind_option_0_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
-                                ec2_mark := RailMark{}
+                                View{width: 3 height: 18 ec2_mark := RailMark{}}
                                 ec2_button := FilterChip{text: "ec2"}
                             }
                             kind_option_1_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
-                                s3_mark := RailMark{}
+                                View{width: 3 height: 18 s3_mark := RailMark{}}
                                 s3_button := FilterChip{text: "s3"}
                             }
                             kind_option_2_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
-                                rds_mark := RailMark{}
+                                View{width: 3 height: 18 rds_mark := RailMark{}}
                                 rds_button := FilterChip{text: "rds"}
                             }
                             kind_option_3_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
-                                lambda_mark := RailMark{}
+                                View{width: 3 height: 18 lambda_mark := RailMark{}}
                                 lambda_button := FilterChip{text: "lambda"}
                             }
                             View{width: Fill height: theme.space_3}
@@ -168,7 +169,7 @@ script_mod! {
                             Label{
                                 width: Fill height: Fit
                                 text: "Alt ↑ / ↓ · Select resource"
-                                draw_text.color: theme.color_text_placeholder
+                                draw_text.color: #91a9ba
                                 draw_text.text_style: theme.font_body_s
                             }
                         }
@@ -187,7 +188,7 @@ script_mod! {
                                 inventory_workspace_title := Label{
                                     height: Fit
                                     text: "Inventory"
-                                    draw_text.color: theme.color_text_hl
+                                    draw_text.color: #eff6fc
                                     draw_text.text_style: theme.font_title_s
                                 }
                                 table_status := Label{

@@ -102,9 +102,9 @@ script_mod! {
     }
 
     mod.widgets.RailMark = SolidView{
-        width: 2 height: 18
+        width: 3 height: 18
         visible: false
-        draw_bg.color: theme.color_focus
+        draw_bg.color: #42d6c4
     }
 
     // Rail facet chips fill their row exactly (no vertical margin, which used to
@@ -118,22 +118,22 @@ script_mod! {
         draw_text +: {
             max_lines: 1
             text_overflow: Ellipsis
-            color: theme.color_text
+            color: #c6d6e0
             color_hover: theme.color_white
             color_down: theme.color_white
             text_style +: {font_size: theme.font_size_p}
         }
         draw_bg +: {
-            color: #0d2431
+            color: #0c1c29
             color_hover: #122e3d
-            color_focus: #0b1d2b
+            color_focus: #0d2431
             color_down: #1a3e4b
             color_empty: #0d2431
-            border_color: #203d4c
+            border_color: #0c1c29
             border_color_hover: #2d5663
             border_color_focus: #55d9cb
             border_color_empty: #203d4c
-            border_radius: theme.radius_s
+            border_radius: 6
         }
     }
 

@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use makepad_widgets::*;
 
 use crate::data::{Counts, Facet, Filter, Row};
@@ -96,41 +94,47 @@ struct ChromeState {
     visible_len: usize,
     filter: Filter,
     selected: Option<Row>,
-    options: [Vec<String>; FACET_CONTROLS.len()],
-    /// Loaded-row count per option value; empty while a facet filter is
-    /// active, when the loaded rows are a filtered subset.
-    chip_counts: [HashMap<String, u64>; FACET_CONTROLS.len()],
+    facets: [FacetRows; FACET_CONTROLS.len()],
+}
+
+struct FacetRows {
+    total: usize,
+    shown: Vec<(String, Option<u64>)>,
 }
 
 fn read_state(ui: &WidgetRef, cx: &mut Cx) -> Option<ChromeState> {
     let table_widget = ui.widget(cx, ids!(table));
     let table = table_widget.borrow::<ResourceTable>()?;
+    let filter = table.filter();
+    // Do not show counts for a filtered subset of a facet. Only look up
+    // counts after choosing the visible rows, including any promoted value.
+    let show_counts = FACET_CONTROLS
+        .iter()
+        .all(|controls| controls.value(&filter).is_none());
+    let facets = FACET_CONTROLS.map(|controls| {
+        let options = table.options(controls.facet);
+        let total = options.len();
+        let shown = displayed_options(options, controls.chips.len(), controls.value(&filter))
+            .into_iter()
+            .map(|value| {
+                let count = if show_counts {
+                    table.facet_count(controls.facet, &value)
+                } else {
+                    None
+                };
+                (value, count)
+            })
+            .collect();
+        FacetRows { total, shown }
+    });
     Some(ChromeState {
         counts: table.counts(),
         summary: table.summary(),
         status: table.status_line(),
         visible_len: table.visible_len(),
-        filter: table.filter(),
+        filter,
         selected: table.selected_row(),
-        options: FACET_CONTROLS.map(|controls| table.options(controls.facet)),
-        chip_counts: FACET_CONTROLS.map(|controls| {
-            let filter = table.filter();
-            let unfiltered =
-                filter.account.is_none() && filter.region.is_none() && filter.kind.is_none();
-            if unfiltered {
-                table
-                    .options(controls.facet)
-                    .into_iter()
-                    .filter_map(|value| {
-                        table
-                            .facet_count(controls.facet, &value)
-                            .map(|count| (value, count))
-                    })
-                    .collect()
-            } else {
-                HashMap::new()
-            }
-        }),
+        facets,
     })
 }
 
@@ -139,14 +143,8 @@ pub(crate) fn sync_chrome(ui: &WidgetRef, cx: &mut Cx, expanded_tags: Option<&st
         return;
     };
     write_summary(ui, cx, &state);
-    for ((controls, options), chip_counts) in FACET_CONTROLS
-        .iter()
-        .zip(state.options)
-        .zip(&state.chip_counts)
-    {
+    for (controls, FacetRows { total, shown }) in FACET_CONTROLS.iter().zip(state.facets) {
         let active = controls.value(&state.filter);
-        let total = options.len();
-        let shown = displayed_options(options, controls.chips.len(), active);
         let (heading, title) = controls.heading;
         let heading_text = if total > shown.len() {
             format!("{title} · {} of {total}", shown.len())
@@ -156,15 +154,13 @@ pub(crate) fn sync_chrome(ui: &WidgetRef, cx: &mut Cx, expanded_tags: Option<&st
         ui.label(cx, heading).set_text(cx, &heading_text);
         for (index, &(button, mark, row)) in controls.chips.iter().enumerate() {
             let option = shown.get(index);
-            let count = option.and_then(|value| chip_counts.get(value).copied());
             ui.widget(cx, row).set_visible(cx, option.is_some());
             write_chip(
                 ui.widget(cx, button),
                 ui.widget(cx, mark),
                 cx,
-                option.map(|value| (value, controls.facet)),
+                option.map(|(value, count)| (value.as_str(), controls.facet, *count)),
                 active,
-                count,
             );
         }
     }
@@ -198,8 +194,17 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
     ui.label(cx, ids!(table_status)).set_text(cx, &state.status);
     ui.view(cx, ids!(account_head))
         .set_visible(cx, state.counts.accounts > 1);
-    ui.label(cx, ids!(all_mark))
-        .set_visible(cx, state.filter == Filter::default());
+    let unfiltered = state.filter == Filter::default();
+    let reset = ui.widget(cx, ids!(all_button));
+    reset.set_text(
+        cx,
+        if unfiltered {
+            "All resources"
+        } else {
+            "Clear filters"
+        },
+    );
+    set_chip_selection(reset, ui.widget(cx, ids!(all_mark)), cx, unfiltered);
 }
 
 /// The filter value behind chip `index` of `controls`; kind chips show the
@@ -238,20 +243,32 @@ fn write_chip(
     button: WidgetRef,
     mark: WidgetRef,
     cx: &mut Cx,
-    value: Option<(&String, Facet)>,
+    value: Option<(&str, Facet, Option<u64>)>,
     active: Option<&str>,
-    count: Option<u64>,
 ) {
-    match value {
-        Some((value, facet)) => {
-            button.set_text(cx, &chip_text(value, facet, count));
-            button.set_visible(cx, true);
-            mark.set_visible(cx, active == Some(value.as_str()));
-        }
-        None => {
-            button.set_visible(cx, false);
-            mark.set_visible(cx, false);
-        }
+    button.set_visible(cx, value.is_some());
+    if let Some((name, facet, count)) = value {
+        button.set_text(cx, &chip_text(name, facet, count));
+    }
+    let selected = value.is_some_and(|(name, _, _)| active == Some(name));
+    set_chip_selection(button, mark, cx, selected);
+}
+
+fn set_chip_selection(mut button: WidgetRef, mark: WidgetRef, cx: &mut Cx, selected: bool) {
+    if mark.visible() == selected {
+        return;
+    }
+    mark.set_visible(cx, selected);
+    if selected {
+        script_apply_eval!(cx, button, {
+            draw_text +: { color: #ebfffb }
+            draw_bg +: { color: #133e48 color_focus: #133e48 border_color: #26505a }
+        });
+    } else {
+        script_apply_eval!(cx, button, {
+            draw_text +: { color: #c6d6e0 }
+            draw_bg +: { color: #0c1c29 color_focus: #0d2431 border_color: #0c1c29 }
+        });
     }
 }
 
