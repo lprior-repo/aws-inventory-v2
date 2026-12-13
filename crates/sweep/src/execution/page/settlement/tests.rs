@@ -164,17 +164,22 @@ async fn given_negative_lookup_when_settled_then_scope_is_unobserved_without_cla
 
     let result = finish_error(&store, lease, error, None).await?;
 
-    assert_eq!(result.outcomes.unobserved, 1);
-    assert_eq!(result.outcomes.failed, 0);
+    let reported = (result.outcomes.unobserved, result.outcomes.failed);
     let stored = store.sweep_summary(&sweep).await?;
-    assert_eq!(stored.unobserved_scopes, 1);
-    assert_eq!(stored.failed_scopes, 0);
-    assert_eq!(
-        stored_reasons(database.url()).await?,
-        [Some(
-            "The system resolver returned no address for the AWS service endpoint".to_owned()
-        )]
-    );
+    let persisted = (stored.unobserved_scopes, stored.failed_scopes);
+    if reported != (1, 0) || persisted != (1, 0) {
+        return Err(format!(
+            "expected one unobserved and no failed scopes, reported {reported:?}, stored {persisted:?}"
+        )
+        .into());
+    }
+    let reasons = stored_reasons(database.url()).await?;
+    let expected = [Some(
+        "The system resolver returned no address for the AWS service endpoint".to_owned(),
+    )];
+    if reasons != expected {
+        return Err(format!("expected stored reason {expected:?}, got {reasons:?}").into());
+    }
     store.close().await;
     Ok(database.finish().await?)
 }

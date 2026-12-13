@@ -45,10 +45,16 @@ async fn invalid_second_empty_page_leaves_both_parent_scopes_leased() -> TestRes
             pages::terminal_page(first, Vec::new(), 2),
             pages::terminal_page(second, Vec::new(), -1),
         ];
-        assert!(matches!(
-            store.commit_pages(batch).await,
+        let commit = store.commit_pages(batch).await;
+        if !matches!(
+            &commit,
             Err(StoreError::Invalid("page exceeds storage bounds"))
-        ));
+        ) {
+            return Err(format!(
+                "expected page bounds error, got {commit:?}"
+            )
+            .into());
+        }
         let unchanged: (i64, i64) = sqlx::query_as(
             "SELECT (SELECT count(*) FROM inventory.work_queue WHERE sweep_id=$1 AND state=1 AND generation=1),
                     (SELECT count(*) FROM inventory.scope_outcomes WHERE sweep_id=$1)",
@@ -56,7 +62,12 @@ async fn invalid_second_empty_page_leaves_both_parent_scopes_leased() -> TestRes
         .bind(name)
         .fetch_one(pool)
         .await?;
-        assert_eq!(unchanged, (2, 0));
+        if unchanged != (2, 0) {
+            return Err(format!(
+                "expected both leases unchanged and no outcomes, got {unchanged:?}"
+            )
+            .into());
+        }
         Ok(())
     })
     .await

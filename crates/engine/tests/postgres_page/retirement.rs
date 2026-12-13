@@ -144,8 +144,20 @@ async fn grouped_empty_pages_retire_only_children_with_two_complete_misses() -> 
                 }
             }
             let count = if observed { 3 } else { 2 };
-            assert_eq!(batch.len(), count);
-            assert_eq!(store.commit_pages(batch).await?.len(), count);
+            if batch.len() != count {
+                return Err(format!(
+                    "expected {count} grouped pages for {name}, got {}",
+                    batch.len()
+                )
+                .into());
+            }
+            let committed = store.commit_pages(batch).await?.len();
+            if committed != count {
+                return Err(format!(
+                    "expected {count} committed grouped pages for {name}, got {committed}"
+                )
+                .into());
+            }
             let scopes: Vec<(String, i64)> = sqlx::query_as(
                 "SELECT id, missing_complete FROM inventory.resource_scopes WHERE id LIKE 'child-%' ORDER BY id",
             )
@@ -157,14 +169,25 @@ async fn grouped_empty_pages_retire_only_children_with_two_complete_misses() -> 
                 expected.insert(0, ("child-b".to_owned(), misses));
                 expected.insert(0, ("child-a".to_owned(), misses));
             }
-            assert_eq!(scopes, expected, "{name}");
+            if scopes != expected {
+                return Err(format!(
+                    "resource scope retirement mismatch for {name}: expected {expected:?}, got {scopes:?}"
+                )
+                .into());
+            }
         }
         for query in [
             "SELECT id FROM inventory.resources ORDER BY id",
             "SELECT id FROM inventory.resource_facets ORDER BY id",
         ] {
             let ids: Vec<String> = sqlx::query_scalar(query).fetch_all(pool).await?;
-            assert_eq!(ids, ["a", "b", "child-unverified", "unverified"]);
+            let expected = ["a", "b", "child-unverified", "unverified"];
+            if ids != expected {
+                return Err(format!(
+                    "expected resources and facets {expected:?}, got {ids:?}"
+                )
+                .into());
+            }
         }
         Ok(())
     })
