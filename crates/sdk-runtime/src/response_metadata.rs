@@ -495,10 +495,13 @@ mod tests {
         ensure_eq(capture.take().is_err(), true, "metadata is taken once")?;
 
         let poisoned = Arc::clone(&capture.state);
-        let _ = std::panic::catch_unwind(move || {
-            let _guard = poisoned.lock().expect("capture mutex is healthy");
-            panic!("poison test state");
+        ensure_eq(poisoned.is_poisoned(), false, "initial capture mutex")?;
+        let outcome = std::panic::catch_unwind(move || {
+            let _guard = poisoned.lock().unwrap_or_else(|error| error.into_inner());
+            std::panic::resume_unwind(Box::new("poison test state"));
         });
+        ensure_eq(outcome.is_err(), true, "unwound while holding the lock")?;
+        ensure_eq(capture.state.is_poisoned(), true, "capture mutex poisoned")?;
         ensure_eq(capture.decode_ns(), Some(23), "poisoned state recovers")?;
         ensure_eq(
             capture.decode_started().is_some(),

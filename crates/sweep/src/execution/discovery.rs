@@ -93,11 +93,8 @@ impl EndpointCache {
                         .map_or(entry.created, |lease| lease.expires)
                 })
                 .map(|(key, _)| key.clone());
-            if let Some(oldest) = oldest {
-                cache.remove(&oldest);
-            } else {
-                return None;
-            }
+            let oldest = oldest?;
+            cache.remove(&oldest);
         }
         let entry = Arc::new(EndpointEntry {
             lease: OnceCell::new(),
