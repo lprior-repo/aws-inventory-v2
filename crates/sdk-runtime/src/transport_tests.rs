@@ -522,7 +522,9 @@ fn loopback_metadata_connector(
 
     use tokio::sync::Semaphore;
 
-    let mut tcp = super::HyperTcpConnector::new();
+    let mut tcp = super::HyperTcpConnector::new_with_resolver(super::dns::SharedResolver::new(
+        hyper_util::client::legacy::connect::dns::GaiResolver::new(),
+    ));
     tcp.enforce_http(false);
     let idle = Arc::new(super::IdleRegistry::default());
     let permits = Arc::new(Semaphore::new(1));

@@ -25,9 +25,7 @@ use http::{Extensions, HeaderValue, Uri};
 use hyper::rt::{Read, ReadBufCursor, Write};
 use hyper_rustls::HttpsConnectorBuilder;
 use hyper_util::client::legacy::Client;
-use hyper_util::client::legacy::connect::{
-    Connected, Connection, HttpConnector as HyperTcpConnector,
-};
+use hyper_util::client::legacy::connect::{Connected, Connection};
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use inventory_engine::limiter::ApiError;
 use rustls::RootCertStore;
@@ -56,7 +54,11 @@ pub const IDLE_TIMEOUT_RANGE: std::ops::RangeInclusive<Duration> =
     Duration::from_millis(1)..=Duration::from_secs(90);
 static NEXT_CONNECTION_ID: AtomicU64 = AtomicU64::new(1);
 
+mod dns;
 mod socket;
+type HyperTcpConnector = hyper_util::client::legacy::connect::HttpConnector<
+    dns::SharedResolver<hyper_util::client::legacy::connect::dns::GaiResolver>,
+>;
 pub(crate) use socket::is_origin_circuit_open;
 use socket::{
     ConnInfo, LimitedTcpConnector, MetadataConnector, OriginCircuits, is_network_timeout,
@@ -137,6 +139,7 @@ fn build_sdk_client(options: HttpClientOptions) -> Result<SdkHttpClient, ApiErro
         max_idle_per_host: options.max_idle_per_host,
         connect_timeout: options.connect_timeout,
         admission_timeout: DEFAULT_ADMISSION_TIMEOUT,
+        dns: dns::SharedResolver::new(hyper_util::client::legacy::connect::dns::GaiResolver::new()),
     });
     Ok(SdkHttpClient {
         factory,
@@ -156,11 +159,12 @@ struct ClientFactory {
     max_idle_per_host: usize,
     connect_timeout: Duration,
     admission_timeout: Duration,
+    dns: dns::SharedResolver<hyper_util::client::legacy::connect::dns::GaiResolver>,
 }
 
 impl ClientFactory {
     fn build(&self, idle: Weak<IdleRegistry>, pool: Arc<PoolGeneration>) -> HyperClient {
-        let mut inner = HyperTcpConnector::new();
+        let mut inner = HyperTcpConnector::new_with_resolver(self.dns.clone());
         inner.set_nodelay(true);
         inner.enforce_http(false);
         let tcp = LimitedTcpConnector {
