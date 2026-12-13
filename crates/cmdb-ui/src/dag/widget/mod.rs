@@ -1,6 +1,8 @@
 mod anim;
 mod focus;
 mod frame_harness;
+#[cfg(test)]
+mod framing_tests;
 mod input;
 mod paint;
 pub(crate) mod paint_style;
@@ -59,6 +61,20 @@ pub struct DagSelectAction {
     pub id: Option<String>,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Presentation {
+    #[default]
+    Hierarchy,
+    Relationships,
+    Evidence,
+}
+
+impl Presentation {
+    fn relationships(self) -> bool {
+        self != Self::Hierarchy
+    }
+}
+
 #[derive(Script, ScriptHook, Widget)]
 pub struct DagView {
     #[uid]
@@ -105,7 +121,7 @@ pub struct DagView {
     #[rust]
     focus: Option<Focus>,
     #[rust]
-    relationship_mode: bool,
+    presentation: Presentation,
     #[rust]
     relationship_labels: Vec<EdgeLabel>,
     #[rust]
@@ -158,32 +174,55 @@ struct DragState {
 
 impl DagView {
     pub fn set_graph(&mut self, cx: &mut Cx, source: &DataGraph) {
-        let relationship_first = builder::relationship_first(source);
-        let graph = if relationship_first {
-            builder::from_relationship_graph(source)
+        if builder::relationship_first(source) {
+            self.apply_dag(
+                cx,
+                builder::from_relationship_graph(source),
+                Presentation::Relationships,
+            );
         } else {
-            builder::from_data_graph(source)
-        };
-        self.apply_dag(cx, graph, relationship_first);
+            self.apply_dag(
+                cx,
+                builder::from_data_graph(source),
+                Presentation::Hierarchy,
+            );
+        }
+    }
+
+    /// A path or impact result is a new scene, even when it contains exactly
+    /// the resources already visible in the neighbourhood.
+    pub fn set_evidence(&mut self, cx: &mut Cx, source: &DataGraph) {
+        self.apply_dag(
+            cx,
+            builder::from_relationship_graph(source),
+            Presentation::Evidence,
+        );
     }
 
     pub fn set_dag(&mut self, cx: &mut Cx, graph: DagGraph) {
-        let relationship_first = graph.edges().iter().any(|edge| edge.layout && edge.overlay);
-        self.apply_dag(cx, graph, relationship_first);
+        let mode = if graph.edges().iter().any(|edge| edge.layout && edge.overlay) {
+            Presentation::Relationships
+        } else {
+            Presentation::Hierarchy
+        };
+        self.apply_dag(cx, graph, mode);
     }
 
-    fn apply_dag(&mut self, cx: &mut Cx, graph: DagGraph, relationship_first: bool) {
-        if self.graph == graph && self.relationship_mode == relationship_first {
+    fn apply_dag(&mut self, cx: &mut Cx, graph: DagGraph, mode: Presentation) {
+        if self.presentation == mode && self.graph == graph {
             return;
         }
-        self.relationship_mode = relationship_first;
-        self.relationship_labels = if relationship_first {
+        self.presentation = mode;
+        self.relationship_labels = if mode.relationships() {
             relation_labels(&graph, &vec![true; graph.nodes().len()])
         } else {
             Vec::new()
         };
-        let reframe = !self.needs_fit && self.rect.size.x >= 1.0 && self.dag.node_count() > 0;
-        self.dag = if self.relationship_mode {
+        let reframe = mode != Presentation::Evidence
+            && !self.needs_fit
+            && self.rect.size.x >= 1.0
+            && self.dag.node_count() > 0;
+        self.dag = if self.presentation.relationships() {
             DagLayout::compute_relationship(&graph)
         } else {
             DagLayout::compute(&graph)
@@ -193,7 +232,14 @@ impl DagView {
         self.hover = None;
         self.drag = None;
         self.pulse = None;
-        self.resolve_focus();
+        if mode == Presentation::Evidence {
+            // Fit after the evidence toolbar has taken its final size. A glide
+            // from the previous graph can leave the new target off screen.
+            self.focus = None;
+            self.focus_fade = Fade::default();
+        } else {
+            self.resolve_focus();
+        }
         if reframe && self.dag.node_count() > 0 {
             self.glide_home(cx);
         } else {
@@ -295,7 +341,16 @@ impl DagView {
 impl Widget for DagView {
     fn draw_walk(&mut self, cx: &mut Cx2d, _scope: &mut Scope, walk: Walk) -> DrawStep {
         let previous_rect = self.rect;
-        self.rect = cx.walk_turtle(walk);
+        let next_rect = cx.walk_turtle(walk);
+        if self.presentation == Presentation::Evidence
+            && previous_rect.size != next_rect.size
+            && !self.needs_fit
+            && self.view == self.home_view()
+        {
+            self.needs_fit = true;
+            self.camera.stop();
+        }
+        self.rect = next_rect;
         if self.rect.size.x < 1.0 || self.rect.size.y < 1.0 {
             return DrawStep::done();
         }

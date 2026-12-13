@@ -132,9 +132,16 @@ impl DagView {
             .focused_id()
             .and(self.focus.as_ref())
             .and_then(|focus| self.lineage_bounds(&focus.related));
-        let edge_room = if self.graph.edges().is_empty() {
+        let edge_room = if self.graph.edges().is_empty()
+            || (self.presentation == super::Presentation::Evidence
+                && !self.dag.edges().iter().any(|edge| {
+                    self.dag
+                        .rect(edge.from)
+                        .zip(self.dag.rect(edge.to))
+                        .is_some_and(|(from, to)| from.x == to.x)
+                })) {
             0.0
-        } else if self.relationship_mode {
+        } else if self.presentation.relationships() {
             RELATIONSHIP_SAME_TIER_BEND
         } else {
             SAME_TIER_BEND

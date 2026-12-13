@@ -115,7 +115,7 @@ impl DagView {
         let labels = active_labels(
             self.focus.as_ref(),
             &self.relationship_labels,
-            self.relationship_mode,
+            self.presentation.relationships(),
         );
         for chip in &self.relation_chips {
             let Some(label) = labels.get(chip.label) else {
@@ -137,7 +137,7 @@ impl DagView {
         if self.view.scale < LABEL_MIN_SCALE {
             return 0.0;
         }
-        if self.relationship_mode {
+        if self.presentation.relationships() {
             1.0
         } else {
             f32_of(self.focus_fade.value)
@@ -161,7 +161,7 @@ impl DagView {
         let labels = active_labels(
             self.focus.as_ref(),
             &self.relationship_labels,
-            self.relationship_mode,
+            self.presentation.relationships(),
         );
         for (index, label) in labels.iter().enumerate() {
             if chips.len() >= MAX_EDGE_LABELS {

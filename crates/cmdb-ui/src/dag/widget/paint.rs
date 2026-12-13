@@ -274,7 +274,7 @@ impl DagView {
         let end = self.view.to_screen(self.rect, tx, ty);
         let end = dvec2(end.x + if forward { -ARROW_GAP } else { ARROW_GAP }, end.y);
         let bend = if same_tier {
-            let amount = if self.relationship_mode {
+            let amount = if self.presentation.relationships() {
                 RELATIONSHIP_SAME_TIER_BEND
             } else {
                 SAME_TIER_BEND

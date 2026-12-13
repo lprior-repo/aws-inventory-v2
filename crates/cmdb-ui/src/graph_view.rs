@@ -44,7 +44,7 @@ pub(crate) fn sync(
             )
         }
     };
-    let (back, dropped) = update_dag(ui, cx, view, selected.as_deref());
+    let (back, dropped) = update_dag(ui, cx, view, selected.as_deref(), overlay.is_some());
     let mut text = label;
     text.push_str(&filter_status);
     if let Some(affiliation) = view.tag_affiliations.first() {
@@ -68,12 +68,17 @@ fn update_dag(
     cx: &mut Cx,
     graph: &Graph,
     selected: Option<&str>,
+    evidence: bool,
 ) -> (usize, usize) {
     let dag_ref = ui.widget(cx, ids!(dag));
     let Some(mut dag) = dag_ref.borrow_mut::<DagView>() else {
         return (0, 0);
     };
-    dag.set_graph(cx, graph);
+    if evidence {
+        dag.set_evidence(cx, graph);
+    } else {
+        dag.set_graph(cx, graph);
+    }
     if let Some(key) = selected {
         if !dag.select_id(cx, key) && dag.selected_id() != Some(key) {
             dag.clear_selection(cx);
