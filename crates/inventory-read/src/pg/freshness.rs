@@ -4,12 +4,17 @@ use inventory_core::inventory::{AccountId, OperationId, Region, ScopeOutcome, Se
 
 /// `$1` page limit, `$2` listed outcomes (`NULL` lists all), `$3` lowercase
 /// search needle and `$4` exclusive observation cutoff in milliseconds.
+/// `$5` optionally narrows unobserved checks to one reviewed issue code.
 /// Null filters match all. Counts cover every scope. Filters run before
 /// the page is cut, so a narrow filter
 /// lists matches from the whole store rather than from the oldest page.
 /// An omitted root ranks by the omitting sweep start but retains its last
 /// complete observation timestamp for displayed age.
-const FRESHNESS: &str = r#"WITH RECURSIVE latest AS MATERIALIZED (
+const FRESHNESS: &str = r#"WITH RECURSIVE unobserved_issues(detail,issue) AS (
+    VALUES ('AWS service has no reviewed endpoint in this Region','endpoint'),
+           ('The system resolver returned no address for the AWS service endpoint','dns'),
+           ('Skipped after an earlier lookup returned no address for this AWS service endpoint','dns')
+), latest AS MATERIALIZED (
     SELECT DISTINCT ON(o.scope_key) o.scope_key,o.sweep_id,o.outcome,o.observed_at
     FROM inventory.scope_outcomes o
     LEFT JOIN inventory.sweeps s ON o.outcome='unobserved' AND s.sweep_id=o.sweep_id
@@ -27,6 +32,12 @@ const FRESHNESS: &str = r#"WITH RECURSIVE latest AS MATERIALIZED (
     SELECT * FROM latest
     WHERE ($2::text[] IS NULL OR outcome=ANY($2::text[]))
       AND ($4::bigint IS NULL OR observed_at < $4)
+      AND ($5::text IS NULL OR EXISTS (
+          SELECT 1 FROM inventory.scope_outcomes o
+          JOIN unobserved_issues u ON u.detail=o.detail
+          WHERE o.scope_key=latest.scope_key AND o.sweep_id=latest.sweep_id
+            AND u.issue=$5::text
+      ))
 ), candidates AS (
     (SELECT * FROM selected WHERE $3::text IS NULL ORDER BY observed_at FETCH FIRST $1 ROWS WITH TIES)
     UNION ALL
@@ -67,7 +78,7 @@ const FRESHNESS: &str = r#"WITH RECURSIVE latest AS MATERIALIZED (
 SELECT p.scope_key,p.sweep_id,p.outcome,p.observed_at,p.last_complete_at,
        c.total_scopes,c.complete,c.partial,c.inaccessible,c.unsupported,c.failed,c.unobserved,
        m.matching_scopes,
-       -- Restrict detail lookups to visible rows. Only fixed codes cross the wire.
+       -- Only fixed codes cross the wire. Unfiltered reads inspect detail only on the page.
        CASE WHEN p.outcome IN ('failed','inaccessible','unobserved') THEN (
            SELECT CASE
                WHEN p.outcome='failed' THEN CASE
@@ -80,11 +91,8 @@ SELECT p.scope_key,p.sweep_id,p.outcome,p.observed_at,p.last_complete_at,
                      OR starts_with(detail,'other: API executor error: permanent API failure: HTTP 404 Not Found: ') THEN 'missing'
                END
                WHEN p.outcome='inaccessible' AND starts_with(detail,'denied: ') THEN 'denied'
-               WHEN p.outcome='unobserved' THEN CASE
-                   WHEN detail='AWS service has no reviewed endpoint in this Region' THEN 'endpoint'
-                   WHEN detail IN ('The system resolver returned no address for the AWS service endpoint',
-                                   'Skipped after an earlier lookup returned no address for this AWS service endpoint') THEN 'dns'
-               END
+               WHEN p.outcome='unobserved' THEN
+                   (SELECT u.issue FROM unobserved_issues u WHERE u.detail=o.detail)
            END FROM inventory.scope_outcomes o
            WHERE o.scope_key=p.scope_key AND o.sweep_id=p.sweep_id
        ) END AS issue
@@ -150,13 +158,23 @@ impl Snapshot {
     ) -> Result<ScopeFreshnessReport, StoreError> {
         validate_page_limit(limit)?;
         let limit = i64::try_from(limit).map_err(|_| StoreError::PageLimit)?;
-        let outcomes: Option<Vec<&str>> = match query.outcomes {
-            ScopeOutcomeSelection::All => None,
-            ScopeOutcomeSelection::FailedOrPartial => Some(vec![
-                ScopeOutcome::Failed.as_str(),
-                ScopeOutcome::Partial.as_str(),
-            ]),
-            ScopeOutcomeSelection::Only(outcome) => Some(vec![outcome.as_str()]),
+        let (outcomes, issue) = match query.outcomes {
+            ScopeOutcomeSelection::All => (None, None),
+            ScopeOutcomeSelection::FailedOrPartial => (
+                Some(vec![
+                    ScopeOutcome::Failed.as_str(),
+                    ScopeOutcome::Partial.as_str(),
+                ]),
+                None,
+            ),
+            ScopeOutcomeSelection::Excluded => (
+                Some(vec![ScopeOutcome::Unobserved.as_str()]),
+                Some("endpoint"),
+            ),
+            ScopeOutcomeSelection::DnsFailure => {
+                (Some(vec![ScopeOutcome::Unobserved.as_str()]), Some("dns"))
+            }
+            ScopeOutcomeSelection::Only(outcome) => (Some(vec![outcome.as_str()]), None),
         };
         let search = query.search.trim();
         let search = (!search.is_empty()).then(|| search.to_lowercase());
@@ -165,6 +183,7 @@ impl Snapshot {
             .bind(outcomes)
             .bind(search)
             .bind(before_ms)
+            .bind(issue)
             .fetch_all(&mut *self.tx)
             .await?;
         let mut scopes = Vec::with_capacity(rows.len());

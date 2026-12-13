@@ -239,11 +239,18 @@ script_mod! {
                 View{
                     width: Fill height: Fit
                     flow: Down spacing: 3
-                    Label{
+                    View{
                         width: Fill height: Fit
-                        text: "API checks"
-                        draw_text.color: #e2eded
-                        draw_text.text_style: theme.font_title_s
+                        flow: Right spacing: 8
+                        align: Align{y: 0.5}
+                        Label{
+                            width: Fill height: Fit
+                            text: "API checks"
+                            draw_text.color: #e2eded
+                            draw_text.text_style: theme.font_title_s
+                        }
+                        ops_outcome_excluded := mod.widgets.OperationsToggle{text: "No endpoint"}
+                        ops_outcome_dns := mod.widgets.OperationsToggle{text: "DNS failures"}
                     }
                     ops_status := Label{
                         width: Fill height: Fit

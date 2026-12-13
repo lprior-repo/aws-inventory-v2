@@ -52,6 +52,14 @@ fn view(filter: OutcomeFilter, search: &str) -> QueueView {
 fn every_filter_maps_to_the_stored_outcome_it_names() {
     assert_eq!(OutcomeFilter::All.selection(), ScopeOutcomeSelection::All);
     assert_eq!(
+        OutcomeFilter::Excluded.selection(),
+        ScopeOutcomeSelection::Excluded
+    );
+    assert_eq!(
+        OutcomeFilter::DnsFailure.selection(),
+        ScopeOutcomeSelection::DnsFailure
+    );
+    assert_eq!(
         OutcomeFilter::FailedOrPartial.selection(),
         ScopeOutcomeSelection::FailedOrPartial
     );

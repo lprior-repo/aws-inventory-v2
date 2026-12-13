@@ -32,7 +32,9 @@ const OUTCOME_COUNTS: [&[LiveId]; 6] = [
     ids!(outcome_failed_count),
     ids!(outcome_unobserved_count),
 ];
-const QUEUE_TOGGLES: [(OutcomeFilter, &[LiveId]); 2] = [
+const QUEUE_TOGGLES: [(OutcomeFilter, &[LiveId]); 4] = [
+    (OutcomeFilter::Excluded, ids!(ops_outcome_excluded)),
+    (OutcomeFilter::DnsFailure, ids!(ops_outcome_dns)),
     (OutcomeFilter::All, ids!(ops_outcome_all)),
     (OutcomeFilter::FailedOrPartial, ids!(ops_outcome_failures)),
 ];
@@ -50,6 +52,8 @@ pub enum OutcomeFilter {
     Unsupported,
     Failed,
     Unobserved,
+    Excluded,
+    DnsFailure,
 }
 
 /// PostgreSQL applies the outcome, search and age filters before pagination.
@@ -671,6 +675,8 @@ impl OutcomeFilter {
     fn selection(self) -> ScopeOutcomeSelection {
         match self {
             Self::All => ScopeOutcomeSelection::All,
+            Self::Excluded => ScopeOutcomeSelection::Excluded,
+            Self::DnsFailure => ScopeOutcomeSelection::DnsFailure,
             Self::FailedOrPartial => ScopeOutcomeSelection::FailedOrPartial,
             Self::Complete => ScopeOutcomeSelection::Only(ScopeOutcome::Complete),
             Self::Partial => ScopeOutcomeSelection::Only(ScopeOutcome::Partial),
@@ -692,6 +698,8 @@ impl OutcomeFilter {
             Self::Unsupported => "unsupported",
             Self::Failed => "failed",
             Self::Unobserved => "unobserved",
+            Self::Excluded => "excluded",
+            Self::DnsFailure => "DNS failure",
         }
     }
 }
@@ -784,7 +792,10 @@ fn outcome_count(counts: ScopeOutcomeCounts, filter: OutcomeFilter) -> u64 {
         OutcomeFilter::Unsupported => counts.unsupported,
         OutcomeFilter::Failed => counts.failed,
         OutcomeFilter::Unobserved => counts.unobserved,
-        OutcomeFilter::All | OutcomeFilter::FailedOrPartial => 0,
+        OutcomeFilter::All
+        | OutcomeFilter::FailedOrPartial
+        | OutcomeFilter::Excluded
+        | OutcomeFilter::DnsFailure => 0,
     }
 }
 

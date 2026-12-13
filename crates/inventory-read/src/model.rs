@@ -194,6 +194,10 @@ pub enum ScopeOutcomeSelection {
     All,
     /// A collection attempt failed or completed only partially.
     FailedOrPartial,
+    /// Unobserved because the service has no reviewed regional endpoint.
+    Excluded,
+    /// Unobserved after a direct or cached DNS lookup failure.
+    DnsFailure,
     Only(inventory_core::inventory::ScopeOutcome),
 }
 

@@ -5,6 +5,7 @@ click path=collection_status
 expect_text path=collection_title "Collection status"
 expect_text path=ops_resources "1,201"
 expect_text path=ops_edges "69"
+expect_text path=outcome_complete_count "1"
 expect_text path=outcome_partial_count "1"
 expect_text path=ops_status "2 failed or partial checks · oldest first"
 click path=outcome_inaccessible
@@ -12,9 +13,23 @@ expect_text path=ops_status "1 inaccessible check · oldest first"
 click path=outcome_unsupported
 expect_text path=ops_status "1 unsupported check · oldest first"
 click path=outcome_unobserved
-expect_text path=ops_status "1 unobserved check · oldest first"
+expect_text path=ops_status "2 unobserved checks · oldest first"
+click path=ops_outcome_excluded
+expect_text path=ops_status "1 excluded check · oldest first"
+expect_text path=issue_label "No reviewed endpoint"
+query ui
+expect "button \"No endpoint\""
+expect "button \"DNS failures\""
+snapshot excluded-wide
+click path=ops_outcome_dns
+expect_text path=ops_status "1 DNS failure check · oldest first"
+expect_text path=issue_label "DNS lookup failed"
+snapshot dns-wide
 click path=ops_outcome_all
-expect_text path=ops_status "6 checks · oldest first"
+expect_text path=ops_status "7 checks · oldest first"
+click path=outcome_unobserved
+expect_text path=ops_status "2 unobserved checks · oldest first"
+click path=ops_outcome_all
 click path=ops_stale
 expect_text path=ops_status "1 check older than 7 days · oldest first"
 expect_text path=scope_title "222222222222/us-east-1 rds:DescribeDBInstances"
@@ -25,7 +40,7 @@ expect_text path=empty_message "No complete checks older than 7 days in saved in
 click path=ops_outcome_all
 expect_text path=ops_status "1 check older than 7 days · oldest first"
 click path=ops_stale
-expect_text path=ops_status "6 checks · oldest first"
+expect_text path=ops_status "7 checks · oldest first"
 click path=ops_outcome_failures
 expect_text path=ops_status "2 failed or partial checks · oldest first"
 expect_text path=issue_label "HTTP 404"
@@ -146,13 +161,24 @@ expect_text path=impact_status "i-000100 · at least 64 reachable within 3 hops 
 resize 1100 760
 click path=collection_status
 expect_text path=ops_resources "1,201"
+click path=ops_outcome_excluded
+expect_text path=ops_status "1 excluded check · oldest first"
+expect_text path=issue_label "No reviewed endpoint"
+query ui
+expect "button \"No endpoint\""
+expect "button \"DNS failures\""
+snapshot excluded-compact
+click path=ops_outcome_dns
+expect_text path=ops_status "1 DNS failure check · oldest first"
+expect_text path=issue_label "DNS lookup failed"
+snapshot dns-compact
 click path=ops_outcome_failures
 expect_text path=ops_status "2 failed or partial checks · oldest first"
 expect_text path=issue_label "HTTP 404"
 snapshot fleet-compact
 resize 955 519
 click path=ops_outcome_all
-expect_text path=ops_status "6 checks · oldest first"
+expect_text path=ops_status "7 checks · oldest first"
 click path=ops_stale
 expect_text path=ops_status "1 check older than 7 days · oldest first"
 expect_text path=scope_meta "sweep-24 · Never completed"

@@ -565,3 +565,202 @@ async fn postgres_limits_operator_hints_to_recognized_latest_observations() -> T
     database.finish().await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_filters_excluded_and_dns_failures_by_latest_canonical_details() -> TestResult {
+    use crate::model::{ScopeFreshnessQuery, ScopeIssue, ScopeOutcomeSelection};
+    use inventory_engine::inventory::WorkSpec;
+
+    const CACHED_DNS: &str =
+        "Skipped after an earlier lookup returned no address for this AWS service endpoint";
+    let direct_dns = inventory_engine::limiter::ApiError::EndpointAbsent.to_string();
+    let database = database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    sqlx::query(
+        "INSERT INTO inventory.sweeps(sweep_id,account,started_at) VALUES
+        ('old','111111111111',1),('new','111111111111',2)",
+    )
+    .execute(&writer)
+    .await?;
+
+    fn key(operation: &str) -> TestResult<Vec<u8>> {
+        let mut bytes = Vec::new();
+        for field in ["111111111111", "us-east-1", "ec2", operation] {
+            bytes.extend(u32::try_from(field.len())?.to_be_bytes());
+            bytes.extend(field.as_bytes());
+        }
+        bytes.push(0);
+        Ok(bytes)
+    }
+
+    let cases = [
+        (
+            "ExcludedEndpoint",
+            "new",
+            "unobserved",
+            WorkSpec::REGION_UNAVAILABLE_DETAIL,
+            10_i64,
+        ),
+        ("DirectDns", "new", "unobserved", direct_dns.as_str(), 20),
+        ("CachedDns", "new", "unobserved", CACHED_DNS, 30),
+        (
+            "UnknownDetail",
+            "new",
+            "unobserved",
+            "unknown private-sentinel DNS detail",
+            40,
+        ),
+        (
+            "DnsPrefix",
+            "new",
+            "unobserved",
+            "The system resolver returned no address for the AWS service endpoint: suffix",
+            50,
+        ),
+        ("DnsWrongOutcome", "new", "failed", direct_dns.as_str(), 60),
+        (
+            "ExcludedWrongOutcome",
+            "new",
+            "complete",
+            WorkSpec::REGION_UNAVAILABLE_DETAIL,
+            70,
+        ),
+        (
+            "OverrideExcluded",
+            "old",
+            "unobserved",
+            WorkSpec::REGION_UNAVAILABLE_DETAIL,
+            80,
+        ),
+        ("OverrideDns", "old", "unobserved", direct_dns.as_str(), 90),
+        ("DnsTarget", "new", "unobserved", CACHED_DNS, 100),
+        ("DnsOther", "new", "unobserved", direct_dns.as_str(), 110),
+    ];
+    for (operation, sweep, outcome, detail, observed_at) in cases {
+        sqlx::query(
+            "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at,detail)
+            VALUES ($1,$2,$3,$4,$5)",
+        )
+        .bind(sweep)
+        .bind(key(operation)?)
+        .bind(outcome)
+        .bind(observed_at)
+        .bind(detail)
+        .execute(&writer)
+        .await?;
+    }
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at,detail)
+        VALUES ('new',$1,'complete',81,NULL),('new',$2,'unobserved',91,'unknown later detail'),
+        ('old',$3,'complete',95,NULL)",
+    )
+    .bind(key("OverrideExcluded")?)
+    .bind(key("OverrideDns")?)
+    .bind(key("DnsTarget")?)
+    .execute(&writer)
+    .await?;
+
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let all = snapshot.scope_freshness(500, cases.len()).await?;
+    let excluded = snapshot
+        .scope_freshness_matching(
+            500,
+            20,
+            &ScopeFreshnessQuery {
+                outcomes: ScopeOutcomeSelection::Excluded,
+                search: String::new(),
+            },
+        )
+        .await?;
+    assert_eq!(excluded.matching_scopes, 1);
+    let [only] = excluded.scopes.as_slice() else {
+        return Err("expected exactly one excluded check".into());
+    };
+    assert_eq!(only.operation, "ExcludedEndpoint");
+    assert_eq!(only.issue, Some(ScopeIssue::NoEndpoint));
+    assert_eq!(excluded.counts, all.counts);
+    assert_eq!(excluded.total_scopes, all.total_scopes);
+
+    let dns = snapshot
+        .scope_freshness_matching(
+            500,
+            20,
+            &ScopeFreshnessQuery {
+                outcomes: ScopeOutcomeSelection::DnsFailure,
+                search: String::new(),
+            },
+        )
+        .await?;
+    let dns_names: Vec<_> = dns
+        .scopes
+        .iter()
+        .map(|scope| scope.operation.as_str())
+        .collect();
+    assert_eq!(dns.matching_scopes, 4);
+    assert_eq!(
+        dns_names,
+        ["DirectDns", "CachedDns", "DnsTarget", "DnsOther"]
+    );
+    assert!(
+        dns.scopes
+            .iter()
+            .all(|scope| scope.issue == Some(ScopeIssue::Dns))
+    );
+    assert_eq!(dns.counts, all.counts);
+    assert_eq!(dns.total_scopes, all.total_scopes);
+
+    // At the exact cutoff, DnsTarget must disappear. Its prior successful
+    // observation cannot become the latest row by filtering history early.
+    let older = snapshot
+        .scope_freshness_matching_before(
+            500,
+            1,
+            &ScopeFreshnessQuery {
+                outcomes: ScopeOutcomeSelection::DnsFailure,
+                search: String::new(),
+            },
+            Some(100),
+        )
+        .await?;
+    assert_eq!(older.matching_scopes, 2);
+    assert_eq!(older.counts, all.counts);
+    let [oldest] = older.scopes.as_slice() else {
+        return Err("expected the first matching DNS failure".into());
+    };
+    assert_eq!(oldest.operation, "DirectDns");
+
+    let searched = snapshot
+        .scope_freshness_matching(
+            500,
+            1,
+            &ScopeFreshnessQuery {
+                outcomes: ScopeOutcomeSelection::DnsFailure,
+                search: "dnstarget".to_owned(),
+            },
+        )
+        .await?;
+    assert_eq!(searched.matching_scopes, 1);
+    let [target] = searched.scopes.as_slice() else {
+        return Err("expected exactly one DNS search result".into());
+    };
+    assert_eq!(target.operation, "DnsTarget");
+    assert_eq!(target.age_ms, 400);
+    assert_eq!(target.complete_age_ms, Some(405));
+    assert_eq!(searched.counts, all.counts);
+    let wire = serde_json::to_value(&all)?;
+    assert!(!wire.to_string().contains("private-sentinel"));
+    assert!(
+        wire.get("scopes")
+            .and_then(serde_json::Value::as_array)
+            .and_then(|scopes| scopes.first())
+            .is_some_and(|scope| scope.get("issue").is_none())
+    );
+
+    snapshot.finish().await?;
+    reader.pool.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
+}

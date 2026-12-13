@@ -12,7 +12,8 @@ from typing import NoReturn
 
 
 CAPTIONS = ("Complete", "Partial", "Inaccessible", "Unsupported", "Failed", "Unobserved")
-BUTTON = re.compile(r'^#\S+ button(?: "([^"]*)")? focusable (\d+),(\d+) (\d+)x(\d+)')
+COUNTS = {caption: "2" if caption == "Unobserved" else "1" for caption in CAPTIONS}
+BUTTON = re.compile(r'^#\S+ button(?: "([^"]*)")? focusable(?:,focused)? (\d+),(\d+) (\d+)x(\d+)')
 TEXT = re.compile(r'^#\S+ static_text "([^"]*)" (\d+),(\d+) (\d+)x(\d+)')
 WINDOW = re.compile(r'^#\S+ window .* (\d+)x(\d+)$')
 
@@ -43,7 +44,13 @@ def fail(path: Path, message: str) -> NoReturn:
     raise ValueError(f"{path}: {message}")
 
 
-def verify(path: Path, expected_size: tuple[int, int]) -> None:
+def verify(
+    path: Path,
+    expected_size: tuple[int, int],
+    title_text: str = "222222222222/eu-west-1 ec2:DescribeInstances",
+    issue_text: str = "HTTP 404",
+    status: str = "2 failed or partial checks · oldest first",
+) -> None:
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except OSError as error:
@@ -76,12 +83,13 @@ def verify(path: Path, expected_size: tuple[int, int]) -> None:
             fail(path, f"{caption!r} button should contain exactly one matching caption, found {len(caption_boxes)}")
         caption_box = caption_boxes[0]
 
+        expected_count = COUNTS[caption]
         count_boxes = [
             box for label, box in texts
-            if label == "1" and button.contains(box) and box.x == caption_box.x
+            if label == expected_count and button.contains(box) and box.x == caption_box.x
         ]
         if len(count_boxes) != 1:
-            fail(path, f"{caption!r} tile should contain exactly one aligned count of 1, found {len(count_boxes)}")
+            fail(path, f"{caption!r} tile should contain exactly one aligned count of {expected_count}, found {len(count_boxes)}")
         count = count_boxes[0]
         gap = caption_box.y - count.bottom
         if not 1 <= gap <= 12:
@@ -104,8 +112,20 @@ def verify(path: Path, expected_size: tuple[int, int]) -> None:
             fail(path, f"expected one visible {value!r} label, found {len(matches)}")
         return matches[0]
 
-    title = visible_text("222222222222/eu-west-1 ec2:DescribeInstances")
-    issue = visible_text("HTTP 404")
+    controls = []
+    for name in ("No endpoint", "DNS failures"):
+        matches = [box for label, box in buttons if label == name]
+        if len(matches) != 1 or not viewport.contains(matches[0]):
+            fail(path, f"expected a single visible {name!r} control")
+        controls.append(matches[0])
+    left, right = controls
+    if left.right > right.x or abs(left.y - right.y) > 2:
+        fail(path, "endpoint and DNS filters must sit side by side without overlap")
+    if max(left.bottom, right.bottom) > visible_text(status).y:
+        fail(path, "filters overlap the result count")
+
+    title = visible_text(title_text)
+    issue = visible_text(issue_text)
     meta = visible_text("sweep-24 · Never completed")
     if title.bottom > issue.y or abs(issue.y - meta.y) > 2 or issue.right >= meta.x:
         fail(path, "failure hint must sit beside the sweep details below the check name")
@@ -114,12 +134,19 @@ def verify(path: Path, expected_size: tuple[int, int]) -> None:
 
 
 def main() -> int:
-    if len(sys.argv) != 3:
-        print(f"usage: {Path(sys.argv[0]).name} COMPACT.txt WIDE.txt", file=sys.stderr)
+    if len(sys.argv) != 7:
+        print(f"usage: {Path(sys.argv[0]).name} COMPACT WIDE EXCLUDED_WIDE DNS_WIDE EXCLUDED_COMPACT DNS_COMPACT", file=sys.stderr)
         return 2
     try:
         verify(Path(sys.argv[1]), (1100, 760))
         verify(Path(sys.argv[2]), (1440, 900))
+        for index, size in ((3, (1440, 900)), (5, (1100, 760))):
+            verify(Path(sys.argv[index]), size,
+                   "222222222222/eu-west-1 lambda:ListFunctions",
+                   "No reviewed endpoint", "1 excluded check · oldest first")
+            verify(Path(sys.argv[index + 1]), size,
+                   "222222222222/us-east-1 lambda:ListEventSourceMappings",
+                   "DNS lookup failed", "1 DNS failure check · oldest first")
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1

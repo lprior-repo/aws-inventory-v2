@@ -61,7 +61,11 @@ fi
 
 python3 "$fixture/verify-metric-snapshots.py" \
     "$MAKEPAD_HAL_SNAPSHOTS/fleet-compact.txt" \
-    "$MAKEPAD_HAL_SNAPSHOTS/fleet-operations.txt"
+    "$MAKEPAD_HAL_SNAPSHOTS/fleet-operations.txt" \
+    "$MAKEPAD_HAL_SNAPSHOTS/excluded-wide.txt" \
+    "$MAKEPAD_HAL_SNAPSHOTS/dns-wide.txt" \
+    "$MAKEPAD_HAL_SNAPSHOTS/excluded-compact.txt" \
+    "$MAKEPAD_HAL_SNAPSHOTS/dns-compact.txt"
 
 # Text assertions alone also match offscreen labels. Check the bottom metric
 # against the captured compact viewport after toggling the age filter.

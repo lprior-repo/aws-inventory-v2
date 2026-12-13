@@ -57,7 +57,8 @@ WITH sample(account, region, service, operation, outcome, age_offset, sweep_id) 
     ('222222222222','eu-west-1','ec2','DescribeInstances','failed',910000,'sweep-24'),
     ('222222222222','us-east-1','ec2','DescribeInstances','inaccessible',410000,'sweep-24'),
     ('222222222222','us-east-1','rds','DescribeDBInstances','unsupported',700000000,'sweep-24'),
-    ('222222222222','eu-west-1','lambda','ListFunctions','unobserved',510000,'sweep-24')
+    ('222222222222','eu-west-1','lambda','ListFunctions','unobserved',510000,'sweep-24'),
+    ('222222222222','us-east-1','lambda','ListEventSourceMappings','unobserved',120000,'sweep-24')
 )
 INSERT INTO inventory.scope_outcomes
 SELECT sweep_id, int4send(length(account)) || convert_to(account,'UTF8')
@@ -65,7 +66,11 @@ SELECT sweep_id, int4send(length(account)) || convert_to(account,'UTF8')
               || int4send(length(service)) || convert_to(service,'UTF8')
               || int4send(length(operation)) || convert_to(operation,'UTF8') || decode('00','hex'),
        outcome, extract(epoch from transaction_timestamp())::bigint*1000 - age_offset,
-       CASE WHEN outcome='failed' THEN 'other: API executor error: permanent API failure: HTTP 404 Not Found: hidden-sentinel' ELSE NULL END
+       CASE
+         WHEN outcome='failed' THEN 'other: API executor error: permanent API failure: HTTP 404 Not Found: hidden-sentinel'
+         WHEN operation='ListFunctions' THEN 'AWS service has no reviewed endpoint in this Region'
+         WHEN operation='ListEventSourceMappings' THEN 'The system resolver returned no address for the AWS service endpoint'
+       END
 FROM sample;
 INSERT INTO inventory.edges
 SELECT a.account,a.region,a.kind,a.id,b.account,b.region,b.kind,b.id,'routes_to','fixture'
