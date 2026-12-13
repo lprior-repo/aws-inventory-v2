@@ -34,7 +34,20 @@ pub struct Writer {
 
 impl Writer {
     pub fn start(store: Arc<PgStore>, options: WriterOptions) -> Result<Self, WriterError> {
-        let owner = owner::Owner::start(Arc::clone(&store), options.checked()?)?;
+        Self::start_checked(store, options.checked()?)
+    }
+
+    /// Give the specified service/operation pairs a separate commit queue.
+    /// The ordinary lanes and global byte budget remain unchanged.
+    pub fn start_standalone(
+        store: Arc<PgStore>,
+        isolated: &'static [(&'static str, &'static str)],
+    ) -> Result<Self, WriterError> {
+        Self::start_checked(store, options::Options::standalone(isolated)?)
+    }
+
+    fn start_checked(store: Arc<PgStore>, options: options::Options) -> Result<Self, WriterError> {
+        let owner = owner::Owner::start(Arc::clone(&store), options)?;
         let handle = WriterHandle {
             producer: owner.producer.clone(),
             store,

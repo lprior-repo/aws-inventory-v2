@@ -35,12 +35,31 @@ impl Default for WriterOptions {
 pub(crate) struct Options {
     pub spec: WriterOptions,
     pub lanes: usize,
+    pub isolated: &'static [(&'static str, &'static str)],
     pub queue_pages: usize,
     pub max_batch_pages: usize,
     pub max_batch_bytes: usize,
     pub max_pending_bytes: usize,
     pub flush_interval: Duration,
     pub enqueue_timeout: Duration,
+}
+
+impl Options {
+    pub(crate) fn standalone(
+        isolated: &'static [(&'static str, &'static str)],
+    ) -> Result<Self, WriterError> {
+        let mut spec = WriterOptions::standalone();
+        if !isolated.is_empty() {
+            spec.lanes = spec
+                .lanes
+                .checked_add(1)
+                .ok_or(WriterError::Options("lane count"))?;
+        }
+        Ok(Self {
+            isolated,
+            ..spec.checked()?
+        })
+    }
 }
 
 impl WriterOptions {
@@ -81,6 +100,7 @@ impl WriterOptions {
         Ok(Options {
             spec: self,
             lanes: usize::from(self.lanes),
+            isolated: &[],
             queue_pages: usize::from(self.queue_pages_per_lane),
             max_batch_pages: usize::from(self.max_batch_pages),
             max_batch_bytes,

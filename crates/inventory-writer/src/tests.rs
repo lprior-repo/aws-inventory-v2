@@ -2,6 +2,8 @@ use crate::WriterOptions;
 
 mod backend;
 mod capacity;
+mod chain_lane;
+mod chain_progress;
 mod correctness;
 mod lane_admission;
 mod lifecycle;

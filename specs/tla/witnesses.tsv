@@ -162,6 +162,8 @@ incremental_projection/Retry.cfg	12	Invariant NoRetrySuccess is violated.
 inventory-writer/Writer.fence.expect-violation.cfg	12	Invariant ResourceInvariants is violated.
 inventory-writer/Writer.fleet.expect-violation.cfg	12	Invariant ResourceInvariants is violated.
 inventory-writer/WriterBatch.ambiguous-replay.expect-violation.cfg	12	Invariant NoDuplicateWrites is violated.
+inventory-writer/WriterRouting.hash.expect-violation.cfg	12	Invariant BulkPreserved is violated.
+inventory-writer/WriterRouting.token.expect-violation.cfg	12	Invariant FlushCoversPrior is violated.
 investigation_field_session/FallbackReachable.cfg	12	Invariant FallbackUnreachable is violated.
 investigation_field_session/ForeignLabels.cfg	12	Invariant LabelsMatch is violated.
 investigation_field_session/RetryReachable.cfg	12	Invariant RetryUnreachable is violated.

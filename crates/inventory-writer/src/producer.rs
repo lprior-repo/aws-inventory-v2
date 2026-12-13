@@ -335,8 +335,18 @@ impl Producer {
     }
 
     pub fn lane(&self, scope: &ScopeKey) -> Result<usize, StoreError> {
-        let lanes = u64::try_from(self.lanes.len())
-            .map_err(|_| StoreError::Invalid("writer lane count"))?;
+        // Route the entire scope, including terminal results and flushes,
+        // identically. The last page no longer has a continuation token.
+        let isolated = self.shared.options.isolated;
+        let ordinary = self
+            .lanes
+            .len()
+            .saturating_sub(usize::from(!isolated.is_empty()));
+        if isolated.contains(&(scope.service().as_str(), scope.operation().as_str())) {
+            return Ok(ordinary);
+        }
+        let lanes =
+            u64::try_from(ordinary).map_err(|_| StoreError::Invalid("writer lane count"))?;
         let lane = shard(scope)
             .checked_rem(lanes)
             .ok_or(StoreError::Invalid("writer has no lanes"))?;
