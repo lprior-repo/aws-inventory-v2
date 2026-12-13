@@ -1,5 +1,6 @@
-use futures_util::{StreamExt, TryStreamExt, stream};
 use sqlx::{Connection, PgConnection};
+use std::time::Duration;
+use tokio::time::{Instant, sleep_until, timeout_at};
 const SETTINGS: &[&str] = &[
     "server_version",
     "shared_buffers",
@@ -110,20 +111,46 @@ pub(crate) async fn counters(connection: &mut PgConnection) -> Result<Counters, 
     })
 }
 async fn settle(connection: &mut PgConnection) -> Result<(), String> {
-    let readings = stream::try_unfold(connection, |connection| async move {
-        let others: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()")
-            .fetch_one(&mut *connection).await.map_err(|error| error.to_string())?;
-        if others != 0 {
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    wait_for_quiet(async || {
+        sqlx::query_as(
+            "SELECT count(*), count(*) FILTER (WHERE backend_type = 'autovacuum worker') \
+             FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()",
+        )
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(|error| error.to_string())
+    })
+    .await
+}
+
+const SESSION_TIMEOUT: &str = "another session stayed connected for five seconds";
+const VACUUM_TIMEOUT: &str = "autovacuum did not finish within sixty seconds";
+
+async fn wait_for_quiet(
+    mut activity: impl AsyncFnMut() -> Result<(i64, i64), String>,
+) -> Result<(), String> {
+    // Counter snapshots are outside the collector timer. Wait for a quiet database
+    // even when an automatic vacuum starts just after the collector exits.
+    let start = Instant::now();
+    let clients = start + Duration::from_secs(5);
+    let maintenance = start + Duration::from_secs(60);
+    let mut deadline = clients;
+    let mut error = SESSION_TIMEOUT;
+    while Instant::now() < deadline {
+        let (total, vacuum) = timeout_at(deadline, activity())
+            .await
+            .map_err(|_| error)??;
+        if total == 0 {
+            return Ok(());
         }
-        Ok::<_, String>(Some((others == 0, connection)))
-    });
-    let ready = readings.take(50).try_any(|ready| async move { ready });
-    match tokio::time::timeout(std::time::Duration::from_secs(5), ready).await {
-        Ok(Ok(true)) => Ok(()),
-        Ok(Err(error)) => Err(error),
-        Ok(Ok(false)) | Err(_) => Err("another session stayed connected for five seconds".into()),
+        (deadline, error) = if total == vacuum {
+            (maintenance, VACUUM_TIMEOUT)
+        } else {
+            (clients, SESSION_TIMEOUT)
+        };
+        sleep_until(deadline.min(Instant::now() + Duration::from_millis(100))).await;
     }
+    Err(error.into())
 }
 fn unsigned(value: i64) -> Result<u64, String> {
     u64::try_from(value).map_err(|error| error.to_string())
@@ -270,6 +297,47 @@ mod tests {
             .for_each(|(_, value)| *value = "dirty".into());
         assert!(!publishable(&dirty));
     }
+    #[tokio::test(start_paused = true)]
+    async fn maintenance_must_finish_before_counters_can_be_sampled() -> Result<(), String> {
+        let start = Instant::now();
+        wait_for_quiet(async || {
+            Ok(if start.elapsed() < Duration::from_secs(7) {
+                (2, 2)
+            } else {
+                (0, 0)
+            })
+        })
+        .await?;
+        assert_eq!(start.elapsed(), Duration::from_secs(7));
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn maintenance_cannot_hide_a_client_or_extend_the_original_client_deadline() {
+        let start = Instant::now();
+        let result = wait_for_quiet(async || {
+            Ok(if start.elapsed() < Duration::from_secs(4) {
+                (1, 1)
+            } else {
+                (2, 1)
+            })
+        })
+        .await;
+        assert_eq!(result, Err(SESSION_TIMEOUT.into()));
+        assert_eq!(start.elapsed(), Duration::from_secs(5));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn maintenance_grace_is_bounded_and_query_errors_propagate() {
+        let start = Instant::now();
+        let result = wait_for_quiet(async || Ok((1, 1))).await;
+        assert_eq!(result, Err(VACUUM_TIMEOUT.into()));
+        assert_eq!(start.elapsed(), Duration::from_secs(60));
+        let failed = wait_for_quiet(async || Err("query failed".into())).await;
+        assert_eq!(failed, Err("query failed".into()));
+        assert_eq!(start.elapsed(), Duration::from_secs(60));
+    }
+
     #[tokio::test]
     #[ignore = "requires INVENTORY_POSTGRES_URL"]
     async fn connected_writer_exhausts_the_virtual_five_second_settle_bound()
