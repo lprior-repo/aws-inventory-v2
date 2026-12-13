@@ -67,6 +67,7 @@ impl Service<Uri> for LimitedTcpConnector {
                 .await
                 .map_err(io::Error::other)?
                 .into_inner();
+            deadline::enter(deadline::Phase::Tls);
             telemetry.opened();
             let lifecycle = idle
                 .as_ref()
@@ -452,7 +453,7 @@ where
             }
             let tls = uri.scheme_str() == Some("https");
             let started = Instant::now();
-            let attempt = timeout(connect_timeout, async {
+            let attempt = deadline::connect(connect_timeout, async {
                 poll_fn(|context| inner.poll_ready(context))
                     .await
                     .map_err(into_io_error)?;
@@ -473,12 +474,7 @@ where
                     }
                     return Err(error);
                 }
-                Err(_) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::TimedOut,
-                        "connection timed out",
-                    ));
-                }
+                Err(phase) => return Err(io::Error::new(io::ErrorKind::TimedOut, phase)),
             };
             let connected = connection.connected();
             let mut extras = Extensions::new();

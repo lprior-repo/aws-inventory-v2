@@ -63,6 +63,8 @@ control_retry_restart/ReachRunningCancel.cfg	12	Invariant NoRunningCancel is vio
 control_retry_restart/SkipRetire.cfg	13	Action property ClaimWithinBudget is violated.
 control_retry_restart/StaleRecovery.cfg	13	Action property RecoverWithNewBudget is violated.
 credentials-transport/TransportAdmission.pass-through-bug.expect-violation.cfg	12	Invariant NoStrandedWaiter is violated.
+credentials-transport/UncappedConnect.dropped.expect-violation.cfg	12	Invariant OnlySurfaced is violated.
+credentials-transport/UncappedConnect.shared-phase.expect-violation.cfg	12	Invariant ExactPhase is violated.
 credentials_cache/CredentialsCache_FinishWindow.cfg	12	Invariant FinishWindow is violated.
 credentials_cache/CredentialsCache_SkewLag.cfg	12	Invariant NoExpiredServe is violated.
 emulator_ready_owner/BudgetCleanupReach.cfg	12	Invariant NoBudgetCleanup is violated.

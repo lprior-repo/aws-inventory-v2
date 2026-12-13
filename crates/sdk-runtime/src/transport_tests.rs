@@ -501,6 +501,14 @@ async fn deterministic_connector_covers_protocol_and_network_outcomes() -> TestR
     }
     tokio::time::advance(Duration::from_millis(21)).await;
     let timeout_error = stalled.await.err().ok_or("stalled TCP did not time out")?;
+    let stats = SharedStatistics::default();
+    let telemetry = Arc::new(SocketTelemetry::default());
+    stats.track_socket_telemetry(Arc::clone(&telemetry));
+    super::deadline::record(&telemetry, &timeout_error);
+    let counts = stats.snapshot();
+    crate::check_eq(counts.tcp_deadlines, 1)?;
+    crate::check_eq(counts.dns_deadlines, 0)?;
+    crate::check_eq(counts.tls_deadlines, 0)?;
     ensure(
         timeout_error.kind() == std::io::ErrorKind::TimedOut,
         "stalled TCP produced a non-timeout error",

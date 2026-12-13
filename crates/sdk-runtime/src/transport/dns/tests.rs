@@ -173,3 +173,69 @@ async fn overlapping_failures_are_shared_but_later_attempts_retry() -> TestResul
     check(inner.calls(), 2)?;
     Ok(())
 }
+
+#[tokio::test(start_paused = true)]
+async fn cancelled_dns_owner_leaves_waiter_in_dns_until_the_shared_lookup_completes() -> TestResult
+{
+    use crate::transport::deadline::{Phase, connect};
+    let inner = ControlledResolver::new(false);
+    let mut resolver = SharedResolver::new(inner.clone());
+    let name: Name = "blocked.example.test".parse()?;
+    let first = connect(Duration::from_millis(10), resolver.call(name.clone()));
+    let other = connect(Duration::from_millis(20), resolver.call(name.clone()));
+    let (first, other) = tokio::join!(biased; first, other);
+    check(first.err(), Some(Phase::Dns))?;
+    check(other.err(), Some(Phase::Dns))?;
+    check(inner.calls(), 2)?;
+    inner.release.add_permits(1);
+    let after_lookup = connect(DEADLINE, async {
+        resolver.call(name).await?;
+        std::future::pending::<io::Result<()>>().await
+    })
+    .await;
+    check(after_lookup.err(), Some(Phase::Tcp))?;
+    check(inner.calls(), 3)
+}
+
+#[tokio::test(start_paused = true)]
+async fn stalled_shared_lookup_reaches_hyper_as_a_dns_deadline() -> TestResult {
+    use crate::stats::{SharedStatistics, SocketTelemetry};
+    use crate::transport::{MetadataConnector, OriginCircuits, deadline, is_network_timeout};
+    use aws_smithy_types::body::SdkBody;
+    use hyper_util::client::legacy::{Client, connect::HttpConnector};
+    use hyper_util::rt::TokioExecutor;
+
+    let inner = ControlledResolver::new(false);
+    let stats = SharedStatistics::default();
+    let telemetry = Arc::new(SocketTelemetry::default());
+    stats.track_socket_telemetry(Arc::clone(&telemetry));
+    let connector = MetadataConnector {
+        inner: HttpConnector::new_with_resolver(SharedResolver::new(inner.clone())),
+        permits: None,
+        idle: Default::default(),
+        pool: None,
+        admission_timeout: Duration::from_secs(30),
+        connect_timeout: DEADLINE,
+        telemetry: Arc::clone(&telemetry),
+        origins: Arc::new(OriginCircuits::default()),
+    };
+    let client = Client::builder(TokioExecutor::new()).build::<_, SdkBody>(connector);
+    let request = http::Request::get("http://delayed.example.test/").body(SdkBody::empty())?;
+    let error = client
+        .request(request)
+        .await
+        .err()
+        .ok_or("missing DNS timeout")?;
+    check(inner.calls(), 1)?;
+    check(is_network_timeout(&error), true)?;
+    deadline::record(&telemetry, &error);
+    let result = stats.snapshot();
+    check(
+        (
+            result.dns_deadlines,
+            result.tcp_deadlines,
+            result.tls_deadlines,
+        ),
+        (1, 0, 0),
+    )
+}

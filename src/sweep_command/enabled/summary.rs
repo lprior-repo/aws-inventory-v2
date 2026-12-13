@@ -177,6 +177,9 @@ fn write_network(output: &mut impl Write, metrics: &SweepMetrics) -> Result<()> 
     write_transport_metric(output, "handshake_ns", metrics.handshake_ns)?;
     write_transport_metric(output, "hosts", metrics.hosts)?;
     write_transport_metric(output, "network_timeouts", metrics.network_timeouts)?;
+    write_transport_metric(output, "dns_deadlines", metrics.dns_deadlines)?;
+    write_transport_metric(output, "tcp_deadlines", metrics.tcp_deadlines)?;
+    write_transport_metric(output, "tls_deadlines", metrics.tls_deadlines)?;
     write_transport_metric(
         output,
         "connection_admission_wait_ns",

@@ -1,0 +1,90 @@
+use super::{Phase, connect, enter, record};
+use crate::stats::{SharedStatistics, SocketTelemetry};
+use crate::transport::{HttpClientOptions, build_sdk_client};
+use aws_smithy_runtime_api::client::http::HttpConnector;
+use aws_smithy_runtime_api::client::orchestrator::HttpRequest;
+use std::future::pending;
+use std::io;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::io::AsyncReadExt;
+use tokio::net::TcpListener;
+use tokio::time::{Instant, sleep, timeout};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+#[tokio::test(start_paused = true)]
+async fn concurrent_attempts_keep_independent_phases_and_one_deadline() {
+    let start = Instant::now();
+    let budget = Duration::from_secs(3);
+    let dns = connect(budget, async {
+        enter(Phase::Dns);
+        pending::<()>().await
+    });
+    let tcp = connect(budget, pending::<()>());
+    let tls = connect(budget, async {
+        enter(Phase::Dns);
+        sleep(Duration::from_secs(1)).await;
+        enter(Phase::Tcp);
+        sleep(Duration::from_secs(1)).await;
+        enter(Phase::Tls);
+        pending::<()>().await
+    });
+    let (dns, tcp, tls) = tokio::join!(dns, tcp, tls);
+    assert_eq!(dns, Err(Phase::Dns));
+    assert_eq!(tcp, Err(Phase::Tcp));
+    assert_eq!(tls, Err(Phase::Tls));
+    assert_eq!(start.elapsed(), budget);
+}
+
+#[test]
+fn wrapped_deadlines_keep_their_phase_and_os_timeouts_remain_unattributed() {
+    let telemetry = Arc::new(SocketTelemetry::default());
+    let stats = SharedStatistics::default();
+    stats.track_socket_telemetry(Arc::clone(&telemetry));
+    for phase in [Phase::Dns, Phase::Tcp, Phase::Tcp] {
+        let err = io::Error::other(io::Error::new(io::ErrorKind::TimedOut, phase));
+        record(&telemetry, &err);
+    }
+    record(&telemetry, &io::Error::from(io::ErrorKind::TimedOut));
+    let counts = stats.snapshot();
+    assert_eq!(counts.dns_deadlines, 1);
+    assert_eq!(counts.tcp_deadlines, 2);
+    assert_eq!(counts.tls_deadlines, 0);
+}
+
+#[tokio::test]
+async fn stalled_tls_after_client_hello_is_counted_once_through_hyper() -> TestResult {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let client = build_sdk_client(HttpClientOptions {
+        native_roots: false,
+        max_connections: None,
+        connect_timeout: Duration::from_millis(500),
+        ..HttpClientOptions::default()
+    })?;
+    let stats = SharedStatistics::default();
+    stats.track_socket_telemetry(Arc::clone(&client.telemetry));
+    let request = HttpRequest::get(format!("https://{}/", listener.local_addr()?))?;
+    let future = client.connector().call(request);
+    let receive = async {
+        let (mut stream, _) = listener.accept().await?;
+        let mut header = [0_u8; 1];
+        stream.read_exact(&mut header).await?;
+        crate::check_eq(header, [0x16])?;
+        Ok::<_, io::Error>(stream)
+    };
+    let (result, socket) = timeout(Duration::from_secs(3), async {
+        tokio::join!(future, receive)
+    })
+    .await?;
+    let _stream = socket?;
+    let error = result.err().ok_or("expected handshake deadline")?;
+    crate::check_eq(error.is_timeout(), true)?;
+    let counts = stats.snapshot();
+    crate::check_eq(counts.connections_opened, 1)?;
+    crate::check_eq(counts.timeouts, 1)?;
+    crate::check_eq(counts.dns_deadlines, 0)?;
+    crate::check_eq(counts.tcp_deadlines, 0)?;
+    crate::check_eq(counts.tls_deadlines, 1)?;
+    Ok(())
+}

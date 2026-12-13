@@ -195,6 +195,15 @@ impl Resources {
                 timeouts: current
                     .timeouts
                     .saturating_sub(self.statistics_baseline.timeouts),
+                dns_deadlines: current
+                    .dns_deadlines
+                    .saturating_sub(self.statistics_baseline.dns_deadlines),
+                tcp_deadlines: current
+                    .tcp_deadlines
+                    .saturating_sub(self.statistics_baseline.tcp_deadlines),
+                tls_deadlines: current
+                    .tls_deadlines
+                    .saturating_sub(self.statistics_baseline.tls_deadlines),
                 idle_pool_evictions: current
                     .idle_pool_evictions
                     .saturating_sub(self.statistics_baseline.idle_pool_evictions),

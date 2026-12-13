@@ -54,6 +54,7 @@ pub const IDLE_TIMEOUT_RANGE: std::ops::RangeInclusive<Duration> =
     Duration::from_millis(1)..=Duration::from_secs(90);
 static NEXT_CONNECTION_ID: AtomicU64 = AtomicU64::new(1);
 
+mod deadline;
 mod dns;
 mod socket;
 type HyperTcpConnector = hyper_util::client::legacy::connect::HttpConnector<
@@ -357,6 +358,7 @@ impl HttpConnector for SdkConnector {
                 }
                 if is_network_timeout(&error) {
                     telemetry.timeout();
+                    deadline::record(&telemetry, &error);
                     ConnectorError::timeout(Box::new(error))
                 } else {
                     ConnectorError::other(Box::new(error), None)

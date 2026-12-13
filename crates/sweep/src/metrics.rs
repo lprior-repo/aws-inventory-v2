@@ -22,6 +22,9 @@ pub struct SweepMetrics {
     pub request_errors: Option<u64>,
     /// Network timeouts returned by the connector, counted per attempt.
     pub network_timeouts: Option<u64>,
+    pub dns_deadlines: Option<u64>,
+    pub tcp_deadlines: Option<u64>,
+    pub tls_deadlines: Option<u64>,
     pub connection_admission_wait_ns: Option<u64>,
     pub handshake_p99_ns: Option<u64>,
     pub connections_opened: Option<u64>,
@@ -336,6 +339,9 @@ pub(crate) fn complete(
         metrics.bytes_read = Some(transport.bytes_read);
         metrics.request_errors = Some(transport.request_errors);
         metrics.network_timeouts = Some(transport.timeouts);
+        metrics.dns_deadlines = Some(transport.dns_deadlines);
+        metrics.tcp_deadlines = Some(transport.tcp_deadlines);
+        metrics.tls_deadlines = Some(transport.tls_deadlines);
         metrics.connection_admission_wait_ns = Some(transport.connection_admission_wait_ns);
         metrics.handshake_p99_ns = Some(transport.handshake_p99_ns);
         metrics.connections_opened = Some(transport.connections_opened);

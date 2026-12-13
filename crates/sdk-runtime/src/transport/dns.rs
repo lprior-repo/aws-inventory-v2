@@ -125,6 +125,7 @@ where
         let flight_weak = Arc::downgrade(&flight);
 
         Box::pin(async move {
+            super::deadline::enter(super::deadline::Phase::Dns);
             let result = flight
                 .result
                 .get_or_init(|| async move {
@@ -160,6 +161,7 @@ where
                 })
                 .await;
 
+            super::deadline::enter(super::deadline::Phase::Tcp);
             match result {
                 Ok(addrs) => Ok(SharedAddrs {
                     addrs: Arc::clone(addrs),
