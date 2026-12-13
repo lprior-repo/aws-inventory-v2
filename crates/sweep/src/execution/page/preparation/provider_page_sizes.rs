@@ -189,19 +189,30 @@ async fn assert_ec2_cap_and_token(plan: &CallablePlan<'_>, cap: u32) -> TestResu
     let first = request_with_cursor(plan, &cursor::Cursor::default()).await?;
     let first_body = String::from_utf8_lossy(&first.body);
     let expected_cap = format!("MaxResults={cap}");
-    let assert_cap = |body: &str| {
+    let check_cap = |body: &str| -> TestResult {
         let mut fields = body
             .split('&')
             .filter(|part| part.starts_with("MaxResults="));
-        assert_eq!(fields.next(), Some(expected_cap.as_str()));
-        assert_eq!(fields.next(), None);
+        if fields.next() != Some(expected_cap.as_str()) || fields.next().is_some() {
+            return Err(format!(
+                "{} expected exactly one {expected_cap}: {body}",
+                plan.operation_name()
+            )
+            .into());
+        }
+        Ok(())
     };
-    assert_cap(&first_body);
-    assert!(
-        !first_body
-            .split('&')
-            .any(|field| field.starts_with("NextToken="))
-    );
+    check_cap(&first_body)?;
+    if first_body
+        .split('&')
+        .any(|field| field.starts_with("NextToken="))
+    {
+        return Err(format!(
+            "{} sent a token on the initial request",
+            plan.operation_name()
+        )
+        .into());
+    }
     let token = plan
         .pagination()
         .tokens
@@ -224,12 +235,17 @@ async fn assert_ec2_cap_and_token(plan: &CallablePlan<'_>, cap: u32) -> TestResu
     let resumed = cursor::Cursor::decode(Some(next.cursor.as_bytes()))?;
     let continuation = request_with_cursor(plan, &resumed).await?;
     let continuation_body = String::from_utf8_lossy(&continuation.body);
-    assert_cap(&continuation_body);
+    check_cap(&continuation_body)?;
     let mut tokens = continuation_body
         .split('&')
         .filter(|part| part.starts_with("NextToken="));
-    assert_eq!(tokens.next(), Some("NextToken=next-cursor"));
-    assert_eq!(tokens.next(), None);
+    if tokens.next() != Some("NextToken=next-cursor") || tokens.next().is_some() {
+        return Err(format!(
+            "{} did not resume with exactly one matching token",
+            plan.operation_name()
+        )
+        .into());
+    }
     Ok(())
 }
 
@@ -248,6 +264,7 @@ async fn given_ec2_page_caps_when_sdk_requests_are_captured_then_caps_and_next_t
         ("DescribeIpams", 100),
         ("DescribeIpv6Pools", 10),
         ("DescribeReplaceRootVolumeTasks", 50),
+        ("DescribeSecurityGroupRules", 1000),
         ("DescribeVerifiedAccessEndpoints", 200),
         ("DescribeVerifiedAccessGroups", 200),
     ];
