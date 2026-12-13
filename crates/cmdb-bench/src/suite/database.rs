@@ -23,8 +23,13 @@ pub(crate) async fn run(case: &Case, context: &RunContext) -> SuiteResult<Observ
         .postgres_admin
         .as_deref()
         .ok_or("PostgreSQL capability missing")?;
+    let catalog_read_started = Instant::now();
     let bytes = catalog(context)?;
+    let catalog_read_ns = elapsed(catalog_read_started)?;
+    let catalog_parse_started = Instant::now();
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let catalog_parse_ns = elapsed(catalog_parse_started)?;
+    let provision_started = Instant::now();
     let database = TestDatabase::create_registered(
         admin,
         |name| async move {
@@ -39,7 +44,12 @@ pub(crate) async fn run(case: &Case, context: &RunContext) -> SuiteResult<Observ
         },
     )
     .await?;
-    let result = run_owned(case, context, &catalog, &database).await;
+    let process_setup = ProcessSetup {
+        catalog_read_ns,
+        catalog_parse_ns,
+        database_provision_ns: elapsed(provision_started)?,
+    };
+    let result = run_owned(case, context, &catalog, &database, process_setup).await;
     let cleanup = database.finish().await;
     match (result, cleanup) {
         (Ok(value), Ok(())) => Ok(value),
@@ -56,10 +66,38 @@ async fn run_owned(
     context: &RunContext,
     catalog: &RuntimeCatalog<'_>,
     database: &TestDatabase,
+    process_setup: ProcessSetup,
 ) -> SuiteResult<Observation> {
     let ready_started = Instant::now();
     let fixture = fixture::Fixture::create(case, catalog, database).await?;
-    let result = execute(case, context, catalog, &fixture, ready_started).await;
+    let fixture_create_ns = elapsed(ready_started)?;
+    let mut result = execute(case, context, catalog, &fixture, ready_started).await;
+    if matches!(case, Case::Ready(_))
+        && let Ok(observation) = &mut result
+    {
+        observation.counters.extend([
+            ("catalog_read_time_ns".into(), process_setup.catalog_read_ns),
+            (
+                "catalog_parse_time_ns".into(),
+                process_setup.catalog_parse_ns,
+            ),
+            (
+                "database_provision_time_ns".into(),
+                process_setup.database_provision_ns,
+            ),
+            ("fixture_create_time_ns".into(), fixture_create_ns),
+            ("schema_registry_time_ns".into(), fixture.setup.registry_ns),
+            ("schema_create_time_ns".into(), fixture.setup.schema_ns),
+            (
+                "fixture_pool_open_time_ns".into(),
+                fixture.setup.pool_open_ns,
+            ),
+            (
+                "fixture_validation_time_ns".into(),
+                fixture.setup.validation_ns,
+            ),
+        ]);
+    }
     let cleanup = fixture.close().await;
     match (result, cleanup) {
         (Ok(value), Ok(())) => Ok(value),
@@ -69,6 +107,13 @@ async fn run_owned(
             Err(format!("{error}; store cleanup failed: {cleanup}").into())
         }
     }
+}
+
+#[derive(Clone, Copy)]
+struct ProcessSetup {
+    catalog_read_ns: u64,
+    catalog_parse_ns: u64,
+    database_provision_ns: u64,
 }
 
 async fn execute(

@@ -37,8 +37,7 @@ pub(super) async fn drain_work(
 ) -> Result<SweepSummary, SweepError> {
     let executor = context.bootstrap.executor;
     let slice_exhausted = std::sync::atomic::AtomicBool::new(false);
-    // Worker configuration controls standalone parallelism. Fleet work is
-    // additionally gated by its explicitly configured shared page slots.
+    // Both worker count and any configured shared page budget apply.
     let max_in_flight = shared::scheduler_width(context.page_slots);
     let workers = context
         .bootstrap

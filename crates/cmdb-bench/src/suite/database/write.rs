@@ -20,6 +20,11 @@ struct Totals {
     inserted: u64,
     changed: u64,
     deleted: u64,
+    claim_ns: u64,
+    decode_ns: u64,
+    commit_ack_ns: u64,
+    drain_ns: u64,
+    transaction_calls: u64,
     latencies: Vec<u64>,
 }
 
@@ -33,6 +38,14 @@ impl Totals {
             .bytes
             .checked_add(call.bytes)
             .ok_or("byte counter overflow")?;
+        self.commit_ack_ns = self
+            .commit_ack_ns
+            .checked_add(call.elapsed)
+            .ok_or("commit/ack duration overflow")?;
+        self.transaction_calls = self
+            .transaction_calls
+            .checked_add(1)
+            .ok_or("transaction call counter overflow")?;
         for result in call.results {
             if result.repeated_token {
                 return Err("deterministic page continuation repeated".into());
@@ -59,6 +72,15 @@ struct Call {
     results: Vec<CommitResult>,
     elapsed: u64,
     bytes: u64,
+}
+
+pub(super) struct ReadyWriteBreakdown {
+    pub work_seed_ns: u64,
+    pub claim_ns: u64,
+    pub decode_ns: u64,
+    pub commit_ack_ns: u64,
+    pub drain_ns: u64,
+    pub commit_transaction_calls: u64,
 }
 
 pub(super) async fn run(
@@ -94,6 +116,9 @@ pub(super) async fn seed(
             concurrency: shape.scopes.min(8),
             pool: 8,
         },
+        pool: 8,
+        layout: SweepLayout::PerScope,
+        tagged: true,
     };
     phase(&case, catalog, fixture, context).await?;
     Ok(())
@@ -103,7 +128,7 @@ pub(super) async fn seed_ready(
     shape: Shape,
     catalog: &RuntimeCatalog<'_>,
     fixture: &Fixture,
-) -> SuiteResult<Vec<SweepId>> {
+) -> SuiteResult<(Vec<SweepId>, ReadyWriteBreakdown)> {
     let case = WriteCase {
         shape,
         phase: Phase::Insert,
@@ -112,11 +137,27 @@ pub(super) async fn seed_ready(
             concurrency: shape.scopes.min(8),
             pool: 8,
         },
+        pool: 8,
+        layout: SweepLayout::PerScope,
+        tagged: true,
     };
+    let seed_started = Instant::now();
     let sweeps = seed_works(shape, Phase::Insert, &fixture.store).await?;
-    let (totals, _) = measured(&case, catalog, fixture, &sweeps).await?;
+    let work_seed_ns = elapsed(seed_started)?;
+    let (totals, writer_stats) = measured(&case, catalog, fixture, &sweeps).await?;
     validate_totals(&case, &totals)?;
-    Ok(sweeps)
+    Ok((
+        sweeps,
+        ReadyWriteBreakdown {
+            work_seed_ns,
+            claim_ns: totals.claim_ns,
+            decode_ns: totals.decode_ns,
+            commit_ack_ns: totals.commit_ack_ns,
+            drain_ns: totals.drain_ns,
+            commit_transaction_calls: writer_stats
+                .map_or(totals.transaction_calls, |stats| stats.commit_attempts),
+        },
+    ))
 }
 
 pub(super) async fn seed_works(
@@ -141,6 +182,35 @@ pub(super) async fn seed_works(
         .await
 }
 
+async fn seed_works_with_layout(
+    shape: Shape,
+    phase: Phase,
+    store: &PgStore,
+    layout: SweepLayout,
+) -> SuiteResult<Vec<SweepId>> {
+    if layout == SweepLayout::PerScope {
+        return seed_works(shape, phase, store).await;
+    }
+
+    let sweep = phase.pipeline().sweep(0)?;
+    let manifest_scope = data::scope_in_one_sweep(0)?;
+    store
+        .create_sweep_manifest(&sweep, manifest_scope.account().as_str())
+        .await?;
+    let works = (0..usize::from(shape.scopes))
+        .map(|index| -> SuiteResult<_> {
+            Ok(WorkSpec::new(
+                sweep.clone(),
+                data::scope_in_one_sweep(index)?,
+                None,
+                Vec::new(),
+            )?)
+        })
+        .collect::<SuiteResult<Vec<_>>>()?;
+    store.seed_works(&works).await?;
+    Ok(vec![sweep; usize::from(shape.scopes)])
+}
+
 async fn phase(
     case: &WriteCase,
     catalog: &RuntimeCatalog<'_>,
@@ -148,10 +218,14 @@ async fn phase(
     context: &RunContext,
 ) -> SuiteResult<Observation> {
     let revision = oracle::revision(&fixture.url).await?;
-    let sweeps = seed_works(case.shape, case.phase, &fixture.store).await?;
+    let sweeps =
+        seed_works_with_layout(case.shape, case.phase, &fixture.store, case.layout).await?;
     let observation = prepared(case, catalog, fixture, &sweeps).await?;
+    let mut workload = fixture.workload(case.shape, context)?;
+    workload.same_account = case.layout == SweepLayout::OneSweep;
+    workload.tagged = case.tagged;
     oracle::check(
-        &fixture.workload(case.shape, context)?,
+        &workload,
         &fixture.store,
         &sweeps,
         case.phase.pipeline(),
@@ -183,6 +257,44 @@ pub(super) async fn prepared(
             u64::from(fixture.store.config().max_connections()),
         ),
         ("copy_min_rows".into(), u64::from(case.copy_min_rows)),
+        ("postgres_pool_connections".into(), u64::from(case.pool)),
+        ("sweep_scopes".into(), u64::from(case.shape.scopes)),
+        (
+            "single_sweep".into(),
+            u64::from(case.layout == SweepLayout::OneSweep),
+        ),
+        ("tagged_writes".into(), u64::from(case.tagged)),
+        (
+            "writer_lane_count".into(),
+            match case.strategy {
+                Strategy::Buffered { lanes, .. } => u64::from(lanes),
+                _ => 0,
+            },
+        ),
+        (
+            "writer_flush_interval_us".into(),
+            match case.strategy {
+                Strategy::Buffered { flush_us, .. } => flush_us,
+                _ => 0,
+            },
+        ),
+        (
+            "writer_batch_limit_pages".into(),
+            match case.strategy {
+                Strategy::Batch { batch_pages } | Strategy::Buffered { batch_pages, .. } => {
+                    u64::from(batch_pages)
+                }
+                Strategy::Direct { .. } => 1,
+            },
+        ),
+        ("claim_time_ns".into(), totals.claim_ns),
+        ("decode_time_ns".into(), totals.decode_ns),
+        ("commit_ack_time_ns".into(), totals.commit_ack_ns),
+        ("writer_drain_time_ns".into(), totals.drain_ns),
+        (
+            "commit_transaction_calls".into(),
+            writer_stats.map_or(totals.transaction_calls, |stats| stats.commit_attempts),
+        ),
     ]);
     if let Some(stats) = writer_stats {
         add_writer_counters(&mut counters, stats);
@@ -227,6 +339,7 @@ async fn measured(
     let handle = writer.as_ref().map(Writer::handle);
     let result = rounds(case, catalog, &fixture.store, sweeps, handle.as_ref()).await;
     drop(handle);
+    let drain_started = Instant::now();
     let drained = match writer {
         Some(writer) => {
             writer.close();
@@ -234,7 +347,14 @@ async fn measured(
         }
         None => None,
     };
-    settle(result, drained)
+    let drain_ns = if drained.is_some() {
+        elapsed(drain_started)?
+    } else {
+        0
+    };
+    let (mut totals, stats) = settle(result, drained)?;
+    totals.drain_ns = drain_ns;
+    Ok((totals, stats))
 }
 
 fn settle(
@@ -266,8 +386,16 @@ async fn rounds(
     stream::iter(0..usize::from(case.shape.pages))
         .map(Ok::<_, Box<dyn std::error::Error + Send + Sync>>)
         .try_fold(Totals::default(), |mut totals, page| async move {
-            let pages = prepare_pages(case, catalog, store, sweeps, page).await?;
-            let calls = commit_round(case.strategy, pages, store, handle).await?;
+            let prepared = prepare_pages(case, catalog, store, sweeps, page).await?;
+            totals.claim_ns = totals
+                .claim_ns
+                .checked_add(prepared.claim_ns)
+                .ok_or("claim duration overflow")?;
+            totals.decode_ns = totals
+                .decode_ns
+                .checked_add(prepared.decode_ns)
+                .ok_or("decode duration overflow")?;
+            let calls = commit_round(case.strategy, prepared.pages, store, handle).await?;
             for call in calls {
                 totals.add(call)?;
             }
@@ -282,21 +410,39 @@ async fn prepare_pages(
     store: &PgStore,
     sweeps: &[SweepId],
     page: usize,
-) -> SuiteResult<Vec<BatchCommit>> {
+) -> SuiteResult<PreparedPages> {
     let plan = catalog
         .lookup("dynamodb", "ListTables")
         .ok_or("DynamoDB ListTables plan missing")?;
-    stream::iter(sweeps)
-        .map(Ok::<_, Box<dyn std::error::Error + Send + Sync>>)
-        .and_then(|sweep| async move {
-            let lease = store
-                .claim(sweep, case.phase.pipeline().timestamp(), 60_000)
-                .await?
-                .ok_or("missing benchmark lease")?;
-            build_page(case, plan, lease, page)
-        })
-        .try_collect()
-        .await
+    let mut prepared = PreparedPages {
+        pages: Vec::with_capacity(sweeps.len()),
+        claim_ns: 0,
+        decode_ns: 0,
+    };
+    for sweep in sweeps {
+        let started = Instant::now();
+        let lease = store
+            .claim(sweep, case.phase.pipeline().timestamp(), 60_000)
+            .await?
+            .ok_or("missing benchmark lease")?;
+        prepared.claim_ns = prepared
+            .claim_ns
+            .checked_add(elapsed(started)?)
+            .ok_or("claim duration overflow")?;
+        let started = Instant::now();
+        prepared.pages.push(build_page(case, plan, lease, page)?);
+        prepared.decode_ns = prepared
+            .decode_ns
+            .checked_add(elapsed(started)?)
+            .ok_or("decode duration overflow")?;
+    }
+    Ok(prepared)
+}
+
+struct PreparedPages {
+    pages: Vec<BatchCommit>,
+    claim_ns: u64,
+    decode_ns: u64,
 }
 
 fn build_page(
@@ -316,7 +462,11 @@ fn build_page(
             rows: usize::from(case.shape.rows),
         },
     )?;
-    let tags = data::tags(&observations, start, case.phase.pipeline())?;
+    let tags = if case.tagged {
+        data::tags(&observations, start, case.phase.pipeline())?
+    } else {
+        Vec::new()
+    };
     let next = page.checked_add(1).ok_or("page index overflow")?;
     let done = next == usize::from(case.shape.pages);
     let next_token = if done {
@@ -451,10 +601,21 @@ fn validate_writer(totals: &Totals, stats: WriterStats) -> SuiteResult {
 }
 
 fn add_writer_counters(counters: &mut BTreeMap<String, u64>, stats: WriterStats) {
+    let average_fill_milli = stats
+        .committed_pages
+        .checked_mul(1_000)
+        .and_then(|pages| pages.checked_div(stats.successful_batches.max(1)))
+        .unwrap_or(u64::MAX);
     counters.extend([
         ("writer_commit_attempts".into(), stats.commit_attempts),
         ("writer_batches".into(), stats.successful_batches),
         ("writer_max_batch_pages".into(), stats.max_batch_pages),
+        (
+            "writer_successful_batch_fill_milli".into(),
+            average_fill_milli,
+        ),
+        ("writer_accepted_pages".into(), stats.accepted_pages),
+        ("writer_committed_pages".into(), stats.committed_pages),
         (
             "writer_peak_reserved_payload_bytes".into(),
             stats.max_payload_bytes_reserved,

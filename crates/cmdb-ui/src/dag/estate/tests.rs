@@ -57,7 +57,7 @@ fn estate() -> Estate {
     nodes.extend(subnets);
     nodes.extend(buckets);
     Estate {
-        nodes,
+        nodes: nodes.into(),
         edges,
         ..Estate::default()
     }
@@ -72,11 +72,11 @@ fn position(model: &EstateModel, key: &str) -> [f32; 2] {
 fn layout_ignores_input_order() {
     let forward = estate();
     let mut reversed = forward.clone();
-    reversed.nodes.reverse();
+    std::sync::Arc::make_mut(&mut reversed.nodes).reverse();
     reversed.edges.reverse();
     let a = EstateModel::build(&forward);
     let b = EstateModel::build(&reversed);
-    for row in &forward.nodes {
+    for row in forward.nodes.iter() {
         assert_eq!(
             position(&a, &row.key),
             position(&b, &row.key),
@@ -243,12 +243,12 @@ fn renamed_or_retyped_resources_change_the_fingerprint() {
     let base = estate();
     assert_eq!(fingerprint(&base), fingerprint(&estate()));
     let mut renamed = estate();
-    if let Some(row) = renamed.nodes.first_mut() {
+    if let Some(row) = std::sync::Arc::make_mut(&mut renamed.nodes).first_mut() {
         row.name = "prod-vpc".to_owned();
     }
     assert_ne!(fingerprint(&renamed), fingerprint(&base));
     let mut retyped = estate();
-    if let Some(row) = retyped.nodes.first_mut() {
+    if let Some(row) = std::sync::Arc::make_mut(&mut retyped.nodes).first_mut() {
         row.kind = "AWS::EC2::TransitGateway".to_owned();
     }
     assert_ne!(fingerprint(&retyped), fingerprint(&base));
@@ -279,7 +279,7 @@ fn estates_past_the_cap_draw_the_first_rows_and_count_the_rest() {
     let last_drawn = nodes.get(MAX_ESTATE_NODES - 1).map(|row| row.key.clone());
     let first_dropped = nodes.get(MAX_ESTATE_NODES).map(|row| row.key.clone());
     let estate = Estate {
-        nodes,
+        nodes: nodes.into(),
         ..Estate::default()
     };
     let model = EstateModel::build(&estate);
@@ -332,12 +332,11 @@ fn legend_ranks_services_by_size() {
 #[test]
 fn flat_api_only_kinds_join_their_service() {
     let mut estate = estate();
-    estate.nodes.push(row(
+    std::sync::Arc::make_mut(&mut estate.nodes).push(row(
         "AWS::ApiOnly::Ec2SecurityGroupVpcAssociation",
         "sg-assoc",
     ));
-    estate
-        .nodes
+    std::sync::Arc::make_mut(&mut estate.nodes)
         .push(row("AWS::ApiOnly::EventBridgeEventBusPolicy", "bus"));
     let model = EstateModel::build(&estate);
     let legend: Vec<&str> = model.legend().iter().map(|e| e.text.as_str()).collect();
@@ -370,7 +369,7 @@ fn legend_folds_services_beyond_the_palette_into_one_grey_row() {
         })
         .collect();
     let model = EstateModel::build(&Estate {
-        nodes,
+        nodes: nodes.into(),
         ..Estate::default()
     });
     let legend = model.legend();
@@ -398,7 +397,7 @@ fn dot_labels_use_the_short_name_not_the_arn() {
         )
     };
     let model = EstateModel::build(&Estate {
-        nodes: vec![task, row("AWS::EC2::VPC", "vpc-a")],
+        nodes: vec![task, row("AWS::EC2::VPC", "vpc-a")].into(),
         ..Estate::default()
     });
     assert_eq!(model.label(0), "backstage-portal-task");

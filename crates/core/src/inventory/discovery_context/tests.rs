@@ -1,7 +1,8 @@
 use super::*;
-use crate::record::{Key, Value};
+use crate::record::{Key, Record, Value};
 use std::collections::BTreeMap;
-type TestResult = Result<(), Box<dyn std::error::Error>>;
+use std::sync::Arc;
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 fn record(text: &str, secret: &str) -> Result<Record, RecordError> {
     Record::encode(&Value::Map(BTreeMap::from([
@@ -16,6 +17,74 @@ fn projection() -> Result<ContextProjectionPlan, RecordError> {
         response: vec![path.clone()].into_boxed_slice(),
         request: vec![path].into_boxed_slice(),
     })
+}
+
+fn legacy_tree_encode(context: &DiscoveryContext) -> TestResult<Vec<u8>> {
+    let mut frames = [None; MAX_DISCOVERY_FRAMES];
+    context.fill_ordered_frames(&mut frames);
+    let frames = frames
+        .iter()
+        .take(context.depth)
+        .flatten()
+        .map(|frame| {
+            let mut fields = BTreeMap::from([
+                (
+                    Key::Field(FieldId::new(1)?),
+                    Value::Text(frame.service.as_str().to_owned()),
+                ),
+                (
+                    Key::Field(FieldId::new(2)?),
+                    Value::Text(frame.operation.as_str().to_owned()),
+                ),
+                (
+                    Key::Field(FieldId::new(3)?),
+                    Value::Int(i64::from(frame.ordinal)),
+                ),
+                (
+                    Key::Field(FieldId::new(4)?),
+                    Value::Bytes(frame.selected.as_bytes().to_vec()),
+                ),
+                (
+                    Key::Field(FieldId::new(5)?),
+                    Value::Bytes(frame.response.as_bytes().to_vec()),
+                ),
+                (
+                    Key::Field(FieldId::new(6)?),
+                    Value::Bytes(frame.request.as_bytes().to_vec()),
+                ),
+            ]);
+            if let Some(branch) = &frame.branch {
+                fields.insert(
+                    Key::Field(FieldId::new(7)?),
+                    Value::Text(branch.to_string()),
+                );
+            }
+            Ok::<_, Box<dyn std::error::Error>>(Value::Map(fields))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let root = Value::Map(BTreeMap::from([
+        (Key::Field(FieldId::new(1)?), Value::Int(1)),
+        (Key::Field(FieldId::new(2)?), Value::List(frames)),
+    ]));
+    Ok(Record::encode(&root)?.into_bytes())
+}
+
+#[test]
+fn direct_context_encoder_matches_the_previous_canonical_value_tree() -> TestResult {
+    let row = record("row", "secret")?;
+    let first = DiscoveryFrame::project(
+        ServiceId::parse("transfer")?,
+        OperationId::parse("ListServers")?,
+        23,
+        &projection()?,
+        &row,
+        &record("response", "secret")?,
+        &record("request", "secret")?,
+    )?;
+    let second = first.clone().with_branch(Some("branch_2"))?;
+    let context = DiscoveryContext::empty().push(first)?.push(second)?;
+    assert_eq!(context.encode()?, legacy_tree_encode(&context)?);
+    Ok(())
 }
 
 #[test]
@@ -52,6 +121,10 @@ fn cached_page_projection_matches_individual_frames() -> TestResult {
     )?;
     let second =
         DiscoveryFrame::project_with((service, operation, None), 1, &plan, &second_row, &cache)?;
+    assert!(Arc::ptr_eq(&first.response, &cache.response));
+    assert!(Arc::ptr_eq(&first.request, &cache.request));
+    assert!(Arc::ptr_eq(&second.response, &cache.response));
+    assert!(Arc::ptr_eq(&second.request, &cache.request));
     let actual = vec![first, second];
     assert_eq!(actual, expected);
     Ok(())
@@ -115,6 +188,46 @@ fn durable_restart_preserves_correlated_namespaces_and_all_ancestors() -> TestRe
 }
 
 #[test]
+fn sibling_contexts_share_their_immutable_ancestor_prefix() -> TestResult {
+    let plan = projection()?;
+    let request = record("request", "")?;
+    let response = record("response", "")?;
+    let ancestor = DiscoveryContext::empty().push(DiscoveryFrame::project(
+        ServiceId::parse("transfer")?,
+        OperationId::parse("ListServers")?,
+        0,
+        &plan,
+        &record("server", "")?,
+        &response,
+        &request,
+    )?)?;
+    let make_sibling = |ordinal, name| -> Result<DiscoveryContext, ContextError> {
+        let frame = DiscoveryFrame::project(
+            ServiceId::parse("transfer")?,
+            OperationId::parse("ListUsers")?,
+            ordinal,
+            &plan,
+            &record(name, "")?,
+            &response,
+            &request,
+        )?;
+        ancestor.push(frame)
+    };
+    let first = make_sibling(1, "first")?;
+    let second = make_sibling(2, "second")?;
+    let first_prefix = first.tail.as_ref().and_then(|tail| tail.previous.as_ref());
+    let second_prefix = second.tail.as_ref().and_then(|tail| tail.previous.as_ref());
+    assert!(
+        matches!((first_prefix, second_prefix), (Some(left), Some(right)) if Arc::ptr_eq(left, right))
+    );
+    assert_eq!(first.encode()?.len(), first.encoded_len()?);
+    assert_eq!(second.encode()?.len(), second.encoded_len()?);
+    assert_eq!(DiscoveryContext::decode(&first.encode()?)?, first);
+    assert_eq!(DiscoveryContext::decode(&second.encode()?)?, second);
+    Ok(())
+}
+
+#[test]
 fn branch_discriminator_distinguishes_equal_selected_rows_by_parent_and_ordinal() -> TestResult {
     let make = |ordinal, parent| -> Result<DiscoveryContext, ContextError> {
         DiscoveryContext::empty().push(DiscoveryFrame::project(
@@ -135,6 +248,11 @@ fn branch_discriminator_distinguishes_equal_selected_rows_by_parent_and_ordinal(
         make(0, "server-a")?.discriminator()?,
         make(1, "server-a")?.discriminator()?
     );
+    let context = make(7, "server-c")?;
+    let (encoded, digest) = context.encode_with_discriminator()?;
+    assert_eq!(encoded, context.encode()?);
+    assert_eq!(digest, context.discriminator()?);
+    assert_eq!(DiscoveryContext::decode(&encoded)?, context);
     Ok(())
 }
 

@@ -36,6 +36,7 @@ pub struct PreparedSweep<'a, 'catalog, C: CredentialSource> {
     started: Instant,
     account: AccountId,
     regions: Vec<Region>,
+    page_slots: Option<shared::PageSlots>,
 }
 
 impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
@@ -89,7 +90,16 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
             started,
             account,
             regions,
+            page_slots: None,
         })
+    }
+
+    /// Limit aggregate outstanding pages, counting a staged successor as a
+    /// separate page. The default leaves standalone page admission uncapped.
+    #[must_use]
+    pub fn with_page_limit(mut self, limit: std::num::NonZeroU16) -> Self {
+        self.page_slots = Some(shared::PageSlots::standalone(limit));
+        self
     }
 
     pub fn account(&self) -> &AccountId {
@@ -124,6 +134,15 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
                 "fresh collection cannot resume an earlier sweep",
             ));
         }
+        self.run_deferred_projection(store).await
+    }
+
+    /// Collect or resume when the caller will read the outbox after publication
+    /// or graph work. The caller must replace the summary's zero graph_pending.
+    pub async fn run_deferred_projection(
+        self,
+        store: &impl InventoryStore,
+    ) -> Result<SweepSummary, SweepError> {
         store.validate_runtime_catalog(self.catalog).await?;
         self.collect(store, std::future::ready(Ok(0))).await
     }
@@ -147,7 +166,8 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
                 ..Default::default()
             };
             let bootstrap = resources.bootstrap(self.catalog, &self.config, self.credentials);
-            let context = context(bootstrap, store, self.account, resources, &self.progress)?;
+            let mut context = context(bootstrap, store, self.account, resources, &self.progress)?;
+            context.page_slots = self.page_slots.as_ref();
             let mut summary = seed_and_drain(
                 &context,
                 &sweep,

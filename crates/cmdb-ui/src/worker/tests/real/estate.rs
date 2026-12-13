@@ -109,7 +109,7 @@ fn given_a_relationship_to_an_excluded_record_when_estate_is_built_then_only_edg
         let mut deployed: Vec<_> = rows.into_iter().filter(|row| row.id != "c").collect();
         deployed.sort_by(|left, right| left.id.cmp(&right.id));
         assert_eq!(listed, deployed);
-        assert_eq!(estate.nodes, deployed);
+        assert_eq!(estate.nodes.as_slice(), deployed.as_slice());
         assert_eq!((estate.excluded, estate.unclassified), (1, 0));
         let kept = ui_edge(&kept)?;
         assert!(!estate.edges.is_empty());

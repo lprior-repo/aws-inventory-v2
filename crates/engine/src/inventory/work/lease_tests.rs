@@ -96,3 +96,27 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn fanout_shares_encoded_context_and_enforces_each_child_limit() -> TestResult {
+    let parent = lease(0, 0, None)?;
+    let child = WorkSpec::new(parent.sweep().clone(), parent.scope().clone(), None, vec![])?;
+    let encoded = bytes::Bytes::from(vec![7; 1_048_576]);
+    let siblings = (0..64)
+        .map(|_| child.clone().with_shared_context(encoded.clone()))
+        .collect::<Result<Vec<_>, _>>()?;
+    assert!(
+        siblings
+            .iter()
+            .all(|work| work.context.as_ptr() == encoded.as_ptr())
+    );
+    assert_eq!(
+        siblings
+            .iter()
+            .map(|work| work.context.len())
+            .sum::<usize>(),
+        67_108_864
+    );
+    assert!(child.with_context(vec![0; 1_048_577]).is_err());
+    Ok(())
+}

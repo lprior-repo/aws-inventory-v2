@@ -182,8 +182,11 @@ impl KindMap {
     }
     pub fn bootstrap_for(&self, service: &str, operation: &str) -> Option<&BootstrapPurpose> {
         self.bootstraps
-            .iter()
-            .find(|entry| entry.service == service && entry.operation == operation)
+            .binary_search_by(|entry| {
+                (entry.service.as_str(), entry.operation.as_str()).cmp(&(service, operation))
+            })
+            .ok()
+            .and_then(|index| self.bootstraps.get(index))
             .map(|entry| &entry.purpose)
     }
     pub fn operations(&self) -> &[RuntimeOperation] {
@@ -205,7 +208,10 @@ impl KindMap {
         &self.reviewer
     }
     pub fn lookup(&self, cfn_type: &str) -> Option<&KindEntry> {
-        self.entries.iter().find(|entry| entry.cfn_type == cfn_type)
+        self.entries
+            .binary_search_by(|entry| entry.cfn_type.as_str().cmp(cfn_type))
+            .ok()
+            .and_then(|index| self.entries.get(index))
     }
 }
 

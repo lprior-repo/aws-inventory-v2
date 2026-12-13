@@ -281,13 +281,9 @@ impl Snapshot {
         mut visit: impl FnMut(RecordRef<'_>),
     ) -> Result<u64, StoreError> {
         validate_page_limit(batch)?;
-        let kinds: Vec<String> = sqlx::query_scalar(
-            "SELECT DISTINCT kind COLLATE \"C\" AS kind FROM inventory.resources ORDER BY 1",
-        )
-        .fetch_all(&mut *self.tx)
-        .await?;
+        let kinds = queries::included_kind_tables(self, include).await?;
         let mut visited = 0_u64;
-        for kind in kinds.iter().filter(|kind| include(kind)) {
+        for kind in &kinds {
             visited = visited
                 .checked_add(self.visit_kind(kind, batch, &mut visit).await?)
                 .ok_or(StoreError::StoredRow)?;

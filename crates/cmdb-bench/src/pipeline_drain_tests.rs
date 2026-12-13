@@ -52,6 +52,8 @@ async fn install_rejection_and_run(
         pages: 1,
         rows: 3,
         concurrency: 2,
+        same_account: false,
+        tagged: true,
         graph: None,
     };
     let error = run_phase(&workload, catalog, store, Phase::Initial)

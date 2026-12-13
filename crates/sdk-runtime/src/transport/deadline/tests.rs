@@ -41,7 +41,7 @@ async fn concurrent_attempts_keep_independent_phases_and_one_deadline() {
 fn wrapped_deadlines_keep_their_phase_and_os_timeouts_remain_unattributed() {
     let telemetry = Arc::new(SocketTelemetry::default());
     let stats = SharedStatistics::default();
-    stats.track_socket_telemetry(Arc::clone(&telemetry));
+    stats.track_socket_telemetry(&telemetry);
     for phase in [Phase::Dns, Phase::Tcp, Phase::Tcp] {
         let err = io::Error::other(io::Error::new(io::ErrorKind::TimedOut, phase));
         record(&telemetry, &err);
@@ -63,7 +63,7 @@ async fn stalled_tls_after_client_hello_is_counted_once_through_hyper() -> TestR
         ..HttpClientOptions::default()
     })?;
     let stats = SharedStatistics::default();
-    stats.track_socket_telemetry(Arc::clone(&client.telemetry));
+    stats.track_socket_telemetry(&client.telemetry);
     let request = HttpRequest::get(format!("https://{}/", listener.local_addr()?))?;
     let future = client.connector().call(request);
     let receive = async {

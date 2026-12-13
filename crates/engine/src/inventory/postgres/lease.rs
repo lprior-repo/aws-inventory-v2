@@ -97,18 +97,19 @@ impl PgStore {
         }
         validate_interval(now_ms, lease_ms)?;
         let mut tx = self.pool.begin().await?;
-        let mut leases = if let Some(guard) = guard {
+        let leases = if let Some(guard) = guard {
             authorize_fleet(&mut tx, sweep, guard).await?;
             claim_rows(&mut tx, sweep, lease_ms, i64::from(limit), guard).await?
         } else {
             claim::standalone_rows(&mut tx, sweep, lease_ms, i64::from(limit)).await?
         };
-        leases.sort_unstable_by(|left, right| left.scope().cmp(right.scope()));
-        if with_depth {
-            populate_depth(&mut tx, leases.first_mut()).await?;
-        }
+        let pending_depth = if with_depth && !leases.is_empty() {
+            Some(populate_depth(&mut tx, sweep).await?)
+        } else {
+            None
+        };
         tx.commit().await?;
-        Ok(leases)
+        Ok(finish_claim_batch(leases, pending_depth))
     }
 
     pub async fn claim_with_depth(
@@ -178,19 +179,22 @@ async fn claim_rows(
 
 async fn populate_depth(
     tx: &mut Transaction<'_, Postgres>,
-    lease: Option<&mut WorkLease>,
-) -> Result<(), StoreError> {
-    let Some(lease) = lease else {
-        return Ok(());
-    };
+    sweep: &SweepId,
+) -> Result<u64, StoreError> {
     let count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM work_queue WHERE sweep_id=$1 AND state IN(0,1)")
-            .bind(lease.sweep.as_str())
+            .bind(sweep.as_str())
             .fetch_one(&mut **tx)
             .await?;
-    lease.pending_work =
-        Some(u64::try_from(count).map_err(|_| StoreError::Invalid("negative queue depth"))?);
-    Ok(())
+    u64::try_from(count).map_err(|_| StoreError::Invalid("negative queue depth"))
+}
+
+fn finish_claim_batch(mut leases: Vec<WorkLease>, pending_depth: Option<u64>) -> Vec<WorkLease> {
+    leases.sort_unstable_by(|left, right| left.scope().cmp(right.scope()));
+    if let (Some(depth), Some(first)) = (pending_depth, leases.first_mut()) {
+        first.pending_work = Some(depth);
+    }
+    leases
 }
 
 // Keep validation of the legacy clock argument without using it for eligibility.

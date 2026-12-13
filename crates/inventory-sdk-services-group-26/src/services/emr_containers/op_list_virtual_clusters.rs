@@ -29,7 +29,7 @@ pub(super) fn convert_list_virtual_clusters(output: &aws_sdk_emrcontainers::oper
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.list_virtual_clusters();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[34288, 34289, 34551, 34556, 36082, 40582, 41342, 46342])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[34288, 34289, 34551, 34556, 36082, 40582, 41342, 46342])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34288).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_container_provider_id(Some(convert_string1024_537472696e6731303234_10(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34289).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_container_provider_type(Some(convert_containerprovidertype_436f6e7461696e657250726f766964657254797065_21(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34551).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_created_after(Some(convert_date_44617465_4(field_value)?)), None => builder, };

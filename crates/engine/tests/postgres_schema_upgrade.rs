@@ -224,6 +224,10 @@ async fn concurrent_reopen_does_not_deadlock_index_upgrade() -> TestResult {
             .execute(pool)
             .await?;
 
+        sqlx::query("DROP INDEX inventory.projection_drain_order")
+            .execute(pool)
+            .await?;
+
         // Both openers must converge while each index is built concurrently. A
         // blocking advisory-lock waiter retains a snapshot and deadlocks the
         // owner's CREATE INDEX CONCURRENTLY on affected PostgreSQL versions.
@@ -232,6 +236,10 @@ async fn concurrent_reopen_does_not_deadlock_index_upgrade() -> TestResult {
         })
         .await
         .map_err(|_| "concurrent schema upgrade timed out")??;
+        let valid: bool = sqlx::query_scalar(
+            "SELECT indisvalid FROM pg_index WHERE indexrelid='inventory.projection_drain_order'::regclass",
+        ).fetch_one(pool).await?;
+        assert!(valid);
         assert_preserved(pool, expected).await
     })
     .await

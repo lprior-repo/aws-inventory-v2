@@ -4,37 +4,51 @@ use super::{
 };
 use crate::{
     inventory::{OperationId, ServiceId},
-    record::{FieldId, Key, MapRef, Record, Value, ValueRef},
+    record::{FieldId, MapRef, Record, RecordError, ValueRef},
 };
-use std::collections::BTreeMap;
+use minicbor::Encoder;
 
 pub(super) fn encode(context: &DiscoveryContext) -> Result<Record, ContextError> {
-    encoded_len(context, None)?;
-    let frames = context
-        .frames
-        .iter()
-        .map(|frame| {
-            object(
-                [
-                    (1, Value::Text(frame.service.as_str().to_owned())),
-                    (2, Value::Text(frame.operation.as_str().to_owned())),
-                    (3, Value::Int(i64::from(frame.ordinal))),
-                    (4, Value::Bytes(frame.selected.as_bytes().to_vec())),
-                    (5, Value::Bytes(frame.response.as_bytes().to_vec())),
-                    (6, Value::Bytes(frame.request.as_bytes().to_vec())),
-                ]
-                .into_iter()
-                .chain(
-                    frame
-                        .branch
-                        .iter()
-                        .map(|branch| (7, Value::Text(branch.to_string()))),
-                ),
-            )
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let record = Record::encode(&object([(1, Value::Int(1)), (2, Value::List(frames))])?)?;
-    if record.as_bytes().len() > MAX_DISCOVERY_CONTEXT_BYTES {
+    let mut frames = [None; MAX_DISCOVERY_FRAMES];
+    context.fill_ordered_frames(&mut frames);
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(context.encoded_len()?)
+        .map_err(|_| RecordError::Allocation)?;
+    let mut encoder = Encoder::new(bytes);
+    macro_rules! write {
+        ($expression:expr) => {
+            $expression.map_err(|_| ContextError::Invalid)?;
+        };
+    }
+    write!(encoder.map(2));
+    write!(encoder.u32(1));
+    write!(encoder.u32(1));
+    write!(encoder.u32(2));
+    write!(encoder.array(u64::try_from(context.depth).map_err(|_| ContextError::Bounds)?));
+    for frame in frames.iter().take(context.depth).flatten() {
+        write!(encoder.map(if frame.branch.is_some() { 7 } else { 6 }));
+        write!(encoder.u32(1));
+        write!(encoder.str(frame.service.as_str()));
+        write!(encoder.u32(2));
+        write!(encoder.str(frame.operation.as_str()));
+        write!(encoder.u32(3));
+        write!(encoder.u32(frame.ordinal));
+        write!(encoder.u32(4));
+        write!(encoder.bytes(frame.selected.as_bytes()));
+        write!(encoder.u32(5));
+        write!(encoder.bytes(frame.response.as_bytes()));
+        write!(encoder.u32(6));
+        write!(encoder.bytes(frame.request.as_bytes()));
+        if let Some(branch) = &frame.branch {
+            write!(encoder.u32(7));
+            write!(encoder.str(branch));
+        }
+    }
+    let record = Record::from_bytes(encoder.into_writer())?;
+    if record.as_bytes().len() != context.encoded_len()?
+        || record.as_bytes().len() > MAX_DISCOVERY_CONTEXT_BYTES
+    {
         return Err(ContextError::Bounds);
     }
     Ok(record)
@@ -70,8 +84,8 @@ pub(super) fn decode(bytes: &[u8]) -> Result<DiscoveryContext, ContextError> {
                 ordinal: u32::try_from(ordinal).map_err(|_| ContextError::Invalid)?,
                 branch: None,
                 selected: nested(map, 4)?,
-                response: nested(map, 5)?,
-                request: nested(map, 6)?,
+                response: nested(map, 5)?.into(),
+                request: nested(map, 6)?.into(),
             }
             .with_branch(match map.get_field(FieldId::new(7)?)? {
                 None => None,
@@ -81,16 +95,13 @@ pub(super) fn decode(bytes: &[u8]) -> Result<DiscoveryContext, ContextError> {
         );
         Ok::<_, ContextError>(frames)
     })?;
-    Ok(DiscoveryContext { frames })
+    frames
+        .into_iter()
+        .try_fold(DiscoveryContext::empty(), |context, frame| {
+            context.push(frame)
+        })
 }
 
-fn object(fields: impl IntoIterator<Item = (u32, Value)>) -> Result<Value, ContextError> {
-    fields
-        .into_iter()
-        .map(|(id, value)| Ok((Key::Field(FieldId::new(id)?), value)))
-        .collect::<Result<BTreeMap<_, _>, ContextError>>()
-        .map(Value::Map)
-}
 fn field(map: MapRef<'_>, id: u32) -> Result<ValueRef<'_>, ContextError> {
     map.get_field(FieldId::new(id)?)?
         .ok_or(ContextError::Invalid)
@@ -114,58 +125,62 @@ fn only(map: MapRef<'_>, ids: &[u32]) -> Result<(), ContextError> {
     })
 }
 
-pub(super) fn encoded_len(
+pub(super) fn pushed_encoded_len(
     context: &DiscoveryContext,
-    additional: Option<&DiscoveryFrame>,
+    frame: &DiscoveryFrame,
 ) -> Result<usize, ContextError> {
     let count = context
-        .frames
-        .len()
-        .checked_add(usize::from(additional.is_some()))
+        .depth
+        .checked_add(1)
+        .filter(|count| *count <= MAX_DISCOVERY_FRAMES)
         .ok_or(ContextError::Bounds)?;
-    if count > MAX_DISCOVERY_FRAMES {
-        return Err(ContextError::Bounds);
-    }
-    let count_len = u64::try_from(count).map_err(|_| ContextError::Bounds)?;
-    let initial = 4_usize
-        .checked_add(argument_len(count_len))
+    let previous_header = 4_usize
+        .checked_add(argument_len(
+            u64::try_from(context.depth).map_err(|_| ContextError::Bounds)?,
+        ))
         .ok_or(ContextError::Bounds)?;
+    let next_header = 4_usize
+        .checked_add(argument_len(
+            u64::try_from(count).map_err(|_| ContextError::Bounds)?,
+        ))
+        .ok_or(ContextError::Bounds)?;
+    let additional = frame_encoded_len(frame)?;
     context
-        .frames
-        .iter()
-        .chain(additional)
-        .try_fold(initial, |total, frame| {
-            let initial = total
-                .checked_add(7)
-                .and_then(|size| size.checked_add(argument_len(u64::from(frame.ordinal))))
-                .ok_or(ContextError::Bounds)?;
-            let initial = if let Some(branch) = &frame.branch {
-                let branch_len = branch.len();
-                let branch_arg_len = u64::try_from(branch_len).map_err(|_| ContextError::Bounds)?;
-                initial
-                    .checked_add(1)
-                    .and_then(|size| size.checked_add(argument_len(branch_arg_len)))
-                    .and_then(|size| size.checked_add(branch_len))
-                    .ok_or(ContextError::Bounds)?
-            } else {
-                initial
-            };
-            [
-                frame.service.as_str().len(),
-                frame.operation.as_str().len(),
-                frame.selected.as_bytes().len(),
-                frame.response.as_bytes().len(),
-                frame.request.as_bytes().len(),
-            ]
-            .into_iter()
-            .try_fold(initial, |size, length| {
-                let length_arg_len = u64::try_from(length).map_err(|_| ContextError::Bounds)?;
-                size.checked_add(argument_len(length_arg_len))
-                    .and_then(|size| size.checked_add(length))
-                    .filter(|size| *size <= MAX_DISCOVERY_CONTEXT_BYTES)
-                    .ok_or(ContextError::Bounds)
-            })
-        })
+        .encoded_len
+        .checked_sub(previous_header)
+        .and_then(|size| size.checked_add(next_header))
+        .and_then(|size| size.checked_add(additional))
+        .filter(|size| *size <= MAX_DISCOVERY_CONTEXT_BYTES)
+        .ok_or(ContextError::Bounds)
+}
+
+fn frame_encoded_len(frame: &DiscoveryFrame) -> Result<usize, ContextError> {
+    let mut total = 7_usize
+        .checked_add(argument_len(u64::from(frame.ordinal)))
+        .ok_or(ContextError::Bounds)?;
+    if let Some(branch) = &frame.branch {
+        let branch_len = u64::try_from(branch.len()).map_err(|_| ContextError::Bounds)?;
+        total = total
+            .checked_add(1)
+            .and_then(|size| size.checked_add(argument_len(branch_len)))
+            .and_then(|size| size.checked_add(branch.len()))
+            .ok_or(ContextError::Bounds)?;
+    }
+    [
+        frame.service.as_str().len(),
+        frame.operation.as_str().len(),
+        frame.selected.as_bytes().len(),
+        frame.response.as_bytes().len(),
+        frame.request.as_bytes().len(),
+    ]
+    .into_iter()
+    .try_fold(total, |size, length| {
+        let length = u64::try_from(length).map_err(|_| ContextError::Bounds)?;
+        size.checked_add(argument_len(length))
+            .and_then(|size| size.checked_add(usize::try_from(length).ok()?))
+            .filter(|size| *size <= MAX_DISCOVERY_CONTEXT_BYTES)
+            .ok_or(ContextError::Bounds)
+    })
 }
 
 fn argument_len(value: u64) -> usize {

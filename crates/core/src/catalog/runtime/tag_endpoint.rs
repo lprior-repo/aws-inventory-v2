@@ -1,5 +1,5 @@
 use super::TagPlan;
-use crate::record::FieldId;
+use crate::{inventory::Kind, record::FieldId};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TagEndpointPlan {
@@ -11,6 +11,14 @@ pub struct TagEndpointPlan {
 pub struct TagEndpointParentPlan {
     pub operation: Box<str>,
     pub request: Option<TagEndpointRequestPlan>,
+    /// Kinds emitted by the validated parent plan, including all reviewed variants.
+    pub(crate) accepted_kinds: Box<[Kind]>,
+}
+
+impl TagEndpointParentPlan {
+    pub fn accepts_kind(&self, kind: &Kind) -> bool {
+        self.accepted_kinds.binary_search(kind).is_ok()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

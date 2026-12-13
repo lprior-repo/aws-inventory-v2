@@ -1,12 +1,14 @@
 use super::*;
 use inventory_core::catalog::runtime::{TagEndpointParentPlan, TagEndpointRequestPlan};
+use inventory_core::record::ContentHash;
 
 pub(in crate::execution::page) struct ChildContext<'a, 'catalog> {
     pub parent_plan: &'a CallablePlan<'catalog>,
     pub plan: &'a CallablePlan<'catalog>,
     pub request: &'a Record,
     pub sweep: &'a SweepId,
-    pub discovery: &'a [u8],
+    pub discovery: &'a bytes::Bytes,
+    pub discovery_digest: ContentHash,
     pub branch: Option<&'a ExecutionBranch>,
 }
 
@@ -115,7 +117,7 @@ fn make_child(
     let scope = child_scope(context, parent)?;
     let bindings = input::merge_input(&base, &fields)?.into_bytes();
     WorkSpec::new(context.sweep.clone(), scope, None, bindings)?
-        .with_context(context.discovery.to_vec())
+        .with_shared_context(context.discovery.clone())
         .map_err(SweepError::from)
 }
 
@@ -134,18 +136,16 @@ fn child_scope(
         Some(branch) => scope.with_branch(branch.discriminator.clone())?,
         None => scope,
     };
-    discovery_scope(scope, context.discovery)
+    discovery_scope(scope, context.discovery, context.discovery_digest)
 }
 
-fn discovery_scope(scope: ScopeKey, bytes: &[u8]) -> Result<ScopeKey, SweepError> {
+fn discovery_scope(
+    scope: ScopeKey,
+    bytes: &[u8],
+    digest: ContentHash,
+) -> Result<ScopeKey, SweepError> {
     if bytes.is_empty() {
         return Ok(scope);
     }
-    let discovery = DiscoveryContext::decode(bytes)
-        .map_err(|_| SweepError::Operation("tag work discovery context is invalid"))?;
-    Ok(scope.with_context(
-        discovery.discriminator().map_err(|_| {
-            SweepError::Operation("tag work discovery context cannot be identified")
-        })?,
-    ))
+    Ok(scope.with_context(digest))
 }

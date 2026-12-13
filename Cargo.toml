@@ -9,6 +9,7 @@ license = "MIT"
 rust-version = "1.100"
 
 [workspace.dependencies]
+hashbrown = { version = "0.17.1", default-features = false }
 inventory-core = { path = "crates/core" }
 inventory-engine = { path = "crates/engine" }
 inventory-graph = { path = "crates/graph-store" }

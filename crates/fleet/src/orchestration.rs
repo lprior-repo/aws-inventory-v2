@@ -99,8 +99,9 @@ pub async fn run(
     if let Some(error) = failure {
         return Err(error);
     }
+    accounts.sort_unstable_by(|left, right| left.account.cmp(&right.account));
     let mut report =
-        FleetReport::from_settled_accounts(plan, shard, selected, started, totals, accounts);
+        FleetReport::from_ordered_accounts(plan, shard, selected, started, totals, accounts);
     report.transport = runner.transport_report();
     report.aws_limits = runner.aws_limits_report();
     report.aws_limits.sort_unstable_by(|left, right| {

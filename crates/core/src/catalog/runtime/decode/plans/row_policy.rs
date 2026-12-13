@@ -1,3 +1,4 @@
+use super::metadata::IndexedFields;
 use super::{CallablePlan, PlanParts, RuntimeCatalogError, metadata, tags};
 use crate::{
     catalog::{
@@ -7,11 +8,11 @@ use crate::{
             RowPolicyPlan, RowPredicatePlan, RowValueType,
         },
     },
-    record::{FieldId, MapRef, ValueRef},
+    record::{FieldId, ValueRef},
 };
 
-pub(super) fn read(fields: MapRef<'_>) -> Result<RowPolicyPlan, RuntimeCatalogError> {
-    let Some(value) = fields.get_field(FieldId::new(22)?)? else {
+pub(super) fn read(fields: &IndexedFields<'_, 27>) -> Result<RowPolicyPlan, RuntimeCatalogError> {
+    let Some(value) = fields.get(22)? else {
         return Ok(RowPolicyPlan::default());
     };
     read_value(value)

@@ -322,7 +322,7 @@ impl HttpConnector for SdkConnector {
         let idle = factory.permits.as_ref().map(|_| Arc::clone(&self.idle));
         HttpConnectorFuture::new(async move {
             if let Some(stats) = request.extension::<SharedStatistics>() {
-                stats.track_socket_telemetry(Arc::clone(&telemetry));
+                stats.track_socket_telemetry(&telemetry);
             }
             let mut request = request
                 .try_into_http1x()

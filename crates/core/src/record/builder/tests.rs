@@ -105,6 +105,39 @@ fn builder_rejects_invalid_contexts_and_stays_terminal() -> TestResult {
 }
 
 #[test]
+fn wide_maps_use_bounded_key_membership_after_the_small_map_path() -> TestResult {
+    let mut builder = builder(16_384, 4096, 1)?;
+    builder.begin_map(None)?;
+    for id in 1..=2048 {
+        builder.scalar(Some(KeyRef::Field(FieldId::new(id)?)), ValueRef::Null)?;
+    }
+    let comparisons = builder
+        .frames
+        .last()
+        .ok_or("root map frame absent")?
+        .comparisons;
+    assert!(comparisons <= 512, "wide map compared {comparisons} keys");
+    builder.end()?;
+    assert!(builder.finish().is_ok());
+    Ok(())
+}
+
+#[test]
+fn wide_map_membership_still_rejects_a_duplicate_key() -> TestResult {
+    let mut builder = builder(256, 128, 1)?;
+    builder.begin_map(None)?;
+    for id in 1..=40 {
+        builder.scalar(Some(KeyRef::Field(FieldId::new(id)?)), ValueRef::Null)?;
+    }
+    assert!(matches!(
+        builder.scalar(Some(KeyRef::Field(FieldId::new(1)?)), ValueRef::Bool(true)),
+        Err(BuildError::State("duplicate map key"))
+    ));
+    assert!(builder.finish().is_err());
+    Ok(())
+}
+
+#[test]
 fn second_root_and_unmatched_or_unfinished_containers_are_rejected() -> TestResult {
     let mut second = builder(32, 4, 2)?;
     second.begin_map(None)?;

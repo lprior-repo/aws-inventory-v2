@@ -503,7 +503,7 @@ async fn deterministic_connector_covers_protocol_and_network_outcomes() -> TestR
     let timeout_error = stalled.await.err().ok_or("stalled TCP did not time out")?;
     let stats = SharedStatistics::default();
     let telemetry = Arc::new(SocketTelemetry::default());
-    stats.track_socket_telemetry(Arc::clone(&telemetry));
+    stats.track_socket_telemetry(&telemetry);
     super::deadline::record(&telemetry, &timeout_error);
     let counts = stats.snapshot();
     crate::check_eq(counts.tcp_deadlines, 1)?;
@@ -519,6 +519,15 @@ async fn deterministic_connector_covers_protocol_and_network_outcomes() -> TestR
             .as_ref()
             .is_some_and(|permits| permits.available_permits() == 1),
         "network timeout leaked its reserved permit",
+    )?;
+    let rejected = stalled_connector
+        .call("http://fake.test/".parse()?)
+        .await
+        .err()
+        .ok_or("a timed-out origin unexpectedly connected")?;
+    ensure(
+        super::is_origin_circuit_open(&rejected),
+        "network timeout did not open the circuit",
     )
 }
 

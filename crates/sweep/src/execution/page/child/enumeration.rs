@@ -1,12 +1,14 @@
 use super::*;
 use crate::input::empty_record;
+use inventory_core::record::ContentHash;
 
 pub(super) fn child_for_row(
     context: &Context<'_, '_>,
     child: &CallablePlan<'_>,
     row: &RowContext<'_>,
     branch: Option<&ExecutionBranch>,
-    discovery: &[u8],
+    discovery: &bytes::Bytes,
+    discovery_digest: ContentHash,
     budget: &mut PageContextBudget,
 ) -> Result<Option<WorkSpec>, SweepError> {
     let binding_row = row.bindings();
@@ -32,7 +34,16 @@ pub(super) fn child_for_row(
         FieldResolution::Ready(fields) => fields,
     };
     budget.charge(discovery.len())?;
-    make_child(context, child, row, branch, fields, discovery).map(Some)
+    make_child(
+        context,
+        child,
+        row,
+        branch,
+        fields,
+        discovery,
+        discovery_digest,
+    )
+    .map(Some)
 }
 
 pub(crate) fn eligible(
@@ -98,17 +109,18 @@ fn make_child(
     row: &RowContext<'_>,
     branch: Option<&ExecutionBranch>,
     fields: Vec<input::InputField>,
-    discovery: &[u8],
+    discovery: &bytes::Bytes,
+    discovery_digest: ContentHash,
 ) -> Result<WorkSpec, SweepError> {
     let region = child_region(
         branch.map_or(plan.scope(), |branch| branch.scope),
         row.scope.region(),
         context.home,
     );
-    let scope = scope_for_row(context, plan, row, branch, region)?;
+    let scope = scope_for_row(context, plan, row, branch, region, discovery_digest)?;
     let bindings = input::merge_input(&empty_record()?, &fields)?.into_bytes();
     WorkSpec::new(context.sweep.clone(), scope, None, bindings)?
-        .with_context(discovery.to_vec())
+        .with_shared_context(discovery.clone())
         .map_err(SweepError::from)
 }
 
@@ -118,6 +130,7 @@ fn scope_for_row(
     row: &RowContext<'_>,
     branch: Option<&ExecutionBranch>,
     region: Region,
+    discovery_digest: ContentHash,
 ) -> Result<ScopeKey, SweepError> {
     let mut scope = ScopeKey::new(
         context.account.clone(),
@@ -129,9 +142,5 @@ fn scope_for_row(
     if let Some(branch) = branch.map(|branch| branch.discriminator.as_str()) {
         scope = scope.with_branch(branch.to_owned())?;
     }
-    Ok(scope.with_context(
-        row.ancestry
-            .discriminator()
-            .map_err(|_| SweepError::Operation("discovery context digest failed"))?,
-    ))
+    Ok(scope.with_context(discovery_digest))
 }

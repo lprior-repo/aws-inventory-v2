@@ -44,6 +44,13 @@ pub struct Claim {
     epoch: i64,
 }
 
+#[derive(Clone, Debug)]
+pub enum ClaimProgress {
+    Claimed(Claim),
+    Retired,
+    Idle,
+}
+
 impl ControlStore {
     /// Creates additive control tables in the inventory schema. Database URLs
     /// are parsed without including their secrets in returned error messages.

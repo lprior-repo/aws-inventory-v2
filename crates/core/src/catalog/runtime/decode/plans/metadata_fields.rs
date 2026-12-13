@@ -3,22 +3,21 @@ use super::*;
 pub(super) fn endpoint(
     map_value: crate::record::MapRef<'_>,
 ) -> Result<EndpointTemplate, RuntimeCatalogError> {
-    let url = metadata::text(map_value, 1)?;
-    let signing_region = metadata::text(map_value, 2)?;
-    let signing_name = metadata::text(map_value, 3)?;
-    let class = match metadata::integer(map_value, 4)? {
+    let fields = metadata::IndexedFields::<6>::new(map_value)?;
+    let url = fields.text(1)?;
+    let signing_region = fields.text(2)?;
+    let signing_name = fields.text(3)?;
+    let class = match fields.integer(4)? {
         0 => EndpointClass::Global,
         1 => EndpointClass::Regional,
         _ => return Err(RuntimeCatalogError::Capability),
     };
-    let path_mode = match metadata::integer(map_value, 5)? {
+    let path_mode = match fields.integer(5)? {
         0 => EndpointPathMode::Standard,
         1 => EndpointPathMode::S3,
         _ => return Err(RuntimeCatalogError::Capability),
     };
-    let exceptions: Box<[EndpointException]> = match map_value
-        .get_field(crate::record::FieldId::new(6)?)?
-    {
+    let exceptions: Box<[EndpointException]> = match fields.get(6)? {
         None | Some(ValueRef::Null) => Box::default(),
         Some(value) => {
             metadata::bounded(list_value(value)?, endpoint_exception, metadata::MAX_ITEMS)?.into()
@@ -31,7 +30,7 @@ pub(super) fn endpoint(
     {
         return Err(RuntimeCatalogError::Capability);
     }
-    metadata::only_fields(map_value, &[1, 2, 3, 4, 5, 6])?;
+    fields.only_fields(&[1, 2, 3, 4, 5, 6])?;
     let regional_marker = url.contains("{region}") || signing_region.contains("{region}");
     if (!url.starts_with("https://") && !url.starts_with("http://"))
         || (class == EndpointClass::Regional) != regional_marker
@@ -49,15 +48,15 @@ pub(super) fn endpoint(
 }
 
 fn endpoint_exception(value: ValueRef<'_>) -> Result<EndpointException, RuntimeCatalogError> {
-    let fields = map(value)?;
-    let region = match metadata::text(fields, 1)?.as_str() {
+    let fields = metadata::IndexedFields::<4>::new(map(value)?)?;
+    let region = match fields.text(1)?.as_str() {
         "aws-global" => "-".to_owned(),
         other => other.to_owned(),
     };
-    let url = metadata::text(fields, 2)?;
-    let signing_name = metadata::text(fields, 3)?;
-    let signing_region = metadata::text(fields, 4)?;
-    metadata::only_fields(fields, &[1, 2, 3, 4])?;
+    let url = fields.text(2)?;
+    let signing_name = fields.text(3)?;
+    let signing_region = fields.text(4)?;
+    fields.only_fields(&[1, 2, 3, 4])?;
     let region_valid = region == "-" || crate::inventory::RegionId::parse(&region).is_ok();
     if !region_valid
         || !(url.starts_with("https://") || url.starts_with("http://"))
@@ -76,46 +75,51 @@ fn endpoint_exception(value: ValueRef<'_>) -> Result<EndpointException, RuntimeC
 pub(super) fn review(
     map_value: crate::record::MapRef<'_>,
 ) -> Result<ReviewProvenance, RuntimeCatalogError> {
+    let fields = metadata::IndexedFields::<8>::new(map_value)?;
     let review = ReviewProvenance {
-        source: metadata::text(map_value, 1)?,
-        reviewer: metadata::text(map_value, 2)?,
-        reviewed_on: metadata::text(map_value, 3)?,
-        tool_version: metadata::text(map_value, 4)?,
+        source: fields.text(1)?,
+        reviewer: fields.text(2)?,
+        reviewed_on: fields.text(3)?,
+        tool_version: fields.text(4)?,
         evidence: ReviewEvidence {
-            machine_reviewed: metadata::flag(map_value, 5)?,
-            manually_reviewed: metadata::flag(map_value, 6)?,
-            fixture_tested: metadata::flag(map_value, 7)?,
-            emulator_tested: metadata::flag(map_value, 8)?,
+            machine_reviewed: flag(fields.integer(5)?)?,
+            manually_reviewed: flag(fields.integer(6)?)?,
+            fixture_tested: flag(fields.integer(7)?)?,
+            emulator_tested: flag(fields.integer(8)?)?,
         },
     };
-    metadata::only_fields(map_value, &[1, 2, 3, 4, 5, 6, 7, 8])?;
+    fields.only_fields(&[1, 2, 3, 4, 5, 6, 7, 8])?;
     Ok(review)
 }
 
 pub(super) fn purpose(
     map_value: crate::record::MapRef<'_>,
 ) -> Result<PlanPurpose, RuntimeCatalogError> {
-    match metadata::integer(map_value, 1)? {
+    let fields = metadata::IndexedFields::<4>::new(map_value)?;
+    match fields.integer(1)? {
         0 => {
-            metadata::only_fields(map_value, &[1])?;
+            fields.only_fields(&[1])?;
             Ok(PlanPurpose::Enumeration)
         }
         1 => {
-            metadata::only_fields(map_value, &[1, 2])?;
+            fields.only_fields(&[1, 2])?;
             Ok(PlanPurpose::AccountIdentity {
-                account_path: metadata::id_path(metadata::list(map_value, 2)?)?,
+                account_path: metadata::id_path(fields.list(2)?)?,
             })
         }
         2 => {
-            metadata::only_fields(map_value, &[1, 2, 3, 4])?;
+            fields.only_fields(&[1, 2, 3, 4])?;
             Ok(PlanPurpose::RegionDiscovery {
-                regions_path: metadata::id_path(metadata::list(map_value, 2)?)?,
-                region_name_path: metadata::id_path(metadata::list(map_value, 3)?)?,
-                opt_in_status_path: metadata::optional_id_path(map_value, 4)?,
+                regions_path: metadata::id_path(fields.list(2)?)?,
+                region_name_path: metadata::id_path(fields.list(3)?)?,
+                opt_in_status_path: match fields.get(4)? {
+                    None | Some(ValueRef::Null) => None,
+                    Some(value) => Some(metadata::id_path(list_value(value)?)?),
+                },
             })
         }
         4 => {
-            metadata::only_fields(map_value, &[1])?;
+            fields.only_fields(&[1])?;
             Ok(PlanPurpose::EndpointDiscovery)
         }
         _ => Err(RuntimeCatalogError::Capability),
@@ -131,6 +135,14 @@ pub(super) fn protocol(value: i64) -> Result<RuntimeProtocol, RuntimeCatalogErro
         4 => Ok(RuntimeProtocol::Ec2Query),
         5 => Ok(RuntimeProtocol::RestJson1),
         6 => Ok(RuntimeProtocol::RestXml),
+        _ => Err(RuntimeCatalogError::Capability),
+    }
+}
+
+fn flag(value: i64) -> Result<bool, RuntimeCatalogError> {
+    match value {
+        0 => Ok(false),
+        1 => Ok(true),
         _ => Err(RuntimeCatalogError::Capability),
     }
 }

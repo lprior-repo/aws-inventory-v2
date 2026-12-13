@@ -60,6 +60,22 @@ pub(crate) enum Phase {
     Replay,
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SweepLayout {
+    PerScope,
+    OneSweep,
+}
+
+impl SweepLayout {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::PerScope => "per-scope-sweeps",
+            Self::OneSweep => "one-sweep",
+        }
+    }
+}
+
 impl Phase {
     pub fn name(self) -> &'static str {
         match self {
@@ -108,11 +124,11 @@ impl Strategy {
             } => format!("buffered-c{concurrency}-l{lanes}-b{batch_pages}-f{flush_us}"),
         }
     }
-    pub fn pool(self) -> u32 {
+    pub fn pool(self) -> u16 {
         match self {
-            Self::Direct { pool, .. } => u32::from(pool),
+            Self::Direct { pool, .. } => pool,
             Self::Batch { .. } => 1,
-            Self::Buffered { lanes, .. } => u32::from(lanes).saturating_add(2),
+            Self::Buffered { lanes, .. } => u16::from(lanes).saturating_add(2),
         }
     }
     pub fn validate(self, shape: Shape) -> SuiteResult {
@@ -154,6 +170,9 @@ pub(crate) struct WriteCase {
     pub phase: Phase,
     pub strategy: Strategy,
     pub copy_min_rows: u16,
+    pub pool: u16,
+    pub layout: SweepLayout,
+    pub tagged: bool,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -324,8 +343,11 @@ impl Case {
         shape.validate()?;
         match self {
             Self::Write(case) => {
-                if case.copy_min_rows == 0 {
-                    return Err("COPY threshold must be positive".into());
+                if case.copy_min_rows == 0 || !(1..=64).contains(&case.pool) {
+                    return Err("COPY threshold or PostgreSQL pool size is outside bounds".into());
+                }
+                if matches!(case.strategy, Strategy::Direct { pool, .. } if pool != case.pool) {
+                    return Err("direct writer and database pool sizes disagree".into());
                 }
                 if shape.resources()? == 0 && case.phase != Phase::Insert {
                     return Err("update/replay benchmark needs initial resources".into());
@@ -378,9 +400,9 @@ impl Case {
     pub(crate) fn metadata(&self) -> CaseMetadata {
         let (id, description, timing) = match self {
             Self::Write(case) => (
-                format!("write-{}-{}-{}-copy{}", case.phase.name(), case.shape.id(), case.strategy.id(), case.copy_min_rows),
+                format!("write-{}-{}-{}-pool{}-{}-{}-copy{}", case.phase.name(), case.shape.id(), case.strategy.id(), case.pool, case.layout.name(), if case.tagged { "tagged" } else { "untagged" }, case.copy_min_rows),
                 "Production claims, typed record decode, paginated durable commits and final scope completion; bytes count logical variable-length input payload".to_owned(),
-                "after work seeding through all acknowledgements and buffered-worker drain; schema/setup/oracles excluded; latency samples are page calls or atomic batch calls"),
+                "after work seeding through all acknowledgements and buffered-worker drain; schema/setup/oracles excluded; claim, decode, commit and drain component times are reported; latency samples are page calls or atomic batch calls"),
             Self::Read(case) => (
                 format!("read-{}-{}-page{}-{}-{}", case.access.name(), case.shape.id(), case.page_rows, case.state.name(), case.filter.name()),
                 "Production reader with a bounded repeatable-read keyset cursor and exact ordered-content oracle".to_owned(),

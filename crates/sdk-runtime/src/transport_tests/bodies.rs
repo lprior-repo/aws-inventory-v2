@@ -119,7 +119,14 @@ async fn concatenated_gzip_members_are_all_decoded_and_bounded() -> TestResult {
     let mut concatenated = first.finish()?;
     concatenated.extend(second.finish()?);
 
-    let mut valid = response(SdkBody::from(Bytes::from(concatenated.clone())))?;
+    // Split gzip headers and trailers across body frames to exercise streaming decode.
+    let frames = futures_util::stream::iter(
+        concatenated
+            .clone()
+            .into_iter()
+            .map(|byte| Ok::<_, std::io::Error>(http_body::Frame::data(Bytes::from(vec![byte])))),
+    );
+    let mut valid = response(SdkBody::from_body_1_x(StreamBody::new(frames)))?;
     valid.headers_mut().try_insert(CONTENT_ENCODING, "gzip")?;
     let decoded = super::decode_gzip_response(valid, 6)
         .await

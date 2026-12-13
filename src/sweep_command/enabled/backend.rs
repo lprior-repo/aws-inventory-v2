@@ -51,7 +51,7 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
     let selected = if options.services.is_empty() {
         None
     } else {
-        match RuntimeCatalog::clone(full_catalog).select_services(&options.services) {
+        match full_catalog.selected_services(&options.services) {
             Ok(catalog) => Some(catalog),
             Err(error) => {
                 eprintln!("invalid --service: {error}");
@@ -197,15 +197,19 @@ async fn collect(
     _cancel: &CancellationToken,
     _phase_origin: std::time::Instant,
 ) -> Result<std::process::ExitCode> {
+    let prepared = match options.max_in_flight_pages {
+        Some(limit) => prepared.with_page_limit(limit),
+        None => prepared,
+    };
     #[cfg(feature = "memory-shadow")]
     if options.memory_shadow {
         return collect_memory_shadow(store, options, prepared, _cancel, _phase_origin).await;
     }
     let summary = if options.direct_page_commits {
-        prepared.run(store.as_ref()).await?
+        prepared.run_deferred_projection(store.as_ref()).await?
     } else {
         let writer = Writer::start(Arc::clone(store), WriterOptions::standalone())?;
-        let result = prepared.run(&writer.handle()).await;
+        let result = prepared.run_deferred_projection(&writer.handle()).await;
         // Even cancellation can leave accepted work behind a dropped ticket.
         // Join both lanes before reporting the sweep or closing the pool.
         let drained = writer.drain(Duration::from_secs(30)).await?;

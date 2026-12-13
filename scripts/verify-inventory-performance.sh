@@ -6,6 +6,30 @@ cd "$(dirname "$0")/.."
 export PROPTEST_CASES=1024
 export INVENTORY_TEST_PG_STAT_STATEMENTS=1
 
+# Run these lanes separately from correctness checks. Prepare both binaries
+# from release builds with matching dependencies, features and catalog inputs.
+# --paired BASELINE_CMDB_BENCH NEW_RESULT_DIRECTORY
+# --emulator RELEASE_COLLECTOR RESULT_FILE
+case ${1:-} in
+    --paired)
+        [[ $# == 3 && -x $2 && ! -e $3 ]] || { echo "Expected a baseline executable and a new result directory" >&2; exit 2; }
+        mkdir -p "$3"
+        bench=(cargo run --release --locked -p cmdb-bench --no-default-features --)
+        inputs=(suite run --profile smoke --family cpu,network --seed 20261213 --workers 2 --warmup 2 --samples 7)
+        "$2" "${inputs[@]}" --out "$3/baseline"
+        "${bench[@]}" "${inputs[@]}" --out "$3/candidate"
+        # Comparison rejects incomplete coverage or incompatible provenance.
+        exec "${bench[@]}" suite compare --baseline "$3/baseline/report.json" \
+            --candidate "$3/candidate/report.json" --min-samples 7 --out "$3/comparison"
+        ;;
+    --emulator)
+        [[ $# == 3 && -x $2 && ! -e $3 ]] || { echo "Expected a release collector and a new result file" >&2; exit 2; }
+        exec cargo run --release --locked -p cmdb-bench --no-default-features --features collector -- \
+            sweep --collector "$2" --profile full --build release --runs 3 \
+            --proxy rps=3000,latency_ms=0 --gate performance --out "$3"
+        ;;
+esac
+
 if [[ ${1:-} == --fixture ]]; then
     : "${INVENTORY_POSTGRES_URL:?Missing disposable PostgreSQL fixture}"
     cargo test --locked -p inventory-sdk-runtime

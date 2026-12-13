@@ -33,7 +33,8 @@ pub(super) async fn enrich_graph(
 
 pub(super) enum PreparedRefresh {
     Reclassified(Box<(Deployed, WorkerEvent)>),
-    Reloaded(Vec<Row>),
+    /// The stored revision includes all displayed row metadata and is unchanged.
+    Unchanged,
 }
 
 /// Apply a refresh only after the runner accepts its page revision.
@@ -48,17 +49,15 @@ pub(super) fn apply_refresh(
             state.deployed = deployed;
             Some(estate)
         }
-        Ok(PreparedRefresh::Reloaded(rows)) => {
-            state.deployed.replace_rows(rows);
-            None
-        }
+        Ok(PreparedRefresh::Unchanged) => None,
         Err(error) => {
-            state.page = PageState::new(filter, None);
+            state.page = PageState::new(filter, None, 0, 0);
             return (database_error(error), None);
         }
     };
-    let (rows, total, next) = page_of(&state.deployed, &filter, 0);
-    state.page = PageState::new(filter, next);
+    let (rows, total, next) = first_page(&state.deployed, &filter);
+    let sent = u64::try_from(rows.len()).unwrap_or(u64::MAX);
+    state.page = PageState::new(filter, next, total, sent);
     (
         WorkerEvent::Snapshot {
             counts: state.deployed.counts(),
@@ -107,11 +106,7 @@ pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefre
         if stale {
             reclassify(&mut snapshot, state.deployment, revision).await
         } else {
-            state
-                .deployed
-                .read_rows(&mut snapshot)
-                .await
-                .map(PreparedRefresh::Reloaded)
+            Ok(PreparedRefresh::Unchanged)
         }
     })
     .await;
@@ -138,6 +133,7 @@ async fn reclassify(
 
 /// Up to one page of deployed rows matching `filter`, starting at `offset`,
 /// with the number matching and the offset of the next page.
+#[cfg(test)]
 pub(super) fn page_of(
     deployed: &Deployed,
     filter: &Filter,
@@ -156,12 +152,52 @@ pub(super) fn page_of(
     (rows, total, (end < matching).then_some(end))
 }
 
+/// Builds the first page while counting matches, recording the source position
+/// of the first matching row that was not returned.
+fn first_page(deployed: &Deployed, filter: &Filter) -> (Vec<Row>, u64, Option<usize>) {
+    let mut rows = Vec::new();
+    let mut matching = 0_usize;
+    let mut next = None;
+    for (source, row) in deployed.matching_indexed(filter, 0) {
+        matching = matching.saturating_add(1);
+        if rows.len() < PAGE_LIMIT {
+            rows.push(row.clone());
+        } else if next.is_none() {
+            next = Some(source);
+        }
+    }
+    (rows, u64::try_from(matching).unwrap_or(u64::MAX), next)
+}
+
+/// Loads from the first matching source row that has not yet been sent. One
+/// additional match is inspected to determine whether another page remains.
+fn following_page(
+    deployed: &Deployed,
+    filter: &Filter,
+    source: usize,
+    remaining: u64,
+) -> (Vec<Row>, Option<usize>) {
+    let mut rows = Vec::new();
+    let mut next = None;
+    let page_size = usize::try_from(remaining.min(PAGE_LIMIT as u64)).unwrap_or(PAGE_LIMIT);
+    for (source, row) in deployed.matching_indexed(filter, source) {
+        if rows.len() == page_size {
+            if remaining > u64::try_from(page_size).unwrap_or(u64::MAX) {
+                next = Some(source);
+            }
+            break;
+        }
+        rows.push(row.clone());
+    }
+    (rows, next)
+}
+
 /// Answers with the page after the one the last refresh or load-more sent for
 /// `filter`. Stale requests (other filter or exhausted pages) are answered with
 /// an error and never advance the page.
 pub(super) fn load_more(state: &mut WorkerState, filter: Filter) -> WorkerEvent {
-    let offset = match (state.page.next, state.page.filter == filter) {
-        (Some(offset), true) => offset,
+    let source = match (state.page.next, state.page.filter == filter) {
+        (Some(source), true) => source,
         _ => {
             return WorkerEvent::PageMore {
                 filter,
@@ -171,7 +207,12 @@ pub(super) fn load_more(state: &mut WorkerState, filter: Filter) -> WorkerEvent 
             };
         }
     };
-    let (rows, _, next) = page_of(&state.deployed, &filter, offset);
+    let remaining = state.page.total.saturating_sub(state.page.sent);
+    let (rows, next) = following_page(&state.deployed, &filter, source, remaining);
+    state.page.sent = state
+        .page
+        .sent
+        .saturating_add(u64::try_from(rows.len()).unwrap_or(u64::MAX));
     state.page.next = next;
     WorkerEvent::PageMore {
         filter,
@@ -221,4 +262,57 @@ pub(super) async fn query_graph(state: &mut WorkerState, node: Option<GraphNode>
         Err(_) => Some("Database snapshot detail query timed out after 2 seconds".to_owned()),
     };
     WorkerEvent::Graph { graph, error }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(index: usize, matches: bool) -> Row {
+        Row {
+            account: "111111111111".to_owned(),
+            region: "us-east-1".to_owned(),
+            kind: "AWS::EC2::Instance".to_owned(),
+            id: format!("i-{index:05}"),
+            name: if matches {
+                "keep".to_owned()
+            } else {
+                "skip".to_owned()
+            },
+            ..Row::default()
+        }
+    }
+
+    #[test]
+    fn source_cursor_pages_sparse_matches_once_and_in_order() {
+        let mut deployed = Deployed::default();
+        deployed.replace_rows((0..1201).map(|index| row(index, index % 2 == 0)).collect());
+        let filter = Filter {
+            query: "keep".to_owned(),
+            ..Filter::default()
+        };
+
+        let (first, total, next) = first_page(&deployed, &filter);
+        assert_eq!((first.len(), total, next), (PAGE_LIMIT, 601, Some(1000)));
+        let (last, next) = following_page(&deployed, &filter, next.unwrap_or(usize::MAX), 101);
+        assert_eq!((last.len(), next), (101, None));
+        let ids: Vec<_> = first
+            .iter()
+            .chain(&last)
+            .map(|row| row.id.as_str())
+            .collect();
+        assert_eq!(ids.len(), 601);
+        assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
+    fn source_cursor_does_not_offer_an_empty_page_at_the_boundary() {
+        let mut deployed = Deployed::default();
+        deployed.replace_rows((0..PAGE_LIMIT).map(|index| row(index, true)).collect());
+        let (rows, total, next) = first_page(&deployed, &Filter::default());
+        assert_eq!(
+            (rows.len(), total, next),
+            (PAGE_LIMIT, PAGE_LIMIT as u64, None)
+        );
+    }
 }

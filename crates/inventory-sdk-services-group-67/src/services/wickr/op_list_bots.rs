@@ -27,7 +27,7 @@ pub(super) fn convert_list_bots(output: &aws_sdk_wickr::operation::list_bots::Li
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.list_bots();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[35743, 37826, 40582, 41241, 41342, 45888, 45891, 46358, 48405])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[35743, 37826, 40582, 41241, 41342, 45888, 45891, 46358, 48405])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35743).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_display_name(Some(convert_genericstring_47656e65726963537472696e67_13(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(37826).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_group_id(Some(convert_genericstring_47656e65726963537472696e67_13(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40582).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_max_results(Some(convert_integer_496e7465676572_7(field_value)?)), None => builder, };

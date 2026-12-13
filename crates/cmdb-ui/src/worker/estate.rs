@@ -3,7 +3,7 @@
 //! these; AWS-provided catalog entries, settings and unrecognised records are
 //! counted but never listed.
 
-use super::projection::{graph_node_key, row_from_row};
+use super::projection::row_from_row;
 use crate::dag::estate::layout::MAX_ESTATE_NODES;
 use crate::data::{Counts, Edge, Estate, Filter, Row};
 use cmdb_view::DatabaseSnapshot;
@@ -49,7 +49,7 @@ pub(super) struct Deployed {
     /// Set when the rule cannot run at all, so nothing is shown (fail closed).
     unavailable: Option<&'static str>,
     /// Deployed rows as of the last refresh, in table order.
-    rows: Vec<Row>,
+    rows: std::sync::Arc<Vec<Row>>,
 }
 
 impl Deployed {
@@ -62,7 +62,7 @@ impl Deployed {
         let mut accounts = BTreeSet::new();
         let mut regions = BTreeSet::new();
         let mut services = BTreeSet::new();
-        for row in &self.rows {
+        for row in self.rows.iter() {
             accounts.insert(row.account.as_str());
             regions.insert(row.region.as_str());
             services.insert(row.kind.split("::").nth(1).unwrap_or_default());
@@ -101,18 +101,20 @@ impl Deployed {
             return Ok(unavailable(UNREADABLE_CATALOG));
         };
         let mut evidence = Evidence::default();
-        let mut unobserved: HashSet<RecordId> = HashSet::new();
+        let mut unobserved: Vec<RecordId> = Vec::new();
         snapshot
             .visit_records_where(RECORD_BATCH, Evidence::observes, |record| {
                 let stored = stored(&record);
                 if evidence.observe(stored, catalog).is_err() {
-                    unobserved.insert(
+                    unobserved.push(
                         [record.account, record.region, record.kind, record.id].map(str::to_owned),
                     );
                 }
             })
             .await
             .map_err(|error| error.to_string())?;
+        unobserved.sort_unstable();
+        unobserved.dedup();
         let mut pass = Self {
             revision: Some(revision),
             ..Self::default()
@@ -121,12 +123,19 @@ impl Deployed {
         snapshot
             .visit_records(RECORD_BATCH, |record| {
                 let parts = [record.account, record.region, record.kind, record.id];
-                let result =
-                    if !unobserved.is_empty() && unobserved.contains(&parts.map(str::to_owned)) {
-                        None
-                    } else {
-                        rule(stored(&record), catalog, &evidence).ok()
-                    };
+                let result = if unobserved
+                    .binary_search_by(|identity| {
+                        identity
+                            .iter()
+                            .map(String::as_str)
+                            .cmp(parts.iter().copied())
+                    })
+                    .is_ok()
+                {
+                    None
+                } else {
+                    rule(stored(&record), catalog, &evidence).ok()
+                };
                 pass.tally(result, parts, &mut invalid);
             })
             .await
@@ -168,7 +177,7 @@ impl Deployed {
                 .rows_for_keys(keys)
                 .await
                 .map_err(|error| error.to_string())?;
-            for row in &stored {
+            for row in stored {
                 rows.push(row_from_row(row)?);
             }
         }
@@ -184,7 +193,7 @@ impl Deployed {
     }
 
     pub(super) fn replace_rows(&mut self, rows: Vec<Row>) {
-        self.rows = rows;
+        self.rows = std::sync::Arc::new(rows);
     }
 
     /// The deployed resources and the recorded connections between drawn dots.
@@ -194,7 +203,7 @@ impl Deployed {
             return (Estate::default(), Some(reason.to_owned()));
         }
         let mut estate = Estate {
-            nodes: self.rows.clone(),
+            nodes: std::sync::Arc::clone(&self.rows),
             edges: Vec::new(),
             excluded: self.excluded,
             unclassified: self.unclassified,
@@ -235,6 +244,7 @@ impl Deployed {
     }
 
     /// Deployed rows matching `filter`, in table order.
+    #[cfg(test)]
     pub(super) fn matching<'a>(&'a self, filter: &'a Filter) -> impl Iterator<Item = &'a Row> {
         let mut text = String::new();
         let mut query = filter.query.clone();
@@ -243,10 +253,27 @@ impl Deployed {
             .iter()
             .filter(move |row| matches(row, filter, &query, &mut text))
     }
+
+    /// Matching rows and their original source positions, starting at `start`.
+    pub(super) fn matching_indexed<'a>(
+        &'a self,
+        filter: &'a Filter,
+        start: usize,
+    ) -> impl Iterator<Item = (usize, &'a Row)> {
+        let mut text = String::new();
+        let mut query = filter.query.clone();
+        query.make_ascii_lowercase();
+        self.rows
+            .iter()
+            .enumerate()
+            .skip(start)
+            .filter(move |(_, row)| matches(row, filter, &query, &mut text))
+    }
 }
 
 struct Connections<'a> {
-    drawn: HashMap<&'a str, usize>,
+    drawn: HashMap<(&'a str, &'a str, &'a str, &'a str), usize>,
+    row_keys: Vec<&'a str>,
     seen: HashSet<(usize, usize)>,
     edges: &'a mut Vec<Edge>,
     truncated: bool,
@@ -260,7 +287,22 @@ impl<'a> Connections<'a> {
                 .iter()
                 .take(MAX_ESTATE_NODES)
                 .enumerate()
-                .map(|(index, row)| (row.key.as_str(), index))
+                .map(|(index, row)| {
+                    (
+                        (
+                            row.account.as_str(),
+                            row.region.as_str(),
+                            row.kind.as_str(),
+                            row.id.as_str(),
+                        ),
+                        index,
+                    )
+                })
+                .collect(),
+            row_keys: rows
+                .iter()
+                .take(MAX_ESTATE_NODES)
+                .map(|row| row.key.as_str())
                 .collect(),
             seen: HashSet::new(),
             edges,
@@ -270,15 +312,29 @@ impl<'a> Connections<'a> {
     }
 
     fn record(&mut self, from: &GraphNode, to: &GraphNode, label: &str, provenance: &str) -> bool {
-        let keys = graph_node_key(from).and_then(|from| graph_node_key(to).map(|to| (from, to)));
-        let (from, to) = match keys {
-            Ok(keys) => keys,
-            Err(error) => {
-                self.error = Some(error);
-                return false;
-            }
-        };
-        let (Some(&a), Some(&b)) = (self.drawn.get(from.as_str()), self.drawn.get(to.as_str()))
+        // Validate both identities before checking visibility so malformed
+        // undrawn endpoints keep producing the same error.
+        if let Err(error) = from.resource_key().map_err(|error| error.to_string()) {
+            self.error = Some(error);
+            return false;
+        }
+        if let Err(error) = to.resource_key().map_err(|error| error.to_string()) {
+            self.error = Some(error);
+            return false;
+        }
+        let from_identity = (
+            from.account.as_str(),
+            from.region.as_str(),
+            from.kind.as_str(),
+            from.id.as_str(),
+        );
+        let to_identity = (
+            to.account.as_str(),
+            to.region.as_str(),
+            to.kind.as_str(),
+            to.id.as_str(),
+        );
+        let (Some(&a), Some(&b)) = (self.drawn.get(&from_identity), self.drawn.get(&to_identity))
         else {
             return true;
         };
@@ -290,8 +346,8 @@ impl<'a> Connections<'a> {
             return false;
         }
         self.edges.push(Edge {
-            from,
-            to,
+            from: self.row_keys[a].to_owned(),
+            to: self.row_keys[b].to_owned(),
             label: label.to_owned(),
             provenance: provenance.to_owned(),
         });

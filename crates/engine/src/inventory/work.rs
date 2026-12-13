@@ -39,7 +39,7 @@ pub struct WorkSpec {
     scope: ScopeKey,
     pub(in crate::inventory) token: Option<Vec<u8>>,
     pub(in crate::inventory) bindings: Vec<u8>,
-    pub(in crate::inventory) context: Vec<u8>,
+    pub(in crate::inventory) context: bytes::Bytes,
     pub(in crate::inventory) scope_member: Option<ResourceId>,
     pub(in crate::inventory) region_unavailable: bool,
     early_start: bool,
@@ -74,7 +74,7 @@ impl WorkSpec {
             scope,
             token,
             bindings,
-            context: Vec::new(),
+            context: bytes::Bytes::new(),
             scope_member: None,
             region_unavailable: false,
             early_start: false,
@@ -103,7 +103,13 @@ impl WorkSpec {
         self.region_unavailable
     }
 
-    pub fn with_context(mut self, context: Vec<u8>) -> Result<Self, StoreError> {
+    pub fn with_context(self, context: Vec<u8>) -> Result<Self, StoreError> {
+        self.with_shared_context(context.into())
+    }
+
+    /// Children may share one immutable encoding. Every child is still charged
+    /// its full logical length for admission and persistence.
+    pub fn with_shared_context(mut self, context: bytes::Bytes) -> Result<Self, StoreError> {
         if context.len() > 1_048_576 {
             return Err(StoreError::Invalid("work discovery context exceeds bounds"));
         }
@@ -152,11 +158,19 @@ impl WorkSpec {
 pub(crate) struct LeasePayload {
     scope: ScopeKey,
     bindings: Vec<u8>,
-    context: Vec<u8>,
+    context: bytes::Bytes,
 }
 
 impl LeasePayload {
     pub(crate) fn shared(scope: ScopeKey, bindings: Vec<u8>, context: Vec<u8>) -> Arc<Self> {
+        Self::from_shared_context(scope, bindings, context.into())
+    }
+
+    pub(crate) fn from_shared_context(
+        scope: ScopeKey,
+        bindings: Vec<u8>,
+        context: bytes::Bytes,
+    ) -> Arc<Self> {
         Arc::new(Self {
             scope,
             bindings,

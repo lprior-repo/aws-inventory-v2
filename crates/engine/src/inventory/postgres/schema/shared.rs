@@ -32,6 +32,7 @@ pub(super) const TABLES: &[&str] = &[
     "CREATE INDEX work_queue_ready ON inventory.work_queue(sweep_id,state,last_complete,scope_key)",
     super::extensions::ACCOUNT_INDEX,
     super::extensions::PENDING_INDEX,
+    super::extensions::OUTBOX_DRAIN_INDEX,
     super::extensions::PENDING_ORDER_INDEX,
     super::extensions::DISPERSED_INDEX,
     "CREATE INDEX scope_outcomes_complete ON inventory.scope_outcomes(scope_key,outcome,observed_at)",

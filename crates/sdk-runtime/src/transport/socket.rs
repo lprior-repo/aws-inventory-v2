@@ -320,18 +320,33 @@ pub(super) fn is_network_timeout(error: &(dyn std::error::Error + 'static)) -> b
         })
 }
 
-#[derive(Clone, Copy)]
-struct OriginCircuit {
-    open_until: Instant,
-    probe_lease_until: Option<Instant>,
+const MAX_FAILED_ORIGINS: usize = 4096;
+
+#[derive(Default)]
+struct Failures {
+    until: HashMap<Arc<str>, Instant>,
+    by_expiry: std::collections::BTreeSet<(Instant, Arc<str>)>,
 }
 
-/// Per-origin connect failure circuit. After a connect times out or is refused, the origin
-/// fails fast for `ORIGIN_FAILURE_COOLDOWN`; then a single probe connect is admitted at a
-/// time, its lease lasting one connect timeout.
+impl Failures {
+    fn remove(&mut self, origin: &str) {
+        if let Some((name, until)) = self.until.remove_entry(origin) {
+            self.by_expiry.remove(&(until, name));
+        }
+    }
+
+    fn insert(&mut self, origin: Arc<str>, until: Instant) {
+        self.by_expiry.insert((until, Arc::clone(&origin)));
+        self.until.insert(origin, until);
+    }
+}
+
+/// A failed origin stays closed to new attempts until its cooldown expires.
+/// A single probe then advances the deadline for the duration of its lease.
+/// Uncapped transport bypasses the registry entirely.
 #[derive(Default)]
 pub(super) struct OriginCircuits {
-    origins: Mutex<HashMap<Box<str>, OriginCircuit>>,
+    origins: Mutex<Failures>,
 }
 
 impl OriginCircuits {
@@ -341,25 +356,45 @@ impl OriginCircuits {
         now: Instant,
         probe_lease: Duration,
     ) -> io::Result<()> {
-        let mut origins = lock(&self.origins);
-        let Some(circuit) = origins.get_mut(origin) else {
+        let mut failures = lock(&self.origins);
+        let Some((name, until)) = failures.until.get_key_value(origin) else {
             return Ok(());
         };
-        if now < circuit.open_until || circuit.probe_lease_until.is_some_and(|lease| now < lease) {
+        if now < *until {
             return Err(io::Error::other(OriginCircuitOpen));
         }
-        circuit.probe_lease_until = Some(now.checked_add(probe_lease).unwrap_or(now));
+        let name = Arc::clone(name);
+        failures.remove(origin);
+        failures.insert(name, now.checked_add(probe_lease).unwrap_or(now));
         Ok(())
     }
 
     pub(super) fn record_failure(&self, origin: &str, now: Instant) {
-        lock(&self.origins).insert(
-            origin.into(),
-            OriginCircuit {
-                open_until: now.checked_add(ORIGIN_FAILURE_COOLDOWN).unwrap_or(now),
-                probe_lease_until: None,
-            },
-        );
+        let mut failures = lock(&self.origins);
+        failures.remove(origin);
+        // Retain expired entries for another cooldown so returning origins
+        // normally get a single probe. Never evict a live cooldown or probe.
+        for _ in 0..8 {
+            let Some((until, _)) = failures.by_expiry.first() else {
+                break;
+            };
+            if *until > now
+                || (failures.until.len() < MAX_FAILED_ORIGINS
+                    && now.duration_since(*until) < ORIGIN_FAILURE_COOLDOWN)
+            {
+                break;
+            }
+            if let Some((_, name)) = failures.by_expiry.pop_first() {
+                failures.until.remove(&name);
+            }
+        }
+        // At saturation additional distinct failures remain uncached.
+        if failures.until.len() < MAX_FAILED_ORIGINS {
+            failures.insert(
+                origin.into(),
+                now.checked_add(ORIGIN_FAILURE_COOLDOWN).unwrap_or(now),
+            );
+        }
     }
 
     pub(super) fn record_success(&self, origin: &str) {
@@ -373,8 +408,35 @@ impl OriginCircuits {
 
     #[cfg(test)]
     pub(super) fn is_empty(&self) -> bool {
-        lock(&self.origins).is_empty()
+        lock(&self.origins).until.is_empty()
     }
+}
+
+#[cfg(test)]
+#[test]
+fn failed_origin_churn_is_bounded_and_preserves_live_probes() -> io::Result<()> {
+    let registry = OriginCircuits::default();
+    let now = Instant::now();
+    for index in 0..10_000 {
+        registry.record_failure(&index.to_string(), now);
+    }
+    let check = |expected| {
+        let failures = lock(&registry.origins);
+        assert_eq!(failures.until.len(), expected);
+        assert_eq!(failures.by_expiry.len(), expected);
+    };
+    check(MAX_FAILED_ORIGINS);
+    assert!(registry.admit("0", now, Duration::from_secs(1)).is_err());
+    let later = now + ORIGIN_FAILURE_COOLDOWN;
+    registry.admit("0", later, Duration::from_secs(3))?;
+    registry.record_failure("new", later);
+    check(MAX_FAILED_ORIGINS);
+    assert!(registry.admit("0", later, Duration::from_secs(3)).is_err());
+    registry.record_failure("other", later + ORIGIN_FAILURE_COOLDOWN);
+    check(MAX_FAILED_ORIGINS - 7);
+    registry.record_success("other");
+    check(MAX_FAILED_ORIGINS - 8);
+    Ok(())
 }
 
 #[derive(Clone)]
@@ -474,7 +536,12 @@ where
                     }
                     return Err(error);
                 }
-                Err(phase) => return Err(io::Error::new(io::ErrorKind::TimedOut, phase)),
+                Err(phase) => {
+                    if let Some(origin) = origin.as_deref() {
+                        origins.record_failure(origin, Instant::now());
+                    }
+                    return Err(io::Error::new(io::ErrorKind::TimedOut, phase));
+                }
             };
             let connected = connection.connected();
             let mut extras = Extensions::new();

@@ -6,6 +6,7 @@ use crate::{
     catalog::runtime::{ContextProjectionPlan, ContextSource},
     record::{ContentHash, Exclusions, FieldId, Record, RecordError, ValueRef},
 };
+use std::sync::Arc;
 
 pub const MAX_DISCOVERY_FRAMES: usize = 32;
 pub const MAX_DISCOVERY_CONTEXT_BYTES: usize = 1_048_576;
@@ -31,14 +32,14 @@ pub struct DiscoveryFrame {
     ordinal: u32,
     branch: Option<Box<str>>,
     selected: Record,
-    response: Record,
-    request: Record,
+    response: Arc<Record>,
+    request: Arc<Record>,
 }
 
 #[derive(Clone, Debug)]
 pub struct DiscoveryProjection {
-    response: Record,
-    request: Record,
+    response: Arc<Record>,
+    request: Arc<Record>,
 }
 
 impl DiscoveryFrame {
@@ -60,8 +61,8 @@ impl DiscoveryFrame {
             ordinal,
             branch: None,
             selected: projection::project(selected, &plan.selected)?,
-            response: projection::project(response, &plan.response)?,
-            request: projection::project(request, &plan.request)?,
+            response: Arc::new(projection::project(response, &plan.response)?),
+            request: Arc::new(projection::project(request, &plan.request)?),
         }
         .with_branch(source.2)?;
         let projection = DiscoveryProjection {
@@ -105,8 +106,8 @@ impl DiscoveryFrame {
             ordinal,
             branch: None,
             selected: projection::project(selected, &plan.selected)?,
-            response: projection::project(response, &plan.response)?,
-            request: projection::project(request, &plan.request)?,
+            response: Arc::new(projection::project(response, &plan.response)?),
+            request: Arc::new(projection::project(request, &plan.request)?),
         })
     }
 
@@ -125,9 +126,27 @@ impl DiscoveryFrame {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiscoveryContext {
-    frames: Vec<DiscoveryFrame>,
+    tail: Option<Arc<FrameNode>>,
+    depth: usize,
+    encoded_len: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FrameNode {
+    previous: Option<Arc<FrameNode>>,
+    frame: DiscoveryFrame,
+}
+
+impl Default for DiscoveryContext {
+    fn default() -> Self {
+        Self {
+            tail: None,
+            depth: 0,
+            encoded_len: 5,
+        }
+    }
 }
 
 impl DiscoveryContext {
@@ -147,25 +166,55 @@ impl DiscoveryContext {
     }
 
     pub fn encoded_len(&self) -> Result<usize, ContextError> {
-        codec::encoded_len(self, None)
+        Ok(self.encoded_len)
     }
 
     pub fn pushed_encoded_len(&self, frame: &DiscoveryFrame) -> Result<usize, ContextError> {
-        codec::encoded_len(self, Some(frame))
+        codec::pushed_encoded_len(self, frame)
     }
 
     pub fn push(&self, frame: DiscoveryFrame) -> Result<Self, ContextError> {
-        self.pushed_encoded_len(&frame)?;
-        let mut frames = self.frames.clone();
-        frames.push(frame);
-        let context = Self { frames };
-        Ok(context)
+        self.push_checked(frame).map(|(context, _)| context)
+    }
+
+    /// Adds a frame and returns its already validated serialized length.
+    pub fn push_checked(&self, frame: DiscoveryFrame) -> Result<(Self, usize), ContextError> {
+        let encoded_len = self.pushed_encoded_len(&frame)?;
+        let depth = self.depth.checked_add(1).ok_or(ContextError::Bounds)?;
+        Ok((
+            Self {
+                tail: Some(Arc::new(FrameNode {
+                    previous: self.tail.clone(),
+                    frame,
+                })),
+                depth,
+                encoded_len,
+            },
+            encoded_len,
+        ))
+    }
+
+    pub(super) fn fill_ordered_frames<'a>(
+        &'a self,
+        frames: &mut [Option<&'a DiscoveryFrame>; MAX_DISCOVERY_FRAMES],
+    ) {
+        let mut current = self.tail.as_deref();
+        let mut index = self.depth;
+        while let Some(node) = current {
+            index -= 1;
+            frames[index] = Some(&node.frame);
+            current = node.previous.as_deref();
+        }
     }
 
     pub fn discriminator(&self) -> Result<ContentHash, ContextError> {
-        codec::encode(self)?
-            .content_hash(&Exclusions::default())
-            .map_err(ContextError::from)
+        self.encode_with_discriminator().map(|(_, digest)| digest)
+    }
+
+    pub fn encode_with_discriminator(&self) -> Result<(Vec<u8>, ContentHash), ContextError> {
+        let record = codec::encode(self)?;
+        let digest = record.content_hash(&Exclusions::default())?;
+        Ok((record.into_bytes(), digest))
     }
 
     pub fn value<'a>(
@@ -175,9 +224,15 @@ impl DiscoveryContext {
         source: ContextSource,
         path: &[FieldId],
     ) -> Result<Option<ValueRef<'a>>, ContextError> {
-        let frame = self.frames.iter().rev().find(|frame| {
-            frame.service.as_str() == service && frame.operation.as_str() == operation
-        });
+        let mut current = self.tail.as_deref();
+        let frame = loop {
+            let Some(node) = current else { break None };
+            let frame = &node.frame;
+            if frame.service.as_str() == service && frame.operation.as_str() == operation {
+                break Some(frame);
+            }
+            current = node.previous.as_deref();
+        };
         let Some(frame) = frame else { return Ok(None) };
         let record = match source {
             ContextSource::SelectedItem => &frame.selected,
@@ -195,11 +250,19 @@ impl DiscoveryContext {
         source: ContextSource,
         path: &[FieldId],
     ) -> Result<Option<ValueRef<'a>>, ContextError> {
-        let Some(frame) = self.frames.iter().rev().find(|frame| {
-            frame.service.as_str() == service
+        let mut current = self.tail.as_deref();
+        let frame = loop {
+            let Some(node) = current else { break None };
+            let frame = &node.frame;
+            if frame.service.as_str() == service
                 && frame.operation.as_str() == operation
                 && frame.branch.as_deref() == Some(branch)
-        }) else {
+            {
+                break Some(frame);
+            }
+            current = node.previous.as_deref();
+        };
+        let Some(frame) = frame else {
             return Ok(None);
         };
         let record = match source {

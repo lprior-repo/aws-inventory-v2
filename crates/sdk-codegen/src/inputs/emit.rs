@@ -41,9 +41,7 @@ pub fn emit_input_setters(
     } else {
         emit_support(&input.method, has_document, converters)?
     };
-    let allowed_ids = field_ids(&input.fields);
-    let validation =
-        format!("inventory_sdk_runtime::operation_input_fields(&input, &[{allowed_ids}])?");
+    let validation = input_validation(&input.fields);
     let setter_source = if input.fields.is_empty() {
         format!("{validation};")
     } else {
@@ -217,6 +215,21 @@ fn reachable_shapes<'a>(
         Some(error) => Err(error),
         None => Ok(reachable),
     }
+}
+
+fn input_validation(fields: &[FieldModel]) -> String {
+    if fields.len() < 8 {
+        let ids = field_ids(fields);
+        return format!("inventory_sdk_runtime::operation_input_fields(&input, &[{ids}])?");
+    }
+    let mut ids = fields.iter().map(|field| field.id).collect::<Vec<_>>();
+    ids.sort_unstable();
+    let ids = ids
+        .into_iter()
+        .map(|id| id.to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("inventory_sdk_runtime::operation_input_fields_sorted(&input, &[{ids}])?")
 }
 
 fn field_ids(fields: &[FieldModel]) -> String {

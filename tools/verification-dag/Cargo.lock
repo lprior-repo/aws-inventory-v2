@@ -511,6 +511,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "regex",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

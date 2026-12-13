@@ -40,6 +40,11 @@ pub(super) const RESOURCE_CURSOR_INDEX: &str = "CREATE INDEX IF NOT EXISTS resou
 pub(super) const EDGE_ENDPOINT_ORDER_INDEX: &str = "CREATE INDEX IF NOT EXISTS edges_to_ordered_endpoint \
      ON inventory.edges(to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\",from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\")";
 
+// Rebuilds first, then revision order. Keep the potentially wide key out
+// of the index. PostgreSQL incrementally sorts ties by resource_key.
+pub(super) const OUTBOX_DRAIN_INDEX: &str = "CREATE INDEX IF NOT EXISTS projection_drain_order \
+     ON inventory.projection_outbox(full_rebuild DESC,revision)";
+
 // Inspect additive migrations in one round trip on normal opens. A missing or
 // invalid cursor index is not ready and is repaired with concurrent DDL below.
 const READY: &str = "SELECT \
@@ -64,6 +69,8 @@ const READY: &str = "SELECT \
     WHERE indexrelid=to_regclass('inventory.resources_cursor_order')),false), \
     COALESCE((SELECT indisvalid FROM pg_index \
     WHERE indexrelid=to_regclass('inventory.edges_to_ordered_endpoint')),false), \
+    COALESCE((SELECT indisvalid FROM pg_index \
+    WHERE indexrelid=to_regclass('inventory.projection_drain_order')),false), \
     NOT EXISTS(SELECT 1 FROM inventory.kind_schemas s WHERE NOT EXISTS( \
         SELECT 1 FROM pg_class c WHERE c.relnamespace='inventory'::regnamespace \
         AND c.relname=s.table_name::name AND c.relkind='r')) AS kinds_ready, \
@@ -80,9 +87,11 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
         dispersed_ready,
         cursor_ready,
         edge_order_ready,
+        drain_ready,
         kinds_ready,
         authority_ready,
-    ): (bool, bool, bool, bool, bool, bool, bool) = sqlx::query_as(READY).fetch_one(pool).await?;
+    ): (bool, bool, bool, bool, bool, bool, bool, bool) =
+        sqlx::query_as(READY).fetch_one(pool).await?;
     // A definition without its physical table may represent lost inventory.
     // Never silently replace it with an empty table or publish this schema.
     if !kinds_ready {
@@ -121,6 +130,15 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
             "inventory.edges_to_ordered_endpoint",
             "CREATE INDEX CONCURRENTLY edges_to_ordered_endpoint ON inventory.edges(to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\",from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\")",
             "DROP INDEX CONCURRENTLY inventory.edges_to_ordered_endpoint",
+        )
+        .await?;
+    }
+    if !drain_ready {
+        ensure_concurrent_index(
+            pool,
+            "inventory.projection_drain_order",
+            "CREATE INDEX CONCURRENTLY projection_drain_order ON inventory.projection_outbox(full_rebuild DESC,revision)",
+            "DROP INDEX CONCURRENTLY inventory.projection_drain_order",
         )
         .await?;
     }

@@ -27,6 +27,7 @@ struct Inner {
     options: CredentialCacheOptions,
     cache: cache::Cache,
     refresh: tokio::sync::Semaphore,
+    published: tokio::sync::Notify,
     admission: tokio::sync::Semaphore,
 }
 
@@ -90,6 +91,7 @@ impl ProfileCredentials {
                 options,
                 cache: cache::Cache::default(),
                 refresh: tokio::sync::Semaphore::new(1),
+                published: tokio::sync::Notify::new(),
                 admission: tokio::sync::Semaphore::new(options.max_refresh_waiters),
             }),
         })
@@ -147,10 +149,30 @@ impl ProfileCredentials {
         let deadline = Instant::now()
             .checked_add(self.inner.options.resolve_timeout)
             .ok_or(CredentialError::InvalidCacheOptions)?;
-        let _refresh = timeout_at(deadline, self.inner.refresh.acquire())
-            .await
-            .map_err(|_| CredentialError::Timeout)?
-            .map_err(|_| CredentialError::CacheUnavailable)?;
+        // The semaphore elects a replacement if a provider future is cancelled.
+        // On publication, all admitted followers can read the result in parallel
+        // without passing the refresh permit down the entire queue.
+        let acquire = self.inner.refresh.acquire();
+        tokio::pin!(acquire);
+        let refresh = timeout_at(deadline, async {
+            tokio::select! {
+                biased;
+                () = self.inner.published.notified() => {
+                    if self.inner.cache.read(cache::Now::capture(), |_| ())?.is_some() {
+                        return Ok(None);
+                    }
+                    acquire.await
+                }
+                permit = &mut acquire => permit,
+            }
+            .map(Some)
+            .map_err(|_| CredentialError::CacheUnavailable)
+        })
+        .await
+        .map_err(|_| CredentialError::Timeout)??;
+        if refresh.is_none() {
+            return Ok(());
+        }
         if self
             .inner
             .cache
@@ -160,11 +182,13 @@ impl ProfileCredentials {
             return Ok(());
         }
         let loaded = self.fetch(deadline).await;
-        self.inner.cache.publish(
+        let result = self.inner.cache.publish(
             loaded,
             cache::Now::capture(),
             self.inner.options.failure_backoff,
-        )
+        );
+        self.inner.published.notify_waiters();
+        result
     }
 
     #[tracing::instrument(level = "debug", skip_all, name = "credentials.fetch")]

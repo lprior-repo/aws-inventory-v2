@@ -1,22 +1,23 @@
 mod namespace;
 
+use super::metadata::IndexedFields;
 use super::{
     RuntimeCatalogError, capabilities, exclusions, map_exclusions, metadata, selection, tags,
 };
 use crate::{
     catalog::{Operation, Service, runtime::ResourceEmissionPlan},
     inventory::Kind,
-    record::{FieldId, MapRef, ValueRef},
+    record::ValueRef,
 };
 
 pub(super) fn additional(
     version: i64,
-    fields: MapRef<'_>,
+    fields: &IndexedFields<'_, 27>,
     service_name: &str,
     service: Service<'_>,
     operation: Operation<'_>,
 ) -> Result<Vec<ResourceEmissionPlan>, RuntimeCatalogError> {
-    let Some(value) = fields.get_field(FieldId::new(23)?)? else {
+    let Some(value) = fields.get(23)? else {
         return Ok(Vec::new());
     };
     metadata::bounded(

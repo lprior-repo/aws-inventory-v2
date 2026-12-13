@@ -29,7 +29,7 @@ pub(super) fn convert_list_custom_model_deployments(output: &aws_sdk_bedrock::op
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.list_custom_model_deployments();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[34551, 34556, 40582, 41022, 41186, 41342, 45883, 45892, 46369])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[34551, 34556, 40582, 41022, 41186, 41342, 45883, 45892, 46369])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34551).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_created_after(Some(convert_timestamp_54696d657374616d70_9(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34556).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_created_before(Some(convert_timestamp_54696d657374616d70_9(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40582).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_max_results(Some(convert_maxresults_4d6178526573756c7473_10(field_value)?)), None => builder, };

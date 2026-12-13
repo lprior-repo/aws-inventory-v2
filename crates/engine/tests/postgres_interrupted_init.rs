@@ -242,7 +242,10 @@ async fn check(pool: &PgPool, url: &str) -> TestResult {
         .execute(pool)
         .await?;
 
-    assert!(PgStore::create(&parsed, registry, config).await.is_err());
+    let catalog = inventory_engine::inventory::CompleteCatalog::from_bytes(&bytes)?;
+    let fresh = PgStore::probe(&parsed, config).await?;
+    assert!(!fresh.is_ready());
+    assert!(fresh.open_or_create(&catalog).await.is_err());
 
     assert!(
         PgStore::is_ready(&parsed, config, &local_catalog)
@@ -270,11 +273,9 @@ async fn check(pool: &PgPool, url: &str) -> TestResult {
     sqlx::query("DROP EVENT TRIGGER fail_last")
         .execute(pool)
         .await?;
-    let (registry, _) = self::registry(501, None)?;
-    PgStore::create(&parsed, registry, config)
-        .await?
-        .close()
-        .await;
+    let interrupted = PgStore::probe(&parsed, config).await?;
+    assert!(!interrupted.is_ready());
+    interrupted.open_or_create(&catalog).await?.close().await;
 
     assert!(
         PgStore::is_ready(&parsed, config, &local_catalog)

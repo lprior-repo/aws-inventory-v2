@@ -32,7 +32,7 @@ pub(super) fn convert_list_notebook_instances(output: &aws_sdk_sagemaker::operat
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.list_notebook_instances();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[592, 6003, 6004, 7125, 14602, 14603, 16053, 17138, 17477, 17650, 25389, 25401, 26232])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[592, 6003, 6004, 7125, 14602, 14603, 16053, 17138, 17477, 17650, 25389, 25401, 26232])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(592).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_additional_code_repository_equals(Some(convert_coderepositorynameorurl_436f64655265706f7369746f72794e616d654f7255726c_23(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6003).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_creation_time_after(Some(convert_creationtime_4372656174696f6e54696d65_12(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6004).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_creation_time_before(Some(convert_creationtime_4372656174696f6e54696d65_12(field_value)?)), None => builder, };

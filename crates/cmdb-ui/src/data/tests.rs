@@ -244,7 +244,7 @@ fn given_no_catalog_when_estate_fails_closed_then_status_explains_instead_of_cla
     assert_eq!(data.status_line(), reason);
     data.set_estate(
         Estate {
-            nodes: vec![row("111111111111", "AWS::EC2::VPC", "vpc-1")],
+            nodes: vec![row("111111111111", "AWS::EC2::VPC", "vpc-1")].into(),
             ..Estate::default()
         },
         Some("Couldn't read connections · timeout".to_owned()),

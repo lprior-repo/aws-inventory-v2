@@ -48,6 +48,21 @@ struct Delta {
     admitted: u64,
     throttled: u64,
 }
+struct MockMetadata {
+    mode: String,
+    response_cache: String,
+    database_cache: String,
+    client_cache: String,
+    timer_scope: String,
+}
+struct MockSetup {
+    instance: String,
+    mode: String,
+    startup_ms: u64,
+    cache_entries_before: u64,
+    cache_misses_before: u64,
+    prebuild: String,
+}
 struct Row {
     status: Status,
     wall: u64,
@@ -57,6 +72,7 @@ struct Row {
     pages: u64,
     retries: u64,
     rows: u64,
+    coverage: BTreeMap<String, (u64, u64, u64)>,
     cpu: f64,
     mock_cpu: f64,
     stats: Delta,
@@ -158,22 +174,110 @@ struct Inputs {
     ticks: BTreeMap<String, [i64; 2]>,
     overflows: Vec<(String, [i64; 2])>,
     exits: BTreeMap<String, [i64; 1]>,
-    warm: String,
+    legacy_warm: String,
+    mock: Option<MockMetadata>,
+    mock_setup: Vec<MockSetup>,
 }
 impl Inputs {
     fn load(dir: &Path) -> Result<Self> {
-        let mock = fs::read_to_string(dir.join("mock.err"))?;
+        let legacy_warm = fs::read_to_string(dir.join("mock.err"))
+            .ok()
+            .and_then(|mock| {
+                mock.lines()
+                    .filter_map(|line| line.strip_prefix("warm:"))
+                    .next_back()
+                    .map(str::trim)
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| "not reported".into());
+        let mock = match fs::read(dir.join("mock_mode.json")) {
+            Ok(bytes) => {
+                let value: Value = serde_json::from_slice(&bytes)?;
+                Some(MockMetadata {
+                    mode: string(&value, "mode")?.to_owned(),
+                    response_cache: string(&value, "response_cache")?.to_owned(),
+                    database_cache: string(&value, "database_cache")?.to_owned(),
+                    client_cache: string(&value, "client_cache")?.to_owned(),
+                    timer_scope: string(&value, "timer_scope")?.to_owned(),
+                })
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
+        };
+        let mut mock_setup = Vec::new();
+        match fs::read_to_string(dir.join("mock_setup.jsonl")) {
+            Ok(contents) => {
+                for (index, line) in contents.lines().enumerate() {
+                    let value: Value = serde_json::from_str(line)
+                        .map_err(|error| format!("mock_setup.jsonl:{}: {error}", index + 1))?;
+                    mock_setup.push(MockSetup {
+                        instance: string(&value, "instance")?.to_owned(),
+                        mode: string(&value, "mode")?.to_owned(),
+                        startup_ms: uint(&value, "startup_ms")?,
+                        cache_entries_before: uint(&value, "cache_entries_before")?,
+                        cache_misses_before: uint(&value, "cache_misses_before")?,
+                        prebuild: string(&value, "prebuild")?.to_owned(),
+                    });
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
         Ok(Self {
             ticks: tsv(dir, "mock_ticks.tsv")?.into_iter().collect(),
             exits: tsv(dir, "exit_codes.tsv")?.into_iter().collect(),
             overflows: tsv(dir, "listen_overflows.tsv")?,
-            warm: mock
-                .lines()
-                .filter_map(|line| line.strip_prefix("warm:"))
-                .next_back()
-                .map_or("not reported", str::trim)
-                .to_owned(),
+            legacy_warm,
+            mock,
+            mock_setup,
         })
+    }
+    fn validate_mock(&self, runs: u64) -> Result<()> {
+        let Some(mock) = &self.mock else {
+            return Ok(());
+        };
+        if !matches!(mock.mode.as_str(), "cold" | "warm") {
+            return Err(format!("unexpected mock mode {:?}", mock.mode).into());
+        }
+        if self.mock_setup.is_empty() {
+            return Err("mock mode is set but mock_setup.jsonl is empty".into());
+        }
+        if self.mock_setup.iter().any(|setup| setup.mode != mock.mode) {
+            return Err("mock setup mode differs from mock_mode.json".into());
+        }
+        if mock.mode == "warm" {
+            let setup = self
+                .mock_setup
+                .iter()
+                .find(|setup| setup.instance == "shared_warm")
+                .ok_or("warm mode is missing shared_warm setup")?;
+            if setup.cache_entries_before == 0
+                || setup.cache_misses_before != 0
+                || setup.prebuild == "none"
+            {
+                return Err("warm mode did not verify a prebuilt cache".into());
+            }
+        } else {
+            for name in (1..=runs)
+                .map(|index| format!("run{index}_measured"))
+                .chain(std::iter::once("nodb".to_owned()))
+            {
+                let setup = self
+                    .mock_setup
+                    .iter()
+                    .find(|setup| setup.instance == name)
+                    .ok_or_else(|| format!("cold mode is missing {name} setup"))?;
+                if setup.cache_entries_before != 0
+                    || setup.cache_misses_before != 0
+                    || setup.prebuild != "none"
+                {
+                    return Err(
+                        format!("cold mode did not start {name} with an empty cache").into(),
+                    );
+                }
+            }
+        }
+        Ok(())
     }
     fn row(&self, dir: &Path, name: &str, options: &Options) -> Result<Row> {
         let [before, after] = self.ticks.get(name).ok_or("missing mock tick row")?;
@@ -204,14 +308,24 @@ impl Inputs {
                 .ok_or("invalid operations array")?
                 .as_slice(),
         };
-        let pages = ops.iter().try_fold(0_u64, |sum, op| {
-            let count = if op.get("pages").is_some() {
-                uint(op, "pages")?
-            } else {
-                0
+        let mut coverage = BTreeMap::new();
+        let mut pages = 0_u64;
+        for (index, op) in ops.iter().enumerate() {
+            let service = op.get("service").and_then(Value::as_str);
+            let operation = op.get("operation").and_then(Value::as_str);
+            let key = match (service, operation) {
+                (Some(service), Some(operation)) => format!("{service}.{operation}"),
+                _ => format!("operation#{index}"),
             };
-            add(sum, count)
-        })?;
+            let counts = coverage.entry(key).or_insert((0, 0, 0));
+            let op_pages = op.get("pages").map_or(Ok(0), |_| uint(op, "pages"))?;
+            let op_requests = op.get("requests").map_or(Ok(0), |_| uint(op, "requests"))?;
+            let op_rows = op.get("rows").map_or(Ok(0), |_| uint(op, "rows"))?;
+            counts.0 = add(counts.0, op_pages)?;
+            counts.1 = add(counts.1, op_requests)?;
+            counts.2 = add(counts.2, op_rows)?;
+            pages = add(pages, op_pages)?;
+        }
         let cpu = match report.get("cpu_ms") {
             Some(Value::Null) => 0.0,
             Some(value) => add(uint(value, "user")?, uint(value, "system")?)? as f64 / 1000.0,
@@ -247,6 +361,7 @@ impl Inputs {
             requests: uint(total, "requests")?,
             retries: uint(total, "retries")?,
             rows: uint(total, "rows")?,
+            coverage,
         })
     }
 }
@@ -263,6 +378,28 @@ fn median(group: &[&Row], field: impl Fn(&Row) -> f64) -> Result<f64> {
     } else {
         Ok(upper)
     }
+}
+fn validate_coverage(rows: &[Row]) -> Result<()> {
+    for status in [Status::Complete, Status::Partial] {
+        let group: Vec<_> = rows.iter().filter(|row| row.status == status).collect();
+        let Some(first) = group.first() else {
+            continue;
+        };
+        for row in group.iter().skip(1) {
+            if row.requests != first.requests
+                || row.pages != first.pages
+                || row.rows != first.rows
+                || row.coverage != first.coverage
+            {
+                return Err(format!(
+                    "{} runs have different request/page/output coverage",
+                    status.label()
+                )
+                .into());
+            }
+        }
+    }
+    Ok(())
 }
 fn host() -> String {
     let cpu = fs::read_to_string("/proc/cpuinfo")
@@ -298,6 +435,7 @@ fn host() -> String {
 }
 fn render(dir: &Path, options: &Options, host: &str) -> Result<String> {
     let inputs = Inputs::load(dir)?;
+    inputs.validate_mock(options.runs)?;
     let row = |name: &str| {
         inputs
             .row(dir, name, options)
@@ -306,6 +444,7 @@ fn render(dir: &Path, options: &Options, host: &str) -> Result<String> {
     let rows = (1..=options.runs)
         .map(|i| row(&format!("run{i}")))
         .collect::<std::result::Result<Vec<_>, _>>()?;
+    validate_coverage(&rows)?;
     let nodb = row("nodb")?;
     let mut out = String::new();
     let cap = if options.cap.is_empty() {
@@ -319,11 +458,40 @@ fn render(dir: &Path, options: &Options, host: &str) -> Result<String> {
         "Workload: {} resources over {} regions, latency {} +/- {} ms, TLS, PostgreSQL {} (unix socket){cap}",
         options.resources, options.regions, options.latency, options.jitter, options.postgres
     )?;
-    writeln!(
-        out,
-        "Mock warm-up: {}\n\nPartial policy: {}",
-        inputs.warm, options.partial
-    )?;
+    if let Some(mock) = &inputs.mock {
+        writeln!(
+            out,
+            "Mock mode: {} (response cache: {})\nMock startup is outside per-run JSON timers; warm prebuild is also outside:",
+            mock.mode, mock.response_cache
+        )?;
+        out.push_str(concat!(
+            "| instance | mode | startup ms | cache entries before requests | cache misses before requests | response generation |\n",
+            "|---|---|---:|---:|---:|---|\n"
+        ));
+        for setup in &inputs.mock_setup {
+            writeln!(
+                out,
+                "| {} | {} | {} | {} | {} | {} |",
+                setup.instance,
+                setup.mode,
+                setup.startup_ms,
+                setup.cache_entries_before,
+                setup.cache_misses_before,
+                setup.prebuild
+            )?;
+        }
+        writeln!(
+            out,
+            "Database cache: {}\nClient cache: {}\nTimer scope: {}\n\nPartial policy: {}",
+            mock.database_cache, mock.client_cache, mock.timer_scope, options.partial
+        )?;
+    } else {
+        writeln!(
+            out,
+            "Mock warm-up: {}\n\nPartial policy: {}",
+            inputs.legacy_warm, options.partial
+        )?;
+    }
     out.push_str("| run | status | wall ms | collection ms | commit ms | requests | connections | pages | retries | rows | throttle admitted | throttle limited | CPU s | mock CPU s | slowest chain |\n");
     out.push_str("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
     for (index, r) in rows.iter().enumerate() {
@@ -481,6 +649,14 @@ mod tests {
             "run2\t1\t3\nrun1\t4\t4\nrun3\t4\t5\nnodb\t5\t5\n",
         )?;
         write("mock.err", "warm: stale\nunused\nwarm: ready\n")?;
+        write(
+            "mock_mode.json",
+            r#"{"mode":"warm","response_cache":"prebuilt-before-listen","database_cache":"persistent PostgreSQL; OS cache may persist","client_cache":"fresh process per sweep","timer_scope":"mock startup excluded; warm generation before listening"}"#,
+        )?;
+        write(
+            "mock_setup.jsonl",
+            r#"{"instance":"shared_warm","mode":"warm","startup_ms":50,"cache_entries_before":100,"cache_misses_before":0,"prebuild":"warm: 100 responses, 2 MiB, in 40 ms"}"#,
+        )?;
         let old = json!({"connections":10,"throttle":{"throttled_by_scope":{"a":5},"buckets":{"a":{"admitted":12,"throttled":4}}}});
         let new = json!({"connections":16,"throttle":{"throttled_by_scope":{"a":7,"b":1},"buckets":{"a":{"admitted":19,"throttled":8},"b":{"admitted":1,"throttled":1}}}});
         for (name, status, wall, cpu) in [
@@ -520,7 +696,15 @@ mod tests {
             concat!(
                 "Scenario: deep\nHost: fixture, 4 vCPU, 1024 MiB RAM, Linux fixture\n",
                 "Workload: 25 resources over 2 regions, latency 50 +/- 20 ms, TLS, PostgreSQL 16.11 (unix socket), every page capped at 2 items\n",
-                "Mock warm-up: ready\n\nPartial policy: allow\n",
+                "Mock mode: warm (response cache: prebuilt-before-listen)\n",
+                "Mock startup is outside per-run JSON timers; warm prebuild is also outside:\n",
+                "| instance | mode | startup ms | cache entries before requests | cache misses before requests | response generation |\n",
+                "|---|---|---:|---:|---:|---|\n",
+                "| shared_warm | warm | 50 | 100 | 0 | warm: 100 responses, 2 MiB, in 40 ms |\n",
+                "Database cache: persistent PostgreSQL; OS cache may persist\n",
+                "Client cache: fresh process per sweep\n",
+                "Timer scope: mock startup excluded; warm generation before listening\n\n",
+                "Partial policy: allow\n",
                 "| run | status | wall ms | collection ms | commit ms | requests | connections | pages | retries | rows | throttle admitted | throttle limited | CPU s | mock CPU s | slowest chain |\n",
                 "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n",
                 "| 1 | complete | 501 | 300 | 10 | 9 | 5 | 3 | 1 | 8 | 8 | 3 | 1.25 | 0.15 | ec2.DescribeInstances in us-east-1, 2 pages, 300 ms |\n",
@@ -532,6 +716,16 @@ mod tests {
                 "--no-db run: status complete, wall 400 ms, collection 300 ms, requests 9, connections 5, pages 3, rows 8, CPU 0.00 s, mock CPU 0.05 s, slowest -\n",
             )
         );
+        let run3_path = temp.0.join("run3.json");
+        let run3_original = fs::read_to_string(&run3_path)?;
+        let mut run3: Value = serde_json::from_str(&run3_original)?;
+        run3["operations"][0]["requests"] = json!(1);
+        write("run3.json", &run3.to_string())?;
+        assert!(render(&temp.0, &options, host).is_err_and(|err| {
+            err.to_string()
+                .contains("different request/page/output coverage")
+        }));
+        write("run3.json", &run3_original)?;
         options.partial = "fail".into();
         assert!(
             render(&temp.0, &options, host)
@@ -541,6 +735,44 @@ mod tests {
         write("exit_codes.tsv", "run1\t0\nrun2\t0\nrun3\t0\nnodb\t0\n")?;
         assert!(
             render(&temp.0, &options, host).is_err_and(|err| err.to_string().contains("disagrees"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn cold_mode_requires_an_empty_cache_for_each_measured_instance() -> Result<()> {
+        let setup = |instance: &str| MockSetup {
+            instance: instance.to_owned(),
+            mode: "cold".into(),
+            startup_ms: 25,
+            cache_entries_before: 0,
+            cache_misses_before: 0,
+            prebuild: "none".into(),
+        };
+        let mut inputs = Inputs {
+            ticks: BTreeMap::new(),
+            overflows: Vec::new(),
+            exits: BTreeMap::new(),
+            legacy_warm: "not reported".into(),
+            mock: Some(MockMetadata {
+                mode: "cold".into(),
+                response_cache: "empty-before-each-measured-sweep".into(),
+                database_cache: "persistent".into(),
+                client_cache: "fresh process".into(),
+                timer_scope: "startup excluded".into(),
+            }),
+            mock_setup: vec![
+                setup("run1_measured"),
+                setup("run2_measured"),
+                setup("nodb"),
+            ],
+        };
+        inputs.validate_mock(2)?;
+        inputs.mock_setup[1].cache_entries_before = 1;
+        assert!(
+            inputs
+                .validate_mock(2)
+                .is_err_and(|error| error.to_string().contains("empty cache"))
         );
         Ok(())
     }

@@ -71,6 +71,21 @@ impl Record {
         Self::encode(&ValueRef::Map(map).to_value()?)
     }
 
+    /// Canonicalizes a map and adds a text field without building an owned value tree.
+    /// The field must be absent; callers that support inherited values should
+    /// validate those values before calling this method.
+    pub fn from_map_ref_with_text_field(
+        map: MapRef<'_>,
+        field: FieldId,
+        text: &str,
+    ) -> Result<Self, RecordError> {
+        if let Some(source) = extract::canonical_bytes(map) {
+            return insert_text_field(source, field, text);
+        }
+        let source = Self::from_map_ref(map)?;
+        insert_text_field(source.as_bytes(), field, text)
+    }
+
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
     }
@@ -86,6 +101,56 @@ impl Record {
     pub fn content_hash(&self, exclusions: &Exclusions) -> Result<ContentHash, RecordError> {
         hash::compute(self, exclusions)
     }
+}
+
+fn insert_text_field(source: &[u8], field: FieldId, text: &str) -> Result<Record, RecordError> {
+    let mut decoder = minicbor::Decoder::new(source);
+    let old_count = decoder.map()?.ok_or(RecordError::Encode)?;
+    let old_header_len = decoder.position();
+    let new_count = old_count.checked_add(1).ok_or(RecordError::SizeLimit)?;
+
+    // Map counts and unsigned integers have the same CBOR header length.
+    // Check the total before allocating, including 23 -> 24 field transitions.
+    let capacity = source
+        .len()
+        .checked_sub(old_header_len)
+        .and_then(|size| size.checked_add(minicbor::len(new_count)))
+        .and_then(|size| size.checked_add(minicbor::len(field.value())))
+        .and_then(|size| size.checked_add(minicbor::len(text)))
+        .filter(|size| *size <= MAX_RECORD_BYTES)
+        .ok_or(RecordError::SizeLimit)?;
+    // The source has already been checked for canonical ordering. Once a
+    // larger key is reached the remaining suffix can be copied verbatim.
+    let mut split = old_header_len;
+    for _ in 0..old_count {
+        let key = readers::read_key(&mut decoder)?;
+        if key == KeyRef::Field(field) {
+            return Err(RecordError::DuplicateKey { offset: split });
+        }
+        if key > KeyRef::Field(field) {
+            break;
+        }
+        skip::value(&mut decoder)?;
+        split = decoder.position();
+    }
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(capacity)
+        .map_err(|_| RecordError::Allocation)?;
+    minicbor::Encoder::new(&mut bytes)
+        .map(new_count)
+        .map_err(|_| RecordError::Encode)?;
+    bytes.extend_from_slice(
+        source
+            .get(old_header_len..split)
+            .ok_or(RecordError::Encode)?,
+    );
+    minicbor::Encoder::new(&mut bytes)
+        .u32(field.value())
+        .and_then(|encoder| encoder.str(text))
+        .map_err(|_| RecordError::Encode)?;
+    bytes.extend_from_slice(source.get(split..).ok_or(RecordError::Encode)?);
+    Ok(Record(bytes))
 }
 
 fn container_depth(depth: usize) -> Result<usize, RecordError> {

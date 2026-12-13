@@ -326,16 +326,26 @@ struct WorkerState {
     deployed: Deployed,
 }
 
-/// Offset of the next page after the one most recently sent by a refresh or
-/// load-more. Only the matching filter may continue it.
+/// Source position and matching count after the page most recently sent by a
+/// refresh or load-more. Only the matching filter may continue it.
 struct PageState {
     filter: Filter,
+    /// Source row index of the first matching row not yet sent.
     next: Option<usize>,
+    /// Number of rows matching `filter` at the last accepted refresh.
+    total: u64,
+    /// Number of matching rows already sent for the current filter.
+    sent: u64,
 }
 
 impl PageState {
-    fn new(filter: Filter, next: Option<usize>) -> Self {
-        Self { filter, next }
+    fn new(filter: Filter, next: Option<usize>, total: u64, sent: u64) -> Self {
+        Self {
+            filter,
+            next,
+            total,
+            sent,
+        }
     }
 }
 
@@ -373,7 +383,7 @@ async fn setup(
     let state = WorkerState {
         graph,
         database,
-        page: PageState::new(Filter::default(), None),
+        page: PageState::new(Filter::default(), None, 0, 0),
         deployment: config.deployment,
         timeouts: config.timeouts,
         deployed: Deployed::default(),

@@ -1,5 +1,8 @@
 mod path;
 
+use std::collections::HashSet;
+use std::hash::Hash;
+
 use crate::cypher::Direction;
 use crate::falkor::{FalkorDb, ReadSession};
 use crate::{
@@ -50,10 +53,9 @@ async fn expand(
     }
     let rows = load_layer(graph, state, direction, depth).await?;
     if depth == state.limits.depth() {
-        if rows
-            .iter()
-            .any(|edge| !state.visited.contains(&edge.from) || !state.visited.contains(&edge.to))
-        {
+        if rows.iter().any(|edge| {
+            !state.visited_members.contains(&edge.from) || !state.visited_members.contains(&edge.to)
+        }) {
             state.truncation = Truncation::Depth;
         }
         return Ok(());
@@ -92,20 +94,20 @@ async fn complete(graph: &mut ReadSession<'_>, state: &mut Traversal) -> Result<
     let query = cypher::induced(&state.visited, fetch)?;
     let value = graph.request(&query).await?;
     let edges = response::edges(&value, fetch)?;
-    if edges
-        .iter()
-        .any(|edge| !state.visited.contains(&edge.from) || !state.visited.contains(&edge.to))
-    {
+    if edges.iter().any(|edge| {
+        !state.visited_members.contains(&edge.from) || !state.visited_members.contains(&edge.to)
+    }) {
         return Err(GraphError::Response);
     }
     for edge in edges {
-        if state.edges.contains(&edge) {
+        if state.edge_members.contains(&edge) {
             continue;
         }
         if state.edges.len() == state.limits.edges() {
             state.truncation = Truncation::Budget;
             break;
         }
+        state.edge_members.insert(edge.clone());
         state.edges.push(edge);
     }
     Ok(())
@@ -129,6 +131,10 @@ struct Traversal {
     expanded: Vec<NodeKey>,
     visited: Vec<NodeKey>,
     edges: Vec<EdgeRow>,
+    frontier_members: HashSet<NodeKey>,
+    next_frontier_members: HashSet<NodeKey>,
+    visited_members: HashSet<NodeKey>,
+    edge_members: HashSet<EdgeRow>,
     limits: GraphLimits,
     truncation: Truncation,
 }
@@ -137,39 +143,53 @@ impl Traversal {
     fn new(root: &NodeKey, limits: GraphLimits) -> Result<Self, GraphError> {
         let mut frontier = buffer(limits.nodes())?;
         let mut visited = buffer(limits.nodes())?;
+        let mut frontier_members = membership(limits.nodes())?;
+        let mut visited_members = membership(limits.nodes())?;
         frontier.push(root.clone());
         visited.push(root.clone());
+        frontier_members.insert(root.clone());
+        visited_members.insert(root.clone());
         Ok(Self {
             frontier,
             visited,
             expanded: buffer(limits.nodes())?,
             edges: buffer(limits.edges())?,
+            frontier_members,
+            next_frontier_members: membership(limits.nodes())?,
+            visited_members,
+            edge_members: membership(limits.edges())?,
             limits,
             truncation: Truncation::Complete,
         })
     }
 
     fn add_layer(&mut self, rows: Vec<EdgeRow>) -> Result<(), GraphError> {
-        let current = std::mem::replace(&mut self.frontier, buffer(self.limits.nodes())?);
+        let next_frontier = buffer(self.limits.nodes())?;
+        let current = std::mem::replace(&mut self.frontier, next_frontier);
+        let next_members = std::mem::take(&mut self.next_frontier_members);
+        let current_members = std::mem::replace(&mut self.frontier_members, next_members);
         self.expanded.extend(current.iter().cloned());
-        rows.into_iter().try_for_each(|edge| {
+        let result = rows.into_iter().try_for_each(|edge| {
             if self.truncation == Truncation::Complete {
-                self.add_edge(edge, &current)?;
+                self.add_edge(edge, &current_members)?;
             }
             Ok(())
-        })
+        });
+        self.next_frontier_members = current_members;
+        self.next_frontier_members.clear();
+        result
     }
 
-    fn add_edge(&mut self, edge: EdgeRow, current: &[NodeKey]) -> Result<(), GraphError> {
+    fn add_edge(&mut self, edge: EdgeRow, current: &HashSet<NodeKey>) -> Result<(), GraphError> {
         if !current.contains(&edge.from) && !current.contains(&edge.to) {
             return Err(GraphError::Response);
         }
-        if self.edges.contains(&edge) {
+        if self.edge_members.contains(&edge) {
             return Ok(());
         }
-        let unseen = usize::from(!self.visited.contains(&edge.from)).saturating_add(usize::from(
-            edge.from != edge.to && !self.visited.contains(&edge.to),
-        ));
+        let unseen = usize::from(!self.visited_members.contains(&edge.from)).saturating_add(
+            usize::from(edge.from != edge.to && !self.visited_members.contains(&edge.to)),
+        );
         if self.edges.len() == self.limits.edges()
             || self.visited.len().saturating_add(unseen) > self.limits.nodes()
         {
@@ -178,16 +198,26 @@ impl Traversal {
         }
         self.admit(&edge.from);
         self.admit(&edge.to);
+        self.edge_members.insert(edge.clone());
         self.edges.push(edge);
         Ok(())
     }
 
     fn admit(&mut self, key: &NodeKey) {
-        if !self.visited.contains(key) {
+        if self.visited_members.insert(key.clone()) {
             self.visited.push(key.clone());
             self.frontier.push(key.clone());
+            self.frontier_members.insert(key.clone());
         }
     }
+}
+
+fn membership<T: Eq + Hash>(capacity: usize) -> Result<HashSet<T>, GraphError> {
+    let mut members = HashSet::new();
+    members
+        .try_reserve(capacity)
+        .map_err(|_| GraphError::Allocation)?;
+    Ok(members)
 }
 
 pub(crate) fn buffer<T>(capacity: usize) -> Result<Vec<T>, GraphError> {

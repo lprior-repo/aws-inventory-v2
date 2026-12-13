@@ -26,7 +26,7 @@ pub(super) fn convert_describe_batch_predictions(output: &aws_sdk_machinelearnin
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.describe_batch_predictions();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[8546, 10653, 11225, 11230, 14355, 14364, 15038, 17127, 17477, 19831, 25401])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[8546, 10653, 11225, 11230, 14355, 14364, 15038, 17127, 17477, 19831, 25401])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(8546).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_eq(Some(convert_comparatorvalue_436f6d70617261746f7256616c7565_15(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(10653).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_filter_variable(Some(convert_batchpredictionfiltervariable_426174636850726564696374696f6e46696c7465725661726961626c65_29(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(11225).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_ge(Some(convert_comparatorvalue_436f6d70617261746f7256616c7565_15(field_value)?)), None => builder, };

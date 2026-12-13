@@ -36,10 +36,14 @@ pub(super) async fn resolve(
             discovered_url: None,
         });
     };
-    let key = cache_key(context, plan, &endpoint);
+    let key = crate::lookup::Key(
+        plan.service_name(),
+        context.account.as_str(),
+        &endpoint.signing_region,
+    );
     let url = context
         .endpoints
-        .resolve_with(&key, context.bootstrap.client.cancellation(), || async {
+        .resolve_borrowed(&key, context.bootstrap.client.cancellation(), || async {
             let response = discover(context, plan, operation, &endpoint).await?;
             endpoint_lease(plan, &response.record, &endpoint.signing_region)
         })
@@ -48,18 +52,6 @@ pub(super) async fn resolve(
         modeled: endpoint,
         discovered_url: Some(url),
     })
-}
-
-fn cache_key(
-    context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
-    plan: &CallablePlan<'_>,
-    endpoint: &ResolvedEndpoint,
-) -> cache::EndpointKey {
-    (
-        plan.service_name().to_owned(),
-        context.account.as_str().to_owned(),
-        endpoint.signing_region.clone(),
-    )
 }
 
 async fn discover(

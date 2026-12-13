@@ -71,6 +71,7 @@ fn parent(
     Ok(TagEndpointParentPlan {
         operation: name.into_boxed_str(),
         request,
+        accepted_kinds: Box::default(),
     })
 }
 
@@ -176,12 +177,17 @@ fn overlaps(left: &[FieldId], right: &[FieldId]) -> bool {
     left.starts_with(right) || right.starts_with(left)
 }
 
-pub(super) fn validate_parents(plans: &[CallablePlan<'_>]) -> Result<(), RuntimeCatalogError> {
-    plans.iter().try_for_each(|child| {
+pub(super) fn validate_parents(plans: &mut [CallablePlan<'_>]) -> Result<(), RuntimeCatalogError> {
+    for child_index in 0..plans.len() {
+        let child = plans.get(child_index).ok_or(RuntimeCatalogError::Bounds)?;
         let PlanPurpose::TagEndpoint(endpoint) = child.purpose() else {
-            return Ok(());
+            continue;
         };
-        endpoint.parents.iter().try_for_each(|source| {
+        let mut accepted = Vec::new();
+        accepted
+            .try_reserve_exact(endpoint.parents.len())
+            .map_err(|_| RuntimeCatalogError::Bounds)?;
+        for source in endpoint.parents.iter() {
             let parent = plans
                 .iter()
                 .find(|parent| {
@@ -211,7 +217,38 @@ pub(super) fn validate_parents(plans: &[CallablePlan<'_>]) -> Result<(), Runtime
                     ),
                     TagEndpointSource::OwnerIdentity if request.parent.is_empty() => Ok(()),
                     TagEndpointSource::OwnerIdentity => Err(RuntimeCatalogError::Capability),
-                })
-        })
-    })
+                })?;
+            accepted.push((source.operation.clone(), accepted_kinds(parent)?));
+        }
+        let child = plans
+            .get_mut(child_index)
+            .ok_or(RuntimeCatalogError::Bounds)?;
+        for (operation, kinds) in accepted {
+            child.set_tag_endpoint_parent_kinds(&operation, kinds)?;
+        }
+    }
+    Ok(())
+}
+
+fn accepted_kinds(
+    parent: &CallablePlan<'_>,
+) -> Result<Box<[crate::inventory::Kind]>, RuntimeCatalogError> {
+    let mut kinds = Vec::new();
+    let capacity = 1_usize
+        .checked_add(
+            parent
+                .classification()
+                .map_or(0, |classification| classification.variants.len()),
+        )
+        .ok_or(RuntimeCatalogError::Bounds)?;
+    kinds
+        .try_reserve_exact(capacity)
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    kinds.push(parent.kind().clone());
+    if let Some(classification) = parent.classification() {
+        kinds.extend(classification.variants.iter().map(|(_, kind)| kind.clone()));
+    }
+    kinds.sort_unstable();
+    kinds.dedup();
+    Ok(kinds.into_boxed_slice())
 }

@@ -1,11 +1,12 @@
-use super::{RuntimeCatalogError, metadata};
-use crate::record::{FieldId, MapRef, ValueRef};
+use super::RuntimeCatalogError;
+use super::metadata::IndexedFields;
+use crate::record::ValueRef;
 
 pub(super) fn read(
     version: i64,
-    fields: MapRef<'_>,
+    fields: &IndexedFields<'_, 27>,
 ) -> Result<Option<Box<str>>, RuntimeCatalogError> {
-    let Some(value) = fields.get_field(FieldId::new(27)?)? else {
+    let Some(value) = fields.get(27)? else {
         return Ok(None);
     };
     if version < 7 {
@@ -25,30 +26,27 @@ pub(super) fn read(
     Ok(Some(group.into()))
 }
 
-pub(super) fn fields(version: i64, fields: MapRef<'_>) -> Result<(), RuntimeCatalogError> {
+pub(super) fn fields(
+    version: i64,
+    fields: &IndexedFields<'_, 27>,
+) -> Result<(), RuntimeCatalogError> {
     if version < 7 {
-        metadata::only_fields(
-            fields,
-            &[
-                1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26,
-            ],
-        )
+        fields.only_fields(&[
+            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+            25, 26,
+        ])
     } else {
-        metadata::only_fields(
-            fields,
-            &[
-                1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26, 27,
-            ],
-        )
+        fields.only_fields(&[
+            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+            25, 26, 27,
+        ])
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::record::{Key, Record, Value};
+    use crate::record::{FieldId, Key, Record, Value};
     use std::collections::BTreeMap;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -64,9 +62,10 @@ mod tests {
     #[test]
     fn absent_group_preserves_every_supported_legacy_default() -> TestResult {
         let record = record(None)?;
+        let indexed = IndexedFields::<27>::new(record.root())?;
         for version in [4, 5, 6, 7] {
-            fields(version, record.root())?;
-            assert_eq!(read(version, record.root())?, None);
+            fields(version, &indexed)?;
+            assert_eq!(read(version, &indexed)?, None);
         }
         Ok(())
     }
@@ -74,12 +73,13 @@ mod tests {
     #[test]
     fn reviewed_group_requires_the_new_metadata_version() -> TestResult {
         let record = record(Some(Value::Text("shared_read-1".into())))?;
+        let indexed = IndexedFields::<27>::new(record.root())?;
         for version in [4, 5, 6] {
-            assert!(fields(version, record.root()).is_err());
-            assert!(read(version, record.root()).is_err());
+            assert!(fields(version, &indexed).is_err());
+            assert!(read(version, &indexed).is_err());
         }
-        fields(7, record.root())?;
-        assert_eq!(read(7, record.root())?.as_deref(), Some("shared_read-1"));
+        fields(7, &indexed)?;
+        assert_eq!(read(7, &indexed)?.as_deref(), Some("shared_read-1"));
         Ok(())
     }
 
@@ -91,13 +91,21 @@ mod tests {
             Value::Bool(true),
             Value::List(Vec::new()),
         ] {
-            assert!(read(7, record(Some(value))?.root()).is_err());
+            let record = record(Some(value))?;
+            let indexed = IndexedFields::<27>::new(record.root())?;
+            assert!(read(7, &indexed).is_err());
         }
         for value in ["", "Read", "a/b", "a:b", "a b", "é", "read\n"] {
-            assert!(read(7, record(Some(Value::Text(value.into())))?.root()).is_err());
+            let record = record(Some(Value::Text(value.into())))?;
+            let indexed = IndexedFields::<27>::new(record.root())?;
+            assert!(read(7, &indexed).is_err());
         }
-        assert!(read(7, record(Some(Value::Text("a".repeat(32))))?.root()).is_ok());
-        assert!(read(7, record(Some(Value::Text("a".repeat(33))))?.root()).is_err());
+        let valid = record(Some(Value::Text("a".repeat(32))))?;
+        let valid_index = IndexedFields::<27>::new(valid.root())?;
+        assert!(read(7, &valid_index).is_ok());
+        let oversized = record(Some(Value::Text("a".repeat(33))))?;
+        let oversized_index = IndexedFields::<27>::new(oversized.root())?;
+        assert!(read(7, &oversized_index).is_err());
         Ok(())
     }
 }

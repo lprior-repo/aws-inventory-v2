@@ -23,15 +23,14 @@ pub struct FleetReport {
 }
 
 impl FleetReport {
-    pub(crate) fn from_settled_accounts(
+    pub(crate) fn from_ordered_accounts(
         plan: &FleetPlan,
         shard: Shard,
         selected: usize,
         started: std::time::Instant,
         totals: FleetTotals,
-        mut accounts: Vec<AccountReport>,
+        accounts: Vec<AccountReport>,
     ) -> Self {
-        accounts.sort_unstable_by(|left, right| left.account.cmp(&right.account));
         Self {
             version: 1,
             plan_fingerprint: plan.fingerprint_hex(),

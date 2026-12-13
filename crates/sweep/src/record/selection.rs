@@ -182,26 +182,17 @@ fn nested_item(
     let ValueRef::Map(item) = item else {
         return Err(SweepError::Operation("nested item is not a structure"));
     };
-    let mut fields = item
-        .iter()?
-        .map(|entry| {
-            let (key, value) = entry?;
-            Ok((key.to_key(), value.to_value()?))
-        })
-        .collect::<Result<BTreeMap<_, _>, SweepError>>()?;
-    let owner_key = Key::Field(owner_field);
-    match fields.get(&owner_key) {
-        Some(Value::Text(value)) if value == owner => {}
-        Some(_) => {
-            return Err(SweepError::Operation(
-                "nested item owner conflicts with parent",
-            ));
-        }
-        None => {
-            fields.insert(owner_key, Value::Text(owner.to_owned()));
-        }
+    match item.get_field(owner_field)? {
+        Some(ValueRef::Text(value)) if value == owner => Ok(Record::from_map_ref(item)?),
+        Some(_) => Err(SweepError::Operation(
+            "nested item owner conflicts with parent",
+        )),
+        None => Ok(Record::from_map_ref_with_text_field(
+            item,
+            owner_field,
+            owner,
+        )?),
     }
-    Ok(Record::encode(&Value::Map(fields))?)
 }
 
 fn selected_source(
@@ -257,3 +248,7 @@ fn map_record(
         _ => Err(SweepError::Operation("invalid map selector")),
     }
 }
+
+#[cfg(test)]
+#[path = "selection/tests.rs"]
+mod tests;

@@ -158,10 +158,15 @@ async fn postgres_given_five_hundred_rows_over_three_kinds_when_paging_then_stat
     probes::reset_queries();
     let rows = snapshot.page_rows(&filter, request()).await?;
     assert_eq!(rows.rows.len(), 500);
+    assert!(
+        rows.rows
+            .iter()
+            .all(|row| row.record_bytes == record.as_bytes().len())
+    );
     assert_eq!(
         probes::query_count(),
-        5,
-        "row-page lengths must reuse the same kind cache"
+        2,
+        "one metadata query and one bounded length query serve the page"
     );
     let first = snapshot
         .page_rows(
@@ -397,8 +402,8 @@ async fn postgres_given_five_hundred_records_over_three_kinds_when_visiting_then
     );
     assert_eq!(
         probes::query_count(),
-        15,
-        "one table lookup plus four 50-row batches per kind"
+        13,
+        "one validated mapping query plus four 50-row batches per kind"
     );
     assert!(matches!(
         snapshot.visit_records(0, |_| {}).await,
@@ -519,6 +524,38 @@ async fn postgres_given_a_kind_filter_when_visiting_records_then_only_accepted_k
     );
     snapshot.finish().await?;
     reader.pool.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_record_scan_filters_missing_mappings_and_rejects_included_missing_mappings()
+-> TestResult {
+    let (database, _) = populated_database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    sqlx::query("DELETE FROM inventory.kinds WHERE kind='AWS::Example::Kind0'")
+        .execute(&writer)
+        .await?;
+    let reader = Database::open(database.url()).await?;
+
+    let mut filtered = reader.snapshot().await?;
+    let mut visited = 0;
+    filtered
+        .visit_records_where(50, |kind| kind == "AWS::Example::Kind1", |_| visited += 1)
+        .await?;
+    assert_eq!(visited, 167);
+    filtered.finish().await?;
+
+    let mut all = reader.snapshot().await?;
+    assert!(matches!(
+        all.visit_records(50, |_| {}).await,
+        Err(StoreError::StoredRow)
+    ));
+    all.finish().await?;
+
+    reader.pool.close().await;
+    writer.close().await;
     database.finish().await?;
     Ok(())
 }

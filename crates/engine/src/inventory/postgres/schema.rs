@@ -219,9 +219,10 @@ pub async fn load_registry(
     pool: &PgPool,
     local_catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
 ) -> Result<SchemaRegistry, StoreError> {
-    let stored_digest = metadata(pool, "catalog_digest").await?;
+    let (stored_digest, reviewed_matches) =
+        catalog_open_state(pool, local_catalog.source_digest()).await?;
     if stored_digest.as_slice() == local_catalog.source_digest() {
-        if !reviewed_catalog_matches(pool, &stored_digest).await? {
+        if !reviewed_matches {
             return Err(StoreError::CatalogMismatch);
         }
         return SchemaRegistry::from_runtime(local_catalog, load_schemas(pool).await?);
@@ -238,22 +239,28 @@ pub async fn load_registry(
     Ok(registry)
 }
 
-async fn reviewed_catalog_matches(pool: &PgPool, digest: &[u8]) -> Result<bool, StoreError> {
+async fn catalog_open_state(
+    pool: &PgPool,
+    expected_digest: &[u8; 32],
+) -> Result<(Vec<u8>, bool), StoreError> {
     let max_bytes = i64::try_from(super::super::MAX_CATALOG_BYTES)
         .map_err(|_| StoreError::Invalid("catalog size bound overflow"))?;
-    sqlx::query_scalar(
-        "SELECT EXISTS(\
-            SELECT 1 FROM inventory.metadata \
-            WHERE key='reviewed_catalog' \
-              AND octet_length(value)<=$1 \
-              AND sha256(value)=$2\
-        )",
+    let row = sqlx::query(
+        "SELECT digest.value AS digest, \
+         CASE WHEN digest.value=$2 THEN EXISTS(\
+             SELECT 1 FROM inventory.metadata reviewed \
+             WHERE reviewed.key='reviewed_catalog' \
+               AND octet_length(reviewed.value)<=$1 \
+               AND sha256(reviewed.value)=digest.value\
+         ) ELSE false END AS reviewed_matches \
+         FROM inventory.metadata digest \
+         WHERE digest.key='catalog_digest' AND octet_length(digest.value)<=$1",
     )
     .bind(max_bytes)
-    .bind(digest)
+    .bind(expected_digest.as_slice())
     .fetch_one(pool)
-    .await
-    .map_err(StoreError::from)
+    .await?;
+    Ok((row.try_get("digest")?, row.try_get("reviewed_matches")?))
 }
 
 async fn load_schemas(pool: &PgPool) -> Result<Vec<Arc<KindSchema>>, StoreError> {
@@ -294,6 +301,8 @@ pub(super) async fn metadata(pool: &PgPool, key: &str) -> Result<Vec<u8>, StoreE
 #[cfg(test)]
 mod tests {
     use super::*;
+    use inventory_harness::postgres::{TestDatabase, admin_url};
+    use sqlx::postgres::PgPoolOptions;
 
     const DIGEST: [u8; 32] = [7; 32];
 
@@ -364,5 +373,64 @@ mod tests {
             plan(SchemaState::Ready, Some(&DIGEST), &DIGEST),
             Err(StoreError::Invalid("inventory schema already exists"))
         ));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL"]
+    async fn matching_open_digest_checks_reviewed_bytes_in_one_query()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let database = TestDatabase::create(&admin_url()?).await?;
+        let result = async {
+            let pool = PgPoolOptions::new()
+                .max_connections(1)
+                .connect(database.url())
+                .await?;
+            sqlx::raw_sql(
+                "CREATE SCHEMA inventory; \
+                 CREATE TABLE inventory.metadata(key text PRIMARY KEY,value bytea NOT NULL)",
+            )
+            .execute(&pool)
+            .await?;
+            use sha2::{Digest, Sha256};
+            let reviewed = b"reviewed catalog bytes";
+            let expected: [u8; 32] = Sha256::digest(reviewed).into();
+            sqlx::query("INSERT INTO inventory.metadata(key,value) VALUES('catalog_digest',$1),('reviewed_catalog',$2)")
+                .bind(expected.as_slice())
+                .bind(reviewed.as_slice())
+                .execute(&pool)
+                .await?;
+            let (digest, matches) = catalog_open_state(&pool, &expected).await?;
+            assert_eq!(digest.as_slice(), expected.as_slice());
+            assert!(matches);
+
+            sqlx::query("UPDATE inventory.metadata SET value=$1 WHERE key='reviewed_catalog'")
+                .bind(b"corrupted catalog".as_slice())
+                .execute(&pool)
+                .await?;
+            let (_, matches) = catalog_open_state(&pool, &expected).await?;
+            assert!(!matches);
+
+            sqlx::query("UPDATE inventory.metadata SET value=$1 WHERE key='catalog_digest'")
+                .bind([8_u8; 32].as_slice())
+                .execute(&pool)
+                .await?;
+            let (digest, matches) = catalog_open_state(&pool, &expected).await?;
+            assert_eq!(digest.as_slice(), [8_u8; 32].as_slice());
+            assert!(!matches);
+
+            let oversized = vec![b'x'; crate::inventory::MAX_CATALOG_BYTES + 1];
+            sqlx::query("UPDATE inventory.metadata SET value=$1 WHERE key='catalog_digest'")
+                .bind(oversized)
+                .execute(&pool)
+                .await?;
+            assert!(catalog_open_state(&pool, &expected).await.is_err());
+            pool.close().await;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        }
+        .await;
+        let cleanup = database.finish().await;
+        result?;
+        cleanup?;
+        Ok(())
     }
 }

@@ -1,6 +1,7 @@
 mod manifest;
 mod resume;
 pub(super) mod seed;
+pub(super) mod statistics;
 
 use super::{PgStore, accounts, completion, fleet, lease};
 use crate::inventory::work::transitions::encode_scope;
@@ -68,8 +69,14 @@ impl PgStore {
         // Seeding is already durable, so a failed statistics refresh only
         // costs claim speed and must not fail the sweep.
         if works.len() >= ANALYZE_SEED_ROWS
-            && let Err(error) = sqlx::query("ANALYZE inventory.work_queue")
-                .execute(&self.pool)
+            && let Err(error) = self
+                .statistics
+                .refresh(async {
+                    sqlx::query("ANALYZE inventory.work_queue")
+                        .execute(&self.pool)
+                        .await
+                        .map(|_| ())
+                })
                 .await
         {
             tracing::warn!(%error, "could not refresh work queue statistics");

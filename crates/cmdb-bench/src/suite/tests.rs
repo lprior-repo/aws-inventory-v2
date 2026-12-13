@@ -169,6 +169,49 @@ fn empirical_percentiles_handle_ties_outliers_and_sample_limits() -> SuiteResult
 }
 
 #[test]
+fn in_place_deviation_sort_preserves_exact_distribution_fields() -> SuiteResult {
+    let mut cases = vec![
+        vec![9],
+        vec![9, 2],
+        vec![1, 2, 2, 3, 100],
+        vec![7; 19],
+        vec![7; 20],
+        (1..=99).rev().collect(),
+        (1..=100).collect(),
+    ];
+    for values in &mut cases {
+        let actual = stats::distribution(values)?;
+        let expected = reference_distribution(values);
+        check(
+            actual == expected,
+            "distribution summary changed from legacy ranks",
+        )?;
+    }
+    Ok(())
+}
+
+fn reference_distribution(values: &[u64]) -> stats::Distribution {
+    let mut sorted = values.to_vec();
+    sorted.sort_unstable();
+    let quantile = |values: &[u64], percent: usize| {
+        let rank = values.len() * percent;
+        values[rank.div_ceil(100) - 1]
+    };
+    let median = quantile(&sorted, 50);
+    let mut deviations: Vec<_> = sorted.iter().map(|value| value.abs_diff(median)).collect();
+    deviations.sort_unstable();
+    stats::Distribution {
+        observations: sorted.len(),
+        minimum_ns: sorted[0],
+        median_ns: median,
+        p95_ns: (sorted.len() >= 20).then(|| quantile(&sorted, 95)),
+        p99_ns: (sorted.len() >= 100).then(|| quantile(&sorted, 99)),
+        maximum_ns: *sorted.last().expect("nonempty test input"),
+        median_absolute_deviation_ns: quantile(&deviations, 50),
+    }
+}
+
+#[test]
 fn zero_work_zero_time_no_checks_and_varying_work_are_invalid() {
     assert!(observation(0, 1).validate().is_err());
     assert!(observation(10, 0).validate().is_err());

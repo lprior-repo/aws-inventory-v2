@@ -213,7 +213,7 @@ impl Queue {
                 key,
                 WorkLease {
                     sweep: self.sweep.clone(),
-                    payload: super::work::LeasePayload::shared(
+                    payload: super::work::LeasePayload::from_shared_context(
                         entry.work.scope().clone(),
                         entry.work.bindings.clone(),
                         entry.work.context.clone(),

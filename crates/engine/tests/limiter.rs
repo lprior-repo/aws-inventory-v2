@@ -361,3 +361,39 @@ async fn retry_after_cooldown_admits_exactly_at_deadline() -> TestResult {
     assert_eq!(admitted_at.get(), Some(cooldown_end));
     Ok(())
 }
+
+#[tokio::test(start_paused = true)]
+async fn long_bucket_cooldown_does_not_delay_an_independent_bucket() -> TestResult {
+    let executor = ApiExecutor::new(config(1))?;
+    let cooldown = Duration::from_secs(12);
+    let throttled = executor
+        .execute("long-chain", || async {
+            Err::<(), _>(ApiError::RetryAfter {
+                kind: RetryKind::Transient,
+                message: "long dependency cooldown".into(),
+                retry_after: RetryAfter::Delay(cooldown),
+            })
+        })
+        .await;
+    assert!(matches!(throttled, Err(ApiError::RetryExhausted { .. })));
+
+    let independent_at = Instant::now();
+    let retry_at = independent_at + cooldown;
+    let independent_started = Cell::new(None);
+    let dependent_started = Cell::new(None);
+    let (independent, dependent) = tokio::join!(
+        executor.execute("independent", || async {
+            independent_started.set(Some(Instant::now()));
+            Ok(())
+        }),
+        executor.execute("long-chain", || async {
+            dependent_started.set(Some(Instant::now()));
+            Ok(())
+        }),
+    );
+    independent?;
+    dependent?;
+    assert_eq!(independent_started.get(), Some(independent_at));
+    assert_eq!(dependent_started.get(), Some(retry_at));
+    Ok(())
+}

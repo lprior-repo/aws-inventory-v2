@@ -52,6 +52,14 @@ fn given_condition_values_when_summarized_then_only_operators_are_retained() -> 
 }
 
 #[test]
+fn given_non_object_condition_when_summarized_then_no_operators_are_emitted() -> TestResult {
+    let summaries = summarize(Some(r#"{"Statement":{"Condition":[]}}"#))?;
+    assert_eq!(summaries[0]["condition_operators"], json!([]));
+    assert_eq!(summaries[0]["condition_values_omitted"], true);
+    Ok(())
+}
+
+#[test]
 fn given_oversized_document_when_summarized_then_it_is_rejected() {
     let document = "a".repeat(MAX_DOCUMENT_BYTES.saturating_add(1));
     assert!(matches!(

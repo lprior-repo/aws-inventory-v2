@@ -1,9 +1,9 @@
 use aws_smithy_runtime_api::client::http::telemetry::ConnectionUsage;
 use http::Version;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock, RwLock};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Statistics {
@@ -53,8 +53,9 @@ struct Inner {
     requests_reused: AtomicU64,
     handshake_ns: AtomicU64,
     http2_requests: AtomicU64,
-    socket_telemetry: Mutex<Vec<Arc<SocketTelemetry>>>,
-    hosts: Mutex<HashSet<Box<str>>>,
+    primary_socket: OnceLock<Arc<SocketTelemetry>>,
+    socket_telemetry: Mutex<HashMap<usize, Arc<SocketTelemetry>>>,
+    hosts: RwLock<HashSet<Box<str>>>,
     latency: crate::latency::ApiLatencyMetrics,
 }
 
@@ -154,21 +155,34 @@ impl SharedStatistics {
         self.record_host(host);
     }
 
-    pub(crate) fn track_socket_telemetry(&self, telemetry: Arc<SocketTelemetry>) {
+    pub(crate) fn track_socket_telemetry(&self, telemetry: &Arc<SocketTelemetry>) {
+        // The usual case has one connector for the lifetime of this scope.
+        // Keep that registration lock-free after first use. Retained Arcs
+        // prevent address reuse in the additional-connectors table.
+        let primary = self.0.primary_socket.get_or_init(|| Arc::clone(telemetry));
+        if Arc::ptr_eq(primary, telemetry) {
+            return;
+        }
+        let identity = Arc::as_ptr(telemetry).addr();
         let mut tracked = match self.0.socket_telemetry.lock() {
             Ok(tracked) => tracked,
             Err(poisoned) => poisoned.into_inner(),
         };
-        if !tracked
-            .iter()
-            .any(|existing| Arc::ptr_eq(existing, &telemetry))
-        {
-            tracked.push(telemetry);
-        }
+        tracked
+            .entry(identity)
+            .or_insert_with(|| Arc::clone(telemetry));
     }
 
     pub(crate) fn record_host(&self, host: &str) {
-        let mut hosts = match self.0.hosts.lock() {
+        let hosts = match self.0.hosts.read() {
+            Ok(hosts) => hosts,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if hosts.len() >= MAX_TRACKED_HOSTS || hosts.contains(host) {
+            return;
+        }
+        drop(hosts);
+        let mut hosts = match self.0.hosts.write() {
             Ok(hosts) => hosts,
             Err(poisoned) => poisoned.into_inner(),
         };
@@ -187,7 +201,7 @@ impl SharedStatistics {
     }
 
     pub(crate) fn snapshot(&self) -> Statistics {
-        let hosts = match self.0.hosts.lock() {
+        let hosts = match self.0.hosts.read() {
             Ok(hosts) => hosts.len(),
             Err(poisoned) => poisoned.into_inner().len(),
         };
@@ -195,8 +209,12 @@ impl SharedStatistics {
             Ok(telemetry) => telemetry,
             Err(poisoned) => poisoned.into_inner(),
         };
-        let totals = telemetry
-            .iter()
+        let totals = self
+            .0
+            .primary_socket
+            .get()
+            .into_iter()
+            .chain(telemetry.values())
             .fold(SocketSnapshot::default(), |mut totals, socket| {
                 let current = socket.snapshot();
                 totals.opened = totals.opened.saturating_add(current.opened);
@@ -293,7 +311,7 @@ mod tests {
         telemetry.timeout();
         telemetry.evicted_idle_connection();
         telemetry.record_admission_wait(5);
-        statistics.track_socket_telemetry(telemetry);
+        statistics.track_socket_telemetry(&telemetry);
         ensure_eq(
             statistics.snapshot(),
             Statistics {
@@ -334,9 +352,9 @@ mod tests {
             second.timeout();
         }
 
-        statistics.track_socket_telemetry(Arc::clone(&first));
-        statistics.track_socket_telemetry(Arc::clone(&first));
-        statistics.track_socket_telemetry(second);
+        statistics.track_socket_telemetry(&first);
+        statistics.track_socket_telemetry(&first);
+        statistics.track_socket_telemetry(&second);
 
         ensure_eq(
             statistics.snapshot(),

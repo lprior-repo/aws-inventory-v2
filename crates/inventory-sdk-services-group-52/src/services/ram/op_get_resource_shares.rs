@@ -33,7 +33,7 @@ pub(super) fn convert_get_resource_shares(output: &aws_sdk_ram::operation::get_r
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.get_resource_shares();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[40582, 41185, 41342, 42427, 42436, 44308, 44325, 44333, 46920])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[40582, 41185, 41342, 42427, 42436, 44308, 44325, 44333, 46920])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40582).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_max_results(Some(convert_maxresults_4d6178526573756c7473_10(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(41185).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_name(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(41342).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_next_token(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };

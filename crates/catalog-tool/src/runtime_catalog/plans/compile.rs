@@ -125,7 +125,7 @@ fn prepare_plan<'p, 'a>(
 ) -> Result<PreparedPlan<'p, 'a>, RuntimeCatalogCompileError> {
     let kind = operation_kind(context, callable)?;
     let service = catalog_service(context.services, callable.service())?;
-    let operation = catalog_operation(service, callable.operation())?;
+    let operation = catalog_operation(context.services, service, callable.operation())?;
     plan_validation::validate(service, operation, callable.plan())?;
     let endpoint = context.endpoints.get(callable.service());
     Ok(PreparedPlan {

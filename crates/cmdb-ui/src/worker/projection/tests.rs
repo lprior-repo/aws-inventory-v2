@@ -112,3 +112,11 @@ fn consuming_graph_edges_keeps_first_seen_node_order_and_edge_metadata() -> Resu
     assert!(graph.edges.iter().all(|edge| edge.provenance == "stored"));
     Ok(())
 }
+
+#[test]
+fn digest_hex_is_lowercase_and_keeps_leading_zeroes() {
+    assert_eq!(
+        hex_digest(&[0x00, 0x01, 0x0a, 0x10, 0xff]).unwrap_or_default(),
+        "00010a10ff"
+    );
+}

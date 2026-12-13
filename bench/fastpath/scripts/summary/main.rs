@@ -4,7 +4,7 @@ mod sweep;
 
 use serde_json::Value;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env,
     error::Error,
     fmt::Write as _,
@@ -114,7 +114,7 @@ fn grouped(digits: &str) -> String {
     out
 }
 
-fn render(dir: &Path, ci: bool) -> Result<String> {
+fn render_ci(dir: &Path, ci: bool) -> Result<String> {
     let mut out = String::new();
     if ci {
         let mut seen = false;
@@ -298,6 +298,362 @@ fn render(dir: &Path, ci: bool) -> Result<String> {
     Ok(out)
 }
 
+#[derive(Clone)]
+struct BenchPair<T> {
+    order: String,
+    sequence: Vec<Client>,
+    arms: BTreeMap<Client, T>,
+}
+
+struct CpuRun {
+    iters: u64,
+    rows: u64,
+    ns: f64,
+}
+
+struct E2eRun {
+    requests: u64,
+    rows: u64,
+    rate: f64,
+    cpu: f64,
+    user: f64,
+    sys: f64,
+    p50: f64,
+    p99: f64,
+}
+
+struct PairedRun<'a, T> {
+    work: u64,
+    fast: &'a T,
+    sdk: &'a T,
+}
+
+fn pair_order(row: &Value) -> Result<&str> {
+    match string(row, "pair_order")? {
+        "fast_first" => Ok("fast_first"),
+        "sdk_first" => Ok("sdk_first"),
+        _ => Err(missing("pair_order").into()),
+    }
+}
+
+fn add_arm<T>(
+    groups: &mut BTreeMap<(String, u64), BenchPair<T>>,
+    pair: &str,
+    round: u64,
+    order: &str,
+    client: Client,
+    sample: T,
+) -> Result<()> {
+    let group = groups
+        .entry((pair.to_owned(), round))
+        .or_insert_with(|| BenchPair {
+            order: order.to_owned(),
+            sequence: Vec::with_capacity(2),
+            arms: BTreeMap::new(),
+        });
+    if group.order != order {
+        return Err(format!("pair {pair:?} round {round} has conflicting order metadata").into());
+    }
+    if group.arms.insert(client, sample).is_some() {
+        return Err(format!("pair {pair:?} round {round} repeats a client arm").into());
+    }
+    group.sequence.push(client);
+    Ok(())
+}
+
+fn validate_pairs<'a, T>(
+    groups: &'a BTreeMap<(String, u64), BenchPair<T>>,
+    expected: &[(String, usize)],
+    counts: impl Fn(&T) -> (u64, u64),
+) -> Result<BTreeMap<String, Vec<PairedRun<'a, T>>>> {
+    let rounds: BTreeSet<_> = groups.keys().map(|(_, round)| *round).collect();
+    let Some(last_round) = rounds.last().copied() else {
+        return Err("benchmark input contains no paired rounds".into());
+    };
+    if rounds.first() != Some(&1) || usize::try_from(last_round)? != rounds.len() {
+        return Err("benchmark rounds must be contiguous and start at 1".into());
+    }
+    if groups.len() != expected.len() * rounds.len() {
+        return Err(format!(
+            "expected {} case pairs across {} rounds, found {} pair records",
+            expected.len(),
+            rounds.len(),
+            groups.len()
+        )
+        .into());
+    }
+    let expected_ids: BTreeSet<_> = expected.iter().map(|(pair, _)| pair.as_str()).collect();
+    if let Some((pair, _)) = groups
+        .keys()
+        .find(|(pair, _)| !expected_ids.contains(pair.as_str()))
+    {
+        return Err(format!("unexpected benchmark pair {pair:?}").into());
+    }
+
+    let mut validated = BTreeMap::new();
+    for (pair, index) in expected {
+        let mut samples = Vec::with_capacity(rounds.len());
+        let mut expected_work = None;
+        let mut expected_rows = None;
+        for round in 1..=last_round {
+            let group = groups
+                .get(&(pair.clone(), round))
+                .ok_or_else(|| format!("missing pair {pair:?} round {round}"))?;
+            let expected_order = if (round + *index as u64).is_multiple_of(2) {
+                "fast_first"
+            } else {
+                "sdk_first"
+            };
+            if group.order != expected_order {
+                return Err(format!(
+                    "pair {pair:?} round {round} order {:?}, expected {expected_order:?}",
+                    group.order
+                )
+                .into());
+            }
+            let expected_sequence = if expected_order == "fast_first" {
+                [Client::Fast, Client::Sdk]
+            } else {
+                [Client::Sdk, Client::Fast]
+            };
+            if group.sequence.as_slice() != expected_sequence.as_slice() {
+                return Err(format!(
+                    "pair {pair:?} round {round} does not contain exactly one arm in declared order"
+                )
+                .into());
+            }
+            let fast = group
+                .arms
+                .get(&Client::Fast)
+                .ok_or_else(|| format!("missing generated arm for {pair:?} round {round}"))?;
+            let sdk = group
+                .arms
+                .get(&Client::Sdk)
+                .ok_or_else(|| format!("missing SDK arm for {pair:?} round {round}"))?;
+            let (fast_work, fast_rows) = counts(fast);
+            let (sdk_work, sdk_rows) = counts(sdk);
+            if fast_work != sdk_work || fast_rows != sdk_rows {
+                return Err(format!(
+                    "pair {pair:?} round {round} completed work differs: generated={fast_work} requests/{fast_rows} rows, SDK={sdk_work} requests/{sdk_rows} rows"
+                )
+                .into());
+            }
+            if expected_work.is_some_and(|work| work != fast_work)
+                || expected_rows.is_some_and(|rows| rows != fast_rows)
+            {
+                return Err(format!("pair {pair:?} changes work or output across rounds").into());
+            }
+            expected_work = Some(fast_work);
+            expected_rows = Some(fast_rows);
+            samples.push(PairedRun {
+                work: fast_work,
+                fast,
+                sdk,
+            });
+        }
+        validated.insert(pair.clone(), samples);
+    }
+    Ok(validated)
+}
+
+fn median(values: impl IntoIterator<Item = f64>) -> Result<f64> {
+    let mut values: Vec<_> = values.into_iter().collect();
+    values.sort_unstable_by(f64::total_cmp);
+    let upper = *values.get(values.len() / 2).ok_or("empty median group")?;
+    if values.len().is_multiple_of(2) {
+        let lower = *values
+            .get(values.len() / 2 - 1)
+            .ok_or("empty median lower half")?;
+        Ok((lower + upper) / 2.0)
+    } else {
+        Ok(upper)
+    }
+}
+
+fn median_spread(values: impl IntoIterator<Item = f64>) -> Result<(f64, f64, f64)> {
+    let values: Vec<_> = values.into_iter().collect();
+    let median = median(values.iter().copied())?;
+    let low = values
+        .iter()
+        .copied()
+        .min_by(f64::total_cmp)
+        .ok_or("empty spread")?;
+    let high = values
+        .iter()
+        .copied()
+        .max_by(f64::total_cmp)
+        .ok_or("empty spread")?;
+    Ok((median, low, high))
+}
+
+fn render_bench(dir: &Path) -> Result<String> {
+    let mut cpu_groups = BTreeMap::new();
+    rows(&dir.join("cpu.jsonl"), false, |row| {
+        if string(&row, "mode")? != "cpu" {
+            return Err(missing("mode=cpu").into());
+        }
+        let (case, client) = key(&row)?;
+        let pair = format!("cpu:{}:{}", case.0, case.1);
+        let logged_pair = string(&row, "pair")?;
+        if logged_pair != pair.as_str() {
+            return Err(
+                format!("unexpected CPU pair label {logged_pair:?}; expected {pair:?}").into(),
+            );
+        }
+        let ns = number(&row, "ns_per_req")?;
+        if ns <= 0.0 {
+            return Err(missing("ns_per_req").into());
+        }
+        add_arm(
+            &mut cpu_groups,
+            logged_pair,
+            uint(&row, "round")?,
+            pair_order(&row)?,
+            client,
+            CpuRun {
+                iters: uint(&row, "iters")?,
+                rows: uint(&row, "rows")?,
+                ns,
+            },
+        )
+    })?;
+    let cpu_expected: Vec<_> = CPU_ORDER
+        .iter()
+        .enumerate()
+        .map(|(index, (op, items, _))| (format!("cpu:{op}:{items}"), index))
+        .collect();
+    let cpu = validate_pairs(&cpu_groups, &cpu_expected, |run| (run.iters, run.rows))?;
+    let round_count = cpu.values().next().ok_or("empty CPU coverage")?.len();
+
+    let mut e2e_groups = BTreeMap::new();
+    rows(&dir.join("e2e.jsonl"), false, |row| {
+        let (case, client) = key(&row)?;
+        let tls = row["tls"].as_bool().ok_or_else(|| missing("tls"))?;
+        let transport = if tls { "https" } else { "http" };
+        let pair = format!("{transport}:{}:{}", case.0, case.1);
+        let logged_pair = string(&row, "pair")?;
+        if logged_pair != pair.as_str() {
+            return Err(format!(
+                "unexpected end-to-end pair label {logged_pair:?}; expected {pair:?}"
+            )
+            .into());
+        }
+        let rate = number(&row, "req_per_s")?;
+        if rate <= 0.0 {
+            return Err(missing("req_per_s").into());
+        }
+        add_arm(
+            &mut e2e_groups,
+            logged_pair,
+            uint(&row, "round")?,
+            pair_order(&row)?,
+            client,
+            E2eRun {
+                requests: uint(&row, "requests")?,
+                rows: uint(&row, "rows")?,
+                rate,
+                cpu: number(&row, "cpu_us_per_req")?,
+                user: number(&row, "user_us_per_req")?,
+                sys: number(&row, "sys_us_per_req")?,
+                p50: number(&row, "p50_us")?,
+                p99: number(&row, "p99_us")?,
+            },
+        )
+    })?;
+    let e2e_expected: Vec<_> = [(false, "http"), (true, "https")]
+        .into_iter()
+        .enumerate()
+        .flat_map(|(transport_index, (_, transport))| {
+            E2E_ORDER
+                .iter()
+                .enumerate()
+                .map(move |(case_index, (op, items))| {
+                    (
+                        format!("{transport}:{op}:{items}"),
+                        transport_index * E2E_ORDER.len() + case_index,
+                    )
+                })
+        })
+        .collect();
+    let e2e = validate_pairs(&e2e_groups, &e2e_expected, |run| (run.requests, run.rows))?;
+    if e2e
+        .values()
+        .next()
+        .ok_or("empty end-to-end coverage")?
+        .len()
+        != round_count
+    {
+        return Err("CPU and end-to-end inputs have different round counts".into());
+    }
+
+    let mut out = String::new();
+    writeln!(
+        out,
+        "### Client CPU per request, in-process (paired median across {round_count} rounds; speedup spread is min–max)\n\n| case | protocol | iterations / round | generated median | SDK median | paired speedup median [min–max] |"
+    )?;
+    out.push_str("|---|---|---:|---:|---:|---:|\n");
+    for (op, items, protocol) in CPU_ORDER {
+        let pair = format!("cpu:{op}:{items}");
+        let runs = &cpu[&pair];
+        let generated = median(runs.iter().map(|run| run.fast.ns / 1000.0))?;
+        let sdk = median(runs.iter().map(|run| run.sdk.ns / 1000.0))?;
+        let (speedup, low, high) = median_spread(runs.iter().map(|run| run.sdk.ns / run.fast.ns))?;
+        writeln!(
+            out,
+            "| {op} ×{items} | {protocol} | {} | {:.2} µs | {:.2} µs | {:.2}× [{low:.2}–{high:.2}] |",
+            grouped(&runs[0].work.to_string()),
+            generated,
+            sdk,
+            speedup
+        )?;
+    }
+
+    for (tls, transport) in [(false, "HTTP"), (true, "HTTPS")] {
+        writeln!(
+            out,
+            "\n### End-to-end loopback {transport}, concurrency 16, one client core (paired medians across {round_count} rounds; speedup spread is min–max)\n\n| case | client | req/s median | CPU µs/req (user+sys) median | p50 median | p99 median | requests / round | paired generated/SDK speedup median [min–max] |"
+        )?;
+        out.push_str("|---|---|---:|---:|---:|---:|---:|---:|\n");
+        for (op, items) in E2E_ORDER {
+            let scheme = if tls { "https" } else { "http" };
+            let pair = format!("{scheme}:{op}:{items}");
+            let runs = &e2e[&pair];
+            let (speedup, low, high) =
+                median_spread(runs.iter().map(|run| run.fast.rate / run.sdk.rate))?;
+            for (client, label) in [(Client::Fast, "generated, tokio"), (Client::Sdk, "SDK")] {
+                let samples: Vec<&E2eRun> = runs
+                    .iter()
+                    .map(|run| match client {
+                        Client::Fast => run.fast,
+                        Client::Sdk => run.sdk,
+                    })
+                    .collect();
+                let rate = median(samples.iter().map(|run| run.rate))?;
+                let cpu = median(samples.iter().map(|run| run.cpu))?;
+                let user = median(samples.iter().map(|run| run.user))?;
+                let sys = median(samples.iter().map(|run| run.sys))?;
+                let p50 = median(samples.iter().map(|run| run.p50))?;
+                let p99 = median(samples.iter().map(|run| run.p99))?;
+                writeln!(
+                    out,
+                    "| {op} ×{items} | {label} | {} | {cpu:.1} ({user:.1}+{sys:.1}) | {p50:.1} µs | {p99:.1} µs | {} | {speedup:.2}× [{low:.2}–{high:.2}] |",
+                    grouped(&format!("{rate:.0}")),
+                    grouped(&runs[0].work.to_string())
+                )?;
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn render(dir: &Path, ci: bool) -> Result<String> {
+    if ci {
+        render_ci(dir, true)
+    } else {
+        render_bench(dir)
+    }
+}
+
 fn entry() -> Result<()> {
     let mut args = env::args_os().skip(1);
     let mode = args.next();
@@ -398,44 +754,121 @@ mod tests {
     }
 
     #[test]
-    fn benchmark_view_uses_min_cpu_max_rate_and_sums_rounds() -> Result<()> {
+    fn benchmark_view_uses_paired_medians_and_preserves_spread() -> Result<()> {
         let fixture = Fixture::new()?;
+        write_bench_fixture(&fixture, false, false)?;
+        let output = render(&fixture.0, false)?;
+        assert!(output.contains("paired median across 2 rounds"));
+        assert!(output.contains(
+            "| ListViews ×1 | restJson1 | 500 | 1.50 µs | 5.50 µs | 4.00× [3.00–5.00] |"
+        ));
+        assert!(output.contains("| ListViews ×16 | generated, tokio | 15,000 |"));
+        assert!(output.contains("1.50× [1.00–2.00]"));
+        assert!(!output.contains("best of"));
+        Ok(())
+    }
+
+    fn write_bench_fixture(fixture: &Fixture, bad_work: bool, missing_arm: bool) -> Result<()> {
         let mut cpu = String::new();
-        for (op, n, _) in CPU_ORDER.into_iter().rev() {
-            for (client, ns) in [("fast", 800), ("sdk", 6000), ("fast", 400)] {
-                writeln!(
-                    cpu,
-                    "{}",
-                    serde_json::json!({"op": op,"items":n,"client":client,"ns_per_req":ns,"gb_per_s":2.54})
-                )?;
+        for round in 1..=2_u64 {
+            for (index, (op, items, _)) in CPU_ORDER.iter().enumerate() {
+                let pair = format!("cpu:{op}:{items}");
+                let order = if (round + index as u64).is_multiple_of(2) {
+                    "fast_first"
+                } else {
+                    "sdk_first"
+                };
+                let clients = if order == "fast_first" {
+                    ["fast", "sdk"]
+                } else {
+                    ["sdk", "fast"]
+                };
+                for client in clients {
+                    let ns = match (round, client) {
+                        (1, "fast") => 1000,
+                        (2, "fast") => 2000,
+                        (1, "sdk") => 5000,
+                        _ => 6000,
+                    };
+                    writeln!(
+                        cpu,
+                        "{}",
+                        serde_json::json!({"mode":"cpu","op":op,"items":items,"client":client,
+                        "iters":500,"rows":1200,"ns_per_req":ns,"round":round,"pair":pair,"pair_order":order})
+                    )?;
+                }
             }
         }
         fixture.write("cpu.jsonl", cpu)?;
+
         let mut e2e = String::new();
-        for (rate, reqs, p50) in [(12000, 1002, 10), (16000, 2000, 5), (14000, 5100, 99)] {
-            writeln!(
-                e2e,
-                "{}",
-                serde_json::json!({"op":"ListViews","items":16,"tls":false,"client":"fast",
-                "req_per_s":rate,"requests":reqs,"cpu_us_per_req":4,"user_us_per_req":3,"sys_us_per_req":1,"p50_us":p50,"p99_us":8})
-            )?;
+        let mut pair_index = 0;
+        for (tls, transport) in [(false, "http"), (true, "https")] {
+            for (op, items) in E2E_ORDER {
+                let pair = format!("{transport}:{op}:{items}");
+                let index = pair_index;
+                pair_index += 1;
+                for round in 1..=2_u64 {
+                    let order = if (round + index as u64).is_multiple_of(2) {
+                        "fast_first"
+                    } else {
+                        "sdk_first"
+                    };
+                    let clients = if order == "fast_first" {
+                        ["fast", "sdk"]
+                    } else {
+                        ["sdk", "fast"]
+                    };
+                    for client in clients {
+                        if missing_arm
+                            && round == 1
+                            && pair == "http:ListViews:16"
+                            && client == "sdk"
+                        {
+                            continue;
+                        }
+                        let rate = match (round, client) {
+                            (1, "fast") => 20_000,
+                            (2, "fast") | (_, "sdk") => 10_000,
+                            _ => unreachable!(),
+                        };
+                        let requests = if bad_work && pair == "http:ListViews:16" && client == "sdk"
+                        {
+                            4_999
+                        } else {
+                            5_000
+                        };
+                        writeln!(
+                            e2e,
+                            "{}",
+                            serde_json::json!({"tls":tls,"op":op,"items":items,"client":client,
+                            "req_per_s":rate,"requests":requests,"rows":700,"cpu_us_per_req":4.0,
+                            "user_us_per_req":3.0,"sys_us_per_req":1.0,"p50_us":5.0,"p99_us":9.0,
+                            "round":round,"pair":pair,"pair_order":order})
+                        )?;
+                    }
+                }
+            }
         }
         fixture.write("e2e.jsonl", e2e)?;
-        let output = render(&fixture.0, false)?;
-        assert_eq!(
-            output
-                .lines()
-                .filter(|line| line.contains("req/s/core"))
-                .count(),
-            8
+        Ok(())
+    }
+
+    #[test]
+    fn benchmark_view_rejects_missing_arms_and_unequal_completed_work() -> Result<()> {
+        let missing = Fixture::new()?;
+        write_bench_fixture(&missing, false, true)?;
+        assert!(
+            render(&missing.0, false)
+                .is_err_and(|error| error.to_string().contains("exactly one arm"))
         );
-        let expected = "| ListViews ×1 | restJson1 | 0.40 µs | 6.0 µs | **15×** | 2,500,000 req/s/core (2.5 GB/s) |";
-        assert_eq!(output.lines().nth(4), Some(expected));
-        assert!(output.contains(
-            "| ListViews ×16 | generated, tokio | 16,000 | 4.0 (3.0+1.0) | 5 µs | 8 µs | 8,102 |\n"
-        ));
-        assert!(output.contains("### End-to-end loopback HTTPS (rustls/aws-lc-rs)"));
-        assert!(!output.contains("99 µs"));
+
+        let unequal = Fixture::new()?;
+        write_bench_fixture(&unequal, true, false)?;
+        assert!(
+            render(&unequal.0, false)
+                .is_err_and(|error| error.to_string().contains("completed work differs"))
+        );
         Ok(())
     }
 

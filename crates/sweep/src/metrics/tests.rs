@@ -205,3 +205,28 @@ fn finished_collection_includes_all_settled_worker_clocks() -> TestResult {
     assert!(request <= commit && commit <= timing.exit_ms);
     Ok(())
 }
+
+#[test]
+fn tied_scope_timings_are_deterministic_across_workers() {
+    let counters = Accumulators::default();
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                for operation in ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"] {
+                    counters.record_scope_call("svc", operation, "region", 100, 1, 2);
+                }
+            });
+        }
+    });
+    let rows = slowest_scopes(&counters.scope_calls);
+    assert_eq!(
+        rows.iter()
+            .map(|row| row.operation.as_str())
+            .collect::<Vec<_>>(),
+        ["k", "j", "i", "h", "g", "f", "e", "d", "c", "b"]
+    );
+    assert!(
+        rows.iter()
+            .all(|row| (row.wall_ns, row.pages, row.retries) == (400, 4, 8))
+    );
+}

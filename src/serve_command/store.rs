@@ -1,6 +1,6 @@
 use crate::postgres_store_config::{open_current, write_config_from_env};
 use anyhow::Result;
-use inventory_engine::inventory::{CompleteCatalog, DatabaseUrl, PgStore, SchemaRegistry};
+use inventory_engine::inventory::{CompleteCatalog, DatabaseUrl, PgStore};
 
 pub async fn open_store<'a>(
     database: &str,
@@ -10,14 +10,12 @@ pub async fn open_store<'a>(
     let config = write_config_from_env()?;
     let catalog = CompleteCatalog::from_bytes(catalog_bytes)
         .map_err(|e| anyhow::anyhow!("building runtime catalog: {e}"))?;
-    let store = match PgStore::is_ready(&url, config, &catalog).await? {
-        Some(store) => open_current(store, &catalog).await?,
-        None => {
-            let registry = SchemaRegistry::from_complete(&catalog)
-                .map_err(|e| anyhow::anyhow!("building schema registry: {e}"))?;
-            PgStore::create(&url, registry, config).await?
-        }
-    };
+    let probe = PgStore::probe(&url, config).await?;
+    let ready = probe.is_ready();
+    let mut store = probe.open_or_create(&catalog).await?;
+    if ready {
+        store = open_current(store, &catalog).await?;
+    }
     Ok((store, catalog))
 }
 

@@ -22,7 +22,7 @@ pub(crate) fn sync(
         .set_text(cx, direction.label());
     let mut filter_status = String::new();
     let neighborhood;
-    let filtered;
+    let mut filtered = None;
     let (view, label) = match overlay {
         Some((graph, label)) => (graph, label.to_owned()),
         None => {
@@ -39,15 +39,23 @@ pub(crate) fn sync(
                 filter_status = format!(" · showing {count} matching {noun}");
             }
             (
-                filtered.as_ref().unwrap_or(&neighborhood),
+                neighborhood.as_ref(),
                 format!("{source} · {}", table.graph_status()),
             )
         }
     };
-    let (back, dropped) = update_dag(ui, cx, view, selected.as_deref(), overlay.is_some());
+    let show_tags = filtered.is_none();
+    let (back, dropped) = update_dag(
+        ui,
+        cx,
+        view,
+        filtered,
+        selected.as_deref(),
+        overlay.is_some(),
+    );
     let mut text = label;
     text.push_str(&filter_status);
-    if let Some(affiliation) = view.tag_affiliations.first() {
+    if show_tags && let Some(affiliation) = view.tag_affiliations.first() {
         text.push_str(&format!(
             " · {} live tag affiliations · provenance: {}",
             view.tag_affiliations.len(),
@@ -67,6 +75,7 @@ fn update_dag(
     ui: &WidgetRef,
     cx: &mut Cx,
     graph: &Graph,
+    filtered: Option<crate::map_filter::Filtered<'_>>,
     selected: Option<&str>,
     evidence: bool,
 ) -> (usize, usize) {
@@ -76,6 +85,8 @@ fn update_dag(
     };
     if evidence {
         dag.set_evidence(cx, graph);
+    } else if let Some(view) = filtered {
+        dag.set_filtered(cx, view);
     } else {
         dag.set_graph(cx, graph);
     }

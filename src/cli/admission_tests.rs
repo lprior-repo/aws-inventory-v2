@@ -93,3 +93,19 @@ fn removed_rate_and_concurrency_flags_are_rejected() -> Result<(), Box<dyn std::
     }
     Ok(())
 }
+
+#[test]
+fn standalone_page_limit_is_optional_and_nonzero() -> Result<(), Box<dyn std::error::Error>> {
+    let args = ["inventory", "sweep", "--database", "fixture"];
+    assert!(
+        matches!(Cli::try_parse_from(args)?.command, Command::Sweep(o) if o.max_in_flight_pages.is_none())
+    );
+    let parse =
+        |limit| Cli::try_parse_from(args.into_iter().chain(["--max-in-flight-pages", limit]));
+    assert!(
+        matches!(parse("2")?.command, Command::Sweep(o) if o.max_in_flight_pages.map(std::num::NonZeroU16::get) == Some(2))
+    );
+    assert!(parse("0").is_err());
+    assert!(parse("65536").is_err());
+    Ok(())
+}

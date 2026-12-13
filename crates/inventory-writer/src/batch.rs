@@ -1,6 +1,6 @@
-use std::collections::BTreeSet;
+use hashbrown::{HashTable, hash_table::Entry};
+use std::hash::{BuildHasher, RandomState};
 
-use inventory_core::inventory::ScopeKey;
 use inventory_engine::inventory::{BatchCounts, WorkCommit};
 
 use crate::{
@@ -12,7 +12,10 @@ pub(crate) struct Batch {
     pub items: Vec<WorkCommit>,
     pub deliveries: Vec<Delivery>,
     counts: BatchCounts,
-    scopes: BTreeSet<(String, ScopeKey)>,
+    // Until commit, items are append-only. Keep their indices and cached
+    // hashes here and resolve collisions against the original leases.
+    scopes: HashTable<(u64, usize)>,
+    hasher: RandomState,
 }
 
 impl Batch {
@@ -21,7 +24,8 @@ impl Batch {
             items: Vec::with_capacity(options.max_batch_pages),
             deliveries: Vec::with_capacity(options.max_batch_pages),
             counts: BatchCounts::default(),
-            scopes: BTreeSet::new(),
+            scopes: HashTable::new(),
+            hasher: RandomState::new(),
         }
     }
 
@@ -35,13 +39,22 @@ impl Batch {
         {
             return Err(envelope);
         }
-        let key = (
-            envelope.item.lease().sweep().as_str().to_owned(),
-            envelope.item.lease().scope().clone(),
-        );
-        if !self.scopes.insert(key) {
+        let lease = envelope.item.lease();
+        let key = (lease.sweep(), lease.scope());
+        let hash = self.hasher.hash_one(key);
+        let Entry::Vacant(slot) = self.scopes.entry(
+            hash,
+            |&(_, index)| {
+                self.items.get(index).is_some_and(|item| {
+                    let previous = item.lease();
+                    (previous.sweep(), previous.scope()) == key
+                })
+            },
+            |&(stored, _)| stored,
+        ) else {
             return Err(envelope);
-        }
+        };
+        slot.insert((hash, self.items.len()));
         self.counts = counts;
         let Envelope { item, delivery, .. } = *envelope;
         self.items.push(item);

@@ -151,6 +151,8 @@ fn parse_pipeline(args: &mut impl Iterator<Item = String>) -> Result<Command, Bo
         pages,
         rows,
         concurrency,
+        same_account: false,
+        tagged: true,
         graph,
     };
     workload.validate().map_err(|error| error.to_string())?;

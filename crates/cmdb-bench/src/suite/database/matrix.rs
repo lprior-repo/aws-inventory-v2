@@ -6,11 +6,121 @@ pub(crate) fn cases(profile: Profile) -> Vec<Case> {
     }
     let mut cases = Vec::new();
     writes(profile, &mut cases);
+    single_sweep_measurements(&mut cases);
     reads(profile, &mut cases);
     exports(profile, &mut cases);
     lifecycle(profile, &mut cases);
     cases.extend(read_shapes(profile).into_iter().map(Case::Ready));
     cases
+}
+
+fn single_sweep_measurements(output: &mut Vec<Case>) {
+    for (shape, batch_pages) in [
+        (
+            Shape {
+                rows: 17,
+                pages: 1,
+                scopes: 15,
+            },
+            15,
+        ),
+        (
+            Shape {
+                rows: 8,
+                pages: 1,
+                scopes: 33,
+            },
+            33,
+        ),
+    ] {
+        for tagged in [false, true] {
+            output.push(Case::Write(WriteCase {
+                shape,
+                phase: Phase::Insert,
+                strategy: Strategy::Batch { batch_pages },
+                copy_min_rows: 256,
+                pool: 8,
+                layout: SweepLayout::OneSweep,
+                tagged,
+            }));
+        }
+    }
+    let independent = Shape {
+        rows: 8,
+        pages: 1,
+        scopes: 32,
+    };
+    for batch_pages in [1, 8, 32] {
+        for tagged in [false, true] {
+            output.push(Case::Write(WriteCase {
+                shape: independent,
+                phase: Phase::Insert,
+                strategy: Strategy::Batch { batch_pages },
+                copy_min_rows: 256,
+                pool: 8,
+                layout: SweepLayout::OneSweep,
+                tagged,
+            }));
+        }
+        output.push(Case::Write(WriteCase {
+            shape: independent,
+            phase: Phase::Insert,
+            strategy: Strategy::Buffered {
+                concurrency: 32,
+                lanes: 2,
+                batch_pages,
+                flush_us: 500,
+            },
+            copy_min_rows: 256,
+            pool: 8,
+            layout: SweepLayout::OneSweep,
+            tagged: false,
+        }));
+    }
+    for flush_us in [0, 500, 1_000, 5_000] {
+        output.push(Case::Write(WriteCase {
+            shape: independent,
+            phase: Phase::Insert,
+            strategy: Strategy::Buffered {
+                concurrency: 2,
+                lanes: 2,
+                batch_pages: 32,
+                flush_us,
+            },
+            copy_min_rows: 256,
+            pool: 8,
+            layout: SweepLayout::OneSweep,
+            tagged: false,
+        }));
+    }
+    let dependent = Shape {
+        rows: 8,
+        pages: 4,
+        scopes: 1,
+    };
+    output.push(Case::Write(WriteCase {
+        shape: dependent,
+        phase: Phase::Insert,
+        strategy: Strategy::Batch { batch_pages: 1 },
+        copy_min_rows: 256,
+        pool: 8,
+        layout: SweepLayout::OneSweep,
+        tagged: false,
+    }));
+    output.push(Case::Write(WriteCase {
+        shape: dependent,
+        phase: Phase::Insert,
+        strategy: Strategy::Buffered {
+            concurrency: 1,
+            lanes: 2,
+            batch_pages: 1,
+            flush_us: 500,
+        },
+        copy_min_rows: 256,
+        pool: 8,
+        layout: SweepLayout::OneSweep,
+        tagged: false,
+    }));
 }
 
 fn smoke() -> Vec<Case> {
@@ -28,12 +138,18 @@ fn smoke() -> Vec<Case> {
                 pool: 2,
             },
             copy_min_rows: 256,
+            pool: 2,
+            layout: SweepLayout::PerScope,
+            tagged: true,
         }),
         Case::Write(WriteCase {
             shape,
             phase: Phase::Replay,
             strategy: Strategy::Batch { batch_pages: 2 },
             copy_min_rows: 1,
+            pool: 1,
+            layout: SweepLayout::PerScope,
+            tagged: true,
         }),
         Case::Write(WriteCase {
             shape,
@@ -45,6 +161,9 @@ fn smoke() -> Vec<Case> {
                 flush_us: 500,
             },
             copy_min_rows: 256,
+            pool: 3,
+            layout: SweepLayout::PerScope,
+            tagged: true,
         }),
         Case::Read(ReadCase {
             shape,
@@ -144,6 +263,9 @@ fn append_writes(shape: Shape, output: &mut Vec<Case>) {
                     phase,
                     strategy,
                     copy_min_rows: *copy_min_rows,
+                    pool: strategy.pool(),
+                    layout: SweepLayout::PerScope,
+                    tagged: true,
                 }));
             }
         }

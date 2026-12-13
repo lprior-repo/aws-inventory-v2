@@ -1,8 +1,9 @@
+use super::metadata::IndexedFields;
 use super::{ItemPlan, RuntimeCatalogError, metadata};
 use crate::{
     catalog::runtime::TagPlan,
     catalog::{Member, Operation, Service, Shape, Target},
-    record::{FieldId, MapRef},
+    record::{FieldId, MapRef, ValueRef},
 };
 
 pub(super) fn read(
@@ -14,6 +15,27 @@ pub(super) fn read(
     let Some(value) = fields.get_field(FieldId::new(14)?)? else {
         return Ok(None);
     };
+    read_value(value, service, operation, items)
+}
+
+pub(super) fn read_indexed(
+    fields: &IndexedFields<'_, 27>,
+    service: Service<'_>,
+    operation: Operation<'_>,
+    items: &ItemPlan,
+) -> Result<Option<TagPlan>, RuntimeCatalogError> {
+    let Some(value) = fields.get(14)? else {
+        return Ok(None);
+    };
+    read_value(value, service, operation, items)
+}
+
+fn read_value(
+    value: ValueRef<'_>,
+    service: Service<'_>,
+    operation: Operation<'_>,
+    items: &ItemPlan,
+) -> Result<Option<TagPlan>, RuntimeCatalogError> {
     let tags = parse(super::super::map(value)?)?;
     validate(&tags, service, operation, items)?;
     Ok(Some(tags))

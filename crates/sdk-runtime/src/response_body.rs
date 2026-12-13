@@ -4,7 +4,7 @@ use std::sync::Arc;
 use aws_smithy_runtime_api::box_error::BoxError;
 use aws_smithy_runtime_api::client::orchestrator::HttpResponse;
 use aws_smithy_types::body::SdkBody;
-use bytes::Bytes;
+use bytes::{Buf, Bytes};
 use futures_util::stream;
 use http::header::{CONTENT_ENCODING, CONTENT_LENGTH};
 use http_body::Frame;
@@ -100,7 +100,7 @@ pub(crate) async fn prepare_response(
                 .any(|encoding| encoding.trim().eq_ignore_ascii_case("gzip"))
         });
     let mut response = bounded_response(response, limit, stats, http_error || is_gzip, activity)?;
-    if http_error {
+    if http_error && !is_gzip {
         let body = response.take_body().collect().await?.to_bytes();
         *response.body_mut() = SdkBody::from(body);
     }
@@ -122,8 +122,10 @@ pub(crate) async fn decode_gzip_response(
     if !is_gzip {
         return Ok(response);
     }
-    let compressed = response.take_body().collect().await?.to_bytes();
-    let decoder = flate2::read::MultiGzDecoder::new(compressed.as_ref());
+    // Preserve the compressed EOF and error checks while avoiding a second
+    // contiguous copy. Consumed frame buffers can drop as decoding progresses.
+    let compressed = response.take_body().collect().await?.aggregate();
+    let decoder = flate2::read::MultiGzDecoder::new(compressed.reader());
     let mut decoded = Vec::new();
     decoder
         .take(u64_or_max(limit).saturating_add(1))

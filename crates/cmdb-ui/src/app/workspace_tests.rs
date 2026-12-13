@@ -172,7 +172,7 @@ fn given_no_estate_when_the_estate_tab_opens_then_it_shows_loading() -> TestResu
 fn given_an_estate_when_it_loads_then_the_status_counts_it() -> TestResult {
     let (mut cx, mut app) = app()?;
     let estate = Estate {
-        nodes: vec![row("a"), row("b")],
+        nodes: vec![row("a"), row("b")].into(),
         ..Estate::default()
     };
     load_estate(&mut app, &mut cx, estate, None);
@@ -323,7 +323,7 @@ fn given_shutdown_while_a_search_is_pending_then_its_result_is_never_applied() -
 fn given_an_estate_read_error_with_resources_then_the_map_still_draws_and_says_so() -> TestResult {
     let (mut cx, mut app) = app()?;
     let mut estate = Estate {
-        nodes: vec![row("a"), row("b")],
+        nodes: vec![row("a"), row("b")].into(),
         ..Estate::default()
     };
     estate.edges_truncated = true;
@@ -366,7 +366,7 @@ fn given_a_cleared_path_when_the_graph_shows_a_path_then_the_neighborhood_is_req
 fn given_the_estate_tab_when_a_dot_is_double_clicked_then_it_opens_in_the_graph() -> TestResult {
     let (mut cx, mut app) = app()?;
     let estate = Estate {
-        nodes: vec![row("a"), row("b")],
+        nodes: vec![row("a"), row("b")].into(),
         ..Estate::default()
     };
     load_estate(&mut app, &mut cx, estate, None);
@@ -395,7 +395,7 @@ fn given_the_estate_tab_when_a_dot_is_double_clicked_then_it_opens_in_the_graph(
 fn given_a_dot_single_click_on_the_estate_tab_then_it_only_selects() -> TestResult {
     let (mut cx, mut app) = app()?;
     let estate = Estate {
-        nodes: vec![row("a")],
+        nodes: vec![row("a")].into(),
         ..Estate::default()
     };
     load_estate(&mut app, &mut cx, estate, None);

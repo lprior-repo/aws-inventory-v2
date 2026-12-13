@@ -29,7 +29,7 @@ pub(super) fn convert_list_scan_jobs(output: &aws_sdk_backup::operation::list_sc
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.list_scan_jobs();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[3309, 3311, 3312, 3313, 3319, 3325, 3329, 3330, 3332, 3335, 16053, 17477])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[3309, 3311, 3312, 3313, 3319, 3325, 3329, 3330, 3332, 3335, 16053, 17477])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3309).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_by_account_id(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3311).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_by_backup_vault_name(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3312).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_by_complete_after(Some(convert_timestamp_54696d657374616d70_9(field_value)?)), None => builder, };

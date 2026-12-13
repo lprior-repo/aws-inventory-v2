@@ -2,7 +2,6 @@ use crate::SweepError;
 use inventory_core::{catalog::CatalogError, inventory::InventoryError, record::BuildError};
 use inventory_engine::limiter::ApiError;
 use std::{
-    collections::HashMap,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -11,12 +10,12 @@ use tokio_util::sync::CancellationToken;
 
 const MAX_LEASES: usize = 256;
 const FAILURE_RETRY_DELAY: Duration = Duration::from_millis(50);
-pub(super) type EndpointKey = (String, String, String);
+use crate::lookup::{Key, Map, Owned as EndpointKey};
 type FlightSignal = watch::Sender<Option<DiscoveryOutcome>>;
 
 #[derive(Default)]
 pub(crate) struct EndpointCache {
-    entries: Mutex<HashMap<EndpointKey, CacheEntry>>,
+    entries: Mutex<Map<CacheEntry>>,
     capacity: watch::Sender<()>,
 }
 
@@ -140,7 +139,12 @@ impl DiscoveryGuard<'_> {
 }
 
 impl EndpointCache {
+    #[cfg(test)]
     fn claim(&self, key: &EndpointKey, now: Instant) -> CacheClaim<'_> {
+        self.claim_borrowed(&Key::from(key), now)
+    }
+
+    fn claim_borrowed(&self, key: &Key<'_>, now: Instant) -> CacheClaim<'_> {
         let mut entries = self
             .entries
             .lock()
@@ -186,18 +190,34 @@ impl EndpointCache {
             entries.remove(&oldest);
         }
         let signal = watch::Sender::new(None);
+        let key = EndpointKey::from(key);
         entries.insert(key.clone(), CacheEntry::Discovering(signal.clone()));
         CacheClaim::Leader(DiscoveryGuard {
             cache: self,
-            key: key.clone(),
+            key,
             signal,
             finished: false,
         })
     }
 
+    #[cfg(test)]
     pub(super) async fn resolve_with<F, Fut>(
         &self,
         key: &EndpointKey,
+        cancel: &CancellationToken,
+        discover: F,
+    ) -> Result<Arc<str>, SweepError>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Result<(String, Duration), SweepError>>,
+    {
+        self.resolve_borrowed(&Key::from(key), cancel, discover)
+            .await
+    }
+
+    pub(super) async fn resolve_borrowed<F, Fut>(
+        &self,
+        key: &Key<'_>,
         cancel: &CancellationToken,
         discover: F,
     ) -> Result<Arc<str>, SweepError>
@@ -210,7 +230,7 @@ impl EndpointCache {
                 return Err(ApiError::Cancelled.into());
             }
             let now = Instant::now();
-            match self.claim(key, now) {
+            match self.claim_borrowed(key, now) {
                 CacheClaim::Ready(url) => return Ok(url),
                 CacheClaim::Busy {
                     mut changed,

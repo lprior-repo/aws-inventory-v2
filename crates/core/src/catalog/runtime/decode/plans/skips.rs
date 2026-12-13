@@ -1,10 +1,20 @@
+use super::metadata::IndexedFields;
 use super::{CallablePlan, PlanPurpose, RuntimeCatalogError};
-use crate::record::{FieldId, MapRef, ValueRef};
+#[cfg(test)]
+use crate::record::MapRef;
+use crate::record::ValueRef;
 
 const MAX_SKIPS: usize = 64;
 
+#[cfg(test)]
 pub(super) fn read(fields: MapRef<'_>) -> Result<Box<[Box<str>]>, RuntimeCatalogError> {
-    let Some(value) = fields.get_field(FieldId::new(26)?)? else {
+    read_indexed(&IndexedFields::<27>::new(fields)?)
+}
+
+pub(super) fn read_indexed(
+    fields: &IndexedFields<'_, 27>,
+) -> Result<Box<[Box<str>]>, RuntimeCatalogError> {
+    let Some(value) = fields.get(26)? else {
         return Ok(Box::new([]));
     };
     let list = super::list_value(value)?;
@@ -104,7 +114,7 @@ fn bound_child(parent: &CallablePlan<'_>, child: &CallablePlan<'_>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::record::{Key, Record, Value};
+    use crate::record::{FieldId, Key, Record, Value};
 
     #[test]
     fn catalogs_without_skip_field_default_to_no_skips() -> Result<(), Box<dyn std::error::Error>> {

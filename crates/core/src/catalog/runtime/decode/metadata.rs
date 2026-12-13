@@ -8,16 +8,115 @@ pub(super) use relations::read as relations;
 pub(super) const MAX_ITEMS: usize = 65_536;
 pub(super) const MAX_COLUMNS: usize = 4096;
 
-pub(super) fn integer(map_value: MapRef<'_>, key: u32) -> Result<i64, RuntimeCatalogError> {
-    integer_value(lookup(map_value, key)?)
+/// A short-lived positional index for maps whose fields are queried repeatedly.
+/// The slots are bounded by the known metadata vocabulary rather than by
+/// untrusted field IDs. Values remain opaque until a caller reads one.
+#[derive(Clone, Copy)]
+pub(super) struct IndexedFields<'a, const N: usize> {
+    map: MapRef<'a>,
+    positions: [u32; N],
+    has_other_key: bool,
+    has_out_of_range_field: bool,
 }
 
-pub(super) fn flag(map_value: MapRef<'_>, key: u32) -> Result<bool, RuntimeCatalogError> {
-    match integer(map_value, key)? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(RuntimeCatalogError::Capability),
+impl<'a, const N: usize> IndexedFields<'a, N> {
+    pub(super) fn new(map: MapRef<'a>) -> Result<Self, RuntimeCatalogError> {
+        let mut positions = [0; N];
+        let mut has_other_key = false;
+        let mut has_out_of_range_field = false;
+        for entry in map.field_positions()? {
+            let (key, position) = entry?;
+            match key {
+                KeyRef::Field(id) => {
+                    let Some(index) = id
+                        .value()
+                        .checked_sub(1)
+                        .and_then(|index| usize::try_from(index).ok().filter(|index| *index < N))
+                    else {
+                        has_out_of_range_field = true;
+                        continue;
+                    };
+                    positions[index] =
+                        u32::try_from(position).map_err(|_| RuntimeCatalogError::Bounds)?;
+                }
+                KeyRef::Name(_) => has_other_key = true,
+            }
+        }
+        Ok(Self {
+            map,
+            positions,
+            has_other_key,
+            has_out_of_range_field,
+        })
     }
+
+    pub(super) fn map(self) -> MapRef<'a> {
+        self.map
+    }
+
+    pub(super) fn get(self, key: u32) -> Result<Option<ValueRef<'a>>, RuntimeCatalogError> {
+        if let Some(index) = key
+            .checked_sub(1)
+            .and_then(|index| usize::try_from(index).ok().filter(|index| *index < N))
+        {
+            let position = *self
+                .positions
+                .get(index)
+                .ok_or(RuntimeCatalogError::Bounds)?;
+            if position == 0 {
+                return Ok(None);
+            }
+            let position = usize::try_from(position).map_err(|_| RuntimeCatalogError::Bounds)?;
+            return self
+                .map
+                .indexed_value(position)
+                .map(Some)
+                .map_err(Into::into);
+        }
+        Ok(self.map.get_field(FieldId::new(key)?)?)
+    }
+
+    pub(super) fn required(self, key: u32) -> Result<ValueRef<'a>, RuntimeCatalogError> {
+        self.get(key)?.ok_or(RuntimeCatalogError::Capability)
+    }
+
+    pub(super) fn integer(self, key: u32) -> Result<i64, RuntimeCatalogError> {
+        integer_value(self.required(key)?)
+    }
+
+    pub(super) fn text(self, key: u32) -> Result<String, RuntimeCatalogError> {
+        text_value(self.required(key)?)
+    }
+
+    pub(super) fn list(self, key: u32) -> Result<ListRef<'a>, RuntimeCatalogError> {
+        list_value(self.required(key)?)
+    }
+
+    pub(super) fn map_field(self, key: u32) -> Result<MapRef<'a>, RuntimeCatalogError> {
+        map(self.required(key)?)
+    }
+
+    pub(super) fn only_fields(self, allowed: &[u32]) -> Result<(), RuntimeCatalogError> {
+        if self.has_other_key || self.has_out_of_range_field {
+            return Err(RuntimeCatalogError::Capability);
+        }
+        self.positions
+            .iter()
+            .enumerate()
+            .filter(|(_, position)| **position != 0)
+            .try_for_each(|(index, _)| {
+                let id = u32::try_from(index + 1).map_err(|_| RuntimeCatalogError::Bounds)?;
+                if allowed.contains(&id) {
+                    Ok(())
+                } else {
+                    Err(RuntimeCatalogError::Capability)
+                }
+            })
+    }
+}
+
+pub(super) fn integer(map_value: MapRef<'_>, key: u32) -> Result<i64, RuntimeCatalogError> {
+    integer_value(lookup(map_value, key)?)
 }
 
 pub(super) fn text(map_value: MapRef<'_>, key: u32) -> Result<String, RuntimeCatalogError> {
@@ -59,7 +158,7 @@ pub(super) fn only_fields(
     map_value: MapRef<'_>,
     allowed: &[u32],
 ) -> Result<(), RuntimeCatalogError> {
-    map_value.iter()?.try_for_each(|entry| {
+    map_value.field_positions()?.try_for_each(|entry| {
         let (key, _) = entry?;
         match key {
             KeyRef::Field(id) if allowed.contains(&id.value()) => Ok(()),

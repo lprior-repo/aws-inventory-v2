@@ -1,15 +1,16 @@
+use super::metadata::IndexedFields;
 use super::{RuntimeCatalogError, metadata, tags};
 use crate::{
     catalog::{Operation, Service, Target},
-    record::{FieldId, MapRef, MemberExclusions, ValueRef},
+    record::{FieldId, MemberExclusions, ValueRef},
 };
 
 pub(super) fn read(
-    fields: MapRef<'_>,
+    fields: &IndexedFields<'_, 27>,
     service: Service<'_>,
     operation: Operation<'_>,
 ) -> Result<MemberExclusions, RuntimeCatalogError> {
-    let Some(value) = fields.get_field(FieldId::new(24)?)? else {
+    let Some(value) = fields.get(24)? else {
         return Ok(MemberExclusions::default());
     };
     let ValueRef::List(list) = value else {

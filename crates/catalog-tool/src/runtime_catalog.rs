@@ -69,7 +69,10 @@ pub(crate) fn unknown_member(name: &str) -> RuntimeCatalogCompileError {
         path: name.to_owned(),
     }
 }
+type Operations<'a> = BTreeMap<&'a str, inventory_core::catalog::Operation<'a>>;
+
 pub(super) struct ServiceIndex<'a> {
+    operations: BTreeMap<&'a str, Operations<'a>>,
     by_name: BTreeMap<&'a str, inventory_core::catalog::Service<'a>>,
     field_ids: BTreeMap<&'a str, FieldId>,
 }
@@ -78,6 +81,7 @@ impl<'a> ServiceIndex<'a> {
     pub(crate) fn build(
         catalog: inventory_core::catalog::Catalog<'a>,
     ) -> Result<Self, RuntimeCatalogCompileError> {
+        let mut operations = BTreeMap::new();
         let (by_name, field_ids) = catalog.services()?.try_fold(
             (BTreeMap::new(), BTreeMap::new()),
             |(mut services, mut fields), result| {
@@ -90,10 +94,17 @@ impl<'a> ServiceIndex<'a> {
                 insert_service(&mut services, service.name()?, service)?;
                 insert_service(&mut services, namespace_key, service)?;
                 index_service_fields(&mut fields, service)?;
+                if let Some(entries) = index_operations(service) {
+                    operations.insert(shape_id, entries);
+                }
                 Ok::<_, RuntimeCatalogCompileError>((services, fields))
             },
         )?;
-        Ok(Self { by_name, field_ids })
+        Ok(Self {
+            by_name,
+            field_ids,
+            operations,
+        })
     }
 
     pub(super) fn get(
@@ -112,6 +123,17 @@ impl<'a> ServiceIndex<'a> {
             .copied()
             .ok_or_else(|| unknown_member(name))
     }
+}
+
+fn index_operations(service: inventory_core::catalog::Service<'_>) -> Option<Operations<'_>> {
+    let mut entries = BTreeMap::new();
+    for operation in service.operations().ok()? {
+        let operation = operation.ok()?;
+        if entries.insert(operation.name().ok()?, operation).is_some() {
+            return None;
+        }
+    }
+    Some(entries)
 }
 
 fn insert_service<'a>(

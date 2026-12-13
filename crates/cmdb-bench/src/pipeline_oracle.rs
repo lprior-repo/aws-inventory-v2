@@ -92,9 +92,13 @@ pub(super) async fn check(
     let resources = count(&pool, "SELECT COUNT(*) FROM inventory.resources").await?;
     let scopes = count(&pool, "SELECT COUNT(*) FROM inventory.resource_scopes").await?;
     let tags = count(&pool, "SELECT COUNT(*) FROM inventory.tags").await?;
-    let expected_tags = pipeline_fixture::expected_tags(workload.rows_per_scope()?, phase)?
-        .checked_mul(workload.concurrency)
-        .ok_or("tag count overflow")?;
+    let expected_tags = if workload.tagged {
+        pipeline_fixture::expected_tags(workload.rows_per_scope()?, phase)?
+            .checked_mul(workload.concurrency)
+            .ok_or("tag count overflow")?
+    } else {
+        0
+    };
     if resources != total || scopes != total || tags != u64::try_from(expected_tags)? {
         return Err(format!(
             "{} PostgreSQL count mismatch: resources={resources} scopes={scopes} tags={tags}",
@@ -112,8 +116,12 @@ pub(super) async fn check(
     {
         return Err("table-only fixture unexpectedly produced dependency edges or parent relationships".into());
     }
-    check_tags(&pool, phase).await?;
-    check_coverage(&pool, workload, phase).await?;
+    if workload.tagged {
+        check_tags(&pool, phase).await?;
+        check_coverage(&pool, workload, phase).await?;
+    } else if count(&pool, "SELECT COUNT(*) FROM inventory.tag_observations").await? != 0 {
+        return Err("untagged benchmark emitted tag coverage rows".into());
+    }
     check_work(&pool, workload, sweeps).await?;
     let proj = validate_projection(&pool, store, phase, revision_before).await?;
     println!(
@@ -132,8 +140,13 @@ const RESOURCE_INDEX: &str =
     "(CASE WHEN name ~ '^bench-[0-9]{12}$' THEN substr(name,7)::bigint ELSE -1 END)";
 
 async fn check_records(pool: &PgPool, workload: &Workload) -> BenchResult {
+    let location = if workload.same_account {
+        "region !~ '^us-east-[0-9]+$' OR (CASE WHEN region ~ '^us-east-[0-9]+$' THEN split_part(region,'-',3)::bigint ELSE 0 END) NOT BETWEEN 1 AND $2 OR account<>'000000000001' OR id<>'arn:aws:dynamodb:'||region||':'||account||':table/'||name"
+    } else {
+        "region<>'us-east-1' OR account !~ '^[0-9]{12}$' OR (CASE WHEN account ~ '^[0-9]{12}$' THEN account::bigint ELSE 0 END) NOT BETWEEN 1 AND $2 OR id<>'arn:aws:dynamodb:us-east-1:'||account||':table/'||name"
+    };
     let statement = format!(
-        "SELECT COUNT(*) FROM inventory.resources WHERE region<>'us-east-1' OR kind<>'AWS::DynamoDB::Table' OR id<>'arn:aws:dynamodb:us-east-1:'||account||':table/'||name OR first_seen<>1000 OR last_changed<>1000 OR octet_length(content_hash)<>32 OR name IS NULL OR name !~ '^bench-[0-9]{{12}}$' OR {RESOURCE_INDEX}<0 OR {RESOURCE_INDEX}>=$1 OR account !~ '^[0-9]{{12}}$' OR (CASE WHEN account ~ '^[0-9]{{12}}$' THEN account::bigint ELSE 0 END) NOT BETWEEN 1 AND $2"
+        "SELECT COUNT(*) FROM inventory.resources WHERE {location} OR kind<>'AWS::DynamoDB::Table' OR first_seen<>1000 OR last_changed<>1000 OR octet_length(content_hash)<>32 OR name IS NULL OR name !~ '^bench-[0-9]{{12}}$' OR {RESOURCE_INDEX}<0 OR {RESOURCE_INDEX}>=$1"
     );
     let invalid: i64 = sqlx::query_scalar(AssertSqlSafe(statement.as_str()))
         .bind(i64::try_from(workload.rows_per_scope()?)?)

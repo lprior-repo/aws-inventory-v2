@@ -85,12 +85,15 @@ fn given_discovery_intermediary_when_child_work_is_built_then_nearest_resource_p
         ancestry: &ancestry,
     };
     let mut budget = PageContextBudget::new(&ancestry, 1)?;
+    let (discovery, discovery_digest) = ancestry.encode_with_discriminator()?;
+    let discovery = bytes::Bytes::from(discovery);
     let child = child_for_row(
         &context,
         consumer,
         &source,
         None,
-        &ancestry.encode()?,
+        &discovery,
+        discovery_digest,
         &mut budget,
     )?
     .ok_or("reviewed dependent child was not scheduled")?;
@@ -134,12 +137,15 @@ fn check_child_for_row(json: &[u8], expect_child: bool, expect_skipped: u64) -> 
         ancestry: &ancestry,
     };
     let mut budget = PageContextBudget::new(&ancestry, 1)?;
+    let (discovery, discovery_digest) = ancestry.encode_with_discriminator()?;
+    let discovery = bytes::Bytes::from(discovery);
     let child = child_for_row(
         &context,
         consumer,
         &source,
         None,
-        &ancestry.encode()?,
+        &discovery,
+        discovery_digest,
         &mut budget,
     )?;
     assert_eq!(child.is_some(), expect_child);

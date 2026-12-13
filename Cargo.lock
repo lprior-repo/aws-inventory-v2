@@ -10631,6 +10631,7 @@ name = "inventory-engine"
 version = "0.6.0"
 dependencies = [
  "base16ct",
+ "bytes",
  "futures-util",
  "inventory-core",
  "inventory-graph",
@@ -12825,6 +12826,7 @@ dependencies = [
  "bytes",
  "catalog-tool",
  "futures-util",
+ "hashbrown 0.17.1",
  "http",
  "inventory-core",
  "inventory-engine",
@@ -12851,6 +12853,7 @@ name = "inventory-writer"
 version = "0.6.0"
 dependencies = [
  "futures-util",
+ "hashbrown 0.17.1",
  "inventory-core",
  "inventory-engine",
  "inventory-harness",

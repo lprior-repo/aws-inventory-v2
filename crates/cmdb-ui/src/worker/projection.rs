@@ -28,26 +28,35 @@ pub(super) fn row_from_resource(resource: &StoredResource) -> Result<Row, String
     })
 }
 
-pub(super) fn row_from_row(row: &ResourceRow) -> Result<Row, String> {
-    let key = &row.key;
-    let hash = hex_digest(row.content_hash.as_bytes())?;
+pub(super) fn row_from_row(row: ResourceRow) -> Result<Row, String> {
+    let ResourceRow {
+        key,
+        name,
+        record_bytes,
+        content_hash,
+        first_seen_ms,
+        last_changed_ms,
+        tags,
+        tags_truncated,
+        tag_observation,
+    } = row;
+    let key_text = resource_key_text(&key)?;
+    let hash = hex_digest(content_hash.as_bytes())?;
+    let id = key.id.as_str().to_owned();
     Ok(Row {
         account: key.account.as_str().to_owned(),
         region: key.region.as_str().to_owned(),
         kind: key.kind.as_str().to_owned(),
-        id: key.id.as_str().to_owned(),
-        name: row
-            .name
-            .clone()
-            .unwrap_or_else(|| key.id.as_str().to_owned()),
-        key: resource_key_text(key)?,
-        record_bytes: Some(row.record_bytes),
+        id: id.clone(),
+        name: name.unwrap_or_else(|| id.clone()),
+        key: key_text,
+        record_bytes: Some(record_bytes),
         content_hash: Some(hash),
-        first_seen_ms: Some(row.first_seen_ms),
-        last_changed_ms: Some(row.last_changed_ms),
-        tags: row.tags.clone(),
-        tags_truncated: row.tags_truncated,
-        tag_observation: row.tag_observation,
+        first_seen_ms: Some(first_seen_ms),
+        last_changed_ms: Some(last_changed_ms),
+        tags,
+        tags_truncated,
+        tag_observation,
     })
 }
 
@@ -129,10 +138,11 @@ fn resource_key_text(key: &ResourceKey) -> Result<String, String> {
 
 fn hex_digest(bytes: &[u8]) -> Result<String, String> {
     let mut digest = String::with_capacity(bytes.len().saturating_mul(2));
-    bytes.iter().try_for_each(|byte| {
-        std::fmt::Write::write_fmt(&mut digest, format_args!("{byte:02x}"))
-            .map_err(|_| "failed to encode inventory hash".to_owned())
-    })?;
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for &byte in bytes {
+        digest.push(char::from(HEX[usize::from(byte >> 4)]));
+        digest.push(char::from(HEX[usize::from(byte & 0x0f)]));
+    }
     Ok(digest)
 }
 

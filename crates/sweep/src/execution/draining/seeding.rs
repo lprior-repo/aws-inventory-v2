@@ -46,7 +46,7 @@ fn enumeration_work(
     regions: &[Region],
 ) -> Result<Vec<WorkSpec>, SweepError> {
     let mut work = Vec::new();
-    let standalone = context.page_slots.is_none();
+    let standalone = context.page_slots.is_none_or(|slots| slots.standalone);
     let aws_endpoint = context.bootstrap.config.endpoint.is_none();
     for plan in context
         .bootstrap
@@ -350,7 +350,12 @@ mod tests {
         let progress = crate::control::Progress::new(None);
         let slots = shared::PageSlots::new(4);
         let regions = [Region::parse("us-east-1")?];
-        for (name, pages, expected) in [("standalone", None, 2_i64), ("shared", Some(&slots), 0)] {
+        let bounded = shared::PageSlots::standalone(std::num::NonZeroU16::MIN);
+        for (name, pages, expected) in [
+            ("standalone", None, 2_i64),
+            ("bounded", Some(&bounded), 2),
+            ("shared", Some(&slots), 0),
+        ] {
             // Each mode must start with a fresh queue and no active sweep.
             let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
             let (database, store) = crate::test_store::create(registry).await?;
@@ -369,7 +374,7 @@ mod tests {
             .fetch_one(&pool)
             .await?;
             assert_eq!(priority_count, expected, "{name}");
-            if name == "standalone" {
+            if name != "shared" {
                 let mut claimed = Vec::new();
                 for _ in 0..3 {
                     let lease = store

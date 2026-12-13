@@ -108,7 +108,7 @@ pub(super) async fn insert_mode(
     let scopes = scope_keys(works)?;
     let tokens: Vec<_> = works.iter().map(|work| work.token.as_deref()).collect();
     let bindings: Vec<_> = works.iter().map(|work| work.bindings.as_slice()).collect();
-    let contexts: Vec<_> = works.iter().map(|work| work.context.as_slice()).collect();
+    let contexts: Vec<_> = works.iter().map(|work| work.context.as_ref()).collect();
     let unavailable: Vec<_> = works.iter().map(WorkSpec::is_region_unavailable).collect();
     let priorities: Vec<_> = works.iter().map(WorkSpec::early_start).collect();
     let authority_keys: Vec<_> = works

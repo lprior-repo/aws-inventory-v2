@@ -857,3 +857,20 @@ fn deprecated_shape_expect_is_scoped_to_its_converter() -> TestResult {
     assert!(!source.contains("#[allow(deprecated)]"));
     Ok(())
 }
+
+#[test]
+fn wide_input_validation_sorts_the_allowlist_only() {
+    let fields = [99, 41, 7, 4, 6, 10, 11, 13].map(|id| {
+        field(
+            id,
+            "Value",
+            "value",
+            shape_ref("com.amazonaws.sts#String", "string", "String"),
+            false,
+        )
+    });
+    assert_eq!(
+        super::input_validation(&fields),
+        "inventory_sdk_runtime::operation_input_fields_sorted(&input, &[4, 6, 7, 10, 11, 13, 41, 99])?"
+    );
+}

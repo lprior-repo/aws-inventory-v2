@@ -1,4 +1,4 @@
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{Context, Result, bail, ensure};
 use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::io::{Read, Seek};
@@ -43,6 +43,11 @@ pub fn run(
         .spawn()
         .with_context(|| format!("starting {program:?}"))?;
     let until = Instant::now() + Duration::from_secs(timeout_secs);
+    #[cfg(target_os = "linux")]
+    let completion = {
+        use rustix::process::{Pid, PidfdFlags, pidfd_open};
+        pidfd_open(Pid::from_child(&child), PidfdFlags::empty()).ok()
+    };
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
@@ -59,7 +64,23 @@ pub fn run(
             child.wait()?;
             bail!("{program:?} exceeded time or output bound");
         }
-        std::thread::sleep(Duration::from_millis(20));
+        // Wake on exit, but still sample the shared output file at least
+        // once per watchdog interval. Older kernels may lack pidfd_open.
+        let interval = until
+            .saturating_duration_since(Instant::now())
+            .min(Duration::from_millis(20));
+        #[cfg(target_os = "linux")]
+        if let Some(fd) = &completion {
+            use rustix::event::{PollFd, PollFlags, Timespec, poll};
+            let timeout = Timespec {
+                tv_sec: 0,
+                tv_nsec: interval.subsec_nanos().into(),
+            };
+            if poll(&mut [PollFd::new(fd, PollFlags::IN)], Some(&timeout)).is_ok() {
+                continue;
+            }
+        }
+        std::thread::sleep(interval);
     };
     output.rewind()?;
     let mut data = Vec::new();
@@ -80,7 +101,52 @@ fn decode_output(data: Vec<u8>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::decode_output;
+    use super::{decode_output, run};
+    use std::path::Path;
+
+    #[test]
+    fn short_child_preserves_exit_code_and_output() -> anyhow::Result<()> {
+        let result = run(
+            &mut String::new(),
+            Path::new("."),
+            "/bin/sh",
+            &["-c", "printf done; exit 7"],
+            &[],
+            5,
+        )?;
+        assert_eq!(result.code, 7);
+        assert_eq!(result.text, "done");
+        Ok(())
+    }
+
+    #[test]
+    fn watchdog_reaps_timed_out_group() {
+        let result = run(
+            &mut String::new(),
+            Path::new("."),
+            "/bin/sh",
+            &["-c", "sleep 5 & wait"],
+            &[],
+            0,
+        );
+        assert!(result.is_err_and(|e| e.to_string().contains("exceeded time or output bound")));
+    }
+
+    #[test]
+    fn watchdog_rejects_oversized_output() {
+        let result = run(
+            &mut String::new(),
+            Path::new("."),
+            "/bin/sh",
+            &[
+                "-c",
+                "dd if=/dev/zero bs=1048576 count=33 2>/dev/null && sleep 5",
+            ],
+            &[],
+            3,
+        );
+        assert!(result.is_err_and(|e| e.to_string().contains("exceeded time or output bound")));
+    }
 
     #[test]
     fn output_decoding_preserves_valid_utf8() {

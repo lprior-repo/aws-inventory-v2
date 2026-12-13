@@ -90,6 +90,8 @@ pub(super) struct Workload {
     pub pages: usize,
     pub rows: usize,
     pub concurrency: usize,
+    pub same_account: bool,
+    pub tagged: bool,
     pub graph: Option<native::Target>,
 }
 

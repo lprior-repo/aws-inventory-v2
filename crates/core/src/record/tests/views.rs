@@ -1,6 +1,7 @@
 use super::{Record, RecordError, TestResult};
-use crate::record::{FieldId, ValueRef};
+use crate::record::{FieldId, Key, Value, ValueRef};
 use minicbor::data::Type;
+use std::collections::BTreeMap;
 
 fn target_after(payload: impl IntoIterator<Item = u8>) -> TestResult<Record> {
     let bytes = [0xA2, 1].into_iter().chain(payload).chain([2, 3]).collect();
@@ -12,6 +13,39 @@ fn assert_target(record: &Record) -> TestResult {
         Some(ValueRef::Int(value)) => assert_eq!(value, 3),
         other => return Err(format!("wrong sibling: {other:?}").into()),
     }
+    Ok(())
+}
+
+#[test]
+fn adding_a_text_field_splices_canonical_entries_in_key_order() -> TestResult {
+    let first = FieldId::new(1)?;
+    let middle = FieldId::new(3)?;
+    let last = FieldId::new(9)?;
+    let source = Record::encode(&Value::Map(BTreeMap::from([
+        (Key::Field(first), Value::Text("one".to_owned())),
+        (Key::Field(last), Value::Bytes(vec![1, 2, 3])),
+    ])))?;
+    let actual = Record::from_map_ref_with_text_field(source.root(), middle, "owner")?;
+    let expected = Record::encode(&Value::Map(BTreeMap::from([
+        (Key::Field(first), Value::Text("one".to_owned())),
+        (Key::Field(middle), Value::Text("owner".to_owned())),
+        (Key::Field(last), Value::Bytes(vec![1, 2, 3])),
+    ])))?;
+    assert_eq!(actual.as_bytes(), expected.as_bytes());
+    Ok(())
+}
+
+#[test]
+fn adding_a_text_field_rejects_an_existing_key() -> TestResult {
+    let field = FieldId::new(1)?;
+    let source = Record::encode(&Value::Map(BTreeMap::from([(
+        Key::Field(field),
+        Value::Text("existing".to_owned()),
+    )])))?;
+    assert!(matches!(
+        Record::from_map_ref_with_text_field(source.root(), field, "owner"),
+        Err(RecordError::DuplicateKey { .. })
+    ));
     Ok(())
 }
 

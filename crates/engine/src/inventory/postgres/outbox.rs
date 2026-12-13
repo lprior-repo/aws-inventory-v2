@@ -103,6 +103,41 @@ FROM mutation
 "#
 );
 
+const ACK_BATCH: &str = concat!(
+    "WITH input AS MATERIALIZED (\
+         SELECT DISTINCT key,revision FROM UNNEST($2::bytea[],$3::bigint[]) u(key,revision)\
+     ),",
+    include_str!("outbox/count_ctes.sql"),
+    r#",
+ledger AS MATERIALIZED (
+    SELECT COALESCE(trusted.pending,
+                    (SELECT count(*) FROM projection_outbox)) AS pending,
+           trusted.pending IS NULL AS repair
+    FROM trusted
+), removed AS (
+    DELETE FROM projection_outbox p
+    WHERE NOT p.full_rebuild
+      AND EXISTS (SELECT 1 FROM input i
+                  WHERE (i.key,i.revision)=(p.resource_key,p.revision))
+    RETURNING 1
+), mutation AS MATERIALIZED (
+    SELECT ledger.pending-removed.amount AS pending,
+           ledger.repair,removed.amount AS affected
+    FROM ledger CROSS JOIN (SELECT count(*) AS amount FROM removed) removed
+), accounting AS (
+    INSERT INTO metadata(key,value)
+    SELECT 'projection_outbox_pending_count',convert_to(mutation.pending::text,'UTF8')
+    FROM mutation
+    WHERE mutation.affected>0 OR mutation.repair
+    ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value
+    WHERE metadata.value IS DISTINCT FROM EXCLUDED.value
+    RETURNING 1
+)
+SELECT mutation.affected,(SELECT count(*) FROM accounting) AS accounting_writes
+FROM mutation
+"#
+);
+
 /// Transaction-owned latest-state invalidations. Publication takes the global
 /// revision fence only after resource and reference work has finished.
 #[derive(Default)]
@@ -191,44 +226,6 @@ fn decode(row: PgRow) -> Result<PendingProjection, StoreError> {
     })
 }
 
-/// One revision fence and durable commit per delivered prefix. A crash before
-/// commit replays the prefix. A writer that won the fence keeps its newer row.
-pub(super) async fn ack_batch(store: &PgStore, acks: &[ProjectionAck]) -> Result<u64, StoreError> {
-    if acks.is_empty() {
-        return Ok(0);
-    }
-    if acks.len() > usize::from(crate::inventory::MAX_PROJECTION_BATCH) {
-        return Err(StoreError::Invalid("projection ack batch exceeds bounds"));
-    }
-    let mut keys = Vec::with_capacity(acks.len());
-    let mut revisions = Vec::with_capacity(acks.len());
-    for ack in acks {
-        let key = ack.key.as_ref().ok_or(StoreError::Invalid(
-            "rebuild requires a separate acknowledgement",
-        ))?;
-        if ack.revision < 1 {
-            return Err(StoreError::Invalid("projection revision must be positive"));
-        }
-        keys.push(resource_bytes(key)?);
-        revisions.push(ack.revision);
-    }
-    let mut tx = store.pool.begin().await?;
-    lock_revision(&mut tx).await?;
-    let affected = sqlx::query(
-        "DELETE FROM projection_outbox AS p
-         USING UNNEST($1::bytea[], $2::bigint[]) AS sent(resource_key, revision)
-         WHERE NOT p.full_rebuild AND p.resource_key = sent.resource_key
-           AND p.revision = sent.revision",
-    )
-    .bind(keys)
-    .bind(revisions)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    tx.commit().await?;
-    Ok(affected)
-}
-
 pub(super) async fn ack(
     store: &PgStore,
     ack: ProjectionAck,
@@ -263,6 +260,42 @@ pub(super) async fn ack(
     u64::try_from(affected).map_err(|_| StoreError::Invalid("negative outbox acknowledgment count"))
 }
 
+pub(super) async fn ack_batch(store: &PgStore, acks: &[ProjectionAck]) -> Result<u64, StoreError> {
+    if acks.is_empty() {
+        return Ok(0);
+    }
+    if acks.len() > usize::from(crate::inventory::MAX_PROJECTION_BATCH) {
+        return Err(StoreError::Invalid("projection ack batch exceeds bounds"));
+    }
+    let mut keys = Vec::with_capacity(acks.len());
+    let mut revisions = Vec::with_capacity(acks.len());
+    for ack in acks {
+        let key = ack.key.as_ref().ok_or(StoreError::Invalid(
+            "rebuild acknowledgment is not batchable",
+        ))?;
+        if ack.revision < 1 {
+            return Err(StoreError::Invalid("projection revision must be positive"));
+        }
+        keys.push(resource_bytes(key)?);
+        revisions.push(ack.revision);
+    }
+    let mut tx = store.pool.begin().await?;
+    lock_revision(&mut tx).await?;
+    let row = sqlx::query(ACK_BATCH)
+        .bind(MAX_PROJECTION_ROWS)
+        .bind(keys)
+        .bind(revisions)
+        .fetch_one(&mut *tx)
+        .await?;
+    let affected: i64 = row.try_get("affected")?;
+    let accounting_writes: i64 = row.try_get("accounting_writes")?;
+    if accounting_writes != 0 && accounting_writes != 1 {
+        return Err(StoreError::Invalid("invalid outbox accounting result"));
+    }
+    tx.commit().await?;
+    u64::try_from(affected).map_err(|_| StoreError::Invalid("negative outbox acknowledgment count"))
+}
+
 pub(super) async fn request_rebuild(store: &PgStore) -> Result<(), StoreError> {
     let mut tx = store.pool.begin().await?;
     lock_revision(&mut tx).await?;
@@ -291,3 +324,5 @@ async fn reset_outbox(tx: &mut Transaction<'_, Postgres>) -> Result<(), StoreErr
 
 #[cfg(test)]
 mod plans;
+#[cfg(test)]
+mod tests;

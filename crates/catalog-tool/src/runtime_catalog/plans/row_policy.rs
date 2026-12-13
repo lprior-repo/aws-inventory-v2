@@ -110,7 +110,8 @@ fn compile_child_policy(
     child: &crate::overlay::ChildEligibility,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     let parent = find_parent_service(ctx.checked, ctx.service_name, &child.operation)?;
-    let parent_operation = super::catalog_operation(ctx.service, child.operation.as_str())?;
+    let parent_operation =
+        super::catalog_operation(ctx.services, ctx.service, child.operation.as_str())?;
     let selected = super::super::selection::target(
         ctx.service,
         parent_operation.output()?,

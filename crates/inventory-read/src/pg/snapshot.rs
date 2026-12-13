@@ -68,7 +68,8 @@ impl Snapshot {
     ) -> Result<ResourceRowSlice, StoreError> {
         validate_page_limit(request.limit)?;
         let (rows, has_more) = fetch_page(&mut self.tx, filter, &request).await?;
-        let lengths = record_lengths(self, &rows).await?;
+        let keys = rows.iter().map(row_key).collect::<Result<Vec<_>, _>>()?;
+        let lengths = record_lengths(self, &keys, &queries::KeyColumns::from_keys(&keys)).await?;
         let (rows, truncated) = decode_rows(rows, &lengths)?;
         let tags_truncated = rows.iter().any(|row| row.tags_truncated);
         Ok(ResourceRowSlice {
@@ -155,7 +156,8 @@ impl Snapshot {
             return Ok(Vec::new());
         }
         validate_page_limit(keys.len())?;
-        let rows = queries::keyed_metadata(&mut self.tx, keys).await?;
+        let rows =
+            queries::keyed_metadata(&mut self.tx, &queries::KeyColumns::from_keys(keys)).await?;
         let details = records::read(self, &rows, records::Fields::Length).await?;
         rows.into_iter()
             .zip(details)

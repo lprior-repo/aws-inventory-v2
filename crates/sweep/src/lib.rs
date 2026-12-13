@@ -24,6 +24,7 @@ pub mod declared_fixture;
 mod error_detail;
 mod execution;
 mod input;
+mod lookup;
 mod metrics;
 #[cfg(test)]
 mod pinned_model;

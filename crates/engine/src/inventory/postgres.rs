@@ -33,6 +33,7 @@ use sqlx::{PgPool, Row};
 
 pub struct PgStore {
     pub(crate) pool: PgPool,
+    statistics: work::statistics::Statistics,
     pub(crate) registry: SchemaRegistry,
     pub(crate) config: PgWriteConfig,
 }
@@ -63,6 +64,15 @@ impl PgStoreProbe {
 }
 
 impl PgStore {
+    fn from_pool(pool: PgPool, registry: SchemaRegistry, config: PgWriteConfig) -> Self {
+        Self {
+            pool,
+            registry,
+            config,
+            statistics: work::statistics::Statistics::default(),
+        }
+    }
+
     pub async fn probe(
         url: &DatabaseUrl,
         config: PgWriteConfig,
@@ -113,11 +123,7 @@ impl PgStore {
         config: PgWriteConfig,
     ) -> Result<Self, StoreError> {
         match schema::initialize(&pool, &registry).await {
-            Ok(()) => Ok(Self {
-                pool,
-                registry,
-                config,
-            }),
+            Ok(()) => Ok(Self::from_pool(pool, registry, config)),
             Err(error) => {
                 pool.close().await;
                 Err(error)
@@ -132,11 +138,7 @@ impl PgStore {
     ) -> Result<Self, StoreError> {
         let pool = connection::connect(url, config).await?;
         match schema::create_fresh(&pool, &registry).await {
-            Ok(()) => Ok(Self {
-                pool,
-                registry,
-                config,
-            }),
+            Ok(()) => Ok(Self::from_pool(pool, registry, config)),
             Err(error) => {
                 pool.close().await;
                 Err(error)
@@ -174,11 +176,7 @@ impl PgStore {
                 return Err(error);
             }
         };
-        Ok(Self {
-            pool,
-            registry,
-            config,
-        })
+        Ok(Self::from_pool(pool, registry, config))
     }
 
     pub fn registry(&self) -> &SchemaRegistry {

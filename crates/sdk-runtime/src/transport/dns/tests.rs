@@ -208,7 +208,7 @@ async fn stalled_shared_lookup_reaches_hyper_as_a_dns_deadline() -> TestResult {
     let inner = ControlledResolver::new(false);
     let stats = SharedStatistics::default();
     let telemetry = Arc::new(SocketTelemetry::default());
-    stats.track_socket_telemetry(Arc::clone(&telemetry));
+    stats.track_socket_telemetry(&telemetry);
     let connector = MetadataConnector {
         inner: HttpConnector::new_with_resolver(SharedResolver::new(inner.clone())),
         permits: None,

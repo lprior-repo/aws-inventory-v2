@@ -292,6 +292,7 @@ fn validate_target(config: &SweepConfig, target: SweepTarget<'_>) -> Result<(), 
 }
 
 pub(super) struct PageSlots {
+    pub(super) standalone: bool,
     primary: Arc<Semaphore>,
     successor: Option<Arc<Semaphore>>,
     capacity: usize,
@@ -301,6 +302,7 @@ pub(super) struct PageSlots {
 impl PageSlots {
     pub(in crate::execution) fn new(capacity: usize) -> Self {
         Self {
+            standalone: false,
             primary: Arc::new(Semaphore::new(capacity)),
             successor: None,
             capacity,
@@ -308,9 +310,17 @@ impl PageSlots {
         }
     }
 
+    pub(super) fn standalone(capacity: std::num::NonZeroU16) -> Self {
+        Self {
+            standalone: true,
+            ..Self::new(usize::from(capacity.get()))
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn from_plan(plan: CapacityPlan) -> Self {
         Self {
+            standalone: false,
             primary: Arc::new(Semaphore::new(plan.primary_slots)),
             successor: (plan.successor_slots != 0)
                 .then(|| Arc::new(Semaphore::new(plan.successor_slots))),
@@ -358,8 +368,8 @@ impl PagePermitPools {
     }
 }
 
-/// No allocation is sized from this value. Standalone workers claim until
-/// the queue is empty. Only fleet workers share a configured page budget.
+/// No allocation is sized from this value. Standalone workers share
+/// a page budget only when explicitly configured.
 pub(super) fn scheduler_width(slots: Option<&PageSlots>) -> usize {
     slots.map_or(usize::MAX, |pages| pages.capacity)
 }
@@ -491,6 +501,20 @@ mod tests {
     }
 
     #[test]
+    fn standalone_successors_share_the_page_limit() -> Result<(), &'static str> {
+        let slots = PageSlots::standalone(std::num::NonZeroU16::new(2).ok_or("capacity")?);
+        assert_eq!(scheduler_width(Some(&slots)), 2);
+        let pools = slots.permit_pools();
+        let primary = pools.try_acquire_primary().ok_or("primary")?;
+        let successor = pools.try_acquire_successor().ok_or("successor")?;
+        assert!(pools.try_acquire_primary().is_none());
+        assert!(pools.try_acquire_successor().is_none());
+        drop((primary, successor));
+        assert_eq!(slots.available_permits(), 2);
+        Ok(())
+    }
+
+    #[test]
     fn fleet_page_slots_keep_the_configured_single_semaphore() {
         let slots = PageSlots::new(4);
         assert_eq!(slots.capacity, 4);
@@ -553,6 +577,21 @@ mod tests {
         assert_eq!(slots.available_permits(), 1);
         drop(held);
         assert_eq!(slots.available_permits(), 3);
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn immediate_admission_can_exceed_the_wait_target_but_never_the_request()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let slots = PageSlots::new(64);
+        let executor = ApiExecutor::new(ExecutorConfig::default())?;
+        let start = tokio::time::Instant::now();
+        let reservation = reserve(Some(&slots), 48, &executor).await?;
+        assert_eq!(reservation.count, 48);
+        assert_eq!(slots.available_permits(), 16);
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        drop(reservation);
+        assert_eq!(slots.available_permits(), 64);
         Ok(())
     }
 

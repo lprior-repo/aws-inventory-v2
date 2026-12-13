@@ -68,7 +68,7 @@ fn item_type(
     call: &CallableOperation,
 ) -> Result<Option<i64>, RuntimeCatalogCompileError> {
     let service = plans::catalog_service(context.services, service_name)?;
-    let operation = plans::catalog_operation(service, call.operation())?;
+    let operation = plans::catalog_operation(context.services, service, call.operation())?;
     let target = crate::runtime_catalog::selection::target(
         service,
         operation.output()?,

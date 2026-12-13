@@ -5,6 +5,59 @@ use sqlx::{Connection, Row, postgres::PgConnection};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+#[test]
+fn claim_batch_sort_keeps_depth_on_first_output_and_preserves_leases() -> TestResult {
+    for count in [1_usize, 16, 256] {
+        let sweep = SweepId::new("sorted-claims".to_owned())?;
+        let mut leases = Vec::with_capacity(count);
+        for index in (0..count).rev() {
+            let operation = OperationId::parse(&format!("Op{index:03}"))?;
+            let scope = ScopeKey::new(
+                AccountId::parse("123456789012")?,
+                Region::Global,
+                ServiceId::parse("fixture")?,
+                operation,
+                None,
+            )?;
+            leases.push(crate::inventory::WorkLease {
+                sweep: sweep.clone(),
+                payload: crate::inventory::work::LeasePayload::shared(
+                    scope,
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                generation: i64::try_from(index)?,
+                token: None,
+                lease_until_ms: 20_000 + i64::try_from(index)?,
+                pending_work: None,
+                coordinator: None,
+            });
+        }
+        let leases = super::finish_claim_batch(leases, Some(999));
+        assert_eq!(leases.len(), count);
+        assert!(
+            leases
+                .windows(2)
+                .all(|pair| pair[0].scope() < pair[1].scope())
+        );
+        assert_eq!(
+            leases.first().and_then(|lease| lease.pending_work),
+            Some(999)
+        );
+        assert!(
+            leases
+                .iter()
+                .skip(1)
+                .all(|lease| lease.pending_work.is_none())
+        );
+        for (index, lease) in leases.iter().enumerate() {
+            assert_eq!(lease.generation(), i64::try_from(index)?);
+            assert_eq!(lease.lease_until_ms, 20_000 + i64::try_from(index)?);
+        }
+    }
+    Ok(())
+}
+
 fn scope(operation: &str) -> TestResult<ScopeKey> {
     Ok(ScopeKey::new(
         AccountId::parse("123456789012")?,

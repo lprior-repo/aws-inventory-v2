@@ -145,16 +145,20 @@ async fn execute_all(
                 result.diagnostics = result
                     .diagnostics
                     .map(|path| path.chars().take(1_024).collect());
+                serde_json::to_writer(&mut *journal, &result)?;
+                journal.write_all(b"\n")?;
+                // Keep the durability boundary per case. Measure the sync
+                // separately from worker runtime and workload samples.
+                let sync_started = Instant::now();
+                journal.sync_data()?;
+                let journal_sync_ns = sync_started.elapsed().as_nanos();
                 eprintln!(
-                    "[{}/{}] {:?} {}",
+                    "[{}/{}] {:?} {} journal_sync_ns={journal_sync_ns}",
                     index.saturating_add(1),
                     entries.len(),
                     result.status,
                     entry.metadata.id
                 );
-                serde_json::to_writer(&mut *journal, &result)?;
-                journal.write_all(b"\n")?;
-                journal.sync_data()?;
                 results.push(result);
                 Ok((results, journal))
             },

@@ -1,6 +1,6 @@
 use sqlx::{Postgres, Row, Transaction};
 
-use super::{Claim, ControlStore, Lease, rows};
+use super::{Claim, ClaimProgress, ControlStore, Lease, rows};
 use crate::{Error, Id, Job, JobState, Report, Result, model};
 
 impl ControlStore {
@@ -86,25 +86,26 @@ impl ControlStore {
     }
 
     pub async fn claim(&self, lease: &Lease) -> Result<Option<Claim>> {
+        match self.claim_progress(lease).await? {
+            ClaimProgress::Claimed(claim) => Ok(Some(claim)),
+            ClaimProgress::Retired | ClaimProgress::Idle => Ok(None),
+        }
+    }
+
+    /// Distinguishes an idle queue from a committed recovery retirement so
+    /// warm workers can continue draining immediately while checking cancel.
+    pub async fn claim_progress(&self, lease: &Lease) -> Result<ClaimProgress> {
         let mut tx = self.pool.begin().await?;
-        self.fence(&mut tx, lease).await?;
-        let accepting: bool = sqlx::query_scalar(
-            "SELECT accepting FROM inventory.fleet_control_services WHERE name=$1",
-        )
-        .bind(self.name.as_str())
-        .fetch_one(&mut *tx)
-        .await?;
+        let (accepting, running) = self.claim_state(&mut tx, lease).await?;
         if !accepting {
             return Err(Error::Draining);
         }
-        let running: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM inventory.fleet_control_jobs WHERE service=$1 AND state=1)")
-            .bind(self.name.as_str()).fetch_one(&mut *tx).await?;
         if running {
             return Err(Error::Busy);
         }
         if self.retire_exhausted(&mut tx).await? {
             tx.commit().await?;
-            return Ok(None);
+            return Ok(ClaimProgress::Retired);
         }
         let sql = rows::job_sql!(
             "UPDATE inventory.fleet_control_jobs SET state=1,attempt=attempt+1,owner=$2,owner_epoch=$3,started_ms=(extract(epoch FROM clock_timestamp())*1000)::bigint,error_code=NULL WHERE sequence=(SELECT sequence FROM inventory.fleet_control_jobs WHERE service=$1 AND state=0 ORDER BY sequence LIMIT 1 FOR UPDATE) RETURNING ",
@@ -118,17 +119,46 @@ impl ControlStore {
             .await?;
         let Some(row) = row else {
             tx.commit().await?;
-            return Ok(None);
+            return Ok(ClaimProgress::Idle);
         };
         let job = rows::job(&row)?;
         self.event(&mut tx, job.id.as_str(), "started", i16::from(job.attempt))
             .await?;
         tx.commit().await?;
-        Ok(Some(Claim {
+        Ok(ClaimProgress::Claimed(Claim {
             job,
             owner: lease.owner.clone(),
             epoch: lease.epoch,
         }))
+    }
+
+    async fn claim_state(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        lease: &Lease,
+    ) -> Result<(bool, bool)> {
+        if lease.name != self.name {
+            return Err(Error::LeaseLost);
+        }
+        let epoch: Option<i64> = sqlx::query_scalar(
+            "SELECT epoch FROM inventory.fleet_control_services WHERE name=$1 FOR UPDATE",
+        )
+        .bind(self.name.as_str())
+        .fetch_optional(&mut **tx)
+        .await?;
+        if epoch != Some(lease.epoch) {
+            return Err(Error::LeaseLost);
+        }
+        let row = sqlx::query("SELECT COALESCE(owner=$2 AND epoch=$3 AND lease_until > clock_timestamp(),false) AS live, accepting, EXISTS(SELECT 1 FROM inventory.fleet_control_jobs WHERE service=$1 AND state=1) AS running FROM inventory.fleet_control_services WHERE name=$1")
+            .bind(self.name.as_str())
+            .bind(lease.owner.as_str())
+            .bind(lease.epoch)
+            .fetch_one(&mut **tx)
+            .await?;
+        if !row.try_get::<bool, _>("live")? {
+            return Err(Error::LeaseLost);
+        }
+        Ok((row.try_get("accepting")?, row.try_get("running")?))
     }
 
     /// A restart may lower the retry budget. Retire one exhausted queued job

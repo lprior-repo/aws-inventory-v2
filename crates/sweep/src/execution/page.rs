@@ -75,7 +75,14 @@ async fn process_owned(
     commit_stage(context, stage, lease).await
 }
 
-fn settled(result: Result<SweepSummary, SweepError>) -> Result<Paged, SweepError> {
+fn settled(
+    metrics: &crate::metrics::Accumulators,
+    result: Result<SweepSummary, SweepError>,
+) -> Result<Paged, SweepError> {
+    // A stale lease produces a zero-scope summary and no durable write.
+    if result.as_ref().is_ok_and(|summary| summary.scopes != 0) {
+        metrics.durable_acknowledgement();
+    }
     result.map(Paged::last)
 }
 
@@ -463,13 +470,17 @@ pub(super) async fn commit_stage(
             commit.lease = lease;
             commit_page(context, *commit, keep, rows, skipped).await
         }
-        PageStage::Finalize { outcome, detail } => {
-            settled(finalize(context.store, lease, outcome, detail).await)
-        }
+        PageStage::Finalize { outcome, detail } => settled(
+            context.bootstrap.metrics,
+            finalize(context.store, lease, outcome, detail).await,
+        ),
         PageStage::Failure {
             error,
             output_shape,
-        } => settled(finish_error(context.store, lease, error, output_shape.as_deref()).await),
+        } => settled(
+            context.bootstrap.metrics,
+            finish_error(context.store, lease, error, output_shape.as_deref()).await,
+        ),
     }
 }
 

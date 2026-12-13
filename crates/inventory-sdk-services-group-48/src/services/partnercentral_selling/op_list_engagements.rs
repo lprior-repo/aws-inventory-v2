@@ -35,7 +35,7 @@ pub(super) fn convert_list_engagements(output: &aws_sdk_partnercentralselling::o
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.list_engagements();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[3763, 5493, 5969, 9212, 9721, 9722, 16053, 17477, 25387])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[3763, 5493, 5969, 9212, 9721, 9722, 16053, 17477, 25387])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3763).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_catalog(Some(convert_catalogidentifier_436174616c6f674964656e746966696572_17(field_value)?)), None => return Err(input_value_error("missing required field Catalog")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(5493).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_context_types(Some(convert_engagementcontexttypelist_456e676167656d656e74436f6e74657874547970654c697374_25(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(5969).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_created_by(Some(convert_awsaccountlist_4177734163636f756e744c697374_14(field_value)?)), None => builder, };
