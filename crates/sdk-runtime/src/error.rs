@@ -418,12 +418,10 @@ fn dispatch_failure_kind(
 }
 
 fn is_name_resolution_error(source: &(dyn Error + 'static)) -> bool {
-    std::iter::successors(Some(source), |&cause| cause.source()).any(|cause| {
-        cause
-            .downcast_ref::<std::io::Error>()
-            .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-            || is_name_resolution_message(&cause.to_string())
-    })
+    // A connector can also report NotFound for a local file. Only a missing
+    // host warrants marking a scope unobserved and skipping retries.
+    std::iter::successors(Some(source), |&cause| cause.source())
+        .any(|cause| is_name_resolution_message(&cause.to_string()))
 }
 
 fn is_name_resolution_message(message: &str) -> bool {

@@ -207,6 +207,27 @@ fn mapped_throttle(
 }
 
 #[test]
+fn connector_not_found_without_host_evidence_is_retryable() {
+    let local_file = ConnectorError::other(
+        Box::new(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "local trust store was not found",
+        )),
+        None,
+    );
+    assert_eq!(dispatch_error(local_file), SdkErrorKind::Transient);
+}
+
+#[test]
+fn explicit_nxdomain_with_untyped_io_error_marks_the_host_absent() {
+    let missing_host = ConnectorError::other(
+        Box::new(ResolveDnsError::new(std::io::Error::other("NXDOMAIN"))),
+        None,
+    );
+    assert_eq!(dispatch_error(missing_host), SdkErrorKind::EndpointAbsent);
+}
+
+#[test]
 fn dispatch_failures_only_mark_confirmed_missing_hosts_as_absent() {
     let absent = ConnectorError::other(
         Box::new(HyperDnsConnectError(std::io::Error::new(
